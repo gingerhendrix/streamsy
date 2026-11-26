@@ -1,0 +1,8 @@
+{
+  "$schema": "../../node_modules/@effect/tsgo/oxlint-schema.json",
+  "extends": ["../../.oxlintrc.json"],
+  "rules": {
+    // @effect/ui marks its whole API experimental. This example exists to try it.
+    "effecttsgo/experimental-api-usage": "off"
+  }
+}
