@@ -376,8 +376,22 @@ test.each([true, false])(
           const written = receipt!;
           expect(written.token).toEqual({ stream, offset: written.awaitOffset });
 
-          if (responseFirst)
+          if (responseFirst) {
             expect(compare(current(page)!.offsets[stream], written.token.offset)).toBeLessThan(0);
+          } else {
+            // Advance past the token while the mutation still awaits its response.
+            const newer = yield* write("POST", "projects", { name: "Beyond the token" });
+            expect(compare(newer.token.offset, written.token.offset)).toBeGreaterThan(0);
+            yield* until("replica passed the token", () => {
+              const result = current(page);
+
+              return (
+                result?.pending === true &&
+                compare(result.offsets[stream], written.token.offset) > 0
+              );
+            });
+          }
+
           expect(page.root.all(withClasses("issue-row", "pending")).length).toBeGreaterThan(0);
           yield* Deferred.succeed(gate, undefined);
           yield* until(
