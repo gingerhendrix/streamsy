@@ -1,6 +1,7 @@
 import type { Input } from "@streamsy/views";
 import { Predicate, Record, type Effect } from "effect";
 import type { Confirmation } from "./confirm.ts";
+import type { Failure } from "./failure.ts";
 import type { CollectionTx, Tx } from "./mutation.ts";
 import type { Replica, Writes, Write } from "./replica.ts";
 import type { PendingStatus } from "./status.ts";
@@ -14,6 +15,7 @@ export interface Pending {
   readonly started: number;
   epoch: number;
   readonly settle: Effect.Effect<void>;
+  readonly fail: (failure: Failure) => Effect.Effect<void>;
   readonly shutdown: Effect.Effect<void>;
   readonly dropped: Set<string>;
   state: PendingStatus["state"];

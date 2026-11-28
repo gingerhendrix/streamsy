@@ -31,7 +31,7 @@ import {
 } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { type Entry, type EntryHandle, createEntry } from "./circuit.ts";
-import { type Confirmation, reached } from "./confirm.ts";
+import { type Confirmation, reached, unknowable } from "./confirm.ts";
 import { Failure } from "./failure.ts";
 import type { Answer, Mutation, Settled } from "./mutation.ts";
 import { difference, type Pending, replay } from "./overlay.ts";
@@ -362,7 +362,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
     const changed = new Map<string, KeyChange>();
     const failedEntries = new Set<Entry>();
     const removed: Pending[] = [];
-    let removedFailure: Effect.Effect<void> | undefined;
+    const failed: Effect.Effect<void>[] = [];
     let replayFrom = pending.length;
     let server = 0;
     let frontierRows = 0;
@@ -417,6 +417,24 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
         const replica = replicas.get(id);
         const wrote = (tx.writes.get(id)?.size ?? 0) > 0;
 
+        const missing =
+          replica !== undefined && wrote ? unknowable(replica, confirmations) : undefined;
+
+        if (replica !== undefined && missing !== undefined) {
+          const failure = new Failure({
+            reason:
+              `Mutation ${tx.mutation} answered a token for ${Array.join(missing, ", ")}, ` +
+              `which ${replica.id} cannot confirm: State ${replica.source.state.key} ` +
+              `declares no Streamsy.frontier collection`,
+          });
+
+          lastFailure = failure;
+          failed.push(tx.fail(failure));
+          replayFrom = Math.min(replayFrom, index);
+
+          return false;
+        }
+
         if (replica !== undefined && reached(replica, confirmations, wrote, tx.epoch)) {
           tx.dropped.add(id);
           segmentsDropped++;
@@ -459,7 +477,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
         } else {
           replayFrom = Math.min(replayFrom, index);
           pending.splice(index, 1);
-          removedFailure = event.settle;
+          failed.push(event.settle);
 
           if (event.failure !== undefined) lastFailure = event.failure;
         }
@@ -508,7 +526,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
 
     // 4. Compute the keyed difference against each replica's visible rows.
     const differenceAt = diagnostics === undefined ? 0 : performance.now();
-    const overlayRebuilt = replayed > 0 || removed.length > 0 || removedFailure !== undefined;
+    const overlayRebuilt = replayed > 0 || removed.length > 0 || failed.length > 0;
     const changes = new Map<Replica, ReadonlyArray<LocalInputChange>>();
 
     for (const replica of replicas.values()) {
@@ -656,9 +674,9 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
 
     for (const tx of removed) yield* tx.settle;
 
-    if (removedFailure !== undefined) yield* removedFailure;
+    for (const settle of failed) yield* settle;
 
-    if (removed.length > 0 || removedFailure !== undefined) {
+    if (removed.length > 0 || failed.length > 0) {
       let oldest = Number.POSITIVE_INFINITY;
 
       for (const tx of pending) oldest = Math.min(oldest, tx.epoch);
@@ -824,6 +842,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
       started: yield* Clock.currentTimeMillis,
       epoch: 0,
       settle: Deferred.succeed(done, undefined),
+      fail: (failure) => Deferred.fail(done, failure),
       shutdown: Effect.suspend(() => Deferred.fail(done, closedFailure())),
       dropped: new Set(),
       state: "sending",

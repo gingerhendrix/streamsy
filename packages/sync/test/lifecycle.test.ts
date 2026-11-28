@@ -613,6 +613,55 @@ test("unsupported receipts, defects, and interrupted sends settle with Failure",
     }),
   ));
 
+test("a token that a written replica can never know fails the mutation and reverts its rows", () =>
+  withMemory(
+    Effect.gen(function* () {
+      yield* (yield* Items).create(params);
+      const engine = yield* Sync.Engine;
+      const entry = yield* engine.entry(all, params);
+      yield* first(entry);
+
+      // Items declares no Streamsy.frontier collection, so only its own stream's offsets reach it.
+      const foreign = Sync.mutation({
+        name: "foreign-token",
+        optimistic: (tx) => tx.at(Items, params).item.upsert({ id: "i1", total: 4 }),
+        send: () => Effect.succeed({ stream: "events/a", offset: "0000000000000001" }),
+      });
+
+      const failure = yield* Effect.flip(engine.mutate(foreign, {}));
+      expect(failure).toBeInstanceOf(Sync.Failure);
+      expect(failure.reason).toContain("events/a");
+      expect(failure.reason).toContain(
+        `State ${Items.key} declares no Streamsy.frontier collection`,
+      );
+      expect(yield* first(entry)).toMatchObject({ rows: [], pending: false });
+      expect(yield* engine.status).toMatchObject({ pending: [], lastFailure: failure });
+
+      // A Txid beside the foreign token can still confirm, so the mutation stays pending.
+      const gate = yield* Deferred.make<void>();
+
+      const either = Sync.mutation({
+        name: "foreign-token-or-txid",
+        optimistic: (tx) => tx.at(Items, params).item.upsert({ id: "i1", total: 5 }),
+        send: (_args, { txid }) =>
+          Effect.andThen(Deferred.await(gate), put(5, txid)).pipe(
+            Effect.as([
+              { stream: "events/a", offset: "0000000000000001" },
+              Sync.Txid.make({ txid }),
+            ]),
+          ),
+      });
+
+      const caller = yield* engine.mutate(either, {}).pipe(Effect.forkChild);
+      yield* first(entry, (result) => result.pending);
+      yield* Deferred.succeed(gate, undefined);
+      expect(Exit.isSuccess(yield* Fiber.await(caller))).toBe(true);
+      expect(yield* first(entry)).toMatchObject({ rows: [{ id: "i1", total: 5 }], pending: false });
+
+      yield* entry.release;
+    }),
+  ));
+
 class Labels extends Streamsy.state<Labels>()("SyncTest/Labels", "labels/:library", {
   params: { library: Schema.String },
   collections: {
