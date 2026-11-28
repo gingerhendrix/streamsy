@@ -1,7 +1,14 @@
 import type { StreamRoute } from "@streamsy/core/protocol";
 import { View, type Input, type ParameterExpressions, type Relation } from "@streamsy/views";
 import { Effect, Predicate, Record, Schema } from "effect";
-import type { LocalCircuit, LocalHost, ViewFault, ViewDataFault } from "@streamsy/views";
+import type {
+  LocalCircuit,
+  LocalHost,
+  LocalOutputChange,
+  ViewFault,
+  ViewDataFault,
+} from "@streamsy/views";
+import { outputRows } from "./output-rows.ts";
 import type { SeedRow } from "./table.ts";
 
 type ReaderView = Pick<Relation<unknown>, "expression" | "inputs" | "rowType"> & {
@@ -30,6 +37,7 @@ export interface Result<A> {
 
 export interface QueryCircuit<A> extends Pick<LocalCircuit<Views>, "apply" | "close" | "seeded"> {
   readonly rows: () => A;
+  readonly snapshotRows: (delta: ReadonlyArray<LocalOutputChange>) => A;
 }
 
 export interface Query<A, B> {
@@ -62,6 +70,7 @@ export function query<C extends ArgCodecs>(
 ): Query<Args<C>, unknown> {
   const inputs = new Map<Input, Set<string>>();
   const single = "view" in definition;
+  let names: ReadonlyArray<string> = [];
 
   const select = single
     ? (params: Expressions<C>): Views => ({
@@ -82,6 +91,7 @@ export function query<C extends ArgCodecs>(
       // describes the decoded argument passed to this definition's open method.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Local parameters are never decoded by Views.
       const views = select(params as Expressions<C>);
+      names = Record.keys(views);
 
       for (const relation of Record.values(views))
         for (const { state, collection } of relation.inputs.values()) {
@@ -100,10 +110,20 @@ export function query<C extends ArgCodecs>(
     inputs,
     open: (host, args, seed) =>
       local.open(host, args, { seed }).pipe(
-        // Keep the single-view output in the same shape at every result.
-        Effect.map((circuit) =>
-          single ? { ...circuit, rows: () => circuit.rows().rows } : circuit,
-        ),
+        Effect.map((circuit) => {
+          const snapshot = outputRows(names);
+
+          return {
+            ...circuit,
+            // Keep the single-view output in the same shape at every result.
+            rows: () => (single ? circuit.rows().rows : circuit.rows()),
+            snapshotRows: (delta: ReadonlyArray<LocalOutputChange>) => {
+              const rows = snapshot(delta);
+
+              return single ? rows.rows : rows;
+            },
+          };
+        }),
       ),
   };
 }

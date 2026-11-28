@@ -1,6 +1,6 @@
 import { compare, StreamAddress, type Streamsy, ZERO_OFFSET } from "@streamsy/core";
 import { Streams, StreamsReader } from "@streamsy/core/protocol";
-import { View, type Input, type LocalInputChange } from "@streamsy/views";
+import { View, type Input, type LocalInputChange, type LocalOutputChange } from "@streamsy/views";
 import {
   Array,
   Cause,
@@ -463,7 +463,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
 
     // 5. All circuit calls in this transition share one host draft.
     const circuitAt = diagnostics === undefined ? 0 : performance.now();
-    const updated = new Set<Entry>();
+    const outputs = new Map<Entry, ReadonlyArray<LocalOutputChange>>();
     const work = new Map<Entry, LocalInputChange[]>();
 
     for (const entry of entries.values()) {
@@ -495,15 +495,15 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
           }
 
           for (const [entry, input] of work) {
-            const count = yield* entry.apply(input);
+            const delta = yield* entry.apply(input);
             circuitsRun++;
 
             if (entry.failure !== undefined) failedEntries.add(entry);
 
-            if (count === 0) continue;
+            if (delta.length === 0) continue;
 
-            outputChanges += count;
-            updated.add(entry);
+            outputChanges += delta.length;
+            outputs.set(entry, delta);
           }
         }),
       );
@@ -512,8 +512,10 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
 
     if (closing !== undefined) entries.delete(closing.key);
 
+    const updated: Entry[] = [];
+
     for (const entry of entries.values())
-      if (entry.refresh(pending, updated.has(entry))) updated.add(entry);
+      if (entry.refresh(pending, outputs.get(entry))) updated.push(entry);
 
     for (const entry of failedEntries) entry.snapshot = undefined;
 

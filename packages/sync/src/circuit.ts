@@ -1,4 +1,10 @@
-import type { LocalHost, LocalInputChange, ViewDataFault, ViewFault } from "@streamsy/views";
+import type {
+  LocalHost,
+  LocalInputChange,
+  LocalOutputChange,
+  ViewDataFault,
+  ViewFault,
+} from "@streamsy/views";
 import {
   Array,
   Effect,
@@ -102,20 +108,17 @@ export class Entry {
   apply(changes: ReadonlyArray<LocalInputChange>) {
     const circuit = this.circuit;
 
-    if (circuit === undefined) return Effect.succeed(0);
+    if (circuit === undefined) return Effect.succeed([]);
 
     const fail = (cause: ViewFault | ViewDataFault) =>
       Effect.sync(() => {
         this.failure = circuitFailure(this.key, cause);
-      }).pipe(Effect.andThen(Effect.suspend(() => this.close())), Effect.as(0));
+      }).pipe(Effect.andThen(Effect.suspend(() => this.close())), Effect.as([]));
 
-    return circuit.apply(changes).pipe(
-      Effect.map((delta) => delta.length),
-      Effect.catchTags({ ViewFault: fail, ViewDataFault: fail }),
-    );
+    return circuit.apply(changes).pipe(Effect.catchTags({ ViewFault: fail, ViewDataFault: fail }));
   }
 
-  refresh(pending: ReadonlyArray<Pending>, rowsChanged: boolean) {
+  refresh(pending: ReadonlyArray<Pending>, delta: ReadonlyArray<LocalOutputChange> | undefined) {
     if (this.circuit === undefined || this.failure !== undefined) return false;
 
     const previous = this.snapshot;
@@ -128,7 +131,7 @@ export class Entry {
       return false;
     });
 
-    if (previous !== undefined && !rowsChanged && previous.pending === hasPending) {
+    if (previous !== undefined && delta === undefined && previous.pending === hasPending) {
       let changed = false;
 
       for (const replica of this.sources.keys())
@@ -138,7 +141,7 @@ export class Entry {
     }
 
     this.snapshot = {
-      rows: previous !== undefined && !rowsChanged ? previous.rows : this.circuit.rows(),
+      rows: this.circuit.snapshotRows(delta ?? (previous === undefined ? this.circuit.seeded : [])),
       pending: hasPending,
       offsets: Object.freeze(
         Record.fromEntries(
