@@ -1,12 +1,24 @@
 /* oxlint-disable effecttsgo/experimental-api-usage -- Test the pinned experimental Effect UI API. */
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each test owns a complete mounted runtime. */
-import { Command, Component, UiSchema } from "@effect/ui";
+import { Command, Component, Query, UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "@effect/ui/html/testing";
 import { Locator, Story, TestHost } from "@effect/ui/testing";
 import { DurableState, MemoryStorage, Streamsy, TransportFault } from "@streamsy/core";
 import { View } from "@streamsy/views";
-import { Array, Config, Deferred, Effect, Layer, Option, Schedule, Schema } from "effect";
+import {
+  Array,
+  Cause,
+  Config,
+  Deferred,
+  Effect,
+  Layer,
+  Option,
+  Order,
+  Schedule,
+  Schema,
+  Stream,
+} from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { TestClock } from "effect/testing";
 import { expect, expectTypeOf, test } from "vitest";
@@ -156,7 +168,7 @@ const append = (state: Items["Service"], id: string, txid = id) =>
     ]),
   );
 
-const options = { streams, queries: [Board, Counts], sweep: 25, linger: 50 } as const;
+const options = { streams, queries: [Board, Counts], linger: 50 } as const;
 
 const mount = (transport?: "refuse" | "retry" | "offline") =>
   Effect.gen(function* () {
@@ -264,6 +276,88 @@ test("Live.layer and Live.layerMemory name each registered query service", () =>
     Layer.Layer<Sync.Engine | Live.Status | Board | Counts, never, Items>
   >();
 });
+
+test("Live.layer takes no sweep option", () => {
+  // @ts-expect-error The stream queries follow their entries, so there is nothing to sweep.
+  Live.layer({ ...options, sweep: 25 });
+});
+
+/** Polls a cache read until it matches, on the real clock. */
+const until = <A, E, R>(read: Effect.Effect<A, E, R>, matches: (value: A) => boolean) =>
+  read.pipe(Effect.repeat({ schedule: Schedule.spaced(5), until: matches }), Effect.timeout(2000));
+
+test("a lost replica fails Live.Query with its typed error and the next ask opens a new entry", () =>
+  Effect.gen(function* () {
+    const kill = yield* Deferred.make<void>();
+    let killed = false;
+
+    // The first long poll dies once released. Later followers read the stream as usual.
+    const wire = Layer.effect(
+      Items,
+      Effect.map(Items, (state) => ({
+        ...state,
+        wire: {
+          ...state.wire,
+          readNext: (id, request) =>
+            killed
+              ? state.wire.readNext(id, request)
+              : Effect.andThen(
+                  Deferred.await(kill),
+                  Effect.suspend(() => {
+                    killed = true;
+
+                    return Effect.die(new Error("follower gone"));
+                  }),
+                ),
+        },
+      })),
+    ).pipe(Layer.provide(MemoryStorage.layer(streams)));
+
+    const layer = Layer.merge(
+      Live.layer({ streams, queries: [Board, Counts] }).pipe(Layer.provideMerge(wire)),
+      Query.layer(),
+    );
+
+    yield* Effect.gen(function* () {
+      const state = yield* Items;
+      yield* state.create(params);
+      yield* append(state, "confirmed");
+      const engine = yield* Sync.Engine;
+
+      yield* Board.changes(props).pipe(Stream.runDrain, Effect.forkScoped);
+
+      expect((yield* Board.get(props)).rows).toEqual([{ id: "confirmed", board: props.board }]);
+      yield* Deferred.succeed(kill, undefined);
+
+      const lost = yield* until(Board.peek(props), AsyncResult.isFailure);
+
+      const failure = AsyncResult.isFailure(lost)
+        ? Option.getOrUndefined(Cause.findErrorOption(lost.cause))
+        : undefined;
+
+      expect(failure).toBeInstanceOf(Sync.Failure);
+      expect(failure?.reason).toBe(`Follower failed for ${address.id}`);
+      expect((yield* engine.status).lastFailure).toMatchObject({ reason: failure?.reason });
+
+      // The failure closed the stream and released its entry. The next ask opens a new one.
+      expect((yield* Board.get(props)).rows).toEqual([{ id: "confirmed", board: props.board }]);
+      yield* append(state, "after-loss");
+
+      const fresh = yield* until(
+        Board.peek(props),
+        (result) => AsyncResult.isSuccess(result) && result.value.rows.length === 2,
+      );
+
+      expect(
+        AsyncResult.isSuccess(fresh) &&
+          Array.sort(
+            Array.map(fresh.value.rows, ({ id }) => id),
+            Order.String,
+          ),
+      ).toEqual(["after-loss", "confirmed"]);
+      expect((yield* engine.status).online).toBe(true);
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.scoped, Effect.runPromise));
 
 test("Story can resolve a Live mutation and Scene can supply decoded rows", () =>
   Effect.scoped(

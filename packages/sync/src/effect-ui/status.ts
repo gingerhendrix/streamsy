@@ -1,5 +1,5 @@
 import { Query } from "@effect/ui";
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Stream } from "effect";
 import { Engine } from "../engine.ts";
 import { Failure } from "../failure.ts";
 import { cacheFailure } from "./failure.ts";
@@ -20,21 +20,20 @@ const StatusValue = Schema.Struct({
   lastFailure: Schema.UndefinedOr(Failure),
 });
 
-export class Status extends Query.Service<Status>()("@streamsy/sync/effect-ui/Status", {
-  args: {},
+export class Status extends Query.StreamService<Status>()("@streamsy/sync/effect-ui/Status", {
   success: StatusValue,
-  error: Schema.Never,
-  staleTime: "Infinity",
 }) {
+  /** The engine status now, then again after each commit. */
   static readonly layer = this.toLayer(
-    Effect.map(
-      Engine,
-      (engine) => () =>
-        Effect.map(engine.status, (status) =>
-          status.lastFailure === undefined
-            ? status
-            : { ...status, lastFailure: cacheFailure(status.lastFailure) },
-        ),
-    ),
+    Effect.map(Engine, (engine) => {
+      const read = Effect.map(engine.status, (status) =>
+        status.lastFailure === undefined
+          ? status
+          : { ...status, lastFailure: cacheFailure(status.lastFailure) },
+      );
+
+      return () =>
+        Stream.concat(Stream.fromEffect(read), engine.commits.pipe(Stream.mapEffect(() => read)));
+    }),
   );
 }

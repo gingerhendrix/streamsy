@@ -1,6 +1,5 @@
 import { Query as UiQuery } from "@effect/ui";
-import { Array, Effect, Option, Schema, Stream, type Duration, type Layer } from "effect";
-import type { EntryHandle } from "../circuit.ts";
+import { Effect, Option, Schema, Stream, type Duration, type Layer } from "effect";
 import { Engine } from "../engine.ts";
 import { Failure } from "../failure.ts";
 import {
@@ -14,7 +13,6 @@ import {
   type Views,
 } from "../query.ts";
 import { cacheFailure } from "./failure.ts";
-import { Registry, type Watched } from "./registry.ts";
 
 export type Result<Row> = SyncResult<ReadonlyArray<Row>>;
 
@@ -25,32 +23,14 @@ type Options<C extends Codecs> = {
   readonly idleTimeToLive?: Duration.Input;
 };
 
-interface LiveQuery<Self, Name extends string, A extends Schema.Top, R> extends UiQuery.Service<
+interface LiveQuery<
   Self,
-  Name,
-  A,
-  Schema.Codec<SyncResult<R>>,
-  typeof Failure
-> {
-  readonly liveLayer: Layer.Layer<Self, never, Engine | Registry>;
+  Name extends string,
+  A extends Schema.Top,
+  R,
+> extends UiQuery.StreamService<Self, Name, A, Schema.Codec<SyncResult<R>>, typeof Failure> {
+  readonly liveLayer: Layer.Layer<Self, never, Engine>;
 }
-
-const first = <R>(entry: EntryHandle<R>) =>
-  Effect.flatMap(entry.current, (current) =>
-    Option.match(current, {
-      onSome: Effect.succeed,
-      onNone: () =>
-        entry.results.pipe(
-          Stream.runHead,
-          Effect.flatMap(
-            Option.match({
-              onSome: Effect.succeed,
-              onNone: () => Effect.fail(new Failure({ reason: "Live query entry closed" })),
-            }),
-          ),
-        ),
-    }),
-  );
 
 const makeQuery =
   <Self>() =>
@@ -63,69 +43,34 @@ const makeQuery =
     // for Story and devtools, without a second row decoder.
     const success = Schema.make<Schema.Codec<SyncResult<R>>>(Schema.Unknown.ast);
 
-    const base = UiQuery.Service<Self>()(name, {
+    const base = UiQuery.StreamService<Self>()(name, {
       args: options.args,
       success,
       error: Failure,
-      staleTime: "Infinity",
       idleTimeToLive: options.idleTimeToLive,
     });
 
+    // Each stream holds one engine entry until the cache closes it: on eviction,
+    // invalidation or a failure. A later ask opens a new stream and a new entry.
     const liveLayer = base.toLayer(
-      Effect.gen(function* () {
-        const engine = yield* Engine;
-        const registry = yield* Registry;
+      Effect.map(
+        Engine,
+        (engine) => (args) =>
+          Stream.unwrap(
+            Effect.gen(function* () {
+              const handle = yield* Effect.acquireRelease(
+                // SAFETY: Both services read the same decoded argument fields.
+                // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Effect UI's generic args type is conditional.
+                engine.entry(definition, args as Args<C>),
+                (entry) => entry.release,
+              );
 
-        const watched: (Watched & {
-          readonly target: UiQuery.EntryTarget;
-          readonly handle: EntryHandle<R>;
-        })[] = [];
+              const current = yield* handle.current;
 
-        return (args) =>
-          Effect.gen(function* () {
-            const selected = yield* registry.lock.withPermit(
-              Effect.uninterruptible(
-                Effect.gen(function* () {
-                  const existing = Array.findFirst(watched, ({ target }) =>
-                    UiQuery.invalidatesEntry({ invalidates: [target] }, base, args),
-                  );
-
-                  if (Option.isSome(existing)) return existing.value;
-
-                  // SAFETY: Both services read the same decoded argument fields.
-                  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Effect UI's generic args type is conditional.
-                  const handle = yield* engine.entry(definition, args as Args<C>);
-
-                  const entry: (typeof watched)[number] = {
-                    target: base.entry(args),
-                    handle,
-                    read: undefined,
-                    current: handle.current,
-                    dirty: false,
-                    key: handle.key,
-                    invalidate: base.invalidate(args),
-                    peek: base.peek(args),
-                    release: Effect.sync(() => {
-                      const index = watched.indexOf(entry);
-
-                      if (index >= 0) watched.splice(index, 1);
-                    }).pipe(Effect.andThen(handle.release)),
-                  };
-
-                  watched.push(entry);
-                  registry.add(entry);
-
-                  return entry;
-                }),
-              ),
-            );
-
-            const result = yield* first(selected.handle).pipe(Effect.mapError(cacheFailure));
-            selected.read = result;
-
-            return result;
-          });
-      }),
+              return Stream.concat(Stream.fromIterable(Option.toArray(current)), handle.results);
+            }),
+          ).pipe(Stream.mapError(cacheFailure)),
+      ),
     );
 
     return Object.assign(base, { liveLayer });
