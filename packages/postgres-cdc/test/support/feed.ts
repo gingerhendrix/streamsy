@@ -1,7 +1,7 @@
 import { Context, Effect, Layer, Queue, Stream } from "effect";
-import { PgAdmin, type Inspection } from "./admin.ts";
-import { ReplicationFeed, type Message } from "./replication.ts";
-import { ReplicationDisconnected } from "./errors.ts";
+import { PgAdmin, type Inspection } from "../../src/admin.ts";
+import { ReplicationFeed, type Message } from "../../src/replication.ts";
+import { ReplicationDisconnected } from "../../src/errors.ts";
 
 export class TestFeed extends Context.Service<
   TestFeed,

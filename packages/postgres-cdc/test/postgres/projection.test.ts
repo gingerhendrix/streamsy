@@ -16,7 +16,7 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
-import { PostgresCdc } from "../../src/cdc.ts";
+import { PostgresCdc } from "../../src/run.ts";
 import { projectCounts } from "../../examples/project-counts.ts";
 import { assertLogicalUrl, logicalUrl } from "../support/postgres.ts";
 

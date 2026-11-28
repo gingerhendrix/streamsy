@@ -9,7 +9,7 @@ import {
   type PgRow,
   type Row,
   type Table,
-} from "./config.ts";
+} from "./options.ts";
 import { DecodePoison, RelationChanged, UnchangedToast, UnsupportedKey } from "./errors.ts";
 
 // oxlint-disable-next-line anti-slop/no-unknown-parameters -- pg-types boundary: validate each decoded value before it enters JSON output.

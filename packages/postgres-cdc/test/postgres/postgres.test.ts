@@ -14,7 +14,7 @@ import { routes, Streams } from "@streamsy/core/protocol";
 import { RemoteStreams } from "@streamsy/core/remote";
 import { Serve } from "@streamsy/serve";
 import { BunStorage } from "@streamsy/storage/bun";
-import { PostgresCdc, consume, type CdcConfig } from "../../src/cdc.ts";
+import { PostgresCdc, consume, type CdcConfig } from "../../src/run.ts";
 import {
   Array,
   Effect,
@@ -29,7 +29,7 @@ import {
 } from "effect";
 import { FetchHttpClient, HttpServer } from "effect/http";
 import { dataAddress, type Event } from "../../src/changes.ts";
-import type { Row } from "../../src/config.ts";
+import type { Row } from "../../src/options.ts";
 import { PgAdmin, adminLayer } from "../../src/admin.ts";
 import { CdcOutput, outputLayer } from "../../src/output.ts";
 import { encodePosition } from "../../src/position.ts";

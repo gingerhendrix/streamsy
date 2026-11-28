@@ -1,7 +1,7 @@
 import { PgClient } from "@effect/sql-pg";
 import { Array, Effect, Redacted, Schema } from "effect";
-import type { CdcConfig, PgRow, Table } from "./config.ts";
-import { quoteIdentifier } from "./config.ts";
+import type { CdcConfig, PgRow, Table } from "./options.ts";
+import { quoteIdentifier } from "./options.ts";
 import { PostgresUnavailable } from "./errors.ts";
 import type { ExportedSnapshot } from "./replication.ts";
 

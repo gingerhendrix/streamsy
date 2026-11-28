@@ -22,13 +22,13 @@ import {
   Array,
   Schedule,
 } from "effect";
-import { PostgresCdc, cdcLayer } from "../../src/cdc.ts";
+import { PostgresCdc, cdcLayer } from "../../src/run.ts";
 import { adminLayer } from "../../src/admin.ts";
 import { ReplicationFeed, replicationLayer } from "../../src/replication.ts";
 import { CdcOutput, outputLayer } from "../../src/output.ts";
 import { dataAddress, type Event } from "../../src/changes.ts";
 import { lsnValue } from "../../src/position.ts";
-import type { CdcConfig, Row } from "../../src/config.ts";
+import type { CdcConfig, Row } from "../../src/options.ts";
 import { assertLogicalUrl, logicalUrl, scratch } from "../support/postgres.ts";
 
 const sourceUrl = logicalUrl;

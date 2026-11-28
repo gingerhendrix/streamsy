@@ -6,8 +6,8 @@ import {
   type Pgoutput,
   type ReplicationClientConfig,
 } from "pg-logical-replication";
-import type { CdcConfig } from "./config.ts";
-import { quoteIdentifier } from "./config.ts";
+import type { CdcConfig } from "./options.ts";
+import { quoteIdentifier } from "./options.ts";
 import { PostgresUnavailable, ReplicationDisconnected } from "./errors.ts";
 
 export type Message =

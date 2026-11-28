@@ -9,9 +9,9 @@ import {
 } from "@streamsy/core";
 import { Streams } from "@streamsy/core/protocol";
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Queue, Schema, Stream } from "effect";
-import { consume } from "../src/cdc.ts";
+import { consume } from "../src/run.ts";
 import { ReplicationFeed, type Message } from "../src/replication.ts";
-import { TestFeed, testFeedLayer } from "../src/testing.ts";
+import { TestFeed, testFeedLayer } from "./support/feed.ts";
 import { CdcOutput, outputLayer } from "../src/output.ts";
 import { config, projects, labels, relation, begin, commit } from "./support/fixtures.ts";
 

@@ -1,8 +1,8 @@
 import { DurableState, StreamAddress } from "@streamsy/core";
 import { Streams, type StreamsReader, type StreamsWriter } from "@streamsy/core/protocol";
 import { Array, Context, Effect, Layer, Schema } from "effect";
-import type { CdcConfig, Table } from "./config.ts";
-import { streamId } from "./config.ts";
+import type { CdcConfig, Table } from "./options.ts";
+import { streamId } from "./options.ts";
 import { dataAddress, type Event } from "./changes.ts";
 import { encodePosition } from "./position.ts";
 

@@ -16,7 +16,7 @@ import {
 
 import { adminLayer, PgAdmin } from "./admin.ts";
 import { mapChange, mapRow, rowKey, type Pending } from "./changes.ts";
-import { collectionName, CdcConfig, tableName, type Table } from "./config.ts";
+import { collectionName, CdcConfig, tableName, type Table } from "./options.ts";
 import { ReplicationDisconnected, TransactionTooLarge } from "./errors.ts";
 import {
   CdcOutput,
@@ -331,4 +331,4 @@ export const cdcLayer = (config: CdcConfig) =>
     }),
   );
 
-export type { CdcConfig, TableConfig } from "./config.ts";
+export type { CdcConfig, TableConfig } from "./options.ts";

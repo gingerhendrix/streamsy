@@ -1,7 +1,7 @@
 import { PgClient } from "@effect/sql-pg";
 import { Array, Context, Effect, Layer, Option, Redacted, Schema, String } from "effect";
-import type { CdcConfig, Table } from "./config.ts";
-import { tableName } from "./config.ts";
+import type { CdcConfig, Table } from "./options.ts";
+import { tableName } from "./options.ts";
 import { PostgresUnavailable, PublicationMismatch, UnsupportedKey } from "./errors.ts";
 
 const Published = Schema.Array(

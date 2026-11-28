@@ -19,9 +19,9 @@ import {
 } from "effect";
 import { PgAdmin } from "../src/admin.ts";
 import { ReplicationFeed } from "../src/replication.ts";
-import { runOnce, type CdcStatus } from "../src/cdc.ts";
+import { runOnce, type CdcStatus } from "../src/run.ts";
 import { CdcOutput, outputLayer } from "../src/output.ts";
-import { adminFixture, TestFeed, testFeedLayer } from "../src/testing.ts";
+import { adminFixture, TestFeed, testFeedLayer } from "./support/feed.ts";
 import { config, projects, labels } from "./support/fixtures.ts";
 import { replaceCopySnapshot } from "./support/snapshot.ts";
 
