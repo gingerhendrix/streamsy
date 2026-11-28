@@ -5,6 +5,7 @@ import { type Streamsy } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import { resolveOutputs, type RoutedMap, type Services } from "./outputs.ts";
 import { validateAccepted, type AcceptedOutput } from "./accepted.ts";
+import { FrontierOutputs, validateFrontier } from "./frontier.ts";
 import type { WakeAt } from "./wake-at.ts";
 import { supportsPrepare } from "./commit/range.ts";
 import * as Commit from "./commit.ts";
@@ -359,6 +360,7 @@ export interface BuildDefinition extends Omit<
   "accepted"
 > {
   readonly accepted?: AcceptedOutput | undefined;
+  readonly frontier?: true;
   readonly commit?: Commit.Commit<any, never, any>;
   readonly state?: StateDefinition<any, any, any>;
   readonly outputs?: RoutedMap;
@@ -398,6 +400,12 @@ export const build = (
   rejectProjectionVersion(definition.id, definition);
   const commit = definition.commit ?? Commit.checkpoint;
   const outputs = definition.outputs ?? {};
+  const frontier = definition.frontier === true ? validateFrontier(outputs, commit) : undefined;
+
+  if (frontier !== undefined && (kind === "fold" || kind === "process"))
+    throw new RangeError(
+      "frontier requires Projection.emit, Projection.mapAccum or Projection.mapAccumBatch",
+    );
 
   for (const output of Record.values(outputs)) {
     validateGenerationParam(output, definition.params);
@@ -474,6 +482,8 @@ export const build = (
       Object.assign(bound, { [GenerationOutputs]: generationOutputs });
 
     if (routed.size > 0) Object.assign(bound, { [RoutedOutputs]: routed });
+
+    if (frontier !== undefined) Object.assign(bound, { [FrontierOutputs]: frontier });
 
     return bound;
   });

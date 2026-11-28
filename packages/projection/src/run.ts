@@ -1,4 +1,5 @@
 import { acceptedOutput, acceptedResult } from "./accepted.ts";
+import { frontierOutputs, frontierResult } from "./frontier.ts";
 /* oxlint-disable typescript/no-misused-spread -- CheckpointRecord and Range are Schema.Struct plain data records. */
 import { Array, Clock, Effect, Option, Record } from "effect";
 import {
@@ -240,22 +241,30 @@ const step = Effect.fn("Projection.pass")(function* <
     projection.process(batch, unit, before.record.state, prepared, context?.attempt ?? 1),
   ).pipe(
     Effect.map((value) => {
-      if (projection.accepted === undefined) return value;
+      const frontier = frontierOutputs(projection);
 
-      // SAFETY: build validates an output-writing Commit before accepted is installed.
+      if (projection.accepted === undefined && frontier === undefined) return value;
+
+      // SAFETY: build validates an output-writing Commit before installing kernel outputs.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The kernel adds outputs while retaining the handler's encoded state.
       const handled = value as Settled;
 
-      const output = acceptedOutput(
-        projection.accepted,
-        projection.inputs,
-        unit,
-        before.record.closed,
-      );
+      const withFrontier =
+        frontier === undefined
+          ? handled
+          : frontierResult(handled, frontier, projection.inputs, unit);
+
+      const enriched =
+        projection.accepted === undefined
+          ? withFrontier
+          : acceptedResult(
+              withFrontier,
+              acceptedOutput(projection.accepted, projection.inputs, unit, before.record.closed),
+            );
 
       // SAFETY: only the two built-in output Commit strategies consume this enriched result.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The encoded state and original output batches are retained by the adapter.
-      return acceptedResult(handled, output) as Result;
+      return enriched as Result;
     }),
     Effect.tap((value) =>
       Effect.sync(() => {
