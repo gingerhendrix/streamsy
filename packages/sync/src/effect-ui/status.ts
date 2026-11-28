@@ -2,6 +2,7 @@ import { Query } from "@effect/ui";
 import { Effect, Schema } from "effect";
 import { Engine } from "../engine.ts";
 import { Failure } from "../failure.ts";
+import { cacheFailure } from "./failure.ts";
 
 const StatusValue = Schema.Struct({
   online: Schema.Boolean,
@@ -25,5 +26,15 @@ export class Status extends Query.Service<Status>()("@streamsy/sync/effect-ui/St
   error: Schema.Never,
   staleTime: "Infinity",
 }) {
-  static readonly layer = this.toLayer(Effect.map(Engine, (engine) => () => engine.status));
+  static readonly layer = this.toLayer(
+    Effect.map(
+      Engine,
+      (engine) => () =>
+        Effect.map(engine.status, (status) =>
+          status.lastFailure === undefined
+            ? status
+            : { ...status, lastFailure: cacheFailure(status.lastFailure) },
+        ),
+    ),
+  );
 }

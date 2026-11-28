@@ -292,9 +292,11 @@ test("Play renders the optimistic row without flicker and releases the entry aft
         yield* app.engine.settled;
 
         const frames = app.play.root.frames().slice(start);
+
         const first = Option.getOrThrow(
           Array.findFirstIndex(frames, (frame) => frame.includes("{optimistic}")),
         );
+
         expect(Array.every(frames.slice(first), (frame) => frame.includes("{optimistic}"))).toBe(
           true,
         );

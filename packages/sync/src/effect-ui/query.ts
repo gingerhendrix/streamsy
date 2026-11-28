@@ -13,6 +13,7 @@ import {
   type ViewSpec,
   type Views,
 } from "../query.ts";
+import { cacheFailure } from "./failure.ts";
 import { Registry, type Watched } from "./registry.ts";
 
 export type Result<Row> = SyncResult<ReadonlyArray<Row>>;
@@ -119,7 +120,7 @@ const makeQuery =
               ),
             );
 
-            const result = yield* first(selected.handle);
+            const result = yield* first(selected.handle).pipe(Effect.mapError(cacheFailure));
             selected.read = result;
 
             return result;

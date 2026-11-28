@@ -4,6 +4,7 @@ import { Engine } from "../engine.ts";
 import { Failure } from "../failure.ts";
 import { mutation, type Answer, type Tx } from "../mutation.ts";
 import type { ArgCodecs, Args } from "../query.ts";
+import { cacheFailure } from "./failure.ts";
 
 type Send<A, E, R> = (args: A, context: { readonly txid: string }) => Effect.Effect<Answer, E, R>;
 
@@ -32,7 +33,8 @@ export const Mutation =
     const error = Schema.Union([options.error, Failure]);
     const base = Command.Service<Self>()(name, { args: options.args, success: Schema.Void, error });
     const commandLayer = base.toLayer.bind(base);
-    const isError = Schema.is(error);
+    const isRefusal = Schema.is(options.error);
+    const isFailure = Schema.is(Failure);
 
     const toLayer = <SE, R, LE, LR>(send: Send<A, SE, R> | Effect.Effect<Send<A, SE, R>, LE, LR>) =>
       commandLayer(
@@ -58,9 +60,15 @@ export const Mutation =
             // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Effect UI's generic args type is conditional.
             engine.mutate(definition, args as Args<C>).pipe(
               Effect.provideContext(context),
-              Effect.mapError((cause) =>
-                isError(cause) ? cause : new Failure({ reason: `Mutation ${name} failed`, cause }),
-              ),
+              Effect.mapError((cause) => {
+                if (isRefusal(cause)) return cause;
+
+                return cacheFailure(
+                  isFailure(cause)
+                    ? cause
+                    : new Failure({ reason: `Mutation ${name} failed`, cause }),
+                );
+              }),
             );
         }),
       );
