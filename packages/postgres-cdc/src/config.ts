@@ -5,7 +5,6 @@ export const ConnectionConfig = Schema.Struct({
   publication: Schema.String.check(Schema.isPattern(/^[a-z_][a-z0-9_]*$/)),
   slot: Schema.String.check(Schema.isPattern(/^[a-z_][a-z0-9_]*$/)),
   prefix: Schema.optionalKey(Schema.NonEmptyString),
-  layout: Schema.optionalKey(Schema.Literals(["publication", "table"])),
   maxTransactionChanges: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   pageSize: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100000 }))),
 });
@@ -55,8 +54,5 @@ export const collectionName = (table: { readonly schema?: string; readonly name:
   (table.schema ?? "public") === "public" ? table.name : tableName(table);
 
 export const streamId = (config: CdcConfig) => `${config.prefix ?? "pg"}.${config.publication}`;
-
-export const tableStreamId = (config: CdcConfig, table: TableConfig) =>
-  `${config.prefix ?? "pg"}.${tableName(table)}`;
 
 export const quoteIdentifier = (name: string) => `"${name.replaceAll('"', '""')}"`;

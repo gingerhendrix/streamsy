@@ -10,7 +10,7 @@ const Counts = Schema.Struct({
   byStatus: Schema.Record(Schema.String, Schema.Int),
 });
 
-// Input can be pg.app_changes (publication layout) or pg.public.projects (table layout).
+// Input is the connector's publication stream, for example pg.app_changes.
 // The collection name is independent of the stream id. Use a publication containing this table.
 export const projectCounts = (streamId: string, collection = "projects") => {
   class Projects extends Streamsy.state<Projects>()(`Example/Projects/${streamId}`, streamId, {

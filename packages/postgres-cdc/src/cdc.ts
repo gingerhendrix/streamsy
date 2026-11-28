@@ -7,7 +7,6 @@ import {
   Effect,
   Layer,
   Predicate,
-  Option,
   Schedule,
   Schema,
   Stream,
@@ -74,7 +73,6 @@ export const consume = Effect.fn("PostgresCdc.consume")(function* (
   let xid = "";
   let pending: Pending[] = [];
   let truncated = false;
-  const truncatedTables = new Set<string>();
   let changes = 0;
   let inTransaction = false;
   let durableLsn = session.startLsn ?? "0/0";
@@ -113,7 +111,6 @@ export const consume = Effect.fn("PostgresCdc.consume")(function* (
             xid = (message.xid >>> 0).toString();
             pending = [];
             truncated = false;
-            truncatedTables.clear();
             changes = 0;
             break;
           case "commit": {
@@ -122,46 +119,20 @@ export const consume = Effect.fn("PostgresCdc.consume")(function* (
             const position = encodePosition({ generation, lsn: message.commitEndLsn, phase: 1 });
             const timestamp = new Date(Number(message.commitTime) / 1000).toISOString();
 
-            if (output.tableOutputs) {
-              for (const [collection, target] of output.tableOutputs) {
-                const selected = Array.filter(pending, (item) => item.entry.type === collection);
-                const reset = truncatedTables.has(collection);
+            const entries = Array.map(pending, (item) => ({
+              ...item.entry,
+              headers: { txid: xid, timestamp },
+            }));
 
-                if (selected.length === 0 && !reset) continue;
-
-                const tableChanges = Array.map(selected, (item) => ({
-                  ...item.entry,
-                  headers: { txid: xid, timestamp },
-                }));
-
-                yield* target.append(
-                  position,
-                  DurableState.changes(
-                    target.address,
-                    { offset: position },
-                    reset ? [StreamAddress.reset(), ...tableChanges] : tableChanges,
-                  ),
-                  reset
-                    ? [undefined, ...Array.map(selected, (item) => item.operation)]
-                    : Array.map(selected, (item) => item.operation),
-                );
-              }
-            } else {
-              const entries = Array.map(pending, (item) => ({
-                ...item.entry,
-                headers: { txid: xid, timestamp },
-              }));
-
-              yield* output.append(
-                position,
-                DurableState.changes(
-                  output.address,
-                  { offset: position },
-                  truncated ? [StreamAddress.reset()] : entries,
-                ),
-                Array.map(pending, (item) => item.operation),
-              );
-            }
+            yield* output.append(
+              position,
+              DurableState.changes(
+                output.address,
+                { offset: position },
+                truncated ? [StreamAddress.reset()] : entries,
+              ),
+              Array.map(pending, (item) => item.operation),
+            );
 
             if (truncated) yield* options.beforeResetAck?.(message.commitEndLsn) ?? Effect.void;
             yield* session.acknowledge(message.commitEndLsn);
@@ -174,23 +145,8 @@ export const consume = Effect.fn("PostgresCdc.consume")(function* (
           }
 
           case "truncate":
-            if (output.tableOutputs) {
-              for (const relation of message.relations) {
-                const table = Option.getOrUndefined(
-                  Array.findFirst(tables, (candidate) => candidate.oid === relation.relationOid),
-                );
-
-                if (!table) continue;
-                const collection = collectionName(table);
-                truncatedTables.add(collection);
-                // Earlier writes to this table were erased by TRUNCATE; retain later writes.
-                pending = Array.filter(pending, (item) => item.entry.type !== collection);
-              }
-            } else {
-              truncated = true;
-              pending = [];
-            }
-
+            truncated = true;
+            pending = [];
             break;
           default:
             pending.push(...(yield* mapChange(tables, message)));
@@ -217,7 +173,6 @@ export const runOnce = Effect.fn("PostgresCdc.runOnce")(function* (
   const resume =
     previous?.phase === "streaming" &&
     inspection.slot !== undefined &&
-    (previous.layout ?? "publication") === (config.layout ?? "publication") &&
     JSON.stringify(names) === JSON.stringify(previous.tables);
 
   const data = yield* output.open(inspection.tables);
@@ -235,7 +190,6 @@ export const runOnce = Effect.fn("PostgresCdc.runOnce")(function* (
       consistentPoint: "", // Intent only: no exported snapshot exists yet.
       phase: "snapshotting",
       tables: names,
-      layout: config.layout ?? "publication",
     });
 
     if (inspection.slot) yield* admin.dropSlot();
@@ -249,7 +203,6 @@ export const runOnce = Effect.fn("PostgresCdc.runOnce")(function* (
           consistentPoint: snapshot.lsn,
           phase: "snapshotting",
           tables: names,
-          layout: config.layout ?? "publication",
         };
 
         yield* output.writeStatus(initial);
@@ -304,7 +257,6 @@ export const runOnce = Effect.fn("PostgresCdc.runOnce")(function* (
           generation: initial.generation,
           consistentPoint: initial.consistentPoint,
           tables: initial.tables,
-          layout: initial.layout,
           phase: "streaming" as const,
         };
       }),
@@ -325,7 +277,6 @@ export const runOnce = Effect.fn("PostgresCdc.runOnce")(function* (
         slot: saved.slot,
         generation: saved.generation,
         tables: saved.tables,
-        layout: saved.layout,
         phase: "snapshotting",
         consistentPoint: lsn,
       }),

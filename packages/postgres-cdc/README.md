@@ -2,8 +2,7 @@
 
 Private Bun-first Postgres logical replication source for Streamsy 0.9. It copies a
 publication at one exported snapshot, then appends committed transactions to
-Durable State streams. Publication layout is the default; table layout writes
-one stream per table. Single-column primary keys are required.
+one Durable State stream per publication. Single-column primary keys are required.
 
 ## Postgres setup
 
@@ -66,7 +65,6 @@ const connector = PostgresCdc.layer({
   prefix: "pg", // default
   maxTransactionChanges: 100000, // default, positive integer
   pageSize: 1000, // default, between 1 and 100000
-  layout: "publication", // default; or "table" for one stream per table
 }).pipe(Layer.provide(storage));
 
 // At the executable edge, keep the layer's scope open for the process lifetime.
@@ -85,13 +83,6 @@ The output stream is `<prefix>.<publication>`, here `pg.app_changes`. Each table
 is a collection named `table` in public, or `schema.table` elsewhere. Declare a
 matching `StreamAddress.state` with each collection's schema and primary-key field
 to read it through `Streams` and fold it with `DurableState.materialize`.
-
-With `layout: "table"`, ids are `<prefix>.<schema>.<table>`, for example
-`pg.public.projects` and `pg.public.labels`. Each stream contains only its table
-collection, with the same collection name as publication layout. Each table
-stream gets its own snapshot-start, pages and snapshot-end. Snapshot positions
-share a consistent point and generation; page numbers increase across the copy.
-The status stream remains `pg.app_changes.__cdc` in either layout.
 
 Each table config accepts `schema` (default public), `name`, an optional
 `map(row)` returning a JSON dictionary, and an optional `valueSchema` validating
@@ -115,13 +106,8 @@ include `old_value`; DEFAULT deletes have only a key.
 Primary-key value changes emit a delete of the old key followed by an update
 upsert of the new row in the same append. FULL supplies `old_value` on that delete.
 
-In publication layout, one Postgres transaction is one append across all
-collections, atomic for readers. In table layout, a transaction touching N tables
-is N appends with the same sequence, one per touched stream. Commit order is
-preserved within each stream, but cross-table transactions are not atomic for
-readers. A crash between appends leaves streams temporarily at different
-positions; redelivery skips streams already at that sequence and appends to the
-others. Each append uses the same position for `Stream-Seq` and `headers.offset`:
+One Postgres transaction is one append across all collections, atomic for
+readers. Each append uses the same position for `Stream-Seq` and `headers.offset`:
 
 ```text
 <generation:6 hex>-<lsn:16 hex>-<phase:1>-<page:8 hex>
@@ -130,7 +116,7 @@ others. Each append uses the same position for `Stream-Seq` and `headers.offset`
 Phase 0 is snapshot control/page; phase 1 is a WAL commit. Snapshot-start uses page
 0 and snapshot-end uses ffffffff. The generation starts at 1 and increases on every re-snapshot. A separate Durable
 State stream `<prefix>.<publication>.__cdc`, collection `slot`, stores the slot,
-generation, consistent point, table set, layout and snapshotting/streaming phase.
+generation, consistent point, table set and snapshotting/streaming phase.
 Only the connector reads this bookkeeping stream.
 
 Postgres is acknowledged only after every append for the commit succeeds or
@@ -149,17 +135,11 @@ Automatic library ACKs and its periodic ACK timer are disabled.
 ## Limits and recovery
 
 - Composite or missing primary keys fail `UnsupportedKey`.
-- In publication layout, TRUNCATE appends one reset at the transaction's WAL
+- TRUNCATE appends one reset at the transaction's WAL
   position, persists a recovery marker before ACK, then re-snapshots every table in the next generation.
   The copy includes any other changes in the truncate transaction. Readers see
   empty state right after reset, partial state as snapshot pages arrive, and
-  complete state at snapshot-end. Publications that truncate often should use table
-  layout.
-  In table layout, TRUNCATE resets only each truncated table's stream at the
-  transaction position and continues streaming without a re-snapshot. Rows written
-  after the truncate in the same transaction follow reset in that same append;
-  other tables keep their rows. Multiple resets of one table in a transaction
-  collapse to one reset plus its surviving changes.
+  complete state at snapshot-end.
 - An UPDATE carrying an unchanged TOAST marker under DEFAULT identity fails
   typed `UnchangedToast`, naming table and column, before append or ACK. Fix with
   `ALTER TABLE public.projects REPLICA IDENTITY FULL` before those updates occur.
@@ -173,16 +153,12 @@ Automatic library ACKs and its periodic ACK timer are disabled.
   orphan slots without status use one recovery path: persist a snapshotting intent
   in the next generation before dropping or creating a slot, export a fresh
   snapshot, persist its consistent point, and bracket the complete copy in that
-  generation on the same stream (every active table stream in table layout).
+  generation on the same stream.
   Intent has an empty consistent point because no snapshot exists yet; its status sequence sorts before the exported status.
   A restart from either snapshotting status repeats recovery in a strictly higher
   generation, including repeated stops during slot replacement. Snapshot-end
   removes rows absent from the new copy. Update the configured table list to match
-  any publication change before restarting. A newly added table gets a new stream
-  and bracket in table layout; a removed table's old stream stops updating.
-  Switching layouts also forces this recovery path, so newly selected streams
-  receive a full snapshot. Status saved before layout was recorded means
-  publication layout.
+  any publication change before restarting.
   The connector owns its slot; an active slot cannot be dropped and is retried.
 - Transactions buffer in memory until commit. `maxTransactionChanges` defaults
   to 100000 source row/truncate messages; relation and control messages do not
@@ -200,9 +176,9 @@ has `id int primary key, status text NOT NULL`. It retains rows so a DEFAULT del
 with only a key can subtract the old status; key changes work as delete + upsert.
 Stock `DurableState.materialize` applies reset and snapshot brackets. The example
 recomputes counts from retained rows for clarity; it is intended for small datasets.
-Use a single-table publication for publication layout, or its table stream.
+Use a single-table publication.
 
-After the connector has populated `pg.public.projects` in the same SQLite file:
+After the connector has populated `pg.app_changes` in the same SQLite file:
 
 ```ts
 import { Protocol } from "@streamsy/core/protocol";
@@ -211,7 +187,7 @@ import { BunStorage } from "@streamsy/storage/bun";
 import { Effect, Layer } from "effect";
 import { projectCounts } from "./examples/project-counts.ts";
 
-const example = projectCounts("pg.public.projects");
+const example = projectCounts("pg.app_changes");
 const storage = BunStorage.layerProtocol({ client: { filename: "./cdc.sqlite" } });
 const host = Layer.merge(CheckpointStore.layer, Protocol.bind(storage, example.streams)).pipe(
   Layer.provide(storage),
@@ -225,7 +201,7 @@ console.log(result.state.byStatus);
 `Projection.run` catches up and saves rows, counts and offsets together. Keep one
 host graph alive and use `Projection.follow` to consume continuously. The
 [integration test](test/integration/projection.test.ts) runs the connector and
-projection on shared storage in both layouts and compares the aggregate with
+projection on shared storage and compares the aggregate with
 Postgres after inserts, updates, deletes, a primary-key move and truncate.
 
 ## Development

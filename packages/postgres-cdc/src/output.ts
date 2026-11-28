@@ -2,7 +2,7 @@ import { DurableState, StreamAddress } from "@streamsy/core";
 import { Streams, type StreamsReader, type StreamsWriter } from "@streamsy/core/protocol";
 import { Array, Context, Effect, Layer, Schema } from "effect";
 import type { CdcConfig, Table } from "./config.ts";
-import { collectionName, streamId, tableStreamId } from "./config.ts";
+import { streamId } from "./config.ts";
 import { dataAddress, type Event } from "./changes.ts";
 import { encodePosition } from "./position.ts";
 
@@ -12,7 +12,6 @@ export const SlotStatus = Schema.Struct({
   consistentPoint: Schema.String,
   phase: Schema.Literals(["snapshotting", "streaming"]),
   tables: Schema.Array(Schema.String),
-  layout: Schema.optionalKey(Schema.Literals(["publication", "table"])),
 });
 
 export interface SlotStatus extends Schema.Schema.Type<typeof SlotStatus> {}
@@ -45,9 +44,6 @@ const WireEvent = Schema.Union([
 
 export interface DataOutput {
   readonly address: ReturnType<typeof dataAddress>;
-  // In table layout, address is a collection descriptor, not a persisted publication stream.
-  // append fans snapshot controls out to all table streams and pages to their collection.
-  readonly tableOutputs?: ReadonlyMap<string, DataOutput>;
   readonly append: (
     seq: string,
     events: ReadonlyArray<Event>,
@@ -128,52 +124,15 @@ export const outputLayer = (config: CdcConfig) =>
 
       return CdcOutput.of({
         open: Effect.fn("CdcOutput.open")(function* (tables: ReadonlyArray<Table>) {
-          if (config.layout !== "table") return yield* openData(streamId(config), tables);
-          const tableOutputs = new Map<string, DataOutput>();
-
-          for (const table of tables) {
-            tableOutputs.set(
-              collectionName(table),
-              yield* openData(tableStreamId(config, table), [table]),
-            );
-          }
-
-          return {
-            address: dataAddress(streamId(config), tables),
-            tableOutputs,
-            append: Effect.fn("CdcOutput.appendTables")(function* (seq, events, operations = []) {
-              let duplicate = true;
-
-              for (const [collection, target] of tableOutputs) {
-                const selected = Array.flatMap(events, (event, index) =>
-                  StreamAddress.isControl(event) || event.type === collection
-                    ? [{ event, operation: operations[index] }]
-                    : [],
-                );
-
-                if (selected.length === 0) continue;
-
-                const result = yield* target.append(
-                  seq,
-                  Array.map(selected, (item) => item.event),
-                  Array.map(selected, (item) => item.operation),
-                );
-
-                if (result === "appended") duplicate = false;
-              }
-
-              return duplicate ? "duplicate" : "appended";
-            }),
-          } satisfies DataOutput;
+          return yield* openData(streamId(config), tables);
         }),
         readStatus: Effect.fn("CdcOutput.readStatus")(function* () {
-          // Statuses written before layout existed used publication streams.
           return yield* Streams.fold(
             statusAddress,
             (): SlotStatus | undefined => undefined,
             (state, event) =>
               StreamAddress.isUpsert(event) && event.value.slot === config.slot
-                ? { ...event.value, layout: event.value.layout ?? "publication" }
+                ? event.value
                 : state,
           ).pipe(
             Effect.map((result) => result.state),

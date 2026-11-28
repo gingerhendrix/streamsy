@@ -88,11 +88,11 @@ test("intent, exported point and streaming statuses stay ordered and idempotent"
       for (const saved of [previous, intent, exported, streaming]) {
         yield* output.writeStatus(saved);
         yield* output.writeStatus(saved); // Retry after an accepted append with a lost reply.
-        expect(yield* output.readStatus()).toEqual({ ...saved, layout: "publication" });
+        expect(yield* output.readStatus()).toEqual(saved);
       }
 
       yield* output.writeStatus(intent);
-      expect(yield* output.readStatus()).toEqual({ ...streaming, layout: "publication" });
+      expect(yield* output.readStatus()).toEqual(streaming);
 
       const statusAddress = StreamAddress.state("pg.changes.__cdc", {
         collections: { slot: { schema: SlotStatus, key: "slot" } },

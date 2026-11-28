@@ -20,9 +20,9 @@ import { projectCounts } from "../../examples/project-counts.ts";
 
 const sourceUrl = process.env.PGCDC_URL;
 
-for (const layout of ["publication", "table"] as const) {
+{
   test.skipIf(!sourceUrl)(
-    `published Projection aggregates real ${layout} CDC inserts, updates, deletes and key moves`,
+    "published Projection aggregates real publication CDC inserts, updates, deletes and key moves",
     async () => {
       const url = new URL(sourceUrl ?? "postgres://unused");
 
@@ -38,15 +38,11 @@ for (const layout of ["publication", "table"] as const) {
         url: url.toString(),
         publication,
         slot,
-        layout,
         tables: [{ name }],
         pageSize: 1,
       };
 
-      const example = projectCounts(
-        layout === "table" ? `pg.public.${name}` : `pg.${publication}`,
-        name,
-      );
+      const example = projectCounts(`pg.${publication}`, name);
 
       const storage = MemoryStorage.layerProtocol();
 
@@ -57,7 +53,7 @@ for (const layout of ["publication", "table"] as const) {
         ).pipe(Layer.provideMerge(storage)),
       );
 
-      const streamId = layout === "table" ? `pg.public.${name}` : `pg.${publication}`;
+      const streamId = `pg.${publication}`;
       const projection = example.projection.at({});
       const address = StreamAddress.json(streamId, { schema: Schema.Json });
 
@@ -141,30 +137,28 @@ for (const layout of ["publication", "table"] as const) {
         });
         await write(`TRUNCATE ${name}`, 1);
 
-        if (layout === "publication") {
-          // Publication TRUNCATE completes a recovery bracket before the next aggregate check.
-          await runtime.runPromise(
-            Streams.collect(address).pipe(
-              Effect.repeat({
-                while: (result) =>
-                  !Array.some(
-                    result.items,
-                    (item) =>
-                      Schema.is(
-                        Schema.Struct({
-                          headers: Schema.Struct({
-                            control: Schema.Literal("snapshot-end"),
-                            offset: Schema.String,
-                          }),
+        // Publication TRUNCATE completes a recovery bracket before the next aggregate check.
+        await runtime.runPromise(
+          Streams.collect(address).pipe(
+            Effect.repeat({
+              while: (result) =>
+                !Array.some(
+                  result.items,
+                  (item) =>
+                    Schema.is(
+                      Schema.Struct({
+                        headers: Schema.Struct({
+                          control: Schema.Literal("snapshot-end"),
+                          offset: Schema.String,
                         }),
-                      )(item) && item.headers.offset.startsWith("000002-"),
-                  ),
-                schedule: Schedule.spaced("20 millis"),
-              }),
-              Effect.timeout("20 seconds"),
-            ),
-          );
-        }
+                      }),
+                    )(item) && item.headers.offset.startsWith("000002-"),
+                ),
+              schedule: Schedule.spaced("20 millis"),
+            }),
+            Effect.timeout("20 seconds"),
+          ),
+        );
 
         await check({});
       } finally {
