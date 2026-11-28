@@ -40,6 +40,7 @@
   "scripts": {
     "build": "tsdown src/index.ts src/testing.ts --format esm --dts --out-dir dist --clean --deps.never-bundle effect --deps.never-bundle @streamsy/core --deps.never-bundle @streamsy/views",
     "typecheck": "tsc --noEmit",
+    "bench:sync": "bun bench/circuits.ts",
     "test:unit": "bun --bun vitest run --dir test"
   },
   "dependencies": {
