@@ -41,6 +41,7 @@
     "@streamsy/projection": "workspace:*",
     "@streamsy/serve": "workspace:*",
     "@streamsy/storage": "workspace:*",
+    "@streamsy/views": "workspace:*",
     "@types/bun": "^1.4.3",
     "@types/pg": "^8.15.5",
     "effect": "4.1.5",

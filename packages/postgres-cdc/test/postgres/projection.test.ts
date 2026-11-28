@@ -2,7 +2,7 @@
 import { expect, it } from "@effect/vitest";
 import { Client } from "pg";
 import { CheckpointStore, Projection } from "@streamsy/projection";
-import { MemoryStorage, StreamAddress, Streamsy } from "@streamsy/core";
+import { DurableState, MemoryStorage, StreamAddress, Streamsy } from "@streamsy/core";
 import { Protocol, Streams } from "@streamsy/core/protocol";
 import {
   Record,
@@ -17,8 +17,55 @@ import {
   Stream,
 } from "effect";
 import { PostgresCdc } from "../../src/index.ts";
-import { projectCounts } from "../../examples/project-counts.ts";
 import { assertLogicalUrl, logicalUrl } from "../support/postgres.ts";
+
+const Project = Schema.Struct({ id: Schema.Int, status: Schema.String });
+
+const Counts = Schema.Struct({
+  rows: Schema.Record(Schema.String, Project),
+  snapshot: Schema.NullOr(Schema.Array(Schema.String)),
+  byStatus: Schema.Record(Schema.String, Schema.Int),
+});
+
+/** A Projection that counts projects by status. Projects is the connector's output declaration. */
+const projectCounts = (streamId: string, collection = "projects") => {
+  class Projects extends Streamsy.state<Projects>()(`Example/Projects/${streamId}`, streamId, {
+    params: {},
+    collections: { [collection]: { schema: Project, key: "id" } },
+  }) {}
+
+  const projection = Projection.fold({
+    id: `project-counts:${streamId}:${collection}`,
+    params: {},
+    inputs: { source: Projects },
+    state: { schema: Counts, initial: { rows: {}, snapshot: null, byStatus: {} } },
+    fold: (state, { item }) => {
+      // Keep rows as well as counts: DEFAULT deletes carry just a key, and key moves
+      // arrive as delete + upsert. Stock materialization also handles recovery brackets.
+      const next = DurableState.materialize(
+        {
+          rows: { [collection]: new Map(Record.toEntries(state.rows)) },
+          snapshot: state.snapshot === null ? undefined : new Set(state.snapshot),
+        },
+        [item],
+      );
+
+      const rows = Record.fromEntries(next.rows[collection] ?? []);
+      const counts = new Map<string, number>();
+
+      for (const row of Record.values(rows))
+        counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
+
+      return {
+        rows,
+        snapshot: next.snapshot === undefined ? null : [...next.snapshot],
+        byStatus: Record.fromEntries(counts),
+      };
+    },
+  });
+
+  return { Projects, projection, streams: Streamsy.group(Projects) };
+};
 
 const sourceUrl = logicalUrl;
 
