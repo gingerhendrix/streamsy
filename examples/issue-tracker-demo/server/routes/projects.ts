@@ -15,7 +15,9 @@ export const ProjectsLive = HttpApiBuilder.group(IssueTrackerApi, "projects", (h
         const stamp = yield* tracker.stamp("proj", payload.txid);
         const written = yield* tracker.mutate(params.ws, createProject(payload, stamp));
 
-        return { project: written.value, awaitOffset: written.awaitOffset, txid: stamp.txid };
+        const { value, awaitOffset, token } = written;
+
+        return { project: value, awaitOffset, token, txid: stamp.txid };
       }, apiErrors),
     );
   }),

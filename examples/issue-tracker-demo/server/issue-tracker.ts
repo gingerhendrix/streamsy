@@ -60,6 +60,7 @@ export interface Materialized {
 export interface Appended<A> {
   readonly value: A;
   readonly awaitOffset: string;
+  readonly token: { readonly stream: string; readonly offset: string };
 }
 
 /** The issue tracker's domain: every read and write of a workspace stream. */
@@ -187,7 +188,11 @@ export const IssueTrackerLive = Layer.effect(
             () => new WorkspaceNotFound({ workspaceId }),
           ),
           Effect.flatMap(({ value: answer, offset }) =>
-            Effect.map(Effect.fromResult(answer), ({ value }) => ({ value, awaitOffset: offset })),
+            Effect.map(Effect.fromResult(answer), ({ value }) => ({
+              value,
+              awaitOffset: offset,
+              token: { stream: Workspaces.at({ workspaceId }).id, offset },
+            })),
           ),
           Effect.withSpan("IssueTracker.mutate"),
         );

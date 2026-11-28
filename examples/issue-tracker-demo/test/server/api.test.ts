@@ -185,6 +185,30 @@ describe("successful writes", () => {
     }),
   );
 
+  baseIt.live("each workspace write includes a token for its append offset", () =>
+    Effect.gen(function* () {
+      const { body: workspace } = yield* send("POST", "/api/workspaces");
+      const stream = Workspaces.at({ workspaceId: workspace.id }).id;
+
+      for (const [method, path, input, expected] of [
+        ["POST", "projects", { id: "proj_token", name: "Tokens" }, 201],
+        ["POST", "issues", { id: "issue_token", projectId: "proj_token", title: "Tokens" }, 201],
+        ["PATCH", "issues/issue_token", { status: "done" }, 200],
+        ["POST", "comments", { issueId: "issue_token", body: "Tokens" }, 201],
+      ] as const) {
+        const { status, body } = yield* send(
+          method,
+          `/api/w/${workspace.id}/${path}`,
+          yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Json))(input),
+        );
+
+        expect(status).toBe(expected);
+        expect(body.awaitOffset).toBeTypeOf("string");
+        expect(body.token).toEqual({ stream, offset: body.awaitOffset });
+      }
+    }),
+  );
+
   baseIt.live("the server stamps the times and keeps the writer's name", () =>
     Effect.gen(function* () {
       const before = DateTime.formatIso(DateTime.nowUnsafe());

@@ -40,7 +40,11 @@ export const CommentInput = input(Comment, ["createdAt"]);
 export type CommentInput = typeof CommentInput.Type;
 
 /** Every accepted write returns the stream offset and txid to wait for. */
-export const Written = Schema.Struct({ awaitOffset: Schema.String, txid: Schema.String });
+export const Written = Schema.Struct({
+  awaitOffset: Schema.String,
+  token: Schema.Struct({ stream: Schema.String, offset: Schema.String }),
+  txid: Schema.String,
+});
 
 export interface Written extends Schema.Schema.Type<typeof Written> {}
 
