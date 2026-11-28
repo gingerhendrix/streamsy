@@ -108,7 +108,7 @@ declare function follow<A, RD, RE>(
 same<typeof follow, typeof Streams.follow>(true);
 ```
 
-`follow` reads to the tail, then makes one long-poll wait at a time with `readNext`. It sends the `cursor` of each wait in the next one. It emits an empty batch with `nextOffset` when a State page contains only skipped changes. The final batch of a closed stream can also be empty. It ends after a batch whose `closed` is `true`.
+`follow` reads to the tail, then makes one live read at a time with `readNext`. It sends the `cursor` of each result in the next call. It emits an empty batch with `nextOffset` when a State page contains only skipped changes. The final batch of a closed stream can also be empty. It ends after a batch whose `closed` is `true`.
 
 When a read fails with a retryable `TransportFault` or `StorageFault`, `follow` retries it from the same offset on the `retry` schedule, so it emits each item once. Any other failure ends the stream. See [Follow](/docs/streams/read#follow).
 
@@ -217,7 +217,7 @@ declare const session: <A, RD, RE>(
 same<typeof session, typeof Streams.session>(true);
 ```
 
-`session` makes one long-poll wait with `readNext`, and returns the raw result. It does not decode the messages. See [Session](/docs/streams/read#session).
+`session` makes one live read with `readNext` and returns the raw result with the message bytes. See [Session](/docs/streams/read#session).
 
 ### `Streams.head`
 

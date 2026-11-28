@@ -378,7 +378,7 @@ same<Api<P, Item, Decoding, Encoding>, Streamsy.Api<P, Item, Decoding, Encoding>
 | `fold`    | Reads to the current tail and folds every item into one value                      | [Fold](/docs/streams/read#fold)                            |
 | `decide`  | Folds the stream, calls your `decide` function, then appends with `expectedOffset` | [Read, fold, append](/docs/streams/write#read-fold-append) |
 | `follow`  | Reads to the tail, then waits for new batches until the stream closes              | [Follow](/docs/streams/read#follow)                        |
-| `session` | Makes one raw long-poll wait                                                       | [Session](/docs/streams/read#session)                      |
+| `session` | Makes one raw live read                                                            | [Session](/docs/streams/read#session)                      |
 | `head`    | Returns the tail and the configuration, without messages                           | [Read](/docs/streams/read)                                 |
 
 `append` takes a non-empty list of items, unless `options` has `close: true`. Its error type lists only the rejections that `options` make possible. See [`AppendErrorFor`](/docs/reference/core/errors#appenderrorfor).

@@ -81,7 +81,7 @@ same<typeof layerProtocol, typeof RemoteStreams.layerProtocol>(true);
 
 A create HTTP 400 response without `stream-not-supported` becomes `InvalidCreateRequest` for a plain create and [`InvalidForkRequest`](/docs/reference/core/errors#invalidforkrequest) for a fork. A 400 response with `stream-not-supported` becomes `NotSupported` instead.
 
-Each request has the headers of `options.headers` and `cache-control: no-cache`. The `HttpClient` and the calling fiber own the lifetime of each request, so an interrupted call cancels its request.
+Each request has the headers of `options.headers` and `cache-control: no-cache`. Interrupting an active call cancels its request or live response.
 
 ## `RemoteStreams.Options`
 
@@ -93,6 +93,7 @@ import { same } from "./reference-check.ts";
 interface Options {
   readonly baseUrl: string;
   readonly headers?: Readonly<Record<string, string>>;
+  readonly live?: "long-poll" | "sse";
   readonly capabilities?: {
     readonly expectedOffset?: boolean;
     readonly producer?: boolean;
@@ -108,10 +109,13 @@ same<Options, RemoteStreams.Options>(true);
 | ----------------------------- | ------------------------------------------------------------------- |
 | `baseUrl`                     | The protocol prefix of the host, for example `https://host/streams` |
 | `headers`                     | The headers to send with each request, for example `authorization`  |
+| `live`                        | Live transport for `readNext`. Defaults to `"long-poll"`            |
 | `capabilities.expectedOffset` | `true` when the host supports `Stream-Expected-Offset`              |
 | `capabilities.producer`       | `true` when the host supports the producer headers                  |
 
 The capabilities state what the host supports. The Layer does not discover them, and it does not infer them from a successful append.
+
+With `live: "sse"`, each `readNext` returns one batch through its control event. An empty control produces an empty result, including the initial control at the tail. The Layer serializes calls for the same stream id and reuses the connection when the requested offset matches its position and any supplied cursor matches its cursor. An ended connection is reopened from the requested offset and cursor. Connections belong to the Layer scope and expire after 30 seconds with no active or queued read.
 
 ## `RemoteStreams.TransportFault`
 
