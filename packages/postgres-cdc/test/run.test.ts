@@ -1,7 +1,7 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each test provides its own memory host and fixtures. */
 import { expect, it } from "@effect/vitest";
 import { AppendConflict, StorageFault, StreamId } from "@streamsy/core";
-import { Array, Effect, Exit, Layer, Option, Stream } from "effect";
+import { Array, Context, Effect, Exit, Layer, Option, Queue, Stream } from "effect";
 import { PgAdmin } from "../src/admin.ts";
 import {
   findSqlState,
@@ -12,8 +12,8 @@ import {
 } from "../src/errors.ts";
 import { outputLayer } from "../src/output.ts";
 import { isRetryable, layerWith, runWith, Service, type MakeServices } from "../src/run.ts";
-import { snapshotFixture, testFeedLayer } from "./support/feed.ts";
-import { options, projects, storage, labels } from "./support/fixtures.ts";
+import { adminFixture, snapshotFixture, TestFeed, testFeedLayer } from "./support/feed.ts";
+import { begin, commit, labels, options, projects, relation, storage } from "./support/fixtures.ts";
 
 /** A Postgres server error as pg reports it. */
 const serverError = (code: string) =>
@@ -173,4 +173,60 @@ it.effect("a run whose services cannot be built fails with a PostgresFault", () 
     const error = yield* Effect.flip(runWith(options, broken));
     expect(error).toMatchObject({ _tag: "PostgresFault", operation: "connect", retryable: false });
   }).pipe(Effect.provide(storage)),
+);
+
+const healthyAdmin = adminFixture({ tables: [projects, labels], slot: undefined });
+
+/** A live commit's `Stream-Seq` has phase 1: `<generation>-<lsn>-1-<page>`. */
+const isLiveCommit = (seq: string | undefined) => seq?.split("-")[2] === "1";
+
+it.live("a live append conflict with no reason stops the connector without an ACK", () =>
+  Effect.gen(function* () {
+    const conflict = new AppendConflict({ id: StreamId.make("pg/test"), message: "Conflict" });
+    // One feed for every pass, so the test can offer messages and read ACKs.
+    const feedContext = yield* Layer.build(testFeedLayer);
+    const feed = Context.get(feedContext, TestFeed);
+
+    // An older or foreign server refuses the first live commit with no stream-conflict-reason.
+    const noReason: MakeServices<never> = (resolved, data, slots) =>
+      Layer.mergeAll(
+        healthyAdmin,
+        Layer.succeedContext(feedContext),
+        snapshotFixture([[projects, [{ id: 1, name: "row" }]]]),
+        outputLayer(
+          resolved,
+          {
+            wire: {
+              ...data.wire,
+              append: (id, append) =>
+                isLiveCommit(append.seq) ? Effect.fail(conflict) : data.wire.append(id, append),
+            },
+          },
+          slots,
+        ),
+      );
+
+    const cdc = Context.get(yield* Layer.build(layerWith(options, noReason)), Service);
+
+    yield* cdc.changes.pipe(
+      Stream.takeUntil((status) => status.state === "streaming"),
+      Stream.runDrain,
+    );
+
+    for (const message of [
+      begin,
+      { tag: "insert", relation: relation(projects), new: { id: 2, name: "live" } } as const,
+      commit,
+    ])
+      yield* feed.offer(message);
+
+    expect(yield* Effect.flip(cdc.await)).toBe(conflict);
+    const status = yield* cdc.status;
+    expect(status.state).toBe("failed");
+    expect(Option.getOrThrow(status.failure)).toMatchObject({
+      tag: "AppendConflict",
+      retryable: false,
+    });
+    expect(yield* Queue.size(feed.acknowledgements)).toBe(0);
+  }).pipe(Effect.scoped, Effect.provide(storage)),
 );
