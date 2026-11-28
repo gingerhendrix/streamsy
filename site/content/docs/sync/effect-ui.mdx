@@ -116,4 +116,4 @@ The adapter uses Effect UI's cache invalidation. Two queries can render results 
 
 ## Test in memory
 
-Import `Live` from `@streamsy/sync/testing` and use `Live.layerMemory({ streams, queries })` with `Component.provide` in a mounted TestHost. The same memory host supplies both the State services for test appends and the engine. After an append, `Sync.Engine.settled` can wait for the replica to reach the new tail. Story and Scene can supply results with `loaded`.
+Import `Live` from `@streamsy/sync/effect-ui/testing` and use `Live.layerMemory({ streams, queries })` with `Component.provide` in a mounted TestHost. The same memory host supplies both the State services for test appends and the engine. After an append, `Sync.Engine.settled` can wait for the replica to reach the new tail. Story and Scene can supply results with `loaded`.

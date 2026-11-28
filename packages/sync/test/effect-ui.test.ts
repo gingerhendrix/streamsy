@@ -9,8 +9,9 @@ import { View } from "@streamsy/views";
 import { Array, Config, Deferred, Effect, Layer, Option, Schedule, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { TestClock } from "effect/testing";
-import { expect, test } from "vitest";
-import { Live, Sync } from "../src/testing.ts";
+import { expect, expectTypeOf, test } from "vitest";
+import { Live } from "../src/effect-ui/testing.ts";
+import { Sync } from "../src/testing.ts";
 
 const Item = Schema.Struct({ id: Schema.String, board: Schema.String });
 
@@ -254,6 +255,15 @@ const run = <A, E>(effect: Effect.Effect<A, E, TestHost.TestHost>, flush?: TestH
     Effect.provide(Layer.merge(TestHost.layer({ flush }), TestClock.layer())),
     Effect.runPromise,
   );
+
+test("Live.layer and Live.layerMemory name each registered query service", () => {
+  expectTypeOf(Live.layerMemory(options)).toEqualTypeOf<
+    Layer.Layer<Sync.Engine | Live.Status | Board | Counts | Items>
+  >();
+  expectTypeOf(Live.layer(options)).toEqualTypeOf<
+    Layer.Layer<Sync.Engine | Live.Status | Board | Counts, never, Items>
+  >();
+});
 
 test("Story can resolve a Live mutation and Scene can supply decoded rows", () =>
   Effect.scoped(
