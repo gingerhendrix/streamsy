@@ -36,9 +36,12 @@ export const resolved = resolve(options);
 const spec = (collection: string): TableSpec =>
   Option.getOrThrow(Array.findFirst(resolved.tables, (table) => table.collection === collection));
 
-export const projects: Table = { ...spec("projects"), key: "id", oid: 1, keyTypeOid: 23 };
+/** The fixture tables' column types: `id int4`, `name text`, `extra text`. */
+export const types = { id: 23, name: 25, extra: 25 };
 
-export const labels: Table = { ...spec("labels"), key: "id", oid: 2, keyTypeOid: 23 };
+export const projects: Table = { ...spec("projects"), key: "id", oid: 1, keyTypeOid: 23, types };
+
+export const labels: Table = { ...spec("labels"), key: "id", oid: 2, keyTypeOid: 23, types };
 
 /** Memory storage with the test declaration and the slot record stream bound. */
 export const storage = MemoryStorage.layer(Streamsy.group(TestDb, Slots));

@@ -143,7 +143,8 @@ export const makeFeed = (resolved: Resolved) =>
       });
       let offered = 0;
 
-      const plugin = new PgoutputPlugin({
+      // Binary tuples, so live values decode with PgTypes as the snapshot copy does.
+      const plugin = new BinaryPgoutputPlugin({
         protoVersion: 1,
         publicationNames: [resolved.publication],
       });

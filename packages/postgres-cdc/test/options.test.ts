@@ -47,6 +47,8 @@ const published = (
   partial: false,
   allChanges: true,
   keys: ["id"],
+  columns: ["id", "name"],
+  columnTypes: [23, 25],
   ...overrides,
 });
 
@@ -60,6 +62,8 @@ interface Published {
   readonly partial: boolean;
   readonly allChanges: boolean;
   readonly keys: ReadonlyArray<string>;
+  readonly columns: ReadonlyArray<string>;
+  readonly columnTypes: ReadonlyArray<number>;
 }
 
 it("resolve applies each default in one place", () => {

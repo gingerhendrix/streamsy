@@ -1,5 +1,5 @@
 import { PgClient } from "@effect/sql-pg";
-import { Array, Context, Effect, Layer, Option, Schema, String } from "effect";
+import { Array, Context, Effect, Layer, Option, Record, Schema, String } from "effect";
 import { tableName, type Resolved, type Table } from "./options.ts";
 import {
   malformedResult,
@@ -20,6 +20,8 @@ const Published = Schema.Array(
     partial: Schema.Boolean,
     allChanges: Schema.Boolean,
     keys: Schema.Array(Schema.String),
+    columns: Schema.Array(Schema.String),
+    columnTypes: Schema.Array(Schema.Int),
   }),
 );
 
@@ -57,7 +59,11 @@ const publishedQuery = `SELECT n.nspname AS schema, c.relname AS name, c.oid::in
       JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = i.indkey[0]
       WHERE i.indrelid = c.oid AND i.indisprimary), 0) AS "keyTypeOid",
       ARRAY(SELECT a.attname FROM pg_index i CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY k(attnum, ord)
-      JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.attnum WHERE i.indrelid = c.oid AND i.indisprimary AND k.ord <= i.indnkeyatts ORDER BY k.ord) AS keys
+      JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.attnum WHERE i.indrelid = c.oid AND i.indisprimary AND k.ord <= i.indnkeyatts ORDER BY k.ord) AS keys,
+      ARRAY(SELECT a.attname::text FROM pg_attribute a
+        WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum) AS columns,
+      ARRAY(SELECT a.atttypid::int8::float8 FROM pg_attribute a
+        WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum) AS "columnTypes"
       FROM pg_publication_tables p JOIN pg_publication pub ON pub.pubname = p.pubname JOIN pg_namespace n ON n.nspname = p.schemaname
       JOIN pg_class c ON c.relnamespace = n.oid AND c.relname = p.tablename WHERE p.pubname = $1 ORDER BY n.nspname, c.relname`;
 
@@ -120,7 +126,9 @@ export const matchTables = (
           message: `Collection ${spec.collection} uses the key ${spec.keyField}, but the primary key of ${name} is ${key}. Rename the key or add a map`,
         });
 
-      tables.push({ ...spec, key, oid: row.oid, keyTypeOid: row.keyTypeOid });
+      const types = Record.fromEntries(Array.zip(row.columns, row.columnTypes));
+
+      tables.push({ ...spec, key, oid: row.oid, keyTypeOid: row.keyTypeOid, types });
     }
 
     return tables;

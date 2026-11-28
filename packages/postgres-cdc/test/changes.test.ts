@@ -22,15 +22,19 @@ const withMap = (map: NonNullable<Table["map"]>, keyField = "id"): Table => ({
 it.effect("driver values become JSON before the collection schema decodes them", () =>
   Effect.gen(function* () {
     expect(
-      (yield* mapRow(loose, {
-        id: 1,
-        // oxlint-disable-next-line effecttsgo/global-date-in-effect -- A Date is the pg-types value under test.
-        time: new Date("2026-01-01Z"),
-        big: 23n,
-        bytes: Buffer.from("abc"),
-        nil: null,
-        nested: { valid: [1, true] },
-      })).value,
+      (yield* mapRow(
+        loose,
+        {
+          id: 1,
+          // oxlint-disable-next-line effecttsgo/global-date-in-effect -- A Date is the pg-types value under test.
+          time: new Date("2026-01-01Z"),
+          big: 23n,
+          bytes: Buffer.from("abc"),
+          nil: null,
+          nested: { valid: [1, true] },
+        },
+        {},
+      )).value,
     ).toEqual({
       id: 1,
       time: "2026-01-01T00:00:00.000Z",
@@ -44,11 +48,11 @@ it.effect("driver values become JSON before the collection schema decodes them",
 
 it.effect("the collection schema decodes the row and drops undeclared columns", () =>
   Effect.gen(function* () {
-    expect(yield* mapRow(projects, { id: 1, name: "a", other: 3 })).toEqual({
+    expect(yield* mapRow(projects, { id: 1, name: "a", other: 3 }, {})).toEqual({
       key: 1,
       value: { id: 1, name: "a" },
     });
-    expect(yield* mapRow(projects, { id: 1, name: 3 }).pipe(Effect.flip)).toMatchObject({
+    expect(yield* mapRow(projects, { id: 1, name: 3 }, {}).pipe(Effect.flip)).toMatchObject({
       _tag: "RowDecodeFailed",
       table: "public.projects",
     });
@@ -57,12 +61,16 @@ it.effect("the collection schema decodes the row and drops undeclared columns", 
 
 it.effect("a value that is not JSON fails RowDecodeFailed with its column", () =>
   Effect.gen(function* () {
-    expect(yield* mapRow(projects, { id: 1, poison: new Set() }).pipe(Effect.flip)).toMatchObject({
+    expect(
+      yield* mapRow(projects, { id: 1, poison: new Set() }, {}).pipe(Effect.flip),
+    ).toMatchObject({
       _tag: "RowDecodeFailed",
       table: "public.projects",
       column: "poison",
     });
-    expect(yield* mapRow(projects, { id: 1, poison: undefined }).pipe(Effect.flip)).toMatchObject({
+    expect(
+      yield* mapRow(projects, { id: 1, poison: undefined }, {}).pipe(Effect.flip),
+    ).toMatchObject({
       _tag: "RowDecodeFailed",
       column: "poison",
     });
@@ -72,7 +80,7 @@ it.effect("a value that is not JSON fails RowDecodeFailed with its column", () =
 it.effect("map runs on the JSON row, and a throwing map fails RowDecodeFailed", () =>
   Effect.gen(function* () {
     const mapped = withMap((row) => ({ ...row, label: `#${JSON.stringify(row.id)}` }));
-    expect((yield* mapRow(mapped, { id: 7, time: 9n })).value).toEqual({
+    expect((yield* mapRow(mapped, { id: 7, time: 9n }, {})).value).toEqual({
       id: 7,
       time: "9",
       label: "#7",
@@ -82,7 +90,7 @@ it.effect("map runs on the JSON row, and a throwing map fails RowDecodeFailed", 
       throw new Error("bad row");
     });
 
-    expect(yield* mapRow(throwing, { id: 1 }).pipe(Effect.flip)).toMatchObject({
+    expect(yield* mapRow(throwing, { id: 1 }, {}).pipe(Effect.flip)).toMatchObject({
       _tag: "RowDecodeFailed",
       table: "public.projects",
     });
@@ -96,13 +104,13 @@ it.effect("with a map, the key field must equal the primary key", () =>
       "projectId",
     );
 
-    expect(yield* mapRow(renamed, { id: 4, name: "x" })).toEqual({
+    expect(yield* mapRow(renamed, { id: 4, name: "x" }, {})).toEqual({
       key: 4,
       value: { projectId: 4, name: "x" },
     });
 
     const moved = withMap((row) => ({ projectId: 99, name: row.name ?? null }), "projectId");
-    expect(yield* mapRow(moved, { id: 4, name: "x" }).pipe(Effect.flip)).toMatchObject({
+    expect(yield* mapRow(moved, { id: 4, name: "x" }, {}).pipe(Effect.flip)).toMatchObject({
       _tag: "UnsupportedKey",
       table: "public.projects",
     });

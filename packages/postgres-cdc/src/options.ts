@@ -59,12 +59,17 @@ export interface TableSpec {
   readonly map?: (row: Row) => Json;
 }
 
-/** A table after inspection, with its primary key and relation OID. */
+/** Column name to type OID, from `pg_attribute` or from a relation message. */
+export type ColumnTypes = Readonly<Record<string, number>>;
+
+/** A table after inspection, with its primary key, relation OID and column types. */
 export interface Table extends TableSpec {
   /** The primary-key column. */
   readonly key: string;
   readonly oid: number;
   readonly keyTypeOid: number;
+  /** Each column's type OID, from `pg_attribute`. The snapshot copy encodes values with it. */
+  readonly types: ColumnTypes;
 }
 
 /** The options with every default applied. */

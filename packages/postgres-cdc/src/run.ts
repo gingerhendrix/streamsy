@@ -129,7 +129,10 @@ export const pass = Effect.fn("PostgresCdc.pass")(function* (resolved: Resolved,
 
             for (const row of rows)
               entries.push(
-                DurableState.upsert(table.collection, (yield* mapRow(table, row)).value),
+                DurableState.upsert(
+                  table.collection,
+                  (yield* mapRow(table, row, table.types)).value,
+                ),
               );
 
             const position = encodePosition({

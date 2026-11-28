@@ -1,9 +1,13 @@
+import { PgTypes } from "@effect/sql-pg";
 import { DurableState } from "@streamsy/core";
-import { Array, Effect, Option, Predicate, Record, Schema } from "effect";
+import { Array, Effect, Option, Predicate, Record, Result, Schema } from "effect";
+import { Base64 } from "effect/encoding";
+import type { Pgoutput } from "pg-logical-replication";
 import type { Message } from "./replication.ts";
 import {
   tableName,
   type Collections,
+  type ColumnTypes,
   type Json,
   type PgRow,
   type Row,
@@ -14,41 +18,159 @@ import { RelationChanged, RowDecodeFailed, unchangedToast, UnsupportedKey } from
 /** A pending change for one of the output's collections. */
 export type Change = DurableState.Change<Collections>;
 
-const decodeJson = Schema.decodeUnknownEffect(Schema.Json);
+const decodeJson = Schema.decodeUnknownResult(Schema.Json);
 
-/** Turn one driver value into JSON. Today's value conversion, unchanged. */
-const json = (row: PgRow, column: string) => {
-  const value = row[column];
+const OID = { time: 1083, interval: 1186 } as const;
 
-  if (value instanceof Date) return Effect.succeed(value.toISOString());
+const MICROS_PER_SECOND = 1_000_000n;
 
-  if (Buffer.isBuffer(value)) return Effect.succeed(value.toString("base64"));
+const pad = (value: bigint, width = 2) => value.toString().padStart(width, "0");
 
-  if (Predicate.isBigInt(value)) return Effect.succeed(value.toString());
+/** The fraction of a second, without trailing zeros, or "" when it is zero. */
+const fraction = (micros: bigint) => (micros === 0n ? "" : `.${pad(micros, 6).replace(/0+$/, "")}`);
 
-  return decodeJson(value);
+/** `time` as `HH:MM:SS`, with up to 6 fractional digits when they are not zero. */
+const formatTime = (micros: bigint) => {
+  const seconds = micros / MICROS_PER_SECOND;
+
+  return `${pad(seconds / 3600n)}:${pad((seconds / 60n) % 60n)}:${pad(seconds % 60n)}${fraction(micros % MICROS_PER_SECOND)}`;
+};
+
+const INT32_MAX = 2147483647;
+
+const INT64_MAX = 9223372036854775807n;
+
+const abs = (value: bigint) => (value < 0n ? -value : value);
+
+const part = (value: bigint | number, unit: string) =>
+  value === 0 || value === 0n ? "" : `${value}${unit}`;
+
+/**
+ * `interval` as an ISO 8601 duration, in the form Postgres prints with
+ * `IntervalStyle = iso_8601`: each part carries its own sign, for example `P1Y-2M3DT-4H`.
+ * Postgres accepts this form as input.
+ */
+const formatInterval = (months: number, days: number, micros: bigint) => {
+  if (months === INT32_MAX && days === INT32_MAX && micros === INT64_MAX) return "infinity";
+
+  if (months === -INT32_MAX - 1 && days === -INT32_MAX - 1 && micros === -INT64_MAX - 1n)
+    return "-infinity";
+
+  if (months === 0 && days === 0 && micros === 0n) return "PT0S";
+
+  const hours = micros / 3600_000_000n;
+  const minutes = (micros / 60_000_000n) % 60n;
+  const seconds = (micros / MICROS_PER_SECOND) % 60n;
+  const fractional = micros % MICROS_PER_SECOND;
+  const date = `P${part(Math.trunc(months / 12), "Y")}${part(months % 12, "M")}${part(days, "D")}`;
+
+  if (micros === 0n) return date;
+
+  const second =
+    seconds === 0n && fractional === 0n
+      ? ""
+      : `${seconds < 0n || fractional < 0n ? "-" : ""}${abs(seconds)}${fraction(abs(fractional))}S`;
+
+  return `${date}T${part(hours, "H")}${part(minutes, "M")}${second}`;
+};
+
+const isInterval = (
+  value: unknown,
+): value is { readonly months: number; readonly days: number; readonly microseconds: bigint } =>
+  Predicate.hasProperty(value, "months") &&
+  Predicate.hasProperty(value, "days") &&
+  Predicate.hasProperty(value, "microseconds") &&
+  Predicate.isNumber(value.months) &&
+  Predicate.isNumber(value.days) &&
+  Predicate.isBigInt(value.microseconds);
+
+/**
+ * One column value as JSON, for the snapshot and the live path alike. The value is
+ * what `PgTypes` decodes, or what pgoutput sent as text for a type without a binary
+ * form. `date` stays `YYYY-MM-DD`, `time` becomes `HH:MM:SS[.ffffff]`, `interval` an
+ * ISO 8601 duration, `bytea` base64, a timestamp ISO text and any other bigint decimal
+ * text. Any other value must already be JSON.
+ */
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- Driver boundary: the value is checked here before it enters JSON.
+export const encodeValue = (typeOid: number, value: unknown): Result.Result<Json, string> => {
+  if (value === null) return Result.succeed(null);
+
+  if (value instanceof Uint8Array) return Result.succeed(Base64.encode(value));
+
+  if (value instanceof Date)
+    return Number.isNaN(value.getTime())
+      ? Result.fail("an infinite timestamp has no JSON form")
+      : Result.succeed(value.toISOString());
+
+  if (Predicate.isBigInt(value))
+    return Result.succeed(typeOid === OID.time ? formatTime(value) : value.toString());
+
+  if (typeOid === OID.interval && isInterval(value))
+    return Result.succeed(formatInterval(value.months, value.days, value.microseconds));
+
+  return Result.mapError(decodeJson(value), (error) => error.message);
 };
 
 /** One row as JSON: one field for each column. */
-export const jsonRow = Effect.fnUntraced(function* (table: Table, row: PgRow) {
+export const jsonRow = Effect.fnUntraced(function* (table: Table, row: PgRow, types: ColumnTypes) {
   const mapped: Record<string, Json> = {};
 
   for (const column of Record.keys(row)) {
-    mapped[column] = yield* json(row, column).pipe(
-      Effect.mapError(
-        (error) =>
-          new RowDecodeFailed({
-            table: tableName(table),
-            column,
-            message: `Column ${column} of ${tableName(table)} is not JSON: ${error.message}`,
-            cause: error,
-          }),
-      ),
-    );
+    const encoded = encodeValue(types[column] ?? 0, row[column]);
+
+    if (Result.isFailure(encoded))
+      return yield* new RowDecodeFailed({
+        table: tableName(table),
+        column,
+        message: `Column ${column} of ${tableName(table)} is not JSON: ${encoded.failure}`,
+      });
+    mapped[column] = encoded.success;
   }
 
   return mapped;
 });
+
+/**
+ * Decode a pgoutput tuple. Binary values arrive as raw bytes and `PgTypes` decodes
+ * them by type OID. A value pgoutput sent as text stays as the library parsed it.
+ * `undefined`, an unchanged TOAST value, stays `undefined`.
+ */
+export const decodeTuple = Effect.fnUntraced(function* (
+  table: Table,
+  relation: Pgoutput.MessageRelation,
+  tuple: PgRow,
+) {
+  const decoded: Record<string, unknown> = {};
+  const types = relationTypes(relation);
+
+  // A key tuple holds only the key columns, so walk the tuple, not the relation.
+  for (const name of Record.keys(tuple)) {
+    const value = tuple[name];
+    const typeOid = types[name] ?? 0;
+
+    if (!(value instanceof Uint8Array)) {
+      decoded[name] = value;
+      continue;
+    }
+
+    const result = PgTypes.decode(value, typeOid, 1);
+
+    if (Result.isFailure(result))
+      return yield* new RowDecodeFailed({
+        table: tableName(table),
+        column: name,
+        message: `Column ${name} of ${tableName(table)} (type OID ${typeOid}) does not decode: ${result.failure.message}`,
+        cause: result.failure,
+      });
+    decoded[name] = result.success;
+  }
+
+  return decoded;
+});
+
+/** Column name to type OID of a relation message. */
+export const relationTypes = (relation: Pgoutput.MessageRelation): ColumnTypes =>
+  Record.fromEntries(Array.map(relation.columns, (column) => [column.name, column.typeOid]));
 
 /** Apply `map`, then decode with the collection schema. */
 export const decodeRow = Effect.fnUntraced(function* (table: Table, row: Row) {
@@ -98,9 +220,9 @@ export interface Decoded {
   readonly value: object;
 }
 
-/** A driver row as a collection value, with its primary key. */
-export const mapRow = Effect.fnUntraced(function* (table: Table, row: PgRow) {
-  const values = yield* jsonRow(table, row);
+/** A decoded row as a collection value, with its primary key. */
+export const mapRow = Effect.fnUntraced(function* (table: Table, row: PgRow, types: ColumnTypes) {
+  const values = yield* jsonRow(table, row, types);
   const key = yield* rowKey(table, values);
   const value = yield* decodeRow(table, values);
   const field = Predicate.hasProperty(value, table.keyField) ? value[table.keyField] : undefined;
@@ -118,8 +240,8 @@ export const mapRow = Effect.fnUntraced(function* (table: Table, row: PgRow) {
   return { key, value } satisfies Decoded;
 });
 
-const keyOnly = Effect.fnUntraced(function* (table: Table, row: PgRow) {
-  return yield* rowKey(table, yield* jsonRow(table, row));
+const keyOnly = Effect.fnUntraced(function* (table: Table, row: PgRow, types: ColumnTypes) {
+  return yield* rowKey(table, yield* jsonRow(table, row, types));
 });
 
 export const mapChange = Effect.fnUntraced(function* (
@@ -165,6 +287,8 @@ export const mapChange = Effect.fnUntraced(function* (
 
   if (message.tag === "relation") return [];
   const type = table.collection;
+  const types = relationTypes(relation);
+  const decode = (tuple: PgRow) => decodeTuple(table, relation, tuple);
   const output: Change[] = [];
 
   const remove = (key: string | number, old: Decoded | undefined) =>
@@ -174,10 +298,10 @@ export const mapChange = Effect.fnUntraced(function* (
 
   if (message.tag === "delete") {
     if (message.old) {
-      const old = yield* mapRow(table, message.old);
+      const old = yield* mapRow(table, yield* decode(message.old), types);
       output.push(remove(old.key, old));
     } else if (message.key) {
-      output.push(remove(yield* keyOnly(table, message.key), undefined));
+      output.push(remove(yield* keyOnly(table, yield* decode(message.key), types), undefined));
     } else
       return yield* new UnsupportedKey({
         table: tableName(table),
@@ -189,26 +313,30 @@ export const mapChange = Effect.fnUntraced(function* (
 
   // pg-logical-replication 2.6 decodes an unchanged TOAST datum as undefined.
   // Its FULL parser already fills it from old. Keep the same fallback for test feeds.
-  const source: Record<string, unknown> = { ...message.new };
+  const source: Record<string, unknown> = { ...(yield* decode(message.new)) };
+  const old = message.tag === "update" && message.old ? yield* decode(message.old) : undefined;
 
   if (message.tag === "update") {
     for (const [column, value] of Record.toEntries(source)) {
       if (value !== undefined) continue;
 
-      if (relation.replicaIdentity !== "full" || message.old?.[column] === undefined)
+      if (relation.replicaIdentity !== "full" || old?.[column] === undefined)
         return yield* unchangedToast(tableName(table), column);
-      source[column] = message.old[column];
+      source[column] = old[column];
     }
   }
 
-  const row = yield* mapRow(table, source);
+  const row = yield* mapRow(table, source, types);
 
   if (message.tag === "update") {
-    const old = message.old ? yield* mapRow(table, message.old) : undefined;
-    const oldKey = old?.key ?? (message.key ? yield* keyOnly(table, message.key) : undefined);
+    const oldRow = old ? yield* mapRow(table, old, types) : undefined;
+
+    const oldKey =
+      oldRow?.key ??
+      (message.key ? yield* keyOnly(table, yield* decode(message.key), types) : undefined);
 
     // A primary-key change is a delete of the old key, then an upsert.
-    if (oldKey !== undefined && oldKey !== row.key) output.push(remove(oldKey, old));
+    if (oldKey !== undefined && oldKey !== row.key) output.push(remove(oldKey, oldRow));
   }
 
   output.push(DurableState.upsert(type, row.value));
