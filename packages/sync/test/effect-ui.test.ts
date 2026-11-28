@@ -1,0 +1,431 @@
+/* oxlint-disable effecttsgo/experimental-api-usage -- Test the pinned experimental Effect UI API. */
+/* oxlint-disable effecttsgo/strict-effect-provide -- Each test owns a complete mounted runtime. */
+import { Command, Component, UiSchema } from "@effect/ui";
+import { Html } from "@effect/ui/html";
+import { HtmlLocator, HtmlPlay, HtmlScene } from "@effect/ui/html/testing";
+import { Locator, Story, TestHost } from "@effect/ui/testing";
+import { DurableState, MemoryStorage, Streamsy, TransportFault } from "@streamsy/core";
+import { View } from "@streamsy/views";
+import { Array, Config, Deferred, Effect, Layer, Option, Schedule, Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { TestClock } from "effect/testing";
+import { expect, test } from "vitest";
+import { Live, Sync } from "../src/testing.ts";
+
+const Item = Schema.Struct({ id: Schema.String, board: Schema.String });
+
+class Items extends Streamsy.state<Items>()("LiveTest/Items", "items/:workspace", {
+  params: { workspace: Schema.String },
+  collections: { item: { schema: Item, key: "id" } },
+}) {}
+
+const streams = Streamsy.group(Items);
+
+const props = { workspace: "testing", board: "p1" };
+
+const params = { workspace: props.workspace };
+
+const address = Items.at(params);
+
+const items = View.from(Items, "item");
+
+class Board extends Live.Query<Board>()("LiveTest/Board", {
+  args: { ...Items.paramCodecs, board: Schema.String },
+  view: ({ board }) => items.where((item) => item.board.eq(board)),
+  idleTimeToLive: 25,
+}) {}
+
+class Counts extends Live.Query<Counts>()("LiveTest/Counts", {
+  args: Items.paramCodecs,
+  view: () =>
+    items.groupBy((item) => ({ board: item.board })).aggregate(() => ({ n: View.count() })),
+  idleTimeToLive: 25,
+}) {}
+
+class Refusal extends Schema.TaggedError<Refusal, { readonly brand: unique symbol }>()(
+  "LiveTestRefusal",
+  {
+    message: Schema.String,
+  },
+) {}
+
+class Create extends Live.Mutation<Create>()("LiveTest/Create", {
+  args: { id: Schema.String },
+  error: Refusal,
+  optimistic: (tx, { id }) => tx.at(Items, params).item.upsert({ id, board: props.board }),
+}) {}
+
+const boardMessage = UiSchema.TaggedEnum({ Unused: {} });
+
+const boardPanel = Html.component({
+  name: "LiveTestBoard",
+  props: Schema.Struct({ workspace: Schema.String, board: Schema.String }),
+  model: Schema.Struct({}),
+  message: boardMessage,
+  queries: { board: { query: Board, args: ({ props: queryProps }) => queryProps } },
+}).make({
+  init: () => ({}),
+  update: { Unused: ($) => $.model },
+  view: (h) =>
+    h.div.on("click", boardMessage.Unused()).children(
+      AsyncResult.isSuccess(h.queries.board)
+        ? `[board@${h.queries.board.value.offsets[address.id]}/${h.queries.board.value.pending}]${Array.join(
+            Array.map(h.queries.board.value.rows, ({ id }) => `{${id}}`),
+            "",
+          )}`
+        : "Loading board",
+    ),
+});
+
+const countPanel = Html.component({
+  name: "LiveTestCounts",
+  model: Schema.Struct({}),
+  message: boardMessage,
+  queries: { counts: { query: Counts, args: () => params } },
+}).make({
+  init: () => ({}),
+  update: { Unused: ($) => $.model },
+  view: (h) =>
+    h.div
+      .on("click", boardMessage.Unused())
+      .children(
+        AsyncResult.isSuccess(h.queries.counts)
+          ? `[counts@${h.queries.counts.value.offsets[address.id]}/${h.queries.counts.value.pending}]${h.queries.counts.value.rows[0]?.n ?? 0}`
+          : "Loading counts",
+      ),
+});
+
+const WriterMessage = UiSchema.TaggedEnum({
+  Add: {},
+  Done: {},
+  Rejected: { message: Schema.String },
+});
+
+const writer = Html.component({
+  name: "LiveTestWriter",
+  model: Schema.Struct({ message: Schema.String }),
+  message: WriterMessage,
+}).make({
+  init: () => ({ message: "" }),
+  update: {
+    Add: ($) =>
+      $.run(
+        Command.match(Create.make({ id: "optimistic" }), {
+          onSuccess: () => WriterMessage.Done(),
+          onFailure: (error) => WriterMessage.Rejected({ message: error.message }),
+        }),
+      ),
+    Done: ($) => $.evolve({ message: "Confirmed" }),
+    Rejected: ($, { message }) => $.evolve({ message }),
+  },
+  view: (h, model) =>
+    h.div.children(h.button.on("click", WriterMessage.Add()).children("Add"), model.message),
+});
+
+const AppMessage = UiSchema.TaggedEnum({ HideWriter: {}, HideQueries: {} });
+
+const App = Html.component({
+  name: "LiveTestApp",
+  model: Schema.Struct({ showWriter: Schema.Boolean, showQueries: Schema.Boolean }),
+  message: AppMessage,
+  queries: { status: { query: Live.Status, args: () => ({}) } },
+}).make({
+  init: () => ({ showWriter: true, showQueries: true }),
+  update: {
+    HideWriter: ($) => $.evolve({ showWriter: false }),
+    HideQueries: ($) => $.evolve({ showQueries: false }),
+  },
+  view: (h, model) =>
+    h.main.children(
+      AsyncResult.isSuccess(h.queries.status) &&
+        `[${h.queries.status.value.online ? "online" : "offline"}:${h.queries.status.value.pending[0]?.state ?? "clear"}]`,
+      model.showQueries && boardPanel(h, { props }),
+      model.showQueries && countPanel(h, {}),
+      model.showWriter && writer(h, {}),
+    ),
+});
+
+const add = HtmlLocator.role("button", { name: "Add" });
+
+const append = (state: Items["Service"], id: string, txid = id) =>
+  state.append(
+    params,
+    DurableState.changes(address, {}, [
+      DurableState.upsert("item", { id, board: props.board }, { headers: { txid } }),
+    ]),
+  );
+
+const options = { streams, queries: [Board, Counts], sweep: 25, linger: 50 } as const;
+
+const mount = (transport?: "refuse" | "retry" | "offline") =>
+  Effect.gen(function* () {
+    const send = yield* Deferred.make<void>();
+    const disconnect = yield* Deferred.make<void>();
+    let available = true;
+    let attempts = 0;
+    let received = 0;
+    let services: { engine: Sync.Engine["Service"]; state: Items["Service"] } | undefined;
+
+    const record = Layer.effectDiscard(
+      Effect.gen(function* () {
+        const state = yield* Items;
+        const engine = yield* Sync.Engine;
+        yield* state.create(params);
+        yield* append(state, "confirmed");
+        services = { engine, state };
+      }).pipe(Effect.orDie),
+    );
+
+    const mutation = Create.toLayer((args, { txid }) =>
+      Effect.gen(function* () {
+        attempts++;
+        yield* Deferred.await(send);
+
+        if (transport === "refuse") return yield* new Refusal({ message: "Refused by server" });
+
+        if (transport === "retry" && attempts === 1) return yield* disconnected;
+        const state = yield* Items;
+        received++;
+
+        return Sync.token(address, yield* append(state, args.id, txid));
+      }),
+    );
+
+    const wire = Layer.effect(
+      Items,
+      Effect.map(Items, (state) => ({
+        ...state,
+        wire: {
+          ...state.wire,
+          readNext: (id, request) =>
+            Effect.gen(function* () {
+              // Gate the first long poll until the test can observe an outage.
+              yield* Deferred.await(disconnect);
+
+              return yield* available
+                ? state.wire.readNext(id, request)
+                : Effect.fail(disconnected);
+            }),
+        },
+      })),
+    ).pipe(Layer.provide(MemoryStorage.layer(streams)));
+
+    const layer =
+      transport === "offline"
+        ? Live.layer({ ...options, retry: { follow: Schedule.spaced(50) } }).pipe(
+            Layer.provideMerge(wire),
+          )
+        : Live.layerMemory(options);
+
+    const app = Component.provide(
+      App,
+      Layer.merge(record, mutation).pipe(Layer.provideMerge(layer)),
+    );
+
+    const play = yield* HtmlPlay.make(app, {});
+
+    if (services === undefined) return yield* Effect.die(new Error("Test App did not build"));
+
+    return {
+      ...services,
+      play,
+      send: Deferred.succeed(send, undefined).pipe(Effect.andThen(TestHost.settle)),
+      failRead: Effect.sync(() => {
+        available = false;
+      }).pipe(
+        Effect.andThen(Deferred.succeed(disconnect, undefined)),
+        Effect.andThen(TestHost.settle),
+      ),
+      resumeReads: Effect.sync(() => {
+        available = true;
+      }),
+      received: () => received,
+    };
+  });
+
+const disconnected = new TransportFault({
+  operation: "read",
+  reason: "request",
+  message: "offline",
+});
+
+const run = <A, E>(effect: Effect.Effect<A, E, TestHost.TestHost>, flush?: TestHost.Flush) =>
+  effect.pipe(
+    Effect.provide(Layer.merge(TestHost.layer({ flush }), TestClock.layer())),
+    Effect.runPromise,
+  );
+
+test("Story can resolve a Live mutation and Scene can supply decoded rows", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const story = yield* Story.make(writer, {});
+      story.send(WriterMessage.Add()).expectHas(Create).resolve(Create, undefined);
+      expect(story.model.message).toBe("Confirmed");
+
+      const scene = yield* HtmlScene.make(boardPanel, props);
+      scene
+        .loaded("board", {
+          rows: [{ id: "from-scene", board: props.board }],
+          pending: false,
+          offsets: { [address.id]: "offset" },
+        })
+        .expect(Locator.text("{from-scene}"))
+        .toExist();
+    }),
+  ).pipe(Effect.runPromise));
+
+test("Play renders the optimistic row without flicker and releases the entry after linger", () =>
+  run(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const app = yield* mount();
+        expect(app.play.root.text()).toContain("{confirmed}");
+        expect(
+          Array.filter(app.play.root.fetches(), ({ query }) => query === Board.key),
+        ).toHaveLength(1);
+        const start = app.play.root.frames().length;
+
+        yield* app.play.click(add);
+        expect(app.play.root.text()).toContain("{optimistic}");
+        expect(app.play.root.text()).toContain("[online:sending]");
+        yield* app.send;
+        yield* app.engine.settled;
+
+        const frames = app.play.root.frames().slice(start);
+        const first = Option.getOrThrow(
+          Array.findFirstIndex(frames, (frame) => frame.includes("{optimistic}")),
+        );
+        expect(Array.every(frames.slice(first), (frame) => frame.includes("{optimistic}"))).toBe(
+          true,
+        );
+        expect(app.play.root.text()).toContain("Confirmed");
+        expect(app.play.root.text()).toContain("[online:clear]");
+
+        app.play.root.send(AppMessage.HideQueries());
+        yield* TestHost.settle;
+        yield* TestClock.adjust(25);
+        expect(app.play.root.entry(Board, props)).toBeUndefined();
+        expect((yield* app.engine.status).streams).toHaveLength(1);
+        yield* TestClock.adjust(150);
+        expect((yield* app.engine.status).streams).toEqual([]);
+      }),
+    ),
+  ));
+
+test("Play reverts a refused write and reports its typed error", () =>
+  run(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const app = yield* mount("refuse");
+        yield* app.play.click(add);
+        expect(app.play.root.text()).toContain("{optimistic}");
+        yield* app.send;
+        expect(app.play.root.text()).toContain("Refused by server");
+        expect(app.play.root.text()).not.toContain("{optimistic}");
+      }),
+    ),
+  ));
+
+test("Play confirms the write when its Command owner unmounts", () =>
+  run(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const app = yield* mount();
+        yield* app.play.click(add);
+        app.play.root.send(AppMessage.HideWriter());
+        yield* TestHost.settle;
+        yield* app.send;
+        yield* app.engine.settled;
+        expect(app.received()).toBe(1);
+        expect(app.play.root.text()).toContain("{optimistic}");
+        expect(app.play.root.text()).toContain("[online:clear]");
+      }),
+    ),
+  ));
+
+test("Live.Status shows an unknown send and its recovery", () =>
+  run(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const app = yield* mount("retry");
+        yield* app.play.click(add);
+        yield* app.send;
+        expect(app.play.root.text()).toContain("[online:unknown]");
+        yield* TestClock.adjust(100);
+        expect(app.play.root.text()).toContain("[online:clear]");
+        expect(app.received()).toBe(1);
+      }),
+    ),
+  ));
+
+test("Live.Status goes offline and back while retaining the board", () =>
+  run(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const app = yield* mount("offline");
+        yield* app.failRead;
+        expect(app.play.root.text()).toContain("[offline:clear]");
+        expect(app.play.root.text()).toContain("{confirmed}");
+        yield* app.resumeReads;
+        yield* append(app.state, "after-outage");
+        yield* TestClock.adjust(50);
+        expect(app.play.root.text()).toContain("[online:clear]");
+        expect(app.play.root.text()).toContain("{after-outage}");
+      }),
+    ),
+  ));
+
+for (const flush of ["queued", "first", "last"] as const) {
+  test(`tear measurement under ${flush} flushes`, () =>
+    run(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const app = yield* mount();
+          const start = app.play.root.frames().length;
+
+          for (let k = 1; k <= 20; k++) {
+            yield* append(app.state, `writer-${k}`);
+            yield* TestHost.settle;
+            yield* app.engine.settled;
+            expect(app.play.root.text()).toContain(`{writer-${k}}`);
+          }
+
+          yield* app.play.click(add);
+          yield* app.send;
+          yield* app.engine.settled;
+          const frames = app.play.root.frames().slice(start);
+          let commitTears = 0;
+          let valueTears = 0;
+
+          for (const frame of frames) {
+            const board = /\[board@([^\]]+)\]((?:\{[^}]+\})*)/.exec(frame);
+            const count = /\[counts@([^\]]+)\](\d+)/.exec(frame);
+
+            if (board === null || count === null) continue;
+
+            if (board[1] !== count[1]) commitTears++;
+
+            if (Array.fromIterable(board[2]!.matchAll(/\{/g)).length !== Number(count[2]))
+              valueTears++;
+          }
+
+          expect(app.play.root.text()).toMatch(/\[counts@[^\]]+\]22/);
+          const directory = yield* Config.option(Config.String("SYNC_REPORT_DIR"));
+
+          if (Option.isSome(directory)) {
+            const report = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Json))({
+              flush,
+              frames: frames.length,
+              commitTears,
+              valueTears,
+            });
+
+            yield* Effect.promise(() =>
+              Bun.write(`${directory.value}/effect-ui-tears-${flush}.json`, report),
+            );
+          }
+        }),
+      ),
+      flush,
+    ));
+}

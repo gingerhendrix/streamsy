@@ -13,7 +13,7 @@ import {
   type ViewSpec,
   type Views,
 } from "../query.ts";
-import { Registry } from "./registry.ts";
+import { Registry, type Watched } from "./registry.ts";
 
 export type Result<Row> = SyncResult<ReadonlyArray<Row>>;
 
@@ -75,11 +75,10 @@ const makeQuery =
         const engine = yield* Engine;
         const registry = yield* Registry;
 
-        const watched: {
+        const watched: (Watched & {
           readonly target: UiQuery.EntryTarget;
           readonly handle: EntryHandle<R>;
-          read: boolean;
-        }[] = [];
+        })[] = [];
 
         return (args) =>
           Effect.gen(function* () {
@@ -96,10 +95,11 @@ const makeQuery =
                   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Effect UI's generic args type is conditional.
                   const handle = yield* engine.entry(definition, args as Args<C>);
 
-                  const entry = {
+                  const entry: (typeof watched)[number] = {
                     target: base.entry(args),
                     handle,
-                    read: false,
+                    read: undefined,
+                    current: handle.current,
                     dirty: false,
                     key: handle.key,
                     invalidate: base.invalidate(args),
@@ -120,7 +120,7 @@ const makeQuery =
             );
 
             const result = yield* first(selected.handle);
-            selected.read = true;
+            selected.read = result;
 
             return result;
           });
