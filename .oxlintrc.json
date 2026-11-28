@@ -231,6 +231,20 @@
       }
     },
     {
+      // The lifecycle tests assemble their complete in-memory host at each entry point.
+      "files": ["packages/sync/test/lifecycle.test.ts"],
+      "rules": {
+        "effecttsgo/strict-effect-provide": "off"
+      }
+    },
+    {
+      // Spike scenarios preserve optional JSON measurements at the test runner boundary.
+      "files": ["packages/sync/test/engine*.test.ts", "packages/sync/test/table.test.ts"],
+      "rules": {
+        "effecttsgo/prefer-schema-over-json": "off"
+      }
+    },
+    {
       // Miniflare and the worker entry point use native Promise APIs.
       "files": [
         "packages/views/test/circuit/workerd.test.ts",
