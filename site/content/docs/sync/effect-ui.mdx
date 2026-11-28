@@ -12,7 +12,7 @@ bun add https://pkg.pr.new/Effect-TS/ui/@effect/ui@ce02e79
 
 ## Declare a query and a mutation
 
-Use `Live.Query` as an Effect UI query service. Arguments named by a State template address its stream. The remaining arguments are parameters of the local view. Each result contains `rows`, `pending` for the entry, and `offsets` keyed by stream ID. Use `views` to read several relations in one result.
+Use `Live.Query` as an Effect UI stream query (`Query.StreamService`). Arguments named by a State template address its stream. The remaining arguments are parameters of the local view. Each result contains `rows`, `pending` for the entry, and `offsets` keyed by stream ID. Use `views` to read several relations in one result.
 
 A `Live.Mutation` runs the synchronous `optimistic` function through the engine. Its `toLayer` receives the send function, or an Effect that builds it. Return a confirmation token for the write. The Command completes once the replica reaches that token and the engine removes the optimistic changes.
 
@@ -108,11 +108,13 @@ The example appends directly to a provisioned State stream. When writes go throu
 
 ## Mount and observe
 
-Provide `Live.layer` under the mounted root with `Component.provide`. List the queries for that root in `queries`. The layer captures the renderer's query cache and includes `Live.Status`, a query with empty args that reports `online`, replica offsets, pending writes, and the latest engine failure. `Live.layer` returns a `Layer.Layer` that provides `Sync.Engine`, `Live.Status` and each query in `queries`, and requires the group's State services.
+Provide `Live.layer` under the mounted root with `Component.provide`. List the queries for that root in `queries`. The layer also provides `Live.Status`, a stream query with empty args that reports `online`, replica offsets, pending writes, and the latest engine failure. It reads the engine status when it opens and again after each engine commit. `Live.layer` returns a `Layer.Layer` that provides `Sync.Engine`, `Live.Status` and each query in `queries`, and requires the group's State services.
 
-`retry.send` and `retry.follow` customize the two schedules. During follower retries, `online` is false and existing query results remain available. The first successful read restores `online`. The adapter checks for expired Effect UI entries every 100 ms by default. Set `sweep` to change that interval and `linger` to keep the engine entry after eviction for a quick remount.
+Each query entry follows one engine entry. When Effect UI opens the entry's stream, the adapter acquires the engine entry, emits its current result and then each new result. Each result replaces the cached value, so a commit causes no refetch. The cache closes the stream when it collects the entry, `idleTimeToLive` after it was last watched (5 minutes unless the query sets it), and the adapter then releases the engine entry. Set `linger` to keep the engine entry after that for a quick remount.
 
-The adapter uses Effect UI's cache invalidation. Two queries can render results from different engine commits in the same frame. Use a single `views` result when those relations must render together. The adapter keeps its replica in memory. Hydrated query entries are unsupported because their infinite stale time can keep the fetcher from registering with the engine.
+`retry.send` and `retry.follow` customize the two schedules. During follower retries, `online` is false and existing query results remain available. The first successful read restores `online`. A lost follower stores its `Sync.Failure` as the query's typed error and closes the stream. The next read of the entry, such as a remount, `get` or `invalidate`, opens a new stream on a new replica.
+
+Each query entry is stored on its own, so two queries can render results from different engine commits in the same frame. Use a single `views` result when those relations must render together. The adapter keeps its replica in memory. Server rendering and hydration of `Live` queries are untested.
 
 ## Test in memory
 
