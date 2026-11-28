@@ -4,7 +4,7 @@ import { mapChange, type Change } from "./changes.ts";
 import { PostgresFault, transactionTooLarge, type PostgresCdcError } from "./errors.ts";
 import type { Collections, Table } from "./options.ts";
 import type { DataOutput, OutputError } from "./output.ts";
-import { encodePosition, lsnValue } from "./position.ts";
+import { encodePosition, lsnHex, lsnValue } from "./position.ts";
 import type { FeedSession, Message } from "./replication.ts";
 
 /** A TRUNCATE committed. The next pass starts a new generation and a full snapshot. */
@@ -13,8 +13,20 @@ class Resnapshot extends Schema.TaggedError<Resnapshot, { readonly brand: unique
   {},
 ) {}
 
+/** Where frontier rows go: the `Streamsy.frontier` collection and the row's `stream`. */
+export interface FrontierTarget {
+  readonly collection: string;
+  readonly source: string;
+}
+
+/** The frontier row: the output reflects `source` up to the LSN, as 16 hex digits. */
+export const frontierRow = (target: FrontierTarget, lsn: string): Change =>
+  DurableState.upsert(target.collection, { stream: target.source, offset: lsnHex(lsn) });
+
 export interface ConsumeOptions {
   readonly maxTransactionChanges: number;
+  /** Ends each commit append with a frontier row. Unset: no frontier rows. */
+  readonly frontier?: FrontierTarget | undefined;
   /** Runs after the `reset` append and before its ACK. It persists the recovery intent. */
   readonly beforeResetAck?: (lsn: string) => Effect.Effect<void, OutputError>;
   /** Runs when the output holds a commit, with its end LSN. */
@@ -61,13 +73,19 @@ export const consume = Effect.fn("PostgresCdc.consume")(function* (
     const position = encodePosition({ generation, lsn, phase: 1 });
     const timestamp = DateTime.formatIso(DateTime.makeUnsafe(Math.floor(commitMicros / 1000)));
 
+    const changed = Array.map(pending, (change) => withHeaders(change, { txid: xid, timestamp }));
+
+    // A reset stands alone: the stream has no frontier until the new snapshot ends.
+    // Otherwise the frontier row is last, with the default txid, even with no change.
     const entries: ReadonlyArray<DurableState.Entry<Collections>> = truncated
       ? [StreamAddress.reset()]
-      : Array.map(pending, (change) => withHeaders(change, { txid: xid, timestamp }));
+      : options.frontier
+        ? [...changed, frontierRow(options.frontier, lsn)]
+        : changed;
 
     const events = DurableState.changes(output.address, { offset: position }, entries);
 
-    // A commit with no mapped change appends nothing.
+    // Without a frontier collection, a commit with no mapped change appends nothing.
     if (Array.isReadonlyArrayNonEmpty(events)) yield* output.append(position, events);
 
     if (truncated && options.beforeResetAck) yield* options.beforeResetAck(lsn);

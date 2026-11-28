@@ -18,7 +18,7 @@ import {
 } from "effect";
 import { adminLayer, PgAdmin } from "./admin.ts";
 import { mapRow } from "./changes.ts";
-import { consume } from "./consume.ts";
+import { consume, frontierRow } from "./consume.ts";
 import { PostgresFault, postgresFault, type PostgresCdcError } from "./errors.ts";
 import {
   resolve,
@@ -71,6 +71,11 @@ export const pass = Effect.fn("PostgresCdc.pass")(function* (resolved: Resolved,
   const inspection = yield* admin.inspect;
   const previous = Option.getOrUndefined(yield* output.readRecord);
   const names = sortedNames(inspection.tables);
+
+  const frontier =
+    resolved.frontier === undefined
+      ? undefined
+      : { collection: resolved.frontier, source: resolved.source };
 
   const resume =
     previous?.phase === "streaming" &&
@@ -157,10 +162,12 @@ export const pass = Effect.fn("PostgresCdc.pass")(function* (resolved: Resolved,
           page: 0xffffffff,
         });
 
-        yield* data.append(
-          end,
-          DurableState.changes(data.address, { offset: end }, [StreamAddress.snapshotEnd()]),
-        );
+        // The frontier row closes the snapshot in the same append as snapshot-end.
+        const closing: Array.NonEmptyReadonlyArray<DurableState.Entry<Collections>> = frontier
+          ? [frontierRow(frontier, snapshot.lsn), StreamAddress.snapshotEnd()]
+          : [StreamAddress.snapshotEnd()];
+
+        yield* data.append(end, DurableState.changes(data.address, { offset: end }, closing));
         yield* sink((status) => ({ ...status, lsn: Option.some(lsnHex(snapshot.lsn)) }));
 
         return {
@@ -188,6 +195,7 @@ export const pass = Effect.fn("PostgresCdc.pass")(function* (resolved: Resolved,
 
   return yield* consume(session, data, inspection.tables, saved.generation, {
     maxTransactionChanges: resolved.maxTransactionChanges,
+    frontier,
     beforeResetAck: (lsn) =>
       output.writeRecord({
         slot: saved.slot,
