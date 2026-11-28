@@ -1,5 +1,5 @@
 import type { Pgoutput } from "pg-logical-replication";
-import type { CdcConfig, Table } from "../src/config.ts";
+import type { CdcConfig, Table } from "../../src/config.ts";
 
 export const config: CdcConfig = {
   url: "postgres://unused",

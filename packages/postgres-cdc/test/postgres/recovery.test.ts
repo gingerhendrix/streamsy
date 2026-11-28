@@ -1,4 +1,9 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+/* oxlint-disable effecttsgo/async-function -- Bun and pg own the database fixtures. */
+/* oxlint-disable effecttsgo/strict-effect-provide -- Each test provides its host within its own runtime. */
+/* oxlint-disable effecttsgo/node-builtin-import -- Scratch directories for the Bun SQLite fixture. */
+/* oxlint-disable effecttsgo/new-promise -- Gates resolve from layer callbacks into the async test. */
+/* oxlint-disable effecttsgo/global-console -- The test prints the measured keepalive progress. */
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "@effect/vitest";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { Client } from "pg";
@@ -24,8 +29,9 @@ import { CdcOutput, outputLayer } from "../../src/output.ts";
 import { dataAddress, type Event } from "../../src/changes.ts";
 import { lsnValue } from "../../src/position.ts";
 import type { CdcConfig, Row } from "../../src/config.ts";
+import { assertLogicalUrl, logicalUrl, scratch } from "../support/postgres.ts";
 
-const sourceUrl = process.env.PGCDC_URL;
+const sourceUrl = logicalUrl;
 
 const publication = "slice2_publication";
 
@@ -34,6 +40,20 @@ const slot = "slice2_slot";
 const names = ["slice2_projects", "slice2_labels"];
 
 const integration = describe.skipIf(!sourceUrl);
+
+const brackets = (items: ReadonlyArray<Event>) =>
+  Array.filter(
+    items,
+    (event) => StreamAddress.isControl(event) && event.headers.control === "snapshot-end",
+  ).length;
+
+const until = <A>(read: () => Promise<A>, done: (value: A) => boolean) =>
+  Effect.runPromise(
+    Effect.promise(read).pipe(
+      Effect.repeat({ while: (value) => !done(value), schedule: Schedule.spaced("50 millis") }),
+      Effect.timeout("20 seconds"),
+    ),
+  );
 
 integration("Slice 2 recovery and Postgres edge cases", () => {
   let sql: Client;
@@ -78,8 +98,8 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
 
             return CdcOutput.of({
               ...base,
-              open: (tables) =>
-                base.open(tables).pipe(
+              open: (selected) =>
+                base.open(selected).pipe(
                   Effect.map((data) => ({
                     ...data,
                     append: (...args: Parameters<typeof data.append>) =>
@@ -155,20 +175,6 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
   const events = (runtime: ReturnType<typeof start>) =>
     runtime.runPromise(Streams.collect(address).pipe(Effect.map((result) => result.items)));
 
-  const until = <A>(read: () => Promise<A>, done: (value: A) => boolean) =>
-    Effect.runPromise(
-      Effect.promise(read).pipe(
-        Effect.repeat({ while: (value) => !done(value), schedule: Schedule.spaced("50 millis") }),
-        Effect.timeout("20 seconds"),
-      ),
-    );
-
-  const brackets = (items: ReadonlyArray<Event>) =>
-    Array.filter(
-      items,
-      (event) => StreamAddress.isControl(event) && event.headers.control === "snapshot-end",
-    ).length;
-
   const compare = async (runtime: ReturnType<typeof start>, selectedNames = names) => {
     const dynamic = dataAddress(
       address.id,
@@ -199,13 +205,7 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
   };
 
   beforeAll(async () => {
-    if (
-      parsedUrl.hostname !== "127.0.0.1" ||
-      parsedUrl.port !== "54339" ||
-      parsedUrl.pathname !== "/streamsy"
-    )
-      throw new Error("Only package Postgres on 127.0.0.1:54339/streamsy is allowed");
-    const scratch = process.env.PGCDC_SCRATCH ?? join(import.meta.dir, "../../.test-data");
+    assertLogicalUrl(parsedUrl);
     await mkdir(scratch, { recursive: true });
     directory = await mkdtemp(join(scratch, "slice2-"));
     sql = new Client({ connectionString: sourceUrl });
@@ -244,7 +244,7 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
     if (directory) await rm(directory, { recursive: true, force: true });
   });
 
-  test("lost slot removes stale rows with generation 2 and changed table sets re-snapshot", async () => {
+  it("lost slot removes stale rows with generation 2 and changed table sets re-snapshot", async () => {
     const file = filename();
     current = start(file);
     await status(current, "streaming");
@@ -279,7 +279,7 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
     expect(changed.at(-1)?.headers.offset?.startsWith("000003-")).toBe(true);
   });
 
-  test("stop after replacement slot export recovers rows written while the old slot was lost", async () => {
+  it("stop after replacement slot export recovers rows written while the old slot was lost", async () => {
     const file = filename();
     current = start(file);
     await status(current, "streaming");
@@ -325,7 +325,7 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
     ).toBe(true);
   });
 
-  test("interrupted real snapshot restarts with a new complete bracket", async () => {
+  it("interrupted real snapshot restarts with a new complete bracket", async () => {
     const file = filename();
     let reached!: () => void;
 
@@ -354,7 +354,7 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
     ).toEqual(["snapshot-start", "snapshot-start", "snapshot-end"]);
   });
 
-  test("truncate resets at a WAL position then re-snapshots both tables in the next generation", async () => {
+  it("truncate resets at a WAL position then re-snapshots both tables in the next generation", async () => {
     current = start(filename());
     await status(current, "streaming");
     await sql.query(
@@ -382,7 +382,7 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
     expect(recovered[reset]!.headers.offset! < recovered[reset + 1]!.headers.offset!).toBe(true);
   });
 
-  test("DEFAULT external TOAST fails typed; FULL replay supplies the unchanged large value", async () => {
+  it("DEFAULT external TOAST fails typed; FULL replay supplies the unchanged large value", async () => {
     const large = "external-".repeat(2048);
     await sql.query(
       "ALTER TABLE slice2_projects ALTER COLUMN name SET STORAGE EXTERNAL; ALTER TABLE slice2_labels ALTER COLUMN name SET STORAGE EXTERNAL",
@@ -443,7 +443,7 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
     ]);
   });
 
-  test("orphan slots are replaced before the first snapshot", async () => {
+  it("orphan slots are replaced before the first snapshot", async () => {
     await sql.query("SELECT pg_create_logical_replication_slot($1, 'pgoutput')", [slot]);
     current = start(filename());
     await status(current, "streaming");
@@ -452,7 +452,7 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
     expect(copied.at(-1)?.headers.offset?.startsWith("000001-")).toBe(true);
   });
 
-  test("live non-key column changes pass through and key renames stop with RelationChanged", async () => {
+  it("live non-key column changes pass through and key renames stop with RelationChanged", async () => {
     current = start(filename());
     await status(current, "streaming");
     const count = (await events(current)).length;
@@ -479,7 +479,7 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
     expect((await events(current)).length).toBe(count + 4);
   });
 
-  test("configured transaction limit stops before append and resumes after raising it", async () => {
+  it("configured transaction limit stops before append and resumes after raising it", async () => {
     const file = filename();
     current = start(file, {
       url: config.url,
@@ -511,7 +511,7 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
     ]);
   });
 
-  test("idle keepalive advances confirmed_flush_lsn for unpublished WAL without data appends", async () => {
+  it("idle keepalive advances confirmed_flush_lsn for unpublished WAL without data appends", async () => {
     current = start(filename());
     await status(current, "streaming");
     const before = await events(current);

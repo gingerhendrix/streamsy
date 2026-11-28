@@ -1,4 +1,5 @@
-import { expect, spyOn, test } from "bun:test";
+/* oxlint-disable effecttsgo/strict-effect-provide -- Each test provides its own memory host and fixtures. */
+import { expect, it } from "@effect/vitest";
 import { PgClient } from "@effect/sql-pg";
 import { DurableState, MemoryStorage } from "@streamsy/core";
 import { Streams } from "@streamsy/core/protocol";
@@ -20,183 +21,174 @@ import { PgAdmin } from "../src/admin.ts";
 import { ReplicationFeed } from "../src/replication.ts";
 import { runOnce, type CdcStatus } from "../src/cdc.ts";
 import { CdcOutput, outputLayer } from "../src/output.ts";
-import * as Snapshot from "../src/snapshot.ts";
 import { adminFixture, TestFeed, testFeedLayer } from "../src/testing.ts";
-import { config, projects, labels } from "./fixtures.ts";
+import { config, projects, labels } from "./support/fixtures.ts";
+import { replaceCopySnapshot } from "./support/snapshot.ts";
 
-test("empty snapshot key fails typed before row output and never ACKs", async () => {
-  // Keep the runOnce snapshot callback real; substitute only the SQL page source.
-  const copy = spyOn(Snapshot, "copySnapshot").mockImplementation(
-    (config, _snapshot, _tables, page) =>
+it.effect("empty snapshot key fails typed before row output and never ACKs", () =>
+  Effect.gen(function* () {
+    // Keep the runOnce snapshot callback real; substitute only the SQL page source.
+    const copy = yield* replaceCopySnapshot((settings, _snapshot, _tables, page) =>
       page(projects, [{ id: "", name: "empty" }]).pipe(
         Effect.scoped,
         // Match copySnapshot's service boundary; the lazy pool opens no connections.
-        Effect.provide(PgClient.layer({ url: Redacted.make(config.url), minConnections: 0 })),
+        Effect.provide(PgClient.layer({ url: Redacted.make(settings.url), minConnections: 0 })),
       ),
-  );
+    );
 
-  try {
-    await Effect.runPromise(
-      Effect.scoped(
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const testFeed = yield* TestFeed;
+        const output = yield* CdcOutput;
+        const status = yield* SubscriptionRef.make<CdcStatus>({ phase: "starting" });
+        const exit = yield* Effect.exit(runOnce(config, status));
+        expect(copy).toHaveBeenCalledTimes(1);
+        expect(Exit.isFailure(exit)).toBe(true);
+
+        if (Exit.isFailure(exit)) {
+          expect(Cause.hasDies(exit.cause)).toBe(false);
+          expect(Option.getOrThrow(Cause.findErrorOption(exit.cause))).toMatchObject({
+            _tag: "UnsupportedKey",
+          });
+        }
+
+        expect(yield* Queue.size(testFeed.acknowledgements)).toBe(0);
+        const data = yield* output.open([projects]);
+        expect((yield* Streams.collect(data.address)).items).toMatchObject([
+          { headers: { control: "snapshot-start" } },
+        ]);
+        expect(yield* output.readStatus()).toMatchObject({ phase: "snapshotting" });
+      }),
+    ).pipe(
+      Effect.provide(
+        Layer.merge(
+          outputLayer(config).pipe(Layer.provideMerge(MemoryStorage.layerProtocol())),
+          Layer.merge(testFeedLayer, adminFixture({ tables: [projects], slot: undefined })),
+        ),
+      ),
+    );
+  }),
+);
+
+for (const scenario of ["lost", "interrupted", "changed", "orphan"] as const) {
+  it.effect(`${scenario} startup re-snapshots in a higher generation before connecting`, () =>
+    Effect.gen(function* () {
+      yield* replaceCopySnapshot((settings, _snapshot, _tables, page) =>
+        page(projects, [{ id: 2, name: "fresh" }]).pipe(
+          Effect.scoped,
+          Effect.provide(PgClient.layer({ url: Redacted.make(settings.url), minConnections: 0 })),
+        ),
+      );
+
+      const calls: string[] = [];
+
+      yield* Effect.scoped(
         Effect.gen(function* () {
-          const testFeed = yield* TestFeed;
           const output = yield* CdcOutput;
-          const status = yield* SubscriptionRef.make<CdcStatus>({ phase: "starting" });
-          const exit = yield* Effect.exit(runOnce(config, status));
-          expect(copy).toHaveBeenCalledTimes(1);
-          expect(Exit.isFailure(exit)).toBe(true);
-
-          if (Exit.isFailure(exit)) {
-            expect(Cause.hasDies(exit.cause)).toBe(false);
-            expect(Option.getOrThrow(Cause.findErrorOption(exit.cause))).toMatchObject({
-              _tag: "UnsupportedKey",
-            });
-          }
-
-          expect(yield* Queue.size(testFeed.acknowledgements)).toBe(0);
           const data = yield* output.open([projects]);
-          expect((yield* Streams.collect(data.address)).items).toMatchObject([
-            { headers: { control: "snapshot-start" } },
+          yield* data.append(
+            "000000",
+            DurableState.changes(data.address, {}, [
+              DurableState.upsert("projects", { id: 1, name: "stale" }),
+            ]),
+          );
+
+          if (scenario !== "orphan")
+            yield* output.writeStatus({
+              slot: config.slot,
+              generation: 1,
+              consistentPoint: "0/10",
+              phase: scenario === "interrupted" ? "snapshotting" : "streaming",
+              tables: scenario === "changed" ? ["public.removed"] : ["public.projects"],
+            });
+          const status = yield* SubscriptionRef.make<CdcStatus>({ phase: "starting" });
+          yield* runOnce(config, status);
+          expect(calls).toEqual(
+            scenario === "lost" ? ["export", "connect:0/20"] : ["drop", "export", "connect:0/20"],
+          );
+          const events = (yield* Streams.collect(data.address)).items;
+          const generation = scenario === "orphan" ? "000001" : "000002";
+          expect(Array.map(events.slice(1), (event) => event.headers.offset?.slice(0, 6))).toEqual([
+            generation,
+            generation,
+            generation,
           ]);
-          expect(yield* output.readStatus()).toMatchObject({ phase: "snapshotting" });
+          expect([
+            ...DurableState.materialize(
+              DurableState.materialized(data.address),
+              events,
+            ).rows.projects!.values(),
+          ]).toEqual([{ id: 2, name: "fresh" }]);
+          expect(yield* output.readStatus()).toMatchObject({
+            phase: "streaming",
+            generation: scenario === "orphan" ? 1 : 2,
+          });
         }),
       ).pipe(
         Effect.provide(
           Layer.merge(
             outputLayer(config).pipe(Layer.provideMerge(MemoryStorage.layerProtocol())),
-            Layer.merge(testFeedLayer, adminFixture({ tables: [projects], slot: undefined })),
-          ),
-        ),
-      ),
-    );
-  } finally {
-    copy.mockRestore();
-  }
-});
-
-for (const scenario of ["lost", "interrupted", "changed", "orphan"] as const) {
-  test(`${scenario} startup re-snapshots in a higher generation before connecting`, async () => {
-    const copy = spyOn(Snapshot, "copySnapshot").mockImplementation(
-      (config, _snapshot, _tables, page) =>
-        page(projects, [{ id: 2, name: "fresh" }]).pipe(
-          Effect.scoped,
-          Effect.provide(PgClient.layer({ url: Redacted.make(config.url), minConnections: 0 })),
-        ),
-    );
-
-    const calls: string[] = [];
-
-    try {
-      await Effect.runPromise(
-        Effect.scoped(
-          Effect.gen(function* () {
-            const output = yield* CdcOutput;
-            const data = yield* output.open([projects]);
-            yield* data.append(
-              "000000",
-              DurableState.changes(data.address, {}, [
-                DurableState.upsert("projects", { id: 1, name: "stale" }),
-              ]),
-            );
-
-            if (scenario !== "orphan")
-              yield* output.writeStatus({
-                slot: config.slot,
-                generation: 1,
-                consistentPoint: "0/10",
-                phase: scenario === "interrupted" ? "snapshotting" : "streaming",
-                tables: scenario === "changed" ? ["public.removed"] : ["public.projects"],
-              });
-            const status = yield* SubscriptionRef.make<CdcStatus>({ phase: "starting" });
-            yield* runOnce(config, status);
-            expect(calls).toEqual(
-              scenario === "lost" ? ["export", "connect:0/20"] : ["drop", "export", "connect:0/20"],
-            );
-            const events = (yield* Streams.collect(data.address)).items;
-            const generation = scenario === "orphan" ? "000001" : "000002";
-            expect(
-              Array.map(events.slice(1), (event) => event.headers.offset?.slice(0, 6)),
-            ).toEqual([generation, generation, generation]);
-            expect([
-              ...DurableState.materialize(
-                DurableState.materialized(data.address),
-                events,
-              ).rows.projects!.values(),
-            ]).toEqual([{ id: 2, name: "fresh" }]);
-            expect(yield* output.readStatus()).toMatchObject({
-              phase: "streaming",
-              generation: scenario === "orphan" ? 1 : 2,
-            });
-          }),
-        ).pipe(
-          Effect.provide(
             Layer.merge(
-              outputLayer(config).pipe(Layer.provideMerge(MemoryStorage.layerProtocol())),
-              Layer.merge(
-                Layer.succeed(
-                  PgAdmin,
-                  PgAdmin.of({
-                    inspect: () =>
-                      Effect.succeed({
-                        tables: [projects],
-                        slot:
-                          scenario === "lost" ? undefined : { confirmed: "0/999", active: false },
-                      }),
-                    dropSlot: () =>
-                      Effect.sync(() => {
-                        calls.push("drop");
-                      }),
-                  }),
-                ),
-                Layer.succeed(
-                  ReplicationFeed,
-                  ReplicationFeed.of({
-                    exportSnapshot: () =>
-                      Effect.sync(() => {
-                        calls.push("export");
+              Layer.succeed(
+                PgAdmin,
+                PgAdmin.of({
+                  inspect: () =>
+                    Effect.succeed({
+                      tables: [projects],
+                      slot: scenario === "lost" ? undefined : { confirmed: "0/999", active: false },
+                    }),
+                  dropSlot: () =>
+                    Effect.sync(() => {
+                      calls.push("drop");
+                    }),
+                }),
+              ),
+              Layer.succeed(
+                ReplicationFeed,
+                ReplicationFeed.of({
+                  exportSnapshot: () =>
+                    Effect.sync(() => {
+                      calls.push("export");
 
-                        return { lsn: "0/20", name: "fixture" };
-                      }),
-                    connect: (lsn) =>
-                      Effect.sync(() => {
-                        calls.push(`connect:${lsn}`);
+                      return { lsn: "0/20", name: "fixture" };
+                    }),
+                  connect: (lsn) =>
+                    Effect.sync(() => {
+                      calls.push(`connect:${lsn}`);
 
-                        return { events: Stream.empty, acknowledge: () => Effect.void };
-                      }),
-                  }),
-                ),
+                      return { events: Stream.empty, acknowledge: () => Effect.void };
+                    }),
+                }),
               ),
             ),
           ),
         ),
       );
-    } finally {
-      copy.mockRestore();
-    }
-  });
+    }),
+  );
 }
 
 for (const stopAt of ["intent", "drop", "export", "exported-status"] as const) {
-  test(`stop after ${stopAt} persists recovery intent and repeated stops increase generation`, async () => {
-    const fixture = [
-      { id: 2, name: "fresh project" },
-      { id: 3, name: "fresh label" },
-    ] as const;
+  it.effect(
+    `stop after ${stopAt} persists recovery intent and repeated stops increase generation`,
+    () =>
+      Effect.gen(function* () {
+        const fixture = [
+          { id: 2, name: "fresh project" },
+          { id: 3, name: "fresh label" },
+        ] as const;
 
-    const copy = spyOn(Snapshot, "copySnapshot").mockImplementation(
-      (config, _snapshot, _tables, page) =>
-        Effect.gen(function* () {
-          yield* page(projects, [fixture[0]]);
-          yield* page(labels, [fixture[1]]);
-        }).pipe(
-          Effect.scoped,
-          Effect.provide(PgClient.layer({ url: Redacted.make(config.url), minConnections: 0 })),
-        ),
-    );
+        const copy = yield* replaceCopySnapshot((settings, _snapshot, _tables, page) =>
+          Effect.gen(function* () {
+            yield* page(projects, [fixture[0]]);
+            yield* page(labels, [fixture[1]]);
+          }).pipe(
+            Effect.scoped,
+            Effect.provide(PgClient.layer({ url: Redacted.make(settings.url), minConnections: 0 })),
+          ),
+        );
 
-    try {
-      await Effect.runPromise(
-        Effect.scoped(
+        yield* Effect.scoped(
           Effect.gen(function* () {
             const output = yield* CdcOutput;
             const feed = yield* ReplicationFeed;
@@ -371,10 +363,7 @@ for (const stopAt of ["intent", "drop", "export", "exported-status"] as const) {
               testFeedLayer,
             ),
           ),
-        ),
-      );
-    } finally {
-      copy.mockRestore();
-    }
-  });
+        );
+      }),
+  );
 }

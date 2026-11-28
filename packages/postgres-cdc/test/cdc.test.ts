@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+/* oxlint-disable effecttsgo/strict-effect-provide -- Each test provides its own memory host and test feed. */
+import { expect, it } from "@effect/vitest";
 import {
   AppendConflict,
   DurableState,
@@ -12,10 +13,11 @@ import { consume } from "../src/cdc.ts";
 import { ReplicationFeed, type Message } from "../src/replication.ts";
 import { TestFeed, testFeedLayer } from "../src/testing.ts";
 import { CdcOutput, outputLayer } from "../src/output.ts";
-import { config, projects, labels, relation, begin, commit } from "./fixtures.ts";
+import { config, projects, labels, relation, begin, commit } from "./support/fixtures.ts";
 
-test("crash after durable append before ACK redelivers through the bounded test feed without adding rows", async () => {
-  await Effect.runPromise(
+it.effect(
+  "crash after durable append before ACK redelivers through the bounded test feed without adding rows",
+  () =>
     Effect.scoped(
       Effect.gen(function* () {
         const output = yield* CdcOutput;
@@ -98,87 +100,82 @@ test("crash after durable append before ACK redelivers through the bounded test 
         ),
       ),
     ),
-  );
-});
+);
 
-test("non-sequence append conflicts fail rather than authorizing ACK", async () => {
+it.effect("non-sequence append conflicts fail rather than authorizing ACK", () => {
   const conflict = new AppendConflict({
     id: StreamId.make("pg.changes"),
     message: "Content type conflict",
   });
 
-  const error = await Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const feed = yield* ReplicationFeed;
-        const testFeed = yield* TestFeed;
-        const output = yield* CdcOutput;
-        const data = yield* output.open([projects]);
-
-        const consumer = yield* consume(
-          yield* feed.connect("0/0"),
-          { ...data, append: () => Effect.fail(conflict) },
-          [projects],
-          1,
-        ).pipe(Effect.forkScoped);
-
-        for (const message of [
-          begin,
-          { tag: "insert", relation: relation(projects), new: { id: 1 } } as const,
-          commit,
-        ])
-          yield* testFeed.offer(message);
-        const result = yield* Fiber.join(consumer).pipe(Effect.flip);
-        expect(yield* Queue.size(testFeed.acknowledgements)).toBe(0);
-
-        return result;
-      }),
-    ).pipe(
-      Effect.provide(
-        Layer.merge(
-          outputLayer(config).pipe(Layer.provideMerge(MemoryStorage.layerProtocol())),
-          testFeedLayer,
-        ),
-      ),
-    ),
-  );
-
-  expect(error).toEqual(conflict);
-});
-
-test("unsigned Postgres transaction IDs retain their provenance past int32 wrap", async () => {
-  await Effect.runPromise(
+  return Effect.scoped(
     Effect.gen(function* () {
+      const feed = yield* ReplicationFeed;
+      const testFeed = yield* TestFeed;
       const output = yield* CdcOutput;
       const data = yield* output.open([projects]);
-      yield* consume(
-        {
-          events: Stream.fromIterable([
-            { ...begin, xid: -1 },
-            { tag: "insert", relation: relation(projects), new: { id: 1 } },
-            commit,
-          ]),
-          acknowledge: () => Effect.void,
-        },
-        data,
+
+      const consumer = yield* consume(
+        yield* feed.connect("0/0"),
+        { ...data, append: () => Effect.fail(conflict) },
         [projects],
         1,
-      );
-      expect((yield* Streams.collect(data.address)).items).toMatchObject([
-        { headers: { txid: "4294967295" } },
-      ]);
-    }).pipe(
-      Effect.provide(outputLayer(config).pipe(Layer.provideMerge(MemoryStorage.layerProtocol()))),
+      ).pipe(Effect.forkScoped);
+
+      for (const message of [
+        begin,
+        { tag: "insert", relation: relation(projects), new: { id: 1 } } as const,
+        commit,
+      ])
+        yield* testFeed.offer(message);
+      const result = yield* Fiber.join(consumer).pipe(Effect.flip);
+      expect(yield* Queue.size(testFeed.acknowledgements)).toBe(0);
+
+      return result;
+    }),
+  ).pipe(
+    Effect.provide(
+      Layer.merge(
+        outputLayer(config).pipe(Layer.provideMerge(MemoryStorage.layerProtocol())),
+        testFeedLayer,
+      ),
     ),
+    Effect.tap((error) => Effect.sync(() => expect(error).toEqual(conflict))),
   );
 });
+
+it.effect("unsigned Postgres transaction IDs retain their provenance past int32 wrap", () =>
+  Effect.gen(function* () {
+    const output = yield* CdcOutput;
+    const data = yield* output.open([projects]);
+    yield* consume(
+      {
+        events: Stream.fromIterable([
+          { ...begin, xid: -1 },
+          { tag: "insert", relation: relation(projects), new: { id: 1 } },
+          commit,
+        ]),
+        acknowledge: () => Effect.void,
+      },
+      data,
+      [projects],
+      1,
+    );
+    expect((yield* Streams.collect(data.address)).items).toMatchObject([
+      { headers: { txid: "4294967295" } },
+    ]);
+  }).pipe(
+    Effect.provide(outputLayer(config).pipe(Layer.provideMerge(MemoryStorage.layerProtocol()))),
+  ),
+);
 
 for (const [table, full] of [
   [projects, false],
   [labels, true],
 ] as const) {
-  test(`${full ? "FULL" : "DEFAULT"} key changes delete the old row and upsert the new row in one append and ACK`, async () => {
-    await Effect.runPromise(
+  it.effect(
+    `${full ? "FULL" : "DEFAULT"} key changes delete the old row and upsert the new row in one append and ACK`,
+    () =>
       Effect.scoped(
         Effect.gen(function* () {
           const data = yield* (yield* CdcOutput).open([table]);
@@ -259,8 +256,7 @@ for (const [table, full] of [
           ),
         ),
       ),
-    );
-  });
+  );
 }
 
 for (const message of [
@@ -277,8 +273,9 @@ for (const message of [
   { tag: "delete", relation: relation(projects), key: { id: "" }, old: null },
   { tag: "delete", relation: relation(projects, true), key: null, old: { id: "" } },
 ] as const) {
-  test(`empty ${message.tag} key (${message.relation.replicaIdentity}, ${message.new?.id ?? "old"}) fails typed without append or ACK`, async () => {
-    await Effect.runPromise(
+  it.effect(
+    `empty ${message.tag} key (${message.relation.replicaIdentity}, ${message.new?.id ?? "old"}) fails typed without append or ACK`,
+    () =>
       Effect.scoped(
         Effect.gen(function* () {
           const data = yield* (yield* CdcOutput).open([projects]);
@@ -313,13 +310,13 @@ for (const message of [
           ),
         ),
       ),
-    );
-  });
+  );
 }
 
 for (const failMarker of [false, true]) {
-  test(`truncate resets once and marks recovery before ACK (marker failure: ${failMarker})`, async () => {
-    await Effect.runPromise(
+  it.effect(
+    `truncate resets once and marks recovery before ACK (marker failure: ${failMarker})`,
+    () =>
       Effect.scoped(
         Effect.gen(function* () {
           const data = yield* (yield* CdcOutput).open([projects, labels]);
@@ -376,8 +373,7 @@ for (const failMarker of [false, true]) {
           ),
         ),
       ),
-    );
-  });
+  );
 }
 
 for (const policy of [
@@ -390,8 +386,9 @@ for (const policy of [
   "toast-full",
   "toast-full-missing",
 ] as const) {
-  test(`${policy} relation/TOAST policy through feed preserves append and ACK boundaries`, async () => {
-    await Effect.runPromise(
+  it.effect(
+    `${policy} relation/TOAST policy through feed preserves append and ACK boundaries`,
+    () =>
       Effect.scoped(
         Effect.gen(function* () {
           const data = yield* (yield* CdcOutput).open([projects]);
@@ -434,7 +431,7 @@ for (const policy of [
                 : policy === "dropped"
                   ? { id: 1 }
                   : { id: 1, name: "value", extra: policy === "added" ? "new" : null },
-            } as const,
+            } satisfies Message,
             commit,
           ])
             yield* feed.offer(message);
@@ -475,13 +472,13 @@ for (const policy of [
           ),
         ),
       ),
-    );
-  });
+  );
 }
 
 for (const count of [2, 3]) {
-  test(`transaction size ${count} with limit 2 ${count === 2 ? "commits" : "fails typed without append or ACK"}`, async () => {
-    await Effect.runPromise(
+  it.effect(
+    `transaction size ${count} with limit 2 ${count === 2 ? "commits" : "fails typed without append or ACK"}`,
+    () =>
       Effect.scoped(
         Effect.gen(function* () {
           const data = yield* (yield* CdcOutput).open([projects]);
@@ -533,12 +530,12 @@ for (const count of [2, 3]) {
           ),
         ),
       ),
-    );
-  });
+  );
 }
 
-test("keepalives advance idle WAL but hold at durable commits during transactions and library backlog", async () => {
-  await Effect.runPromise(
+it.effect(
+  "keepalives advance idle WAL but hold at durable commits during transactions and library backlog",
+  () =>
     Effect.scoped(
       Effect.gen(function* () {
         const data = yield* (yield* CdcOutput).open([projects]);
@@ -582,5 +579,4 @@ test("keepalives advance idle WAL but hold at durable commits during transaction
         ),
       ),
     ),
-  );
-});
+);

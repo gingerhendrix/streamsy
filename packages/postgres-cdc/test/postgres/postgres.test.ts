@@ -1,4 +1,10 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+/* oxlint-disable effecttsgo/async-function -- Bun and pg own the database fixtures. */
+/* oxlint-disable effecttsgo/strict-effect-provide -- Each test provides its host within its own runtime. */
+/* oxlint-disable effecttsgo/node-builtin-import -- Scratch directories for the Bun SQLite fixture. */
+/* oxlint-disable effecttsgo/prefer-schema-over-json -- Failure messages print the status as JSON. */
+/* oxlint-disable effecttsgo/global-console -- The test prints the measured HTTP conflict message. */
+/* oxlint-disable effecttsgo/global-date -- Checks that commit timestamps are ISO strings. */
+import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { Client } from "pg";
@@ -27,11 +33,16 @@ import type { Row } from "../../src/config.ts";
 import { PgAdmin, adminLayer } from "../../src/admin.ts";
 import { CdcOutput, outputLayer } from "../../src/output.ts";
 import { encodePosition } from "../../src/position.ts";
-import { config as fixtureConfig, projects, relation, begin, commit } from "../fixtures.ts";
+import { config as fixtureConfig, projects, relation, begin, commit } from "../support/fixtures.ts";
+import {
+  assertLogicalUrl,
+  logicalUrl,
+  repoRoot,
+  restartEnabled,
+  scratch,
+} from "../support/postgres.ts";
 
-const url = process.env.PGCDC_URL;
-
-const scratch = process.env.PGCDC_SCRATCH ?? join(import.meta.dir, "../../.test-data");
+const url = logicalUrl;
 
 const publication = "slice1_publication";
 
@@ -51,16 +62,16 @@ const rawAddress = StreamAddress.json(address.id, { schema: Schema.Json });
 
 const integration = describe.skipIf(!url);
 
+const start = (filename: string) => {
+  const storage = BunStorage.layerProtocol({ client: { filename } });
+
+  return ManagedRuntime.make(PostgresCdc.layer(config).pipe(Layer.provideMerge(storage)));
+};
+
 integration("real Postgres snapshot, live changes, persistent restart and reconnect", () => {
   let sql = new Client({ connectionString: url });
   let directory: string;
   let runtime: ReturnType<typeof start> | undefined;
-
-  const start = (filename: string) => {
-    const storage = BunStorage.layerProtocol({ client: { filename } });
-
-    return ManagedRuntime.make(PostgresCdc.layer(config).pipe(Layer.provideMerge(storage)));
-  };
 
   const ready = (current: ReturnType<typeof start>) =>
     current.runPromise(
@@ -68,7 +79,7 @@ integration("real Postgres snapshot, live changes, persistent restart and reconn
         const cdc = yield* PostgresCdc;
 
         const status = yield* SubscriptionRef.changes(cdc.status).pipe(
-          Stream.filter((status) => status.phase === "streaming" || status.phase === "failed"),
+          Stream.filter((value) => value.phase === "streaming" || value.phase === "failed"),
           Stream.runHead,
         );
 
@@ -105,16 +116,7 @@ integration("real Postgres snapshot, live changes, persistent restart and reconn
   };
 
   beforeAll(async () => {
-    const source = new URL(config.url);
-
-    if (
-      source.hostname !== "127.0.0.1" ||
-      source.port !== "54339" ||
-      source.pathname !== "/streamsy"
-    )
-      throw new Error(
-        "Integration tests use only the package compose database on 127.0.0.1:54339/streamsy",
-      );
+    assertLogicalUrl(new URL(config.url));
     await mkdir(scratch, { recursive: true });
     directory = await mkdtemp(join(scratch, "sqlite-"));
     sql.on("error", () => {});
@@ -143,7 +145,7 @@ integration("real Postgres snapshot, live changes, persistent restart and reconn
 
     if (directory) await rm(directory, { recursive: true, force: true });
   });
-  test("unsupported primary keys and filtered publications fail before snapshotting", async () => {
+  it("unsupported primary keys and filtered publications fail before snapshotting", async () => {
     await sql.query(
       "CREATE TABLE slice1_composite (a int, b int, PRIMARY KEY (a, b)); CREATE PUBLICATION slice1_key_check FOR TABLE slice1_composite; CREATE PUBLICATION slice1_filtered FOR TABLE projects WHERE (id > 0)",
     );
@@ -178,7 +180,7 @@ integration("real Postgres snapshot, live changes, persistent restart and reconn
     }
   });
 
-  test("consistent snapshot brackets, live transactions, restart once, then Postgres reconnect", async () => {
+  it("consistent snapshot brackets, live transactions, restart once, then Postgres reconnect", async () => {
     const filename = join(directory, "state.sqlite");
     runtime = start(filename);
     await ready(runtime);
@@ -274,48 +276,57 @@ integration("real Postgres snapshot, live changes, persistent restart and reconn
     const restarted = await compareDatabase(runtime);
     expect(restarted).toHaveLength(19);
     expect(Array.filter(restarted, (event) => StreamAddress.isControl(event))).toHaveLength(2);
-
-    const retryObserved = runtime.runPromise(
-      Effect.gen(function* () {
-        const cdc = yield* PostgresCdc;
-        yield* SubscriptionRef.changes(cdc.status).pipe(
-          Stream.filter((status) => status.phase === "retrying"),
-          Stream.take(1),
-          Stream.runDrain,
-        );
-      }).pipe(Effect.timeout("20 seconds")),
-    );
-
-    // Only this package's isolated compose project is restarted. The host port stays 54339.
-    const restart = Bun.spawn(["docker", "compose", "-f", "compose.yaml", "restart", "postgres"], {
-      cwd: import.meta.dir + "/../..",
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-
-    expect(await restart.exited).toBe(0);
-    await retryObserved;
-    await sql.end();
-
-    const healthy = Bun.spawn(["docker", "compose", "-f", "compose.yaml", "up", "-d", "--wait"], {
-      cwd: import.meta.dir + "/../..",
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-
-    expect(await healthy.exited).toBe(0);
-    sql = new Client({ connectionString: url });
-    sql.on("error", () => {});
-    await sql.connect();
-    await sql.query("INSERT INTO projects VALUES (6, 'after reconnect')");
-    // Use a fresh SQL connection for the final comparison and cleanup.
-    await waitForCount(runtime, 20);
-    expect(await compareDatabase(runtime)).toHaveLength(20);
   }, 60000);
+
+  // Restarts the postgres-logical container. Runs after the test above, on its runtime.
+  it.skipIf(!restartEnabled)(
+    "Postgres restart reconnects and streams again",
+    async () => {
+      if (!runtime) throw new Error("The snapshot and restart test must run first");
+
+      const retryObserved = runtime.runPromise(
+        Effect.gen(function* () {
+          const cdc = yield* PostgresCdc;
+          yield* SubscriptionRef.changes(cdc.status).pipe(
+            Stream.filter((status) => status.phase === "retrying"),
+            Stream.take(1),
+            Stream.runDrain,
+          );
+        }).pipe(Effect.timeout("20 seconds")),
+      );
+
+      // Only the postgres-logical service of the root compose project is restarted. The host port stays 54339.
+      const restart = Bun.spawn(["docker", "compose", "restart", "postgres-logical"], {
+        cwd: repoRoot,
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+
+      expect(await restart.exited).toBe(0);
+      await retryObserved;
+      await sql.end();
+
+      const healthy = Bun.spawn(["docker", "compose", "up", "-d", "--wait", "postgres-logical"], {
+        cwd: repoRoot,
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+
+      expect(await healthy.exited).toBe(0);
+      sql = new Client({ connectionString: url });
+      sql.on("error", () => {});
+      await sql.connect();
+      await sql.query("INSERT INTO projects VALUES (6, 'after reconnect')");
+      // Use a fresh SQL connection for the final comparison and cleanup.
+      await waitForCount(runtime, 20);
+      expect(await compareDatabase(runtime)).toHaveLength(20);
+    },
+    60000,
+  );
 });
 
 integration("HTTP remote sequence-conflict classification against published serve", () => {
-  test("redelivery is a duplicate with the exact HTTP message and ACK still advances", async () => {
+  it("redelivery is a duplicate with the exact HTTP message and ACK still advances", async () => {
     const server = ManagedRuntime.make(
       Serve.layer(routes()).pipe(
         Layer.provideMerge(MemoryStorage.layerProtocol()),

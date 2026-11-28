@@ -1,8 +1,8 @@
-import { expect, test } from "bun:test";
+import { expect, it } from "@effect/vitest";
 import fc from "fast-check";
 import { encodePosition, lsnValue } from "../src/position.ts";
 
-test("positions preserve tuple order across generations, LSNs, phases and pages", () => {
+it("positions preserve tuple order across generations, LSNs, phases and pages", () => {
   const position = fc.record({
     generation: fc.integer({ min: 0, max: 0xffffff }),
     lsn: fc.bigInt({ min: 0n, max: 0xffffffffffffffffn }),
@@ -32,7 +32,7 @@ test("positions preserve tuple order across generations, LSNs, phases and pages"
   );
 });
 
-test("positions reject invalid LSNs and overflowing generation/page counters", () => {
+it("positions reject invalid LSNs and overflowing generation/page counters", () => {
   expect(lsnValue("FFFFFFFF/FFFFFFFF")).toBe(0xffffffffffffffffn);
   expect(() => lsnValue("0/nothex")).toThrow();
   expect(() => encodePosition({ generation: 0x1000000, lsn: "0/1", phase: 0 })).toThrow();
