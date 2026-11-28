@@ -10,6 +10,8 @@ import type {
 export interface Options {
   readonly baseUrl: string;
   readonly headers?: Readonly<Record<string, string>>;
+  /** Transport for live reads. Defaults to long-poll. */
+  readonly live?: "long-poll" | "sse";
   /** Explicit deployment contract, never inferred from a successful append. */
   readonly capabilities?: { readonly expectedOffset?: boolean; readonly producer?: boolean };
 }
@@ -73,7 +75,7 @@ export function requests(options: Options) {
     readNext: (id: string, input: ReadNextOptions) => {
       const params: NextQuery = {
         offset: input.offset,
-        live: "long-poll",
+        live: options.live ?? "long-poll",
       };
 
       if (input.cursor !== undefined) params.cursor = input.cursor;

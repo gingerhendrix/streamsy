@@ -9,7 +9,9 @@ import { TransportFault } from "../fault.ts";
 import { StreamsReader, StreamsWriter, type Reader, type Writer } from "../protocol/tags.ts";
 import { requests, type Options } from "./request.ts";
 import * as Response from "./response.ts";
-import { header, type HttpResponse } from "./wire.ts";
+import { batches, sseContentType } from "./sse-response.ts";
+import { sseReadNext } from "./sse.ts";
+import { contentType, failure, header, type HttpResponse } from "./wire.ts";
 
 export type { Options } from "./request.ts";
 
@@ -17,7 +19,7 @@ export { TransportFault } from "../fault.ts";
 
 type Decoder<A, E> = (operation: Response.Operation, response: HttpResponse) => Effect.Effect<A, E>;
 
-/** Generic reader and writer over HTTP for the protocol tier. HttpClient and the calling fiber own request lifetimes. */
+/** Generic reader and writer over HTTP for the protocol tier. */
 export const layerProtocol = (options: Options) =>
   Layer.effectContext(
     Effect.gen(function* () {
@@ -35,10 +37,17 @@ export const layerProtocol = (options: Options) =>
           }),
       });
 
-      const execute = <A, E>(
+      const owned = <A, E>(body: Effect.Effect<A, E>) =>
+        body.pipe(
+          Effect.forkIn(owner),
+          Effect.flatMap((fiber) =>
+            Fiber.join(fiber).pipe(Effect.ensuring(Fiber.interrupt(fiber))),
+          ),
+        );
+
+      const send = (
         operation: Response.Operation,
         make: () => HttpClientRequest.HttpClientRequest,
-        decode: Decoder<A, E>,
       ) =>
         Effect.gen(function* () {
           const input = yield* Effect.try({
@@ -52,7 +61,7 @@ export const layerProtocol = (options: Options) =>
               }),
           });
 
-          const response = yield* client.execute(input).pipe(
+          return yield* client.execute(input).pipe(
             Effect.mapError(
               (cause) =>
                 new TransportFault({
@@ -63,23 +72,62 @@ export const layerProtocol = (options: Options) =>
                 }),
             ),
           );
+        });
 
-          return yield* decode(operation, response);
-        }).pipe(
-          Effect.scoped,
-          Effect.forkIn(owner),
-          Effect.flatMap((fiber) =>
-            Fiber.join(fiber).pipe(Effect.ensuring(Fiber.interrupt(fiber))),
+      const execute = <A, E>(
+        operation: Response.Operation,
+        make: () => HttpClientRequest.HttpClientRequest,
+        decode: Decoder<A, E>,
+      ) =>
+        owned(
+          Effect.scoped(
+            send(operation, make).pipe(Effect.flatMap((response) => decode(operation, response))),
           ),
         );
 
+      const head: Reader<TransportFault>["head"] = (id) =>
+        execute(
+          "head",
+          () => request.head(id),
+          (operation, response) => Response.head(operation, response, { id }),
+        );
+
+      const decodeNext = (response: HttpResponse, id: StreamId) =>
+        Effect.gen(function* () {
+          const originalType =
+            response.status === 204 && header(response, "content-type") === undefined
+              ? (yield* head(id)).contentType
+              : undefined;
+
+          return yield* Response.readNext("readNext", response, { id, contentType: originalType });
+        });
+
+      const sse =
+        options.live === "sse"
+          ? sseReadNext(owner, (id, input) =>
+              Effect.gen(function* () {
+                const response = yield* send("readNext", () => request.readNext(id, input));
+
+                if (response.status !== 200) return yield* decodeNext(response, id);
+                const mediaType = yield* contentType("readNext", response);
+
+                if (!sseContentType(mediaType))
+                  return yield* failure(
+                    "readNext",
+                    "response",
+                    `Expected an SSE response, received ${mediaType}`,
+                  );
+
+                // The SSE response's Content-Type describes its framing.
+                const meta = yield* head(id);
+
+                return yield* batches(response, meta.contentType);
+              }),
+            )
+          : undefined;
+
       const reader: Reader<TransportFault> = {
-        head: (id) =>
-          execute(
-            "head",
-            () => request.head(id),
-            (operation, response) => Response.head(operation, response, { id }),
-          ),
+        head,
         read: (id, input) =>
           execute(
             "read",
@@ -87,19 +135,13 @@ export const layerProtocol = (options: Options) =>
             (operation, response) => Response.read(operation, response, { id }),
           ),
         readNext: (id, input) =>
-          execute(
-            "readNext",
-            () => request.readNext(id, input),
-            (operation, response) =>
-              Effect.gen(function* () {
-                const contentType =
-                  response.status === 204 && header(response, "content-type") === undefined
-                    ? (yield* reader.head(id)).contentType
-                    : undefined;
-
-                return yield* Response.readNext(operation, response, { id, contentType });
-              }),
-          ),
+          sse === undefined
+            ? execute(
+                "readNext",
+                () => request.readNext(id, input),
+                (_, response) => decodeNext(response, id),
+              )
+            : owned(sse(id, input)),
       };
 
       const writer: Writer<TransportFault> = {
