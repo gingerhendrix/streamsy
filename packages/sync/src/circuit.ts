@@ -143,10 +143,7 @@ export class Entry {
 
     this.snapshot = {
       // Published rows never change, so a refresh without a row change can share them.
-      rows:
-        previous !== undefined && delta === undefined
-          ? previous.rows
-          : this.circuit.snapshotRows(delta ?? this.circuit.seeded),
+      rows: previous !== undefined && delta === undefined ? previous.rows : this.circuit.rows(),
       pending: hasPending,
       offsets: Object.freeze(
         Record.fromEntries(

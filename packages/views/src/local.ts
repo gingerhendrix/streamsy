@@ -3,7 +3,7 @@ import { Array, Effect, Record } from "effect";
 import type { JsonObject, RowKey } from "./ir/contracts.ts";
 import { withLocalDraft, type LocalHost } from "./local-host.ts";
 import { compileSeedFilter } from "./local-seed.ts";
-import { OutputRelation } from "./output-relation.ts";
+import { groupEdits, OutputRelation } from "./output-relation.ts";
 import { compilePlan, deepFreeze } from "./relation.ts";
 import { encodeRowKey } from "./runtime/key.ts";
 import type { ViewDataFault } from "./sql/data-fault.ts";
@@ -148,14 +148,16 @@ export function makeLocal<C extends StreamRoute.ParamCodecs, const V extends Vie
     );
 
     const prepare = (changes: readonly LocalOutputChange[]) => {
-      const writes = Array.map(changes, (change) => ({
-        relation: outputs[change.view]!,
-        key: encodeRowKey(change.key),
-        value: change.value,
-      }));
+      const writes = groupEdits(
+        Array.map(changes, (change) => ({
+          relation: outputs[change.view]!,
+          key: encodeRowKey(change.key),
+          row: change.value,
+        })),
+      );
 
       return () => {
-        for (const { relation, key, value } of writes) relation.set(key, value);
+        for (const [relation, edits] of writes) relation.update(edits);
       };
     };
 

@@ -3,7 +3,7 @@ import { Array, Effect, PubSub, Record, Stream, type Exit, type Take } from "eff
 import type { CircuitError } from "./circuit.ts";
 import type { LiveSnapshot, Views } from "./live.ts";
 import { deepFreeze } from "./relation.ts";
-import { OutputRelation } from "./output-relation.ts";
+import { groupEdits, OutputRelation } from "./output-relation.ts";
 import { encodeRowKey } from "./runtime/key.ts";
 import type { OutputChange } from "./sql/engine.ts";
 
@@ -50,7 +50,7 @@ export const makeLiveOutputs = <V extends Views>(
         // SAFETY: Each output contains the rows of the relation compiled from its declaration.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The engine represents rows as JSON.
         rows: Object.freeze(
-          Record.map(relations, (relation) => relation.array),
+          Record.map(relations, (relation) => relation.frozenArray),
         ) as LiveSnapshot<V>["rows"],
         offsets,
         caughtUp,
@@ -60,14 +60,16 @@ export const makeLiveOutputs = <V extends Views>(
 
     return {
       stage: (changes: readonly OutputChange[], next: Record<string, Offset>) => {
-        const staged = Array.map(changes, (change) => ({
-          relation: relations[change.view]!,
-          key: encodeRowKey(change.key),
-          row: change.kind === "delete" ? undefined : deepFreeze(structuredClone(change.value)),
-        }));
+        const staged = groupEdits(
+          Array.map(changes, (change) => ({
+            relation: relations[change.view]!,
+            key: encodeRowKey(change.key),
+            row: change.kind === "delete" ? undefined : deepFreeze(structuredClone(change.value)),
+          })),
+        );
 
         return () => {
-          for (const { relation, key, row } of staged) relation.set(key, row);
+          for (const [relation, edits] of staged) relation.update(edits);
 
           offsets = Object.freeze(next);
           caughtUp ||= reachTails();
