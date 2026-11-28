@@ -1,12 +1,11 @@
-import { DurableState, StreamAddress } from "@streamsy/core";
-import { Streams, type StreamsReader, type StreamsWriter } from "@streamsy/core/protocol";
-import { Array, Context, Effect, Layer, Schema } from "effect";
-import type { CdcConfig, Table } from "./options.ts";
-import { streamId } from "./options.ts";
-import { dataAddress, type Event } from "./changes.ts";
+import { DurableState, StreamAddress, Streamsy } from "@streamsy/core";
+import { Streams, StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
+import { type Array, Context, Effect, Layer, Option, Predicate, Schema } from "effect";
+import type { Collections, Resolved } from "./options.ts";
 import { encodePosition } from "./position.ts";
 
-export const SlotStatus = Schema.Struct({
+/** The connector's checkpoint for one slot. */
+export const SlotRecord = Schema.Struct({
   slot: Schema.String,
   generation: Schema.Int,
   consistentPoint: Schema.String,
@@ -14,159 +13,112 @@ export const SlotStatus = Schema.Struct({
   tables: Schema.Array(Schema.String),
 });
 
-export interface SlotStatus extends Schema.Schema.Type<typeof SlotStatus> {}
+export interface SlotRecord extends Schema.Schema.Type<typeof SlotRecord> {}
 
-const headers = {
-  offset: Schema.optionalKey(Schema.String),
-  txid: Schema.optionalKey(Schema.String),
-  timestamp: Schema.optionalKey(Schema.String),
-};
+/**
+ * The slot record stream, one stream for each slot at `postgres-cdc/slots/:slot`.
+ * Add it to the host's group beside the output declaration.
+ */
+export class Slots extends Streamsy.state<Slots>()(
+  "PostgresCdc/Slots",
+  "postgres-cdc/slots/:slot",
+  {
+    params: { slot: Schema.String },
+    collections: { slot: { schema: SlotRecord, key: "slot" } },
+  },
+) {}
 
-// Core's State codec normalizes insert/update to upsert. This compatible writer codec preserves provenance on the wire.
-const WireEvent = Schema.Union([
-  Schema.Struct({
-    type: Schema.String,
-    key: Schema.String,
-    value: Schema.Record(Schema.String, Schema.Json),
-    headers: Schema.Struct({
-      ...headers,
-      operation: Schema.Literals(["insert", "update", "upsert"]),
-    }),
-  }),
-  Schema.Struct({
-    type: Schema.String,
-    key: Schema.String,
-    old_value: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
-    headers: Schema.Struct({ ...headers, operation: Schema.Literal("delete") }),
-  }),
-  StreamAddress.stateControl,
-]);
+export type Event = StreamAddress.CollectionsEvent<Collections>;
+
+/** The service that `yield* address.stream` gives: a wire with the route and owner checks. */
+export interface Bound {
+  readonly wire: typeof StreamsWriter.Service & typeof StreamsReader.Service;
+}
 
 export interface DataOutput {
-  readonly address: ReturnType<typeof dataAddress>;
+  readonly address: Resolved["output"];
+  /** `duplicate` when the server refuses `seq` as a sequence conflict: an earlier append holds it. */
   readonly append: (
     seq: string,
-    events: ReadonlyArray<Event>,
-    operations?: ReadonlyArray<"insert" | "update" | "delete" | undefined>,
+    events: Array.NonEmptyReadonlyArray<Event>,
   ) => Effect.Effect<"appended" | "duplicate", Streams.AppendFailure>;
 }
 
 export type OutputError = Streams.AppendFailure | Streams.CreateFailure | Streams.ReadFailure;
 
-// oxlint-disable-next-line effecttsgo/lazy-effect -- Imported unchanged; each call starts a fresh operation. The service surface is redesigned later.
 export class CdcOutput extends Context.Service<
   CdcOutput,
   {
-    readonly open: (
-      tables: ReadonlyArray<Table>,
-    ) => Effect.Effect<DataOutput, Streams.CreateFailure>;
-    readonly readStatus: () => Effect.Effect<SlotStatus | undefined, Streams.ReadFailure>;
-    readonly writeStatus: (
-      status: SlotStatus,
+    readonly open: Effect.Effect<DataOutput, Streams.CreateFailure>;
+    readonly readRecord: Effect.Effect<Option.Option<SlotRecord>, Streams.ReadFailure>;
+    readonly writeRecord: (
+      record: SlotRecord,
     ) => Effect.Effect<void, Streams.AppendFailure | Streams.CreateFailure>;
   }
 >()("@streamsy/postgres-cdc/CdcOutput") {}
 
-export const isSequenceConflict = (message: string) => message === "Sequence conflict";
+/** A redelivered append. Without a reason, an older or foreign server sent the conflict. */
+export const isSequenceConflict = (error: Streams.AppendFailure) =>
+  Predicate.isTagged(error, "AppendConflict") && error.reason === "sequence";
 
-export const outputLayer = (config: CdcConfig) =>
-  Layer.effect(
-    CdcOutput,
-    Effect.gen(function* () {
-      const context = yield* Effect.context<StreamsReader | StreamsWriter>();
+/** The slot record's `Stream-Seq`. Each write of one generation sorts after the one before. */
+export const recordPosition = (record: SlotRecord) =>
+  encodePosition({
+    generation: record.generation,
+    // An empty consistentPoint reserves the generation before the slot is replaced.
+    // Page 1 keeps the exported record above the intent, even at LSN 0/0.
+    lsn: record.consistentPoint || "0/0",
+    phase: record.phase === "snapshotting" ? 0 : 1,
+    page: record.phase === "snapshotting" && record.consistentPoint !== "" ? 1 : 0,
+  });
 
-      const statusAddress = StreamAddress.state(`${streamId(config)}.__cdc`, {
-        collections: { slot: { schema: SlotStatus, key: "slot" } },
-      });
+const makeOutput = (resolved: Resolved, data: Bound, slots: Bound): typeof CdcOutput.Service => {
+  const recordAddress = Slots.at({ slot: resolved.slot });
 
-      const openData = Effect.fn("CdcOutput.openData")(function* (
-        id: string,
-        tables: ReadonlyArray<Table>,
-      ): Effect.fn.Return<DataOutput, Streams.CreateFailure> {
-        const address = dataAddress(id, tables);
-        const writer = StreamAddress.json(address.id, { schema: WireEvent });
-        yield* Streams.create(writer).pipe(Effect.provide(context));
+  const output: DataOutput = {
+    address: resolved.output,
+    append: (seq, events) =>
+      Streams.append(resolved.output, events, { seq }).pipe(
+        Effect.as("appended" as const),
+        Effect.catchIf(isSequenceConflict, () => Effect.succeed("duplicate" as const)),
+        Effect.provideService(StreamsWriter, data.wire),
+        Effect.withSpan("PostgresCdc.append"),
+      ),
+  };
 
-        return {
-          address,
-          append: Effect.fn("CdcOutput.append")(function* (
-            seq: string,
-            events: ReadonlyArray<Event>,
-            operations: ReadonlyArray<"insert" | "update" | "delete" | undefined> = [],
-          ) {
-            const items = Array.map(events, (event, index): typeof WireEvent.Type => {
-              if (StreamAddress.isControl(event) || !StreamAddress.isUpsert(event)) return event;
-              const operation = operations[index];
+  return CdcOutput.of({
+    open: Streams.create(resolved.output).pipe(
+      Effect.as(output),
+      Effect.provideService(StreamsWriter, data.wire),
+      Effect.withSpan("PostgresCdc.open"),
+    ),
+    readRecord: Streams.fold(
+      recordAddress,
+      (): Option.Option<SlotRecord> => Option.none(),
+      (state, event) => (StreamAddress.isUpsert(event) ? Option.some(event.value) : state),
+    ).pipe(
+      Effect.map((result) => result.state),
+      Effect.catchTag("StreamNotFound", () => Effect.succeedNone),
+      Effect.provideService(StreamsReader, slots.wire),
+      Effect.withSpan("PostgresCdc.readRecord"),
+    ),
+    writeRecord: Effect.fn("PostgresCdc.writeRecord")(function* (record: SlotRecord) {
+      yield* Streams.create(recordAddress).pipe(Effect.provideService(StreamsWriter, slots.wire));
+      const seq = recordPosition(record);
 
-              return {
-                ...event,
-                headers: {
-                  ...event.headers,
-                  operation:
-                    operation === "insert" || operation === "update" ? operation : "upsert",
-                },
-              };
-            });
-
-            if (!Array.isArrayNonEmpty(items)) return "appended";
-
-            return yield* Streams.append(writer, items, { seq }).pipe(
-              Effect.as("appended" as const),
-              Effect.catchTag("AppendConflict", (error) =>
-                isSequenceConflict(error.message)
-                  ? Effect.succeed("duplicate" as const)
-                  : Effect.fail(error),
-              ),
-              Effect.provide(context),
-            );
-          }),
-        };
-      });
-
-      return CdcOutput.of({
-        open: Effect.fn("CdcOutput.open")(function* (tables: ReadonlyArray<Table>) {
-          return yield* openData(streamId(config), tables);
-        }),
-        readStatus: Effect.fn("CdcOutput.readStatus")(function* () {
-          return yield* Streams.fold(
-            statusAddress,
-            (): SlotStatus | undefined => undefined,
-            (state, event) =>
-              StreamAddress.isUpsert(event) && event.value.slot === config.slot
-                ? event.value
-                : state,
-          ).pipe(
-            Effect.map((result) => result.state),
-            // oxlint-disable-next-line effecttsgo/effect-succeed-with-void -- readStatus returns undefined when no status exists.
-            Effect.catchTag("StreamNotFound", () => Effect.succeed(undefined)),
-            Effect.provide(context),
-          );
-        }),
-        writeStatus: Effect.fn("CdcOutput.writeStatus")(function* (status: SlotStatus) {
-          yield* Streams.create(statusAddress).pipe(Effect.provide(context));
-
-          const seq = encodePosition({
-            generation: status.generation,
-            // Empty consistentPoint reserves the generation before slot replacement.
-            // Page 1 keeps the exported status above intent even at LSN 0/0.
-            lsn: status.consistentPoint || "0/0",
-            phase: status.phase === "snapshotting" ? 0 : 1,
-            page: status.phase === "snapshotting" && status.consistentPoint !== "" ? 1 : 0,
-          });
-
-          yield* Streams.append(
-            statusAddress,
-            DurableState.changes(statusAddress, { offset: seq }, [
-              DurableState.upsert("slot", status),
-            ]),
-            { seq },
-          ).pipe(
-            Effect.catchTag("AppendConflict", (error) =>
-              isSequenceConflict(error.message) ? Effect.void : Effect.fail(error),
-            ),
-            Effect.provide(context),
-          );
-        }),
-      });
+      yield* Streams.append(
+        recordAddress,
+        DurableState.changes(recordAddress, { offset: seq }, [DurableState.upsert("slot", record)]),
+        { seq },
+      ).pipe(
+        // An accepted append whose reply was lost.
+        Effect.catchIf(isSequenceConflict, () => Effect.void),
+        Effect.provideService(StreamsWriter, slots.wire),
+      );
     }),
-  );
+  });
+};
+
+/** The output over the bound services of the output declaration and of `Slots`. */
+export const outputLayer = (resolved: Resolved, data: Bound, slots: Bound) =>
+  Layer.succeed(CdcOutput, makeOutput(resolved, data, slots));

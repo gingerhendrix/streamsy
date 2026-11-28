@@ -21,3 +21,6 @@ const hex = (value: number, width: number) => {
 
 export const encodePosition = (position: Position): string =>
   `${hex(position.generation, 6)}-${lsnValue(position.lsn).toString(16).padStart(16, "0")}-${position.phase}-${hex(position.page ?? 0, 8)}`;
+
+/** An LSN as 16 lowercase hex digits, the form of frontier offsets and `Status.lsn`. */
+export const lsnHex = (lsn: string) => lsnValue(lsn).toString(16).padStart(16, "0");

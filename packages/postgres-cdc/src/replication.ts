@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Queue, Schema, Stream, type Scope } from "effect";
+import { Context, Effect, Layer, Queue, Redacted, Schema, Stream, type Scope } from "effect";
 import { Client } from "pg";
 import {
   LogicalReplicationService,
@@ -6,9 +6,8 @@ import {
   type Pgoutput,
   type ReplicationClientConfig,
 } from "pg-logical-replication";
-import type { CdcConfig } from "./options.ts";
-import { quoteIdentifier } from "./options.ts";
-import { PostgresUnavailable, ReplicationDisconnected } from "./errors.ts";
+import { quoteIdentifier, type Resolved } from "./options.ts";
+import { malformedResult, PostgresFault, postgresFault } from "./errors.ts";
 
 export type Message =
   | Pgoutput.Message
@@ -22,8 +21,8 @@ export type Message =
 
 export interface FeedSession {
   readonly startLsn?: string;
-  readonly events: Stream.Stream<Message, ReplicationDisconnected>;
-  readonly acknowledge: (lsn: string) => Effect.Effect<void, ReplicationDisconnected>;
+  readonly events: Stream.Stream<Message, PostgresFault>;
+  readonly acknowledge: (lsn: string) => Effect.Effect<void, PostgresFault>;
 }
 
 export interface ExportedSnapshot {
@@ -31,141 +30,145 @@ export interface ExportedSnapshot {
   readonly name: string;
 }
 
-// oxlint-disable-next-line effecttsgo/lazy-effect -- Imported unchanged; each call starts a fresh operation. The service surface is redesigned later.
 export class ReplicationFeed extends Context.Service<
   ReplicationFeed,
   {
-    readonly exportSnapshot: () => Effect.Effect<
-      ExportedSnapshot,
-      PostgresUnavailable,
-      Scope.Scope
-    >;
-    readonly connect: (
-      lsn: string,
-    ) => Effect.Effect<FeedSession, ReplicationDisconnected, Scope.Scope>;
+    /** Create the slot and export its snapshot. The snapshot lives as long as the scope. */
+    readonly exportSnapshot: Effect.Effect<ExportedSnapshot, PostgresFault, Scope.Scope>;
+    readonly connect: (lsn: string) => Effect.Effect<FeedSession, PostgresFault, Scope.Scope>;
   }
 >()("@streamsy/postgres-cdc/ReplicationFeed") {}
 
 const SlotResult = Schema.Struct({ consistent_point: Schema.String, snapshot_name: Schema.String });
 
-export const replicationLayer = (config: CdcConfig) =>
-  Layer.effect(
-    ReplicationFeed,
-    Effect.succeed(
-      ReplicationFeed.of({
-        exportSnapshot: Effect.fn("ReplicationFeed.exportSnapshot")(function* () {
-          const clientConfig: ReplicationClientConfig = {
-            connectionString: config.url,
-            replication: "database",
-          };
+/**
+ * Count the messages the plugin has parsed. The library parses each XLogData message
+ * when it arrives and queues it for `data`, but emits heartbeats at once. A heartbeat
+ * is caught up only when every parsed message has reached the connector's queue.
+ */
+export const countParsed = (plugin: PgoutputPlugin) => {
+  let parsed = 0;
+  const parse = plugin.parse.bind(plugin);
 
-          const client = yield* Effect.acquireRelease(
-            Effect.sync(() => new Client(clientConfig)),
-            (resource) => Effect.promise(() => resource.end()).pipe(Effect.ignore),
-          );
+  plugin.parse = (buffer) => {
+    const message = parse(buffer);
+    parsed++;
 
-          // pg reports asynchronous socket failures even while the exporter idles.
-          client.on("error", () => {});
-          yield* Effect.tryPromise({
-            try: () => client.connect(),
-            catch: (cause) => new PostgresUnavailable({ cause }),
-          });
+    return message;
+  };
 
-          const result = yield* Effect.tryPromise({
-            try: () =>
-              client.query(
-                `CREATE_REPLICATION_SLOT ${quoteIdentifier(config.slot)} LOGICAL pgoutput EXPORT_SNAPSHOT`,
-              ),
-            catch: (cause) => new PostgresUnavailable({ cause }),
-          });
+  return () => parsed;
+};
 
-          const row = yield* Schema.decodeUnknownEffect(SlotResult)(result.rows[0]).pipe(
-            Effect.mapError((cause) => new PostgresUnavailable({ cause })),
-          );
+const ended = (message: string) =>
+  new PostgresFault({ operation: "stream", message, retryable: true });
 
-          return { lsn: row.consistent_point, name: row.snapshot_name };
+export const makeFeed = (resolved: Resolved) =>
+  ReplicationFeed.of({
+    exportSnapshot: Effect.gen(function* () {
+      const clientConfig: ReplicationClientConfig = {
+        connectionString: Redacted.value(resolved.url),
+        replication: "database",
+      };
+
+      const client = yield* Effect.acquireRelease(
+        Effect.sync(() => new Client(clientConfig)),
+        (resource) => Effect.promise(() => resource.end()).pipe(Effect.ignore),
+      );
+
+      // pg reports asynchronous socket failures even while the exporter idles.
+      client.on("error", () => {});
+      yield* Effect.tryPromise({
+        try: () => client.connect(),
+        catch: (cause) => postgresFault("connect", cause),
+      });
+
+      const result = yield* Effect.tryPromise({
+        try: () =>
+          client.query(
+            `CREATE_REPLICATION_SLOT ${quoteIdentifier(resolved.slot)} LOGICAL pgoutput EXPORT_SNAPSHOT`,
+          ),
+        catch: (cause) => postgresFault("export-snapshot", cause),
+      });
+
+      const row = yield* Schema.decodeUnknownEffect(SlotResult)(result.rows[0]).pipe(
+        Effect.mapError((cause) => malformedResult("export-snapshot", cause)),
+      );
+
+      return { lsn: row.consistent_point, name: row.snapshot_name };
+    }).pipe(Effect.withSpan("PostgresCdc.exportSnapshot")),
+    connect: Effect.fn("PostgresCdc.connect")(function* (lsn: string) {
+      const queue = yield* Queue.make<Message, PostgresFault>({ capacity: 256 });
+      // The library's callbacks run outside the fiber. Run their effects with its context.
+      const runPromise = Effect.runPromiseWith(yield* Effect.context());
+
+      const service = new LogicalReplicationService(
+        { connectionString: Redacted.value(resolved.url) },
+        {
+          acknowledge: { auto: false, timeoutSeconds: 0 },
+          flowControl: { enabled: true },
+        },
+      );
+
+      yield* Effect.addFinalizer(() =>
+        Queue.fail(queue, ended("Replication scope closed")).pipe(
+          Effect.andThen(Effect.promise(() => service.destroy()).pipe(Effect.ignore)),
+        ),
+      );
+
+      const fail = (error: PostgresFault) => runPromise(Queue.fail(queue, error));
+
+      service.on("error", (cause) => {
+        void fail(postgresFault("stream", cause));
+      });
+      let offered = 0;
+
+      const plugin = new PgoutputPlugin({
+        protoVersion: 1,
+        publicationNames: [resolved.publication],
+      });
+
+      const parsed = countParsed(plugin);
+
+      service.on("data", (_lsn: string, message: Pgoutput.Message) =>
+        runPromise(Queue.offer(queue, message)).then(() => {
+          offered++;
         }),
-        connect: Effect.fn("ReplicationFeed.connect")(function* (lsn: string) {
-          const queue = yield* Queue.make<Message, ReplicationDisconnected>({ capacity: 256 });
+      );
+      // Heartbeats bypass the library's flow-control queue. Record whether all parsed
+      // WAL before it has reached our queue. The one consumer decides the safe ACK.
+      service.on("heartbeat", (walEnd, _timestamp, respond) => {
+        runPromise(
+          Queue.offer(queue, { tag: "keepalive", walEnd, respond, caughtUp: parsed() === offered }),
+        ).catch((cause: unknown) => fail(postgresFault("stream", cause)));
+      });
+      service.subscribe(plugin, resolved.slot, lsn).then(
+        () => fail(ended("Replication connection ended")),
+        (cause: unknown) => fail(postgresFault("connect", cause)),
+      );
 
-          const service = new LogicalReplicationService(
-            { connectionString: config.url },
-            {
-              acknowledge: { auto: false, timeoutSeconds: 0 },
-              flowControl: { enabled: true },
-            },
-          );
+      const acknowledge = (commitLsn: string) =>
+        Effect.tryPromise({
+          try: () => service.acknowledge(commitLsn),
+          catch: (cause) => postgresFault("acknowledge", cause),
+        }).pipe(
+          Effect.flatMap((ok) =>
+            ok
+              ? Effect.void
+              : Effect.fail(
+                  new PostgresFault({
+                    operation: "acknowledge",
+                    message: "The replication connection stopped before the acknowledgement",
+                    retryable: true,
+                  }),
+                ),
+          ),
+          Effect.withSpan("PostgresCdc.acknowledge"),
+        );
 
-          yield* Effect.addFinalizer(() =>
-            Effect.gen(function* () {
-              yield* Queue.fail(queue, new ReplicationDisconnected({ cause: "Scope closed" }));
-              yield* Effect.promise(() => service.destroy()).pipe(Effect.ignore);
-            }),
-          );
+      return { startLsn: lsn, events: Stream.fromQueue(queue), acknowledge } satisfies FeedSession;
+    }),
+  });
 
-          const fail = (cause: unknown) =>
-            // oxlint-disable-next-line effecttsgo/run-effect-inside-effect -- Imported unchanged; pg-logical-replication callbacks run outside the fiber.
-            Effect.runPromise(Queue.fail(queue, new ReplicationDisconnected({ cause })));
-
-          service.on("error", (cause) => {
-            void fail(cause);
-          });
-          let parsed = 0;
-          let offered = 0;
-
-          const plugin = new PgoutputPlugin({
-            protoVersion: 1,
-            publicationNames: [config.publication],
-          });
-
-          const parse = plugin.parse.bind(plugin);
-          plugin.parse = (buffer) => {
-            const message = parse(buffer);
-            parsed++;
-
-            return message;
-          };
-
-          service.on("data", (_lsn: string, message: Pgoutput.Message) =>
-            // oxlint-disable-next-line effecttsgo/run-effect-inside-effect -- Imported unchanged; pg-logical-replication callbacks run outside the fiber.
-            Effect.runPromise(Queue.offer(queue, message)).then(() => {
-              offered++;
-            }),
-          );
-          // Library heartbeats bypass its flow-control queue. Capture whether all preceding
-          // parsed WAL has reached our queue; the sole consumer decides the safe ACK.
-          service.on("heartbeat", (walEnd, _timestamp, respond) => {
-            // oxlint-disable-next-line effecttsgo/run-effect-inside-effect -- Imported unchanged; pg-logical-replication callbacks run outside the fiber.
-            void Effect.runPromise(
-              Queue.offer(queue, {
-                tag: "keepalive",
-                walEnd,
-                respond,
-                caughtUp: parsed === offered,
-              }),
-            ).catch(fail);
-          });
-          void service
-            .subscribe(plugin, config.slot, lsn)
-            .then(() => fail("Replication connection ended"), fail);
-
-          return {
-            startLsn: lsn,
-            events: Stream.fromQueue(queue),
-            // oxlint-disable-next-line typescript/consistent-return -- Imported unchanged; the generator returns only through yield* of a failure.
-            acknowledge: Effect.fn("ReplicationFeed.acknowledge")(function* (commitLsn: string) {
-              const ok = yield* Effect.tryPromise({
-                try: () => service.acknowledge(commitLsn),
-                catch: (cause) => new ReplicationDisconnected({ cause }),
-              });
-
-              if (!ok)
-                return yield* new ReplicationDisconnected({
-                  cause: "Replication connection stopped before ACK",
-                });
-            }),
-          };
-        }),
-      }),
-    ),
-  );
+export const replicationLayer = (resolved: Resolved) =>
+  Layer.succeed(ReplicationFeed, makeFeed(resolved));

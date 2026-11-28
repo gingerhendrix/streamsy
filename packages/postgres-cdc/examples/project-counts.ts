@@ -10,8 +10,8 @@ const Counts = Schema.Struct({
   byStatus: Schema.Record(Schema.String, Schema.Int),
 });
 
-// Input is the connector's publication stream, for example pg.app_changes.
-// The collection name is independent of the stream id. Use a publication containing this table.
+// Projects is the connector's output declaration: pass Projects.at({}) as its output.
+// The collection maps to the table public.<collection>. Use a publication of only that table.
 export const projectCounts = (streamId: string, collection = "projects") => {
   class Projects extends Streamsy.state<Projects>()(`Example/Projects/${streamId}`, streamId, {
     params: {},
@@ -48,5 +48,5 @@ export const projectCounts = (streamId: string, collection = "projects") => {
     },
   });
 
-  return { projection, streams: Streamsy.group(Projects) };
+  return { Projects, projection, streams: Streamsy.group(Projects) };
 };

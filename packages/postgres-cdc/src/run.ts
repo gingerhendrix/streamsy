@@ -1,233 +1,136 @@
-import { DurableState, StreamAddress, isRetryableFault } from "@streamsy/core";
+import { PgClient } from "@effect/sql-pg";
+import { DurableState, isRetryableFault, StreamAddress } from "@streamsy/core";
 import {
   Array,
-  Cause,
+  Clock,
   Context,
   Duration,
   Effect,
+  Fiber,
   Layer,
+  Option,
   Predicate,
   Schedule,
-  Schema,
-  Stream,
+  type Scope,
+  type Stream,
   String,
   SubscriptionRef,
 } from "effect";
-
 import { adminLayer, PgAdmin } from "./admin.ts";
-import { mapChange, mapRow, rowKey, type Pending } from "./changes.ts";
-import { collectionName, CdcConfig, tableName, type Table } from "./options.ts";
-import { ReplicationDisconnected, TransactionTooLarge } from "./errors.ts";
+import { mapRow } from "./changes.ts";
+import { consume } from "./consume.ts";
+import { PostgresFault, postgresFault, type PostgresCdcError } from "./errors.ts";
 import {
-  CdcOutput,
-  outputLayer,
-  type DataOutput,
-  type OutputError,
-  type SlotStatus,
-} from "./output.ts";
-import { encodePosition, lsnValue } from "./position.ts";
-import {
-  replicationLayer,
-  ReplicationFeed,
-  type FeedSession,
-  type Message,
-} from "./replication.ts";
-import { copySnapshot } from "./snapshot.ts";
+  resolve,
+  tableName,
+  type Collections,
+  type Options,
+  type Resolved,
+  type Table,
+} from "./options.ts";
+import { CdcOutput, outputLayer, Slots, type Bound, type SlotRecord } from "./output.ts";
+import { encodePosition, lsnHex } from "./position.ts";
+import { ReplicationFeed, replicationLayer } from "./replication.ts";
+import { snapshotLayer, SnapshotCopy } from "./snapshot.ts";
 
-export interface CdcStatus {
-  readonly phase: "starting" | "snapshotting" | "streaming" | "retrying" | "failed";
-  readonly error?: string;
+export interface Failure {
+  /** Epoch milliseconds. */
+  readonly at: number;
+  readonly retryable: boolean;
+  readonly tag: PostgresCdcError["_tag"];
+  readonly message: string;
 }
 
-export class PostgresCdc extends Context.Service<
-  PostgresCdc,
-  {
-    readonly status: SubscriptionRef.SubscriptionRef<CdcStatus>;
-  }
->()("@streamsy/postgres-cdc/PostgresCdc") {
-  static layer(config: CdcConfig) {
-    return cdcLayer(config).pipe(
-      Layer.provide(adminLayer(config)),
-      Layer.provide(replicationLayer(config)),
-      Layer.provide(outputLayer(config)),
-    );
-  }
+export interface Status {
+  readonly state: "starting" | "snapshotting" | "streaming" | "retrying" | "failed";
+  readonly generation: Option.Option<number>;
+  /** End LSN of the last commit the output holds, as 16 hex digits. */
+  readonly lsn: Option.Option<string>;
+  readonly failure: Option.Option<Failure>;
 }
 
-class Resnapshot extends Schema.TaggedError<Resnapshot, { readonly brand: unique symbol }>()(
-  "Resnapshot",
-  {},
-) {}
+export const initialStatus: Status = {
+  state: "starting",
+  generation: Option.none(),
+  lsn: Option.none(),
+  failure: Option.none(),
+};
 
-// One consumer owns all transaction state. Returning from append is the sole authority for advancing ACK.
-export const consume = Effect.fn("PostgresCdc.consume")(function* (
-  session: FeedSession,
-  output: DataOutput,
-  tables: ReadonlyArray<Table>,
-  generation: number,
-  options: {
-    readonly maxTransactionChanges?: number;
-    readonly beforeResetAck?: (lsn: string) => Effect.Effect<void, OutputError>;
-  } = {},
-) {
-  let xid = "";
-  let pending: Pending[] = [];
-  let truncated = false;
-  let changes = 0;
-  let inTransaction = false;
-  let durableLsn = session.startLsn ?? "0/0";
-  const limit = options.maxTransactionChanges ?? 100000;
+/** Where one loop reports its status. `layer` keeps it in a `SubscriptionRef`. */
+export type StatusSink = (update: (status: Status) => Status) => Effect.Effect<void>;
 
-  return yield* session.events.pipe(
-    Stream.runForEach(
-      // oxlint-disable-next-line typescript/consistent-return -- Imported unchanged; the generator returns only through yield* of a failure.
-      Effect.fn("PostgresCdc.message")(function* (message: Message) {
-        if (
-          message.tag === "insert" ||
-          message.tag === "update" ||
-          message.tag === "delete" ||
-          message.tag === "truncate"
-        ) {
-          if (++changes > limit) return yield* new TransactionTooLarge({ txid: xid, limit });
-        }
+const sortedNames = (tables: ReadonlyArray<Table>) =>
+  Array.sort(Array.map(tables, tableName), String.Order);
 
-        switch (message.tag) {
-          case "keepalive":
-            if (message.respond) {
-              const target =
-                !inTransaction &&
-                message.caughtUp &&
-                lsnValue(message.walEnd) > lsnValue(durableLsn)
-                  ? message.walEnd
-                  : durableLsn;
-
-              yield* session.acknowledge(target);
-              durableLsn = target;
-            }
-
-            break;
-          case "begin":
-            inTransaction = true;
-            // pg-logical-replication reads the protocol xid as a signed int32. Postgres transaction IDs are unsigned.
-            xid = (message.xid >>> 0).toString();
-            pending = [];
-            truncated = false;
-            changes = 0;
-            break;
-          case "commit": {
-            if (message.commitEndLsn === null)
-              return yield* new ReplicationDisconnected({ cause: "Commit missing end LSN" });
-            const position = encodePosition({ generation, lsn: message.commitEndLsn, phase: 1 });
-            // oxlint-disable-next-line effecttsgo/global-date-in-effect -- Formats the commit time that pgoutput sends, not the clock.
-            const timestamp = new Date(Number(message.commitTime) / 1000).toISOString();
-
-            const entries = Array.map(pending, (item) => ({
-              ...item.entry,
-              headers: { txid: xid, timestamp },
-            }));
-
-            yield* output.append(
-              position,
-              DurableState.changes(
-                output.address,
-                { offset: position },
-                truncated ? [StreamAddress.reset()] : entries,
-              ),
-              Array.map(pending, (item) => item.operation),
-            );
-
-            if (truncated) yield* options.beforeResetAck?.(message.commitEndLsn) ?? Effect.void;
-            yield* session.acknowledge(message.commitEndLsn);
-            durableLsn = message.commitEndLsn;
-            inTransaction = false;
-
-            if (truncated) return yield* new Resnapshot();
-            pending = [];
-            break;
-          }
-
-          case "truncate":
-            truncated = true;
-            pending = [];
-            break;
-          default:
-            pending.push(...(yield* mapChange(tables, message)));
-            break;
-        }
-      }),
-    ),
-    Effect.as(false),
-    Effect.catchTag("Resnapshot", () => Effect.succeed(true)),
-  );
-});
-
-export const runOnce = Effect.fn("PostgresCdc.runOnce")(function* (
-  config: CdcConfig,
-  status: SubscriptionRef.SubscriptionRef<CdcStatus>,
-) {
+/** One pass: inspect, resume or snapshot, then stream. `true` after a TRUNCATE. */
+export const pass = Effect.fn("PostgresCdc.pass")(function* (resolved: Resolved, sink: StatusSink) {
   const admin = yield* PgAdmin;
   const feed = yield* ReplicationFeed;
   const output = yield* CdcOutput;
-  const inspection = yield* admin.inspect();
-  const previous = yield* output.readStatus();
-  const names = Array.sort(Array.map(inspection.tables, tableName), String.Order);
+  const snapshots = yield* SnapshotCopy;
+  const inspection = yield* admin.inspect;
+  const previous = Option.getOrUndefined(yield* output.readRecord);
+  const names = sortedNames(inspection.tables);
 
   const resume =
     previous?.phase === "streaming" &&
     inspection.slot !== undefined &&
-    // oxlint-disable-next-line effecttsgo/prefer-schema-over-json -- Compares two sorted string arrays by value.
-    JSON.stringify(names) === JSON.stringify(previous.tables);
+    Array.makeEquivalence(String.Equivalence)(names, previous.tables);
 
-  const data = yield* output.open(inspection.tables);
-  let saved: SlotStatus;
+  const data = yield* output.open;
+  let saved: SlotRecord;
 
   if (resume && previous) {
     saved = previous;
   } else {
     const generation = (previous?.generation ?? 0) + 1;
-    // Reserve this snapshot's generation before mutating the slot. An interrupted
-    // replacement must never leave a new slot beside an old streaming status.
-    yield* output.writeStatus({
-      slot: config.slot,
+    // Reserve this snapshot's generation before the slot changes. An interrupted
+    // replacement must never leave a new slot beside an old streaming record.
+    yield* output.writeRecord({
+      slot: resolved.slot,
       generation,
       consistentPoint: "", // Intent only: no exported snapshot exists yet.
       phase: "snapshotting",
       tables: names,
     });
 
-    if (inspection.slot) yield* admin.dropSlot();
+    if (inspection.slot) yield* admin.dropSlot;
     saved = yield* Effect.scoped(
       Effect.gen(function* () {
-        const snapshot = yield* feed.exportSnapshot();
+        const snapshot = yield* feed.exportSnapshot;
 
-        const initial: SlotStatus = {
-          slot: config.slot,
+        const initial: SlotRecord = {
+          slot: resolved.slot,
           generation,
           consistentPoint: snapshot.lsn,
           phase: "snapshotting",
           tables: names,
         };
 
-        yield* output.writeStatus(initial);
-        yield* SubscriptionRef.set(status, { phase: "snapshotting" });
+        yield* output.writeRecord(initial);
+        yield* sink((status) => ({
+          ...status,
+          state: "snapshotting",
+          generation: Option.some(generation),
+          lsn: Option.none(),
+          failure: Option.none(),
+        }));
         const start = encodePosition({ generation, lsn: snapshot.lsn, phase: 0 });
         yield* data.append(
           start,
           DurableState.changes(data.address, { offset: start }, [StreamAddress.snapshotStart()]),
         );
         let page = 0;
-        yield* copySnapshot(
-          config,
+        yield* snapshots.copy(
           snapshot,
           inspection.tables,
-          Effect.fn("PostgresCdc.snapshotPage")(function* (table, rows) {
+          Effect.fnUntraced(function* (table, rows) {
             const entries = [];
 
-            for (const row of rows) {
-              const value = yield* mapRow(table, row);
-              yield* rowKey(table, value);
-              entries.push(DurableState.upsert(collectionName(table), value));
-            }
+            for (const row of rows)
+              entries.push(
+                DurableState.upsert(table.collection, (yield* mapRow(table, row)).value),
+              );
 
             const position = encodePosition({
               generation,
@@ -236,6 +139,7 @@ export const runOnce = Effect.fn("PostgresCdc.runOnce")(function* (
               page: ++page,
             });
 
+            if (!Array.isArrayNonEmpty(entries)) return;
             yield* data.append(
               position,
               DurableState.changes(data.address, { offset: position }, entries),
@@ -254,81 +158,178 @@ export const runOnce = Effect.fn("PostgresCdc.runOnce")(function* (
           end,
           DurableState.changes(data.address, { offset: end }, [StreamAddress.snapshotEnd()]),
         );
+        yield* sink((status) => ({ ...status, lsn: Option.some(lsnHex(snapshot.lsn)) }));
 
         return {
           slot: initial.slot,
           generation: initial.generation,
           consistentPoint: initial.consistentPoint,
-          tables: initial.tables,
           phase: "streaming" as const,
+          tables: initial.tables,
         };
       }),
     );
-    yield* output.writeStatus(saved);
+    yield* output.writeRecord(saved);
   }
 
   const session = yield* feed.connect(
     (resume ? inspection.slot?.confirmed : undefined) ?? saved.consistentPoint,
   );
 
-  yield* SubscriptionRef.set(status, { phase: "streaming" });
+  yield* sink((status) => ({
+    ...status,
+    state: "streaming",
+    generation: Option.some(saved.generation),
+    failure: Option.none(),
+  }));
 
   return yield* consume(session, data, inspection.tables, saved.generation, {
-    maxTransactionChanges: config.maxTransactionChanges,
+    maxTransactionChanges: resolved.maxTransactionChanges,
     beforeResetAck: (lsn) =>
-      output.writeStatus({
+      output.writeRecord({
         slot: saved.slot,
         generation: saved.generation,
         tables: saved.tables,
         phase: "snapshotting",
         consistentPoint: lsn,
       }),
+    onCommit: (lsn) => sink((status) => ({ ...status, lsn: Option.some(lsnHex(lsn)) })),
   });
 });
 
-type RunError = Effect.Error<ReturnType<typeof runOnce>>;
+/** The retry rule. A `PostgresFault` carries its own classification. */
+export const isRetryable = (error: PostgresCdcError) =>
+  Predicate.isTagged(error, "PostgresFault") ? error.retryable : isRetryableFault(error);
 
-const retryable = (error: RunError) =>
-  Predicate.isTagged("ReplicationDisconnected")(error) ||
-  Predicate.isTagged("PostgresUnavailable")(error) ||
-  isRetryableFault(error);
+const backoff = Schedule.exponential("200 millis").pipe(
+  Schedule.modifyDelay(({ duration }) =>
+    Effect.succeed(Duration.min(duration, Duration.seconds(30))),
+  ),
+  Schedule.jittered,
+);
 
-export const cdcLayer = (config: CdcConfig) =>
-  Layer.effect(
-    PostgresCdc,
-    Effect.gen(function* () {
-      yield* Schema.decodeUnknownEffect(CdcConfig)(config);
-      const status = yield* SubscriptionRef.make<CdcStatus>({ phase: "starting" });
+const streamEnded = new PostgresFault({
+  operation: "stream",
+  message: "The replication stream ended",
+  retryable: true,
+});
 
-      const backoff = Schedule.exponential("200 millis").pipe(
-        Schedule.modifyDelay(({ duration }) =>
-          Effect.succeed(Duration.min(duration, Duration.seconds(30))),
-        ),
-        Schedule.jittered,
-      );
+const failure = Effect.fnUntraced(function* (error: PostgresCdcError) {
+  return {
+    at: yield* Clock.currentTimeMillis,
+    retryable: isRetryable(error),
+    tag: error._tag,
+    message: error.message,
+  } satisfies Failure;
+});
 
-      yield* Effect.scoped(runOnce(config, status)).pipe(
-        Effect.repeat({ while: (resnapshot) => resnapshot }),
-        Effect.tapError((error) =>
-          retryable(error)
-            ? SubscriptionRef.set(status, {
-                phase: "retrying",
-                error: globalThis.String(error),
-              }).pipe(Effect.andThen(Effect.logWarning("Postgres CDC retrying", error)))
-            : Effect.void,
-        ),
-        Effect.retry({ schedule: backoff, while: retryable }),
-        // oxlint-disable-next-line effecttsgo/catch-conditional-refail-to-catch-if -- Imported unchanged; the retry loop is redesigned later.
-        Effect.catchCause((cause) =>
-          Cause.hasInterrupts(cause)
-            ? Effect.failCause(cause)
-            : SubscriptionRef.set(status, { phase: "failed", error: Cause.pretty(cause) }),
-        ),
-        Effect.forkScoped,
-      );
-
-      return PostgresCdc.of({ status });
-    }),
+/**
+ * The connector's Postgres services for one pass. One `PgClient` serves the admin
+ * queries and the snapshot copy. Its connection failure is a `PostgresFault`.
+ */
+export const passServices = (resolved: Resolved, data: Bound, slots: Bound) =>
+  Layer.mergeAll(adminLayer(resolved), snapshotLayer(resolved)).pipe(
+    Layer.provide(PgClient.layer({ url: resolved.url })),
+    Layer.merge(replicationLayer(resolved)),
+    Layer.merge(outputLayer(resolved, data, slots)),
   );
 
-export type { CdcConfig, TableConfig } from "./options.ts";
+export type PassServices = PgAdmin | ReplicationFeed | CdcOutput | SnapshotCopy;
+
+/**
+ * Run passes until a failure that is not retried. A TRUNCATE starts the next pass at
+ * once. A retryable failure reports `retrying` and waits on a jittered exponential
+ * backoff from 200 ms to 30 s.
+ */
+export const loop = <R>(
+  attempt: Effect.Effect<boolean, PostgresCdcError, R>,
+  sink: StatusSink,
+): Effect.Effect<never, PostgresCdcError, Exclude<R, Scope.Scope>> =>
+  Effect.scoped(attempt).pipe(
+    Effect.flatMap((resnapshot) => (resnapshot ? Effect.void : Effect.fail(streamEnded))),
+    Effect.forever,
+    Effect.tapError((error) =>
+      Effect.gen(function* () {
+        const failed = yield* failure(error);
+
+        yield* sink((status) => ({
+          ...status,
+          state: failed.retryable ? "retrying" : "failed",
+          failure: Option.some(failed),
+        }));
+
+        if (failed.retryable) yield* Effect.logWarning("PostgresCdc retrying", error);
+      }),
+    ),
+    Effect.retry({ schedule: backoff, while: isRetryable }),
+  );
+
+export type MakeServices<E> = (
+  resolved: Resolved,
+  data: Bound,
+  slots: Bound,
+) => Layer.Layer<PassServices, E>;
+
+export interface Interface {
+  /** The current status. */
+  readonly status: Effect.Effect<Status>;
+  /** The current status, then each change. */
+  readonly changes: Stream.Stream<Status>;
+  /** Fails when the connector stops on a failure it does not retry. Never succeeds. */
+  readonly await: Effect.Effect<never, PostgresCdcError>;
+}
+
+export class Service extends Context.Service<Service, Interface>()(
+  "@streamsy/postgres-cdc/PostgresCdc",
+) {}
+
+/** Resolve the options, bind the output and the slot record, then run the loop. */
+export const start = <Self, C extends Collections, E>(
+  options: Options<Self, C>,
+  sink: SubscriptionRef.SubscriptionRef<Status>,
+  services: MakeServices<E>,
+): Effect.Effect<never, PostgresCdcError, Self | Slots> =>
+  Effect.gen(function* () {
+    // A bad option is a defect.
+    const resolved = yield* Effect.sync(() => resolve(options));
+    const data = yield* options.output.stream;
+    const slots = yield* Slots;
+
+    const attempt = Effect.gen(function* () {
+      const context = yield* Layer.build(services(resolved, data, slots)).pipe(
+        Effect.mapError((cause) => postgresFault("connect", cause)),
+      );
+
+      return yield* pass(resolved, (update) => SubscriptionRef.update(sink, update)).pipe(
+        Effect.provideContext(context),
+      );
+    });
+
+    return yield* loop(attempt, (update) => SubscriptionRef.update(sink, update));
+  });
+
+export const runWith = <Self, C extends Collections, E>(
+  options: Options<Self, C>,
+  services: MakeServices<E>,
+) =>
+  SubscriptionRef.make(initialStatus).pipe(
+    Effect.flatMap((sink) => start(options, sink, services)),
+  );
+
+export const layerWith = <Self, C extends Collections, E>(
+  options: Options<Self, C>,
+  services: MakeServices<E>,
+): Layer.Layer<Service, never, Self | Slots> =>
+  Layer.effect(
+    Service,
+    Effect.gen(function* () {
+      const sink = yield* SubscriptionRef.make(initialStatus);
+      const fiber = yield* start(options, sink, services).pipe(Effect.forkScoped);
+
+      return Service.of({
+        status: SubscriptionRef.get(sink),
+        changes: SubscriptionRef.changes(sink),
+        await: Fiber.join(fiber),
+      });
+    }),
+  );
