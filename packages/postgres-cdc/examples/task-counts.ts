@@ -1,8 +1,7 @@
 import { Streamsy } from "@streamsy/core";
 import { View } from "@streamsy/views";
 import { Effect, type Redacted, Schema, Stream } from "effect";
-// An application imports this from "@streamsy/postgres-cdc".
-import { PostgresCdc } from "../src/index.ts";
+import { PostgresCdc } from "@streamsy/postgres-cdc";
 
 const Project = Schema.Struct({ id: Schema.Int, name: Schema.String });
 
