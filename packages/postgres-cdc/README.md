@@ -27,21 +27,23 @@ match the publication. A table `map` must preserve its primary-key column and it
 key representation. Keys must map to finite numbers or non-empty strings;
 unsupported values stop with typed `UnsupportedKey` before a row is appended.
 
-For local tests:
+For local tests, from the repository root:
 
 ```sh
-docker compose -f packages/postgres-cdc/compose.yaml up -d --wait
-PGCDC_URL=postgres://streamsy:streamsy@127.0.0.1:54339/streamsy \
-  bun run --cwd packages/postgres-cdc test:integration
-docker compose -f packages/postgres-cdc/compose.yaml down
+docker compose up -d --wait postgres-logical
+STREAMSY_PG_LOGICAL_URL=postgres://streamsy:streamsy@127.0.0.1:54339/streamsy \
+  bun run test:postgres-cdc
+docker compose rm -sf postgres-logical
 ```
 
-The isolated compose project is `streamsy-extras-postgres-cdc`, bound to
-127.0.0.1:54339. Integration tests create `projects`, `labels`, `slice1_publication`
-and `slice1_slot`, plus isolated `slice2_*` recovery and `slice3_*` table/projection
-fixtures. They restart only this compose project's Postgres and clean up their SQL
-objects. They refuse other database URLs. `PGCDC_SCRATCH` can select a directory
-for the temporary SQLite restart database (default: package `.test-data/`).
+The root compose service `postgres-logical` is bound to 127.0.0.1:54339 and is
+not started by `bun run db:up`. Postgres tests create `projects`, `labels`,
+`slice1_publication` and `slice1_slot`, plus isolated `slice2_*` recovery and
+`slice3_*` projection fixtures, and clean up their SQL objects. They refuse other
+database URLs. Set `STREAMSY_PG_LOGICAL_RESTART=1` to also run the test that
+restarts the `postgres-logical` container; CI does not run it.
+`STREAMSY_PG_LOGICAL_SCRATCH` can select a directory for the temporary SQLite
+restart database (default: package `.test-data/`).
 
 ## Running the connector
 
@@ -200,7 +202,7 @@ console.log(result.state.byStatus);
 
 `Projection.run` catches up and saves rows, counts and offsets together. Keep one
 host graph alive and use `Projection.follow` to consume continuously. The
-[integration test](test/integration/projection.test.ts) runs the connector and
+[Postgres test](test/postgres/projection.test.ts) runs the connector and
 projection on shared storage and compares the aggregate with
 Postgres after inserts, updates, deletes, a primary-key move and truncate.
 
@@ -210,11 +212,11 @@ Postgres after inserts, updates, deletes, a primary-key move and truncate.
 bun install
 bun run --cwd packages/postgres-cdc build
 bun run --cwd packages/postgres-cdc test:unit
-bun run check
 ```
 
-`test:unit` runs `bun test test`; integration tests skip unless `PGCDC_URL` is set.
-`test:integration` runs only `test/integration`. The test feed on the `/testing`
+`test:unit` runs vitest over `test/` without `test/postgres`; the root
+`bun run test:unit` includes it. `test:postgres` runs only `test/postgres`, which
+skips unless `STREAMSY_PG_LOGICAL_URL` is set. The test feed on the `/testing`
 subpath is queue-backed, with deterministic ACK observation; `/replication` owns
 the replaceable replication service. Export maps point at owning modules, built
 by tsdown into dist.

@@ -98,6 +98,41 @@ jobs:
       - name: E2E package checks
         run: bun run e2e:check
 
+  # The @streamsy/postgres-cdc tests need Postgres with wal_level=logical. A
+  # `services:` entry cannot pass `-c` flags to the image, so the job starts the
+  # `postgres-logical` compose service, bound to 127.0.0.1:54339. The tests that
+  # restart that container (STREAMSY_PG_LOGICAL_RESTART=1) run locally only.
+  postgres-cdc:
+    name: Postgres CDC
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      STREAMSY_PG_LOGICAL_URL: postgres://streamsy:streamsy@127.0.0.1:54339/streamsy
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.3
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build workspace packages
+        run: bun run build
+
+      - name: Start logical-WAL Postgres
+        run: docker compose up -d --wait postgres-logical
+
+      - name: Postgres CDC tests
+        run: bun run test:postgres-cdc
+
+      - name: Stop logical-WAL Postgres
+        if: always()
+        run: docker compose rm -sf postgres-logical
+
   # The platform matrix runs the app on Bun, Node and Deno against memory,
   # SQLite, Postgres and MySQL (examples/platform-matrix). It runs on push to
   # `main` or `effect` and on manual dispatch only, so it does not block pull
