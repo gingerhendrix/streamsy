@@ -2,7 +2,7 @@
 import { expect, it } from "@effect/vitest";
 import { Client } from "pg";
 import { CheckpointStore, Projection } from "@streamsy/projection";
-import { MemoryStorage, StreamAddress } from "@streamsy/core";
+import { MemoryStorage, StreamAddress, Streamsy } from "@streamsy/core";
 import { Protocol, Streams } from "@streamsy/core/protocol";
 import {
   Record,
@@ -13,10 +13,10 @@ import {
   Option,
   Schedule,
   Schema,
+  Redacted,
   Stream,
-  SubscriptionRef,
 } from "effect";
-import { PostgresCdc } from "../../src/run.ts";
+import { PostgresCdc } from "../../src/index.ts";
 import { projectCounts } from "../../examples/project-counts.ts";
 import { assertLogicalUrl, logicalUrl } from "../support/postgres.ts";
 
@@ -33,26 +33,31 @@ it.skipIf(!sourceUrl)(
     const slot = "slice3_counts_slot";
     const name = "slice3_count_projects";
 
-    const config = {
-      url: url.toString(),
+    const streamId = `pg/${publication}`;
+    const example = projectCounts(streamId, name);
+
+    const options = {
+      url: Redacted.make(url.toString()),
       publication,
       slot,
-      tables: [{ name }],
+      output: example.Projects.at({}),
       pageSize: 1,
     };
-
-    const example = projectCounts(`pg.${publication}`, name);
 
     const storage = MemoryStorage.layerProtocol();
 
     const runtime = ManagedRuntime.make(
-      Layer.merge(
-        PostgresCdc.layer(config),
-        Layer.merge(CheckpointStore.layer, Protocol.bind(storage, example.streams)),
-      ).pipe(Layer.provideMerge(storage)),
+      PostgresCdc.layer(options).pipe(
+        Layer.provideMerge(
+          Layer.merge(
+            CheckpointStore.layer,
+            Protocol.bind(storage, Streamsy.group(example.Projects, PostgresCdc.Slots)),
+          ),
+        ),
+        Layer.provideMerge(storage),
+      ),
     );
 
-    const streamId = `pg.${publication}`;
     const projection = example.projection.at({});
     const address = StreamAddress.json(streamId, { schema: Schema.Json });
 
@@ -106,16 +111,16 @@ it.skipIf(!sourceUrl)(
       );
       await runtime.runPromise(
         Effect.gen(function* () {
-          const cdc = yield* PostgresCdc;
+          const cdc = yield* PostgresCdc.Service;
 
           const result = Option.getOrThrow(
-            yield* SubscriptionRef.changes(cdc.status).pipe(
-              Stream.filter((status) => status.phase === "streaming" || status.phase === "failed"),
+            yield* cdc.changes.pipe(
+              Stream.filter((status) => status.state === "streaming" || status.state === "failed"),
               Stream.runHead,
             ),
           );
 
-          if (result.phase === "failed") throw new Error(result.error);
+          if (result.state === "failed") throw new Error(Option.getOrThrow(result.failure).message);
         }).pipe(Effect.timeout("20 seconds")),
       );
       count = (await runtime.runPromise(Streams.collect(address))).items.length;

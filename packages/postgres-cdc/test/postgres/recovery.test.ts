@@ -7,8 +7,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { Client } from "pg";
-import { DurableState, StreamAddress } from "@streamsy/core";
-import { Streams } from "@streamsy/core/protocol";
+import { PgClient } from "@effect/sql-pg";
+import { DurableState, StreamAddress, Streamsy, type Storage } from "@streamsy/core";
+import { Protocol, Streams } from "@streamsy/core/protocol";
 import { BunStorage } from "@streamsy/storage/bun";
 import {
   Effect,
@@ -16,19 +17,19 @@ import {
   ManagedRuntime,
   Option,
   Order,
+  Redacted,
   Schema,
   Stream,
-  SubscriptionRef,
   Array,
   Schedule,
 } from "effect";
-import { PostgresCdc, cdcLayer } from "../../src/run.ts";
+import { PostgresCdc } from "../../src/index.ts";
 import { adminLayer } from "../../src/admin.ts";
 import { ReplicationFeed, replicationLayer } from "../../src/replication.ts";
-import { CdcOutput, outputLayer } from "../../src/output.ts";
-import { dataAddress, type Event } from "../../src/changes.ts";
+import { CdcOutput, outputLayer, Slots, type DataOutput } from "../../src/output.ts";
 import { lsnValue } from "../../src/position.ts";
-import type { CdcConfig, Row } from "../../src/options.ts";
+import { layerWith, type MakeServices } from "../../src/run.ts";
+import { snapshotLayer } from "../../src/snapshot.ts";
 import { assertLogicalUrl, logicalUrl, scratch } from "../support/postgres.ts";
 
 const sourceUrl = logicalUrl;
@@ -38,6 +39,33 @@ const publication = "slice2_publication";
 const slot = "slice2_slot";
 
 const names = ["slice2_projects", "slice2_labels"];
+
+const Item = Schema.Struct({
+  id: Schema.Int,
+  name: Schema.NullOr(Schema.String),
+  extra: Schema.optionalKey(Schema.NullOr(Schema.String)),
+});
+
+type Item = typeof Item.Type;
+
+const item = { schema: Item, key: "id" } as const;
+
+class Slice2 extends Streamsy.state<Slice2>()("PostgresCdcTest/Slice2", "pg/slice2", {
+  params: {},
+  collections: { slice2_projects: item, slice2_labels: item },
+}) {}
+
+/** The same output stream after slice2_added joins the publication. */
+class Slice2Added extends Streamsy.state<Slice2Added>()(
+  "PostgresCdcTest/Slice2Added",
+  "pg/slice2",
+  {
+    params: {},
+    collections: { slice2_projects: item, slice2_labels: item, slice2_added: item },
+  },
+) {}
+
+type Event = StreamAddress.CollectionsEvent<typeof Slice2Added.collections>;
 
 const integration = describe.skipIf(!sourceUrl);
 
@@ -64,51 +92,49 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
   // Request keepalive replies after about one second of idle time; library auto ACK stays disabled.
   parsedUrl.searchParams.set("options", "-c wal_sender_timeout=2000");
 
-  const config: CdcConfig = {
-    url: parsedUrl.toString(),
+  const base = {
+    url: Redacted.make(parsedUrl.toString()),
     publication,
     slot,
     pageSize: 1,
-    tables: Array.map(names, (name) => ({ name })),
   };
 
-  const tables = Array.map(names, (name, index) => ({
-    schema: "public",
-    name,
-    key: "id",
-    keyTypeOid: 23,
-    oid: index,
-  }));
+  interface Start {
+    /** Declare slice2_added too. */
+    readonly added?: boolean;
+    readonly maxTransactionChanges?: number;
+    /** Called once the first snapshot page with rows is durable. The pass then stops there. */
+    readonly paused?: () => void;
+    /** Called once CREATE_REPLICATION_SLOT returns. The pass then stops there. */
+    readonly exported?: () => void;
+  }
 
-  const address = dataAddress(`pg.${publication}`, tables);
-  const rawAddress = StreamAddress.json(address.id, { schema: Schema.Json });
+  // Each pass gets the real services, with the output or the feed gated when asked.
+  const services =
+    (settings: Start): MakeServices<unknown> =>
+    (resolved, data, slots) => {
+      const { paused, exported } = settings;
+      const plainOutput = outputLayer(resolved, data, slots);
 
-  const start = (
-    filename: string,
-    settings: CdcConfig = config,
-    paused?: () => void,
-    exported?: () => void,
-  ) => {
-    const output = paused
-      ? Layer.effect(
-          CdcOutput,
-          Effect.gen(function* () {
-            const base = yield* CdcOutput;
-            let gated = false;
+      const output = paused
+        ? Layer.effect(
+            CdcOutput,
+            Effect.gen(function* () {
+              const inner = yield* CdcOutput;
+              let gated = false;
 
-            return CdcOutput.of({
-              ...base,
-              open: (selected) =>
-                base.open(selected).pipe(
-                  Effect.map((data) => ({
-                    ...data,
-                    append: (...args: Parameters<typeof data.append>) =>
-                      data.append(...args).pipe(
+              return CdcOutput.of({
+                ...inner,
+                open: inner.open.pipe(
+                  Effect.map((opened): DataOutput => ({
+                    ...opened,
+                    append: (seq, items) =>
+                      opened.append(seq, items).pipe(
                         Effect.tap(() => {
                           if (
                             !gated &&
-                            args[0].includes("-0-") &&
-                            Array.some(args[1], StreamAddress.isUpsert)
+                            seq.includes("-0-") &&
+                            Array.some(items, StreamAddress.isUpsert)
                           ) {
                             gated = true;
 
@@ -120,76 +146,135 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
                       ),
                   })),
                 ),
-            });
-          }),
-        ).pipe(Layer.provide(outputLayer(settings)))
-      : outputLayer(settings);
+              });
+            }),
+          ).pipe(Layer.provide(plainOutput))
+        : plainOutput;
 
-    // Gate the real feed after CREATE_REPLICATION_SLOT returns, before runOnce
-    // can persist the exported point. Scope disposal simulates the process stop.
-    const replication = exported
-      ? Layer.effect(
-          ReplicationFeed,
-          Effect.gen(function* () {
-            const base = yield* ReplicationFeed;
+      // Gate the real feed after CREATE_REPLICATION_SLOT returns, before the pass can
+      // persist the exported point. Disposing the runtime simulates the process stop.
+      const replication = exported
+        ? Layer.effect(
+            ReplicationFeed,
+            Effect.gen(function* () {
+              const feed = yield* ReplicationFeed;
 
-            return ReplicationFeed.of({
-              ...base,
-              exportSnapshot: () =>
-                base
-                  .exportSnapshot()
-                  .pipe(Effect.tap(() => Effect.sync(exported).pipe(Effect.andThen(Effect.never)))),
-            });
-          }),
-        ).pipe(Layer.provide(replicationLayer(settings)))
-      : replicationLayer(settings);
+              return ReplicationFeed.of({
+                ...feed,
+                exportSnapshot: feed.exportSnapshot.pipe(
+                  Effect.tap(() => Effect.sync(exported).pipe(Effect.andThen(Effect.never))),
+                ),
+              });
+            }),
+          ).pipe(Layer.provide(replicationLayer(resolved)))
+        : replicationLayer(resolved);
 
-    return ManagedRuntime.make(
-      cdcLayer(settings).pipe(
-        Layer.provide(adminLayer(settings)),
-        Layer.provide(replication),
-        Layer.provide(output),
-        Layer.provideMerge(BunStorage.layerProtocol({ client: { filename } })),
-      ),
-    );
+      return Layer.mergeAll(adminLayer(resolved), snapshotLayer(resolved)).pipe(
+        Layer.provide(PgClient.layer({ url: resolved.url })),
+        Layer.merge(replication),
+        Layer.merge(output),
+      );
+    };
+
+  type Runtime = ManagedRuntime.ManagedRuntime<PostgresCdc.Service | Slots | Storage, never>;
+
+  const start = (filename: string, settings: Start = {}) => {
+    const limit =
+      settings.maxTransactionChanges === undefined
+        ? {}
+        : { maxTransactionChanges: settings.maxTransactionChanges };
+
+    const host = <Self, C extends typeof Slice2Added.collections | typeof Slice2.collections>(
+      output: Parameters<typeof layerWith<Self, C, unknown>>[0]["output"],
+      group: Parameters<typeof BunStorage.layer>[0],
+    ) =>
+      layerWith({ ...base, ...limit, output }, services(settings)).pipe(
+        Layer.provideMerge(BunStorage.layer(group, { client: { filename } })),
+        Layer.orDie,
+      );
+
+    const runtime: Runtime = settings.added
+      ? ManagedRuntime.make(host(Slice2Added.at({}), Streamsy.group(Slice2Added, Slots)))
+      : ManagedRuntime.make(host(Slice2.at({}), Streamsy.group(Slice2, Slots)));
+
+    return runtime;
   };
 
-  const status = (runtime: ReturnType<typeof start>, phase: "streaming" | "failed") =>
+  /** The first status in `state`, or the failure. Returns the failure as text. */
+  const status = (runtime: Runtime, state: "streaming" | "failed") =>
     runtime.runPromise(
       Effect.gen(function* () {
-        const cdc = yield* PostgresCdc;
+        const cdc = yield* PostgresCdc.Service;
 
-        const result = yield* SubscriptionRef.changes(cdc.status).pipe(
-          Stream.filter((value) => value.phase === phase || value.phase === "failed"),
+        const result = yield* cdc.changes.pipe(
+          Stream.filter((value) => value.state === state || value.state === "failed"),
           Stream.runHead,
         );
 
         const value = Option.getOrThrow(result);
 
-        if (phase !== "failed" && value.phase === "failed") throw new Error(value.error);
+        const error = Option.match(value.failure, {
+          onNone: () => "",
+          onSome: (failure) => `${failure.tag}: ${failure.message}`,
+        });
 
-        return value;
+        if (state !== "failed" && value.state === "failed") throw new Error(error);
+
+        return { ...value, error };
       }).pipe(Effect.timeout("20 seconds")),
     );
 
-  const events = (runtime: ReturnType<typeof start>) =>
-    runtime.runPromise(Streams.collect(address).pipe(Effect.map((result) => result.items)));
+  // Tests read the output over their own protocol on the same storage. Reads need no owner.
+  const reader = Protocol.layer();
 
-  const compare = async (runtime: ReturnType<typeof start>, selectedNames = names) => {
-    const dynamic = dataAddress(
-      address.id,
-      Array.map(selectedNames, (name) => ({ ...tables[0]!, name })),
+  /** The output's items, read with the declaration that knows every collection. */
+  const events = (runtime: Runtime) =>
+    runtime.runPromise(
+      Streams.collect(Slice2Added.at({})).pipe(
+        Effect.map((result) => result.items),
+        Effect.provide(reader),
+      ),
     );
 
-    const items = (await runtime.runPromise(Streams.collect(dynamic))).items;
-    const materialized = DurableState.materialize(DurableState.materialized(dynamic), items);
+  const rawItems = (runtime: Runtime) =>
+    runtime.runPromise(
+      Streams.collect(StreamAddress.json(Slice2.at({}).id, { schema: Schema.Json })).pipe(
+        Effect.map((result) => result.items),
+        Effect.provide(reader),
+      ),
+    );
+
+  const slotRecord = (runtime: Runtime) =>
+    runtime.runPromise(
+      Effect.gen(function* () {
+        const slots = yield* Slots;
+        const items = (yield* slots.collect({ slot })).items;
+
+        return Option.getOrThrow(Array.findLast(items, StreamAddress.isUpsert)).value;
+      }),
+    );
+
+  const compare = async (runtime: Runtime, selectedNames = names) => {
+    const items = await events(runtime);
+
+    const materialized = DurableState.materialize(
+      DurableState.materialized(Slice2Added.at({})),
+      items,
+    );
 
     for (const name of selectedNames) {
-      const rows = [...(materialized.rows[name]?.values() ?? [])];
+      const rows: Item[] = Option.match(
+        Array.findFirst(
+          ["slice2_projects", "slice2_labels", "slice2_added"] as const,
+          (candidate) => candidate === name,
+        ),
+        { onNone: () => [], onSome: (key) => [...(materialized.rows[key]?.values() ?? [])] },
+      );
+
       expect(
         Array.sort(
           rows,
-          Order.mapInput(Order.Number, (row: Row) => Number(row.id)),
+          Order.mapInput(Order.Number, (row: Item) => row.id),
         ),
       ).toEqual((await sql.query(`SELECT * FROM ${name} ORDER BY id`)).rows);
     }
@@ -266,13 +351,7 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
       "CREATE TABLE slice2_added (id int primary key, name text); INSERT INTO slice2_added VALUES (7, 'added')",
     );
     await sql.query(`ALTER PUBLICATION ${publication} ADD TABLE slice2_added`);
-    current = start(file, {
-      url: config.url,
-      publication,
-      slot,
-      pageSize: 1,
-      tables: [...config.tables, { name: "slice2_added" }],
-    });
+    current = start(file, { added: true });
     await status(current, "streaming");
     const changed = await compare(current, [...names, "slice2_added"]);
     expect(brackets(changed)).toBe(3);
@@ -295,16 +374,10 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
       reached = resolve;
     });
 
-    current = start(file, config, undefined, reached);
-    await current.runPromise(PostgresCdc);
+    current = start(file, { exported: reached });
+    await current.runPromise(PostgresCdc.Service);
     await Effect.runPromise(Effect.promise(() => created).pipe(Effect.timeout("20 seconds")));
-    expect(
-      await current.runPromise(
-        Effect.flatMap(CdcOutput, (output) => output.readStatus()).pipe(
-          Effect.provide(outputLayer(config)),
-        ),
-      ),
-    ).toMatchObject({
+    expect(await slotRecord(current)).toMatchObject({
       generation: 2,
       phase: "snapshotting",
       consistentPoint: "",
@@ -333,9 +406,9 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
       reached = resolve;
     });
 
-    current = start(file, config, reached);
+    current = start(file, { paused: reached });
     // Trigger lazy runtime construction while waiting for the durable-page gate.
-    await current.runPromise(PostgresCdc);
+    await current.runPromise(PostgresCdc.Service);
     await pageDurable;
     const partial = await events(current);
     expect(brackets(partial)).toBe(0);
@@ -434,12 +507,12 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
       (items) => items.length === count + 4,
     );
     await compare(current);
-    const wire = (await current.runPromise(Streams.collect(rawAddress))).items;
+    const wire = await rawItems(current);
     expect(wire.slice(-4)).toMatchObject([
       { headers: { operation: "delete" }, old_value: { name: large } },
-      { headers: { operation: "update" }, value: { id: 10, name: large } },
+      { headers: { operation: "upsert" }, value: { id: 10, name: large } },
       { headers: { operation: "delete" }, old_value: { name: large } },
-      { headers: { operation: "update" }, value: { id: 10, name: large } },
+      { headers: { operation: "upsert" }, value: { id: 10, name: large } },
     ]);
   });
 
@@ -481,13 +554,7 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
 
   it("configured transaction limit stops before append and resumes after raising it", async () => {
     const file = filename();
-    current = start(file, {
-      url: config.url,
-      publication,
-      slot,
-      tables: config.tables,
-      maxTransactionChanges: 2,
-    });
+    current = start(file, { maxTransactionChanges: 2 });
     await status(current, "streaming");
     const before = await events(current);
     await sql.query(

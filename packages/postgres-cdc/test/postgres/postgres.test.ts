@@ -9,31 +9,39 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { Client } from "pg";
 import { BunHttpServer } from "@effect/platform-bun";
-import { DurableState, MemoryStorage, StreamAddress } from "@streamsy/core";
-import { routes, Streams } from "@streamsy/core/protocol";
+import { PgClient } from "@effect/sql-pg";
+import { DurableState, MemoryStorage, StreamAddress, Streamsy } from "@streamsy/core";
+import { routes, Streams, StreamsReader } from "@streamsy/core/protocol";
 import { RemoteStreams } from "@streamsy/core/remote";
 import { Serve } from "@streamsy/serve";
 import { BunStorage } from "@streamsy/storage/bun";
-import { PostgresCdc, consume, type CdcConfig } from "../../src/run.ts";
 import {
   Array,
   Effect,
   Layer,
   ManagedRuntime,
   Option,
+  Order,
+  Redacted,
   Schema,
   Stream,
-  SubscriptionRef,
   String,
-  Order,
 } from "effect";
 import { FetchHttpClient, HttpServer } from "effect/http";
-import { dataAddress, type Event } from "../../src/changes.ts";
-import type { Row } from "../../src/options.ts";
-import { PgAdmin, adminLayer } from "../../src/admin.ts";
-import { CdcOutput, outputLayer } from "../../src/output.ts";
+import { PostgresCdc } from "../../src/index.ts";
+import { adminLayer, PgAdmin } from "../../src/admin.ts";
+import { consume } from "../../src/consume.ts";
+import { resolve, type Resolved } from "../../src/options.ts";
+import { CdcOutput, outputLayer, Slots } from "../../src/output.ts";
 import { encodePosition } from "../../src/position.ts";
-import { config as fixtureConfig, projects, relation, begin, commit } from "../support/fixtures.ts";
+import {
+  begin,
+  commit,
+  projects,
+  relation,
+  resolved as fixtureResolved,
+  TestDb,
+} from "../support/fixtures.ts";
 import {
   assertLogicalUrl,
   logicalUrl,
@@ -48,25 +56,60 @@ const publication = "slice1_publication";
 
 const slot = "slice1_slot";
 
-const config: CdcConfig = {
-  url: url ?? "",
+const Item = Schema.Struct({ id: Schema.Int, name: Schema.NullOr(Schema.String) });
+
+type Item = typeof Item.Type;
+
+class Slice1 extends Streamsy.state<Slice1>()("PostgresCdcTest/Slice1", "pg/slice1", {
+  params: {},
+  collections: { projects: { schema: Item, key: "id" }, labels: { schema: Item, key: "id" } },
+}) {}
+
+const streams = Streamsy.group(Slice1, Slots);
+
+const Pair = Schema.Struct({ a: Schema.Int, b: Schema.Int });
+
+class Composite extends Streamsy.state<Composite>()("PostgresCdcTest/Composite", "pg/composite", {
+  params: {},
+  collections: { slice1_composite: { schema: Pair, key: "a" } },
+}) {}
+
+class OnlyProjects extends Streamsy.state<OnlyProjects>()("PostgresCdcTest/Projects", "pg/only", {
+  params: {},
+  collections: { projects: { schema: Item, key: "id" } },
+}) {}
+
+const options = {
+  url: Redacted.make(url ?? ""),
   publication,
   slot,
   pageSize: 1,
-  tables: [{ name: "projects" }, { name: "labels" }],
+  output: Slice1.at({}),
 };
 
-const address = dataAddress(`pg.${publication}`, [projects, { ...projects, name: "labels" }]);
-
-const rawAddress = StreamAddress.json(address.id, { schema: Schema.Json });
+const rawAddress = StreamAddress.json(Slice1.at({}).id, { schema: Schema.Json });
 
 const integration = describe.skipIf(!url);
 
-const start = (filename: string) => {
-  const storage = BunStorage.layerProtocol({ client: { filename } });
+const start = (filename: string) =>
+  ManagedRuntime.make(
+    PostgresCdc.layer(options).pipe(
+      Layer.provideMerge(BunStorage.layer(streams, { client: { filename } })),
+    ),
+  );
 
-  return ManagedRuntime.make(PostgresCdc.layer(config).pipe(Layer.provideMerge(storage)));
-};
+/** The output stream's decoded items. */
+const collect = Effect.gen(function* () {
+  return (yield* (yield* Slice1).collect({})).items;
+});
+
+/** The output stream's items as stored JSON. */
+const collectRaw = Effect.gen(function* () {
+  const db = yield* Slice1;
+
+  return (yield* Streams.collect(rawAddress).pipe(Effect.provideService(StreamsReader, db.wire)))
+    .items;
+});
 
 integration("real Postgres snapshot, live changes, persistent restart and reconnect", () => {
   let sql = new Client({ connectionString: url });
@@ -76,47 +119,46 @@ integration("real Postgres snapshot, live changes, persistent restart and reconn
   const ready = (current: ReturnType<typeof start>) =>
     current.runPromise(
       Effect.gen(function* () {
-        const cdc = yield* PostgresCdc;
+        const cdc = yield* PostgresCdc.Service;
 
-        const status = yield* SubscriptionRef.changes(cdc.status).pipe(
-          Stream.filter((value) => value.phase === "streaming" || value.phase === "failed"),
+        const status = yield* cdc.changes.pipe(
+          Stream.filter((value) => value.state === "streaming" || value.state === "failed"),
           Stream.runHead,
         );
 
-        if (Option.isNone(status) || status.value.phase === "failed")
+        if (Option.isNone(status) || status.value.state === "failed")
           throw new Error(JSON.stringify(status));
       }).pipe(Effect.timeout("20 seconds")),
     );
 
   const waitForCount = (current: ReturnType<typeof start>, count: number) =>
     current.runPromise(
-      Streams.follow(address).pipe(
-        Streams.items,
-        Stream.take(count),
-        Stream.runDrain,
-        Effect.timeout("20 seconds"),
-      ),
+      Effect.gen(function* () {
+        const db = yield* Slice1;
+
+        yield* db.follow({}).pipe(Streams.items, Stream.take(count), Stream.runDrain);
+      }).pipe(Effect.timeout("20 seconds")),
     );
 
   const compareDatabase = async (current: ReturnType<typeof start>) => {
-    const result = await current.runPromise(Streams.collect(address));
-    const state = DurableState.materialize(DurableState.materialized(address), result.items);
+    const items = await current.runPromise(collect);
+    const state = DurableState.materialize(DurableState.materialized(Slice1.at({})), items);
 
-    for (const name of ["projects", "labels"]) {
+    for (const name of ["projects", "labels"] as const) {
       const database = (await sql.query(`SELECT * FROM ${name} ORDER BY id`)).rows;
       expect(
         Array.sort(
           Array.fromIterable(state.rows[name]?.values() ?? []),
-          Order.mapInput(Order.Number, (row: Row) => Number(row.id)),
+          Order.mapInput(Order.Number, (row: Item) => row.id),
         ),
       ).toEqual(database);
     }
 
-    return result.items;
+    return items;
   };
 
   beforeAll(async () => {
-    assertLogicalUrl(new URL(config.url));
+    assertLogicalUrl(new URL(url ?? ""));
     await mkdir(scratch, { recursive: true });
     directory = await mkdtemp(join(scratch, "sqlite-"));
     sql.on("error", () => {});
@@ -151,26 +193,39 @@ integration("real Postgres snapshot, live changes, persistent restart and reconn
     );
 
     try {
-      const inspectError = (inspectedPublication: string, name: string) =>
+      const inspectError = (resolved: Resolved) =>
         Effect.runPromise(
           Effect.gen(function* () {
-            return yield* (yield* PgAdmin).inspect().pipe(Effect.flip);
+            return yield* (yield* PgAdmin).inspect.pipe(Effect.flip);
           }).pipe(
             Effect.provide(
-              adminLayer({
-                url: config.url,
-                slot: config.slot,
-                publication: inspectedPublication,
-                tables: [{ name }],
-              }),
+              adminLayer(resolved).pipe(Layer.provide(PgClient.layer({ url: options.url }))),
             ),
           ),
         );
 
-      expect(await inspectError("slice1_key_check", "slice1_composite")).toMatchObject({
+      expect(
+        await inspectError(
+          resolve({
+            url: options.url,
+            slot,
+            publication: "slice1_key_check",
+            output: Composite.at({}),
+          }),
+        ),
+      ).toMatchObject({
         _tag: "UnsupportedKey",
       });
-      expect(await inspectError("slice1_filtered", "projects")).toMatchObject({
+      expect(
+        await inspectError(
+          resolve({
+            url: options.url,
+            slot,
+            publication: "slice1_filtered",
+            output: OnlyProjects.at({}),
+          }),
+        ),
+      ).toMatchObject({
         _tag: "PublicationMismatch",
       });
     } finally {
@@ -192,8 +247,8 @@ integration("real Postgres snapshot, live changes, persistent restart and reconn
 
     for (const name of ["projects", "labels"]) {
       for (const [operation, statement] of [
-        ["insert", `INSERT INTO ${name} VALUES (3, 'live')`],
-        ["update", `UPDATE ${name} SET name = 'updated' WHERE id = 3`],
+        ["upsert", `INSERT INTO ${name} VALUES (3, 'live')`],
+        ["upsert", `UPDATE ${name} SET name = 'updated' WHERE id = 3`],
         ["delete", `DELETE FROM ${name} WHERE id = 3`],
       ] as const) {
         await sql.query("BEGIN");
@@ -208,7 +263,7 @@ integration("real Postgres snapshot, live changes, persistent restart and reconn
       "BEGIN; INSERT INTO projects VALUES (4, 'atomic project'); INSERT INTO labels VALUES (4, 'atomic label'); COMMIT",
     );
     await waitForCount(runtime, 13);
-    const raw = (await runtime.runPromise(Streams.collect(rawAddress))).items;
+    const raw = await runtime.runPromise(collectRaw);
 
     const live = Schema.decodeUnknownSync(
       Schema.Array(
@@ -253,17 +308,17 @@ integration("real Postgres snapshot, live changes, persistent restart and reconn
 
     await waitForCount(runtime, 17);
     await compareDatabase(runtime);
-    const keyChanges = (await runtime.runPromise(Streams.collect(rawAddress))).items.slice(13);
+    const keyChanges = (await runtime.runPromise(collectRaw)).slice(13);
     expect(keyChanges).toMatchObject([
       { type: "projects", key: "1", headers: { operation: "delete" } },
-      { type: "projects", key: "9", value: { id: 9 }, headers: { operation: "update" } },
+      { type: "projects", key: "9", value: { id: 9 }, headers: { operation: "upsert" } },
       {
         type: "labels",
         key: "1",
         old_value: { id: 1, name: "seed label" },
         headers: { operation: "delete" },
       },
-      { type: "labels", key: "9", value: { id: 9 }, headers: { operation: "update" } },
+      { type: "labels", key: "9", value: { id: 9 }, headers: { operation: "upsert" } },
     ]);
     expect(keyChanges[0]).not.toHaveProperty("old_value");
     await runtime.dispose();
@@ -286,9 +341,9 @@ integration("real Postgres snapshot, live changes, persistent restart and reconn
 
       const retryObserved = runtime.runPromise(
         Effect.gen(function* () {
-          const cdc = yield* PostgresCdc;
-          yield* SubscriptionRef.changes(cdc.status).pipe(
-            Stream.filter((status) => status.phase === "retrying"),
+          const cdc = yield* PostgresCdc.Service;
+          yield* cdc.changes.pipe(
+            Stream.filter((status) => status.state === "retrying"),
             Stream.take(1),
             Stream.runDrain,
           );
@@ -326,7 +381,7 @@ integration("real Postgres snapshot, live changes, persistent restart and reconn
 });
 
 integration("HTTP remote sequence-conflict classification against published serve", () => {
-  it("redelivery is a duplicate with the exact HTTP message and ACK still advances", async () => {
+  it("redelivery is a duplicate by reason sequence over HTTP and ACK still advances", async () => {
     const server = ManagedRuntime.make(
       Serve.layer(routes()).pipe(
         Layer.provideMerge(MemoryStorage.layerProtocol()),
@@ -343,14 +398,17 @@ integration("HTTP remote sequence-conflict classification against published serv
         }),
       );
 
-      const remoteLayer = RemoteStreams.layerProtocol({ baseUrl }).pipe(
+      const remote = RemoteStreams.layer(Streamsy.group(TestDb, Slots), { baseUrl }).pipe(
         Layer.provide(FetchHttpClient.layer),
       );
 
-      const current = ManagedRuntime.make(
-        outputLayer(fixtureConfig).pipe(Layer.provideMerge(remoteLayer)),
+      const output = Layer.unwrap(
+        Effect.gen(function* () {
+          return outputLayer(fixtureResolved, yield* TestDb, yield* Slots);
+        }),
       );
 
+      const current = ManagedRuntime.make(output.pipe(Layer.provideMerge(remote)));
       disposeRemote = () => current.dispose();
 
       const messages = [
@@ -363,7 +421,7 @@ integration("HTTP remote sequence-conflict classification against published serv
 
       const data = await current.runPromise(
         Effect.gen(function* () {
-          return yield* (yield* CdcOutput).open([projects]);
+          return yield* (yield* CdcOutput).open;
         }),
       );
 
@@ -375,22 +433,27 @@ integration("HTTP remote sequence-conflict classification against published serv
           }),
       };
 
-      await current.runPromise(consume(session, data, [projects], 1));
+      const consumeOptions = { maxTransactionChanges: fixtureResolved.maxTransactionChanges };
+      await current.runPromise(consume(session, data, [projects], 1, consumeOptions));
       const seq = encodePosition({ generation: 1, lsn: "0/120", phase: 1 });
-      const event: Event = StreamAddress.snapshotEnd();
 
-      const message = await current.runPromise(
-        Streams.append(data.address, [event], { seq }).pipe(
-          Effect.flip,
-          Effect.map((error) => error.message),
-        ),
+      const conflict = await current.runPromise(
+        Effect.gen(function* () {
+          return yield* (yield* TestDb).append({}, [StreamAddress.snapshotEnd()], { seq });
+        }).pipe(Effect.flip),
       );
 
-      console.log(`HTTP AppendConflict exact message: ${JSON.stringify(message)}`);
-      expect(message).toBe("Sequence conflict");
-      await current.runPromise(consume(session, data, [projects], 1));
+      console.log(`HTTP AppendConflict: ${JSON.stringify(conflict)}`);
+      expect(conflict).toMatchObject({ _tag: "AppendConflict", reason: "sequence" });
+      await current.runPromise(consume(session, data, [projects], 1, consumeOptions));
       expect(acks).toEqual(["0/120", "0/120"]);
-      expect((await current.runPromise(Streams.collect(data.address))).items).toHaveLength(1);
+      expect(
+        await current.runPromise(
+          Effect.gen(function* () {
+            return (yield* (yield* TestDb).collect({})).items;
+          }),
+        ),
+      ).toHaveLength(1);
       await current.dispose();
     } finally {
       await disposeRemote?.();
