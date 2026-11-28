@@ -347,6 +347,44 @@ baseIt.live("remote JSON create and fork receive typed failures from a real HTTP
   }),
 );
 
+baseIt.live("remote append conflicts carry their reason from a real HTTP host", () =>
+  Effect.gen(function* () {
+    const edge = yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        HttpRouter.toWebHandler(
+          protocolRoutes({ prefix: "/streams" }).pipe(Layer.provideMerge(memory())),
+          { disableLogger: true },
+        ),
+      ),
+      (acquired) => Effect.promise(() => acquired.dispose()),
+    );
+
+    const server = yield* Effect.acquireRelease(
+      Effect.sync(() => Bun.serve({ port: 0, fetch: (request) => edge.handler(request) })),
+      (acquired) => Effect.promise(() => acquired.stop(true)),
+    );
+
+    const remote = RemoteStreams.layerProtocol({ baseUrl: `${server.url.href}streams` }).pipe(
+      Layer.provide(FetchHttpClient.layer),
+    );
+
+    yield* Effect.gen(function* () {
+      const writer = yield* StreamsWriter;
+      const json = { data: bytes, contentType: "application/json" };
+      yield* writer.create(id, { contentType: "application/json" });
+      yield* writer.append(id, { ...json, seq: "b" });
+      expect(yield* Effect.flip(writer.append(id, { ...json, seq: "a" }))).toMatchObject({
+        _tag: "AppendConflict",
+        id,
+        reason: "sequence",
+      });
+      expect(
+        yield* Effect.flip(writer.append(id, { data: bytes, contentType: "text/plain" })),
+      ).toMatchObject({ _tag: "AppendConflict", id, reason: "content-type" });
+    }).pipe(Effect.provideContext(yield* Layer.build(remote)));
+  }),
+);
+
 const headOver = (response: () => Response) =>
   Effect.gen(function* () {
     return yield* Effect.gen(function* () {
@@ -928,6 +966,35 @@ baseIt.live("keeps arbitrary append conflict bodies as typed conflicts", () =>
         id,
         message,
       });
+    }
+  }),
+);
+
+baseIt.live("reads the append conflict reason from stream-conflict-reason", () =>
+  Effect.gen(function* () {
+    for (const reason of ["sequence", "content-type"] as const) {
+      expect(
+        yield* appendFailure(
+          () =>
+            new Response("Conflict", {
+              status: 409,
+              headers: { "stream-conflict-reason": reason },
+            }),
+        ),
+      ).toMatchObject({ _tag: "AppendConflict", id, reason, message: "Conflict" });
+    }
+  }),
+);
+
+baseIt.live("gives no append conflict reason without a known stream-conflict-reason", () =>
+  Effect.gen(function* () {
+    for (const headers of [{}, { "stream-conflict-reason": "something-else" }]) {
+      const failure = yield* appendFailure(
+        () => new Response("Sequence conflict", { status: 409, headers }),
+      );
+
+      expect(failure).toMatchObject({ _tag: "AppendConflict", id, message: "Sequence conflict" });
+      expect(failure).not.toHaveProperty("reason");
     }
   }),
 );

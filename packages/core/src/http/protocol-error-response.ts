@@ -22,7 +22,13 @@ export function protocolErrorResponse(
     // landed on an owner that does not hold its source stream.
     ForkSourceNotFound: ({ source }) => responses.notFound(`Source stream not found: ${source}`),
     CreateConflict: conflict,
-    AppendConflict: conflict,
+    // `stream-conflict-reason` is a Streamsy extension. A client uses it to tell a
+    // redelivered `Stream-Seq` from a content type mismatch.
+    AppendConflict: ({ message, reason }) =>
+      responses.conflict(
+        message,
+        reason === undefined ? undefined : { "stream-conflict-reason": reason },
+      ),
     InvalidReadRequest: badRequest,
     InvalidForkRequest: badRequest,
     InvalidCreateRequest: badRequest,

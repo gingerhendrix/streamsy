@@ -78,7 +78,11 @@ export const append = Effect.fn("Protocol.append")(function* (
       return yield* new StreamClosed({ id, offset: record.currentOffset });
 
     if (!closeOnly && !contentTypeMatches(record.config.contentType, options.contentType))
-      return yield* new AppendConflict({ id, message: "Content-Type mismatch" });
+      return yield* new AppendConflict({
+        id,
+        reason: "content-type",
+        message: "Content-Type mismatch",
+      });
 
     if (
       !closeOnly &&
@@ -86,7 +90,7 @@ export const append = Effect.fn("Protocol.append")(function* (
       record.lifecycle.lastSeq &&
       options.seq <= record.lifecycle.lastSeq
     )
-      return yield* new AppendConflict({ id, message: "Sequence conflict" });
+      return yield* new AppendConflict({ id, reason: "sequence", message: "Sequence conflict" });
 
     if (options.expectedOffset !== undefined && options.expectedOffset !== record.currentOffset)
       return yield* new OffsetMismatch({

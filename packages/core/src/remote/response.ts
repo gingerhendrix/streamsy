@@ -220,6 +220,10 @@ export const append = (
     return yield* Wire.unexpected(operation, response);
   });
 
+/** A missing or unknown `stream-conflict-reason` gives no reason. */
+const conflictReason = (value: string | undefined): AppendConflict["reason"] =>
+  value === "sequence" || value === "content-type" ? value : undefined;
+
 const appendConflict = (
   operation: Operation,
   response: Wire.HttpResponse,
@@ -252,10 +256,12 @@ const appendConflict = (
         actual: offset,
       });
 
-    return yield* new AppendConflict({
-      id: context.id,
-      message: yield* Wire.bodyText(operation, response),
-    });
+    const reason = conflictReason(Wire.header(response, "stream-conflict-reason"));
+    const message = yield* Wire.bodyText(operation, response);
+
+    return yield* reason === undefined
+      ? new AppendConflict({ id: context.id, message })
+      : new AppendConflict({ id: context.id, reason, message });
   });
 
 export const read = (

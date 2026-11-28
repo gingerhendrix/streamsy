@@ -205,10 +205,15 @@ for (const constrained of [false, true]) {
           yield* Effect.flip(
             writer.append(id, { ...appendOptions, contentType: "application/json" }),
           ),
-        ).toMatchObject({ _tag: "AppendConflict", message: "Content-Type mismatch" });
+        ).toMatchObject({
+          _tag: "AppendConflict",
+          reason: "content-type",
+          message: "Content-Type mismatch",
+        });
         expect(yield* Effect.flip(writer.append(id, { ...appendOptions, seq: "a" }))).toMatchObject(
           {
             _tag: "AppendConflict",
+            reason: "sequence",
             message: "Sequence conflict",
           },
         );

@@ -283,6 +283,7 @@
       "statusText": "",
       "headers": {
         "cross-origin-resource-policy": "cross-origin",
+        "stream-conflict-reason": "content-type",
         "x-content-type-options": "nosniff"
       },
       "bytes": [
@@ -309,6 +310,7 @@
       "statusText": "",
       "headers": {
         "cross-origin-resource-policy": "cross-origin",
+        "stream-conflict-reason": "sequence",
         "x-content-type-options": "nosniff"
       },
       "bytes": [83, 101, 113, 117, 101, 110, 99, 101, 32, 99, 111, 110, 102, 108, 105, 99, 116]
@@ -891,6 +893,7 @@
       "statusText": "",
       "headers": {
         "cross-origin-resource-policy": "cross-origin",
+        "stream-conflict-reason": "content-type",
         "x-content-type-options": "nosniff"
       },
       "bytes": [
@@ -917,6 +920,7 @@
       "statusText": "",
       "headers": {
         "cross-origin-resource-policy": "cross-origin",
+        "stream-conflict-reason": "sequence",
         "x-content-type-options": "nosniff"
       },
       "bytes": [83, 101, 113, 117, 101, 110, 99, 101, 32, 99, 111, 110, 102, 108, 105, 99, 116]

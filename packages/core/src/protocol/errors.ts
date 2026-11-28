@@ -37,6 +37,12 @@ export class OffsetMismatch extends Schema.TaggedError<OffsetMismatch>()("Offset
 
 export class AppendConflict extends Schema.TaggedError<AppendConflict>()("AppendConflict", {
   id: StreamId,
+  /**
+   * `sequence` when the `Stream-Seq` does not sort after the last one, `content-type` when the
+   * content type differs. Absent when the cause is unknown, for example from a server that does
+   * not send `stream-conflict-reason`.
+   */
+  reason: Schema.optionalKey(Schema.Literals(["sequence", "content-type"])),
   message: Schema.String,
 }) {}
 
