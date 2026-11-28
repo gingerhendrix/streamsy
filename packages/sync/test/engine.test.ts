@@ -509,7 +509,7 @@ test("10: random interleaving of two clients converges", () =>
   ));
 
 for (const n of [1_000, 10_000])
-  test(`11: latency at ${n} rows`, () =>
+  test(`11: latency at ${n} rows`, { timeout: 60_000 }, () =>
     run(
       Effect.gen(function* () {
         const s = yield* setup(`bench-${n}`);
@@ -593,7 +593,8 @@ for (const n of [1_000, 10_000])
           ).toFixed(2),
         };
       }),
-    ));
+    ),
+  );
 
 test("12: a write that changes no row is confirmed by the frontier alone", () =>
   run(
