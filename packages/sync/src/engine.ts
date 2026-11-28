@@ -61,7 +61,7 @@ interface EngineService {
   readonly entry: <A extends ArgValues, B>(
     query: Query<A, B>,
     args: A,
-  ) => Effect.Effect<EntryHandle<B>>;
+  ) => Effect.Effect<EntryHandle<B>, Failure>;
   readonly mutate: <A, E, R>(
     mutation: Mutation<A, E, R>,
     args: A,
@@ -112,6 +112,12 @@ export interface Instrumentation {
     readonly outputs: number;
   }) => void;
   readonly follow?: (source: ReplicaSource) => ReplicaSource["follow"];
+  /** An optimistic function threw in a replay. Its run contributed no writes. */
+  readonly onOptimisticFailure?: (failure: {
+    readonly txid: string;
+    readonly mutation: string;
+    readonly failure: Failure;
+  }) => void;
 }
 
 type Event = Data.TaggedEnum<{
@@ -162,6 +168,9 @@ const defaultFollowRetry = Schedule.exponential("200 millis").pipe(
 );
 
 const closedFailure = () => new Failure({ reason: "Sync engine is closed" });
+
+const missingState = (state: Input) =>
+  new Failure({ reason: `State ${state.key} is missing from Sync.layer` });
 
 const confirmationsOf = (answer: Answer): ReadonlyArray<Confirmation> =>
   answer === undefined ? [] : "stream" in answer || "txid" in answer ? [answer] : answer;
@@ -248,8 +257,8 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
 
     const service = wires.get(state.key);
 
-    if (service === undefined)
-      throw new RangeError(`State ${state.key} is missing from Sync.layer`);
+    // Inside optimistic, replay records the thrown Failure. entry() returns it.
+    if (service === undefined) throw missingState(state);
 
     const wire = service.wire;
 
@@ -534,8 +543,26 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
       }
 
     for (let i = replayFrom; i < pending.length; i++) {
-      replay(pending[i]!, pending.slice(0, i), locate);
+      const tx = pending[i]!;
+      replay(tx, pending.slice(0, i), locate);
       replayed++;
+
+      if (tx.thrown === undefined) continue;
+
+      const thrown = tx.thrown.cause;
+
+      lastFailure = Schema.is(Failure)(thrown)
+        ? thrown
+        : new Failure({
+            reason: `Optimistic update for mutation ${tx.mutation} threw`,
+            cause: thrown,
+          });
+
+      diagnostics?.onOptimisticFailure?.({
+        txid: tx.txid,
+        mutation: tx.mutation,
+        failure: lastFailure,
+      });
     }
 
     // 4. Compute the keyed difference against each replica's visible rows.
@@ -733,6 +760,9 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
         if (acquired === undefined) {
           const sources = new Map<Replica, ReadonlySet<string>>();
 
+          for (const state of query.inputs.keys())
+            if (!wires.has(state.key)) return yield* missingState(state);
+
           for (const [state, collections] of query.inputs) {
             const params = Record.map(state.paramCodecs, (_codec, key) => args[key]);
             sources.set(locate(state, params), collections);
@@ -862,6 +892,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
       writes: new Map(),
       reads: new Set(),
       skipped: false,
+      thrown: undefined,
     };
 
     const requestedAt = diagnostics === undefined ? 0 : performance.now();

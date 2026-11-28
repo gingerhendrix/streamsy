@@ -22,7 +22,10 @@ export interface Pending {
   confirmations: ReadonlyArray<Confirmation> | undefined;
   writes: Map<string, Writes>;
   reads: Set<string>;
+  /** An `update` named a missing row in the last replay. */
   skipped: boolean;
+  /** The value that `optimistic` threw in the last replay. */
+  thrown: { readonly cause: unknown } | undefined;
 }
 
 type LocateReplica = (state: Input, params: Readonly<Record<string, unknown>>) => Replica;
@@ -135,11 +138,14 @@ export function replay(tx: Pending, layers: ReadonlyArray<Pending>, locate: Loca
     return handles as ReturnType<Tx["at"]>;
   };
 
+  let thrown: Pending["thrown"];
+
+  // A throwing optimistic function contributes no writes. The engine reports what it threw.
   try {
     tx.optimistic({ at });
-  } catch {
+  } catch (cause) {
     own.clear();
-    skipped = true;
+    thrown = { cause };
   }
 
   for (const id of own.keys()) reads.add(id);
@@ -147,6 +153,7 @@ export function replay(tx: Pending, layers: ReadonlyArray<Pending>, locate: Loca
   tx.writes = own;
   tx.reads = reads;
   tx.skipped = skipped;
+  tx.thrown = thrown;
 }
 
 const same = (a: Row | undefined, b: Row | undefined) =>

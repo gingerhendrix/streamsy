@@ -25,6 +25,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { expect, test } from "vitest";
+import { makeEngine, type Instrumentation } from "../src/engine.ts";
 import { Sync } from "../src/testing.ts";
 
 const Item = Schema.Struct({ id: Schema.String, total: Schema.Finite });
@@ -784,4 +785,84 @@ test("a query joins two State streams and separates routing and view arguments",
       ]);
       yield* entry.release;
     }).pipe(Effect.provide(Sync.layerMemory({ streams: Streamsy.group(Items, Labels) }))),
+  ));
+
+test("a throwing optimistic contributes no writes and reports what it threw", () =>
+  Effect.gen(function* () {
+    const reported: Array<Parameters<NonNullable<Instrumentation["onOptimisticFailure"]>>[0]> = [];
+    const commits: Array<{ readonly skipped: ReadonlyArray<string> }> = [];
+
+    yield* Effect.gen(function* () {
+      yield* (yield* Items).create(params);
+      yield* put(1);
+
+      const engine = yield* makeEngine(
+        { streams },
+        {
+          onOptimisticFailure: (event) => reported.push(event),
+          onCommit: (commit) => commits.push(commit),
+        },
+        true,
+      );
+
+      const entry = yield* engine.entry(all, params);
+      yield* first(entry);
+      const boom = new Error("boom");
+      const gate = yield* Deferred.make<void>();
+
+      for (const [name, optimistic, reason] of [
+        [
+          "throws",
+          () => {
+            throw boom;
+          },
+          "Optimistic update for mutation throws threw",
+        ],
+        [
+          "missing-state",
+          (tx: Sync.Tx) => tx.at(Labels, { library: "l" }).label.upsert({ id: "x", title: "x" }),
+          `State ${Labels.key} is missing from Sync.layer`,
+        ],
+      ] as const) {
+        const mutation = Sync.mutation({ name, optimistic, send: () => Deferred.await(gate) });
+        const started = yield* engine.start(mutation, {});
+        const status = yield* engine.status;
+
+        expect(status.pending.at(-1)).toMatchObject({ txid: started.txid, mutation: name });
+        expect(status.lastFailure?.reason).toBe(reason);
+        expect(reported.at(-1)).toEqual({
+          txid: started.txid,
+          mutation: name,
+          failure: status.lastFailure,
+        });
+        expect(Option.getOrThrow(yield* entry.current)).toMatchObject({
+          rows: [{ id: "i1", total: 1 }],
+          pending: false,
+        });
+        // skipped stays for update on a missing row.
+        expect(commits.at(-1)?.skipped).toEqual([]);
+      }
+
+      expect(reported[0]?.failure.cause).toBe(boom);
+      yield* Deferred.succeed(gate, undefined);
+      yield* entry.release;
+    }).pipe(Effect.provide(MemoryStorage.layer(streams)));
+  }).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise));
+
+test("entry fails with a typed Failure for a State missing from Sync.layer", () =>
+  withMemory(
+    Effect.gen(function* () {
+      const engine = yield* Sync.Engine;
+
+      const labels = Sync.query({
+        name: "labels",
+        args: Labels.paramCodecs,
+        view: View.from(Labels, "label"),
+      });
+
+      const failure = yield* Effect.flip(engine.entry(labels, { library: "l" }));
+      expect(failure).toBeInstanceOf(Sync.Failure);
+      expect(failure.reason).toBe(`State ${Labels.key} is missing from Sync.layer`);
+      expect((yield* engine.status).streams).toEqual([]);
+    }),
   ));
