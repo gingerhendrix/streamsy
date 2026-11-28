@@ -472,6 +472,49 @@ test("a retryable head fault ends the follower when its schedule is exhausted", 
     );
   }).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise));
 
+test("a refresh reuses unchanged rows and publishes new frozen rows after a row change", () =>
+  withMemory(
+    Effect.gen(function* () {
+      yield* (yield* Items).create(params);
+      const id = Items.at(params).id;
+      yield* put(1);
+      const engine = yield* Sync.Engine;
+      const entry = yield* engine.entry(all, params);
+      const initial = yield* first(entry);
+
+      // An identical server row moves only the offset.
+      const echoed = yield* put(1);
+      const offsetsOnly = yield* first(entry, (result) => result.offsets[id] === echoed.offset);
+      expect(offsetsOnly.rows).toBe(initial.rows);
+
+      // An identical optimistic row changes only pending.
+      const gate = yield* Deferred.make<void>();
+
+      const same = Sync.mutation({
+        name: "same-row",
+        optimistic: (tx) => tx.at(Items, params).item.upsert({ id: "i1", total: 1 }),
+        send: (_args, { txid }) =>
+          Effect.andThen(Deferred.await(gate), put(1, txid)).pipe(
+            Effect.map((appended) => Sync.token(Items.at(params), appended)),
+          ),
+      });
+
+      const caller = yield* engine.mutate(same, {}).pipe(Effect.forkChild);
+      const pendingOnly = yield* first(entry, (result) => result.pending);
+      expect(pendingOnly.rows).toBe(initial.rows);
+      yield* Deferred.succeed(gate, undefined);
+      yield* Fiber.join(caller);
+
+      // A changed row publishes a new frozen array and leaves the earlier one intact.
+      yield* put(2);
+      const changed = yield* first(entry, (result) => result.rows[0]?.total === 2);
+      expect(changed.rows).not.toBe(initial.rows);
+      expect(Object.isFrozen(changed.rows)).toBe(true);
+      expect(initial.rows).toEqual([{ id: "i1", total: 1 }]);
+      yield* entry.release;
+    }),
+  ));
+
 test("strict decode failure ends its follower and entries and is reported in status", () =>
   withMemory(
     Effect.gen(function* () {
