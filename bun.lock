@@ -368,6 +368,7 @@
       "version": "0.0.1",
       "dependencies": {
         "@durable-streams/state": "^0.3.2",
+        "@streamsy/core": "workspace:*",
         "effect": "4.1.5",
       },
       "devDependencies": {

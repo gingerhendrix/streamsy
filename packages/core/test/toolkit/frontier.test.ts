@@ -1,6 +1,13 @@
 import { expect, it as baseIt, layer } from "@effect/vitest";
 import { Effect, Schema } from "effect";
-import { DurableState, MemoryStorage, Offset, StreamId, Streamsy } from "../../src/index.ts";
+import {
+  AppendResult,
+  DurableState,
+  MemoryStorage,
+  Offset,
+  StreamId,
+  Streamsy,
+} from "../../src/index.ts";
 
 const stream = StreamId.make("source/events");
 
@@ -22,6 +29,17 @@ baseIt("decodes Streamsy offsets, LSNs, and encoded wake rows", () => {
     stream,
     offset,
   });
+});
+
+baseIt("builds the token of an append from its address and result", () => {
+  const appended = AppendResult.Appended({ offset, closed: false });
+
+  expect(Streamsy.token(Rows.at({}), appended)).toEqual({ stream: Rows.at({}).id, offset });
+  expect(Schema.decodeSync(Streamsy.Token)({ stream, offset: lsn })).toEqual({
+    stream,
+    offset: lsn,
+  });
+  expect(Streamsy.Token).not.toBe(Streamsy.Frontier);
 });
 
 layer(MemoryStorage.layer(Streamsy.group(Rows)))((it) => {

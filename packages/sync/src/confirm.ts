@@ -1,10 +1,14 @@
-import { type AppendResult, compare } from "@streamsy/core";
+import { compare, Streamsy } from "@streamsy/core";
 import { Predicate, Schema } from "effect";
 import type { Replica } from "./replica.ts";
 
-export const Token = Schema.Struct({ stream: Schema.String, offset: Schema.String });
+/** `Streamsy.Token` from `@streamsy/core`, so a server can answer one without this package. */
+export const Token = Streamsy.Token;
 
-export type Token = typeof Token.Type;
+export type Token = Streamsy.Token;
+
+/** `Streamsy.token` from `@streamsy/core`. */
+export const token = Streamsy.token;
 
 export const Txid = Schema.TaggedStruct("Txid", { txid: Schema.String });
 
@@ -13,9 +17,6 @@ export const Receipt = Schema.TaggedStruct("Receipt", { txid: Schema.String });
 export const Confirmation = Schema.Union([Token, Txid, Receipt]);
 
 export type Confirmation = typeof Confirmation.Type;
-
-export const token = (address: { readonly id: string }, appended: AppendResult): Token =>
-  Token.make({ stream: address.id, offset: appended.offset });
 
 /**
  * The token streams that a replica can never know, when it can know none of the confirmations.

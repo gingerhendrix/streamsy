@@ -131,7 +131,7 @@ const mutate = <A, E>(
         Effect.map(Effect.fromResult(answer), ({ value }) => ({
           value,
           awaitOffset: offset,
-          token: { stream: Workspaces.at({ workspaceId }).id, offset },
+          token: Streamsy.token(Workspaces.at({ workspaceId }), { offset }),
         })),
       ),
       Effect.withSpan("IssueTracker.mutate"),
