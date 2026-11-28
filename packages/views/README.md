@@ -86,6 +86,8 @@ Unsupported features include `avg`, `distinct`, fact folds, dynamic parameters-a
 
 `View.live` runs named views in a scoped reader with a private memory host. Provide the input State services and open it outside any transaction. Use `snapshot` or `snapshots` to read all views and their input offsets together. Await `caughtUp` to wait for the initial replay. [Read live snapshots](https://streamsy.dev/docs/views/live)
 
+Use `View.local` to seed and update views from State rows your application holds. Acquire `View.localHost` in an Effect scope and run `open`, `apply`, and `close` inside `host.transaction`. Read committed view rows with `rows()` and use the keyed changes from `seeded` and `apply` to update downstream consumers. [Maintain local views](https://streamsy.dev/docs/views/local)
+
 | Export            | Purpose                                        |
 | ----------------- | ---------------------------------------------- |
 | `@streamsy/views` | `View`, `ViewBackend`, fault classes and types |

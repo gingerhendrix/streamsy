@@ -5,6 +5,7 @@
     "relations",
     "declare-and-run",
     "live",
+    "local",
     "lifecycle",
     "ordering-and-limits",
     "---Hosts---",
