@@ -32,13 +32,18 @@
       "types": "./dist/testing.d.ts",
       "import": "./dist/testing.js",
       "default": "./dist/testing.js"
+    },
+    "./effect-ui": {
+      "types": "./dist/effect-ui.d.ts",
+      "import": "./dist/effect-ui.js",
+      "default": "./dist/effect-ui.js"
     }
   },
   "publishConfig": {
     "access": "public"
   },
   "scripts": {
-    "build": "tsdown src/index.ts src/testing.ts --format esm --dts --out-dir dist --clean --deps.never-bundle effect --deps.never-bundle @streamsy/core --deps.never-bundle @streamsy/views",
+    "build": "tsdown --format esm --dts --out-dir dist --clean --deps.never-bundle effect --deps.never-bundle @streamsy/core --deps.never-bundle @streamsy/views --deps.never-bundle @effect/ui",
     "typecheck": "tsc --noEmit",
     "bench:sync": "bun bench/circuits.ts",
     "test:unit": "bun --bun vitest run --dir test"
@@ -49,6 +54,7 @@
   },
   "devDependencies": {
     "@effect/platform-bun": "4.1.5",
+    "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@87a704b",
     "@streamsy/projection": "workspace:*",
     "@streamsy/serve": "workspace:*",
     "@streamsy/storage": "workspace:*",
@@ -58,9 +64,20 @@
     "vitest": "catalog:"
   },
   "peerDependencies": {
+    "@effect/ui": "0.0.0",
     "effect": "^4.1.5"
   },
+  "peerDependenciesMeta": {
+    "@effect/ui": {
+      "optional": true
+    }
+  },
   "tsdown": {
+    "entry": {
+      "effect-ui": "src/effect-ui/index.ts",
+      "index": "src/index.ts",
+      "testing": "src/testing.ts"
+    },
     "fixedExtension": false,
     "tsconfig": "tsconfig.build.json"
   }

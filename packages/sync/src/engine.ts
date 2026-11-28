@@ -677,6 +677,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
       Effect.gen(function* () {
         if (closed)
           return {
+            key: "",
             current: Effect.succeedNone,
             release: Effect.void,
             results: Stream.fail(closedFailure()),

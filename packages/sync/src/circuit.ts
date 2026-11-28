@@ -23,6 +23,7 @@ import type { Replica } from "./replica.ts";
 import type { SeedRow } from "./table.ts";
 
 export interface EntryHandle<A> {
+  readonly key: string;
   readonly results: Stream.Stream<Result<A>, Failure>;
   readonly current: Effect.Effect<Option.Option<Result<A>>>;
   readonly release: Effect.Effect<void>;
@@ -159,6 +160,7 @@ export class Entry {
 
   handle(release: Effect.Effect<void>): EntryHandle<unknown> {
     return {
+      key: this.key,
       results: SubscriptionRef.changes(this.updates).pipe(
         Stream.takeWhile((value) => value !== null),
         Stream.filter(Predicate.isNotUndefined),

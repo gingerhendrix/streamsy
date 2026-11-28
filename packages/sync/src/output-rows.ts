@@ -77,7 +77,9 @@ class OutputRows {
   }
 }
 
-export const outputRows = (names: ReadonlyArray<string>) => {
+export const outputRows = (
+  names: ReadonlyArray<string>,
+): ((delta: ReadonlyArray<LocalOutputChange>) => Readonly<Record<string, ReadonlyArray<Row>>>) => {
   const outputs = Record.fromEntries(Array.map(names, (name) => [name, new OutputRows()] as const));
 
   return (delta: ReadonlyArray<LocalOutputChange>) => {

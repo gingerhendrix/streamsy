@@ -11,13 +11,13 @@ import type {
 import { outputRows } from "./output-rows.ts";
 import type { SeedRow } from "./table.ts";
 
-type ReaderView = Pick<Relation<unknown>, "expression" | "inputs" | "rowType"> & {
+export type ReaderView = Pick<Relation<unknown>, "expression" | "inputs" | "rowType"> & {
   readonly routing?: never;
 };
 
-type Views = Readonly<Record<string, ReaderView>>;
+export type Views = Readonly<Record<string, ReaderView>>;
 
-type Rows<V extends Views> = {
+export type Rows<V extends Views> = {
   readonly [K in keyof V]: ReadonlyArray<V[K] extends { readonly rowType?: infer A } ? A : never>;
 };
 
@@ -51,7 +51,7 @@ export interface Query<A, B> {
   ) => Effect.Effect<QueryCircuit<B>, ViewFault | ViewDataFault>;
 }
 
-type ViewSpec<C extends ArgCodecs, V> = V | ((params: Expressions<NoInfer<C>>) => V);
+export type ViewSpec<C extends ArgCodecs, V> = V | ((params: Expressions<NoInfer<C>>) => V);
 
 type Definition<C extends ArgCodecs> = {
   readonly name: string;

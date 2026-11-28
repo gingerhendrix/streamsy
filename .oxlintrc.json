@@ -231,6 +231,13 @@
       }
     },
     {
+      // The adapter intentionally targets the pinned experimental Effect UI API.
+      "files": ["packages/sync/src/effect-ui/**"],
+      "rules": {
+        "effecttsgo/experimental-api-usage": "off"
+      }
+    },
+    {
       // The lifecycle tests assemble their complete in-memory host at each entry point.
       "files": ["packages/sync/test/lifecycle.test.ts"],
       "rules": {
