@@ -128,7 +128,11 @@ const mutate = <A, E>(
         () => new WorkspaceNotFound({ workspaceId }),
       ),
       Effect.flatMap(({ value: answer, offset }) =>
-        Effect.map(Effect.fromResult(answer), ({ value }) => ({ value, awaitOffset: offset })),
+        Effect.map(Effect.fromResult(answer), ({ value }) => ({
+          value,
+          awaitOffset: offset,
+          token: { stream: Workspaces.at({ workspaceId }).id, offset },
+        })),
       ),
       Effect.withSpan("IssueTracker.mutate"),
     );
