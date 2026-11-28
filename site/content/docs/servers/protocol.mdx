@@ -144,6 +144,7 @@ const Cors = HttpRouter.cors({
     "producer-epoch",
     "producer-expected-seq",
     "producer-received-seq",
+    "stream-conflict-reason",
   ],
 });
 
@@ -167,9 +168,10 @@ A long poll that times out answers 204 with a cursor. An SSE response ends at `s
 
 ## Extensions
 
-Streamsy adds two extensions to the Durable Streams HTTP protocol:
+Streamsy adds three extensions to the Durable Streams HTTP protocol:
 
 - **`Stream-Expected-Offset` on `POST`:** The append runs only when the stream tail equals the header value. A miss writes nothing and answers `409`, with the current tail in `stream-next-offset`.
+- **`stream-conflict-reason` on an append `409`:** The response to an `AppendConflict` names its cause, `sequence` when the `Stream-Seq` does not sort after the last one, or `content-type` when the content type differs. A writer that retries with the same `Stream-Seq` can treat `sequence` as a duplicate. The remote client reads the header into [`AppendConflict.reason`](/docs/reference/core/errors#appendconflict).
 - **`live=websocket` on `GET`:** Hibernatable WebSocket live reads, supported on Cloudflare `StreamsyObject` hosts with `live.websocket` enabled. Other hosts answer `426`, signaling clients to fall back to long-poll. See [Follow streams over WebSockets](/docs/servers/cloudflare/live-sockets).
 
 ## Web handler

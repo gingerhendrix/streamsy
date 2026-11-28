@@ -114,12 +114,13 @@ import { same, type Fields } from "./reference-check.ts";
 interface AppendConflict {
   readonly _tag: "AppendConflict";
   readonly id: StreamId;
+  readonly reason?: "sequence" | "content-type";
 }
 // ---cut-after---
 same<AppendConflict, Fields<Core.AppendConflict>>(true);
 ```
 
-An append fails with `AppendConflict` in two cases: its content type differs from the content type of the stream, or its `Stream-Seq` does not sort after the previous one. `message` says which case applies.
+An append fails with `AppendConflict` in two cases: its content type differs from the content type of the stream, or its `Stream-Seq` does not sort after the previous one. `reason` is `"content-type"` or `"sequence"`, and `message` says the same in words. A Streamsy server sends the reason in the `stream-conflict-reason` response header of the 409, which is a Streamsy extension to the protocol. The remote client reads the header into `reason`. A response without the header, or with an unknown value, gives an `AppendConflict` with no `reason`.
 
 ### `StreamBusy`
 

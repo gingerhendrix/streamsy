@@ -261,6 +261,6 @@ A successful append answers with `stream-next-offset`, the new tail. It adds `st
 | 413    | The body is larger than `maxMessageSize`                                                                                                                                |
 | 503    | `StreamBusy`. Try again later                                                                                                                                           |
 
-A 409 for `StreamClosed` has `stream-closed: true` and the tail in `stream-next-offset`. A 409 for `OffsetMismatch` has the tail in `stream-next-offset`. A 409 for `ProducerGap` has `producer-expected-seq` and `producer-received-seq`.
+A 409 for `StreamClosed` has `stream-closed: true` and the tail in `stream-next-offset`. A 409 for `OffsetMismatch` has the tail in `stream-next-offset`. A 409 for `ProducerGap` has `producer-expected-seq` and `producer-received-seq`. A 409 for `AppendConflict` has `stream-conflict-reason`, `sequence` or `content-type`.
 
 The remote Layer sends `expectedOffset` and `producer` only when its `capabilities` allow them. Without the capability, the append fails with `NotSupported` before any request, with `feature` set to `"expected-offset"` or `"producer"`. See [Connect to a remote server](/docs/servers/remote).
