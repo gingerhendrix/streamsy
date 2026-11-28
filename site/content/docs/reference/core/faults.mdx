@@ -105,7 +105,7 @@ interface DecodeFault {
 same<DecodeFault, Fields<Core.DecodeFault>>(true);
 ```
 
-A read fails with `DecodeFault` at the first stored message that does not decode with the codec of the address. `message` names the stream and the index of the message in its batch, and `cause` holds the schema error. The read does not skip the message, so the application chooses the offset to continue from. See [Read › Errors](/docs/streams/read#errors).
+A read fails with `DecodeFault` when a stored message fails the address codec, unless it is a well-formed change to an undeclared collection on a State address that allows skipping. `message` names the stream and the index of the message in its batch, and `cause` holds the schema error. After a fault, the application chooses the offset to continue from. See [Read › Errors](/docs/streams/read#errors).
 
 ## Unions and guards
 

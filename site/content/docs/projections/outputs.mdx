@@ -139,7 +139,7 @@ A `producerId` longer than 255 code points becomes `<id>/v1/`, cut to fit, then 
 
 `Commit.producer` commits one unit in these steps:
 
-1. It runs the handler. A unit with no items for any output saves the checkpoint and the value, and writes nothing else.
+1. It runs the handler and adds any kernel output rows. A unit with no items for any output saves the checkpoint and the value.
 2. It reads the head of each output that gets items. It creates the output first when the output is missing on the checkpoint's storage.
 3. It pins the unit. A single compare-and-set saves the input ranges of the unit and the `producerSeq` of each output that gets items.
 4. It appends the items of each output with its position.
@@ -157,6 +157,48 @@ A `Streamsy.state` output takes `DurableState.Entry` items for its collections:
 - `StreamAddress.reset()`, `StreamAddress.snapshotStart()` and `StreamAddress.snapshotEnd()` make State controls. The output writes them unchanged, in order with the row changes.
 
 A row that does not fit its collection fails the unit with phase `process` and reason `invalid-output`. To declare, read and fold a State stream, see [Durable State](/docs/streams/durable-state).
+
+### Frontier rows
+
+Add a [frontier collection](/docs/streams/durable-state#frontier-rows) to a fixed State output and set `frontier: true` on `Projection.emit`, `Projection.mapAccum`, or `Projection.mapAccumBatch`.
+
+```ts
+// @include: projections-tripled
+// @filename: frontier.ts
+// ---cut---
+import { Schema } from "effect";
+import { DurableState, Streamsy } from "@streamsy/core";
+import { Commit, Projection } from "@streamsy/projection";
+import { Numbers } from "./minimal.ts";
+
+class DoubledRows extends Streamsy.state<DoubledRows>()("Outputs/DoubledRows", "doubled-rows", {
+  params: {},
+  collections: {
+    result: { schema: Schema.Struct({ id: Schema.String, value: Schema.Finite }), key: "id" },
+    progress: Streamsy.frontier,
+  },
+}) {}
+
+export const doubledRows = Projection.emit({
+  id: "doubled-rows",
+  params: {},
+  inputs: { numbers: Numbers },
+  outputs: { rows: DoubledRows },
+  commit: Commit.transaction,
+  frontier: true,
+  emit: ({ item }) => ({
+    rows: [DurableState.upsert("result", { id: "latest", value: item * 2 })],
+  }),
+});
+```
+
+The kernel writes one frontier upsert for each input that advanced, using that input's `nextOffset`. It writes the frontier rows **after the handler's rows, in the same append**. A unit with no handler rows still publishes its frontier. A unit that reads several source appends uses the latest offset it read.
+
+Through a chain, declare the frontier collection on each State input that carries upstream progress. The kernel forwards its frontier upserts after the handler's rows and reports the direct inputs in the same append. Within each unit it keeps the greatest offset for each source stream id, comparing offsets as strings.
+
+Use `Commit.transaction` or `Commit.producer`. At least one fixed State output must have a collection with `schema: Streamsy.Frontier` and `key: "stream"`. Such an output can declare the collection once, under any name. A generation-addressed output qualifies when its address is fixed for the binding. Routed outputs cannot use `frontier: true`.
+
+In the Streamsy frontier confirmation spike on 2026-11-27, keeping every read-model row in projection checkpoint state added about 33 ms to each confirmation at 10,000 rows. Use [StateTable](/docs/projections/state-table) or [FoldByKey](/docs/projections/fold-by-key) for the read model.
 
 ## Keep state while emitting
 
@@ -243,7 +285,7 @@ In the per-entry steps `fold`, `emit` and `mapAccum`, read the parameters from `
 
 - The parameters of each output route must be parameters of the projection, with the same type, except for the route parameter bound by `Projection.perGeneration`. The compiler checks this.
 - An output must be a `Streamsy.json` or `Streamsy.state` stream. Two outputs cannot name the same stream, and an output cannot name an input stream. `at(params)` throws a `RangeError` for each of these.
-- A route name that the handler leaves out gets no items. An output with no items in a unit uses no `producerSeq`.
+- An output uses a `producerSeq` only when the unit appends items to it.
 - A route name that `outputs` does not declare is a compile error. At run time it fails the unit with phase `process` and reason `invalid-output`.
 - An item that does not encode with the output's schema fails with reason `invalid-output`.
 

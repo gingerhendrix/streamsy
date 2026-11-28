@@ -103,7 +103,7 @@ const consumer = Effect.gen(function* () {
 
 `follow` reads pages to the tail, as `read` does. It then makes one long-poll wait at a time, and sends the `cursor` of each wait in the next one. A wait returns every message after the offset, with no page limit.
 
-`follow` gives no empty batch, except the last batch of a closed stream. The stream of batches ends after a batch whose `closed` is `true`. To stop earlier, interrupt the fiber, which also ends a parked wait, or use `Stream.take` to stop after a number of batches.
+`follow` gives an empty batch when a State page contains only skipped changes or when a stream closes without new messages. The stream of batches ends after a batch whose `closed` is `true`. To stop earlier, interrupt the fiber, which also ends a parked wait, or use `Stream.take` to stop after a number of batches.
 
 When a read fails with a retryable `StorageFault` or `TransportFault`, `follow` logs a warning and retries the read from the same offset, so it gives each item once. A `TransportFault` is retryable when the request failed or the server answered 429 or 5xx. A `StorageFault` is retryable when its `retryable` field is `true`. Any other failure ends the stream.
 
@@ -206,7 +206,7 @@ Import these types from `@streamsy/core`. Each failure has a `_tag`.
 | `StorageFault`       | A local store failed                                                                                                           |
 | `TransportFault`     | The remote Layer could not send a request or read the response                                                                 |
 
-A `DecodeFault` fails the whole batch and stops the read. The read does not skip the message, so the application selects the offset to continue from. Its `message` names the stream and the index of the message in the batch. See [`DecodeFault`](/docs/reference/core/faults#decodefault).
+A `DecodeFault` fails the whole batch and stops the read. The application selects the offset to continue from. The fault's `message` names the stream and the index of the message in the batch. State readers skip well-formed changes to undeclared collections by default. See [`DecodeFault`](/docs/reference/core/faults#decodefault).
 
 To read and fold the rows of a Durable State stream, see [Read and fold rows](/docs/streams/durable-state#read-and-fold-rows).
 

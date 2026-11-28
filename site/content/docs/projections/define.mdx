@@ -130,7 +130,7 @@ Each constructor takes its handler in a field with the name of the constructor.
 | `state`   | The current value. The first call of a unit gets the stored value, or `initial` when no value is stored                                                            |
 | `context` | `{ prepared, attempt }`: the prepared result and run attempt. With `outputs`, also the bound output addresses. See [Tables and effects](/docs/projections/process) |
 
-For local inputs, `batch.input.offsets[i]` and `entry.offset` are the storage offset of the corresponding item. A read from `entry.offset` resumes after that entry; the last offset of a non-empty local slice equals its `nextOffset`. Non-empty HTTP reads have `offsets` undefined and omit `entry.offset`, because HTTP provides page boundaries only. All empty slices have `offsets: []`, including skipped inputs and timer-only units.
+For local inputs, `batch.input.offsets[i]` and `entry.offset` are the storage offset of the corresponding decoded item. A read from `entry.offset` resumes after that entry. `nextOffset` can advance past the last decoded item when a State page ends with skipped changes. HTTP supplies page boundaries only, so reads with stored messages leave `offsets` undefined and omit `entry.offset`.
 
 `unit.params` holds the decoded parameter values. `unit.ranges` has a `{ from, nextOffset }` range for each input that gave items, closed, or is gone in this unit. Inputs with nothing new have no range.
 

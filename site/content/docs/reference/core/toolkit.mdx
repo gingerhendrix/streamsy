@@ -43,9 +43,9 @@ interface Batch<A> {
 same<Batch<string>, Core.Batch<string>>(true);
 ```
 
-A `Batch` holds decoded items and the read position after them. `read` and `follow` return a stream of batches. `nextOffset`, `upToDate`, and `closed` mean the same as in [`ReadResult`](/docs/reference/core/options-and-results#readresult). To continue reading later, pass `nextOffset` as the `offset` of the next read.
+A `Batch` holds decoded items and the position at the end of the stored page. `read` and `follow` return a stream of batches. `nextOffset`, `upToDate`, and `closed` mean the same as in [`ReadResult`](/docs/reference/core/options-and-results#readresult). To continue reading later, pass `nextOffset` as the `offset` of the next read.
 
-`follow` emits no empty batches, with one exception: the last batch of a closed stream can be empty.
+`follow` can emit an empty batch after a page of skipped State changes or when the stream closes.
 
 ### `Collected`
 

@@ -40,7 +40,7 @@ Both results have `nextOffset`, `contentType`, and `closed`. `nextOffset` is the
 
 The options type also has the fork fields `forkedFrom`, `forkOffset`, and `forkSubOffset`. To fork a stream, call [`fork`](#fork).
 
-`initialData` takes raw bytes and skips the codec of the stream class. For a JSON stream, pass the bytes of a JSON array, and each element becomes one message. A JSON value that is not an array becomes one message. Streamsy does not check the elements against `schema`, so a later read fails with `DecodeFault` at the first element that does not decode. When a new JSON stream has invalid `initialData`, `create` fails with [`InvalidCreateRequest`](/docs/reference/core/errors#invalidcreaterequest). For a byte stream, the bytes become one message.
+`initialData` takes raw bytes and skips the codec of the stream class. For a JSON stream, pass the bytes of a JSON array, and each element becomes one message. A JSON value that is not an array becomes one message. Streamsy checks JSON syntax at creation and decodes items on [typed reads](/docs/streams/read#errors). When a new JSON stream has invalid `initialData`, `create` fails with [`InvalidCreateRequest`](/docs/reference/core/errors#invalidcreaterequest). For a byte stream, the bytes become one message.
 
 `Exists` needs the same `ttlSeconds`, `expiresAt`, `closed`, and fork fields as the stored stream. A missing option counts as a different option, so `create(params)` on a stream that has a TTL fails. `create` does not compare `initialData`, and an `Exists` result writes none of it.
 

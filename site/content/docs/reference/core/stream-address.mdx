@@ -58,13 +58,18 @@ import { same } from "./reference-check.ts";
 // ---cut-end---
 declare function state<const C extends StreamAddress.Collections>(
   id: string,
-  options: { readonly collections: C & StreamAddress.ValidCollections<C> },
+  options: {
+    readonly collections: C & StreamAddress.ValidCollections<C>;
+    readonly strict?: boolean;
+  },
 ): StreamAddress.StateAddress<C>;
 // ---cut-after---
 same<typeof state, typeof StreamAddress.state>(true);
 ```
 
 `state` returns the address of a Durable State stream, which is a JSON address that also keeps `collections`. Each key of `collections` is the `type` of a collection on the wire. The codec encodes and decodes the changes of every collection and the three State control messages.
+
+Typed reads skip well-formed changes to undeclared collections by default. Set `strict: true` to fail those reads with `DecodeFault`. Direct use of the single-item `codec` requires an item from a declared collection or a control.
 
 ### `StreamAddress.StreamAddress`
 
@@ -110,6 +115,7 @@ interface StateAddress<
   RE = StreamAddress.CollectionsEncodingServices<C>,
 > extends StreamAddress.StreamAddress<StreamAddress.CollectionsEvent<C>, RD, RE> {
   readonly collections: C;
+  readonly strict?: boolean;
 }
 // ---cut-after---
 type C = StreamAddress.Collections;
