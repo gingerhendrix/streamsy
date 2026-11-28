@@ -96,7 +96,7 @@ export const shopCircuit = (generation: number, minimumTotal?: number) => {
 
 Add a `Streamsy.frontier` collection to a fixed output State class and set `frontier: true` on `View.circuit`. Leave that collection out of `views`. The option requires at least one such output, allows one frontier collection per output, and disallows routed outputs.
 
-The circuit appends each source's highest reflected offset after the unit's derived rows in the same append, using the same transaction ID. A unit can publish frontier rows on its own when it advances an input without changing a view. The circuit forwards frontier positions from State inputs and keeps those rows out of the view engine. See [Frontier rows](/docs/streams/durable-state#frontier-rows) for the row format.
+The circuit appends each source's highest reflected offset after the unit's derived rows in the same append, using the same transaction ID. That ID is the unit key, not the txid of the write that produced the input, so a [sync `Txid` confirmation](/docs/sync#confirm-a-write) cannot match these rows. A unit can publish frontier rows on its own when it advances an input without changing a view. The circuit forwards frontier positions from State inputs and keeps those rows out of the view engine. See [Frontier rows](/docs/streams/durable-state#frontier-rows) for the row format.
 
 ## Route output rows
 

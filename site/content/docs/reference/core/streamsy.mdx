@@ -155,6 +155,29 @@ same<typeof frontier, typeof Streamsy.frontier>(true);
 
 `Frontier` is the schema and type of a row that records the source position a State stream reflects. `frontier` is its collection declaration, keyed by `stream`. Use it under any collection name. Compare fixed-width `offset` strings from the same source. See [Frontier rows](/docs/streams/durable-state#frontier-rows).
 
+## `Streamsy.Token` and `Streamsy.token`
+
+```ts
+// ---cut-start---
+import { Schema } from "effect";
+import { Streamsy } from "@streamsy/core";
+import type { AppendResult } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+const Token = Schema.Struct({ stream: Schema.String, offset: Schema.String });
+type Token = typeof Token.Type;
+declare function token(
+  address: { readonly id: string },
+  appended: Pick<AppendResult, "offset">,
+): Token;
+// ---cut-after---
+same<typeof Token, typeof Streamsy.Token>(true);
+same<Token, Streamsy.Token>(true);
+same<typeof token, typeof Streamsy.token>(true);
+```
+
+`Token` is the schema and type of a confirmation token: a reader sees the write once it reflects `stream` up to `offset`. `token(address, appendResult)` builds one from the address that was appended to and the append's result. A server answers a token after a write, and `@streamsy/sync` re-exports both as `Sync.Token` and `Sync.token`. `Token` is a separate schema object from `Frontier`, so a collection declared with it is not a frontier collection. See [Confirm a write](/docs/sync#confirm-a-write).
+
 ## `Streamsy.custom`
 
 ```ts

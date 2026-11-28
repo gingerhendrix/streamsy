@@ -5,4 +5,4 @@ packages:
 
 ## Mount optimistic sync in Effect UI
 
-The experimental Effect UI adapter provides live query and mutation services, a status query, and an in-memory layer for mounted tests. Followers retry transient read failures while the engine preserves their last results and pending writes. [Effect UI adapter](https://streamsy.dev/docs/sync/effect-ui)
+The experimental Effect UI adapter in `@streamsy/sync/effect-ui` provides `Live.Query` and `Live.Mutation` services, the `Live.Status` query, and `Live.layer`. Followers retry transient read failures while the engine preserves their last results and pending writes. `Live.layerMemory` for mounted tests comes from `@streamsy/sync/effect-ui/testing`, so `@streamsy/sync/testing` stays free of `@effect/ui`. [Effect UI adapter](https://streamsy.dev/docs/sync/effect-ui)

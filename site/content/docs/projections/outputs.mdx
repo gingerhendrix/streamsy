@@ -158,6 +158,8 @@ A `Streamsy.state` output takes `DurableState.Entry` items for its collections:
 
 A row that does not fit its collection fails the unit with phase `process` and reason `invalid-output`. To declare, read and fold a State stream, see [Durable State](/docs/streams/durable-state).
 
+Keep a large read model out of projection checkpoint state. In the Streamsy frontier confirmation spike on 2026-11-27, keeping every read-model row in checkpoint state added about 33 ms to each confirmation at 10,000 rows. Use [StateTable](/docs/projections/state-table) or [FoldByKey](/docs/projections/fold-by-key) for the read model. `FoldByKey` runs through `Projection.process`, which does not support `frontier: true`, so a `FoldByKey` read model publishes no [frontier rows](#frontier-rows).
+
 ### Frontier rows
 
 Add a [frontier collection](/docs/streams/durable-state#frontier-rows) to a fixed State output and set `frontier: true` on `Projection.emit`, `Projection.mapAccum`, or `Projection.mapAccumBatch`.
@@ -196,9 +198,7 @@ The kernel writes one frontier upsert for each input that advanced, using that i
 
 Through a chain, declare the frontier collection on each State input that carries upstream progress. The kernel forwards its frontier upserts after the handler's rows and reports the direct inputs in the same append. Within each unit it keeps the greatest offset for each source stream id, comparing offsets as strings.
 
-Use `Commit.transaction` or `Commit.producer`. At least one fixed State output must have a collection with `schema: Streamsy.Frontier` and `key: "stream"`. Such an output can declare the collection once, under any name. A generation-addressed output qualifies when its address is fixed for the binding. Routed outputs cannot use `frontier: true`.
-
-In the Streamsy frontier confirmation spike on 2026-11-27, keeping every read-model row in projection checkpoint state added about 33 ms to each confirmation at 10,000 rows. Use [StateTable](/docs/projections/state-table) or [FoldByKey](/docs/projections/fold-by-key) for the read model.
+Use `Commit.transaction` or `Commit.producer`. At least one fixed State output must have a collection with `schema: Streamsy.Frontier` and `key: "stream"`. Such an output can declare the collection once, under any name. A generation-addressed output qualifies when its address is fixed for the binding. Routed outputs cannot use `frontier: true`. `Projection.process`, and so `FoldByKey`, cannot use it either.
 
 ## Keep state while emitting
 

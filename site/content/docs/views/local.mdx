@@ -59,7 +59,7 @@ The seed contains upserts for the current rows of every input collection. Views 
 
 Run `open`, `apply`, and `close` on the calling fiber inside `host.transaction`. One host can hold many circuits. Open or update several circuits in one transaction to commit their changes together. If the transaction fails, their changes roll back together. Nested transactions on the same host join the outer transaction.
 
-`open` returns a circuit with its initial keyed changes under `seeded`. `apply` returns keyed changes directly. Both expose the output of the call in the draft. An identical upsert produces no change. `rows()` reads the committed rows of every named view in encoded row-key order. Inside the draft, it still returns the previous committed rows.
+`open` returns a circuit with its initial keyed changes under `seeded`. `apply` returns keyed changes directly. Both expose the output of the call in the draft. An identical upsert produces no change. `rows()` reads the committed rows of every named view in encoded row-key order. Inside the draft, it still returns the previous committed rows. Each view keeps its rows in order as changes commit, so `rows()` does not sort. A view that no commit has changed returns the same array, and a returned array never changes.
 
 Invalid row data fails the call with `ViewDataFault`. Operator failures and calls outside the owning draft fail with `ViewFault`. A caller can catch an individual circuit failure inside the draft and still commit other circuit writes. The failed call's writes roll back.
 

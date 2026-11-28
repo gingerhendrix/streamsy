@@ -108,7 +108,7 @@ The example appends directly to a provisioned State stream. When writes go throu
 
 ## Mount and observe
 
-Provide `Live.layer` under the mounted root with `Component.provide`. List the queries for that root in `queries`. The layer captures the renderer's query cache and includes `Live.Status`, a query with empty args that reports `online`, replica offsets, pending writes, and the latest engine failure.
+Provide `Live.layer` under the mounted root with `Component.provide`. List the queries for that root in `queries`. The layer captures the renderer's query cache and includes `Live.Status`, a query with empty args that reports `online`, replica offsets, pending writes, and the latest engine failure. `Live.layer` returns a `Layer.Layer` that provides `Sync.Engine`, `Live.Status` and each query in `queries`, and requires the group's State services.
 
 `retry.send` and `retry.follow` customize the two schedules. During follower retries, `online` is false and existing query results remain available. The first successful read restores `online`. The adapter checks for expired Effect UI entries every 100 ms by default. Set `sweep` to change that interval and `linger` to keep the engine entry after eviction for a quick remount.
 
@@ -116,4 +116,4 @@ The adapter uses Effect UI's cache invalidation. Two queries can render results 
 
 ## Test in memory
 
-Import `Live` from `@streamsy/sync/effect-ui/testing` and use `Live.layerMemory({ streams, queries })` with `Component.provide` in a mounted TestHost. The same memory host supplies both the State services for test appends and the engine. After an append, `Sync.Engine.settled` can wait for the replica to reach the new tail. Story and Scene can supply results with `loaded`.
+Import `Live` from `@streamsy/sync/effect-ui/testing` and use `Live.layerMemory({ streams, queries })` with `Component.provide` in a mounted TestHost. The same memory host supplies both the State services for test appends and the engine. After an append, `Sync.Engine.settled` can wait for the replica to reach the new tail. Story and Scene can supply results with `loaded`. `@streamsy/sync/testing` gives the headless `Sync.layerMemory` and does not load `@effect/ui`.
