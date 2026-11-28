@@ -1,0 +1,66 @@
+{
+  "name": "@streamsy/sync",
+  "version": "0.15.0",
+  "description": "Experimental optimistic sync over Streamsy State streams and local views.",
+  "homepage": "https://github.com/gingerhendrix/streamsy/tree/main/packages/sync#readme",
+  "bugs": {
+    "url": "https://github.com/gingerhendrix/streamsy/issues"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gingerhendrix/streamsy.git",
+    "directory": "packages/sync"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "docs"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js",
+      "default": "./dist/testing.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsdown src/index.ts src/testing.ts --format esm --dts --out-dir dist --clean --deps.never-bundle effect --deps.never-bundle @streamsy/core --deps.never-bundle @streamsy/views",
+    "typecheck": "tsc --noEmit",
+    "test:unit": "bun --bun vitest run --dir test"
+  },
+  "dependencies": {
+    "@streamsy/core": "workspace:^",
+    "@streamsy/views": "workspace:^"
+  },
+  "devDependencies": {
+    "@effect/platform-bun": "4.1.5",
+    "@streamsy/projection": "workspace:*",
+    "@streamsy/serve": "workspace:*",
+    "@streamsy/storage": "workspace:*",
+    "@types/bun": "^1.4.3",
+    "effect": "4.1.5",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "peerDependencies": {
+    "effect": "^4.1.5"
+  },
+  "tsdown": {
+    "fixedExtension": false,
+    "tsconfig": "tsconfig.build.json"
+  }
+}

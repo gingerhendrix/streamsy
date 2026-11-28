@@ -724,6 +724,27 @@
         "@effect/sql-sqlite-do",
       ],
     },
+    "packages/sync": {
+      "name": "@streamsy/sync",
+      "version": "0.15.0",
+      "dependencies": {
+        "@streamsy/core": "workspace:^",
+        "@streamsy/views": "workspace:^",
+      },
+      "devDependencies": {
+        "@effect/platform-bun": "4.1.5",
+        "@streamsy/projection": "workspace:*",
+        "@streamsy/serve": "workspace:*",
+        "@streamsy/storage": "workspace:*",
+        "@types/bun": "^1.4.3",
+        "effect": "4.1.5",
+        "typescript": "catalog:",
+        "vitest": "catalog:",
+      },
+      "peerDependencies": {
+        "effect": "^4.1.5",
+      },
+    },
     "packages/views": {
       "name": "@streamsy/views",
       "version": "0.15.0",
@@ -1236,6 +1257,8 @@
     "@streamsy/serve": ["@streamsy/serve@workspace:packages/serve"],
 
     "@streamsy/storage": ["@streamsy/storage@workspace:packages/storage"],
+
+    "@streamsy/sync": ["@streamsy/sync@workspace:packages/sync"],
 
     "@streamsy/test-support": ["@streamsy/test-support@workspace:examples/test-support"],
 
