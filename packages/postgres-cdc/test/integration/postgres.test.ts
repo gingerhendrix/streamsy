@@ -8,7 +8,7 @@ import { routes, Streams } from "@streamsy/core/protocol";
 import { RemoteStreams } from "@streamsy/core/remote";
 import { Serve } from "@streamsy/serve";
 import { BunStorage } from "@streamsy/storage/bun";
-import { PostgresCdc, consume, type CdcConfig } from "@streamsy/postgres-cdc";
+import { PostgresCdc, consume, type CdcConfig } from "../../src/cdc.ts";
 import {
   Array,
   Effect,

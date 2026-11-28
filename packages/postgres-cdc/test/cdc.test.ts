@@ -8,9 +8,9 @@ import {
 } from "@streamsy/core";
 import { Streams } from "@streamsy/core/protocol";
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Queue, Schema, Stream } from "effect";
-import { consume } from "@streamsy/postgres-cdc";
-import { ReplicationFeed, type Message } from "@streamsy/postgres-cdc/replication";
-import { TestFeed, testFeedLayer } from "@streamsy/postgres-cdc/testing";
+import { consume } from "../src/cdc.ts";
+import { ReplicationFeed, type Message } from "../src/replication.ts";
+import { TestFeed, testFeedLayer } from "../src/testing.ts";
 import { CdcOutput, outputLayer } from "../src/output.ts";
 import { config, projects, labels, relation, begin, commit } from "./fixtures.ts";
 
