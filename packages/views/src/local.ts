@@ -2,6 +2,7 @@ import type { StreamRoute } from "@streamsy/core/protocol";
 import { Array, Effect, Record } from "effect";
 import type { JsonObject, RowKey } from "./ir/contracts.ts";
 import { withLocalDraft, type LocalHost } from "./local-host.ts";
+import { compileSeedFilter } from "./local-seed.ts";
 import { OutputRelation } from "./output-relation.ts";
 import { compilePlan, deepFreeze } from "./relation.ts";
 import { encodeRowKey } from "./runtime/key.ts";
@@ -78,6 +79,14 @@ export function local<
   C extends StreamRoute.ParamCodecs = Record<never, never>,
   const V extends Views = Views,
 >(definition: LocalOptions<C, V>): LocalDefinition<C, V> {
+  return makeLocal(definition, "filtered");
+}
+
+/** Benchmarks and tests can run the same local circuit with seed filtering bypassed. */
+export function makeLocal<C extends StreamRoute.ParamCodecs, const V extends Views>(
+  definition: LocalOptions<C, V>,
+  seedMode: "filtered" | "unfiltered",
+): LocalDefinition<C, V> {
   const { id, views, params } = definition;
   const { relations, parameters } = resolveViews<C, V>(views, params);
   const names = Record.keys(relations);
@@ -106,6 +115,9 @@ export function local<
 
   assertInputParameters(inputs.values(), params ?? {});
   const engine = Effect.runSync(makeEngine(plans, false));
+
+  const filterSeed =
+    seedMode === "filtered" ? compileSeedFilter(engine.program, sources) : undefined;
 
   const toStateChanges = (changes: Iterable<LocalInputChange>): StateChange[] => {
     const input: StateChange[] = [];
@@ -201,7 +213,7 @@ export function local<
         const namespace = `${id}#${++state.nextNamespace}`;
         const parameter = parameters.length === 0 ? undefined : Object.freeze({ ...values });
         const { circuit, prepare, dispose } = makeCircuit(host, namespace, parameter);
-        const input = toStateChanges(seed);
+        const input = toStateChanges(filterSeed === undefined ? seed : filterSeed(seed, parameter));
         const delta = yield* engine.process(state.backend, namespace, input, parameter);
         const seeded = deepFreeze(structuredClone(delta));
         const commit = prepare(seeded);
