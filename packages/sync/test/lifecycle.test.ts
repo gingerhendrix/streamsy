@@ -2,8 +2,10 @@ import {
   compare,
   DecodeFault,
   DurableState,
+  MemoryStorage,
   StreamAddress,
   Streamsy,
+  TransportFault,
   ZERO_OFFSET,
 } from "@streamsy/core";
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
@@ -15,6 +17,7 @@ import {
   Fiber,
   Layer,
   Option,
+  Queue,
   Schedule,
   Schema,
   Scope,
@@ -195,7 +198,7 @@ test("exhaustion rolls back the unknown outcome and records a Failure", () =>
       expect(yield* first(entry)).toMatchObject({ rows: [], pending: false });
       yield* entry.release;
     }),
-    { retry: Schedule.max([Schedule.spaced(50), Schedule.recurs(1)]) },
+    { retry: { send: Schedule.max([Schedule.spaced(50), Schedule.recurs(1)]) } },
   ));
 
 test("optimistic can open a replica and replay after its first catch-up", () =>
@@ -355,6 +358,119 @@ test("one circuit's apply or seed fault leaves a neighboring circuit live", () =
       yield* seedFailure.release;
     }),
   ));
+
+const disconnected = new TransportFault({
+  operation: "read",
+  reason: "request",
+  message: "offline",
+});
+
+const failingReader = (
+  decorate: (wire: Items["Service"]["wire"]) => Partial<Items["Service"]["wire"]>,
+) =>
+  Layer.effect(
+    Items,
+    Effect.map(Items, (state) => ({ ...state, wire: { ...state.wire, ...decorate(state.wire) } })),
+  ).pipe(Layer.provide(MemoryStorage.layer(streams)));
+
+test("reports offline during retries and confirms a pending write on recovery", () =>
+  Effect.gen(function* () {
+    const resume = yield* Deferred.make<void>();
+    const attemptedOffsets: string[] = [];
+    let available = false;
+
+    const wire = failingReader((source) => ({
+      readNext: (id, options) =>
+        Effect.gen(function* () {
+          attemptedOffsets.push(options.offset);
+          yield* Deferred.await(resume);
+
+          return yield* available ? source.readNext(id, options) : Effect.fail(disconnected);
+        }),
+    }));
+
+    yield* Effect.gen(function* () {
+      yield* (yield* Items).create(params);
+      const initial = yield* put(1);
+      const engine = yield* Sync.Engine;
+      const entry = yield* engine.entry(all, params);
+      const confirmed = yield* first(entry);
+      const commits = yield* engine.commits.pipe(Stream.toQueue({ capacity: "unbounded" }));
+      yield* Deferred.succeed(resume, undefined);
+      const offline = yield* Queue.take(commits);
+      expect(offline).toMatchObject({ cause: "offline", changed: [] });
+      expect(yield* engine.status).toMatchObject({ online: false, lastFailure: undefined });
+      expect(yield* first(entry)).toBe(confirmed);
+
+      const write = Sync.mutation({
+        name: "offline-write",
+        optimistic: (tx) => tx.at(Items, params).item.upsert({ id: "i1", total: 2 }),
+        send: (_args, { txid }) =>
+          Effect.map(put(2, txid), (appended) => Sync.token(Items.at(params), appended)),
+      });
+
+      const caller = yield* engine.mutate(write, {}).pipe(Effect.forkChild);
+      const sent = yield* waitStatus(engine, (status) => status.pending[0]?.state === "sent");
+      expect(sent.online).toBe(false);
+      expect(yield* first(entry)).toMatchObject({ pending: true, rows: [{ id: "i1", total: 2 }] });
+
+      available = true;
+      yield* TestClock.adjust(50);
+      yield* Fiber.join(caller);
+      expect(yield* Queue.take(commits)).toMatchObject({ cause: expect.stringMatching(/^apply /) });
+      expect(yield* Queue.take(commits)).toMatchObject({
+        cause: expect.stringMatching(/^accepted /),
+      });
+      expect(yield* Queue.take(commits)).toMatchObject({ cause: "online", changed: [] });
+      expect(yield* Queue.take(commits)).toMatchObject({ cause: "server" });
+      expect(yield* engine.status).toMatchObject({ online: true, pending: [] });
+      expect(yield* first(entry)).toMatchObject({ pending: false, rows: [{ id: "i1", total: 2 }] });
+      expect(attemptedOffsets.slice(0, 2)).toEqual([initial.offset, initial.offset]);
+      yield* entry.release;
+    }).pipe(
+      Effect.provide(
+        Sync.layer({ streams, retry: { follow: Schedule.spaced(50) } }).pipe(
+          Layer.provideMerge(wire),
+        ),
+      ),
+    );
+  }).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise));
+
+test("a retryable head fault ends the follower when its schedule is exhausted", () =>
+  Effect.gen(function* () {
+    let attempts = 0;
+
+    const wire = failingReader(() => ({
+      head: () =>
+        Effect.gen(function* () {
+          attempts++;
+
+          return yield* disconnected;
+        }),
+    }));
+
+    yield* Effect.gen(function* () {
+      yield* (yield* Items).create(params);
+      const engine = yield* Sync.Engine;
+      const commits = yield* engine.commits.pipe(Stream.toQueue({ capacity: "unbounded" }));
+      const entry = yield* engine.entry(all, params);
+      expect(yield* Queue.take(commits)).toMatchObject({ cause: "offline", changed: [] });
+      expect(yield* engine.status).toMatchObject({ online: false, lastFailure: undefined });
+      yield* TestClock.adjust(50);
+      const failure = yield* Effect.flip(Stream.runHead(entry.results));
+      expect(attempts).toBe(2);
+      expect(failure.cause).toBe(disconnected);
+      expect(yield* engine.status).toMatchObject({ online: false, lastFailure: failure });
+      yield* entry.release;
+    }).pipe(
+      Effect.provide(
+        Sync.layer({
+          streams,
+          retry: { follow: Schedule.max([Schedule.spaced(50), Schedule.recurs(1)]) },
+        }).pipe(Layer.provideMerge(wire)),
+      ),
+    );
+  }).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise));
 
 test("strict decode failure ends its follower and entries and is reported in status", () =>
   withMemory(

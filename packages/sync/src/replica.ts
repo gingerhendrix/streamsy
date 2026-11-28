@@ -25,6 +25,7 @@ export class Replica {
   readonly seen = new Map<string, number>();
   overlay: Writes = new Map();
   caughtUp = false;
+  online = true;
   failure: Failure | undefined;
   follower: Fiber.Fiber<void> | undefined;
   idle: Fiber.Fiber<void> | undefined;

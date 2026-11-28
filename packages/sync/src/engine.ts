@@ -1,4 +1,10 @@
-import { compare, StreamAddress, type Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import {
+  compare,
+  isRetryableFault,
+  StreamAddress,
+  type Streamsy,
+  ZERO_OFFSET,
+} from "@streamsy/core";
 import { Streams, StreamsReader } from "@streamsy/core/protocol";
 import { View, type Input, type LocalInputChange, type LocalOutputChange } from "@streamsy/views";
 import {
@@ -69,7 +75,10 @@ export class Engine extends Context.Service<Engine, EngineService>()("@streamsy/
 
 export interface Options<G extends Streamsy.Group = Streamsy.Group> {
   readonly streams: G;
-  readonly retry?: Schedule.Schedule<unknown>;
+  readonly retry?: {
+    readonly send?: Schedule.Schedule<unknown>;
+    readonly follow?: Schedule.Schedule<unknown>;
+  };
   readonly linger?: Duration.Input;
 }
 
@@ -108,6 +117,7 @@ export interface Instrumentation {
 type Event = Data.TaggedEnum<{
   Server: { readonly replica: Replica; readonly batch: Streams.Batch<StateItem> };
   Ready: { readonly replica: Replica; readonly offset: string };
+  Connectivity: { readonly replica: Replica; readonly online: boolean };
   Lost: { readonly replica: Replica; readonly failure: Failure };
   Start: { readonly tx: Pending };
   Answer: { readonly tx: Pending; readonly confirmations: ReadonlyArray<Confirmation> };
@@ -127,6 +137,7 @@ const events = Data.taggedEnum<Event>();
 const causeOf = events.$match({
   Server: () => "server",
   Ready: () => "head",
+  Connectivity: ({ online }) => (online ? "online" : "offline"),
   Lost: () => "follower failure",
   Start: ({ tx }) => `apply ${tx.txid}`,
   Answer: ({ tx }) => `accepted ${tx.txid}`,
@@ -137,7 +148,18 @@ const causeOf = events.$match({
   Idle: () => "idle",
 });
 
-const defaultRetry = Schedule.max([Schedule.exponential("100 millis"), Schedule.recurs(5)]);
+const defaultSendRetry = Schedule.max([Schedule.exponential("100 millis"), Schedule.recurs(5)]);
+
+// Match the Streams.follow default for the initial head read as well.
+const capFollowDelay = Schedule.modifyDelay(({ duration }: { duration: Duration.Duration }) =>
+  Effect.succeed(Duration.millis(Math.min(30_000, Duration.toMillis(duration)))),
+);
+
+const defaultFollowRetry = Schedule.exponential("200 millis").pipe(
+  capFollowDelay,
+  Schedule.jittered,
+  capFollowDelay,
+);
 
 const closedFailure = () => new Failure({ reason: "Sync engine is closed" });
 
@@ -166,7 +188,8 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
   const progress = settleAtHead ? yield* PubSub.sliding<void>(1) : undefined;
   const linger = Duration.fromInputUnsafe(options.linger ?? 0);
   const waitForLinger = Duration.isZero(linger) ? Effect.yieldNow : Effect.sleep(linger);
-  const retry = options.retry ?? defaultRetry;
+  const sendRetry = options.retry?.send ?? defaultSendRetry;
+  const followRetry = options.retry?.follow ?? defaultFollowRetry;
   const wires = new Map<string, Streamsy.Any["Service"]>();
   const replicas = new Map<string, Replica>();
   const entries = new Map<string, Entry>();
@@ -188,6 +211,27 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
   const offsets = () =>
     Record.fromEntries(Array.map([...replicas], ([id, r]) => [id, r.table.offset] as const));
 
+  const isOnline = () => {
+    for (const replica of replicas.values()) if (!replica.online) return false;
+
+    return true;
+  };
+
+  const setOnline = (replica: Replica, online: boolean) =>
+    Effect.suspend(() =>
+      replica.online === online
+        ? Effect.void
+        : transition(events.Connectivity({ replica, online })),
+    );
+
+  const observeRead = <A, E>(replica: Replica, read: Effect.Effect<A, E>) =>
+    read.pipe(
+      Effect.tap(() => setOnline(replica, true)),
+      Effect.tapError((error) =>
+        isRetryableFault(error) ? setOnline(replica, false) : Effect.void,
+      ),
+    );
+
   const usingReplica = (replica: Replica) =>
     Array.some([...entries.values()], (entry) => entry.sources.has(replica)) ||
     Array.some(pending, (tx) => tx.reads.has(replica.id) && !tx.dropped.has(replica.id));
@@ -203,14 +247,24 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
     if (service === undefined)
       throw new RangeError(`State ${state.key} is missing from Sync.layer`);
 
-    const streamContext = Context.make(StreamsReader, service.wire);
+    const wire = service.wire;
 
     const source: ReplicaSource = {
       state,
       id: address.id,
-      head: Streams.head(address).pipe(Effect.provideContext(streamContext)),
-      follow: Streams.follow(address, { retry: Schedule.recurs(0) }).pipe(
-        Stream.provideContext(streamContext),
+      head: wire.head(address.id),
+      // Wrap the individual reads so even successful empty long polls restore online.
+      // Streams.follow keeps the read offset and cursor across its own retries.
+      follow: Stream.unwrap(
+        Effect.sync(() =>
+          Streams.follow(address, { retry: followRetry }).pipe(
+            Stream.provideService(StreamsReader, {
+              head: wire.head,
+              read: (id, readOptions) => observeRead(replica, wire.read(id, readOptions)),
+              readNext: (id, readOptions) => observeRead(replica, wire.readNext(id, readOptions)),
+            }),
+          ),
+        ),
       ),
     };
 
@@ -232,7 +286,9 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
 
   const follow = (replica: Replica): Effect.Effect<void> =>
     Effect.gen(function* () {
-      const head = yield* replica.source.head;
+      const head = yield* observeRead(replica, replica.source.head).pipe(
+        Effect.retry({ schedule: followRetry, while: isRetryableFault }),
+      );
 
       if (head.nextOffset === ZERO_OFFSET)
         yield* transition(events.Ready({ replica, offset: head.nextOffset }));
@@ -244,14 +300,18 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
       Effect.catchCause((cause) =>
         Cause.hasInterruptsOnly(cause)
           ? Effect.void
-          : transition(
-              events.Lost({
-                replica,
-                failure: new Failure({
-                  reason: `Follower failed for ${replica.id}`,
-                  cause: Cause.squash(cause),
-                }),
-              }),
+          : setOnline(replica, false).pipe(
+              Effect.andThen(
+                transition(
+                  events.Lost({
+                    replica,
+                    failure: new Failure({
+                      reason: `Follower failed for ${replica.id}`,
+                      cause: Cause.squash(cause),
+                    }),
+                  }),
+                ),
+              ),
             ),
       ),
     );
@@ -295,7 +355,8 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
     if ("entry" in event && entries.get(event.entry.key) !== event.entry) return;
 
     const t0 = diagnostics === undefined ? 0 : performance.now();
-    const cause = causeOf(event);
+    const onlineBefore = isOnline();
+    const lastFailureBefore = lastFailure;
     const before = offsets();
     const pendingBefore = Array.map(pending, (tx) => tx.txid);
     const changed = new Map<string, KeyChange>();
@@ -315,6 +376,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
     let circuitsRun = 0;
     let outputChanges = 0;
     let publishMs = 0;
+    let statusChanged = false;
     let opening: Entry | undefined;
     let closing: Entry | undefined;
     const stamp = ++epoch;
@@ -387,11 +449,14 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
       if (index >= 0) {
         if (events.$is("Answer")(event)) {
           event.tx.confirmations = event.confirmations;
+          statusChanged = event.tx.state !== "sent";
           event.tx.state = "sent";
 
           if (!confirm(event.tx, index)) pending.splice(index, 1);
-        } else if (events.$is("Unknown")(event)) event.tx.state = "unknown";
-        else {
+        } else if (events.$is("Unknown")(event)) {
+          statusChanged = event.tx.state !== "unknown";
+          event.tx.state = "unknown";
+        } else {
           replayFrom = Math.min(replayFrom, index);
           pending.splice(index, 1);
           removedFailure = event.settle;
@@ -399,6 +464,8 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
           if (event.failure !== undefined) lastFailure = event.failure;
         }
       }
+    } else if (events.$is("Connectivity")(event)) {
+      event.replica.online = event.online;
     } else if (events.$is("Lost")(event)) {
       const { replica, failure } = event;
       replica.failure = failure;
@@ -535,8 +602,15 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
       yield* closing.publish(true);
     }
 
+    const online = isOnline();
+    const onlineChanged = onlineBefore !== online;
+    const cause = onlineChanged ? (online ? "online" : "offline") : causeOf(event);
+
     if (
       changedEntries.length > 0 ||
+      onlineChanged ||
+      statusChanged ||
+      lastFailureBefore !== lastFailure ||
       !Equal.equals(before, after) ||
       !Equal.equals(pendingBefore, pendingNow)
     ) {
@@ -699,7 +773,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
       Effect.tapError((error) =>
         accepts(error) ? Effect.void : transition(events.Unknown({ tx })),
       ),
-      Effect.retry({ schedule: retry, while: (error) => !accepts(error) }),
+      Effect.retry({ schedule: sendRetry, while: (error) => !accepts(error) }),
     );
 
     return Effect.uninterruptibleMask((restore) =>
@@ -780,7 +854,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
     Effect.flatMap(start(mutation, args), (started) => started.settled);
 
   const status = Effect.map(Clock.currentTimeMillis, (now): Status => ({
-    online: Array.every([...replicas.values()], (replica) => replica.failure === undefined),
+    online: isOnline(),
     streams: Array.map([...replicas.values()], (r) => ({
       id: r.id,
       offset: r.table.offset,
