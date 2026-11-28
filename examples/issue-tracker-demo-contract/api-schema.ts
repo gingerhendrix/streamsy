@@ -39,10 +39,13 @@ export const CommentInput = input(Comment, ["createdAt"]);
 
 export type CommentInput = typeof CommentInput.Type;
 
-/** Every accepted write returns the stream offset and txid to wait for. */
+/**
+ * Every accepted write returns the stream offset and txid to wait for. A server that
+ * appends to the workspace State stream also returns its confirmation token.
+ */
 export const Written = Schema.Struct({
   awaitOffset: Schema.String,
-  token: Schema.Struct({ stream: Schema.String, offset: Schema.String }),
+  token: Schema.optionalKey(Schema.Struct({ stream: Schema.String, offset: Schema.String })),
   txid: Schema.String,
 });
 

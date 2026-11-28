@@ -6,7 +6,8 @@ import { Component } from "@effect/ui";
 import { HtmlPlay, HtmlScene } from "@effect/ui/html/testing";
 import { Locator, TestHost } from "@effect/ui/testing";
 import { compare } from "@streamsy/core";
-import { Written } from "@streamsy/issue-tracker-demo-contract/api-schema";
+import { Sync } from "@streamsy/sync";
+import { Written as ContractWritten } from "@streamsy/issue-tracker-demo-contract/api-schema";
 import {
   decodeStateEvents,
   issueStatuses,
@@ -43,6 +44,11 @@ import {
   workspaceView,
 } from "./selectors.ts";
 import { nth, platformTest, props, stamp, status, withClasses } from "./support.ts";
+
+// The base server always returns the token that the shared contract leaves optional.
+const Written = Schema.Struct({ ...ContractWritten.fields, token: Sync.Token });
+
+type Written = typeof Written.Type;
 
 const nativeFetch = globalThis.fetch;
 

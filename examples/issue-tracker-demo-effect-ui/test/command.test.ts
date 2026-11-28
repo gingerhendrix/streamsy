@@ -53,13 +53,17 @@ const send = (status: number, body: string) => {
   );
 };
 
-test.each(["not JSON", "{}", ""])(
-  "a success with a malformed token response %j reports an unknown outcome",
-  (body) =>
-    Effect.gen(function* () {
-      const notices = yield* Effect.promise(() => send(201, body));
-      expect(notices).toEqual([{ id: 0, message: expect.stringContaining("Unknown outcome") }]);
-    }).pipe(Effect.runPromise),
+test.each([
+  "not JSON",
+  "{}",
+  "",
+  // A shared-contract answer without its optional token.
+  '{"awaitOffset":"0000000000000001_0000000000000000","txid":"tx_contract"}',
+])("a success with a malformed token response %j reports an unknown outcome", (body) =>
+  Effect.gen(function* () {
+    const notices = yield* Effect.promise(() => send(201, body));
+    expect(notices).toEqual([{ id: 0, message: expect.stringContaining("Unknown outcome") }]);
+  }).pipe(Effect.runPromise),
 );
 
 test("a refusal with an undecodable body keeps its HTTP status", () =>
