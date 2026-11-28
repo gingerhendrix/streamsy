@@ -472,6 +472,73 @@ test("a retryable head fault ends the follower when its schedule is exhausted", 
     );
   }).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise));
 
+test("a lost follower fails its pending writes and the next acquire opens a new replica", () =>
+  Effect.gen(function* () {
+    const kill = yield* Deferred.make<void>();
+    let killed = false;
+
+    // The first long poll dies once released. Later followers read the stream as usual.
+    const wire = failingReader((source) => ({
+      readNext: (id, options) =>
+        killed
+          ? source.readNext(id, options)
+          : Effect.andThen(
+              Deferred.await(kill),
+              Effect.suspend(() => {
+                killed = true;
+
+                return Effect.die(new Error("follower gone"));
+              }),
+            ),
+    }));
+
+    yield* Effect.gen(function* () {
+      yield* (yield* Items).create(params);
+      yield* put(1);
+      const engine = yield* Sync.Engine;
+      const id = Items.at(params).id;
+      const held = yield* engine.entry(all, params);
+      yield* first(held);
+
+      // The answer names an offset that the replica has not reached, so the write stays pending.
+      const write = Sync.mutation({
+        name: "lost-write",
+        optimistic: (tx) => tx.at(Items, params).item.upsert({ id: "i1", total: 2 }),
+        send: () => Effect.succeed({ stream: id, offset: "9999999999999999" }),
+      });
+
+      const caller = yield* engine.mutate(write, {}).pipe(Effect.forkChild);
+      yield* waitStatus(engine, (status) => status.pending[0]?.state === "sent");
+      yield* Deferred.succeed(kill, undefined);
+
+      const failure = yield* Effect.flip(Fiber.join(caller));
+      expect(failure).toBeInstanceOf(Sync.Failure);
+      expect(failure.reason).toBe(`Follower failed for ${id}`);
+      expect(yield* Effect.flip(Stream.runLast(held.results))).toBe(failure);
+      expect(yield* engine.status).toMatchObject({
+        online: false,
+        pending: [],
+        lastFailure: failure,
+      });
+
+      // The failed handle is still held. A new acquire replaces the dead replica.
+      const fresh = yield* engine.entry(all, params);
+      expect(fresh.key).not.toBe(held.key);
+      expect(yield* first(fresh)).toMatchObject({ rows: [{ id: "i1", total: 1 }], pending: false });
+      yield* put(3);
+      expect(yield* first(fresh, (result) => result.rows[0]?.total === 3)).toMatchObject({
+        rows: [{ id: "i1", total: 3 }],
+      });
+      expect(yield* engine.status).toMatchObject({
+        online: true,
+        streams: [{ id, caughtUp: true }],
+      });
+
+      yield* fresh.release;
+      yield* held.release;
+    }).pipe(Effect.provide(Sync.layer({ streams }).pipe(Layer.provideMerge(wire))));
+  }).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise));
+
 test("a refresh reuses unchanged rows and publishes new rows after a row change", () =>
   withMemory(
     Effect.gen(function* () {

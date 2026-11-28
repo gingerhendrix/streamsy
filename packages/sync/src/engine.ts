@@ -240,7 +240,11 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
     const address = state.at(params);
     const registered = replicas.get(address.id);
 
-    if (registered !== undefined) return registered;
+    // A replica whose follower ended stays registered for the entries that hold it
+    // until the next acquire, which replaces it with a new replica and follower.
+    if (registered !== undefined && registered.failure === undefined) return registered;
+
+    if (registered !== undefined) replicas.delete(registered.id);
 
     const service = wires.get(state.key);
 
@@ -489,6 +493,16 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
       replica.failure = failure;
       lastFailure = failure;
 
+      // A segment on this replica can no longer confirm, so its transaction fails.
+      pending = Array.filter(pending, (tx, index) => {
+        if (!tx.reads.has(replica.id) || tx.dropped.has(replica.id)) return true;
+
+        failed.push(tx.fail(failure));
+        replayFrom = Math.min(replayFrom, index);
+
+        return false;
+      });
+
       for (const entry of entries.values())
         if (entry.sources.has(replica) && entry.failure === undefined) {
           entry.failure = failure;
@@ -707,6 +721,11 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
 
         for (const candidate of entries.values()) {
           if (candidate.identity !== query || !Equal.equals(values, candidate.args)) continue;
+
+          // An entry on a lost replica keeps its failure for the handles that hold it.
+          if (Array.some([...candidate.sources.keys()], (replica) => replica.failure !== undefined))
+            continue;
+
           acquired = candidate;
           break;
         }
@@ -728,13 +747,6 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
             sources,
           );
           entries.set(acquired.key, acquired);
-
-          for (const replica of sources.keys())
-            if (replica.failure !== undefined) {
-              acquired.failure = replica.failure;
-              yield* acquired.publish();
-              break;
-            }
         }
 
         const selected = acquired;
