@@ -1,0 +1,830 @@
+import { StreamAddress, type Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import { Streams, StreamsReader } from "@streamsy/core/protocol";
+import { View, type Input, type LocalInputChange } from "@streamsy/views";
+import {
+  Array,
+  Cause,
+  Clock,
+  Context,
+  Data,
+  Deferred,
+  Duration,
+  Effect,
+  Equal,
+  Exit,
+  Layer,
+  Option,
+  Predicate,
+  PubSub,
+  Record,
+  Schedule,
+  Schema,
+  Scope,
+  Semaphore,
+  Stream,
+} from "effect";
+import { SecureRandom } from "effect/crypto";
+import { type Entry, type EntryHandle, createEntry } from "./circuit.ts";
+import { type Confirmation, reached } from "./confirm.ts";
+import { Failure } from "./failure.ts";
+import type { Answer, Mutation, Settled } from "./mutation.ts";
+import { difference, type Pending, replay } from "./overlay.ts";
+import type { Query, Result } from "./query.ts";
+import { Replica, type ReplicaSource } from "./replica.ts";
+import type { Status } from "./status.ts";
+import { collectionKey, type KeyChange, type StateItem } from "./table.ts";
+
+export interface Commit {
+  readonly seq: number;
+  readonly cause: string;
+  readonly at: number;
+  readonly changed: ReadonlyArray<string>;
+  readonly pending: ReadonlyArray<string>;
+  readonly skipped: ReadonlyArray<string>;
+  readonly offsets: Readonly<Record<string, string>>;
+  readonly written: number;
+}
+
+type ArgValues = Readonly<Record<string, unknown>>;
+
+interface EngineService {
+  readonly watch: <A extends ArgValues, B>(
+    query: Query<A, B>,
+    args: A,
+  ) => Stream.Stream<Result<B>, Failure>;
+  readonly entry: <A extends ArgValues, B>(
+    query: Query<A, B>,
+    args: A,
+  ) => Effect.Effect<EntryHandle<B>>;
+  readonly mutate: <A, E, R>(
+    mutation: Mutation<A, E, R>,
+    args: A,
+  ) => Effect.Effect<Settled, E | Failure, R>;
+  readonly status: Effect.Effect<Status>;
+  readonly commits: Stream.Stream<Commit>;
+  readonly settled: Effect.Effect<void>;
+}
+
+export class Engine extends Context.Service<Engine, EngineService>()("@streamsy/sync/Engine") {}
+
+export interface Options<G extends Streamsy.Group = Streamsy.Group> {
+  readonly streams: G;
+  readonly retry?: Schedule.Schedule<unknown>;
+  readonly linger?: Duration.Input;
+}
+
+export interface TransitionStat {
+  readonly cause: string;
+  readonly server: number;
+  readonly frontierRows: number;
+  readonly confirmed: number;
+  readonly segmentsDropped: number;
+  readonly replayed: number;
+  readonly suppressed: number;
+  readonly written: number;
+  readonly compensating: number;
+  readonly circuitsRun: number;
+  readonly outputChanges: number;
+  readonly ms: number;
+  readonly lockMs: number;
+  readonly circuitMs: number;
+  readonly replayMs: number;
+  readonly differenceMs: number;
+  readonly publishMs: number;
+}
+
+export interface Instrumentation {
+  readonly onCommit?: (commit: Commit) => void;
+  readonly onTransition?: (stat: TransitionStat) => void;
+  readonly onSeed?: (seed: {
+    readonly entry: string;
+    readonly ms: number;
+    readonly rows: number;
+    readonly outputs: number;
+  }) => void;
+  readonly follow?: (source: ReplicaSource) => ReplicaSource["follow"];
+}
+
+type Event = Data.TaggedEnum<{
+  Server: { readonly replica: Replica; readonly batch: Streams.Batch<StateItem> };
+  Ready: { readonly replica: Replica; readonly offset: string };
+  Lost: { readonly replica: Replica; readonly failure: Failure };
+  Start: { readonly tx: Pending };
+  Answer: { readonly tx: Pending; readonly confirmations: ReadonlyArray<Confirmation> };
+  Failed: {
+    readonly tx: Pending;
+    readonly settle: Effect.Effect<void>;
+    readonly failure?: Failure;
+  };
+  Unknown: { readonly tx: Pending };
+  Open: { readonly entry: Entry };
+  Close: { readonly entry: Entry; readonly lease: number };
+  Idle: { readonly replica: Replica; readonly lease: number };
+}>;
+
+const events = Data.taggedEnum<Event>();
+
+const causeOf = events.$match({
+  Server: () => "server",
+  Ready: () => "head",
+  Lost: () => "follower failure",
+  Start: ({ tx }) => `apply ${tx.txid}`,
+  Answer: ({ tx }) => `accepted ${tx.txid}`,
+  Failed: ({ tx }) => `reject ${tx.txid}`,
+  Unknown: ({ tx }) => `unknown ${tx.txid}`,
+  Open: () => "open",
+  Close: () => "close",
+  Idle: () => "idle",
+});
+
+const defaultRetry = Schedule.max([Schedule.exponential("100 millis"), Schedule.recurs(5)]);
+
+const closedFailure = () => new Failure({ reason: "Sync engine is closed" });
+
+const confirmationsOf = (answer: Answer): ReadonlyArray<Confirmation> =>
+  answer === undefined ? [] : "stream" in answer || "txid" in answer ? [answer] : answer;
+
+const stop = (fiber: { readonly interruptUnsafe: () => void } | undefined) => {
+  // Waiting for exit here would deadlock a fiber waiting for the transition lock.
+  fiber?.interruptUnsafe();
+};
+
+export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Streamsy.Group>(
+  options: Options<G>,
+  diagnostics?: Instrumentation,
+) {
+  const context = yield* Effect.context<Streamsy.Services<G>>();
+  const scope = yield* Scope.Scope;
+  const host = yield* View.localHost;
+  const workers = yield* Scope.make("parallel");
+  const lock = yield* Semaphore.make(1);
+  const commits = yield* PubSub.unbounded<Commit>();
+  const linger = Duration.fromInputUnsafe(options.linger ?? 0);
+  const waitForLinger = Duration.isZero(linger) ? Effect.yieldNow : Effect.sleep(linger);
+  const retry = options.retry ?? defaultRetry;
+  const wires = new Map<string, Streamsy.Any["Service"]>();
+  const replicas = new Map<string, Replica>();
+  const entries = new Map<string, Entry>();
+
+  let pending: Pending[] = [];
+  let lastFailure: Failure | undefined;
+  let latest: Commit | undefined;
+  let sequence = 0;
+  let epoch = 0;
+  let entryId = 0;
+  let closed = false;
+
+  for (const state of options.streams.streams) {
+    const service = Context.getOption(context, state);
+
+    if (Option.isSome(service)) wires.set(state.key, service.value);
+  }
+
+  const offsets = () =>
+    Record.fromEntries(Array.map([...replicas], ([id, r]) => [id, r.table.offset] as const));
+
+  const usingReplica = (replica: Replica) =>
+    Array.some([...entries.values()], (entry) => entry.sources.has(replica)) ||
+    Array.some(pending, (tx) => tx.reads.has(replica.id) && !tx.dropped.has(replica.id));
+
+  const locate = (state: Input, params: ArgValues) => {
+    const address = state.at(params);
+    const registered = replicas.get(address.id);
+
+    if (registered !== undefined) return registered;
+
+    const service = wires.get(state.key);
+
+    if (service === undefined)
+      throw new RangeError(`State ${state.key} is missing from Sync.layer`);
+
+    const streamContext = Context.make(StreamsReader, service.wire);
+
+    const source: ReplicaSource = {
+      state,
+      id: address.id,
+      head: Streams.head(address).pipe(Effect.provideContext(streamContext)),
+      follow: Streams.follow(address, { retry: Schedule.recurs(0) }).pipe(
+        Stream.provideContext(streamContext),
+      ),
+    };
+
+    const replica = new Replica(source);
+    replicas.set(replica.id, replica);
+
+    return replica;
+  };
+
+  const lockTransition = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    lock.withPermit(Effect.uninterruptible(effect));
+
+  const transition = (event: Event): Effect.Effect<void> =>
+    Effect.suspend(() => {
+      const queuedAt = diagnostics === undefined ? 0 : performance.now();
+
+      return lockTransition(perform(event, queuedAt));
+    });
+
+  const follow = (replica: Replica): Effect.Effect<void> =>
+    Effect.gen(function* () {
+      const head = yield* replica.source.head;
+
+      if (head.nextOffset === ZERO_OFFSET)
+        yield* transition(events.Ready({ replica, offset: head.nextOffset }));
+
+      yield* (diagnostics?.follow?.(replica.source) ?? replica.source.follow).pipe(
+        Stream.runForEach((batch) => transition(events.Server({ replica, batch }))),
+      );
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.void
+          : transition(
+              events.Lost({
+                replica,
+                failure: new Failure({
+                  reason: `Follower failed for ${replica.id}`,
+                  cause: Cause.squash(cause),
+                }),
+              }),
+            ),
+      ),
+    );
+
+  const maintain = Effect.gen(function* () {
+    for (const entry of entries.values()) {
+      if (
+        entry.opening ||
+        entry.circuit !== undefined ||
+        entry.failure !== undefined ||
+        !entry.ready
+      )
+        continue;
+
+      entry.opening = true;
+      yield* Effect.forkIn(transition(events.Open({ entry })), workers);
+    }
+
+    for (const replica of replicas.values()) {
+      if (replica.follower === undefined)
+        replica.follower = yield* Effect.forkIn(follow(replica), workers);
+
+      if (usingReplica(replica)) {
+        stop(replica.idle);
+        replica.idle = undefined;
+      } else if (replica.idle === undefined) {
+        const lease = ++replica.lease;
+        replica.idle = yield* Effect.forkIn(
+          Effect.andThen(waitForLinger, transition(events.Idle({ replica, lease }))),
+          workers,
+        );
+      }
+    }
+  });
+
+  const perform = Effect.fnUntraced(function* (event: Event, queuedAt: number) {
+    if (closed) return;
+
+    if ("replica" in event && replicas.get(event.replica.id) !== event.replica) return;
+
+    if ("entry" in event && entries.get(event.entry.key) !== event.entry) return;
+
+    const t0 = diagnostics === undefined ? 0 : performance.now();
+    const cause = causeOf(event);
+    const before = offsets();
+    const pendingBefore = Array.map(pending, (tx) => tx.txid);
+    const changed = new Map<string, KeyChange>();
+    const failedEntries = new Set<Entry>();
+    const removed: Pending[] = [];
+    let removedFailure: Effect.Effect<void> | undefined;
+    let replayFrom = pending.length;
+    let server = 0;
+    let frontierRows = 0;
+    let cleared = false;
+    let segmentsDropped = 0;
+    let confirmed = 0;
+    let replayed = 0;
+    let suppressed = 0;
+    let compensating = 0;
+    let written = 0;
+    let circuitsRun = 0;
+    let outputChanges = 0;
+    let publishMs = 0;
+    let opening: Entry | undefined;
+    let closing: Entry | undefined;
+    const stamp = ++epoch;
+
+    // 1. Apply confirmed changes. A frontier is only input to confirmation.
+    if (events.$is("Server")(event)) {
+      const { replica, batch } = event;
+      const applied = replica.table.apply(batch.items, batch.nextOffset);
+      cleared = applied.cleared;
+      replica.caughtUp ||= batch.upToDate;
+
+      if (pending.length > 0)
+        for (const item of batch.items)
+          if (StreamAddress.isChange(item) && item.headers.txid !== undefined)
+            replica.seen.set(item.headers.txid, stamp);
+
+      for (const key of applied.changes)
+        if (key.type === replica.frontier) frontierRows++;
+        else {
+          changed.set(collectionKey(key.type, key.key), key);
+          server++;
+        }
+    } else if (events.$is("Ready")(event)) {
+      event.replica.table.apply([], event.offset);
+      event.replica.caughtUp = true;
+    }
+
+    // 2. Confirm existing segments, then apply the event's own edit.
+    const confirm = (tx: Pending, index: number) => {
+      const confirmations = tx.confirmations;
+
+      if (confirmations === undefined) return true;
+
+      let keep = false;
+
+      for (const id of tx.reads) {
+        if (tx.dropped.has(id)) continue;
+        const replica = replicas.get(id);
+        const wrote = (tx.writes.get(id)?.size ?? 0) > 0;
+
+        if (replica !== undefined && reached(replica, confirmations, wrote, tx.epoch)) {
+          tx.dropped.add(id);
+          segmentsDropped++;
+          replayFrom = Math.min(replayFrom, index);
+        } else keep = true;
+      }
+
+      if (keep) return true;
+
+      removed.push(tx);
+      confirmed++;
+      replayFrom = Math.min(replayFrom, index);
+
+      return false;
+    };
+
+    pending = Array.filter(pending, confirm);
+
+    if (events.$is("Start")(event)) {
+      event.tx.epoch = stamp;
+      replayFrom = Math.min(replayFrom, pending.length);
+      pending.push(event.tx);
+    } else if (
+      events.$is("Answer")(event) ||
+      events.$is("Failed")(event) ||
+      events.$is("Unknown")(event)
+    ) {
+      const index = pending.indexOf(event.tx);
+
+      if (index >= 0) {
+        if (events.$is("Answer")(event)) {
+          event.tx.confirmations = event.confirmations;
+          event.tx.state = "sent";
+
+          if (!confirm(event.tx, index)) pending.splice(index, 1);
+        } else if (events.$is("Unknown")(event)) event.tx.state = "unknown";
+        else {
+          replayFrom = Math.min(replayFrom, index);
+          pending.splice(index, 1);
+          removedFailure = event.settle;
+
+          if (event.failure !== undefined) lastFailure = event.failure;
+        }
+      }
+    } else if (events.$is("Lost")(event)) {
+      const { replica, failure } = event;
+      replica.failure = failure;
+      lastFailure = failure;
+
+      for (const entry of entries.values())
+        if (entry.sources.has(replica) && entry.failure === undefined) {
+          entry.failure = failure;
+          failedEntries.add(entry);
+        }
+    } else if (events.$is("Open")(event)) {
+      if (event.entry.failure === undefined) opening = event.entry;
+    } else if (events.$is("Close")(event)) {
+      if (event.entry.refs === 0 && event.entry.lease === event.lease) closing = event.entry;
+    } else if (events.$is("Idle")(event)) {
+      const { replica, lease } = event;
+
+      if (replica.lease === lease && !usingReplica(replica)) {
+        replicas.delete(replica.id);
+        stop(replica.follower);
+      }
+    }
+
+    // 3. Replay starting at the first transaction affected by the event.
+    const replayAt = diagnostics === undefined ? 0 : performance.now();
+    const serverReplica = events.$is("Server")(event) ? event.replica : undefined;
+    const rowsChanged = serverReplica !== undefined && (cleared || changed.size > 0);
+
+    if (rowsChanged)
+      for (let i = 0; i < replayFrom; i++) {
+        if (pending[i]?.reads.has(serverReplica.id) !== true) continue;
+        replayFrom = i;
+        break;
+      }
+
+    for (let i = replayFrom; i < pending.length; i++) {
+      replay(pending[i]!, pending.slice(0, i), locate);
+      replayed++;
+    }
+
+    // 4. Compute the keyed difference against each replica's visible rows.
+    const differenceAt = diagnostics === undefined ? 0 : performance.now();
+    const overlayRebuilt = replayed > 0 || removed.length > 0 || removedFailure !== undefined;
+    const changes = new Map<Replica, ReadonlyArray<LocalInputChange>>();
+
+    for (const replica of replicas.values()) {
+      if ((!rowsChanged || replica !== serverReplica) && !overlayRebuilt) continue;
+
+      const delta = difference(
+        replica,
+        pending,
+        replica === serverReplica ? changed : new Map(),
+        replica === serverReplica && cleared,
+      );
+
+      suppressed += delta.suppressed;
+      compensating += delta.compensating;
+      written += delta.changes.length;
+
+      if (delta.changes.length > 0) changes.set(replica, delta.changes);
+    }
+
+    // 5. All circuit calls in this transition share one host draft.
+    const circuitAt = diagnostics === undefined ? 0 : performance.now();
+    const updated = new Set<Entry>();
+    const work = new Map<Entry, LocalInputChange[]>();
+
+    for (const entry of entries.values()) {
+      if (entry.circuit === undefined || entry === closing || entry.failure !== undefined) continue;
+
+      const input: LocalInputChange[] = [];
+
+      for (const [replica, collections] of entry.sources)
+        for (const change of changes.get(replica) ?? [])
+          if (collections.has(change.collection)) input.push(change);
+
+      if (input.length > 0) work.set(entry, input);
+    }
+
+    if (opening !== undefined || closing !== undefined || failedEntries.size > 0 || work.size > 0)
+      yield* host.transaction(
+        Effect.gen(function* () {
+          if (closing !== undefined) yield* closing.close();
+
+          for (const entry of failedEntries) yield* entry.close();
+
+          if (opening !== undefined) {
+            const start = diagnostics === undefined ? 0 : performance.now();
+            const seeded = yield* opening.open();
+
+            if (opening.failure !== undefined) failedEntries.add(opening);
+
+            diagnostics?.onSeed?.({ entry: opening.key, ms: performance.now() - start, ...seeded });
+          }
+
+          for (const [entry, input] of work) {
+            const count = yield* entry.apply(input);
+            circuitsRun++;
+
+            if (entry.failure !== undefined) failedEntries.add(entry);
+
+            if (count === 0) continue;
+
+            outputChanges += count;
+            updated.add(entry);
+          }
+        }),
+      );
+
+    const circuitMs = diagnostics === undefined ? 0 : performance.now() - circuitAt;
+
+    if (closing !== undefined) entries.delete(closing.key);
+
+    for (const entry of entries.values())
+      if (entry.refresh(pending, updated.has(entry))) updated.add(entry);
+
+    for (const entry of failedEntries) entry.snapshot = undefined;
+
+    // 6. Publish after the draft commits, before completing removed mutations.
+    const changedEntries = Array.map([...updated, ...failedEntries], (entry) => entry.key);
+    const after = offsets();
+    const pendingNow = Array.map(pending, (tx) => tx.txid);
+    const ms = diagnostics === undefined ? 0 : performance.now() - t0;
+    const publishAt = diagnostics === undefined ? 0 : performance.now();
+
+    for (const entry of updated) yield* entry.publish();
+
+    for (const entry of failedEntries) yield* entry.publish();
+
+    if (closing !== undefined) {
+      closing.snapshot = undefined;
+      yield* closing.publish(true);
+    }
+
+    if (
+      changedEntries.length > 0 ||
+      !Equal.equals(before, after) ||
+      !Equal.equals(pendingBefore, pendingNow)
+    ) {
+      const commit: Commit = {
+        seq: ++sequence,
+        cause,
+        at: performance.now(),
+        changed: changedEntries,
+        pending: pendingNow,
+        skipped: Array.map(
+          Array.filter(pending, (tx) => tx.skipped),
+          (tx) => tx.txid,
+        ),
+        offsets: after,
+        written,
+      };
+
+      latest = commit;
+      yield* PubSub.publish(commits, commit);
+      diagnostics?.onCommit?.(commit);
+      publishMs = diagnostics === undefined ? 0 : performance.now() - publishAt;
+    }
+
+    diagnostics?.onTransition?.({
+      cause,
+      server,
+      frontierRows,
+      confirmed,
+      segmentsDropped,
+      replayed,
+      suppressed,
+      written,
+      compensating,
+      circuitsRun,
+      outputChanges,
+      ms,
+      lockMs: t0 - queuedAt,
+      circuitMs,
+      replayMs: differenceAt - replayAt,
+      differenceMs: circuitAt - differenceAt,
+      publishMs,
+    });
+
+    for (const tx of removed) yield* tx.settle;
+
+    if (removedFailure !== undefined) yield* removedFailure;
+
+    if (removed.length > 0 || removedFailure !== undefined) {
+      let oldest = Number.POSITIVE_INFINITY;
+
+      for (const tx of pending) oldest = Math.min(oldest, tx.epoch);
+
+      for (const replica of replicas.values())
+        for (const [txid, seen] of replica.seen) if (seen < oldest) replica.seen.delete(txid);
+    }
+
+    yield* maintain;
+  });
+
+  const entry: EngineService["entry"] = Effect.fn("Sync.entry")(function* (query, args) {
+    return yield* lockTransition(
+      Effect.gen(function* () {
+        if (closed)
+          return {
+            current: Effect.succeedNone,
+            release: Effect.void,
+            results: Stream.fail(closedFailure()),
+          };
+
+        const values = Record.map(query.args, (_codec, key) => args[key]);
+
+        let acquired: Entry | undefined;
+
+        for (const candidate of entries.values()) {
+          if (candidate.identity !== query || !Equal.equals(values, candidate.args)) continue;
+          acquired = candidate;
+          break;
+        }
+
+        if (acquired === undefined) {
+          const sources = new Map<Replica, ReadonlySet<string>>();
+
+          for (const [state, collections] of query.inputs) {
+            const params = Record.map(state.paramCodecs, (_codec, key) => args[key]);
+            sources.set(locate(state, params), collections);
+          }
+
+          acquired = yield* createEntry(
+            host,
+            query,
+            args,
+            `${query.name}#${++entryId}`,
+            values,
+            sources,
+          );
+          entries.set(acquired.key, acquired);
+
+          for (const replica of sources.keys())
+            if (replica.failure !== undefined) {
+              acquired.failure = replica.failure;
+              yield* acquired.publish();
+              break;
+            }
+        }
+
+        const selected = acquired;
+        selected.refs++;
+        stop(selected.timer);
+        selected.timer = undefined;
+        yield* maintain;
+        let released = false;
+
+        const release = lockTransition(
+          Effect.gen(function* () {
+            if (released || closed) return;
+            released = true;
+            selected.refs--;
+
+            if (selected.refs !== 0) return;
+
+            const lease = ++selected.lease;
+            selected.timer = yield* Effect.forkIn(
+              Effect.andThen(waitForLinger, transition(events.Close({ entry: selected, lease }))),
+              workers,
+            );
+          }),
+        );
+
+        type Rows =
+          Effect.Success<ReturnType<typeof query.open>> extends { rows: () => infer B } ? B : never;
+
+        // SAFETY: Entry sharing requires the same query object, so its result type matches.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The registry erases heterogeneous result types.
+        return selected.handle(release) as EntryHandle<Rows>;
+      }),
+    );
+  });
+
+  const watch: EngineService["watch"] = (query, args) =>
+    Stream.unwrap(
+      Effect.acquireRelease(entry(query, args), (handle) => handle.release).pipe(
+        Effect.map((handle) => handle.results),
+      ),
+    );
+
+  const send = <A, E, R>(
+    mutation: Mutation<A, E, R>,
+    args: A,
+    tx: Pending,
+    done: Deferred.Deferred<Settled, E | Failure>,
+  ) => {
+    const fail = (failure: Failure) =>
+      transition(events.Failed({ tx, failure, settle: Deferred.fail(done, failure) }));
+
+    const accepts = mutation.error === undefined ? () => true : Schema.is(mutation.error);
+
+    const attempt = Effect.suspend(() => mutation.send(args, { txid: tx.txid })).pipe(
+      Effect.tapError((error) =>
+        accepts(error) ? Effect.void : transition(events.Unknown({ tx })),
+      ),
+      Effect.retry({ schedule: retry, while: (error) => !accepts(error) }),
+    );
+
+    return Effect.uninterruptibleMask((restore) =>
+      restore(attempt).pipe(
+        Effect.exit,
+        Effect.flatMap(
+          Exit.match({
+            onSuccess: (answer) => {
+              const confirmations = confirmationsOf(answer);
+
+              return Array.some(confirmations, Predicate.isTagged("Receipt"))
+                ? fail(new Failure({ reason: "receipt confirmation is not supported" }))
+                : transition(events.Answer({ tx, confirmations }));
+            },
+            onFailure: (cause) => {
+              const error = Cause.findErrorOption(cause);
+
+              const typed =
+                Option.isSome(error) && !Cause.hasDies(cause) && !Cause.hasInterrupts(cause);
+
+              if (typed && accepts(error.value))
+                return transition(events.Failed({ tx, settle: Deferred.fail(done, error.value) }));
+
+              const reason = typed
+                ? `Unknown outcome for mutation ${tx.mutation} after retries`
+                : `Send failed for mutation ${tx.mutation}`;
+
+              return fail(new Failure({ reason, cause: Cause.squash(cause) }));
+            },
+          }),
+        ),
+      ),
+    );
+  };
+
+  const start = Effect.fn("Sync.start")(function* <A, E, R>(
+    mutation: Mutation<A, E, R>,
+    args: A,
+    txid = SecureRandom.uuidV4Unsafe(),
+  ) {
+    const done = yield* Deferred.make<Settled, E | Failure>();
+
+    const tx: Pending = {
+      txid,
+      mutation: mutation.name,
+      optimistic: (access) => mutation.optimistic(access, args),
+      started: yield* Clock.currentTimeMillis,
+      epoch: 0,
+      settle: Deferred.succeed(done, undefined),
+      shutdown: Effect.suspend(() => Deferred.fail(done, closedFailure())),
+      dropped: new Set(),
+      state: "sending",
+      confirmations: undefined,
+      writes: new Map(),
+      reads: new Set(),
+      skipped: false,
+    };
+
+    const requestedAt = diagnostics === undefined ? 0 : performance.now();
+
+    yield* lockTransition(
+      Effect.gen(function* () {
+        if (closed) {
+          yield* Deferred.fail(done, closedFailure());
+
+          return;
+        }
+
+        yield* perform(events.Start({ tx }), requestedAt);
+        yield* Effect.forkIn(send(mutation, args, tx, done), workers);
+      }),
+    );
+
+    return { txid, settled: Deferred.await(done) };
+  });
+
+  const mutate: EngineService["mutate"] = (mutation, args) =>
+    Effect.flatMap(start(mutation, args), (started) => started.settled);
+
+  const status = Effect.map(Clock.currentTimeMillis, (now): Status => ({
+    online: Array.every([...replicas.values()], (replica) => replica.failure === undefined),
+    streams: Array.map([...replicas.values()], (r) => ({
+      id: r.id,
+      offset: r.table.offset,
+      caughtUp: r.caughtUp,
+    })),
+    pending: Array.map(pending, (t) => ({
+      txid: t.txid,
+      mutation: t.mutation,
+      state: t.state,
+      age: now - t.started,
+    })),
+    lastFailure,
+  }));
+
+  yield* Scope.addFinalizer(
+    scope,
+    Effect.gen(function* () {
+      yield* lockTransition(
+        Effect.sync(() => {
+          closed = true;
+        }),
+      );
+      yield* Scope.close(workers, Exit.void);
+
+      for (const active of entries.values()) {
+        active.snapshot = undefined;
+        yield* active.publish(true);
+      }
+
+      for (const tx of pending) yield* tx.shutdown;
+
+      entries.clear();
+      replicas.clear();
+      pending = [];
+      yield* PubSub.shutdown(commits);
+    }),
+  );
+
+  return {
+    entry,
+    watch,
+    mutate,
+    status,
+    commits: Stream.fromPubSub(commits),
+    settled: lock.withPermit(Effect.void),
+    start,
+    latest: () => latest,
+    inspect: (id: string) => replicas.get(id),
+    segments: (txid: string) =>
+      Option.getOrUndefined(Array.findFirst(pending, (tx) => tx.txid === txid))?.dropped,
+  };
+});
+
+export const layer = <G extends Streamsy.Group>(
+  options: Options<G>,
+): Layer.Layer<Engine, never, Streamsy.Services<G>> => Layer.effect(Engine, makeEngine(options));

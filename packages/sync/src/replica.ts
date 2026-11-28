@@ -14,8 +14,8 @@ export type Writes = Map<string, Write>;
 export interface ReplicaSource {
   readonly state: Input;
   readonly id: string;
-  readonly head: Effect.Effect<HeadResult, unknown>;
-  readonly follow: Stream.Stream<Streams.Batch<StateItem>, unknown>;
+  readonly head: Effect.Effect<HeadResult, Streams.HeadFailure>;
+  readonly follow: Stream.Stream<Streams.Batch<StateItem>, Streams.FollowFailure>;
 }
 
 export class Replica {
@@ -28,6 +28,7 @@ export class Replica {
   failure: Failure | undefined;
   follower: Fiber.Fiber<void> | undefined;
   idle: Fiber.Fiber<void> | undefined;
+  lease = 0;
 
   constructor(readonly source: ReplicaSource) {
     const { state } = source;
