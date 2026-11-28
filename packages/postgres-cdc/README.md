@@ -42,7 +42,7 @@ docker compose rm -sf postgres-logical
 The root compose service `postgres-logical` is bound to 127.0.0.1:54339 and is
 not started by `bun run db:up`. Postgres tests create `projects`, `labels`,
 `slice1_publication` and `slice1_slot`, plus isolated `slice2_*` recovery,
-`slice3_*` projection, `binary_check*`, `row_types*` and `txid_*` fixtures, and clean up their SQL objects. They refuse other
+`slice3_*` projection, `slice5_*` View, `binary_check*`, `row_types*` and `txid_*` fixtures, and clean up their SQL objects. They refuse other
 database URLs. Set `STREAMSY_PG_LOGICAL_RESTART=1` to also run the test that
 restarts the `postgres-logical` container; CI does not run it.
 `STREAMSY_PG_LOGICAL_SCRATCH` can select a directory for the temporary SQLite
@@ -191,14 +191,17 @@ periodic ACK timer are disabled.
 - Filters, partition routing, multiple connectors writing the same output, table
   layout and non-Bun hosts are outside the tested contract.
 
-## Consumer projection example
+## Read the output with a View
 
-[Project counts](examples/project-counts.ts) folds CDC rows into `byStatus`, a
-project count per status, with `@streamsy/projection`. Its input table has
-`id int primary key, status text NOT NULL`. Pass `example.Projects.at({})` as the
-connector's `output`. The [Postgres test](test/postgres/projection.test.ts) runs
-the connector and projection on shared storage and compares the aggregate with
-Postgres after inserts, updates, deletes, a primary-key move and truncate.
+[Task counts](examples/task-counts.ts) declares `AppDb` with `projects`, `tasks`
+and a `Streamsy.frontier` collection, passes `AppDb.at({})` as the connector's
+`output`, and counts tasks per project with a `View.live` reader from
+`@streamsy/views`. A View reads only the collections it names, so the frontier
+collection can stay declared. A View does not forward frontier rows. The
+[View test](test/postgres/view.test.ts) runs the example against Postgres and
+compares the counts with Postgres after the snapshot, inserts, primary-key moves,
+a delete and a TRUNCATE. The [Projection test](test/postgres/projection.test.ts)
+does the same with a `@streamsy/projection` fold.
 
 ## Development
 
