@@ -1,0 +1,389 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { Client } from "pg";
+import { BunHttpServer } from "@effect/platform-bun";
+import { DurableState, MemoryStorage, StreamAddress } from "@streamsy/core";
+import { routes, Streams } from "@streamsy/core/protocol";
+import { RemoteStreams } from "@streamsy/core/remote";
+import { Serve } from "@streamsy/serve";
+import { BunStorage } from "@streamsy/storage/bun";
+import { PostgresCdc, consume, type CdcConfig } from "@streamsy/postgres-cdc";
+import {
+  Array,
+  Effect,
+  Layer,
+  ManagedRuntime,
+  Option,
+  Schema,
+  Stream,
+  SubscriptionRef,
+  String,
+  Order,
+} from "effect";
+import { FetchHttpClient, HttpServer } from "effect/http";
+import { dataAddress, type Event } from "../../src/changes.ts";
+import type { Row } from "../../src/config.ts";
+import { PgAdmin, adminLayer } from "../../src/admin.ts";
+import { CdcOutput, outputLayer } from "../../src/output.ts";
+import { encodePosition } from "../../src/position.ts";
+import { config as fixtureConfig, projects, relation, begin, commit } from "../fixtures.ts";
+
+const url = process.env.PGCDC_URL;
+
+const scratch = process.env.PGCDC_SCRATCH ?? join(import.meta.dir, "../../.test-data");
+
+const publication = "slice1_publication";
+
+const slot = "slice1_slot";
+
+const config: CdcConfig = {
+  url: url ?? "",
+  publication,
+  slot,
+  pageSize: 1,
+  tables: [{ name: "projects" }, { name: "labels" }],
+};
+
+const address = dataAddress(`pg.${publication}`, [projects, { ...projects, name: "labels" }]);
+
+const rawAddress = StreamAddress.json(address.id, { schema: Schema.Json });
+
+const integration = describe.skipIf(!url);
+
+integration("real Postgres snapshot, live changes, persistent restart and reconnect", () => {
+  let sql = new Client({ connectionString: url });
+  let directory: string;
+  let runtime: ReturnType<typeof start> | undefined;
+
+  const start = (filename: string) => {
+    const storage = BunStorage.layerProtocol({ client: { filename } });
+
+    return ManagedRuntime.make(PostgresCdc.layer(config).pipe(Layer.provideMerge(storage)));
+  };
+
+  const ready = (current: ReturnType<typeof start>) =>
+    current.runPromise(
+      Effect.gen(function* () {
+        const cdc = yield* PostgresCdc;
+
+        const status = yield* SubscriptionRef.changes(cdc.status).pipe(
+          Stream.filter((status) => status.phase === "streaming" || status.phase === "failed"),
+          Stream.runHead,
+        );
+
+        if (Option.isNone(status) || status.value.phase === "failed")
+          throw new Error(JSON.stringify(status));
+      }).pipe(Effect.timeout("20 seconds")),
+    );
+
+  const waitForCount = (current: ReturnType<typeof start>, count: number) =>
+    current.runPromise(
+      Streams.follow(address).pipe(
+        Streams.items,
+        Stream.take(count),
+        Stream.runDrain,
+        Effect.timeout("20 seconds"),
+      ),
+    );
+
+  const compareDatabase = async (current: ReturnType<typeof start>) => {
+    const result = await current.runPromise(Streams.collect(address));
+    const state = DurableState.materialize(DurableState.materialized(address), result.items);
+
+    for (const name of ["projects", "labels"]) {
+      const database = (await sql.query(`SELECT * FROM ${name} ORDER BY id`)).rows;
+      expect(
+        Array.sort(
+          Array.fromIterable(state.rows[name]?.values() ?? []),
+          Order.mapInput(Order.Number, (row: Row) => Number(row.id)),
+        ),
+      ).toEqual(database);
+    }
+
+    return result.items;
+  };
+
+  beforeAll(async () => {
+    const source = new URL(config.url);
+
+    if (
+      source.hostname !== "127.0.0.1" ||
+      source.port !== "54339" ||
+      source.pathname !== "/streamsy"
+    )
+      throw new Error(
+        "Integration tests use only the package compose database on 127.0.0.1:54339/streamsy",
+      );
+    await mkdir(scratch, { recursive: true });
+    directory = await mkdtemp(join(scratch, "sqlite-"));
+    sql.on("error", () => {});
+    await sql.connect();
+    await sql.query(
+      `SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name = '${slot}'`,
+    );
+    await sql.query(`DROP PUBLICATION IF EXISTS ${publication}`);
+    await sql.query("DROP TABLE IF EXISTS projects, labels");
+    await sql.query(
+      "CREATE TABLE projects (id int primary key, name text); CREATE TABLE labels (id int primary key, name text); ALTER TABLE labels REPLICA IDENTITY FULL",
+    );
+    await sql.query(
+      "INSERT INTO projects VALUES (1, 'seed project'), (2, 'seed project two'); INSERT INTO labels VALUES (1, 'seed label')",
+    );
+    await sql.query(`CREATE PUBLICATION ${publication} FOR TABLE projects, labels`);
+  });
+  afterAll(async () => {
+    await runtime?.dispose();
+    await sql.query(
+      `SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name = '${slot}'`,
+    );
+    await sql.query(`DROP PUBLICATION IF EXISTS ${publication}`);
+    await sql.query("DROP TABLE IF EXISTS projects, labels");
+    await sql.end();
+
+    if (directory) await rm(directory, { recursive: true, force: true });
+  });
+  test("unsupported primary keys and filtered publications fail before snapshotting", async () => {
+    await sql.query(
+      "CREATE TABLE slice1_composite (a int, b int, PRIMARY KEY (a, b)); CREATE PUBLICATION slice1_key_check FOR TABLE slice1_composite; CREATE PUBLICATION slice1_filtered FOR TABLE projects WHERE (id > 0)",
+    );
+
+    try {
+      const inspectError = (inspectedPublication: string, name: string) =>
+        Effect.runPromise(
+          Effect.gen(function* () {
+            return yield* (yield* PgAdmin).inspect().pipe(Effect.flip);
+          }).pipe(
+            Effect.provide(
+              adminLayer({
+                url: config.url,
+                slot: config.slot,
+                publication: inspectedPublication,
+                tables: [{ name }],
+              }),
+            ),
+          ),
+        );
+
+      expect(await inspectError("slice1_key_check", "slice1_composite")).toMatchObject({
+        _tag: "UnsupportedKey",
+      });
+      expect(await inspectError("slice1_filtered", "projects")).toMatchObject({
+        _tag: "PublicationMismatch",
+      });
+    } finally {
+      await sql.query(
+        "DROP PUBLICATION slice1_key_check, slice1_filtered; DROP TABLE slice1_composite",
+      );
+    }
+  });
+
+  test("consistent snapshot brackets, live transactions, restart once, then Postgres reconnect", async () => {
+    const filename = join(directory, "state.sqlite");
+    runtime = start(filename);
+    await ready(runtime);
+    const snapshot = await compareDatabase(runtime);
+    expect(snapshot).toHaveLength(5);
+    expect(snapshot[0]).toMatchObject({ headers: { control: "snapshot-start" } });
+    expect(snapshot[4]).toMatchObject({ headers: { control: "snapshot-end" } });
+    const expected: { operation: string; txid: string }[] = [];
+
+    for (const name of ["projects", "labels"]) {
+      for (const [operation, statement] of [
+        ["insert", `INSERT INTO ${name} VALUES (3, 'live')`],
+        ["update", `UPDATE ${name} SET name = 'updated' WHERE id = 3`],
+        ["delete", `DELETE FROM ${name} WHERE id = 3`],
+      ] as const) {
+        await sql.query("BEGIN");
+        const xid = (await sql.query("SELECT pg_current_xact_id()::text AS xid")).rows[0].xid;
+        await sql.query(statement);
+        await sql.query("COMMIT");
+        expected.push({ operation, txid: xid });
+      }
+    }
+
+    await sql.query(
+      "BEGIN; INSERT INTO projects VALUES (4, 'atomic project'); INSERT INTO labels VALUES (4, 'atomic label'); COMMIT",
+    );
+    await waitForCount(runtime, 13);
+    const raw = (await runtime.runPromise(Streams.collect(rawAddress))).items;
+
+    const live = Schema.decodeUnknownSync(
+      Schema.Array(
+        Schema.Struct({
+          headers: Schema.Struct({
+            operation: Schema.String,
+            txid: Schema.String,
+            offset: Schema.String,
+            timestamp: Schema.String,
+          }),
+        }),
+      ),
+    )(raw.slice(5));
+
+    expect(
+      Array.map(live.slice(0, 6), (row) => ({
+        operation: row.headers.operation,
+        txid: row.headers.txid,
+      })),
+    ).toEqual(expected);
+    expect(Array.map(live, (row) => row.headers.offset)).toEqual(
+      Array.sort(
+        Array.map(live, (row) => row.headers.offset),
+        String.Order,
+      ),
+    );
+
+    for (const row of live)
+      expect(new Date(row.headers.timestamp).toISOString()).toBe(row.headers.timestamp);
+    expect(raw[7]).not.toHaveProperty("old_value");
+    expect(raw[10]).toMatchObject({ old_value: { id: 3, name: "updated" } });
+    // A second append with this same seq would be rejected. Both durable rows sharing it prove one transaction append.
+    expect(live[6]?.headers.offset).toBe(live[7]?.headers.offset);
+    expect(live[6]?.headers.txid).toBe(live[7]?.headers.txid);
+    expect(raw[11]).toMatchObject({ type: "projects", value: { id: 4 } });
+    expect(raw[12]).toMatchObject({ type: "labels", value: { id: 4 } });
+    await compareDatabase(runtime);
+
+    for (const name of ["projects", "labels"]) {
+      await sql.query(`UPDATE ${name} SET id = 9 WHERE id = 1`);
+    }
+
+    await waitForCount(runtime, 17);
+    await compareDatabase(runtime);
+    const keyChanges = (await runtime.runPromise(Streams.collect(rawAddress))).items.slice(13);
+    expect(keyChanges).toMatchObject([
+      { type: "projects", key: "1", headers: { operation: "delete" } },
+      { type: "projects", key: "9", value: { id: 9 }, headers: { operation: "update" } },
+      {
+        type: "labels",
+        key: "1",
+        old_value: { id: 1, name: "seed label" },
+        headers: { operation: "delete" },
+      },
+      { type: "labels", key: "9", value: { id: 9 }, headers: { operation: "update" } },
+    ]);
+    expect(keyChanges[0]).not.toHaveProperty("old_value");
+    await runtime.dispose();
+    runtime = undefined;
+    await sql.query("INSERT INTO projects VALUES (5, 'stopped one')");
+    await sql.query("INSERT INTO labels VALUES (5, 'stopped two')");
+    runtime = start(filename);
+    await ready(runtime);
+    await waitForCount(runtime, 19);
+    const restarted = await compareDatabase(runtime);
+    expect(restarted).toHaveLength(19);
+    expect(Array.filter(restarted, (event) => StreamAddress.isControl(event))).toHaveLength(2);
+
+    const retryObserved = runtime.runPromise(
+      Effect.gen(function* () {
+        const cdc = yield* PostgresCdc;
+        yield* SubscriptionRef.changes(cdc.status).pipe(
+          Stream.filter((status) => status.phase === "retrying"),
+          Stream.take(1),
+          Stream.runDrain,
+        );
+      }).pipe(Effect.timeout("20 seconds")),
+    );
+
+    // Only this package's isolated compose project is restarted. The host port stays 54339.
+    const restart = Bun.spawn(["docker", "compose", "-f", "compose.yaml", "restart", "postgres"], {
+      cwd: import.meta.dir + "/../..",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+
+    expect(await restart.exited).toBe(0);
+    await retryObserved;
+    await sql.end();
+
+    const healthy = Bun.spawn(["docker", "compose", "-f", "compose.yaml", "up", "-d", "--wait"], {
+      cwd: import.meta.dir + "/../..",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+
+    expect(await healthy.exited).toBe(0);
+    sql = new Client({ connectionString: url });
+    sql.on("error", () => {});
+    await sql.connect();
+    await sql.query("INSERT INTO projects VALUES (6, 'after reconnect')");
+    // Use a fresh SQL connection for the final comparison and cleanup.
+    await waitForCount(runtime, 20);
+    expect(await compareDatabase(runtime)).toHaveLength(20);
+  }, 60000);
+});
+
+integration("HTTP remote sequence-conflict classification against published serve", () => {
+  test("redelivery is a duplicate with the exact HTTP message and ACK still advances", async () => {
+    const server = ManagedRuntime.make(
+      Serve.layer(routes()).pipe(
+        Layer.provideMerge(MemoryStorage.layerProtocol()),
+        Layer.provideMerge(BunHttpServer.layer({ port: 0, hostname: "127.0.0.1" })),
+      ),
+    );
+
+    let disposeRemote: (() => Promise<void>) | undefined;
+
+    try {
+      const baseUrl = await server.runPromise(
+        Effect.gen(function* () {
+          return HttpServer.formatAddress((yield* HttpServer.HttpServer).address);
+        }),
+      );
+
+      const remoteLayer = RemoteStreams.layerProtocol({ baseUrl }).pipe(
+        Layer.provide(FetchHttpClient.layer),
+      );
+
+      const current = ManagedRuntime.make(
+        outputLayer(fixtureConfig).pipe(Layer.provideMerge(remoteLayer)),
+      );
+
+      disposeRemote = () => current.dispose();
+
+      const messages = [
+        begin,
+        { tag: "insert", relation: relation(projects), new: { id: 1, name: "http" } } as const,
+        commit,
+      ];
+
+      const acks: string[] = [];
+
+      const data = await current.runPromise(
+        Effect.gen(function* () {
+          return yield* (yield* CdcOutput).open([projects]);
+        }),
+      );
+
+      const session = {
+        events: Stream.fromIterable(messages),
+        acknowledge: (lsn: string) =>
+          Effect.sync(() => {
+            acks.push(lsn);
+          }),
+      };
+
+      await current.runPromise(consume(session, data, [projects], 1));
+      const seq = encodePosition({ generation: 1, lsn: "0/120", phase: 1 });
+      const event: Event = StreamAddress.snapshotEnd();
+
+      const message = await current.runPromise(
+        Streams.append(data.address, [event], { seq }).pipe(
+          Effect.flip,
+          Effect.map((error) => error.message),
+        ),
+      );
+
+      console.log(`HTTP AppendConflict exact message: ${JSON.stringify(message)}`);
+      expect(message).toBe("Sequence conflict");
+      await current.runPromise(consume(session, data, [projects], 1));
+      expect(acks).toEqual(["0/120", "0/120"]);
+      expect((await current.runPromise(Streams.collect(data.address))).items).toHaveLength(1);
+      await current.dispose();
+    } finally {
+      await disposeRemote?.();
+      await server.dispose();
+    }
+  });
+});
