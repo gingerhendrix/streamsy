@@ -25,12 +25,12 @@ type Options<C extends Codecs> = {
   readonly idleTimeToLive?: Duration.Input;
 };
 
-interface LiveQuery<Self, Name extends string, A, R> extends UiQuery.Service<
+interface LiveQuery<Self, Name extends string, A extends Schema.Top, R> extends UiQuery.Service<
   Self,
   Name,
   A,
-  SyncResult<R>,
-  Failure
+  Schema.Codec<SyncResult<R>>,
+  typeof Failure
 > {
   readonly liveLayer: Layer.Layer<Self, never, Engine | Registry>;
 }
@@ -135,11 +135,11 @@ export const Query = <Self>() => {
   function define<const Name extends string, const C extends Codecs, const V extends ReaderView>(
     name: Name,
     options: Options<C> & { readonly view: ViewSpec<C, V> },
-  ): LiveQuery<Self, Name, UiQuery.Service.ArgsType<C>, Rows<{ readonly rows: V }>["rows"]>;
+  ): LiveQuery<Self, Name, UiQuery.Service.ArgsSchema<C>, Rows<{ readonly rows: V }>["rows"]>;
   function define<const Name extends string, const C extends Codecs, const V extends Views>(
     name: Name,
     options: Options<C> & { readonly views: ViewSpec<C, V> },
-  ): LiveQuery<Self, Name, UiQuery.Service.ArgsType<C>, Rows<V>>;
+  ): LiveQuery<Self, Name, UiQuery.Service.ArgsSchema<C>, Rows<V>>;
   function define<const Name extends string, const C extends Codecs>(
     name: Name,
     options: Options<C> &

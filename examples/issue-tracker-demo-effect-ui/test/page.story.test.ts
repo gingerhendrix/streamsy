@@ -43,7 +43,8 @@ describe("the workspace read", () => {
     Effect.gen(function* () {
       const s = yield* live;
       s.props({ ...props, workspaceId: "team-1" });
-      expect(AsyncResult.isInitial(s.queries.workspace)).toBe(true);
+      // Effect UI keeps the last workspace while the new read loads.
+      expect(s.queries.workspace.waiting).toBe(true);
       s.loaded("workspace", workspaceResult([]));
       expect(s.model.confirmedCounts.issueCountByProject).toEqual({});
     }),

@@ -382,7 +382,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@effect/platform-browser": "4.1.5",
-        "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@87a704b",
+        "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@ce02e79",
         "@streamsy/core": "workspace:*",
         "@streamsy/issue-tracker-demo-contract": "workspace:*",
         "@streamsy/sync": "workspace:*",
@@ -757,7 +757,7 @@
       },
       "devDependencies": {
         "@effect/platform-bun": "4.1.5",
-        "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@87a704b",
+        "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@ce02e79",
         "@streamsy/projection": "workspace:*",
         "@streamsy/serve": "workspace:*",
         "@streamsy/storage": "workspace:*",
@@ -825,7 +825,7 @@
         "@cloudflare/workers-types": "4.20251228.0",
         "@effect/platform-bun": "4.1.5",
         "@effect/sql-sqlite-bun": "4.1.5",
-        "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@87a704b",
+        "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@ce02e79",
         "@streamsy/core": "workspace:*",
         "@streamsy/projection": "workspace:*",
         "@streamsy/serve": "workspace:*",
@@ -989,7 +989,7 @@
 
     "@effect/tsgo-win32-x64": ["@effect/tsgo-win32-x64@0.53.4", "", { "os": "win32", "cpu": "x64" }, "sha512-JhGPuxARi/U0ZB0iKVOsh3HvVhHvQ3cc3XisRo4Fn8ff4VsEeWOZ5/nvhNNvTc22qCzv9l4Yx6D+FFoIt4JgPw=="],
 
-    "@effect/ui": ["@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@87a704b", { "peerDependencies": { "effect": "^4.1.4" } }, "sha512-wiZ/TVbVGpkRoW/Js2x4OhnQiLvCYOw8DOmObSHYM8mhcbxyqFW0RmMrCKtd+iPqMoPTVp4ugIOWDYVQELOpHA=="],
+    "@effect/ui": ["@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@ce02e79", { "peerDependencies": { "effect": "^4.1.4" } }, "sha512-I2bORC0NxOJmWhRhqWgkxJRlOlkDKbw5ikhTq+x6Jtl3xM+WJy7N43/Xx65z31gw+5VFzTjrFdNxFGXEwi1tOQ=="],
 
     "@effect/vitest": ["@effect/vitest@4.1.5", "", { "peerDependencies": { "effect": "^4.1.5", "vitest": ">=5.0.0 <6.0.0" } }, "sha512-18u1013wkJtSelk1ZYLc/5aUnluTQyDfi2hAemkJW1GQ9qXw4mtPSiSf0AXZPhesmGCvG1Dk2C4JYD2sz+R72w=="],
 
