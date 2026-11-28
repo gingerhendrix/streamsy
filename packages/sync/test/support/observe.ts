@@ -3,7 +3,7 @@ import { Array, Effect, Option, Predicate, Stream, SubscriptionRef } from "effec
 import {
   // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- This fixture instruments the same engine as the public layer.
   makeEngine,
-  type Commit,
+  type CommitDiagnostics as Commit,
   type Instrumentation,
   type Options,
   type TransitionStat,
@@ -21,7 +21,7 @@ export const observeEngine = Effect.fn("SyncTest.observeEngine")(function* <
   const seeds: Array<Parameters<NonNullable<Instrumentation["onSeed"]>>[0]> = [];
   const notifications = yield* SubscriptionRef.make(Option.none<Commit>());
 
-  const engine = yield* makeEngine(options, {
+  const made = yield* makeEngine(options, {
     onTransition: (stat) => transitions.push(stat),
     onSeed: (seed) => seeds.push(seed),
     onCommit: (commit) => {
@@ -30,6 +30,9 @@ export const observeEngine = Effect.fn("SyncTest.observeEngine")(function* <
     },
     follow: hooks?.follow,
   });
+
+  const { service, ...internals } = made;
+  const engine = { ...service, ...internals };
 
   const until = (predicate: (commit: Commit) => boolean) =>
     SubscriptionRef.changes(notifications).pipe(

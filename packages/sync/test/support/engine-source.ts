@@ -2,7 +2,7 @@
 import { Streamsy } from "@streamsy/core";
 import { Array, Deferred, Effect, Exit, Schema } from "effect";
 import { Sync } from "../../src/index.ts";
-import type { Commit } from "../../src/engine.ts";
+import type { CommitDiagnostics as Commit } from "../../src/engine.ts";
 import { pageViews, Workspaces } from "./schema.ts";
 import { IssueRejected } from "./server.ts";
 import { Recorded, type Change } from "./recorded.ts";
@@ -16,7 +16,7 @@ export const page = Sync.query({
 
 export const streams = Streamsy.group(Workspaces);
 
-export type Rows = ReturnType<Effect.Success<ReturnType<typeof page.open>>["rows"]>;
+export type Rows = typeof page extends Sync.Query<infer _A, infer B> ? B : never;
 
 export interface Committed {
   readonly offset: string;

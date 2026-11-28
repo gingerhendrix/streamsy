@@ -25,7 +25,8 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { expect, test } from "vitest";
-import { makeEngine, type Instrumentation } from "../src/engine.ts";
+import { type CommitDiagnostics, makeEngine, type Instrumentation } from "../src/engine.ts";
+import { QueryInternals } from "../src/query.ts";
 import { Sync } from "../src/testing.ts";
 
 const Item = Schema.Struct({ id: Schema.String, total: Schema.Finite });
@@ -213,6 +214,7 @@ test("optimistic can open a replica and replay after its first catch-up", () =>
 
       const mutate = Sync.mutation({
         name: "open-from-mutation",
+        error: Schema.Never,
         optimistic: (tx) => {
           const { item } = tx.at(Items, params);
           initialReadings.push(item.get("i1")?.total);
@@ -291,17 +293,22 @@ test("engine scope close interrupts lingering workers before the Views host is d
 
       let circuitCloses = 0;
 
-      const tracked = {
+      const internals = all[QueryInternals];
+
+      const tracked: typeof all = {
         ...all,
-        open: (...args: Parameters<typeof all.open>) =>
-          all.open(...args).pipe(
-            Effect.map((circuit) => ({
-              ...circuit,
-              close: Effect.sync(() => {
-                circuitCloses++;
-              }).pipe(Effect.andThen(circuit.close)),
-            })),
-          ),
+        [QueryInternals]: {
+          ...internals,
+          open: (...args) =>
+            internals.open(...args).pipe(
+              Effect.map((circuit) => ({
+                ...circuit,
+                close: Effect.sync(() => {
+                  circuitCloses++;
+                }).pipe(Effect.andThen(circuit.close)),
+              })),
+            ),
+        },
       };
 
       const entry = yield* engine.entry(tracked, params);
@@ -374,11 +381,26 @@ const failingReader = (
     Effect.map(Items, (state) => ({ ...state, wire: { ...state.wire, ...decorate(state.wire) } })),
   ).pipe(Layer.provide(MemoryStorage.layer(streams)));
 
+/** Sync.layer that offers each commit, with its diagnostics, to `commits`. */
+const instrumented = (
+  options: Sync.Options<typeof streams>,
+  commits: Queue.Queue<CommitDiagnostics>,
+) =>
+  Layer.effect(
+    Sync.Engine,
+    Effect.map(
+      makeEngine(options, { onCommit: (commit) => void Queue.offerUnsafe(commits, commit) }),
+      (made) => made.service,
+    ),
+  );
+
 test("reports offline during retries and confirms a pending write on recovery", () =>
   Effect.gen(function* () {
     const resume = yield* Deferred.make<void>();
     const attemptedOffsets: string[] = [];
     let available = false;
+
+    const commits = yield* Queue.unbounded<CommitDiagnostics>();
 
     const wire = failingReader((source) => ({
       readNext: (id, options) =>
@@ -396,15 +418,19 @@ test("reports offline during retries and confirms a pending write on recovery", 
       const engine = yield* Sync.Engine;
       const entry = yield* engine.entry(all, params);
       const confirmed = yield* first(entry);
-      const commits = yield* engine.commits.pipe(Stream.toQueue({ capacity: "unbounded" }));
       yield* Deferred.succeed(resume, undefined);
-      const offline = yield* Queue.take(commits);
+      let offline = yield* Queue.take(commits);
+
+      // Skip the commits of the entry's open and catch-up.
+      while (offline.cause !== "offline") offline = yield* Queue.take(commits);
+
       expect(offline).toMatchObject({ cause: "offline", changed: [] });
       expect(yield* engine.status).toMatchObject({ online: false, lastFailure: undefined });
       expect(yield* first(entry)).toBe(confirmed);
 
       const write = Sync.mutation({
         name: "offline-write",
+        error: Schema.Never,
         optimistic: (tx) => tx.at(Items, params).item.upsert({ id: "i1", total: 2 }),
         send: (_args, { txid }) =>
           Effect.map(put(2, txid), (appended) => Sync.token(Items.at(params), appended)),
@@ -430,7 +456,7 @@ test("reports offline during retries and confirms a pending write on recovery", 
       yield* entry.release;
     }).pipe(
       Effect.provide(
-        Sync.layer({ streams, retry: { follow: Schedule.spaced(50) } }).pipe(
+        instrumented({ streams, retry: { follow: Schedule.spaced(50) } }, commits).pipe(
           Layer.provideMerge(wire),
         ),
       ),
@@ -440,6 +466,7 @@ test("reports offline during retries and confirms a pending write on recovery", 
 test("a retryable head fault ends the follower when its schedule is exhausted", () =>
   Effect.gen(function* () {
     let attempts = 0;
+    const commits = yield* Queue.unbounded<CommitDiagnostics>();
 
     const wire = failingReader(() => ({
       head: () =>
@@ -453,7 +480,6 @@ test("a retryable head fault ends the follower when its schedule is exhausted", 
     yield* Effect.gen(function* () {
       yield* (yield* Items).create(params);
       const engine = yield* Sync.Engine;
-      const commits = yield* engine.commits.pipe(Stream.toQueue({ capacity: "unbounded" }));
       const entry = yield* engine.entry(all, params);
       expect(yield* Queue.take(commits)).toMatchObject({ cause: "offline", changed: [] });
       expect(yield* engine.status).toMatchObject({ online: false, lastFailure: undefined });
@@ -465,10 +491,10 @@ test("a retryable head fault ends the follower when its schedule is exhausted", 
       yield* entry.release;
     }).pipe(
       Effect.provide(
-        Sync.layer({
-          streams,
-          retry: { follow: Schedule.max([Schedule.spaced(50), Schedule.recurs(1)]) },
-        }).pipe(Layer.provideMerge(wire)),
+        instrumented(
+          { streams, retry: { follow: Schedule.max([Schedule.spaced(50), Schedule.recurs(1)]) } },
+          commits,
+        ).pipe(Layer.provideMerge(wire)),
       ),
     );
   }).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise));
@@ -504,6 +530,7 @@ test("a lost follower fails its pending writes and the next acquire opens a new 
       // The answer names an offset that the replica has not reached, so the write stays pending.
       const write = Sync.mutation({
         name: "lost-write",
+        error: Schema.Never,
         optimistic: (tx) => tx.at(Items, params).item.upsert({ id: "i1", total: 2 }),
         send: () => Effect.succeed({ stream: id, offset: "9999999999999999" }),
       });
@@ -560,6 +587,7 @@ test("a refresh reuses unchanged rows and publishes new rows after a row change"
 
       const same = Sync.mutation({
         name: "same-row",
+        error: Schema.Never,
         optimistic: (tx) => tx.at(Items, params).item.upsert({ id: "i1", total: 1 }),
         send: (_args, { txid }) =>
           Effect.andThen(Deferred.await(gate), put(1, txid)).pipe(
@@ -616,6 +644,7 @@ for (const responseFirst of [false, true]) {
 
         const mutate = Sync.mutation({
           name: "txid",
+          error: Schema.Never,
           optimistic: (tx) => tx.at(Items, params).item.upsert({ id: "i1", total: 4 }),
           send: () => Deferred.await(control),
         });
@@ -648,7 +677,7 @@ for (const responseFirst of [false, true]) {
     ));
 }
 
-test("unsupported receipts, defects, and interrupted sends settle with Failure", () =>
+test("defects and interrupted sends settle with Failure", () =>
   withMemory(
     Effect.gen(function* () {
       yield* (yield* Items).create(params);
@@ -657,15 +686,12 @@ test("unsupported receipts, defects, and interrupted sends settle with Failure",
       yield* first(entry);
 
       for (const [send, reason] of [
-        [
-          Effect.succeed(Sync.Receipt.make({ txid: "receipt" })),
-          "receipt confirmation is not supported",
-        ],
         [Effect.die(new Error("send defect")), "Send failed"],
         [Effect.interrupt, "Send failed"],
       ] as const) {
         const mutate = Sync.mutation({
           name: "failed-send",
+          error: Schema.Never,
           optimistic: (tx) => tx.at(Items, params).item.upsert({ id: "i1", total: 4 }),
           send: () => send,
         });
@@ -692,6 +718,7 @@ test("a token that a written replica can never know fails the mutation and rever
       // Items declares no Streamsy.frontier collection, so only its own stream's offsets reach it.
       const foreign = Sync.mutation({
         name: "foreign-token",
+        error: Schema.Never,
         optimistic: (tx) => tx.at(Items, params).item.upsert({ id: "i1", total: 4 }),
         send: () => Effect.succeed({ stream: "events/a", offset: "0000000000000001" }),
       });
@@ -710,6 +737,7 @@ test("a token that a written replica can never know fails the mutation and rever
 
       const either = Sync.mutation({
         name: "foreign-token-or-txid",
+        error: Schema.Never,
         optimistic: (tx) => tx.at(Items, params).item.upsert({ id: "i1", total: 5 }),
         send: (_args, { txid }) =>
           Effect.andThen(Deferred.await(gate), put(5, txid)).pipe(
@@ -796,7 +824,7 @@ test("a throwing optimistic contributes no writes and reports what it threw", ()
       yield* (yield* Items).create(params);
       yield* put(1);
 
-      const engine = yield* makeEngine(
+      const { service: engine, start } = yield* makeEngine(
         { streams },
         {
           onOptimisticFailure: (event) => reported.push(event),
@@ -824,8 +852,14 @@ test("a throwing optimistic contributes no writes and reports what it threw", ()
           `State ${Labels.key} is missing from Sync.layer`,
         ],
       ] as const) {
-        const mutation = Sync.mutation({ name, optimistic, send: () => Deferred.await(gate) });
-        const started = yield* engine.start(mutation, {});
+        const mutation = Sync.mutation({
+          name,
+          error: Schema.Never,
+          optimistic,
+          send: () => Deferred.await(gate),
+        });
+
+        const started = yield* start(mutation, {});
         const status = yield* engine.status;
 
         expect(status.pending.at(-1)).toMatchObject({ txid: started.txid, mutation: name });

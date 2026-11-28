@@ -19,7 +19,7 @@ import {
 } from "effect";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { Sync } from "../src/index.ts";
-import type { Commit } from "../src/engine.ts";
+import type { CommitDiagnostics as Commit } from "../src/engine.ts";
 import { page, streams, type Rows } from "./support/engine-source.ts";
 import { observeEngine } from "./support/observe.ts";
 import { type Issue, Workspaces, workspaceViews } from "./support/schema.ts";
@@ -182,6 +182,7 @@ const StartIssue: Sync.Mutation<
   IssueRejected
 > = {
   name: "start-issue",
+  error: IssueRejected,
   optimistic: (tx, { workspaceId, id }) => {
     const ws = tx.at(Workspaces, { workspaceId });
     const it = ws.issue.get(id);
@@ -262,6 +263,7 @@ const RenameIssue: Sync.Mutation<
   IssueRejected
 > = {
   name: "rename-issue",
+  error: IssueRejected,
   optimistic: (tx, { workspaceId, id, title }) =>
     tx.at(Workspaces, { workspaceId }).issue.update(id, { title }),
   send: ({ workspaceId, id, title, gate, began }, { txid }) =>
@@ -318,6 +320,7 @@ const DirectRename: Sync.Mutation<
   IssueRejected
 > = {
   name: "direct-rename",
+  error: IssueRejected,
   optimistic: (tx, { workspaceId, id, title }) =>
     tx.at(Workspaces, { workspaceId }).issue.update(id, { title }),
   send: ({ workspaceId, id, title }, { txid }) =>
@@ -409,6 +412,7 @@ const RenameBoth: Sync.Mutation<
   IssueRejected
 > = {
   name: "rename-both",
+  error: IssueRejected,
   optimistic: (tx, { a, b, title }) => {
     tx.at(Workspaces, { workspaceId: a }).issue.update("i1", { title });
     tx.at(Workspaces, { workspaceId: b }).issue.update("i1", { title });

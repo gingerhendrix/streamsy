@@ -33,15 +33,23 @@ export interface QueryCircuit<A> extends Pick<LocalCircuit<Views>, "apply" | "cl
   readonly rows: () => A;
 }
 
-export interface Query<A, B> {
-  readonly name: string;
-  readonly args: ArgCodecs;
+/** The engine's access to a query. The symbol is not exported from the package. */
+export const QueryInternals: unique symbol = Symbol.for("@streamsy/sync/Query");
+
+export interface QueryInternals<A, B> {
   readonly inputs: ReadonlyMap<Input, ReadonlySet<string>>;
   readonly open: (
     host: LocalHost,
     args: A,
     seed: Iterable<SeedRow>,
   ) => Effect.Effect<QueryCircuit<B>, ViewFault | ViewDataFault>;
+}
+
+/** A query built by `Sync.query`. Pass it to `Sync.Engine` to read its views. */
+export interface Query<A, B> {
+  readonly name: string;
+  readonly args: ArgCodecs;
+  readonly [QueryInternals]: QueryInternals<A, B>;
 }
 
 export type ViewSpec<C extends ArgCodecs, V> = V | ((params: Expressions<NoInfer<C>>) => V);
@@ -98,14 +106,16 @@ export function query<C extends ArgCodecs>(
   return {
     name: definition.name,
     args: definition.args,
-    inputs,
-    open: (host, args, seed) =>
-      local.open(host, args, { seed }).pipe(
-        Effect.map((circuit) => ({
-          ...circuit,
-          // Keep the single-view output in the same shape at every result.
-          rows: () => (single ? circuit.rows().rows : circuit.rows()),
-        })),
-      ),
+    [QueryInternals]: {
+      inputs,
+      open: (host, args, seed) =>
+        local.open(host, args, { seed }).pipe(
+          Effect.map((circuit) => ({
+            ...circuit,
+            // Keep the single-view output in the same shape at every result.
+            rows: () => (single ? circuit.rows().rows : circuit.rows()),
+          })),
+        ),
+    },
   };
 }

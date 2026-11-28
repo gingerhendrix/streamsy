@@ -20,7 +20,6 @@ import {
   Exit,
   Layer,
   Option,
-  Predicate,
   PubSub,
   Record,
   Schedule,
@@ -35,19 +34,30 @@ import { type Confirmation, reached, unknowable } from "./confirm.ts";
 import { Failure } from "./failure.ts";
 import type { Answer, Mutation, Settled } from "./mutation.ts";
 import { difference, type Pending, replay } from "./overlay.ts";
-import type { Query, Result } from "./query.ts";
+import { type Query, QueryInternals, type Result } from "./query.ts";
 import { Replica, type ReplicaSource } from "./replica.ts";
 import type { Status } from "./status.ts";
 import { collectionKey, type KeyChange, type StateItem } from "./table.ts";
 
+/** One published engine state. */
 export interface Commit {
   readonly seq: number;
-  readonly cause: string;
-  readonly at: number;
+  /** The `EntryHandle.key` of each entry with a new result or failure. */
   readonly changed: ReadonlyArray<string>;
+  /** The txids of the pending transactions, in log order. */
   readonly pending: ReadonlyArray<string>;
-  readonly skipped: ReadonlyArray<string>;
   readonly offsets: Readonly<Record<string, string>>;
+}
+
+/** A commit with the transition's diagnostics, for `Instrumentation.onCommit`. */
+export interface CommitDiagnostics extends Commit {
+  /** The transition's cause, for example `server`, `online` or `apply <txid>`. */
+  readonly cause: string;
+  /** `performance.now()` at publish. */
+  readonly at: number;
+  /** The txids of pending transactions whose last replay updated a missing row. */
+  readonly skipped: ReadonlyArray<string>;
+  /** The number of keyed input changes the transition sent to circuits. */
   readonly written: number;
 }
 
@@ -103,7 +113,7 @@ export interface TransitionStat {
 }
 
 export interface Instrumentation {
-  readonly onCommit?: (commit: Commit) => void;
+  readonly onCommit?: (commit: CommitDiagnostics) => void;
   readonly onTransition?: (stat: TransitionStat) => void;
   readonly onSeed?: (seed: {
     readonly entry: string;
@@ -205,7 +215,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
 
   let pending: Pending[] = [];
   let lastFailure: Failure | undefined;
-  let latest: Commit | undefined;
+  let latest: CommitDiagnostics | undefined;
   let sequence = 0;
   let epoch = 0;
   let entryId = 0;
@@ -675,21 +685,24 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
     ) {
       const commit: Commit = {
         seq: ++sequence,
-        cause,
-        at: performance.now(),
         changed: changedEntries,
         pending: pendingNow,
+        offsets: after,
+      };
+
+      latest = {
+        ...commit,
+        cause,
+        at: performance.now(),
         skipped: Array.map(
           Array.filter(pending, (tx) => tx.skipped),
           (tx) => tx.txid,
         ),
-        offsets: after,
         written,
       };
 
-      latest = commit;
       yield* PubSub.publish(commits, commit);
-      diagnostics?.onCommit?.(commit);
+      diagnostics?.onCommit?.(latest);
       publishMs = diagnostics === undefined ? 0 : performance.now() - publishAt;
     }
 
@@ -760,10 +773,12 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
         if (acquired === undefined) {
           const sources = new Map<Replica, ReadonlySet<string>>();
 
-          for (const state of query.inputs.keys())
+          const { inputs } = query[QueryInternals];
+
+          for (const state of inputs.keys())
             if (!wires.has(state.key)) return yield* missingState(state);
 
-          for (const [state, collections] of query.inputs) {
+          for (const [state, collections] of inputs) {
             const params = Record.map(state.paramCodecs, (_codec, key) => args[key]);
             sources.set(locate(state, params), collections);
           }
@@ -802,8 +817,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
           }),
         );
 
-        type Rows =
-          Effect.Success<ReturnType<typeof query.open>> extends { rows: () => infer B } ? B : never;
+        type Rows = typeof query extends Query<infer _A, infer B> ? B : never;
 
         // SAFETY: Entry sharing requires the same query object, so its result type matches.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The registry erases heterogeneous result types.
@@ -828,7 +842,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
     const fail = (failure: Failure) =>
       transition(events.Failed({ tx, failure, settle: Deferred.fail(done, failure) }));
 
-    const accepts = mutation.error === undefined ? () => true : Schema.is(mutation.error);
+    const accepts = Schema.is(mutation.error);
 
     const attempt = Effect.suspend(() => mutation.send(args, { txid: tx.txid })).pipe(
       Effect.tapError((error) =>
@@ -842,13 +856,8 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
         Effect.exit,
         Effect.flatMap(
           Exit.match({
-            onSuccess: (answer) => {
-              const confirmations = confirmationsOf(answer);
-
-              return Array.some(confirmations, Predicate.isTagged("Receipt"))
-                ? fail(new Failure({ reason: "receipt confirmation is not supported" }))
-                : transition(events.Answer({ tx, confirmations }));
-            },
+            onSuccess: (answer) =>
+              transition(events.Answer({ tx, confirmations: confirmationsOf(answer) })),
             onFailure: (cause) => {
               const error = Cause.findErrorOption(cause);
 
@@ -996,12 +1005,15 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
   );
 
   return {
-    entry,
-    watch,
-    mutate,
-    status,
-    commits: Stream.fromPubSub(commits),
-    settled,
+    service: Engine.of({
+      entry,
+      watch,
+      mutate,
+      status,
+      commits: Stream.fromPubSub(commits),
+      settled,
+    }),
+    // Tests and the bench drive and inspect the engine through these. They stay off the service.
     start,
     latest: () => latest,
     inspect: (id: string) => replicas.get(id),
@@ -1012,9 +1024,16 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
 
 export const layer = <G extends Streamsy.Group>(
   options: Options<G>,
-): Layer.Layer<Engine, never, Streamsy.Services<G>> => Layer.effect(Engine, makeEngine(options));
+): Layer.Layer<Engine, never, Streamsy.Services<G>> =>
+  Layer.effect(
+    Engine,
+    Effect.map(makeEngine(options), (made) => made.service),
+  );
 
 export const layerForMemory = <G extends Streamsy.Group>(
   options: Options<G>,
 ): Layer.Layer<Engine, never, Streamsy.Services<G>> =>
-  Layer.effect(Engine, makeEngine(options, undefined, true));
+  Layer.effect(
+    Engine,
+    Effect.map(makeEngine(options, undefined, true), (made) => made.service),
+  );

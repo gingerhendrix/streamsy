@@ -23,6 +23,7 @@ export const Recorded: Sync.Mutation<
   IssueRejected
 > = {
   name: "recorded",
+  error: IssueRejected,
   optimistic: (tx, { workspaceId, changes }) => {
     const collections = tx.at(Workspaces, { workspaceId });
 

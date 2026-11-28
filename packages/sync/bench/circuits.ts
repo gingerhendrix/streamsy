@@ -163,6 +163,7 @@ const measure = Effect.fn("SyncBench.measure")(function* (
 
       const mutation = Sync.mutation({
         name: mode,
+        error: IssueRejected,
         optimistic: (tx) => {
           const table = tx.at(Workspaces, params).issue;
 

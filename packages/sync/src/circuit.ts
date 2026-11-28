@@ -18,7 +18,7 @@ import {
 } from "effect";
 import { Failure } from "./failure.ts";
 import type { Pending } from "./overlay.ts";
-import type { Query, QueryCircuit, Result } from "./query.ts";
+import { type Query, type QueryCircuit, QueryInternals, type Result } from "./query.ts";
 import type { Replica } from "./replica.ts";
 import type { SeedRow } from "./table.ts";
 
@@ -185,5 +185,7 @@ export const createEntry = Effect.fn("Sync.createEntry")(function* <A, B>(
 ) {
   const updates = yield* SubscriptionRef.make<EntryState>(undefined);
 
-  return new Entry(key, query, values, sources, (seed) => query.open(host, args, seed), updates);
+  const open = query[QueryInternals].open;
+
+  return new Entry(key, query, values, sources, (seed) => open(host, args, seed), updates);
 });

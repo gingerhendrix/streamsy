@@ -36,6 +36,7 @@ const listNotes = Sync.query({
 const saveNote = Sync.mutation({
   name: "save-note",
   args: { ...Notes.paramCodecs, id: Schema.String, text: Schema.String },
+  error: Schema.Never,
   optimistic: (tx, { notebook, id, text }) => {
     tx.at(Notes, { notebook }).note.upsert({ id, text });
   },
@@ -66,7 +67,7 @@ export const save = Effect.gen(function* () {
 
 The synchronous `optimistic` function may run repeatedly. Read through `get`, `getMany`, and `list`, and write through `upsert`, `update`, and `delete` on the collections returned by `tx.at(State, params)`. Reads see confirmed rows, earlier pending mutations, and the current run's writes. A missing row makes `update` skip the patch. A throwing run contributes no writes.
 
-A typed error accepted by the mutation's optional `error` schema is a refusal. When the schema is omitted, every typed error is a refusal. Other typed errors are retried with the original `txid`. Use that id as an idempotency key in the write API. While a retry is pending, the transaction is `unknown` and its optimistic rows stay visible. Exhausting retries removes the optimistic changes and returns `Sync.Failure`.
+A typed error accepted by the mutation's required `error` schema is a refusal, and its optimistic rows revert at once. Use `Schema.Never` for a mutation that the server never refuses. Other typed errors are retried with the original `txid`. Use that id as an idempotency key in the write API. While a retry is pending, the transaction is `unknown` and its optimistic rows stay visible. Exhausting retries removes the optimistic changes and returns `Sync.Failure`.
 
 ## Run the engine
 
@@ -84,7 +85,7 @@ Return `Sync.token(address, appendResult)` when a write appends to a Streamsy st
 
 A mutation keeps a segment for each replica it reads or writes. With one token or several, a segment drops once every token known to that replica has reached its offset. A replica that knows none retains a segment it wrote and releases a segment it only read. The mutation settles after all its segments drop.
 
-Return `Sync.Txid.make({ txid })` to confirm from a State change carrying the same `headers.txid`. The replica can see the change before or after the reply. A replica that has yet to see that id treats it as unknown. Return `void` only when the write is already visible, since it releases every segment immediately. A `Receipt` confirmation fails with `Sync.Failure`.
+Return `Sync.Txid.make({ txid })` to confirm from a State change carrying the same `headers.txid`. The replica can see the change before or after the reply. A replica that has yet to see that id treats it as unknown. Return `void` only when the write is already visible, since it releases every segment immediately.
 
 ## Test in memory
 

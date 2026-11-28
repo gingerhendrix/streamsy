@@ -31,7 +31,11 @@ export type Answer = Confirmation | ReadonlyArray<Confirmation> | void;
 export interface Mutation<A, E, R = never> {
   readonly name: string;
   readonly args?: ArgCodecs;
-  readonly error?: Schema.Top;
+  /**
+   * The schema of a refusal. A failure that it accepts reverts the rows at once. The engine
+   * retries every other failure with the same txid. Use `Schema.Never` when nothing is a refusal.
+   */
+  readonly error: Schema.Top;
   readonly optimistic: (tx: Tx, args: A) => void;
   readonly send: (args: A, context: { readonly txid: string }) => Effect.Effect<Answer, E, R>;
 }

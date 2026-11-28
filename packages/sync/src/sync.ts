@@ -1,10 +1,8 @@
 export { Failure } from "./failure.ts";
 
-export { Table, type Applied, type KeyChange } from "./table.ts";
-
 export { Engine, layer, type Commit, type Options } from "./engine.ts";
 
-export { Confirmation, Receipt, Token, Txid, token } from "./confirm.ts";
+export { Confirmation, Token, Txid, token } from "./confirm.ts";
 
 export { mutation, type CollectionTx, type Mutation, type Settled, type Tx } from "./mutation.ts";
 

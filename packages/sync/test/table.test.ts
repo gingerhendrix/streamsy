@@ -14,8 +14,7 @@ import {
   Scope,
   Stream,
 } from "effect";
-import { Sync } from "../src/index.ts";
-import type { Row } from "../src/table.ts";
+import { type Row, Table } from "../src/table.ts";
 import { SqlClient } from "effect/sql";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { Workspaces } from "./support/schema.ts";
@@ -109,12 +108,12 @@ const openSqlTable = (workspaceId: string) =>
     };
   });
 
-/** Follow the real State stream into Sync.Table, recording each applied batch. */
+/** Follow the real State stream into a Table, recording each applied batch. */
 const openMemory = (workspaceId: string) =>
   Effect.gen(function* () {
     const state = yield* Workspaces;
     const params = { workspaceId };
-    const table = new Sync.Table(Workspaces);
+    const table = new Table(Workspaces);
     const seen = { units: 0, cleared: 0, changes: 0, caughtUp: false, applyMs: 0 };
     const head = yield* state.head(params);
 
@@ -179,7 +178,7 @@ const expected = (workspaceId: string) =>
     }),
   );
 
-const tableRows = (table: Sync.Table) =>
+const tableRows = (table: Table) =>
   Array.sort(
     Array.map(table.list(), (row) => `${row.collection}|${row.key}|${canonical(row.value)}`),
     Order.String,

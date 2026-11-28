@@ -12,9 +12,7 @@ export const token = Streamsy.token;
 
 export const Txid = Schema.TaggedStruct("Txid", { txid: Schema.String });
 
-export const Receipt = Schema.TaggedStruct("Receipt", { txid: Schema.String });
-
-export const Confirmation = Schema.Union([Token, Txid, Receipt]);
+export const Confirmation = Schema.Union([Token, Txid]);
 
 export type Confirmation = typeof Confirmation.Type;
 
