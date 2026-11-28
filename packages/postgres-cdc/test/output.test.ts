@@ -1,112 +1,94 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each test provides its own memory host. */
 import { expect, it } from "@effect/vitest";
-import { DurableState, MemoryStorage, StreamAddress } from "@streamsy/core";
-import { Streams } from "@streamsy/core/protocol";
-import { Effect, Layer, Schema } from "effect";
-import { CdcOutput, isSequenceConflict, outputLayer, SlotStatus } from "../src/output.ts";
-import { config, projects } from "./support/fixtures.ts";
+import { AppendConflict, DurableState, StreamId } from "@streamsy/core";
+import { Effect, Option } from "effect";
+import { CdcOutput, isSequenceConflict, Slots, type SlotRecord } from "../src/output.ts";
+import { events, memoryOutput, options, slotRecords, wire } from "./support/fixtures.ts";
 
-it.effect(
-  "output preserves pg operations on the wire while normal State readers materialize them",
-  () =>
-    Effect.gen(function* () {
-      const output = yield* CdcOutput;
-      const data = yield* output.open([projects]);
+it.effect("the output writes upserts through the declaration's bound service", () =>
+  Effect.gen(function* () {
+    const data = yield* (yield* CdcOutput).open;
 
-      const entries = DurableState.changes(data.address, { offset: "pos" }, [
-        DurableState.upsert("projects", { id: 1, name: "wire" }),
-      ]);
+    const items = DurableState.changes(data.address, { offset: "pos" }, [
+      DurableState.upsert("projects", { id: 1, name: "wire" }),
+    ]);
 
-      yield* data.append("pos", entries, ["insert"]);
-
-      const wire = yield* Streams.collect(
-        StreamAddress.json(data.address.id, { schema: Schema.Json }),
-      );
-
-      expect(wire.items).toMatchObject([{ headers: { operation: "insert", offset: "pos" } }]);
-      const decoded = yield* Streams.collect(data.address);
-      expect(decoded.items).toMatchObject([{ headers: { operation: "upsert" } }]);
-      expect(
-        DurableState.materialize(
-          DurableState.materialized(data.address),
-          decoded.items,
-        ).rows.projects?.get("1"),
-      ).toEqual({ id: 1, name: "wire" });
-      yield* output.writeStatus({
-        slot: config.slot,
-        generation: 1,
-        consistentPoint: "0/10",
-        phase: "snapshotting",
-        tables: ["public.projects"],
-      });
-      yield* output.writeStatus({
-        slot: config.slot,
-        generation: 1,
-        consistentPoint: "0/10",
-        phase: "streaming",
-        tables: ["public.projects"],
-      });
-      expect(yield* output.readStatus()).toMatchObject({
-        phase: "streaming",
-        generation: 1,
-        tables: ["public.projects"],
-      });
-    }).pipe(
-      Effect.provide(outputLayer(config).pipe(Layer.provideMerge(MemoryStorage.layerProtocol()))),
-    ),
+    expect(yield* data.append("pos", items)).toBe("appended");
+    expect(yield* wire).toMatchObject([{ headers: { operation: "upsert", offset: "pos" } }]);
+    expect(yield* events).toMatchObject([{ value: { id: 1, name: "wire" } }]);
+  }).pipe(Effect.provide(memoryOutput)),
 );
 
-it("only the pinned sequence-conflict message authorizes duplicate handling", () => {
-  expect(isSequenceConflict("Sequence conflict")).toBe(true);
-  expect(isSequenceConflict("Content type conflict")).toBe(false);
-  expect(isSequenceConflict("Sequence conflict: other cause")).toBe(false);
+it.effect("a repeated Stream-Seq is a duplicate because the conflict reason is sequence", () =>
+  Effect.gen(function* () {
+    const data = yield* (yield* CdcOutput).open;
+
+    const items = DurableState.changes(data.address, { offset: "pos" }, [
+      DurableState.upsert("projects", { id: 1, name: "wire" }),
+    ]);
+
+    expect(yield* data.append("pos", items)).toBe("appended");
+    expect(yield* data.append("pos", items)).toBe("duplicate");
+    expect(yield* events).toHaveLength(1);
+  }).pipe(Effect.provide(memoryOutput)),
+);
+
+it("only an AppendConflict with reason sequence is a duplicate", () => {
+  const id = StreamId.make("pg/changes");
+  const message = "Sequence conflict";
+  expect(isSequenceConflict(new AppendConflict({ id, reason: "sequence", message }))).toBe(true);
+  expect(isSequenceConflict(new AppendConflict({ id, reason: "content-type", message }))).toBe(
+    false,
+  );
+  // A server that does not send stream-conflict-reason gives no reason. That stops the connector.
+  expect(isSequenceConflict(new AppendConflict({ id, message }))).toBe(false);
 });
 
-it.effect("intent, exported point and streaming statuses stay ordered and idempotent", () =>
+it("the slot record stream is the fixed template postgres-cdc/slots/:slot", () => {
+  expect(Slots.template).toBe("postgres-cdc/slots/:slot");
+  expect(Slots.at({ slot: options.slot }).id).toBe("postgres-cdc/slots/changes_slot");
+});
+
+it.effect("intent, exported point and streaming records stay ordered and idempotent", () =>
   Effect.gen(function* () {
     const output = yield* CdcOutput;
+    expect(Option.isNone(yield* output.readRecord)).toBe(true);
 
     const previous = {
-      slot: config.slot,
+      slot: options.slot,
       generation: 1,
       consistentPoint: "0/FFF",
       phase: "streaming",
       tables: ["public.projects"],
-    } satisfies SlotStatus;
+    } satisfies SlotRecord;
 
     const intent = {
       ...previous,
       generation: 2,
       phase: "snapshotting",
       consistentPoint: "",
-    } satisfies SlotStatus;
+    } satisfies SlotRecord;
 
     // The lowest possible exported LSN must still sort above intent.
-    const exported = { ...intent, consistentPoint: "0/0" } satisfies SlotStatus;
-    const streaming = { ...exported, phase: "streaming" } satisfies SlotStatus;
+    const exported = { ...intent, consistentPoint: "0/0" } satisfies SlotRecord;
+    const streaming = { ...exported, phase: "streaming" } satisfies SlotRecord;
 
     for (const saved of [previous, intent, exported, streaming]) {
-      yield* output.writeStatus(saved);
-      yield* output.writeStatus(saved); // Retry after an accepted append with a lost reply.
-      expect(yield* output.readStatus()).toEqual(saved);
+      yield* output.writeRecord(saved);
+      yield* output.writeRecord(saved); // Retry after an accepted append with a lost reply.
+      expect(Option.getOrThrow(yield* output.readRecord)).toEqual(saved);
     }
 
-    yield* output.writeStatus(intent);
-    expect(yield* output.readStatus()).toEqual(streaming);
+    yield* output.writeRecord(intent);
+    expect(Option.getOrThrow(yield* output.readRecord)).toEqual(streaming);
 
-    const statusAddress = StreamAddress.state("pg.changes.__cdc", {
-      collections: { slot: { schema: SlotStatus, key: "slot" } },
-    });
-
-    const items = (yield* Streams.collect(statusAddress)).items;
+    const items = yield* slotRecords;
     expect(items).toHaveLength(4);
     expect(items).toMatchObject([
-      { headers: { offset: "000001-0000000000000fff-1-00000000" } },
+      { key: "changes_slot", headers: { offset: "000001-0000000000000fff-1-00000000" } },
       { headers: { offset: "000002-0000000000000000-0-00000000" } },
       { headers: { offset: "000002-0000000000000000-0-00000001" } },
       { headers: { offset: "000002-0000000000000000-1-00000000" } },
     ]);
-  }).pipe(
-    Effect.provide(outputLayer(config).pipe(Layer.provideMerge(MemoryStorage.layerProtocol()))),
-  ),
+  }).pipe(Effect.provide(memoryOutput)),
 );

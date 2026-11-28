@@ -1,28 +1,77 @@
+import { DurableState, MemoryStorage, StreamAddress, Streamsy } from "@streamsy/core";
+import { Streams, StreamsReader } from "@streamsy/core/protocol";
+import { Array, Effect, Layer, Option, Redacted, Schema } from "effect";
 import type { Pgoutput } from "pg-logical-replication";
-import type { CdcConfig, Table } from "../../src/options.ts";
+import { resolve, type Options, type Table, type TableSpec } from "../../src/options.ts";
+import { outputLayer, Slots } from "../../src/output.ts";
 
-export const config: CdcConfig = {
-  url: "postgres://unused",
+/** The test tables' rows. Undeclared columns are dropped by the schema. */
+export const Row = Schema.Struct({
+  id: Schema.Union([Schema.Finite, Schema.String]),
+  name: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  extra: Schema.optionalKey(Schema.NullOr(Schema.String)),
+});
+
+export type Row = typeof Row.Type;
+
+export class TestDb extends Streamsy.state<TestDb>()("PostgresCdcTest/Db", "pg/changes", {
+  params: {},
+  collections: {
+    projects: { schema: Row, key: "id" },
+    labels: { schema: Row, key: "id" },
+  },
+}) {}
+
+export const output = TestDb.at({});
+
+export const options = {
+  url: Redacted.make("postgres://unused"),
   publication: "changes",
   slot: "changes_slot",
-  tables: [{ name: "projects" }, { name: "labels" }],
-};
+  output,
+} satisfies Options<TestDb, typeof TestDb.collections>;
 
-export const projects: Table = {
-  schema: "public",
-  name: "projects",
-  key: "id",
-  oid: 1,
-  keyTypeOid: 23,
-};
+export const resolved = resolve(options);
 
-export const labels: Table = {
-  schema: "public",
-  name: "labels",
-  key: "id",
-  oid: 2,
-  keyTypeOid: 23,
-};
+const spec = (collection: string): TableSpec =>
+  Option.getOrThrow(Array.findFirst(resolved.tables, (table) => table.collection === collection));
+
+export const projects: Table = { ...spec("projects"), key: "id", oid: 1, keyTypeOid: 23 };
+
+export const labels: Table = { ...spec("labels"), key: "id", oid: 2, keyTypeOid: 23 };
+
+/** Memory storage with the test declaration and the slot record stream bound. */
+export const storage = MemoryStorage.layer(Streamsy.group(TestDb, Slots));
+
+/** The connector output over memory storage. The bound services stay exposed. */
+export const memoryOutput = Layer.unwrap(
+  Effect.gen(function* () {
+    return outputLayer(resolved, yield* TestDb, yield* Slots);
+  }),
+).pipe(Layer.provideMerge(storage));
+
+/** The output stream's decoded events. */
+export const events = Effect.gen(function* () {
+  return (yield* (yield* TestDb).collect({})).items;
+});
+
+/** The output stream's items as stored JSON. */
+export const wire = Effect.gen(function* () {
+  const db = yield* TestDb;
+
+  return (yield* Streams.collect(StreamAddress.json(output.id, { schema: Schema.Json })).pipe(
+    Effect.provideService(StreamsReader, db.wire),
+  )).items;
+});
+
+export const materialize = (
+  items: ReadonlyArray<StreamAddress.CollectionsEvent<typeof TestDb.collections>>,
+) => DurableState.materialize(DurableState.materialized(output), items);
+
+/** The slot record stream's items. */
+export const slotRecords = Effect.gen(function* () {
+  return (yield* (yield* Slots).collect({ slot: options.slot })).items;
+});
 
 export const relation = (table: Table, full = false): Pgoutput.MessageRelation => ({
   tag: "relation",

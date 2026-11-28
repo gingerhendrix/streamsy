@@ -1,49 +1,71 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each test provides its own memory host and test feed. */
 import { expect, it } from "@effect/vitest";
-import {
-  AppendConflict,
-  DurableState,
-  MemoryStorage,
-  StreamAddress,
-  StreamId,
-} from "@streamsy/core";
-import { Streams } from "@streamsy/core/protocol";
-import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Queue, Schema, Stream } from "effect";
-import { consume } from "../src/run.ts";
+import { AppendConflict, DurableState, StreamId } from "@streamsy/core";
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Queue, Stream } from "effect";
+import { consume, type ConsumeOptions } from "../src/consume.ts";
+import { CdcOutput, type DataOutput } from "../src/output.ts";
 import { ReplicationFeed, type Message } from "../src/replication.ts";
 import { TestFeed, testFeedLayer } from "./support/feed.ts";
-import { CdcOutput, outputLayer } from "../src/output.ts";
-import { config, projects, labels, relation, begin, commit } from "./support/fixtures.ts";
+import {
+  begin,
+  commit,
+  events,
+  labels,
+  materialize,
+  memoryOutput,
+  projects,
+  relation,
+  wire,
+} from "./support/fixtures.ts";
+
+const defaults: ConsumeOptions = { maxTransactionChanges: 100000 };
+
+const host = Layer.merge(memoryOutput, testFeedLayer);
+
+const failureOf = <A, E>(exit: Exit.Exit<A, E>) => {
+  expect(Exit.isFailure(exit)).toBe(true);
+
+  if (!Exit.isFailure(exit)) return undefined;
+  expect(Cause.hasDies(exit.cause)).toBe(false);
+
+  return Option.getOrThrow(Cause.findErrorOption(exit.cause));
+};
 
 it.effect(
   "crash after durable append before ACK redelivers through the bounded test feed without adding rows",
   () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const output = yield* CdcOutput;
+        const data = yield* (yield* CdcOutput).open;
         const feed = yield* ReplicationFeed;
         const testFeed = yield* TestFeed;
-        const data = yield* output.open([projects, labels]);
         const session = yield* feed.connect("0/0");
         const appended = yield* Deferred.make<void>();
         const gate = yield* Deferred.make<void>();
-        let outcomes: string[] = [];
+        const outcomes: string[] = [];
 
-        const gated = {
+        const recorded = (extra: Effect.Effect<void> = Effect.void): DataOutput => ({
           ...data,
-          append: (...args: Parameters<typeof data.append>) =>
-            data.append(...args).pipe(
+          append: (seq, items) =>
+            data.append(seq, items).pipe(
               Effect.tap((result) =>
                 Effect.sync(() => {
                   outcomes.push(result);
                 }),
               ),
-              Effect.tap(() => Deferred.succeed(appended, undefined)),
-              Effect.tap(() => Deferred.await(gate)),
+              Effect.tap(() => extra),
             ),
-        };
+        });
 
-        const first = yield* consume(session, gated, [projects, labels], 1).pipe(Effect.forkScoped);
+        const first = yield* consume(
+          session,
+          recorded(
+            Deferred.succeed(appended, undefined).pipe(Effect.andThen(Deferred.await(gate))),
+          ),
+          [projects, labels],
+          1,
+          defaults,
+        ).pipe(Effect.forkScoped);
 
         const messages = [
           begin,
@@ -60,97 +82,70 @@ it.effect(
         yield* Deferred.await(appended);
         expect(yield* Queue.size(testFeed.acknowledgements)).toBe(0);
         yield* Fiber.interrupt(first);
-        expect((yield* Streams.collect(data.address)).items).toHaveLength(2);
+        expect(yield* events).toHaveLength(2);
 
-        const replay = yield* consume(
-          session,
-          {
-            ...data,
-            append: (...args) =>
-              data.append(...args).pipe(
-                Effect.tap((result) =>
-                  Effect.sync(() => {
-                    outcomes.push(result);
-                  }),
-                ),
-              ),
-          },
-          [projects, labels],
-          1,
-        ).pipe(Effect.forkScoped);
+        const replay = yield* consume(session, recorded(), [projects, labels], 1, defaults).pipe(
+          Effect.forkScoped,
+        );
 
         for (const message of messages) yield* testFeed.offer(message);
         expect(yield* Queue.take(testFeed.acknowledgements)).toBe("0/120");
         yield* Fiber.interrupt(replay);
-        const events = (yield* Streams.collect(data.address)).items;
-        expect(events).toHaveLength(2);
+        const items = yield* events;
+        expect(items).toHaveLength(2);
         expect(outcomes).toEqual(["appended", "duplicate"]);
-        expect(
-          DurableState.materialize(
-            DurableState.materialized(data.address),
-            events,
-          ).rows.projects?.get("1"),
-        ).toEqual({ id: 1, name: "project" });
+        expect(materialize(items).rows.projects?.get("1")).toEqual({ id: 1, name: "project" });
       }),
-    ).pipe(
-      Effect.provide(
-        Layer.merge(
-          outputLayer(config).pipe(Layer.provideMerge(MemoryStorage.layerProtocol())),
-          testFeedLayer,
-        ),
-      ),
-    ),
+    ).pipe(Effect.provide(host)),
 );
 
-it.effect("non-sequence append conflicts fail rather than authorizing ACK", () => {
-  const conflict = new AppendConflict({
-    id: StreamId.make("pg.changes"),
-    message: "Content type conflict",
-  });
+for (const reason of [undefined, "content-type"] as const) {
+  it.effect(
+    `an append conflict with reason ${reason ?? "none"} fails rather than authorizing ACK`,
+    () => {
+      const id = StreamId.make("pg/changes");
+      const text = "Sequence conflict";
 
-  return Effect.scoped(
-    Effect.gen(function* () {
-      const feed = yield* ReplicationFeed;
-      const testFeed = yield* TestFeed;
-      const output = yield* CdcOutput;
-      const data = yield* output.open([projects]);
+      const conflict =
+        reason === undefined
+          ? new AppendConflict({ id, message: text })
+          : new AppendConflict({ id, reason, message: text });
 
-      const consumer = yield* consume(
-        yield* feed.connect("0/0"),
-        { ...data, append: () => Effect.fail(conflict) },
-        [projects],
-        1,
-      ).pipe(Effect.forkScoped);
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const feed = yield* ReplicationFeed;
+          const testFeed = yield* TestFeed;
+          const data = yield* (yield* CdcOutput).open;
 
-      for (const message of [
-        begin,
-        { tag: "insert", relation: relation(projects), new: { id: 1 } } as const,
-        commit,
-      ])
-        yield* testFeed.offer(message);
-      const result = yield* Fiber.join(consumer).pipe(Effect.flip);
-      expect(yield* Queue.size(testFeed.acknowledgements)).toBe(0);
+          const consumer = yield* consume(
+            yield* feed.connect("0/0"),
+            { ...data, append: () => Effect.fail(conflict) },
+            [projects],
+            1,
+            defaults,
+          ).pipe(Effect.forkScoped);
 
-      return result;
-    }),
-  ).pipe(
-    Effect.provide(
-      Layer.merge(
-        outputLayer(config).pipe(Layer.provideMerge(MemoryStorage.layerProtocol())),
-        testFeedLayer,
-      ),
-    ),
-    Effect.tap((error) => Effect.sync(() => expect(error).toEqual(conflict))),
+          for (const message of [
+            begin,
+            { tag: "insert", relation: relation(projects), new: { id: 1 } } as const,
+            commit,
+          ])
+            yield* testFeed.offer(message);
+          expect(failureOf(yield* Fiber.await(consumer))).toBe(conflict);
+          expect(yield* Queue.size(testFeed.acknowledgements)).toBe(0);
+        }),
+      ).pipe(Effect.provide(host));
+    },
   );
-});
+}
 
-it.effect("unsigned Postgres transaction IDs retain their provenance past int32 wrap", () =>
+it.effect("unsigned Postgres transaction IDs and commit timestamps reach the change headers", () =>
   Effect.gen(function* () {
-    const output = yield* CdcOutput;
-    const data = yield* output.open([projects]);
+    const data = yield* (yield* CdcOutput).open;
+    const committed: string[] = [];
     yield* consume(
       {
-        events: Stream.fromIterable([
+        events: Stream.fromIterable<Message>([
           { ...begin, xid: -1 },
           { tag: "insert", relation: relation(projects), new: { id: 1 } },
           commit,
@@ -160,13 +155,62 @@ it.effect("unsigned Postgres transaction IDs retain their provenance past int32 
       data,
       [projects],
       1,
+      {
+        ...defaults,
+        onCommit: (lsn) =>
+          Effect.sync(() => {
+            committed.push(lsn);
+          }),
+      },
     );
-    expect((yield* Streams.collect(data.address)).items).toMatchObject([
-      { headers: { txid: "4294967295" } },
+    expect(yield* events).toMatchObject([
+      { headers: { txid: "4294967295", timestamp: "2023-11-14T22:13:20.000Z" } },
     ]);
-  }).pipe(
-    Effect.provide(outputLayer(config).pipe(Layer.provideMerge(MemoryStorage.layerProtocol()))),
-  ),
+    expect(committed).toEqual(["0/120"]);
+  }).pipe(Effect.provide(memoryOutput)),
+);
+
+it.effect("inserts and updates are upserts on the wire, and deletes stay deletes", () =>
+  Effect.gen(function* () {
+    const data = yield* (yield* CdcOutput).open;
+    yield* consume(
+      {
+        events: Stream.fromIterable<Message>([
+          begin,
+          { tag: "insert", relation: relation(projects), new: { id: 1, name: "new" } },
+          {
+            tag: "update",
+            relation: relation(projects),
+            key: null,
+            old: null,
+            new: { id: 1, name: "changed" },
+          },
+          { tag: "delete", relation: relation(projects), key: { id: 1 }, old: null },
+          commit,
+        ]),
+        acknowledge: () => Effect.void,
+      },
+      data,
+      [projects],
+      1,
+      defaults,
+    );
+    expect(yield* wire).toMatchObject([
+      {
+        type: "projects",
+        key: "1",
+        value: { id: 1, name: "new" },
+        headers: { operation: "upsert" },
+      },
+      {
+        type: "projects",
+        key: "1",
+        value: { id: 1, name: "changed" },
+        headers: { operation: "upsert" },
+      },
+      { type: "projects", key: "1", headers: { operation: "delete" } },
+    ]);
+  }).pipe(Effect.provide(memoryOutput)),
 );
 
 for (const [table, full] of [
@@ -178,32 +222,33 @@ for (const [table, full] of [
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const data = yield* (yield* CdcOutput).open([table]);
+          const data = yield* (yield* CdcOutput).open;
           const testFeed = yield* TestFeed;
           const session = yield* (yield* ReplicationFeed).connect("0/0");
           const old = { id: 1, name: "original" };
           const value = { id: 2, name: "moved" };
           yield* data.append(
             "000000",
-            DurableState.changes(data.address, {}, [DurableState.upsert(table.name, old)]),
+            DurableState.changes(data.address, {}, [DurableState.upsert(table.collection, old)]),
           );
-          const appends: Parameters<typeof data.append>[] = [];
+          const appends: string[] = [];
 
           const consumer = yield* consume(
             session,
             {
               ...data,
-              append: (...args) =>
-                data.append(...args).pipe(
+              append: (seq, items) =>
+                data.append(seq, items).pipe(
                   Effect.tap(() =>
                     Effect.sync(() => {
-                      appends.push(args);
+                      appends.push(seq);
                     }),
                   ),
                 ),
             },
             [table],
             1,
+            defaults,
           ).pipe(Effect.forkScoped);
 
           for (const message of [
@@ -222,40 +267,20 @@ for (const [table, full] of [
           expect(yield* Queue.size(testFeed.acknowledgements)).toBe(0);
           yield* Fiber.interrupt(consumer);
           expect(appends).toHaveLength(1);
-          expect(appends[0]?.[2]).toEqual(["delete", "update"]);
-
-          const wire = (yield* Streams.collect(
-            StreamAddress.json(data.address.id, { schema: Schema.Json }),
-          )).items;
-
-          expect(wire.slice(1)).toMatchObject([
-            { headers: { operation: "delete" } },
-            { headers: { operation: "update" } },
-          ]);
-          const events = (yield* Streams.collect(data.address)).items;
-          expect(events).toHaveLength(3);
-          expect(events.slice(1)).toMatchObject([
+          expect((yield* wire).slice(1)).toMatchObject([
             { key: "1", headers: { operation: "delete", txid: "41" } },
             { key: "2", value, headers: { operation: "upsert", txid: "41" } },
           ]);
-          expect(events[1]?.headers.offset).toBe(events[2]?.headers.offset);
+          const items = yield* events;
+          expect(items).toHaveLength(3);
+          expect(items[1]?.headers.offset).toBe(items[2]?.headers.offset);
 
-          if (full) expect(events[1]).toMatchObject({ old_value: old });
-          else expect(events[1]).not.toHaveProperty("old_value");
-          expect([
-            ...(DurableState.materialize(DurableState.materialized(data.address), events).rows[
-              table.name
-            ]?.values() ?? []),
-          ]).toEqual([value]);
+          if (full) expect(items[1]).toMatchObject({ old_value: old });
+          else expect(items[1]).not.toHaveProperty("old_value");
+          const rows = materialize(items).rows;
+          expect([...((full ? rows.labels : rows.projects)?.values() ?? [])]).toEqual([value]);
         }),
-      ).pipe(
-        Effect.provide(
-          Layer.merge(
-            outputLayer(config).pipe(Layer.provideMerge(MemoryStorage.layerProtocol())),
-            testFeedLayer,
-          ),
-        ),
-      ),
+      ).pipe(Effect.provide(host)),
   );
 }
 
@@ -278,7 +303,7 @@ for (const message of [
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const data = yield* (yield* CdcOutput).open([projects]);
+          const data = yield* (yield* CdcOutput).open;
           const testFeed = yield* TestFeed;
 
           const consumer = yield* consume(
@@ -286,30 +311,17 @@ for (const message of [
             data,
             [projects],
             1,
+            defaults,
           ).pipe(Effect.forkScoped);
 
           for (const event of [begin, message, commit]) yield* testFeed.offer(event);
-          const exit = yield* Fiber.await(consumer);
-          expect(Exit.isFailure(exit)).toBe(true);
-
-          if (Exit.isFailure(exit)) {
-            expect(Cause.hasDies(exit.cause)).toBe(false);
-            expect(Option.getOrThrow(Cause.findErrorOption(exit.cause))).toMatchObject({
-              _tag: "UnsupportedKey",
-            });
-          }
-
+          expect(failureOf(yield* Fiber.await(consumer))).toMatchObject({
+            _tag: "UnsupportedKey",
+          });
           expect(yield* Queue.size(testFeed.acknowledgements)).toBe(0);
-          expect((yield* Streams.collect(data.address)).items).toHaveLength(0);
+          expect(yield* events).toHaveLength(0);
         }),
-      ).pipe(
-        Effect.provide(
-          Layer.merge(
-            outputLayer(config).pipe(Layer.provideMerge(MemoryStorage.layerProtocol())),
-            testFeedLayer,
-          ),
-        ),
-      ),
+      ).pipe(Effect.provide(host)),
   );
 }
 
@@ -319,12 +331,13 @@ for (const failMarker of [false, true]) {
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const data = yield* (yield* CdcOutput).open([projects, labels]);
+          const data = yield* (yield* CdcOutput).open;
           const feed = yield* TestFeed;
           const session = yield* (yield* ReplicationFeed).connect("0/0");
           let markers = 0;
 
           const consumer = yield* consume(session, data, [projects, labels], 1, {
+            ...defaults,
             beforeResetAck: () =>
               Effect.sync(() => {
                 markers++;
@@ -354,25 +367,15 @@ for (const failMarker of [false, true]) {
             yield* feed.offer(message);
           const exit = yield* Fiber.await(consumer);
           expect(markers).toBe(1);
-          expect((yield* Streams.collect(data.address)).items).toMatchObject([
+          expect(yield* events).toMatchObject([
             { headers: { control: "reset", offset: "000001-0000000000000120-1-00000000" } },
           ]);
           expect(yield* Queue.size(feed.acknowledgements)).toBe(failMarker ? 0 : 1);
 
-          if (failMarker) {
-            expect(Exit.isFailure(exit)).toBe(true);
-
-            if (Exit.isFailure(exit)) expect(Cause.hasDies(exit.cause)).toBe(false);
-          } else expect(exit).toEqual(Exit.succeed(true));
+          if (failMarker) failureOf(exit);
+          else expect(exit).toEqual(Exit.succeed(true));
         }),
-      ).pipe(
-        Effect.provide(
-          Layer.merge(
-            outputLayer(config).pipe(Layer.provideMerge(MemoryStorage.layerProtocol())),
-            testFeedLayer,
-          ),
-        ),
-      ),
+      ).pipe(Effect.provide(host)),
   );
 }
 
@@ -391,7 +394,7 @@ for (const policy of [
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const data = yield* (yield* CdcOutput).open([projects]);
+          const data = yield* (yield* CdcOutput).open;
           const feed = yield* TestFeed;
           const full = policy.startsWith("toast-full");
           const rel = relation(projects, full);
@@ -416,6 +419,7 @@ for (const policy of [
             data,
             [projects],
             1,
+            defaults,
           ).pipe(Effect.forkScoped);
 
           for (const message of [
@@ -437,41 +441,27 @@ for (const policy of [
             yield* feed.offer(message);
 
           if (fails) {
-            const exit = yield* Fiber.await(consumer);
-            expect(Exit.isFailure(exit)).toBe(true);
-
-            if (Exit.isFailure(exit)) {
-              expect(Cause.hasDies(exit.cause)).toBe(false);
-              expect(Option.getOrThrow(Cause.findErrorOption(exit.cause))).toMatchObject({
-                _tag: policy.startsWith("key-") ? "RelationChanged" : "UnchangedToast",
-                table: "public.projects",
-              });
-            }
-
+            expect(failureOf(yield* Fiber.await(consumer))).toMatchObject({
+              _tag: policy.startsWith("key-") ? "RelationChanged" : "UnchangedToast",
+              table: "public.projects",
+            });
             expect(yield* Queue.size(feed.acknowledgements)).toBe(0);
-            expect((yield* Streams.collect(data.address)).items).toHaveLength(0);
+            expect(yield* events).toHaveLength(0);
           } else {
             expect(yield* Queue.take(feed.acknowledgements)).toBe("0/120");
             yield* Fiber.interrupt(consumer);
-            const events = (yield* Streams.collect(data.address)).items;
-            expect(events).toHaveLength(1);
-            expect(events[0]).toMatchObject({
+            const items = yield* events;
+            expect(items).toHaveLength(1);
+            expect(items[0]).toMatchObject({
               value: policy === "toast-full" ? { id: 1, name: "large" } : { id: 1 },
             });
 
-            if (policy === "dropped") expect(events[0]).not.toHaveProperty("value.name");
+            if (policy === "dropped") expect(items[0]).not.toHaveProperty("value.name");
 
-            if (policy === "added") expect(events[0]).toHaveProperty("value.extra", "new");
+            if (policy === "added") expect(items[0]).toHaveProperty("value.extra", "new");
           }
         }),
-      ).pipe(
-        Effect.provide(
-          Layer.merge(
-            outputLayer(config).pipe(Layer.provideMerge(MemoryStorage.layerProtocol())),
-            testFeedLayer,
-          ),
-        ),
-      ),
+      ).pipe(Effect.provide(host)),
   );
 }
 
@@ -481,7 +471,7 @@ for (const count of [2, 3]) {
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const data = yield* (yield* CdcOutput).open([projects]);
+          const data = yield* (yield* CdcOutput).open;
           const feed = yield* TestFeed;
 
           const consumer = yield* consume(
@@ -504,41 +494,49 @@ for (const count of [2, 3]) {
           if (count === 2) {
             expect(yield* Queue.take(feed.acknowledgements)).toBe("0/120");
             yield* Fiber.interrupt(consumer);
-            expect((yield* Streams.collect(data.address)).items).toHaveLength(2);
+            expect(yield* events).toHaveLength(2);
           } else {
-            const exit = yield* Fiber.await(consumer);
-            expect(Exit.isFailure(exit)).toBe(true);
-
-            if (Exit.isFailure(exit)) {
-              expect(Cause.hasDies(exit.cause)).toBe(false);
-              expect(Option.getOrThrow(Cause.findErrorOption(exit.cause))).toMatchObject({
-                _tag: "TransactionTooLarge",
-                limit: 2,
-                txid: "41",
-              });
-            }
-
+            expect(failureOf(yield* Fiber.await(consumer))).toMatchObject({
+              _tag: "TransactionTooLarge",
+              limit: 2,
+              txid: "41",
+            });
             expect(yield* Queue.size(feed.acknowledgements)).toBe(0);
-            expect((yield* Streams.collect(data.address)).items).toHaveLength(0);
+            expect(yield* events).toHaveLength(0);
           }
         }),
-      ).pipe(
-        Effect.provide(
-          Layer.merge(
-            outputLayer(config).pipe(Layer.provideMerge(MemoryStorage.layerProtocol())),
-            testFeedLayer,
-          ),
-        ),
-      ),
+      ).pipe(Effect.provide(host)),
   );
 }
+
+it.effect("a commit with no mapped change appends nothing and still ACKs", () =>
+  Effect.gen(function* () {
+    const data = yield* (yield* CdcOutput).open;
+    const acknowledged: string[] = [];
+    yield* consume(
+      {
+        events: Stream.fromIterable<Message>([begin, relation(projects), commit]),
+        acknowledge: (lsn) =>
+          Effect.sync(() => {
+            acknowledged.push(lsn);
+          }),
+      },
+      data,
+      [projects],
+      1,
+      defaults,
+    );
+    expect(acknowledged).toEqual(["0/120"]);
+    expect(yield* events).toHaveLength(0);
+  }).pipe(Effect.provide(memoryOutput)),
+);
 
 it.effect(
   "keepalives advance idle WAL but hold at durable commits during transactions and library backlog",
   () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const data = yield* (yield* CdcOutput).open([projects]);
+        const data = yield* (yield* CdcOutput).open;
         const feed = yield* TestFeed;
 
         const consumer = yield* consume(
@@ -546,6 +544,7 @@ it.effect(
           data,
           [projects],
           1,
+          defaults,
         ).pipe(Effect.forkScoped);
 
         const heartbeat = (walEnd: string, caughtUp = true, respond = true) =>
@@ -571,12 +570,5 @@ it.effect(
         expect(yield* Queue.size(feed.acknowledgements)).toBe(0);
         yield* Fiber.interrupt(consumer);
       }),
-    ).pipe(
-      Effect.provide(
-        Layer.merge(
-          outputLayer(config).pipe(Layer.provideMerge(MemoryStorage.layerProtocol())),
-          testFeedLayer,
-        ),
-      ),
-    ),
+    ).pipe(Effect.provide(host)),
 );

@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import fc from "fast-check";
-import { encodePosition, lsnValue } from "../src/position.ts";
+import { encodePosition, lsnHex, lsnValue } from "../src/position.ts";
 
 it("positions preserve tuple order across generations, LSNs, phases and pages", () => {
   const position = fc.record({
@@ -39,4 +39,9 @@ it("positions reject invalid LSNs and overflowing generation/page counters", () 
   expect(() =>
     encodePosition({ generation: 1, lsn: "0/1", phase: 0, page: 0x100000000 }),
   ).toThrow();
+});
+
+it("an LSN as 16 lowercase hex digits is the frontier offset form", () => {
+  expect(lsnHex("0/16B6C50")).toBe("00000000016b6c50");
+  expect(lsnHex("FFFFFFFF/FFFFFFFF")).toBe("ffffffffffffffff");
 });
