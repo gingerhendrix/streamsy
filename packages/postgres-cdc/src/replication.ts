@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Queue, Redacted, Schema, Stream, type Scope } from "effect";
+import { Array, Context, Effect, Layer, Queue, Redacted, Schema, Stream, type Scope } from "effect";
 import { Client } from "pg";
 import {
   LogicalReplicationService,
@@ -38,6 +38,26 @@ export class ReplicationFeed extends Context.Service<
     readonly connect: (lsn: string) => Effect.Effect<FeedSession, PostgresFault, Scope.Scope>;
   }
 >()("@streamsy/postgres-cdc/ReplicationFeed") {}
+
+/**
+ * pgoutput with `binary 'true'`. Postgres then sends each tuple value in its binary
+ * send format where the type has one, and the library's parser keeps those values as
+ * raw bytes for `PgTypes.decode`. Needs a Postgres 14 or later publisher.
+ */
+export class BinaryPgoutputPlugin extends PgoutputPlugin {
+  override start(client: Client, slotName: string, lastLsn: string) {
+    const options = [
+      `proto_version '${this.options.protoVersion}'`,
+      `publication_names '${Array.join(this.options.publicationNames, ",")}'`,
+      `messages '${this.options.messages ?? false}'`,
+      "binary 'true'",
+    ];
+
+    return client.query(
+      `START_REPLICATION SLOT ${quoteIdentifier(slotName)} LOGICAL ${lastLsn} (${Array.join(options, ", ")})`,
+    );
+  }
+}
 
 const SlotResult = Schema.Struct({ consistent_point: Schema.String, snapshot_name: Schema.String });
 
