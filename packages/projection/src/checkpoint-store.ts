@@ -667,13 +667,13 @@ export const advance = (
     ]),
   );
 
-/** Items and terminal outcomes contribute ranges, including zero-length terminal ranges. */
+/** Advances and terminal outcomes contribute ranges, even when no items were decoded. */
 export const rangesOf = (slices: Record<string, Slice<unknown>>): Record<string, Range> =>
   Record.fromEntries(
     Array.map(
       Array.filter(
         Record.toEntries(slices),
-        ([, slice]) => slice.items.length > 0 || slice.closed || slice.gone === true,
+        ([, slice]) => slice.from !== slice.nextOffset || slice.closed || slice.gone === true,
       ),
       ([name, slice]): [string, Range] => [
         name,

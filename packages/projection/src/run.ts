@@ -121,6 +121,7 @@ const step = Effect.fn("Projection.pass")(function* <
       message: `Commit ${projection.commit.name} cannot resume a pinned unit`,
     });
   let batch: Slices<Inputs>;
+  let counts: Record<string, number>;
   let count = 0;
   let due = pending?.due;
   let dueOnly = pending !== undefined && due !== undefined && Record.isEmptyRecord(pending.ranges);
@@ -132,6 +133,7 @@ const step = Effect.fn("Projection.pass")(function* <
   }
 
   if (pending !== undefined) {
+    counts = Record.map(pending.ranges, (range) => range.count);
     const slices: Record<string, Slice<unknown>> = {};
 
     for (const [name, address] of inputEntries(projection.inputs)) {
@@ -157,6 +159,7 @@ const step = Effect.fn("Projection.pass")(function* <
 
     batch = read.slices;
     count = read.items;
+    counts = read.counts;
 
     const terminal = Array.some(
       Record.toEntries<string, Slice<unknown>>(batch),
@@ -164,7 +167,9 @@ const step = Effect.fn("Projection.pass")(function* <
         slice.gone === true || (slice.closed && slice.upToDate && !before.record.closed?.[name]),
     );
 
-    if (count === 0 && !terminal && (due === undefined || !allowEmptyDue))
+    const empty = Record.isEmptyRecord(counts);
+
+    if (empty && !terminal && (due === undefined || !allowEmptyDue))
       return {
         status: Array.every(Record.values<string, Slice<unknown>>(batch), (slice) => slice.closed)
           ? "source-closed"
@@ -176,7 +181,7 @@ const step = Effect.fn("Projection.pass")(function* <
         wakeAt: Option.fromUndefinedOr(before.record.wakeAt),
       };
 
-    dueOnly = count === 0 && !terminal;
+    dueOnly = empty && !terminal;
 
     if (dueOnly) {
       // Closed inputs have already contributed their terminal ranges. A wake alone
@@ -291,7 +296,7 @@ const step = Effect.fn("Projection.pass")(function* <
           name,
           {
             ...range,
-            count: batch[name]?.items.length ?? 0,
+            count: counts[name] ?? 0,
             closed: batch[name]?.closed ?? false,
             upToDate: batch[name]?.upToDate ?? false,
           },

@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Record } from "effect";
 import type { InputMap, Slices } from "./batch.ts";
 import type { Commit } from "./commit.ts";
 import { advance, rangesOf, restore, type Identity } from "./checkpoint-store.ts";
@@ -40,7 +40,7 @@ export const current = Effect.fn("Projection.current")(function* <
   while (true) {
     const page = yield* readInputs(projection.inputs, offsets);
 
-    if (page.items === 0) {
+    if (Record.isEmptyRecord(page.counts)) {
       const snapshot: Snapshot<S, Inputs> = {
         state,
         offsets: offsetsOf<Inputs>({ inputs: offsets }),

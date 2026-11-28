@@ -7,13 +7,13 @@ export type InputMap = Record<string, Streamsy.Address<unknown, unknown>>;
 export type ItemOf<Address> = Address extends StreamAddress.StreamAddress<infer A> ? A : never;
 
 export interface Slice<A> {
-  /** Cursor the read started after. Equal to `nextOffset` when the slice is empty. */
+  /** Cursor the read started after. A page with only skipped State changes can still advance. */
   readonly from: string;
   readonly items: ReadonlyArray<A>;
   /**
    * One storage offset per item, also the read cursor just after that item.
-   * For a non-empty local slice, offsets.at(-1) === nextOffset. Undefined for
-   * non-empty HTTP reads; empty slices always have offsets: [].
+   * A skipped State change has no entry here, so the last item can precede
+   * nextOffset. Undefined when the reader does not provide storage offsets.
    */
   readonly offsets?: ReadonlyArray<string>;
   readonly nextOffset: string;

@@ -1,5 +1,6 @@
 import { Array, Data, Predicate, Record as EffectRecord, Schema } from "effect";
 import { StreamId } from "../schema/index.ts";
+import { changeCodec, controlCodec } from "./state-wire.ts";
 
 /** Omit `offset` and `txid` rather than setting them to `undefined`. */
 export interface StateHeaders {
@@ -117,6 +118,8 @@ export interface StateAddress<
   RE = CollectionsEncodingServices<C>,
 > extends StreamAddress<CollectionsEvent<C>, RD, RE> {
   readonly collections: C;
+  /** Fail typed reads on changes to undeclared collections. */
+  readonly strict?: boolean;
 }
 
 /** The address constructors. Each class owns the `_tag` of one address kind. */
@@ -144,42 +147,11 @@ export function stateChange<A, I, RD, RE, const Type extends string>(options: {
   readonly schema: Schema.Codec<A, I, RD, RE>;
   readonly type: Type;
 }): Schema.Codec<StateChange<A, Type>, StateEncodedChange<I, Type>, RD, RE> {
-  const upsertOperation = Schema.Union([
-    Schema.Literal("upsert"),
-    Schema.Literal("insert").transform("upsert"),
-    Schema.Literal("update").transform("upsert"),
-  ]);
-
-  const headers = {
-    offset: Schema.optionalKey(Schema.String),
-    txid: Schema.optionalKey(Schema.String),
-    timestamp: Schema.optionalKey(Schema.String),
-    from: Schema.optionalKey(Schema.String),
-  };
-
-  return Schema.Union([
-    Schema.Struct({
-      type: Schema.Literal(options.type),
-      key: Schema.String,
-      value: options.schema,
-      headers: Schema.Struct({ operation: upsertOperation, ...headers }),
-    }),
-    Schema.Struct({
-      type: Schema.Literal(options.type),
-      key: Schema.String,
-      old_value: Schema.optionalKey(options.schema),
-      headers: Schema.Struct({ operation: Schema.Literal("delete"), ...headers }),
-    }),
-  ]);
+  return changeCodec(Schema.Literal(options.type), options.schema);
 }
 
 /** The codec for a State control message. It needs no services. */
-export const stateControl: Schema.Codec<StateControl> = Schema.Struct({
-  headers: Schema.Struct({
-    control: Schema.Literals(["snapshot-start", "snapshot-end", "reset"]),
-    offset: Schema.optionalKey(Schema.String),
-  }),
-});
+export const stateControl: Schema.Codec<StateControl> = controlCodec;
 
 /** True for a control message. A change has `headers.operation` and no `headers.control`. */
 export const isControl = <E extends StateEvent<unknown>>(
@@ -219,10 +191,11 @@ export const snapshotEnd = (options: { readonly offset?: string } = {}): StateCo
  * key is the `type` on the wire; each entry gives the value schema and the value
  * field that becomes the event `key`. The codec also decodes and encodes the
  * State control messages `snapshot-start`, `snapshot-end` and `reset`.
+ * Typed reads skip changes to undeclared collections unless `strict` is true.
  */
 export function state<const C extends Collections>(
   id: string,
-  options: { readonly collections: C & ValidCollections<C> },
+  options: { readonly collections: C & ValidCollections<C>; readonly strict?: boolean },
 ): StateAddress<C> {
   const codecs = Array.map(EffectRecord.toEntries(options.collections), ([type, collection]) =>
     stateChange({ schema: collection.schema, type }),
@@ -242,12 +215,16 @@ export function state<const C extends Collections>(
 
   const address = json(id, { schema });
 
-  return new JsonAddress<Omit<StateAddress<C>, "_tag">>({
+  const stateAddress = new JsonAddress<Omit<StateAddress<C>, "_tag">>({
     id: address.id,
     contentType: address.contentType,
     codec: address.codec,
     collections: options.collections,
   });
+
+  if (options.strict !== undefined) Object.assign(stateAddress, { strict: options.strict });
+
+  return stateAddress;
 }
 
 /** Items from one bytes append are joined into one stored message. */

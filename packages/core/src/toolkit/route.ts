@@ -238,6 +238,7 @@ export function state<
   options: {
     readonly params: Codecs & ExactTemplateParams<Template, Codecs>;
     readonly collections: C & StreamAddress.ValidCollections<C>;
+    readonly strict?: boolean;
   },
 ): StateRoute<Params<Codecs>, C, Template> &
   WithPathSchema<Params<Codecs>> &

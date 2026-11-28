@@ -10,7 +10,7 @@ import {
   Schema,
   Stream,
 } from "effect";
-import { DecodeFault, EncodeFault, isRetryableFault, type StreamsFault } from "../fault.ts";
+import { type DecodeFault, EncodeFault, isRetryableFault, type StreamsFault } from "../fault.ts";
 import { ZERO_OFFSET } from "../offset/index.ts";
 import { StreamsReader, StreamsWriter } from "../protocol/tags.ts";
 import type {
@@ -39,6 +39,7 @@ import type {
   ReadNextResult,
 } from "../protocol/results.ts";
 import type { StreamAddress } from "./address.ts";
+import { decodeMessage } from "./read-message.ts";
 
 /** Full toolkit failures, including protocol rejections and infrastructure faults. */
 export type ReadFailure =
@@ -104,7 +105,7 @@ export const append = Effect.fn("Streams.append")(function* <
   const O extends AppendCallOptions = {},
 >(
   address: StreamAddress<A, RD, RE>,
-  items: AppendItems<A, O>,
+  items: AppendItems<NoInfer<A>, O>,
   options?: O,
 ): Effect.fn.Return<AppendResult, AppendFailure<O>, StreamsWriter | RE> {
   const callOptions: AppendCallOptions = options ?? {};
@@ -167,21 +168,11 @@ const decode = Effect.fn("Streams.decode")(function* <A, RD, RE>(
   result: ReadResult | ReadNextResult,
 ) {
   const items = yield* Effect.forEach(result.messages, (message, index) =>
-    Schema.decodeEffect(address.codec)(
-      Predicate.isTagged(address, "Json") ? new TextDecoder().decode(message.data) : message.data,
-    ).pipe(
-      Effect.mapError(
-        (cause) =>
-          new DecodeFault({
-            message: `Cannot decode ${address.id} at read message ${index}`,
-            cause,
-          }),
-      ),
-    ),
+    decodeMessage(address, message, index),
   );
 
   return {
-    items,
+    items: Array.getSomes(items),
     nextOffset: result.nextOffset,
     upToDate: result.upToDate,
     closed: result.closed,
@@ -410,7 +401,8 @@ interface FollowState {
 }
 
 /**
- * Catch up, then wait one readNext at a time, filtering empty open batches.
+ * Catch up, then wait one readNext at a time. A page with stored messages
+ * advances the reader even when all of its State changes are skipped.
  * A read that fails with a retryable transport or storage fault is retried from the same
  * offset, so a restart or network drop yields each item once.
  */
@@ -452,7 +444,7 @@ export function follow<A, RD, RE>(
           const next: FollowState = { offset: batch.nextOffset, live: batch.upToDate, cursor };
 
           return [
-            batch.items.length > 0 || batch.closed ? [batch] : [],
+            result.messages.length > 0 || batch.closed ? [batch] : [],
             batch.closed ? Option.none() : Option.some(next),
           ] as const;
         }),
