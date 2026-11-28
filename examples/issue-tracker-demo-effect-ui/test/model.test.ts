@@ -8,10 +8,10 @@ import {
   issue,
   project,
   props,
-  receivedViews,
+  status,
+  workspaceResult,
   upsertIssue,
   upsertProject,
-  workspaceKey,
 } from "./support.ts";
 
 // Effect UI encodes the Model with its Schema for the message log, history
@@ -21,11 +21,9 @@ const ModelJson = Schema.toCodecJson(Model);
 describe("Model", () => {
   test("a live Model survives the JSON codec", () => {
     const live = Story.start(IssueTrackerPageNoDeps, props)
-      .send(Message.UpdatedIssueTitle({ value: "draft" }))
-      .subscription(
-        workspaceKey(),
-        receivedViews([upsertProject(project), upsertIssue(issue("issue_a"))]),
-      ).model;
+      .loaded("workspace", workspaceResult([upsertProject(project), upsertIssue(issue("issue_a"))]))
+      .loaded("status", status())
+      .send(Message.UpdatedIssueTitle({ value: "draft" })).model;
 
     const json = JSON.parse(JSON.stringify(Schema.encodeUnknownSync(ModelJson)(live)));
 

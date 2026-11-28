@@ -1,57 +1,48 @@
-import { compare } from "@streamsy/core";
-/* oxlint-disable effecttsgo/strict-effect-provide -- Test entry points supply the child process and HTTP services. */
-/* oxlint-disable effecttsgo/global-fetch -- The browser transport probes forward native requests and observe their abort signals. */
+// @vitest-environment node
+/* oxlint-disable effecttsgo/strict-effect-provide -- The smoke tests own the HTTP client, child process and renderer. */
+/* oxlint-disable effecttsgo/global-fetch -- Native requests let these probes control and observe the long polls. */
 import { BunServices } from "@effect/platform-bun";
-import { HtmlScene } from "@effect/ui/html/testing";
-import { Locator, Story } from "@effect/ui/testing";
+import { Component } from "@effect/ui";
+import { HtmlPlay, HtmlScene } from "@effect/ui/html/testing";
+import { Locator, TestHost } from "@effect/ui/testing";
+import { compare } from "@streamsy/core";
+import { Written } from "@streamsy/issue-tracker-demo-contract/api-schema";
 import {
   decodeStateEvents,
   issueStatuses,
 } from "@streamsy/issue-tracker-demo-contract/state-schema";
-import {
-  Written,
-  type CommentInput,
-  type IssueInput,
-  type ProjectInput,
-} from "@streamsy/issue-tracker-demo-contract/api-schema";
 import { spawnServer } from "@streamsy/test-support/server";
 import {
   Array,
   Deferred,
   Effect,
   Exit,
-  Fiber,
   Layer,
   Option,
   Predicate,
   Record,
+  Schema,
   Scope,
-  Stream,
 } from "effect";
+import { AsyncResult } from "effect/reactivity";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
-import { SendWrite } from "../src/command.ts";
 import { Intent } from "../src/domain/intent.ts";
-import { emptyRows, workspaceView } from "../src/domain/workspace.ts";
 import { Message } from "../src/message.ts";
-import type { Model } from "../src/model.ts";
-import { IssueTrackerPageNoDeps } from "../src/page.ts";
+import { IssueTrackerPageNoDeps, pageLayer } from "../src/page.ts";
 import { layerRemote } from "../src/services.ts";
-import { workspaceMessages } from "../src/subscription.ts";
+import { Workspace, Workspaces } from "../src/workspace-views.ts";
 import {
   applyChanges,
   commentsOn,
+  emptyRows,
   issueCountByProject,
   issuesIn,
   statusCounts,
   visibleIssues,
+  workspaceView,
 } from "./selectors.ts";
-import { nth, stamp, withClasses } from "./support.ts";
-
-// The Foldkit views page's smoke test, against a base-server child process.
-// The page's own workspace Subscription Stream runs over `layerRemote`, and
-// a Story folds its messages through the page's `update`, as the runtime
-// would. Scenes render the folded Model.
+import { nth, platformTest, props, stamp, status, withClasses } from "./support.ts";
 
 const nativeFetch = globalThis.fetch;
 
@@ -85,326 +76,348 @@ afterEach(() => vi.unstubAllGlobals());
 const requestUrl = (input: RequestInfo | URL) =>
   new URL(Predicate.isString(input) ? input : input instanceof URL ? input.href : input.url);
 
-const props = { workspaceId: "main", initialDisplayName: "Ada" };
+const params = { workspaceId: props.workspaceId };
 
-/** A page as data: `update` runs on each message, and nothing else runs. */
-const startPage = () => Story.start(IssueTrackerPageNoDeps, props);
+const stream = Workspaces.at(params).id;
 
-type Page = ReturnType<typeof startPage>;
-
-const matchesModel = (page: Page, ...checks: ReadonlyArray<(value: Model) => void>) =>
-  Effect.promise(() =>
-    vi.waitFor(
-      () => {
-        const value = page.model;
-
-        for (const assert of checks) assert(value);
-
-        return value;
-      },
-      { timeout: 3000 },
+const mount = () => {
+  const client = Layer.effect(
+    HttpClient.HttpClient,
+    Effect.map(
+      HttpClient.HttpClient,
+      HttpClient.mapRequest((request) =>
+        request.url.startsWith("/") ? HttpClientRequest.prependUrl(origin)(request) : request,
+      ),
     ),
   );
 
-/** The page's workspace Subscription over the child server. */
-const messages = (workspaceId: string) =>
-  workspaceMessages(workspaceId).pipe(Stream.provide(layerRemote(`${origin}/streams`)));
+  const page = Component.provide(
+    IssueTrackerPageNoDeps,
+    pageLayer.pipe(Layer.provide(layerRemote(`${origin}/streams`)), Layer.provide(client)),
+    {
+      onFailure: () =>
+        Message.FailedReadWorkspace({ error: "Unable to open the workspace stream" }),
+    },
+  );
 
-const consume = (workspaceId: string, page: Page) =>
-  messages(workspaceId).pipe(Stream.runForEach((message) => Effect.sync(() => page.send(message))));
+  return HtmlPlay.make(page, props);
+};
 
-const live = (model: Model) => expect(model.sync._tag).toBe("Live");
+type Page = Effect.Success<ReturnType<typeof mount>>;
 
-const rendered = (model: Model) => HtmlScene.start(IssueTrackerPageNoDeps, props).given(model);
+const current = (page: Page) => {
+  const stored = page.root.entry(Workspace, params)?.stored;
 
-test("replays the workspace and matches the old selectors after every API write", () =>
+  return stored !== undefined && AsyncResult.isSuccess(stored) ? stored.value : undefined;
+};
+
+const until = (label: string, done: () => boolean) =>
+  Effect.gen(function* () {
+    while (true) {
+      yield* TestHost.settle;
+
+      if (done()) return;
+      yield* Effect.sleep("5 millis");
+    }
+  }).pipe(
+    Effect.timeoutOrElse({ duration: "4 seconds", orElse: () => Effect.die(new Error(label)) }),
+  );
+
+const hookedFetch = Object.assign(
+  (input: RequestInfo | URL, options?: RequestInit) => globalThis.fetch(input, options),
+  nativeFetch,
+);
+
+const testLayer = Layer.mergeAll(
+  TestHost.layer(),
+  FetchHttpClient.layer.pipe(Layer.provide(Layer.succeed(FetchHttpClient.Fetch, hookedFetch))),
+  platformTest,
+);
+
+const run = <A, E>(body: Effect.Effect<A, E, Layer.Success<typeof testLayer> | Scope.Scope>) =>
+  body.pipe(Effect.scoped, Effect.provide(testLayer), Effect.runPromise);
+
+const write = (method: "POST" | "PATCH", path: string, body: Schema.Json) =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient;
-    const page = startPage();
-    yield* consume("main", page).pipe(Effect.forkScoped);
-    yield* matchesModel(page, live);
 
-    const verify = Effect.gen(function* () {
-      const response = yield* client.get(`${origin}/streams/workspace/main?offset=-1`, {
-        headers: { "cache-control": "no-cache" },
-      });
-
-      expect(response.headers["stream-up-to-date"]).toBe("true");
-
-      const events = yield* response.json.pipe(
-        Effect.map(decodeStateEvents),
-        Effect.flatMap(Effect.fromResult),
-      );
-
-      const rows = applyChanges(emptyRows, events);
-      const original = workspaceView(rows, []);
-
-      const state = yield* matchesModel(page, (actual) => {
-        expect(actual.rows).toEqual(rows);
-        expect(actual.counts.issueCountByProject).toEqual(issueCountByProject(original));
-
-        const expectedGroups = Array.flatMap(Record.keys(rows.projects), (projectId) => {
-          const counts = statusCounts(issuesIn(original, projectId));
-
-          return Array.flatMap(issueStatuses, (status) =>
-            counts[status] === 0 ? [] : [{ projectId, status, count: counts[status] }],
-          );
-        });
-
-        expect(actual.counts.statusCounts).toHaveLength(expectedGroups.length);
-        expect(actual.counts.statusCounts).toEqual(expect.arrayContaining(expectedGroups));
-      });
-
-      for (const filter of ["all", ...issueStatuses] as const) {
-        const selected = { ...state, filter, maybeSelectedProjectId: Option.some("proj_views") };
-        const issues = visibleIssues(issuesIn(original, "proj_views"), filter);
-        const scene = rendered(selected);
-
-        Array.forEach(issues, ({ row }, index) => {
-          const article = nth(withClasses("issue-row"), index);
-          scene
-            .expect(Locator.inside(article, withClasses("issue-title-button")))
-            .toHaveText(row.title);
-
-          Array.forEach(commentsOn(original, row.id), ({ row: comment }, commentIndex) => {
-            scene
-              .expect(nth(Locator.inside(article, withClasses("comment")), commentIndex))
-              .toHaveText(new RegExp(`${comment.body}$`));
-          });
-        });
-
-        scene.expect(withClasses("issue-row")).toHaveCount(issues.length);
-      }
-    });
-
-    const write = (
-      method: "POST" | "PATCH",
-      path: string,
-      body: ProjectInput | IssueInput | CommentInput,
-    ) =>
-      client
-        .execute(
-          HttpClientRequest.make(method)(`${origin}/api/w/main/${path}`).pipe(
-            HttpClientRequest.bodyJsonUnsafe(body),
-          ),
-        )
-        .pipe(
-          Effect.flatMap(HttpClientResponse.filterStatusOk),
-          Effect.tap(() => verify),
-        );
-
-    yield* write("POST", "projects", { id: "proj_views", name: "Views" });
-    const txid = "00000000-0000-4000-8000-000000000008";
-    const intent = Intent.CreateIssue({ projectId: "proj_views", title: "Replay" });
-
-    // The test sends the write itself, so the page's SendWrite stays pending.
-    page
-      .send(Message.CompletedGenerateStamp({ intent, stamp: stamp(txid) }))
-      .keepPending(SendWrite);
-
-    rendered({ ...page.model, maybeSelectedProjectId: Option.some("proj_views") })
-      .expect(
-        Locator.inside(withClasses("issue-row", "pending"), withClasses("issue-title-button")),
+    const response = yield* client
+      .execute(
+        HttpClientRequest.make(method)(`${origin}/api/w/main/${path}`).pipe(
+          HttpClientRequest.bodyJsonUnsafe(body),
+        ),
       )
-      .toHaveText("Replay")
-      .expect(Locator.inside(withClasses("filter-chip", "selected"), withClasses("filter-count")))
-      .toHaveText("0");
+      .pipe(Effect.flatMap(HttpClientResponse.filterStatusOk));
 
-    const written = yield* write("POST", "issues", {
-      id: "issue_abcdef12",
-      projectId: "proj_views",
-      title: "Replay",
-      txid,
-    });
+    return yield* HttpClientResponse.schemaBodyJson(Written)(response);
+  });
 
-    const receipt = yield* HttpClientResponse.schemaBodyJson(Written)(written);
-    page.resolve(SendWrite, Message.SucceededSendWrite(receipt));
-    yield* matchesModel(page, (current) => expect(current.pending).toHaveLength(0));
-    yield* write("POST", "issues", {
-      id: "issue_views_b",
-      projectId: "proj_views",
-      title: "Steady state",
-    });
-    yield* write("PATCH", "issues/issue_abcdef12", { status: "done" });
-    yield* write("POST", "comments", {
-      id: "comment_views_a",
-      issueId: "issue_abcdef12",
-      body: "First",
-    });
-    yield* write("POST", "comments", {
-      id: "comment_views_b",
-      issueId: "issue_abcdef12",
-      body: "Second",
-    });
-  }).pipe(Effect.scoped, Effect.provide(FetchHttpClient.layer), Effect.runPromise));
+test("replays the workspace and matches the original selectors after every API write", () =>
+  run(
+    Effect.gen(function* () {
+      const client = yield* HttpClient.HttpClient;
+      const page = yield* mount();
 
-test("waits for caughtUp and aborts the parked request when the Subscription closes", () =>
-  Effect.gen(function* () {
-    const page = startPage();
-    let active = 0;
-    let aborted = 0;
-    const releaseHead = yield* Deferred.make();
-    // oxlint-disable-next-line effecttsgo/run-effect-inside-effect -- The native fetch callback waits on this promise.
-    const firstHead = Effect.runPromise(Deferred.await(releaseHead));
+      const verify = (offset?: string) =>
+        Effect.gen(function* () {
+          yield* until("workspace caught up", () => {
+            const result = current(page);
 
-    vi.stubGlobal("fetch", (input: RequestInfo | URL, options?: RequestInit) => {
-      if (options?.method === "HEAD") return firstHead.then(() => nativeFetch(input, options));
+            return (
+              result !== undefined &&
+              (offset === undefined || compare(result.offsets[stream], offset) >= 0)
+            );
+          });
 
-      if (requestUrl(input).searchParams.get("live") !== "long-poll")
-        return nativeFetch(input, options);
+          const response = yield* client.get(`${origin}/streams/workspace/main?offset=-1`, {
+            headers: { "cache-control": "no-cache" },
+          });
 
-      active++;
+          expect(response.headers["stream-up-to-date"]).toBe("true");
 
-      return nativeFetch(input, options).finally(() => {
-        active--;
+          const events = yield* response.json.pipe(
+            Effect.map(decodeStateEvents),
+            Effect.flatMap(Effect.fromResult),
+          );
 
-        if (options?.signal?.aborted) aborted++;
-      });
-    });
+          const rows = applyChanges(emptyRows, events);
+          const original = workspaceView(rows);
+          const result = current(page)!;
+          expect(result.rows.projects).toEqual(expect.arrayContaining(original.projects));
+          expect(result.rows.visibleIssues).toHaveLength(original.issues.length);
+          expect(result.rows.visibleIssues).toEqual(
+            expect.arrayContaining(
+              Array.map(original.issues, (row) => expect.objectContaining(row)),
+            ),
+          );
+          expect(result.rows.comments).toHaveLength(original.comments.length);
+          expect(result.rows.comments).toEqual(expect.arrayContaining(original.comments));
+          expect(page.root.model()?.confirmedCounts.issueCountByProject).toEqual(
+            issueCountByProject(original),
+          );
 
-    // The runtime runs a Subscription in its own scope and closes it when
-    // the key goes away or the page unmounts. Interrupting the fiber does the same.
-    const reader = yield* consume("main", page).pipe(Effect.forkChild);
+          const expectedGroups = Array.flatMap(Record.keys(rows.projects), (projectId) => {
+            const counts = statusCounts(issuesIn(original, projectId));
 
-    yield* Effect.gen(function* () {
-      const loaded = yield* matchesModel(page, (actual) => {
-        expect(Record.size(actual.rows.projects)).toBeGreaterThan(0);
-        expect(actual.sync._tag).toBe("Loading");
-      });
+            return Array.flatMap(issueStatuses, (issueStatus) =>
+              counts[issueStatus] === 0
+                ? []
+                : [{ projectId, status: issueStatus, count: counts[issueStatus] }],
+            );
+          });
 
-      rendered(loaded).expect(Locator.text("Loading durable stream database…")).toExist();
+          expect(result.rows.statusCounts).toHaveLength(expectedGroups.length);
+          expect(result.rows.statusCounts).toEqual(expect.arrayContaining(expectedGroups));
 
-      yield* Deferred.succeed(releaseHead, undefined);
-      yield* matchesModel(page, live);
-      yield* Effect.promise(() => vi.waitFor(() => expect(active).toBe(1)));
-      yield* Fiber.interrupt(reader).pipe(Effect.timeout("3 seconds"));
-      yield* Effect.promise(() => vi.waitFor(() => expect(active).toBe(0)));
-      expect(aborted).toBe(1);
-    }).pipe(
-      Effect.ensuring(
-        Effect.andThen(Deferred.succeed(releaseHead, undefined), Fiber.interrupt(reader)),
-      ),
-    );
-  }).pipe(Effect.runPromise));
+          for (const filter of ["all", ...issueStatuses] as const) {
+            const model = {
+              ...page.root.model()!,
+              filter,
+              maybeSelectedProjectId: Option.some("proj_views"),
+            };
 
-test.each([
-  { method: "HEAD", error: "Input stream workspace/main is missing" },
-  {
-    method: "GET",
-    error:
-      "Required history of workspace/main after 0000000000000000_0000000000000000 is unavailable",
-  },
-])("renders a terminal View.live $method failure in the page", ({ method, error }) =>
-  Effect.gen(function* () {
-    vi.stubGlobal("fetch", (input: RequestInfo | URL, options?: RequestInit) => {
-      const isViewReplay =
-        requestUrl(input).searchParams.get("offset") === "0000000000000000_0000000000000000";
+            const scene = HtmlScene.start(IssueTrackerPageNoDeps, props)
+              .given(model)
+              .loaded("workspace", result)
+              .loaded("status", status());
 
-      return options?.method === method && (method === "HEAD" || isViewReplay)
-        ? Promise.resolve(new Response(null, { status: 404 }))
-        : nativeFetch(input, options);
-    });
-    const page = startPage();
-    const reader = yield* consume("main", page).pipe(Effect.forkScoped);
+            const issues = visibleIssues(issuesIn(original, "proj_views"), filter);
 
-    const failed = yield* matchesModel(page, (actual) => {
-      expect(actual.sync).toEqual({ _tag: "Failed", error });
-    });
+            if (rows.projects["proj_views"] === undefined) continue;
+            Array.forEach(issues, (row, index) => {
+              const article = nth(withClasses("issue-row"), index);
+              scene
+                .expect(Locator.inside(article, withClasses("issue-title-button")))
+                .toHaveText(row.title);
+              Array.forEach(commentsOn(original, row.id), (comment, commentIndex) => {
+                scene
+                  .expect(nth(Locator.inside(article, withClasses("comment")), commentIndex))
+                  .toHaveText(new RegExp(`${comment.body}$`));
+              });
+            });
+            scene.expect(withClasses("issue-row")).toHaveCount(issues.length);
+          }
+        });
 
-    rendered(failed).expect(Locator.text(error)).toExist();
-    yield* Fiber.join(reader);
-  }).pipe(Effect.scoped, Effect.runPromise),
-);
+      yield* verify();
 
-test.each([
-  { order: "response first", suffix: "face0001", responseFirst: true },
-  { order: "snapshot first", suffix: "face0002", responseFirst: false },
-])("confirms a write over HTTP with the $order", ({ order, suffix, responseFirst }) =>
-  Effect.gen(function* () {
-    const client = yield* HttpClient.HttpClient;
-    const page = startPage();
-    const release = yield* Deferred.make<void>();
-    const issueId = `issue_${suffix}`;
-    const title = `Confirm with ${order}`;
+      const writes = [
+        ["POST", "projects", { id: "proj_views", name: "Views" }],
+        ["POST", "issues", { id: "issue_views_a", projectId: "proj_views", title: "Replay" }],
+        ["POST", "issues", { id: "issue_views_b", projectId: "proj_views", title: "Steady state" }],
+        ["PATCH", "issues/issue_views_a", { status: "done" }],
+        ["POST", "comments", { id: "comment_views_a", issueId: "issue_views_a", body: "First" }],
+        ["POST", "comments", { id: "comment_views_b", issueId: "issue_views_a", body: "Second" }],
+      ] as const;
 
-    yield* messages("main").pipe(
-      Stream.tap((message: Message) =>
-        responseFirst && message._tag === "ReceivedViews" && message.rows.issues[issueId]
-          ? Deferred.await(release)
-          : Effect.void,
-      ),
-      Stream.runForEach((message) => Effect.sync(() => page.send(message))),
-      Effect.forkScoped,
-    );
-    yield* matchesModel(page, live);
-
-    const txid = `${suffix}-0000-4000-8000-000000000001`;
-    const intent = Intent.CreateIssue({ projectId: "proj_streamsy", title });
-    page
-      .send(Message.CompletedGenerateStamp({ intent, stamp: { ...stamp(txid), entropy: txid } }))
-      .keepPending(SendWrite);
-    const pending = Option.getOrThrow(Array.head(page.model.pending));
-
-    const commandClient = client.pipe(
-      HttpClient.mapRequest(HttpClientRequest.prependUrl(origin)),
-      HttpClient.tap(() => (responseFirst ? Effect.void : Deferred.await(release))),
-    );
-
-    // The page's real SendWrite, over HTTP to the child server.
-    const send = yield* SendWrite.make({ workspaceId: "main", pending }).effect.pipe(
-      Effect.provide(
-        SendWrite.layer.pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, commandClient))),
-      ),
-      Effect.forkScoped,
-    );
-
-    const applyResponse = Effect.gen(function* () {
-      const response = yield* Fiber.join(send);
-      expect(response._tag).toBe("SucceededSendWrite");
-
-      if (response._tag !== "SucceededSendWrite") return yield* Effect.die(response);
-
-      page.resolve(SendWrite, response);
-
-      return response.awaitOffset;
-    });
-
-    const assertShown = (current: Model, isPending: boolean) => {
-      const shown = Array.filter(
-        workspaceView(current.rows, current.pending).issues,
-        ({ row }) => row.id === issueId,
-      );
-
-      expect(shown).toEqual([{ row: expect.objectContaining({ title }), isPending }]);
-    };
-
-    const awaitOffset = yield* Effect.gen(function* () {
-      if (responseFirst) {
-        const offset = yield* applyResponse;
-        const current = page.model;
-        expect(current.rows.issues[issueId]).toBeUndefined();
-        expect(current.pending[0]?.awaitOffset).toBe(offset);
-        assertShown(current, true);
-        yield* Deferred.succeed(release, undefined);
-
-        return offset;
+      for (const [method, path, body] of writes) {
+        const receipt = yield* write(method, path, body);
+        expect(receipt.token).toEqual({ stream, offset: receipt.awaitOffset });
+        yield* verify(receipt.token.offset);
       }
+    }),
+  ));
 
-      const current = yield* matchesModel(page, (value) => {
-        expect(value.rows.issues[issueId]?.title).toBe(title);
+test("waits for catch-up and aborts the long poll when the page unmounts", () =>
+  run(
+    Effect.gen(function* () {
+      let active = 0;
+      let aborted = 0;
+      const gate = yield* Deferred.make<void>();
+      // oxlint-disable-next-line effecttsgo/run-effect-inside-effect -- The native fetch callback waits on this promise.
+      const head = Effect.runPromise(Deferred.await(gate));
+
+      vi.stubGlobal("fetch", (input: RequestInfo | URL, options?: RequestInit) => {
+        if (options?.method === "HEAD") return head.then(() => nativeFetch(input, options));
+
+        if (requestUrl(input).searchParams.get("live") !== "long-poll")
+          return nativeFetch(input, options);
+        active++;
+
+        return nativeFetch(input, options).finally(() => {
+          active--;
+
+          if (options?.signal?.aborted) aborted++;
+        });
       });
 
-      expect(current.pending[0]?.awaitOffset).toBeUndefined();
-      assertShown(current, true);
-      yield* Deferred.succeed(release, undefined);
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const page = yield* mount();
+          expect(page.root.text()).toContain("Loading durable stream database…");
+          expect(current(page)).toBeUndefined();
+          yield* Deferred.succeed(gate, undefined);
+          yield* until("parked long poll", () => current(page) !== undefined && active === 1);
+        }),
+      ).pipe(Effect.ensuring(Deferred.succeed(gate, undefined)));
 
-      return yield* applyResponse;
-    });
+      yield* until("reader aborted", () => active === 0);
+      expect(aborted).toBe(1);
+    }),
+  ));
 
-    yield* matchesModel(page, (current) => {
-      expect(compare(current.offset, awaitOffset)).toBeGreaterThanOrEqual(0);
-      expect(current.pending).toHaveLength(0);
-      assertShown(current, false);
-    });
-  }).pipe(Effect.scoped, Effect.provide(FetchHttpClient.layer), Effect.runPromise),
+test.each(["HEAD", "GET"])("renders a terminal %s failure in the page", (method) =>
+  run(
+    Effect.gen(function* () {
+      vi.stubGlobal("fetch", (input: RequestInfo | URL, options?: RequestInit) =>
+        options?.method === method && requestUrl(input).pathname === "/streams/workspace/main"
+          ? Promise.resolve(new Response(null, { status: 404 }))
+          : nativeFetch(input, options),
+      );
+      const page = yield* mount();
+      yield* until("typed read failure", () =>
+        page.root.text().includes("Input stream workspace/main is missing"),
+      );
+      expect(page.root.text()).not.toContain("Loading durable stream database…");
+    }),
+  ),
 );
+
+test.each([true, false])(
+  "the token confirms when the response arrives first = %s",
+  (responseFirst) =>
+    run(
+      Effect.gen(function* () {
+        const gate = yield* Deferred.make<void>();
+        // oxlint-disable-next-line effecttsgo/run-effect-inside-effect -- The native fetch callback waits on this promise.
+        const released = Effect.runPromise(Deferred.await(gate));
+        let receipt: Written | undefined;
+        let currentOffset: string | undefined;
+        const entropy = responseFirst ? "face0001" : "face0002";
+        const id = `issue_${entropy}`;
+        const title = `Confirm ${entropy}`;
+        const decodeWritten = Schema.decodeUnknownPromise(Written);
+
+        vi.stubGlobal("fetch", (input: RequestInfo | URL, options?: RequestInit) => {
+          const url = requestUrl(input);
+
+          if (options?.method === "POST" && url.pathname === "/api/w/main/issues")
+            return nativeFetch(input, options).then((response) =>
+              response
+                .clone()
+                .json()
+                .then(decodeWritten)
+                .then((value) => {
+                  receipt = value;
+
+                  return responseFirst ? response : released.then(() => response);
+                }),
+            );
+
+          if (responseFirst && url.searchParams.get("live") === "long-poll")
+            return nativeFetch(input, options).then((response) =>
+              response.headers.get("stream-next-offset") === currentOffset
+                ? response
+                : released.then(() => response),
+            );
+
+          return nativeFetch(input, options);
+        });
+
+        yield* Effect.gen(function* () {
+          const page = yield* mount();
+          yield* until("workspace loaded", () => current(page) !== undefined);
+          currentOffset = current(page)?.offsets[stream];
+          const intent = Intent.CreateIssue({ projectId: "proj_streamsy", title });
+          page.root.send(
+            Message.CompletedGenerateStamp({ intent, stamp: { ...stamp(), entropy } }),
+          );
+          yield* until("received response and pending overlay", () => {
+            const result = current(page);
+
+            return (
+              receipt !== undefined &&
+              result?.pending === true &&
+              Array.some(result.rows.visibleIssues, (row) => row.id === id) &&
+              (responseFirst || compare(result.offsets[stream], receipt.token.offset) >= 0)
+            );
+          });
+
+          const written = receipt!;
+          expect(written.token).toEqual({ stream, offset: written.awaitOffset });
+
+          if (responseFirst)
+            expect(compare(current(page)!.offsets[stream], written.token.offset)).toBeLessThan(0);
+          expect(page.root.all(withClasses("issue-row", "pending")).length).toBeGreaterThan(0);
+          yield* Deferred.succeed(gate, undefined);
+          yield* until(
+            "confirmed token",
+            () =>
+              current(page)?.pending === false &&
+              compare(current(page)!.offsets[stream], written.token.offset) >= 0,
+          );
+          expect(
+            Array.filter(current(page)!.rows.visibleIssues, (row) => row.id === id),
+          ).toHaveLength(1);
+          expect(page.root.all(withClasses("issue-row", "pending"))).toHaveLength(0);
+        }).pipe(Effect.ensuring(Deferred.succeed(gate, undefined)));
+      }),
+    ),
+);
+
+test("the mounted page shows Offline until the long poll recovers", () =>
+  run(
+    Effect.gen(function* () {
+      let available = true;
+      vi.stubGlobal("fetch", (input: RequestInfo | URL, options?: RequestInit) => {
+        const url = requestUrl(input);
+
+        return nativeFetch(input, options).then((response) =>
+          !available && url.searchParams.get("live") === "long-poll"
+            ? new Response(null, { status: 503 })
+            : response,
+        );
+      });
+      const page = yield* mount();
+      yield* until("workspace loaded", () => current(page) !== undefined);
+      available = false;
+      yield* write("POST", "issues", { projectId: "proj_streamsy", title: "After reconnect" });
+      yield* until("offline badge", () => page.root.text().includes("Offline"));
+      expect(page.root.text()).toContain("Streamsy Demo");
+      available = true;
+      yield* until(
+        "online badge cleared",
+        () => !page.root.text().includes("Offline") && page.root.text().includes("After reconnect"),
+      );
+    }),
+  ));

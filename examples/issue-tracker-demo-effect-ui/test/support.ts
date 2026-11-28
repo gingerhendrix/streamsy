@@ -1,17 +1,26 @@
-import { Subscription } from "@effect/ui";
+import { Clipboard } from "@effect/platform-browser";
+import { BunCrypto } from "@effect/platform-bun";
 import { Locator } from "@effect/ui/testing";
 import { Offset, ZERO_OFFSET } from "@streamsy/core";
-import { Array, Record } from "effect";
+import { Array, Effect, Layer, Record } from "effect";
+import { KeyValueStore } from "effect/persistence";
+import { PageLocation } from "../src/services.ts";
 import { issueStatuses } from "@streamsy/issue-tracker-demo-contract/state-schema";
-import { emptyRows, workspaceView, type Rows } from "../src/domain/workspace.ts";
-import { Message } from "../src/message.ts";
-import { applyChanges, issueCountByProject, statusCounts } from "./selectors.ts";
+import {
+  applyChanges,
+  emptyRows,
+  issueCountByProject,
+  statusCounts,
+  workspaceView,
+} from "./selectors.ts";
 import type {
   Comment,
   Issue,
   Project,
   StateEvent,
 } from "@streamsy/issue-tracker-demo-contract/types";
+import type { Sync } from "@streamsy/sync";
+import { Workspaces, type WorkspaceResult } from "../src/workspace-views.ts";
 import type { Stamp } from "../src/domain/intent.ts";
 
 export const project: Project = {
@@ -61,31 +70,42 @@ export const upsertComment = (value: Comment, txid?: string): StateEvent => ({
   headers: txid === undefined ? { operation: "upsert" } : { operation: "upsert", txid },
 });
 
-export const stamp = (txid: string): Stamp => ({
+export const stamp = (): Stamp => ({
   entropy: "abcdef12-0000-4000-8000-000000000000",
-  txid,
   at: "2026-10-25T12:00:00.000Z",
 });
 
 export const writeOffset = Offset.make("0000000000000002_0000000000000000");
 
-/** A snapshot fixture after applying the given State events. */
-export const receivedViews = (
+/** Simulated query result built from a set of State changes. */
+export const workspaceResult = (
   changes: ReadonlyArray<StateEvent>,
-  caughtUp = true,
-  previous: Rows = emptyRows,
+  pending = false,
   offset = ZERO_OFFSET,
-) => {
-  const rows = applyChanges(previous, changes);
-  const workspace = workspaceView(rows, []);
-  const byProject = Array.groupBy(workspace.issues, ({ row }) => row.projectId);
+): WorkspaceResult => {
+  const rows = applyChanges(emptyRows, changes);
+  const workspace = workspaceView(rows);
+  const byProject = Array.groupBy(workspace.issues, ({ projectId }) => projectId);
 
-  return Message.ReceivedViews({
-    rows,
-    caughtUp,
-    offset,
-    counts: {
-      issueCountByProject: issueCountByProject(workspaceView(rows, [])),
+  return {
+    pending,
+    offsets: { [Workspaces.at(props).id]: offset },
+    rows: {
+      projects: workspace.projects,
+      visibleIssues: Array.flatMap(workspace.issues, (row) => {
+        const owner = rows.projects[row.projectId];
+
+        return owner === undefined ? [] : [{ ...row, project: owner }];
+      }),
+      comments: workspace.comments,
+      issueCountByProject: Array.map(
+        Record.toEntries(issueCountByProject(workspace)),
+        ([projectId, count]) => ({ projectId, count }),
+      ),
+      commentCountByIssue: Array.map(
+        Record.toEntries(Array.groupBy(workspace.comments, ({ issueId }) => issueId)),
+        ([issueId, comments]) => ({ issueId, count: comments.length }),
+      ),
       statusCounts: Array.flatMap(Record.toEntries(byProject), ([projectId, issues]) => {
         const counts = statusCounts(issues);
 
@@ -94,16 +114,18 @@ export const receivedViews = (
         );
       }),
     },
-  });
+  };
 };
+
+export const status = (online = true): Sync.Status => ({
+  online,
+  streams: [],
+  pending: [],
+  lastFailure: undefined,
+});
 
 /** The page's props for the demo workspace. */
 export const props = { workspaceId: "main", initialDisplayName: "Ada" };
-
-/** The Subscription keys the page asks for, as a Story or Scene names them. */
-export const workspaceKey = (workspaceId = "main") => Subscription.keyOf("workspace", workspaceId);
-
-export const connectionKey = Subscription.keyOf("connection");
 
 /** Elements that carry every class in `names`, like a CSS `.a.b` selector. */
 export const withClasses = (...names: ReadonlyArray<string>): Locator.Locator => ({
@@ -124,3 +146,22 @@ export const nth = (locator: Locator.Locator, index: number): Locator.Locator =>
   description: `${locator.description} #${index}`,
   all: (root) => Array.take(Array.drop(locator.all(root), index), 1),
 });
+
+/** Platform services for the page on TestHost. */
+export const platformTest = Layer.mergeAll(
+  BunCrypto.layerSecureRandom,
+  KeyValueStore.layerMemory,
+  Layer.succeed(
+    Clipboard.Clipboard,
+    Clipboard.make({
+      readString: Effect.succeed(""),
+      writeString: () => Effect.void,
+      read: Effect.succeed([]),
+      write: () => Effect.void,
+    }),
+  ),
+  Layer.succeed(PageLocation, {
+    href: Effect.succeed("http://localhost/"),
+    load: () => Effect.void,
+  }),
+);

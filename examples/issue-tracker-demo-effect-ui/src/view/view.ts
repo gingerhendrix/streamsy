@@ -1,10 +1,13 @@
 import type { View } from "@effect/ui";
 import type { Html } from "@effect/ui/html";
-import { Array } from "effect";
+import { StreamNotFound } from "@streamsy/core";
+import { Sync } from "@streamsy/sync";
+import { Array, Option, Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
 import { mainWorkspaceId } from "../domain/links.ts";
-import { workspaceView } from "../domain/workspace.ts";
 import { Message } from "../message.ts";
-import { Sync, type Model, type Notice } from "../model.ts";
+import type { Model, Notice } from "../model.ts";
+import type { WorkspaceResult } from "../workspace-views.ts";
 import { IssuesPanel } from "./issues.ts";
 import { ProjectsPanel } from "./projects.ts";
 
@@ -13,34 +16,62 @@ import { ProjectsPanel } from "./projects.ts";
 
 type H = Html.H<Message>;
 
-export const PageView = (h: H, model: Model, workspaceId: string) =>
-  Sync.match(model.sync, {
-    Loading: () => Waiting(h, model, workspaceId, "Loading durable stream database…"),
-    Failed: ({ error }) => Waiting(h, model, workspaceId, error),
-    Live: () => Tracker(h, model, workspaceId),
+interface Reads {
+  readonly workspace: AsyncResult.AsyncResult<WorkspaceResult, Sync.Failure>;
+  readonly status: AsyncResult.AsyncResult<Sync.Status>;
+}
+
+const readError = (failure: Sync.Failure) =>
+  Schema.is(StreamNotFound)(failure.cause)
+    ? `Input stream ${failure.cause.id} is missing`
+    : failure.reason;
+
+export const PageView = (h: H, model: Model, workspaceId: string, reads: Reads) => {
+  if (Option.isSome(model.maybeReadError))
+    return Waiting(h, model, workspaceId, model.maybeReadError.value);
+
+  return AsyncResult.matchWithError(reads.workspace, {
+    onInitial: () => Waiting(h, model, workspaceId, "Loading durable stream database…"),
+    onError: (failure) => Waiting(h, model, workspaceId, readError(failure)),
+    onDefect: () => Waiting(h, model, workspaceId, "Unable to open the workspace stream"),
+    onSuccess: ({ value }) =>
+      Tracker(
+        h,
+        model,
+        workspaceId,
+        value,
+        AsyncResult.isSuccess(reads.status) ? reads.status.value.online : true,
+      ),
   });
+};
 
 const Waiting = (h: H, model: Model, workspaceId: string, text: string) =>
   h.main
     .class("shell")
     .children(Topbar(h, model, workspaceId, []), h.div.class("loading").children(text));
 
-const Tracker = (h: H, model: Model, workspaceId: string) => {
-  const workspace = workspaceView(model.rows, model.pending);
-
-  return h.main
+const Tracker = (
+  h: H,
+  model: Model,
+  workspaceId: string,
+  workspace: WorkspaceResult,
+  isOnline: boolean,
+) =>
+  h.main
     .class("shell")
     .children(
       Topbar(h, model, workspaceId, [
-        ConnectionBadge(h, model.isOnline),
+        ConnectionBadge(h, isOnline),
         NameField(h, model.displayName),
       ]),
       h.section
         .class("layout")
-        .children(ProjectsPanel(h, model, workspace), IssuesPanel(h, model, workspace)),
+        .children(
+          ProjectsPanel(h, model, workspace.rows.projects),
+          IssuesPanel(h, model, workspace),
+        ),
       Notices(h, model.notices),
     );
-};
 
 /** The page header. `tools` sit between the brand and the share controls. */
 const Topbar = <C extends View.Children<Message>>(

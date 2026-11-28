@@ -1,17 +1,16 @@
 import { Array, Option, Record } from "effect";
 import { describe, expect, test } from "vitest";
-import { Intent, toPendingWrite } from "../../src/domain/intent.ts";
-import { emptyRows, workspaceView } from "../../src/domain/workspace.ts";
-import { applyChanges, commentsOn, issuesIn, statusCounts, visibleIssues } from "../selectors.ts";
+import { projectsOldestFirst, selectedProject } from "../../src/domain/workspace.ts";
 import {
-  comment,
-  issue,
-  project,
-  stamp,
-  upsertComment,
-  upsertIssue,
-  upsertProject,
-} from "../support.ts";
+  applyChanges,
+  commentsOn,
+  emptyRows,
+  issuesIn,
+  statusCounts,
+  visibleIssues,
+  workspaceView,
+} from "../selectors.ts";
+import { comment, issue, project, upsertComment, upsertIssue, upsertProject } from "../support.ts";
 
 const rows = applyChanges(emptyRows, [
   upsertProject(project),
@@ -20,8 +19,8 @@ const rows = applyChanges(emptyRows, [
   upsertIssue(issue("issue_c", { status: "done", updatedAt: "2026-10-25T10:02:00.000Z" })),
 ]);
 
-const titles = (shown: ReadonlyArray<{ readonly row: { readonly title: string } }>) =>
-  Array.map(shown, ({ row }) => row.title);
+const titles = (shown: ReadonlyArray<{ readonly title: string }>) =>
+  Array.map(shown, ({ title }) => title);
 
 describe("applyChanges", () => {
   test("upserts rows by key, and a later upsert replaces the row", () => {
@@ -41,7 +40,7 @@ describe("applyChanges", () => {
 });
 
 describe("derived lists (A2)", () => {
-  const inProject = issuesIn(workspaceView(rows, []), project.id);
+  const inProject = issuesIn(workspaceView(rows), project.id);
 
   test("statusCounts counts each status and all issues", () => {
     expect(statusCounts(inProject)).toEqual({ all: 3, open: 1, in_progress: 1, done: 1 });
@@ -63,79 +62,18 @@ describe("derived lists (A2)", () => {
       upsertComment(comment("comment_other", "issue_b", "2026-10-25T10:00:00.000Z")),
     ]);
 
-    const ids = Array.map(
-      commentsOn(workspaceView(withComments, []), "issue_a"),
-      ({ row }) => row.id,
-    );
+    const ids = Array.map(commentsOn(workspaceView(withComments), "issue_a"), ({ id }) => id);
 
     expect(ids).toEqual(["comment_early", "comment_late"]);
   });
 });
 
-describe("workspaceView (A4)", () => {
-  const rename = toPendingWrite(
-    Intent.UpdateIssue({ issueId: "issue_a", patch: { status: "done" } }),
-    stamp("tx-rename"),
-    Option.some("Ada"),
-  );
+describe("project selection", () => {
+  const earlier = { ...project, id: "early", createdAt: "2025-01-01T00:00:00.000Z" };
+  const projects = projectsOldestFirst([project, earlier]);
 
-  const create = toPendingWrite(
-    Intent.CreateIssue({ projectId: project.id, title: "Local" }),
-    stamp("tx-create"),
-    Option.none(),
-  );
-
-  test("lays pending writes over the stream rows and marks those rows pending", () => {
-    const view = workspaceView(rows, [rename, create]);
-    const byId = new Map(Array.map(view.issues, (shown) => [shown.row.id, shown] as const));
-
-    expect(byId.get("issue_a")).toMatchObject({
-      isPending: true,
-      row: { status: "done", updatedBy: "Ada", updatedAt: "2026-10-25T12:00:00.000Z" },
-    });
-    expect(byId.get("issue_abcdef12")).toMatchObject({ isPending: true, row: { title: "Local" } });
-    expect(byId.get("issue_b")?.isPending).toBe(false);
-  });
-
-  test("without the pending write, the stream row shows again", () => {
-    const view = workspaceView(rows, []);
-
-    expect(Array.findFirst(view.issues, ({ row }) => row.id === "issue_a")).toEqual(
-      Option.some({ row: rows.issues["issue_a"], isPending: false }),
-    );
-  });
-
-  test("an edit of a missing issue changes nothing", () => {
-    const missing = toPendingWrite(
-      Intent.UpdateIssue({ issueId: "issue_gone", patch: { title: "x" } }),
-      stamp("tx-gone"),
-      Option.none(),
-    );
-
-    expect(workspaceView(rows, [missing]).issues).toHaveLength(3);
-  });
-});
-
-describe("toPendingWrite", () => {
-  test("an unnamed writer gives an anonymous comment and no updatedBy", () => {
-    const pending = toPendingWrite(
-      Intent.CreateComment({ issueId: "issue_a", body: "Hi" }),
-      stamp("tx-comment"),
-      Option.none(),
-    );
-
-    expect(pending).toEqual({
-      txid: "tx-comment",
-      write: {
-        _tag: "CreateComment",
-        comment: {
-          id: "comment_abcdef12",
-          issueId: "issue_a",
-          author: "anonymous",
-          body: "Hi",
-          createdAt: "2026-10-25T12:00:00.000Z",
-        },
-      },
-    });
+  test("keeps the selected project or falls back to the oldest", () => {
+    expect(selectedProject(projects, Option.some(project.id))).toEqual(Option.some(project));
+    expect(selectedProject(projects, Option.some("removed"))).toEqual(Option.some(earlier));
   });
 });

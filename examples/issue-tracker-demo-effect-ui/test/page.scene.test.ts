@@ -2,23 +2,23 @@ import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing";
 import { Locator } from "@effect/ui/testing";
 import { describe, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { GenerateStamp, SendWrite, WaitBeforeNoticeDismissal } from "../src/command.ts";
+import { GenerateStamp, WaitBeforeNoticeDismissal } from "../src/command.ts";
 import { Intent } from "../src/domain/intent.ts";
-import { emptyRows } from "../src/domain/workspace.ts";
+import { Sync } from "@streamsy/sync";
+import { CreateIssue, UpdateIssue, WriteRefused } from "../src/live-mutations.ts";
 import { Message } from "../src/message.ts";
 import { IssueTrackerPageNoDeps } from "../src/page.ts";
 import {
-  connectionKey,
   issue,
+  nth,
   project,
   props,
-  receivedViews,
+  workspaceResult,
+  status,
   stamp,
   upsertIssue,
   upsertProject,
   withClasses,
-  workspaceKey,
-  writeOffset,
 } from "./support.ts";
 
 // Scene tests drive the page through the view: they click, type and submit,
@@ -32,7 +32,7 @@ const seeded = [
 
 /** A page that has read the seeded workspace. */
 const live = Effect.map(HtmlScene.make(IssueTrackerPageNoDeps, props), (s) =>
-  s.subscription(workspaceKey(), receivedViews(seeded)),
+  s.loaded("status", status()).loaded("workspace", workspaceResult(seeded)),
 );
 
 const pendingRow = withClasses("issue-row", "pending");
@@ -47,7 +47,8 @@ describe("the workspace stream", () => {
       const s = yield* HtmlScene.make(IssueTrackerPageNoDeps, props);
       s.expect(Locator.text("Loading durable stream database…"))
         .toExist()
-        .subscription(workspaceKey(), receivedViews(seeded))
+        .loaded("workspace", workspaceResult(seeded))
+        .loaded("status", status())
         .expect(Locator.text("Loading durable stream database…"))
         .toBeAbsent()
         .expect(HtmlLocator.role("heading", { name: "Demo" }))
@@ -62,10 +63,10 @@ describe("the workspace stream", () => {
   it.effect("a lost connection shows the Offline badge until a read succeeds", () =>
     Effect.gen(function* () {
       const s = yield* live;
-      s.subscription(connectionKey, Message.ChangedConnection({ isOnline: false }))
+      s.loaded("status", status(false))
         .expect(Locator.text("Offline", { exact: true }))
         .toExist()
-        .subscription(connectionKey, Message.ChangedConnection({ isOnline: true }))
+        .loaded("status", status())
         .expect(Locator.text("Offline", { exact: true }))
         .toBeAbsent();
     }),
@@ -74,10 +75,7 @@ describe("the workspace stream", () => {
   it.effect("a failed read shows the error in place of the tracker", () =>
     Effect.gen(function* () {
       const s = yield* live;
-      s.subscription(
-        workspaceKey(),
-        Message.FailedReadWorkspace({ error: "The workspace stream closed" }),
-      )
+      s.loadFailed("workspace", new Sync.Failure({ reason: "The workspace stream closed" }))
         .expect(Locator.text("The workspace stream closed"))
         .toExist()
         .expect(HtmlLocator.role("heading", { name: "Demo" }))
@@ -91,35 +89,25 @@ describe("optimistic writes (A4)", () => {
     Effect.gen(function* () {
       const intent = Intent.CreateIssue({ projectId: project.id, title: "Write tests" });
       const s = yield* live;
+      const written = [...seeded, upsertIssue(issue("issue_abcdef12", { title: "Write tests" }))];
 
       s.type(HtmlLocator.label("New issue title"), "Write tests")
         .submit(HtmlLocator.label("New issue title"))
         .expectExact(GenerateStamp.make({ intent }))
-        .resolve(GenerateStamp, Message.CompletedGenerateStamp({ intent, stamp: stamp("tx-1") }))
+        .resolve(GenerateStamp, Message.CompletedGenerateStamp({ intent, stamp: stamp() }))
+        .loaded("workspace", workspaceResult(written, true))
         .expect(HtmlLocator.role("button", { name: "Write tests" }))
         .toExist()
         .expect(pendingRow)
         .toExist()
-        .expect(pendingRow)
+        .expect(nth(pendingRow, 0))
         .toHaveAttribute("aria-busy", "true")
         .expect(chip(/^All\s*2$/))
         .toExist()
         .expect(chip(/^Open\s*1$/))
         .toExist()
-        .resolve(SendWrite, Message.SucceededSendWrite({ txid: "tx-1", awaitOffset: writeOffset }))
-        // The server said yes, but only the stream confirms the write.
-        .expect(pendingRow)
-        .toExist()
-        .subscription(
-          workspaceKey(),
-          // A Scene has no Model to read, so the snapshot replays the seed too.
-          receivedViews(
-            [...seeded, upsertIssue(issue("issue_abcdef12", { title: "Write tests" }))],
-            true,
-            emptyRows,
-            writeOffset,
-          ),
-        )
+        .loaded("workspace", workspaceResult(written))
+        .resolve(CreateIssue, undefined)
         .expect(pendingRow)
         .toBeAbsent()
         .expect(HtmlLocator.role("button", { name: "Write tests" }))
@@ -137,12 +125,23 @@ describe("optimistic writes (A4)", () => {
       const s = yield* live;
 
       s.change(HtmlLocator.label("Status for Fix the reader"), "in_progress")
-        .resolve(GenerateStamp, Message.CompletedGenerateStamp({ intent, stamp: stamp("tx-2") }))
+        .resolve(GenerateStamp, Message.CompletedGenerateStamp({ intent, stamp: stamp() }))
+        .loaded(
+          "workspace",
+          workspaceResult(
+            [
+              ...seeded,
+              upsertIssue(issue("issue_a", { title: "Fix the reader", status: "in_progress" })),
+            ],
+            true,
+          ),
+        )
         .expect(pendingRow)
         .toExist()
-        .expect(Locator.inside(pendingRow, withClasses("status-pill")))
-        .toHaveText("in progress")
-        .resolve(SendWrite, Message.FailedSendWrite({ txid: "tx-2", error: wipNotice }))
+        .expect(HtmlLocator.label("Status for Fix the reader"))
+        .toHaveValue("in_progress")
+        .loaded("workspace", workspaceResult(seeded))
+        .fail(UpdateIssue, new WriteRefused({ message: wipNotice }))
         .expect(pendingRow)
         .toBeAbsent()
         .expect(Locator.text(wipNotice))

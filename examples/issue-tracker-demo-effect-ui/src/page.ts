@@ -1,8 +1,10 @@
-import { Component, Head, Subscription } from "@effect/ui";
+import { Command, Component, Head } from "@effect/ui";
 import { Html } from "@effect/ui/html";
-import { compare, ZERO_OFFSET } from "@streamsy/core";
-import { IssueStatus } from "@streamsy/issue-tracker-demo-contract/state-schema";
+import { anonymousAuthor, IssueStatus } from "@streamsy/issue-tracker-demo-contract/state-schema";
+import { Sync } from "@streamsy/sync";
+import { Live } from "@streamsy/sync/effect-ui";
 import { Array, Layer, Option, Record, Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
 import {
   CopyLink,
   CreateWorkspace,
@@ -10,22 +12,28 @@ import {
   GenerateStamp,
   NavigateToWorkspace,
   SaveDisplayName,
-  SendWrite,
   WaitBeforeCopiedReset,
   WaitBeforeNoticeDismissal,
 } from "./command.ts";
-import { Intent, toPendingWrite } from "./domain/intent.ts";
+import { idFor, Intent } from "./domain/intent.ts";
+import { projectsOldestFirst, selectedProject } from "./domain/workspace.ts";
 import {
-  emptyRows,
-  projectsOldestFirst,
-  selectedProject,
-  workspaceView,
-  Write,
-} from "./domain/workspace.ts";
+  CreateComment,
+  CreateIssue,
+  CreateProject,
+  UpdateIssue,
+  type WriteRefused,
+} from "./live-mutations.ts";
 import { Message } from "./message.ts";
-import { Model, Props, Sync } from "./model.ts";
+import { Model, Props } from "./model.ts";
 import { layerBrowser } from "./services.ts";
-import { connectionMessages, workspaceMessages } from "./subscription.ts";
+import {
+  countsOf,
+  emptyCounts,
+  Workspace,
+  workspaceStreams,
+  type WorkspaceResult,
+} from "./workspace-views.ts";
 import { PageView } from "./view/view.ts";
 
 const IssueTrackerPageDef = Html.component({
@@ -33,24 +41,45 @@ const IssueTrackerPageDef = Html.component({
   props: Props,
   model: Model,
   message: Message,
+  queries: {
+    workspace: {
+      query: Workspace,
+      args: ({ props }) => ({ workspaceId: props.workspaceId }),
+      onChange: (result) =>
+        Message.ObservedWorkspace(
+          AsyncResult.isSuccess(result) && !result.value.pending
+            ? { counts: countsOf(result.value.rows) }
+            : {},
+        ),
+    },
+    status: { query: Live.Status, args: () => ({}) },
+  },
 });
 
 /** The name to write with, when the user gave one. */
 const writerOf = (model: Model) =>
   Option.liftPredicate(model.displayName.trim(), (name) => name !== "");
 
-/** The project the issue list shows: the selection, or the first project. */
-const currentProject = (model: Model) =>
-  selectedProject(
-    projectsOldestFirst(workspaceView(model.rows, model.pending)),
-    model.maybeSelectedProjectId,
-  );
+type WorkspaceRead = AsyncResult.AsyncResult<WorkspaceResult, Sync.Failure>;
 
-/** The issues as the page shows them, by id. */
-const workspaceIssues = (model: Model) =>
-  Record.fromEntries(
-    Array.map(workspaceView(model.rows, model.pending).issues, ({ row }) => [row.id, row] as const),
-  );
+const currentProject = (model: Model, workspace: WorkspaceRead) =>
+  AsyncResult.isSuccess(workspace)
+    ? selectedProject(
+        projectsOldestFirst(workspace.value.rows.projects),
+        model.maybeSelectedProjectId,
+      )
+    : Option.none();
+
+const findIssue = (workspace: WorkspaceRead, issueId: string) =>
+  AsyncResult.isSuccess(workspace)
+    ? Array.findFirst(workspace.value.rows.visibleIssues, ({ id }) => id === issueId)
+    : Option.none();
+
+const writeResult = {
+  onSuccess: () => Component.noop,
+  onFailure: (error: WriteRefused | Sync.Failure) =>
+    Message.FailedWrite({ error: Schema.is(Sync.Failure)(error) ? error.reason : error.message }),
+};
 
 /** Stamp an intent. Its pending row appears when the stamp comes back. */
 const stamp = (intent: Intent) => GenerateStamp.make({ intent });
@@ -63,7 +92,7 @@ const saveTitle = IssueTrackerPageDef.update(($) =>
       const closed = $.evolve({ maybeTitleEdit: Option.none() });
       const title = draft.trim();
 
-      const isRename = Option.match(Record.get(workspaceIssues($.model), issueId), {
+      const isRename = Option.match(findIssue($.queries.workspace, issueId), {
         onNone: () => false,
         onSome: (issue) => title !== "" && title !== issue.title,
       });
@@ -79,12 +108,8 @@ const saveTitle = IssueTrackerPageDef.update(($) =>
 export const IssueTrackerPageNoDeps = IssueTrackerPageDef.make({
   init: ($) => ({
     displayName: $.props.initialDisplayName,
-    sync: Sync.Loading(),
-    isOnline: true,
-    rows: emptyRows,
-    counts: { issueCountByProject: {}, statusCounts: [] },
-    pending: [],
-    offset: ZERO_OFFSET,
+    confirmedCounts: emptyCounts,
+    maybeReadError: Option.none(),
     maybeSelectedProjectId: Option.none(),
     filter: "all",
     projectName: "",
@@ -99,20 +124,10 @@ export const IssueTrackerPageNoDeps = IssueTrackerPageDef.make({
   }),
 
   update: {
-    ReceivedViews: ($, { rows, counts, offset, caughtUp }) =>
-      $.evolve({
-        rows,
-        counts,
-        offset,
-        sync: (sync) => (caughtUp ? Sync.Live() : sync),
-        pending: Array.filter(
-          ({ awaitOffset }) => awaitOffset === undefined || compare(offset, awaitOffset) < 0,
-        ),
-      }),
+    ObservedWorkspace: ($, { counts }) =>
+      counts === undefined ? $.model : $.evolve({ confirmedCounts: counts }),
 
-    ChangedConnection: ($, { isOnline }) => $.evolve({ isOnline }),
-
-    FailedReadWorkspace: ($, { error }) => $.evolve({ sync: Sync.Failed({ error }) }),
+    FailedReadWorkspace: ($, { error }) => $.evolve({ maybeReadError: Option.some(error) }),
 
     SelectedProject: ($, { projectId }) =>
       $.evolve({ maybeSelectedProjectId: Option.some(projectId) }),
@@ -136,14 +151,12 @@ export const IssueTrackerPageNoDeps = IssueTrackerPageDef.make({
     SubmittedIssue: ($) => {
       const title = $.model.issueTitle.trim();
 
-      return Option.match(currentProject($.model), {
+      return Option.match(currentProject($.model, $.queries.workspace), {
         onNone: () => $.model,
-        onSome: ({ row }) =>
+        onSome: ({ id }) =>
           title === ""
             ? $.model
-            : $.evolve({ issueTitle: "" }).run(
-                stamp(Intent.CreateIssue({ projectId: row.id, title })),
-              ),
+            : $.evolve({ issueTitle: "" }).run(stamp(Intent.CreateIssue({ projectId: id, title }))),
       });
     },
 
@@ -156,7 +169,7 @@ export const IssueTrackerPageNoDeps = IssueTrackerPageDef.make({
         : $.model,
 
     ClickedIssueTitle: ($, { issueId }) =>
-      Option.match(Record.get(workspaceIssues($.model), issueId), {
+      Option.match(findIssue($.queries.workspace, issueId), {
         onNone: () => $.model,
         onSome: ({ title }) =>
           $.evolve({ maybeTitleEdit: Option.some({ issueId, draft: title }) }).run(
@@ -189,33 +202,63 @@ export const IssueTrackerPageNoDeps = IssueTrackerPageDef.make({
     },
 
     CompletedGenerateStamp: ($, { intent, stamp: generated }) => {
-      const pending = toPendingWrite(intent, generated, writerOf($.model));
+      const { workspaceId } = $.props;
+      const { at } = generated;
+      const updatedBy = Option.getOrUndefined(writerOf($.model));
 
-      // A new project is selected at once. If the server refuses it, the
-      // selection falls back to the first project.
-      const maybeNewProjectId = Write.guards.CreateProject(pending.write)
-        ? Option.some(pending.write.project.id)
-        : $.model.maybeSelectedProjectId;
+      return Intent.match(intent, {
+        CreateProject: ({ name, description }) => {
+          const id = idFor("proj", generated);
+          const project = { id, name, description, createdAt: at };
 
-      return $.evolve({
-        pending: Array.append(pending),
-        maybeSelectedProjectId: maybeNewProjectId,
-      }).run(SendWrite.make({ workspaceId: $.props.workspaceId, pending }));
+          return $.evolve({ maybeSelectedProjectId: Option.some(id) }).run(
+            Command.match(CreateProject.make({ workspaceId, project }), writeResult),
+          );
+        },
+        CreateIssue: ({ projectId, title }) => {
+          const issue = {
+            id: idFor("issue", generated),
+            projectId,
+            title,
+            status: "open" as const,
+            createdAt: at,
+            updatedAt: at,
+            ...(updatedBy === undefined ? undefined : { updatedBy }),
+          };
+
+          return $.run(Command.match(CreateIssue.make({ workspaceId, issue }), writeResult));
+        },
+        UpdateIssue: ({ issueId, patch }) =>
+          $.run(
+            Command.match(
+              UpdateIssue.make({
+                workspaceId,
+                issueId,
+                patch,
+                updatedAt: at,
+                ...(updatedBy === undefined ? undefined : { updatedBy }),
+              }),
+              writeResult,
+            ),
+          ),
+        CreateComment: ({ issueId, body }) => {
+          const comment = {
+            id: idFor("comment", generated),
+            issueId,
+            body,
+            author: updatedBy ?? anonymousAuthor,
+            createdAt: at,
+          };
+
+          return $.run(Command.match(CreateComment.make({ workspaceId, comment }), writeResult));
+        },
+      });
     },
 
-    SucceededSendWrite: ($, { txid, awaitOffset }) =>
-      $.evolve({
-        pending:
-          compare($.model.offset, awaitOffset) >= 0
-            ? Array.filter((write) => write.txid !== txid)
-            : Array.map((write) => (write.txid === txid ? { ...write, awaitOffset } : write)),
-      }),
-
-    FailedSendWrite: ($, { txid, error }) => {
+    FailedWrite: ($, { error }) => {
       const noticeId = $.model.nextNoticeId;
 
       return $.evolve({
-        pending: Array.filter((write) => write.txid !== txid),
         notices: Array.append({ id: noticeId, message: error }),
         nextNoticeId: (id) => id + 1,
       }).run(WaitBeforeNoticeDismissal.make({ noticeId }));
@@ -247,27 +290,23 @@ export const IssueTrackerPageNoDeps = IssueTrackerPageDef.make({
     FailedCreateWorkspace: ($) => $.evolve({ isCreatingWorkspace: false }),
   },
 
-  // The workspace reader is keyed on the workspace, so a new workspace closes
-  // the old reader before the new one starts.
-  subscriptions: ({ props }) => [
-    Subscription.make("workspace", props.workspaceId, workspaceMessages),
-    Subscription.make("connection", connectionMessages),
-  ],
-
   head: () => [Head.title("Streamsy Issue Tracker Demo (Effect UI + Views)")],
 
-  view: (h, model) => PageView(h, model, h.props.workspaceId),
+  view: (h, model) => PageView(h, model, h.props.workspaceId, h.queries),
 });
 
-/** The Layers the page's Commands and Subscriptions capture. Platform services come from the entry. */
+/** The page owns the engine, queries and Commands. Platform services come from the entry. */
 export const pageLayer = Layer.mergeAll(
   GenerateStamp.layer,
-  SendWrite.layer,
+  CreateProject.layer,
+  CreateIssue.layer,
+  UpdateIssue.layer,
+  CreateComment.layer,
   SaveDisplayName.layer,
   CopyLink.layer,
   CreateWorkspace.layer,
   NavigateToWorkspace.layer,
-);
+).pipe(Layer.provideMerge(Live.layer({ streams: workspaceStreams, queries: [Workspace] })));
 
 /**
  * The page the entry mounts. It owns the workspace reader for its lifetime,
@@ -275,7 +314,7 @@ export const pageLayer = Layer.mergeAll(
  */
 export const IssueTrackerPage = Component.provide(
   IssueTrackerPageNoDeps,
-  Layer.merge(pageLayer, layerBrowser),
+  pageLayer.pipe(Layer.provide(layerBrowser)),
   {
     // `RemoteStreams` can fail to build. The page shows it as a failed read.
     onFailure: () => Message.FailedReadWorkspace({ error: "Unable to open the workspace stream" }),

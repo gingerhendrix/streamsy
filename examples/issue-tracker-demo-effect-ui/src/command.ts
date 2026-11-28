@@ -1,21 +1,13 @@
 import { Command, Component } from "@effect/ui";
 import { Html, HtmlCommand } from "@effect/ui/html";
 import { Clipboard } from "@effect/platform-browser";
-import { ZERO_OFFSET } from "@streamsy/core";
-import {
-  WorkspaceCreated,
-  Written,
-  type CommentInput,
-  type IssueInput,
-  type ProjectInput,
-} from "@streamsy/issue-tracker-demo-contract/api-schema";
+import { WorkspaceCreated } from "@streamsy/issue-tracker-demo-contract/api-schema";
 import { DateTime, Duration, Effect, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { KeyValueStore } from "effect/persistence";
 import { Intent } from "./domain/intent.ts";
 import { displayNameKey, workspaceHref } from "./domain/links.ts";
-import { PendingWrite, Write } from "./domain/workspace.ts";
 import { Message } from "./message.ts";
 import { PageLocation } from "./services.ts";
 
@@ -25,9 +17,6 @@ import { PageLocation } from "./services.ts";
 
 /** How long a notice stays on the page. */
 const noticeDuration = Duration.seconds(4);
-
-const apiUrl = (workspaceId: string, path: string) =>
-  `/api/w/${encodeURIComponent(workspaceId)}${path}`;
 
 // WRITES
 
@@ -46,95 +35,10 @@ export class GenerateStamp extends Command.Service<GenerateStamp>()("issues/Gene
       return ({ intent }) =>
         Effect.gen(function* () {
           const entropy = yield* crypto.uuidV4();
-          const txid = yield* crypto.uuidV4();
           const at = DateTime.formatIso(yield* DateTime.now);
 
-          return Message.CompletedGenerateStamp({ intent, stamp: { entropy, txid, at } });
+          return Message.CompletedGenerateStamp({ intent, stamp: { entropy, at } });
         }).pipe(Effect.orDie);
-    }),
-  );
-}
-
-/** The API request for one pending write. Bodies leave the times out: the server stamps them. */
-const writeRequest = (workspaceId: string, { txid, write }: PendingWrite) =>
-  Write.match(write, {
-    CreateProject: ({ project }) =>
-      HttpClientRequest.post(apiUrl(workspaceId, "/projects")).pipe(
-        HttpClientRequest.bodyJsonUnsafe({
-          id: project.id,
-          name: project.name,
-          description: project.description,
-          txid,
-        } satisfies ProjectInput),
-      ),
-    CreateIssue: ({ issue }) =>
-      HttpClientRequest.post(apiUrl(workspaceId, "/issues")).pipe(
-        HttpClientRequest.bodyJsonUnsafe({
-          id: issue.id,
-          projectId: issue.projectId,
-          title: issue.title,
-          status: issue.status,
-          updatedBy: issue.updatedBy,
-          txid,
-        } satisfies IssueInput),
-      ),
-    UpdateIssue: ({ issueId, patch, updatedBy }) =>
-      HttpClientRequest.patch(apiUrl(workspaceId, `/issues/${encodeURIComponent(issueId)}`)).pipe(
-        HttpClientRequest.bodyJsonUnsafe({ ...patch, updatedBy, txid } satisfies IssueInput),
-      ),
-    CreateComment: ({ comment }) =>
-      HttpClientRequest.post(apiUrl(workspaceId, "/comments")).pipe(
-        HttpClientRequest.bodyJsonUnsafe({
-          id: comment.id,
-          issueId: comment.issueId,
-          author: comment.author,
-          body: comment.body,
-          txid,
-        } satisfies CommentInput),
-      ),
-  });
-
-const ErrorBody = Schema.Struct({ error: Schema.String });
-
-/** The `error` field of a refusal, or the status when the body has none. */
-const refusal = (response: HttpClientResponse.HttpClientResponse) =>
-  response.json.pipe(
-    Effect.flatMap(Schema.decodeUnknownEffect(ErrorBody)),
-    Effect.map(({ error }) => error),
-    Effect.orElseSucceed(() => `Request failed with status ${response.status}`),
-  );
-
-/**
- * Send one write and read its append offset. The row stays pending until
- * the workspace snapshot reaches that offset.
- */
-export class SendWrite extends Command.Service<SendWrite>()("issues/SendWrite", {
-  args: { workspaceId: Schema.String, pending: PendingWrite },
-  success: Message,
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* HttpClient.HttpClient;
-
-      return ({ workspaceId, pending }) =>
-        Effect.gen(function* () {
-          const response = yield* client.execute(writeRequest(workspaceId, pending));
-
-          if (response.status < 300) {
-            // The server accepted the write. Without a readable offset, stop waiting for it.
-            const { awaitOffset } = yield* HttpClientResponse.schemaBodyJson(Written)(
-              response,
-            ).pipe(Effect.orElseSucceed(() => ({ awaitOffset: ZERO_OFFSET })));
-
-            return Message.SucceededSendWrite({ txid: pending.txid, awaitOffset });
-          }
-
-          return Message.FailedSendWrite({ txid: pending.txid, error: yield* refusal(response) });
-        }).pipe(
-          Effect.orElseSucceed(() =>
-            Message.FailedSendWrite({ txid: pending.txid, error: "The server did not answer" }),
-          ),
-        );
     }),
   );
 }

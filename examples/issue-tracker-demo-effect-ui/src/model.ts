@@ -1,17 +1,6 @@
-import { UiSchema } from "@effect/ui";
-import { Offset } from "@streamsy/core";
 import { Schema } from "effect";
-import { PendingWrite, Rows, StatusFilter } from "./domain/workspace.ts";
+import { StatusFilter } from "./domain/workspace.ts";
 import { Counts } from "./workspace-views.ts";
-
-/** How far the page has read the workspace stream. */
-export const Sync = UiSchema.TaggedEnum({
-  Loading: {},
-  Live: {},
-  Failed: { error: Schema.String },
-});
-
-export type Sync = typeof Sync.Type;
 
 /** The title field of one issue, while the user renames it. */
 export const TitleEdit = Schema.Struct({ issueId: Schema.String, draft: Schema.String });
@@ -34,25 +23,12 @@ export const Props = Schema.Struct({
 
 export type Props = typeof Props.Type;
 
-/**
- * The workspace comes from props. The rest is the Foldkit page's Model.
- *
- * `rows`, `counts` and `offset` are the latest committed `View.live`
- * snapshot. They are pushed by a Subscription, not fetched by a Query, and
- * `update` needs `offset` to confirm pending writes, so the Model keeps them.
- */
+/** Local UI state. The workspace rows live in the query cache. */
 export const Model = Schema.Struct({
-  /** The name this browser writes with. Empty means anonymous. */
   displayName: Schema.String,
-  sync: Sync,
-  /** Whether the last stream read reached the server. */
-  isOnline: Schema.Boolean,
-  /** The committed outputs of the page circuit. */
-  rows: Rows,
-  counts: Counts,
-  offset: Offset,
-  /** Local changes that wait until the view reaches their append offset. */
-  pending: Schema.Array(PendingWrite),
+  /** The counters stay at their last confirmed values while a write is pending. */
+  confirmedCounts: Counts,
+  maybeReadError: Schema.Option(Schema.String),
   maybeSelectedProjectId: Schema.Option(Schema.String),
   filter: StatusFilter,
   projectName: Schema.String,

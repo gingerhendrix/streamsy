@@ -1,15 +1,11 @@
 import { UiSchema } from "@effect/ui";
-import { Offset } from "@streamsy/core";
 import { Schema } from "effect";
 import { Intent, Stamp } from "./domain/intent.ts";
-import { Rows, StatusFilter } from "./domain/workspace.ts";
+import { StatusFilter } from "./domain/workspace.ts";
 import { Counts } from "./workspace-views.ts";
 
-// The Foldkit page's messages, less the `Completed*` messages of Commands
-// that report nothing. Those Commands end in `Component.noop`.
 export const Message = UiSchema.TaggedEnum({
-  ReceivedViews: { rows: Rows, counts: Counts, offset: Offset, caughtUp: Schema.Boolean },
-  ChangedConnection: { isOnline: Schema.Boolean },
+  ObservedWorkspace: { counts: Schema.optionalKey(Counts) },
   FailedReadWorkspace: { error: Schema.String },
 
   // Projects
@@ -32,10 +28,9 @@ export const Message = UiSchema.TaggedEnum({
   UpdatedCommentDraft: { issueId: Schema.String, value: Schema.String },
   SubmittedComment: { issueId: Schema.String },
 
-  // Optimistic writes: stamp, show as pending, send, then wait for the append offset.
+  // Optimistic writes and refusal notices.
   CompletedGenerateStamp: { intent: Intent, stamp: Stamp },
-  SucceededSendWrite: { txid: Schema.String, awaitOffset: Schema.String },
-  FailedSendWrite: { txid: Schema.String, error: Schema.String },
+  FailedWrite: { error: Schema.String },
   CompletedWaitBeforeNoticeDismissal: { noticeId: Schema.Int },
 
   // Display name

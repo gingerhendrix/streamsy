@@ -8,15 +8,10 @@ import type { Comment, Issue, Project } from "@streamsy/issue-tracker-demo-contr
 import { STATUS_LABEL, formatRelativeTime, shortId } from "issue-tracker-demo/src/utils/format.ts";
 import { Array, Option, Order, Record } from "effect";
 import { TitleDraft } from "../command.ts";
-import {
-  projectsOldestFirst,
-  selectedProject,
-  type Shown,
-  type StatusFilter,
-  type Workspace,
-} from "../domain/workspace.ts";
+import { projectsOldestFirst, selectedProject, type StatusFilter } from "../domain/workspace.ts";
 import { Message } from "../message.ts";
 import type { Model, TitleEdit } from "../model.ts";
+import type { WorkspaceResult } from "../workspace-views.ts";
 
 type H = Html.H<Message>;
 
@@ -33,38 +28,39 @@ const statusOptions: Record<IssueStatus, string> = {
   done: "Done",
 };
 
-export const IssuesPanel = (h: H, model: Model, workspace: Workspace) =>
-  Option.match(selectedProject(projectsOldestFirst(workspace), model.maybeSelectedProjectId), {
-    onNone: () =>
-      h.section
-        .class("panel issues")
-        .children(
-          Toolbar(h, "No project selected", "0 issues"),
-          h.div
-            .class("issue-list")
-            .children(
-              h.div.class("empty-state").children("Create a project to start tracking issues."),
-            ),
-        ),
-    onSome: ({ row: project }) => ProjectIssues(h, model, workspace, project),
-  });
+export const IssuesPanel = (h: H, model: Model, workspace: WorkspaceResult) =>
+  Option.match(
+    selectedProject(projectsOldestFirst(workspace.rows.projects), model.maybeSelectedProjectId),
+    {
+      onNone: () =>
+        h.section
+          .class("panel issues")
+          .children(
+            Toolbar(h, "No project selected", "0 issues"),
+            h.div
+              .class("issue-list")
+              .children(
+                h.div.class("empty-state").children("Create a project to start tracking issues."),
+              ),
+          ),
+      onSome: (project) => ProjectIssues(h, model, workspace, project),
+    },
+  );
 
-const latestIssueFirst = Order.flip(
-  Order.mapInput(Order.String, ({ row }: Shown<Issue>) => row.updatedAt),
-);
+const latestIssueFirst = Order.flip(Order.mapInput(Order.String, (row: Issue) => row.updatedAt));
 
-const oldestCommentFirst = Order.mapInput(Order.String, ({ row }: Shown<Comment>) => row.createdAt);
+const oldestCommentFirst = Order.mapInput(Order.String, (row: Comment) => row.createdAt);
 
 /** Select the current project and filter from the workspace-wide outputs. */
-const ProjectIssues = (h: H, model: Model, workspace: Workspace, project: Project) => {
+const ProjectIssues = (h: H, model: Model, workspace: WorkspaceResult, project: Project) => {
   const counts = {
-    all: model.counts.issueCountByProject[project.id] ?? 0,
+    all: model.confirmedCounts.issueCountByProject[project.id] ?? 0,
     open: 0,
     in_progress: 0,
     done: 0,
   };
 
-  for (const group of model.counts.statusCounts) {
+  for (const group of model.confirmedCounts.statusCounts) {
     if (group.projectId === project.id) counts[group.status] = group.count;
   }
 
@@ -72,19 +68,14 @@ const ProjectIssues = (h: H, model: Model, workspace: Workspace, project: Projec
 
   const visible = Array.sort(
     Array.filter(
-      workspace.issues,
-      ({ row }) =>
+      workspace.rows.visibleIssues,
+      (row) =>
         row.projectId === project.id && (model.filter === "all" || row.status === model.filter),
     ),
     latestIssueFirst,
   );
 
-  const commentsByIssue = Array.groupBy(workspace.comments, ({ row }) => row.issueId);
-
-  const syncedCommentsByIssue = Array.groupBy(
-    Record.values(model.rows.comments),
-    (row) => row.issueId,
-  );
+  const commentsByIssue = Array.groupBy(workspace.rows.comments, ({ issueId }) => issueId);
 
   return h.section.class("panel issues").children(
     Toolbar(
@@ -103,8 +94,9 @@ const ProjectIssues = (h: H, model: Model, workspace: Workspace, project: Projec
               h,
               model,
               issue,
-              Array.sort(commentsByIssue[issue.row.id] ?? [], oldestCommentFirst),
-              syncedCommentsByIssue[issue.row.id]?.length ?? 0,
+              Array.sort(commentsByIssue[issue.id] ?? [], oldestCommentFirst),
+              model.confirmedCounts.commentCountByIssue[issue.id] ?? 0,
+              workspace.pending,
             ),
           ),
       }),
@@ -158,13 +150,14 @@ const EmptyIssues = (h: H, filter: StatusFilter) =>
         .children("Create one above — mutations append events to the durable stream."),
     );
 
-/** One issue. A pending row has a local change that the server has not confirmed, so it shows faded. */
+/** A pending workspace result fades the issue rows until the write confirms. */
 const IssueRow = (
   h: H,
   model: Model,
-  { row: issue, isPending }: Shown<Issue>,
-  comments: ReadonlyArray<Shown<Comment>>,
+  issue: Issue,
+  comments: ReadonlyArray<Comment>,
   commentCount: number,
+  isPending: boolean,
 ) => {
   const maybeEdit = Option.filter(model.maybeTitleEdit, (edit) => edit.issueId === issue.id);
 
@@ -192,7 +185,7 @@ const IssueRow = (
           ),
       ),
       h.div.class("issue-actions").children(StatusSelect(h, issue)),
-      Comments(h, model, issue, comments),
+      Comments(h, model, issue, comments, isPending),
     );
 };
 
@@ -237,12 +230,18 @@ const StatusSelect = (h: H, issue: Issue) =>
       ),
     );
 
-const Comments = (h: H, model: Model, issue: Issue, comments: ReadonlyArray<Shown<Comment>>) =>
+const Comments = (
+  h: H,
+  model: Model,
+  issue: Issue,
+  comments: ReadonlyArray<Comment>,
+  isPending: boolean,
+) =>
   h.section.class("comments").children(
     ...Array.match(comments, {
       onEmpty: () => [h.p.class("comments-empty").children("No comments yet.")],
       onNonEmpty: (shown) =>
-        Array.map(shown, ({ row: comment, isPending }) =>
+        Array.map(shown, (comment) =>
           h.p
             .key(comment.id)
             .class("comment", isPending && "pending")

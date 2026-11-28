@@ -5,23 +5,17 @@ import { HtmlLocator, HtmlPlay } from "@effect/ui/html/testing";
 import { Locator, TestHost } from "@effect/ui/testing";
 import { describe, it } from "@effect/vitest";
 import { MemoryStorage, Streamsy } from "@streamsy/core";
-import { Array, Effect, Layer, Option, Record } from "effect";
+import { Effect, Layer } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse, HttpRouter } from "effect/http";
-import { KeyValueStore } from "effect/persistence";
 import { ApiLive, ApiNotFoundLive } from "issue-tracker-demo/server/api.ts";
 import { IssueTrackerLive, SeedLive } from "issue-tracker-demo/server/issue-tracker.ts";
 import { Workspaces as ServerWorkspaces } from "issue-tracker-demo/server/streams.ts";
-import { Clipboard } from "@effect/platform-browser";
 import { expect } from "vitest";
 import { IssueTrackerPageNoDeps, pageLayer } from "../src/page.ts";
-import { Connection, PageLocation } from "../src/services.ts";
-import { Workspaces } from "../src/workspace-views.ts";
-import { props, withClasses } from "./support.ts";
+import { Workspace, Workspaces } from "../src/workspace-views.ts";
+import { platformTest, props, withClasses } from "./support.ts";
 
-// A Play mounts the page on TestHost and runs it for real: the Subscription
-// opens `View.live` over a memory host, and the Commands post to the base
-// server's own API handler, which appends to that same memory host. No
-// network and no child process.
+// Live follows the memory host that receives writes from the in-process API.
 
 /** The base server's tracker over one memory store, seeded with `main`. */
 const ServerLive = SeedLive.pipe(
@@ -66,33 +60,15 @@ const PageStreamsLive = Layer.effect(
   Effect.map(Effect.service(ServerWorkspaces), (workspaces) => workspaces),
 );
 
-const PlatformLive = Layer.mergeAll(
+/** The page with its real Live queries and mutations on the server's memory store. */
+const PageTest = Component.provide(IssueTrackerPageNoDeps, pageLayer);
+
+const TestLive = Layer.mergeAll(
+  TestHost.layer(),
+  PageStreamsLive,
   ApiClientLive,
-  BunCrypto.layerSecureRandom,
-  KeyValueStore.layerMemory,
-  Layer.succeed(
-    Clipboard.Clipboard,
-    Clipboard.make({
-      readString: Effect.succeed(""),
-      writeString: () => Effect.void,
-      read: Effect.succeed([]),
-      write: () => Effect.void,
-    }),
-  ),
-  Layer.succeed(PageLocation, {
-    href: Effect.succeed("http://localhost/"),
-    load: () => Effect.void,
-  }),
-);
-
-/** The page with its real Commands and an always-online reader. */
-const PageTest = IssueTrackerPageNoDeps.pipe(
-  Component.provide(Layer.merge(pageLayer, Connection.layerAlwaysOnline)),
-);
-
-const TestLive = Layer.mergeAll(TestHost.layer(), PageStreamsLive, PlatformLive).pipe(
-  Layer.provideMerge(ServerLive),
-);
+  platformTest,
+).pipe(Layer.provideMerge(ServerLive));
 
 const issueTitle = (title: string) => HtmlLocator.role("button", { name: title });
 
@@ -111,12 +87,53 @@ it.layer(TestLive, { buildPerTest: true })("the page as a Play", (layered) => {
         yield* play.expect(issueTitle("Played issue")).toExist();
 
         // The write reached the API, and the stream has confirmed it.
-        const model = play.root.model();
-        expect(model?.pending).toEqual([]);
-        expect(Array.map(Record.values(model?.rows.issues ?? {}), (row) => row.title)).toContain(
-          "Played issue",
-        );
+        expect(play.root.entry(Workspace, props)?.stored).toMatchObject({
+          value: {
+            pending: false,
+            rows: {
+              visibleIssues: expect.arrayContaining([
+                expect.objectContaining({ title: "Played issue" }),
+              ]),
+            },
+          },
+        });
         yield* play.expect(withClasses("issue-row", "pending")).toHaveCount(0);
+      }),
+    );
+
+    layered.effect("selects a created project and confirms anonymous and named comments", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(PageTest, { ...props, initialDisplayName: "" });
+        yield* play.type(HtmlLocator.label("Project name"), "Play project");
+        yield* play.submit(HtmlLocator.label("Project name"));
+        yield* play.expect(HtmlLocator.role("heading", { name: "Play project" })).toExist();
+        yield* play.type(HtmlLocator.label("New issue title"), "Play issue");
+        yield* play.submit(HtmlLocator.label("New issue title"));
+        const comment = HtmlLocator.label("Comment on Play issue");
+        yield* play.type(comment, "Anonymous note");
+        yield* play.submit(comment);
+
+        yield* play.type(HtmlLocator.label("Your display name"), "Ada");
+        yield* play.type(comment, "Named note");
+        yield* play.submit(comment);
+
+        expect(play.root.entry(Workspace, props)?.stored).toMatchObject({
+          value: {
+            pending: false,
+            rows: {
+              comments: expect.arrayContaining([
+                expect.objectContaining({ author: "anonymous", body: "Anonymous note" }),
+                expect.objectContaining({ author: "Ada", body: "Named note" }),
+              ]),
+              visibleIssues: expect.arrayContaining([
+                expect.objectContaining({
+                  title: "Play issue",
+                  project: expect.objectContaining({ name: "Play project" }),
+                }),
+              ]),
+            },
+          },
+        });
       }),
     );
 
@@ -128,16 +145,11 @@ it.layer(TestLive, { buildPerTest: true })("the page as a Play", (layered) => {
         // A second tab: a write straight to the API.
         const client = yield* HttpClient.HttpClient;
 
-        const project = Array.findFirst(
-          Record.values(play.root.model()?.rows.projects ?? {}),
-          ({ name }) => name === "Streamsy Demo",
-        );
-
         yield* client
           .execute(
             HttpClientRequest.post("/api/w/main/issues").pipe(
               HttpClientRequest.bodyJsonUnsafe({
-                projectId: Option.getOrThrow(project).id,
+                projectId: "proj_streamsy",
                 title: "From tab two",
               }),
             ),

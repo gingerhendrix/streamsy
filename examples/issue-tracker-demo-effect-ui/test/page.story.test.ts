@@ -1,93 +1,80 @@
 import { Component } from "@effect/ui";
 import { HtmlCommand } from "@effect/ui/html";
 import { Story } from "@effect/ui/testing";
+import { Sync } from "@streamsy/sync";
+import { AsyncResult } from "effect/reactivity";
 import { describe, it } from "@effect/vitest";
-import { Effect, Option, Record } from "effect";
+import { Effect, Option } from "effect";
 import { expect } from "vitest";
-import {
-  GenerateStamp,
-  SaveDisplayName,
-  SendWrite,
-  WaitBeforeNoticeDismissal,
-} from "../src/command.ts";
+import { GenerateStamp, SaveDisplayName, WaitBeforeNoticeDismissal } from "../src/command.ts";
 import { Intent } from "../src/domain/intent.ts";
+import { CreateIssue, CreateProject, UpdateIssue, WriteRefused } from "../src/live-mutations.ts";
 import { Message } from "../src/message.ts";
 import { IssueTrackerPageNoDeps } from "../src/page.ts";
 import {
-  connectionKey,
   issue,
   project,
   props,
-  receivedViews,
+  status,
+  workspaceResult,
   stamp,
   upsertIssue,
   upsertProject,
-  workspaceKey,
-  writeOffset,
 } from "./support.ts";
 
-// Stories drive `update` with messages and resolve the Commands it runs.
-// Nothing runs: Subscriptions deliver by key and Commands stay pending.
-
+// A Story supplies each query result and resolves Commands without I/O.
 const seeded = [upsertProject(project), upsertIssue(issue("issue_a"))];
 
-/** A page that has read the seeded workspace. */
 const live = Effect.map(Story.make(IssueTrackerPageNoDeps, props), (s) =>
-  s.subscription(workspaceKey(), receivedViews(seeded)),
+  s.loaded("workspace", workspaceResult(seeded)).loaded("status", status()),
 );
 
-describe("the workspace stream", () => {
-  it.effect("the page stays loading until the circuit catches up", () =>
+describe("the workspace read", () => {
+  it.effect("the page waits for its workspace query", () =>
     Effect.gen(function* () {
-      const s = yield* Story.make(IssueTrackerPageNoDeps, { ...props, initialDisplayName: "" });
-      expect(s.subscriptions).toEqual([workspaceKey(), connectionKey]);
-
-      s.subscription(workspaceKey(), receivedViews(seeded, false));
-      expect(s.model.sync._tag).toBe("Loading");
-      expect(Record.keys(s.model.rows.issues)).toEqual(["issue_a"]);
-
-      s.subscription(workspaceKey(), receivedViews(seeded));
-      expect(s.model.sync._tag).toBe("Live");
+      const s = yield* Story.make(IssueTrackerPageNoDeps, props);
+      expect(AsyncResult.isInitial(s.queries.workspace)).toBe(true);
+      s.loaded("workspace", workspaceResult(seeded)).loaded("status", status());
+      expect(s.model.confirmedCounts.issueCountByProject).toEqual({ [project.id]: 1 });
     }),
   );
 
-  it.effect("a new workspace opens a new reader", () =>
+  it.effect("a different workspace requests a new read", () =>
     Effect.gen(function* () {
       const s = yield* live;
       s.props({ ...props, workspaceId: "team-1" });
-      expect(s.subscriptions).toEqual([workspaceKey("team-1"), connectionKey]);
+      expect(AsyncResult.isInitial(s.queries.workspace)).toBe(true);
+      s.loaded("workspace", workspaceResult([]));
+      expect(s.model.confirmedCounts.issueCountByProject).toEqual({});
     }),
   );
 
-  it.effect("a failed read shows its error", () =>
+  it.effect("a terminal read error stays in the query", () =>
     Effect.gen(function* () {
       const s = yield* live;
-      s.subscription(
-        workspaceKey(),
-        Message.FailedReadWorkspace({ error: "Unable to open the workspace stream" }),
+      s.loadFailed(
+        "workspace",
+        new Sync.Failure({ reason: "Unable to open the workspace stream" }),
       );
-      expect(s.model.sync).toEqual({
-        _tag: "Failed",
-        error: "Unable to open the workspace stream",
-      });
+      expect(AsyncResult.isFailure(s.queries.workspace)).toBe(true);
     }),
   );
 
-  it.effect("the connection Subscription sets the Offline flag", () =>
+  it.effect("the status query reports offline separately from the workspace", () =>
     Effect.gen(function* () {
       const s = yield* live;
-      s.subscription(connectionKey, Message.ChangedConnection({ isOnline: false }));
-      expect(s.model.isOnline).toBe(false);
+      s.loaded("status", status(false));
+      expect(s.queries.status).toMatchObject({ value: { online: false } });
+      expect(AsyncResult.isSuccess(s.queries.workspace)).toBe(true);
     }),
   );
 });
 
 describe("optimistic writes (A4)", () => {
-  it.effect("a new issue is pending until its offset commits", () =>
+  it.effect("a new issue issues a Live mutation with its writer and selected project", () =>
     Effect.gen(function* () {
       const s = yield* live;
       const intent = Intent.CreateIssue({ projectId: project.id, title: "Write tests" });
-
       s.send(Message.UpdatedIssueTitle({ value: "  Write tests  " })).send(
         Message.SubmittedIssue(),
       );
@@ -95,54 +82,36 @@ describe("optimistic writes (A4)", () => {
 
       s.expectExact(GenerateStamp.make({ intent })).resolve(
         GenerateStamp,
-        Message.CompletedGenerateStamp({ intent, stamp: stamp("tx-1") }),
+        Message.CompletedGenerateStamp({ intent, stamp: stamp() }),
       );
-      expect(s.model.pending).toHaveLength(1);
-      expect(s.model.pending[0]?.write).toMatchObject({
-        issue: { title: "Write tests", updatedBy: "Ada" },
+      s.expectHas(CreateIssue);
+      expect(s.pending[0]?.command.args).toMatchObject({
+        workspaceId: props.workspaceId,
+        issue: {
+          projectId: project.id,
+          id: "issue_abcdef12",
+          title: "Write tests",
+          updatedBy: "Ada",
+        },
       });
-
-      s.expectHas(SendWrite).resolve(
-        SendWrite,
-        Message.SucceededSendWrite({ txid: "tx-1", awaitOffset: writeOffset }),
-      );
-      // The server accepted the write, but the stream has not shown it yet.
-      expect(s.model.pending).toHaveLength(1);
-
-      s.subscription(
-        workspaceKey(),
-        receivedViews(
-          [upsertIssue(issue("issue_abcdef12", { title: "Write tests" }))],
-          true,
-          s.model.rows,
-          writeOffset,
-        ),
-      );
-      expect(s.model.pending).toHaveLength(0);
-      expect(s.model.rows.issues["issue_abcdef12"]?.title).toBe("Write tests");
+      s.resolve(CreateIssue, undefined);
     }),
   );
 
-  it.effect("a refused write rolls back and shows the server's message for a while", () =>
+  it.effect("a refused write shows the server's message for a while", () =>
     Effect.gen(function* () {
       const s = yield* live;
       const intent = Intent.UpdateIssue({ issueId: "issue_a", patch: { status: "in_progress" } });
 
       s.send(Message.SelectedIssueStatus({ issueId: "issue_a", value: "in_progress" })).resolve(
         GenerateStamp,
-        Message.CompletedGenerateStamp({ intent, stamp: stamp("tx-2") }),
+        Message.CompletedGenerateStamp({ intent, stamp: stamp() }),
       );
-      expect(s.model.pending).toHaveLength(1);
 
-      s.resolve(
-        SendWrite,
-        Message.FailedSendWrite({
-          txid: "tx-2",
-          error: "This project already has 3 issues in progress",
-        }),
+      s.fail(
+        UpdateIssue,
+        new WriteRefused({ message: "This project already has 3 issues in progress" }),
       );
-      expect(s.model.pending).toHaveLength(0);
-      expect(s.model.rows.issues["issue_a"]?.status).toBe("open");
       expect(s.model.notices).toEqual([
         { id: 0, message: "This project already has 3 issues in progress" },
       ]);
@@ -162,10 +131,10 @@ describe("optimistic writes (A4)", () => {
 
       s.send(Message.UpdatedProjectName({ value: "New" }))
         .send(Message.SubmittedProject())
-        .resolve(GenerateStamp, Message.CompletedGenerateStamp({ intent, stamp: stamp("tx-3") }));
+        .resolve(GenerateStamp, Message.CompletedGenerateStamp({ intent, stamp: stamp() }));
       expect(s.model.maybeSelectedProjectId).toEqual(Option.some("proj_abcdef12"));
 
-      s.resolve(SendWrite, Message.SucceededSendWrite({ txid: "tx-3", awaitOffset: writeOffset }));
+      s.resolve(CreateProject, undefined);
     }),
   );
 
@@ -196,11 +165,8 @@ describe("renaming an issue", () => {
       expect(s.model.maybeTitleEdit).toEqual(Option.none());
 
       s.expectExact(GenerateStamp.make({ intent: rename }))
-        .resolve(
-          GenerateStamp,
-          Message.CompletedGenerateStamp({ intent: rename, stamp: stamp("tx-4") }),
-        )
-        .resolve(SendWrite, Message.SucceededSendWrite({ txid: "tx-4", awaitOffset: writeOffset }))
+        .resolve(GenerateStamp, Message.CompletedGenerateStamp({ intent: rename, stamp: stamp() }))
+        .resolve(UpdateIssue, undefined)
         // Closing the field removes it, and the browser sends one more blur.
         .send(Message.BlurredTitleDraft())
         .expectNone();

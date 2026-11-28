@@ -1,8 +1,8 @@
 # Issue tracker with Effect UI and Views
 
-This example runs the issue tracker UI in [Effect UI](https://github.com/Effect-TS/ui) (`@effect/ui`) and maintains its derived rows and counts with a browser-local `View.live` circuit. It is a port of [`issue-tracker-demo-foldkit-views`](../issue-tracker-demo-foldkit-views). The server, the wire contract ([`@streamsy/issue-tracker-demo-contract`](../issue-tracker-demo-contract)) and the stylesheet do not change.
+This example uses Effect UI and the experimental `@streamsy/sync/effect-ui` adapter. It shares the base issue tracker API and stylesheet. The workspace lives in a durable State stream, and `Live` maintains the page's local Views and optimistic writes.
 
-`@effect/ui` is not on npm yet. `package.json` pins a pkg.pr.new snapshot at commit `87a704b`.
+The example pins `@effect/ui` at commit `87a704b` through pkg.pr.new.
 
 ## Run it
 
@@ -26,43 +26,24 @@ Open http://localhost:1338. Vite proxies `/api` and `/streams` to the base serve
 
 Every variant must pass the base app's [Try it by hand](../issue-tracker-demo/README.md#try-it-by-hand) script.
 
-## How the page reads
+## How the page syncs
 
-The server exposes one State stream per workspace at `/streams/workspace/:workspaceId`. The page is one component, `IssueTrackerPage`, with two Subscriptions:
+`Workspace` is a `Live.Query` over the project, issue and comment collections. One result holds the rows and their derived views. The query cache holds the workspace result. The page Model holds form state, selection, notices and the last confirmed counts for the pending display.
 
-- `workspace`, keyed on the `workspaceId` prop, opens one `View.live` reader and sends a `ReceivedViews` message for each snapshot. A different workspace closes the old reader before the new one starts. The page shows the tracker once a snapshot has `caughtUp` set.
-- `connection` reports when the stream reader stops or starts reaching the server, for the "Offline" badge.
+The page supplies its engine and the query registry with `Component.provide`, over `RemoteStreams` using long polling. `Live.Status.online` drives the Offline badge. A temporary read failure keeps the current rows visible while the follower retries.
 
-Both read services, not globals. `RemoteStreams` for `Workspaces` and the `Connection` that its fetch feeds are one Layer, `layerRemote` in `src/services.ts`. The page provides it with `Component.provide`, so the reader lives as long as the page. The Foldkit page built its `RemoteStreams` layer inside the Subscription instead.
+Each write is a `Live.Mutation`. The optimistic function changes keyed rows in the local replica. Its HTTP handler reads the server's confirmation token, which names the workspace stream and the append offset. The write settles once the replica reaches that offset, regardless of whether the HTTP response or the stream update arrives first. Pending state applies to the workspace result, so issue and comment rows fade together until it confirms. During that interval the counters show their last confirmed values.
 
-Each snapshot carries the project totals, status counts, rows and workspace offset together, and the Model keeps the latest one. Effect UI's own guidance keeps fetched data out of the Model and in a `Query`. A snapshot is pushed, not fetched, and `update` compares its offset with each write's `awaitOffset`, so here it stays in the Model. Pending writes overlay those committed rows until the workspace offset reaches the write response's `awaitOffset`. If the snapshot arrives first, the response confirms the write against the offset already in the Model.
-
-## How it differs from the Foldkit page
-
-| File                  | Role                                                                                        |
-| --------------------- | ------------------------------------------------------------------------------------------- |
-| `src/page.ts`         | The component: `init`, `update`, Subscriptions, head, and the Layers it provides            |
-| `src/model.ts`        | Props (`workspaceId`, `initialDisplayName`) and the Model                                   |
-| `src/message.ts`      | Every message. Commands with nothing to report end in `Component.noop` and have no message  |
-| `src/command.ts`      | Each Command that reaches a service is a `Command.Service` with its own Layer               |
-| `src/subscription.ts` | The `workspace` and `connection` Streams                                                    |
-| `src/services.ts`     | `trackedFetch`, `Connection`, `layerRemote`, `layerBrowser` and `PageLocation`              |
-| `src/domain/`         | Pure code: intents, pending writes, the overlay, workspace links                            |
-| `src/view/`           | View functions with the base app's markup and class names                                   |
-| `src/main.ts`         | Reads `?w=` and the saved name, mounts the page with `BrowserHost` and the browser services |
-
-The workspace is a prop read from `?w=` once per page load, and creating a workspace is still a full navigation. The saved display name is a seed prop, read in `init`.
+| File                                | Role                                                                   |
+| ----------------------------------- | ---------------------------------------------------------------------- |
+| `src/page.ts`                       | The component, its query declarations, and the Layers it provides      |
+| `src/workspace-views.ts`            | The State declaration and the workspace Live query                     |
+| `src/live-mutations.ts`             | Keyed optimistic updates, API writes, and token decoding               |
+| `src/model.ts` and `src/message.ts` | UI state and messages                                                  |
+| `src/command.ts`                    | Stamp generation, browser actions, and notice timers                   |
+| `src/services.ts`                   | Long-poll transport and browser navigation                             |
+| `src/main.ts`                       | Loads `?w=` and the saved display name, then mounts with `BrowserHost` |
 
 ## Tests
 
-`bun run test:unit` runs every test, including the smoke test.
-
-| File                      | Kind  | What it checks                                                                     |
-| ------------------------- | ----- | ---------------------------------------------------------------------------------- |
-| `test/page.story.test.ts` | Story | `update`: loading, failures, optimistic writes, rename, display name               |
-| `test/page.scene.test.ts` | Scene | The view: pending rows, rollback notice, Offline badge, filter chips               |
-| `test/page.play.test.ts`  | Play  | The mounted page with real Commands, the base API in process and a memory host     |
-| `test/remote.test.ts`     | Smoke | The page's Subscription Stream and `SendWrite` against a base-server child process |
-| `test/command.test.ts`    | Unit  | `SendWrite` against a fake server                                                  |
-
-Run `bun run smoke:issue-tracker-effect-ui` from the repository root to check replay, live writes, failure display, and cancellation against a base-server child process.
+`bun run test:unit` runs Story, Scene and Play tests plus the remote smoke suite. Play exercises the real base API over an in-process memory store. Run `bun run smoke:issue-tracker-effect-ui` from the repository root to check long-poll replay, both confirmation orders, offline recovery, terminal failures, and cancellation against a base-server child process.

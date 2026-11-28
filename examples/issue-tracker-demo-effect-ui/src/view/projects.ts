@@ -1,34 +1,26 @@
 import type { Html } from "@effect/ui/html";
 import type { Project } from "@streamsy/issue-tracker-demo-contract/types";
-import { Array, Option, Record } from "effect";
-import {
-  projectsOldestFirst,
-  selectedProject,
-  type Shown,
-  type Workspace,
-} from "../domain/workspace.ts";
+import { Array, Option } from "effect";
+import { projectsOldestFirst, selectedProject } from "../domain/workspace.ts";
 import { Message } from "../message.ts";
 import type { Model } from "../model.ts";
 
 type H = Html.H<Message>;
 
-export const ProjectsPanel = (h: H, model: Model, workspace: Workspace) => {
-  const projects = projectsOldestFirst(workspace);
+export const ProjectsPanel = (h: H, model: Model, rows: ReadonlyArray<Project>) => {
+  const projects = projectsOldestFirst(rows);
 
   const selectedId = Option.map(
     selectedProject(projects, model.maybeSelectedProjectId),
-    ({ row }) => row.id,
+    ({ id }) => id,
   );
 
-  const counts = model.counts.issueCountByProject;
+  const counts = model.confirmedCounts.issueCountByProject;
 
   return h.aside.class("panel projects").children(
     h.div
       .class("panel-header")
-      .children(
-        h.h2("Projects"),
-        h.span.class("count-badge").children(String(Record.size(model.rows.projects))),
-      ),
+      .children(h.h2("Projects"), h.span.class("count-badge").children(String(rows.length))),
     h.div.class("project-list").children(
       ...Array.match(projects, {
         onEmpty: () => [h.p.class("project-empty").children("No projects yet")],
@@ -37,8 +29,8 @@ export const ProjectsPanel = (h: H, model: Model, workspace: Workspace) => {
             ProjectButton(
               h,
               project,
-              Option.contains(selectedId, project.row.id),
-              counts[project.row.id] ?? 0,
+              Option.contains(selectedId, project.id),
+              counts[project.id] ?? 0,
             ),
           ),
       }),
@@ -47,12 +39,7 @@ export const ProjectsPanel = (h: H, model: Model, workspace: Workspace) => {
   );
 };
 
-const ProjectButton = (
-  h: H,
-  { row: project }: Shown<Project>,
-  isSelected: boolean,
-  issueCount: number,
-) =>
+const ProjectButton = (h: H, project: Project, isSelected: boolean, issueCount: number) =>
   h.button
     .key(project.id)
     .attr("type", "button")

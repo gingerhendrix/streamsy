@@ -1,6 +1,27 @@
 import { Array, Match, Order, Record } from "effect";
-import type { Comment, Issue, StateEvent } from "@streamsy/issue-tracker-demo-contract/types";
-import type { Rows, Shown, StatusFilter, Workspace } from "../src/domain/workspace.ts";
+import type {
+  Comment,
+  Issue,
+  Project,
+  StateEvent,
+} from "@streamsy/issue-tracker-demo-contract/types";
+import type { StatusFilter } from "../src/domain/workspace.ts";
+
+interface Rows {
+  readonly projects: Readonly<Record<string, Project>>;
+  readonly issues: Readonly<Record<string, Issue>>;
+  readonly comments: Readonly<Record<string, Comment>>;
+}
+
+export const emptyRows: Rows = { projects: {}, issues: {}, comments: {} };
+
+export const workspaceView = (rows: Rows) => ({
+  projects: Record.values(rows.projects),
+  issues: Record.values(rows.issues),
+  comments: Record.values(rows.comments),
+});
+
+type Workspace = ReturnType<typeof workspaceView>;
 
 /** Apply one change from the stream. An upsert without a value changes nothing. */
 const applyChange = (rows: Rows, change: StateEvent): Rows =>
@@ -38,11 +59,11 @@ export const applyChanges = (rows: Rows, changes: ReadonlyArray<StateEvent>): Ro
 
 /** The issues of one project. */
 export const issuesIn = (workspace: Workspace, projectId: string) =>
-  Array.filter(workspace.issues, ({ row }) => row.projectId === projectId);
+  Array.filter(workspace.issues, (row) => row.projectId === projectId);
 
 /** How many issues have each status, and how many there are. */
-export const statusCounts = (issues: ReadonlyArray<Shown<Issue>>): Record<StatusFilter, number> => {
-  const counts = countBy(issues, ({ row }) => row.status);
+export const statusCounts = (issues: ReadonlyArray<Issue>): Record<StatusFilter, number> => {
+  const counts = countBy(issues, (row) => row.status);
 
   return {
     all: issues.length,
@@ -52,33 +73,28 @@ export const statusCounts = (issues: ReadonlyArray<Shown<Issue>>): Record<Status
   };
 };
 
-const byLastUpdate = Order.flip(
-  Order.mapInput(Order.String, (issue: Shown<Issue>) => issue.row.updatedAt),
-);
+const byLastUpdate = Order.flip(Order.mapInput(Order.String, (issue: Issue) => issue.updatedAt));
 
 /** The issues that pass the filter, last updated first. */
-export const visibleIssues = (issues: ReadonlyArray<Shown<Issue>>, filter: StatusFilter) =>
+export const visibleIssues = (issues: ReadonlyArray<Issue>, filter: StatusFilter) =>
   Array.sort(
-    filter === "all" ? issues : Array.filter(issues, ({ row }) => row.status === filter),
+    filter === "all" ? issues : Array.filter(issues, (row) => row.status === filter),
     byLastUpdate,
   );
 
 /** How many issues each project has, by project id. */
 export const issueCountByProject = (workspace: Workspace) =>
-  countBy(workspace.issues, ({ row }) => row.projectId);
+  countBy(workspace.issues, (row) => row.projectId);
 
 /** How many rows have each key. */
 const countBy = <A>(rows: ReadonlyArray<A>, key: (row: A) => string) =>
   Record.map(Array.groupBy(rows, key), (group) => group.length);
 
-const byCommentTime = Order.mapInput(
-  Order.String,
-  (comment: Shown<Comment>) => comment.row.createdAt,
-);
+const byCommentTime = Order.mapInput(Order.String, (comment: Comment) => comment.createdAt);
 
 /** The comments of one issue, oldest first. */
 export const commentsOn = (workspace: Workspace, issueId: string) =>
   Array.sort(
-    Array.filter(workspace.comments, ({ row }) => row.issueId === issueId),
+    Array.filter(workspace.comments, (row) => row.issueId === issueId),
     byCommentTime,
   );
