@@ -8,7 +8,8 @@ keys are required.
 
 ## Postgres setup
 
-Use Postgres 17 with `wal_level=logical`, enough `max_replication_slots` and
+Postgres 14 is the minimum, because the connector requests binary pgoutput.
+Postgres 17 is the tested version. Use `wal_level=logical`, enough `max_replication_slots` and
 `max_wal_senders`, and a role allowed to connect, replicate and select every
 published table. For an existing database, an administrator can run:
 
@@ -40,8 +41,8 @@ docker compose rm -sf postgres-logical
 
 The root compose service `postgres-logical` is bound to 127.0.0.1:54339 and is
 not started by `bun run db:up`. Postgres tests create `projects`, `labels`,
-`slice1_publication` and `slice1_slot`, plus isolated `slice2_*` recovery and
-`slice3_*` projection fixtures, and clean up their SQL objects. They refuse other
+`slice1_publication` and `slice1_slot`, plus isolated `slice2_*` recovery,
+`slice3_*` projection, `binary_check*`, `row_types*` and `txid_*` fixtures, and clean up their SQL objects. They refuse other
 database URLs. Set `STREAMSY_PG_LOGICAL_RESTART=1` to also run the test that
 restarts the `postgres-logical` container; CI does not run it.
 `STREAMSY_PG_LOGICAL_SCRATCH` can select a directory for the temporary SQLite
@@ -88,7 +89,7 @@ await Effect.runPromise(Layer.launch(host));
 A collection with no `tables` entry maps to the table `public.<collection>`.
 `table` takes `"name"` or `"schema.name"`. The declared key must be the primary-key
 column unless the entry has a `map`. A collection that uses `Streamsy.frontier` maps
-to no table; this release writes no frontier rows. A bad option is a defect
+to no table and turns on frontier rows (see below). A bad option is a defect
 (`RangeError`).
 
 `PostgresCdc.layer` forks `PostgresCdc.run` and exposes `PostgresCdc.Service` with
@@ -105,10 +106,25 @@ position and the saved slot record; it does not repeat snapshot rows.
 
 The connector turns each row into JSON with one field for each column, applies the
 table's `map` when present, and decodes the result with the collection's schema as
-a reader decodes the wire. JSON values pass through, Date becomes ISO text, bigint
-becomes decimal text and Buffer becomes base64. A value that is not JSON, a `map`
-that throws, or a row the schema rejects fails `RowDecodeFailed`, naming the table
-and the column where known. The decoded row's key field must equal the primary key,
+a reader decodes the wire. Snapshot rows and live rows go through one decoder:
+`@effect/sql-pg`'s `PgTypes` decodes binary values for both, using each column's
+type OID, so a row has the same JSON before and after its first live change.
+
+| Postgres type                                                               | JSON                                                                                                                                              |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `int2`, `int4`, `float8`, `bool`, `text`, `uuid`, `json`, `jsonb`, `int4[]` | The JSON value                                                                                                                                    |
+| `int8`, `numeric`                                                           | Decimal text                                                                                                                                      |
+| `timestamp`, `timestamptz`                                                  | ISO text, for example `"2026-11-27T10:00:00.000Z"`                                                                                                |
+| `date`                                                                      | `"YYYY-MM-DD"`                                                                                                                                    |
+| `time`                                                                      | `"HH:MM:SS"`, with up to 6 fractional digits when they are not zero                                                                               |
+| `interval`                                                                  | ISO 8601 duration as Postgres prints it with `IntervalStyle = iso_8601`, for example `"P1DT2H"` or `"P-1Y-2M-3DT-4H"`                             |
+| `bytea`                                                                     | Base64                                                                                                                                            |
+| `timetz`                                                                    | `"HH:MM:SS+HH:MM"` (tested, outside the design's table)                                                                                           |
+| Any other type                                                              | What `PgTypes` gives when it is JSON. `PgTypes` reads a type it has no codec for as UTF-8 text and fails when the bytes are not text (not tested) |
+
+Arrays of `time`, `interval` or `bytea`, an infinite `timestamp`, and any other
+value that is not JSON fail `RowDecodeFailed`, as do a `map` that throws and a
+row the schema rejects. The error names the table and the column where known. The decoded row's key field must equal the primary key,
 or the connector fails `UnsupportedKey`. Changing the key column name or type, or
 the DEFAULT replica key set, fails `RelationChanged` before append or ACK.
 
@@ -117,9 +133,21 @@ the DEFAULT replica key set, fails `RelationChanged` before append or ACK.
 Snapshot controls bracket keyset-paged upserts copied under REPEATABLE READ READ
 ONLY with the slot's exported snapshot. A live change is an `upsert` or a `delete`.
 It carries the Postgres `txid` as an unsigned decimal string, the commit time as ISO
-`timestamp`, and the source `offset`. FULL deletes include `old_value`; DEFAULT
-deletes have only a key. An update that changes the primary key is a delete of the
-old key, then an upsert, in the same append.
+`timestamp`, and the source `offset`. Inside a transaction,
+`pg_current_xact_id()::xid::text` gives the same `txid`. FULL deletes include
+`old_value`; DEFAULT deletes have only a key. An update that changes the primary
+key is a delete of the old key, then an upsert, in the same append.
+
+When the declaration has a `Streamsy.frontier` collection, the connector writes a
+`Streamsy.Frontier` row `{ stream, offset }`, keyed by `stream`. `stream` is the
+`source` option (default: the slot name). `offset` is an LSN as 16 lowercase hex
+digits. The row is the last entry of each commit's append, at the commit's end LSN,
+also for a commit with no mapped change. In a snapshot it shares the last append
+with `snapshot-end`, at the consistent point. It means "this stream reflects the
+source up to `offset`". A `reset` stands alone, so after a TRUNCATE the stream has
+no frontier row until the new snapshot ends. Frontier rows take the default `txid`.
+Confirm a write by its `txid`: an LSN read after `COMMIT` can be past the commit's
+own frontier row and then waits for the next decoded commit.
 
 One Postgres transaction is one append across all collections, atomic for
 readers. Each append uses the same position for `Stream-Seq` and `headers.offset`:
