@@ -83,7 +83,7 @@ export const shopCircuit = (generation: number, minimumTotal?: number) => {
 `View.circuit` accepts either a single wrapped output under `output` or a record of wrapped outputs under `outputs`:
 
 - **Generation-wrapped outputs:** Every output route must be wrapped with `Projection.perGeneration(StateClass, param)`. Passing an unwrapped output throws `ViewFault` at declaration time.
-- **Exact collection coverage:** Each collection on an output State class must have exactly one view. Missing collections, unknown collection names, and duplicate output State classes throw `RangeError`. With `outputs`, group `views` under the same route names as `outputs`.
+- **Exact collection coverage:** Give each output collection exactly one view, except the reserved collection when you [publish frontier rows](#publish-frontier-rows). Missing collections, unknown collection names, and duplicate output State classes throw `RangeError`. With `outputs`, group `views` under the same route names as `outputs`.
 - **Parameters and discovered inputs:** `View.circuit` automatically discovers every input `Streamsy.state` stream referenced via `View.from`, whether views pull from one stream or join across several distinct streams. Each input stream's route parameters (and any output route parameters not supplied by `generation` or `routeBy`) must be a subset of the circuit's `params` with identical decoded types. Projection supplies the wrapped generation parameter from the circuit's `generation`. Pass `views: (params) => ({ ... })` to use decoded JSON-valued binding parameters in expressions; see [Binding parameter expressions](/docs/views/relations#binding-parameter-expressions).
 - **Generation:** `generation` defaults to `1`. Raise it whenever a plan or collection codec changes; see [Lifecycle and rebuilds](/docs/views/lifecycle).
 - **Retry policy:** Optional `retry` accepts the standard projection [binding retry policy](/docs/reference/projection/runners#binding-retry).
@@ -91,6 +91,12 @@ export const shopCircuit = (generation: number, minimumTotal?: number) => {
 - **Wake deadlines:** Optional `wakeAt: (unit) => Projection.wakeAt(deadline)` records a wake deadline with the unit; returning `void` clears it.
 
 `View.circuit` returns a projection declaration with `.at(params)` and `.parse(id)`, like other [projection declarations](/docs/projections/define).
+
+## Publish frontier rows
+
+Add a `Streamsy.frontier` collection to a fixed output State class and set `frontier: true` on `View.circuit`. Leave that collection out of `views`. The option requires at least one such output, allows one frontier collection per output, and disallows routed outputs.
+
+The circuit appends each source's highest reflected offset after the unit's derived rows in the same append, using the same transaction ID. A unit can publish frontier rows on its own when it advances an input without changing a view. The circuit forwards frontier positions from State inputs and keeps those rows out of the view engine. See [Frontier rows](/docs/streams/durable-state#frontier-rows) for the row format.
 
 ## Route output rows
 

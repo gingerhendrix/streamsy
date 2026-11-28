@@ -92,7 +92,9 @@ Supported relational operators and features:
 - `View.routed` to route one circuit binding's output rows across multiple streams
 - binding parameter expressions via `views: (params) => ({ ... })`
 
-Features outside the current scope include `avg`, `distinct`, fact folds, dynamic parameters-as-data, frontier rows, and `old_value` on emitted upserts.
+Fixed circuit outputs can publish [frontier rows](/docs/views/declare-and-run#publish-frontier-rows) alongside derived State rows.
+
+Features outside the current scope include `avg`, `distinct`, fact folds, dynamic parameters-as-data, and `old_value` on emitted upserts.
 
 ## Next
 
