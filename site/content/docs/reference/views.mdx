@@ -158,6 +158,7 @@ declare function circuit<
   readonly generation?: number;
   readonly params: C;
   readonly retry?: CircuitDeclaration<C, { output: V }, { output: O }, HE, HR>["retry"];
+  readonly frontier?: true;
   readonly maxAffectedKeys?: number;
   readonly wakeAt?: (unit: Unit<StreamRoute.Params<NoInfer<C>>>) => void | WakeAt;
   readonly output: O;
@@ -176,6 +177,7 @@ declare function circuit<
   readonly generation?: number;
   readonly params: C;
   readonly retry?: CircuitDeclaration<C, V, O, HE, HR>["retry"];
+  readonly frontier?: true;
   readonly maxAffectedKeys?: number;
   readonly wakeAt?: (unit: Unit<StreamRoute.Params<NoInfer<C>>>) => void | WakeAt;
   readonly outputs: O;
@@ -185,11 +187,14 @@ declare function circuit<
 
 Compiles the declared views and returns a [`Declaration`](/docs/reference/projection/declarations#declaration) backed by `Projection.process` and a transactional cleanup commit.
 
+`frontier: true` [publishes reflected input offsets](/docs/views/declare-and-run#publish-frontier-rows) after view rows in the same append.
+
 Declaration-time checks:
 
 - Throws `ViewFault` if any output is not wrapped in `Projection.perGeneration`.
 - Throws `RangeError` for missing circuit parameters, duplicate output State classes, missing or unknown output collections, empty `outputs`, mismatched `View.routed` route fields, an invalid `maxAffectedKeys`, or a defined `version` option.
 - Throws `PlanCheckFailed` if the compiled plan fails static validation.
+- With `frontier: true`, throws `RangeError` for routed outputs, no fixed output with a frontier collection, multiple frontier collections on an output, or a view targeting a frontier collection.
 
 ### `View.live`
 

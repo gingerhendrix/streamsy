@@ -29,7 +29,7 @@ Keep `nextOffset` to continue later. A read never includes the message at the of
 | `collect(params, { offset? })`          | At the current tail                        |
 | `fold(params, initial, f, { offset? })` | At the current tail                        |
 | `follow(params, { offset?, retry? })`   | When the stream closes                     |
-| `session(params, { offset, cursor? })`  | After one long-poll wait                   |
+| `session(params, { offset, cursor? })`  | After one live read                        |
 | `head(params)`                          | At once. It returns the tail, not messages |
 
 ## Start offset
@@ -101,7 +101,7 @@ const consumer = Effect.gen(function* () {
 });
 ```
 
-`follow` reads pages to the tail, as `read` does. It then makes one long-poll wait at a time, and sends the `cursor` of each wait in the next one. A wait returns every message after the offset, with no page limit.
+`follow` reads pages to the tail, as `read` does. It then makes one live read at a time, and sends the `cursor` of each result in the next call. A long-poll wait returns every message after the offset, with no page limit.
 
 `follow` gives an empty batch when a State page contains only skipped changes or when a stream closes without new messages. The stream of batches ends after a batch whose `closed` is `true`. To stop earlier, interrupt the fiber, which also ends a parked wait, or use `Stream.take` to stop after a number of batches.
 
@@ -133,7 +133,9 @@ const next = (previous: ReadNextResult) =>
   );
 ```
 
-`session` makes one long-poll wait, for an application with its own poll loop. `offset` is required. When messages follow `offset`, or the stream is closed, `session` returns at once. Otherwise it waits for an append, a close, or the long-poll timeout. The storage Layer sets the timeout with `longPollTimeoutMs`. The default is 30 s, and 25 s on Durable Object storage.
+`session` makes one live read for an application with its own read loop. `offset` is required. In long-poll mode, `session` returns at once when messages follow `offset` or the stream is closed. Otherwise it waits for an append, a close, or the long-poll timeout. The storage Layer sets the timeout with `longPollTimeoutMs`. The default is 30 s, and 25 s on Durable Object storage.
+
+In remote SSE mode, `session` returns one batch through its control event. The first batch can be empty and return immediately when the connection starts at the tail. Pass its `nextOffset` and `cursor` to resume.
 
 `session` returns a [`ReadNextResult`](/docs/reference/core/options-and-results#readnextresult) with `messages`, `nextOffset`, `upToDate`, `closed`, `cursor`, and `timedOut`. The messages are raw bytes. `session` does not decode them and does not retry. `timedOut` is `true` when the wait ended with no new messages. Pass `nextOffset` and `cursor` to the next call.
 
@@ -201,7 +203,7 @@ Import these types from `@streamsy/core`. Each failure has a `_tag`.
 | `StreamNotFound`     | No stream has the id, or the stream expired                                                                                    |
 | `StreamGone`         | The stream was removed, and forks still use it                                                                                 |
 | `InvalidReadRequest` | `offset` is not `-1`, `now`, or a valid offset. Not for `head`                                                                 |
-| `NotSupported`       | `follow` and `session` only, over the remote Layer, when the server refuses the long poll with a `stream-not-supported` header |
+| `NotSupported`       | `follow` and `session` only, over the remote Layer, when the server refuses the live read with a `stream-not-supported` header |
 | `DecodeFault`        | A message does not match the codec. Not for `session` or `head`                                                                |
 | `StorageFault`       | A local store failed                                                                                                           |
 | `TransportFault`     | The remote Layer could not send a request or read the response                                                                 |
@@ -244,13 +246,13 @@ With `live=long-poll`, the server answers at once when messages follow `offset` 
 
 The cursor is a number. The server sends a new one with each long poll, and it changes at least every 20 s. A client sends the last cursor back, so that a CDN can collapse the long polls of many readers into one request to the origin. A `cursor` that is not a non-negative whole number answers 400. See [PROTOCOL.md](https://github.com/durable-streams/durable-streams/blob/main/PROTOCOL.md).
 
-`follow` and `session` over the remote Layer use long polls. The remote Layer does not use SSE.
+`follow` and `session` over the remote Layer use long polls by default. Set [`live: "sse"`](/docs/servers/remote#live-reads-over-sse) to use SSE.
 
 ### SSE
 
 With `live=sse`, the server answers with `content-type: text/event-stream`. It sends a `data` event for each batch with messages, then a `control` event with `streamNextOffset`. While the stream is open, the `control` event also has `streamCursor`, and `upToDate: true` once the reader reaches the tail. At the close, it has `streamClosed: true`, and the response ends.
 
-A JSON stream sends each `data` event as a JSON array, and a `text/*` stream sends its text. Other streams send base64 and add the `stream-sse-data-encoding: base64` response header.
+A JSON stream sends each `data` event as a JSON array, and a `text/*` stream sends its text with line endings normalized to LF in the decoded event. Other streams send base64 and add the `stream-sse-data-encoding: base64` response header.
 
 A response ends after `sseDeadlineMs`, 60 s by default, scaled by a random factor from 0.9 to 1.1. It also ends when the stream is removed. It ends only between batches. To continue, the client reconnects with the last `streamNextOffset`.
 

@@ -8,6 +8,9 @@ import {
   Transaction,
   Projection,
   ProjectionFault,
+  isFrontierCollection,
+  unitFrontiers,
+  validateFrontier,
   type ProjectionKey,
   type Declaration,
   type Slices,
@@ -152,6 +155,8 @@ type Common<C extends StreamRoute.ParamCodecs, V extends ViewMap, O extends Outp
   readonly generation?: number;
   readonly params: C;
   readonly retry?: CircuitDeclaration<C, V, O, HE, HR>["retry"];
+  /** Publish reflected input offsets on fixed State outputs with a frontier collection. */
+  readonly frontier?: true;
   /** Maximum distinct affected relation keys per unit, including intermediate changes. */
   readonly maxAffectedKeys?: number;
   /** Return a wake request after the unit, or void to clear the deadline. */
@@ -374,8 +379,10 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
 
   const parameters = parameterized ? Array.sort(Record.keys(definition.params), Order.String) : [];
 
+  const { frontier, ...processDefinition } = definition;
   const { output: singleOutput } = definition;
   const routedOutputs = singleOutput === undefined ? definition.outputs : { output: singleOutput };
+  const frontiers = frontier === true ? validateFrontier(routedOutputs, commit) : undefined;
 
   const resolveViews = <V extends Views | ViewMap>(value: WithParameters<C, V>): V =>
     Predicate.isFunction(value) ? value(params) : value;
@@ -422,14 +429,18 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
     if (owned.has(state.key)) throw new RangeError(`Duplicate output State class ${state.key}`);
     owned.add(state.key);
     const relations = views[route];
+    const frontierCollection = frontiers?.get(route);
 
     if (relations === undefined) throw new RangeError(`Missing views for output ${route}`);
 
     for (const collection of Record.keys(state.collections))
-      if (!Record.has(relations, collection))
+      if (collection !== frontierCollection && !Record.has(relations, collection))
         throw new RangeError(`Missing view for output collection ${state.key}/${collection}`);
 
     for (const name of Array.sort(Record.keys(relations), Order.String)) {
+      if (name === frontierCollection)
+        throw new RangeError(`A view cannot target frontier collection ${state.key}/${name}`);
+
       const relation = relations[name];
 
       if (relation === undefined) throw new RangeError(`Missing view ${name}`);
@@ -461,6 +472,16 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
 
   for (const state of Record.values(inputs)) checkParams(state);
 
+  const relationSources =
+    frontiers === undefined
+      ? sources
+      : new Map(
+          Array.filter(
+            [...sources],
+            ([, { state, collection }]) => !isFrontierCollection(state.collections[collection]),
+          ),
+        );
+
   const engine = Effect.runSync(makeEngine(plans, true, definition.maxAffectedKeys));
   const hash = circuitPlanHash(plans);
 
@@ -490,7 +511,7 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
     HR,
     void | WakeAt
   >({
-    ...definition,
+    ...processDefinition,
     inputs: checkedInputs,
     outputs: checkedOutputs,
     commit,
@@ -522,7 +543,7 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
           engine,
           backend,
           prepareNamespace,
-          sources,
+          relationSources,
           batch,
         );
 
@@ -606,6 +627,32 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
           if (pending === undefined)
             entriesByStream.set(address.id, { route, address, entries: [entry] });
           else pending.entries.push(entry);
+        }
+
+        if (frontiers !== undefined) {
+          const addresses = Record.map(inputs, (state) => state.at(unit.params));
+          const rows = unitFrontiers(addresses, unit, batch);
+
+          if (rows.length > 0) {
+            const options = { headers: { txid: unit.key } };
+
+            for (const [route, collection] of frontiers) {
+              const address = outputs[route];
+
+              if (address === undefined || "open" in address)
+                throw new Error(`Missing fixed circuit output ${route}`);
+
+              let pending = entriesByStream.get(address.id);
+
+              if (pending === undefined) {
+                pending = { route, address, entries: [] };
+                entriesByStream.set(address.id, pending);
+              }
+
+              for (const row of rows)
+                pending.entries.push(DurableState.upsert(collection, row, options));
+            }
+          }
         }
 
         // Keep declaration order for fixed outputs and group each routed stream once.

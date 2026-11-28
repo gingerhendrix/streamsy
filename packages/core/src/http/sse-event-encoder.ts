@@ -45,7 +45,9 @@ export function dataEvent(
     );
 
     for (const line of text.split(/\r\n|\r|\n/)) {
-      chunks.push(encode(`data:${line}\n`));
+      // An SSE parser consumes one space after the colon as a field separator.
+      const separator = line.startsWith(" ") ? " " : "";
+      chunks.push(encode(`data:${separator}${line}\n`));
     }
   }
 

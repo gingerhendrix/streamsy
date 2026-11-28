@@ -68,4 +68,4 @@ Under `Projection.attach` and `ProjectionWakeup.attach`, non-retryable faults (`
 - **Equi-joins only.** Join conditions must test equality between a left-only expression and a right-only expression.
 - **Closure string keys.** `closure` requires string relation keys and string `parent` expressions.
 - **Separate binding namespaces.** Circuit parameters bind separate namespaces with independent operator state. Dynamic parameters-as-data across bindings are not supported.
-- **Unsupported features.** `avg`, `distinct`, fact folds, frontier rows, and `old_value` on emitted upserts are not supported.
+- **Unsupported features.** `avg`, `distinct`, fact folds, and `old_value` on emitted upserts are not supported.

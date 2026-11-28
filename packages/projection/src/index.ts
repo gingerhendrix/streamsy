@@ -1,5 +1,7 @@
 export * as Projection from "./projection.ts";
 
+export { isFrontierCollection, unitFrontiers, validateFrontier } from "./frontier.ts";
+
 export * as StateTable from "./state-table.ts";
 
 export * as FoldByKey from "./fold-by-key.ts";

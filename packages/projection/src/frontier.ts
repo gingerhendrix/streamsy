@@ -17,24 +17,24 @@ export interface FrontierBindings {
 
 export const frontierOutputs = (binding: FrontierBindings) => binding[FrontierOutputs];
 
+/** @internal Shared with View.circuit. */
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- Route metadata is checked structurally before it is used.
+export const isFrontierCollection = (collection: unknown) =>
+  Predicate.hasProperty(collection, "schema") &&
+  collection.schema === Streamsy.Frontier &&
+  Predicate.hasProperty(collection, "key") &&
+  collection.key === "stream";
+
 const frontierCollections = (value: RoutedMap[string]) => {
   if (!Predicate.hasProperty(value, "collections") || !Predicate.isObject(value.collections))
     return [];
 
   const { collections } = value;
 
-  return Array.filter(Record.keys(collections), (name) => {
-    const collection = collections[name];
-
-    return (
-      Predicate.hasProperty(collection, "schema") &&
-      collection.schema === Streamsy.Frontier &&
-      Predicate.hasProperty(collection, "key") &&
-      collection.key === "stream"
-    );
-  });
+  return Array.filter(Record.keys(collections), (name) => isFrontierCollection(collections[name]));
 };
 
+/** @internal Shared with View.circuit. */
 export const validateFrontier = (outputs: RoutedMap, commit: Pick<Commit<never>, "name">) => {
   // Both accepted and frontier rows use the Commit's output batches.
   if (!supportsAccepted(commit))
@@ -62,7 +62,10 @@ export const validateFrontier = (outputs: RoutedMap, commit: Pick<Commit<never>,
   return collections;
 };
 
-const movedFrontiers = (inputs: InputMap, unit: Unit): ReadonlyArray<Streamsy.Frontier> => {
+const movedFrontiers = (
+  inputs: InputMap,
+  unit: Pick<Unit, "ranges">,
+): ReadonlyArray<Streamsy.Frontier> => {
   const rows: Streamsy.Frontier[] = [];
 
   for (const [name, range] of Record.toEntries(unit.ranges)) {
@@ -82,7 +85,12 @@ const isFrontierUpsert = Schema.is(
   }),
 );
 
-const unitFrontiers = (inputs: InputMap, unit: Unit, batch: Slices<InputMap>) => {
+/** @internal Shared with View.circuit. */
+export const unitFrontiers = (
+  inputs: InputMap,
+  unit: Pick<Unit, "ranges">,
+  batch: Slices<InputMap>,
+) => {
   const rows = new Map<string, Streamsy.Frontier>();
 
   for (const [name, slice] of Record.toEntries(batch)) {
