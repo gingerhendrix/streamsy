@@ -1,0 +1,45 @@
+import { expect, it as baseIt, layer } from "@effect/vitest";
+import { Effect, Schema } from "effect";
+import { DurableState, MemoryStorage, Offset, StreamId, Streamsy } from "../../src/index.ts";
+
+const stream = StreamId.make("source/events");
+
+const offset = Offset.make("0000000000000001_0000000000000000");
+
+const lsn = "00000000016B6C50";
+
+class Rows extends Streamsy.state<Rows>()("Frontier/Rows", "frontier/rows", {
+  params: {},
+  collections: { reflected: { ...Streamsy.frontier } },
+}) {}
+
+baseIt("decodes Streamsy offsets, LSNs, and encoded wake rows", () => {
+  const decode = Schema.decodeUnknownSync(Streamsy.Frontier);
+
+  expect(decode({ stream, offset })).toEqual({ stream, offset });
+  expect(decode({ stream, offset: lsn })).toEqual({ stream, offset: lsn });
+  expect(decode(Schema.encodeSync(Streamsy.WakeRow)({ stream, offset, closed: true }))).toEqual({
+    stream,
+    offset,
+  });
+});
+
+layer(MemoryStorage.layer(Streamsy.group(Rows)))((it) => {
+  it.effect("round trips a frontier at a caller-chosen collection name", () =>
+    Effect.gen(function* () {
+      const rows = yield* Rows;
+      const value: Streamsy.Frontier = { stream, offset: lsn };
+
+      const change = DurableState.changes(Rows.at({}), {}, [
+        DurableState.upsert("reflected", value),
+      ]);
+
+      expect(Rows.collections.reflected.schema).toBe(Streamsy.Frontier);
+      yield* rows.create({});
+      yield* rows.append({}, change);
+      expect((yield* rows.collect({})).items).toEqual([
+        { type: "reflected", key: stream, value, headers: { operation: "upsert" } },
+      ]);
+    }),
+  );
+});
