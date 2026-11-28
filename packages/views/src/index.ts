@@ -25,3 +25,12 @@ export type {
 } from "./expression.ts";
 
 export type { LiveReader, LiveSnapshot } from "./live.ts";
+
+export type { LocalHost } from "./local-host.ts";
+
+export type {
+  LocalCircuit,
+  LocalDefinition,
+  LocalInputChange,
+  LocalOutputChange,
+} from "./local.ts";

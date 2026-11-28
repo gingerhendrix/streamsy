@@ -20,6 +20,11 @@ import type {
   Input,
   LiveReader,
   LiveSnapshot,
+  LocalCircuit,
+  LocalDefinition,
+  LocalHost,
+  LocalInputChange,
+  LocalOutputChange,
   ParameterExpressions,
   Reference,
   Relation,
@@ -30,16 +35,21 @@ import type {
 } from "@streamsy/views";
 ```
 
-Install with `bun add @streamsy/views @streamsy/projection @streamsy/core effect`. All public APIs are exported from the package root. Views supports [SQLite](/docs/views/sqlite), [Postgres](/docs/views/postgres), [MySQL](/docs/views/mysql), and [memory](/docs/views/memory) backends, plus scoped in-memory [live snapshots](/docs/views/live).
+Install with `bun add @streamsy/views @streamsy/projection @streamsy/core effect`. All public APIs are exported from the package root. Views supports [SQLite](/docs/views/sqlite), [Postgres](/docs/views/postgres), [MySQL](/docs/views/mysql), and [memory](/docs/views/memory) backends, plus scoped in-memory [live snapshots](/docs/views/live) and [local circuits](/docs/views/local).
 
 ## Root exports
 
 | Export                     | Kind                         | Purpose                                                                                              |
 | -------------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `View`                     | Namespace                    | Relation builders, routing, aggregates, expressions, `circuit`, `live`, and `migrate`                |
+| `View`                     | Namespace                    | Relation builders, routing, aggregates, expressions, and circuit entry points                        |
 | `ViewBackend`              | Service                      | Host-selected operator storage                                                                       |
 | `LiveReader`               | Type                         | Scoped reader returned by `View.live`'s `at(params)`                                                 |
 | `LiveSnapshot`             | Type                         | Committed rows and input offsets with initial catch-up status                                        |
+| `LocalHost`                | Type                         | Scoped memory host that provides a transaction for local circuits                                    |
+| `LocalDefinition`          | Type                         | Compiled set of named views returned by `View.local`                                                 |
+| `LocalCircuit`             | Type                         | Seeded instance of a local definition with keyed deltas and committed rows                           |
+| `LocalInputChange`         | Type                         | Keyed upsert or delete for a State collection                                                        |
+| `LocalOutputChange`        | Type                         | Keyed upsert or delete for a named view                                                              |
 | `PlanChanged`              | Class (`Schema.TaggedError`) | Non-retryable fault (`_tag: "ViewPlanChanged"`) when a namespace's plan hash changes                 |
 | `ViewFault`                | Class (`Schema.TaggedError`) | Operational or setup fault (`_tag: "ViewFault"`)                                                     |
 | `ViewDataFault`            | Class (`Schema.TaggedError`) | Non-retryable row-level or `maxAffectedKeys` fault (`_tag: "ViewDataFault"`)                         |
@@ -67,6 +77,8 @@ Install with `bun add @streamsy/views @streamsy/projection @streamsy/core effect
 | `View.routed`             | Function | Attach explicit route expressions (and optional row selector) for a routed output    |
 | `View.circuit`            | Function | Compile views and generation-addressed outputs into a `CircuitDeclaration`           |
 | `View.live`               | Function | Compile named views for a scoped heap reader                                         |
+| `View.local`              | Function | Compile named views for direct updates on a memory host                              |
+| `View.localHost`          | Effect   | Acquire a fresh memory host in an Effect scope                                       |
 | `View.migrate`            | Function | Create operator tables on SQLite, Postgres, or MySQL                                 |
 | `View.count`              | Function | Count rows in a `groupBy` group                                                      |
 | `View.sum`                | Function | Sum a numeric expression in a `groupBy` group                                        |
@@ -191,6 +203,24 @@ Declaration-time checks:
 | `caughtUp`   | `Effect<void, CircuitError>`                   | Waits for the first snapshot that reaches the startup tails. Interrupts its caller if the reader ends without a fault before that            |
 
 Open a reader outside any transaction. A terminal startup or follower fault fails `snapshots`, including `ViewDataFault` from a bad input row and `ProjectionFault` with reason `history-unavailable` when required history is missing. A `caughtUp` wait that is still waiting for the first caught-up snapshot gets the same fault. Offsets are scoped to their input streams. A follower parked when an input closes without data can take up to 30 seconds to notice the close. See [Read live snapshots](/docs/views/live).
+
+### `View.local`
+
+`View.local({ id, params?, views })` returns a `LocalDefinition<C, V>`. Supply a record of named relations or a function from typed parameter expressions to that record. As with `View.live`, the parameter codecs must cover the input declarations' parameters. A routed relation or missing input parameter throws `RangeError`. An invalid compiled plan throws `PlanCheckFailed`.
+
+| Member                         | Result                                                             | Behavior                                                                                          |
+| ------------------------------ | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| `open(host, params, { seed })` | `Effect<LocalCircuit<V>, ViewFault \| ViewDataFault>`              | Seeds an independent circuit from an iterable of current input upserts                            |
+| `seeded`                       | `readonly LocalOutputChange[]`                                     | Keyed changes produced by opening the circuit                                                     |
+| `apply(changes)`               | `Effect<readonly LocalOutputChange[], ViewFault \| ViewDataFault>` | Applies an array of `LocalInputChange` and returns the output changes                             |
+| `rows()`                       | Read-only arrays keyed by the declared view names                  | Returns each view's committed rows in encoded key order, with the row type inferred from the view |
+| `close`                        | `Effect<void, ViewFault \| ViewDataFault>`                         | Clears the circuit's operator state and published rows on commit                                  |
+
+A `LocalInputChange` contains `state`, `collection`, `kind`, and a string `key`. State is the key of the declaration passed to `View.from`. A `LocalOutputChange` contains `view`, `kind`, and a `key` that is a string, finite number, boolean, or a read-only array of those values. For both types, an upsert has a JSON object `value` and a delete omits it.
+
+### `View.localHost`
+
+`View.localHost` is an `Effect<LocalHost, never, Scope>`. Each acquisition creates a fresh host. `host.transaction(body)` preserves the body's success, error, and service types. Run circuit writes on the calling fiber in this transaction. Writes and published rows commit together, and a failed transaction rolls them back. Calls outside the owning draft fail with `ViewFault` with the enlist failure as its cause. Scope closure releases the host and its circuits. See [Maintain local views](/docs/views/local).
 
 ### `View.migrate`
 

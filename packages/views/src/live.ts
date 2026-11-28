@@ -16,35 +16,28 @@ import {
   Exit,
   Layer,
   Option,
-  Order,
-  Predicate,
   Record,
   type Schedule,
   type Scope,
   Stream,
 } from "effect";
-import {
-  namespaceOf,
-  type CircuitError,
-  type InputOf,
-  type ParameterExpressions,
-  type ValidInputs,
-} from "./circuit.ts";
+import { namespaceOf, type CircuitError, type InputOf } from "./circuit.ts";
 import { circuitErrors, normalizeUnit } from "./circuit-engine.ts";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- Each scoped reader owns these private output relations.
 import { makeLiveOutputs } from "./live-output.ts";
 import { compilePlan } from "./relation.ts";
-import { parameterReference } from "./expression.ts";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- makeEngine compiles an inert plan.
 import { makeEngine } from "./sql/engine.ts";
 import { currentBackend, ViewBackend } from "./view-backend.ts";
-import type { Input, Relation } from "./view.ts";
+import {
+  assertInputParameters,
+  resolveViews,
+  type ViewDeclarations,
+  type Views,
+} from "./view-definition.ts";
+import type { Input } from "./view.ts";
 
-type LiveView = Pick<Relation<unknown>, "expression" | "inputs" | "rowType"> & {
-  readonly routing?: never;
-};
-
-export type Views = Readonly<Record<string, LiveView>>;
+export type { Views } from "./view-definition.ts";
 
 type InputServices<V extends Views> = ReturnType<InputOf<V[keyof V]>["at"]>["stream"]["Identifier"];
 
@@ -75,9 +68,7 @@ export interface LiveReader<V extends Views> {
 type LiveDefinition<C extends StreamRoute.ParamCodecs, V extends Views> = {
   readonly id: string;
   readonly params: C;
-  readonly views:
-    | (V & ValidInputs<NoInfer<C>, V>)
-    | ((params: ParameterExpressions<NoInfer<C>>) => V & ValidInputs<NoInfer<C>, V>);
+  readonly views: ViewDeclarations<C, V>;
   readonly maxAffectedKeys?: number;
   readonly retry?: Schedule.Schedule<unknown>;
 };
@@ -93,12 +84,7 @@ export function live<C extends StreamRoute.ParamCodecs, const V extends Views>(
   definition: LiveDefinition<C, V>,
 ) {
   const { views, params, id, maxAffectedKeys, retry } = definition;
-  const refs = Record.map(params, (_codec, name) => parameterReference(name));
-  const parameterized = Predicate.isFunction(views);
-  // SAFETY: Each selector's phantom type follows the decoded codec for its name.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Record.map keeps the names.
-  const relations = parameterized ? views(refs as ParameterExpressions<C>) : views;
-  const parameters = parameterized ? Array.sort(Record.keys(params), Order.String) : [];
+  const { relations, parameters } = resolveViews<C, V>(views, params);
   const sources = new Map<string, { readonly state: Input; readonly collection: string }>();
   const names = Record.keys(relations);
 
@@ -119,9 +105,7 @@ export function live<C extends StreamRoute.ParamCodecs, const V extends Views>(
     Array.map([...sources.values()], ({ state }) => [state.key, state] as const),
   );
 
-  for (const state of Record.values(inputs))
-    for (const name of Record.keys(state.paramCodecs))
-      if (!Record.has(params, name)) throw new RangeError(`Missing circuit parameter ${name}`);
+  assertInputParameters(Record.values(inputs), params);
 
   const engine = Effect.runSync(makeEngine(plans, false, maxAffectedKeys));
 
