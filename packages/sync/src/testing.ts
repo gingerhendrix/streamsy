@@ -1,1 +1,1 @@
-export * as Sync from "./sync.ts";
+export * as Sync from "./testing-sync.ts";
