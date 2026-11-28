@@ -1,4 +1,4 @@
-import { StreamAddress, type Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import { compare, StreamAddress, type Streamsy, ZERO_OFFSET } from "@streamsy/core";
 import { Streams, StreamsReader } from "@streamsy/core/protocol";
 import { View, type Input, type LocalInputChange } from "@streamsy/views";
 import {
@@ -152,6 +152,7 @@ const stop = (fiber: { readonly interruptUnsafe: () => void } | undefined) => {
 export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Streamsy.Group>(
   options: Options<G>,
   diagnostics?: Instrumentation,
+  settleAtHead = false,
 ) {
   const context = yield* Effect.context<Streamsy.Services<G>>();
   const scope = yield* Scope.Scope;
@@ -159,6 +160,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
   const workers = yield* Scope.make("parallel");
   const lock = yield* Semaphore.make(1);
   const commits = yield* PubSub.unbounded<Commit>();
+  const progress = settleAtHead ? yield* PubSub.sliding<void>(1) : undefined;
   const linger = Duration.fromInputUnsafe(options.linger ?? 0);
   const waitForLinger = Duration.isZero(linger) ? Effect.yieldNow : Effect.sleep(linger);
   const retry = options.retry ?? defaultRetry;
@@ -587,6 +589,8 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
     }
 
     yield* maintain;
+
+    if (progress !== undefined) yield* PubSub.publish(progress, undefined);
   });
 
   const entry: EngineService["entry"] = Effect.fn("Sync.entry")(function* (query, args) {
@@ -786,6 +790,43 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
     lastFailure,
   }));
 
+  // The in-process test host can see all appends at their committed tails,
+  // even if a follower has yet to enqueue a transition for them.
+  const settled =
+    progress === undefined
+      ? lock.withPermit(Effect.void)
+      : Effect.scoped(
+          Effect.gen(function* () {
+            const changes = yield* PubSub.subscribe(progress);
+
+            const active = yield* lock.withPermit(
+              Effect.sync(() => (closed ? [] : [...replicas.values()])),
+            );
+
+            const heads = yield* Effect.forEach(active, (replica) =>
+              Effect.map(Effect.option(replica.source.head), (head) => ({ replica, head })),
+            );
+
+            const caughtUp = lock.withPermit(
+              Effect.sync(
+                () =>
+                  closed ||
+                  Array.every(
+                    heads,
+                    ({ replica, head }) =>
+                      Option.isNone(head) ||
+                      replicas.get(replica.id) !== replica ||
+                      replica.failure !== undefined ||
+                      (replica.caughtUp &&
+                        compare(replica.table.offset, head.value.nextOffset) >= 0),
+                  ),
+              ),
+            );
+
+            while (!(yield* caughtUp)) yield* PubSub.take(changes);
+          }),
+        );
+
   yield* Scope.addFinalizer(
     scope,
     Effect.gen(function* () {
@@ -807,6 +848,8 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
       replicas.clear();
       pending = [];
       yield* PubSub.shutdown(commits);
+
+      if (progress !== undefined) yield* PubSub.shutdown(progress);
     }),
   );
 
@@ -816,7 +859,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
     mutate,
     status,
     commits: Stream.fromPubSub(commits),
-    settled: lock.withPermit(Effect.void),
+    settled,
     start,
     latest: () => latest,
     inspect: (id: string) => replicas.get(id),
@@ -828,3 +871,8 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
 export const layer = <G extends Streamsy.Group>(
   options: Options<G>,
 ): Layer.Layer<Engine, never, Streamsy.Services<G>> => Layer.effect(Engine, makeEngine(options));
+
+export const layerForMemory = <G extends Streamsy.Group>(
+  options: Options<G>,
+): Layer.Layer<Engine, never, Streamsy.Services<G>> =>
+  Layer.effect(Engine, makeEngine(options, undefined, true));
