@@ -7,6 +7,7 @@ type Row = NonNullable<LocalOutputChange["value"]>;
 class OutputRows {
   private keys: string[] = [];
   private rows: Row[] = [];
+  private published: ReadonlyArray<Row> = [];
 
   private find(key: string, start = 0) {
     let low = start;
@@ -72,8 +73,14 @@ class OutputRows {
     this.rows = rows;
   }
 
-  snapshot() {
-    return Object.freeze(this.rows.slice());
+  /**
+   * Publish a copy after an update. The copy is not frozen: freezing a large array costs
+   * milliseconds, the readonly type forbids writes, and later updates never touch it.
+   */
+  snapshot(changed: boolean) {
+    if (changed) this.published = this.rows.slice();
+
+    return this.published;
   }
 }
 
@@ -94,6 +101,7 @@ export const outputRows = (
 
     for (const [view, changes] of edits) outputs[view]!.update(changes);
 
-    return Object.freeze(Record.map(outputs, (output) => output.snapshot()));
+    // Views that the delta did not touch keep their previous published array.
+    return Object.freeze(Record.map(outputs, (output, view) => output.snapshot(edits.has(view))));
   };
 };

@@ -58,7 +58,7 @@ const put = (index: number, revision: number): Extract<LocalInputChange, { kind:
   };
 };
 
-test("incremental views keep the circuit's order and retain immutable snapshots", () =>
+test("incremental views keep the circuit's order and never change a published array", () =>
   Effect.gen(function* () {
     const host = yield* View.localHost;
 
@@ -74,6 +74,7 @@ test("incremental views keep the circuit's order and retain immutable snapshots"
     const original = structuredClone(published);
     expect(published).toEqual(circuit.rows());
     let previous = published;
+    let earlier = original;
 
     for (let step = 1; step <= 100; step++) {
       const changes: LocalInputChange[] = [];
@@ -98,12 +99,16 @@ test("incremental views keep the circuit's order and retain immutable snapshots"
       const actual = circuit.snapshotRows(delta);
       expect(actual).toEqual(circuit.rows());
 
-      for (const name of Record.keys(actual)) {
-        expect(Object.isFrozen(actual[name])).toBe(true);
-        expect(actual[name]).not.toBe(previous[name]);
-      }
+      const touched = new Set(Array.map(delta, (change) => change.view));
+
+      // Only the views a delta touched publish a new array. The others keep the previous one.
+      for (const name of Record.keys(actual))
+        if (touched.has(name)) expect(actual[name]).not.toBe(previous[name]);
+        else expect(actual[name]).toBe(previous[name]);
 
       expect(published).toEqual(original);
+      expect(previous).toEqual(earlier);
       previous = actual;
+      earlier = structuredClone(actual);
     }
   }).pipe(Random.withSeed("sync-rows"), Effect.scoped, Effect.runPromise));

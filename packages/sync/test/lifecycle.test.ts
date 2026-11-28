@@ -472,7 +472,7 @@ test("a retryable head fault ends the follower when its schedule is exhausted", 
     );
   }).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise));
 
-test("a refresh reuses unchanged rows and publishes new frozen rows after a row change", () =>
+test("a refresh reuses unchanged rows and publishes new rows after a row change", () =>
   withMemory(
     Effect.gen(function* () {
       yield* (yield* Items).create(params);
@@ -505,11 +505,10 @@ test("a refresh reuses unchanged rows and publishes new frozen rows after a row 
       yield* Deferred.succeed(gate, undefined);
       yield* Fiber.join(caller);
 
-      // A changed row publishes a new frozen array and leaves the earlier one intact.
+      // A changed row publishes a new array and leaves the earlier one intact.
       yield* put(2);
       const changed = yield* first(entry, (result) => result.rows[0]?.total === 2);
       expect(changed.rows).not.toBe(initial.rows);
-      expect(Object.isFrozen(changed.rows)).toBe(true);
       expect(initial.rows).toEqual([{ id: "i1", total: 1 }]);
       yield* entry.release;
     }),

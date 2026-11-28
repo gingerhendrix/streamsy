@@ -142,7 +142,7 @@ export class Entry {
     }
 
     this.snapshot = {
-      // Published rows are frozen, so a refresh without a row change can share them.
+      // Published rows never change, so a refresh without a row change can share them.
       rows:
         previous !== undefined && delta === undefined
           ? previous.rows
