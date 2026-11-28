@@ -275,3 +275,7 @@ export { circuit, migrate } from "./circuit.ts";
 export type { CircuitDeclaration, CircuitBinding } from "./circuit.ts";
 
 export { live } from "./live.ts";
+
+export { local } from "./local.ts";
+
+export { localHost } from "./local-host.ts";
