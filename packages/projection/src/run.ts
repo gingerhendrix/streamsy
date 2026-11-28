@@ -252,7 +252,7 @@ const step = Effect.fn("Projection.pass")(function* <
       const withFrontier =
         frontier === undefined
           ? handled
-          : frontierResult(handled, frontier, projection.inputs, unit);
+          : frontierResult(handled, frontier, projection.inputs, unit, batch);
 
       const enriched =
         projection.accepted === undefined

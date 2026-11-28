@@ -1,6 +1,6 @@
-import { Array, Predicate, Record } from "effect";
+import { Array, Predicate, Record, Schema } from "effect";
 import { Streamsy } from "@streamsy/core";
-import type { InputMap } from "./batch.ts";
+import type { InputMap, Slices } from "./batch.ts";
 import { Accumulated, Emitted, type Commit } from "./commit.ts";
 import type { Result } from "./commit/internal.ts";
 import { supportsAccepted } from "./commit/range.ts";
@@ -75,16 +75,60 @@ const movedFrontiers = (inputs: InputMap, unit: Unit): ReadonlyArray<Streamsy.Fr
   return rows;
 };
 
+const isFrontierUpsert = Schema.is(
+  Schema.Struct({
+    value: Streamsy.Frontier,
+    headers: Schema.Struct({ operation: Schema.Literal("upsert") }),
+  }),
+);
+
+const unitFrontiers = (inputs: InputMap, unit: Unit, batch: Slices<InputMap>) => {
+  const rows = new Map<string, Streamsy.Frontier>();
+
+  for (const [name, slice] of Record.toEntries(batch)) {
+    const input = inputs[name];
+
+    if (input === undefined) continue;
+    const types = frontierCollections(input);
+
+    if (types.length === 0) continue;
+
+    for (const item of slice.items) {
+      if (
+        !Predicate.hasProperty(item, "type") ||
+        !Predicate.isString(item.type) ||
+        !Array.contains(types, item.type) ||
+        !isFrontierUpsert(item)
+      )
+        continue;
+      const row = item.value;
+      const previous = rows.get(row.stream);
+
+      if (previous === undefined || row.offset > previous.offset) rows.set(row.stream, row);
+    }
+  }
+
+  for (const row of movedFrontiers(inputs, unit)) {
+    const previous = rows.get(row.stream);
+    // Keep direct inputs after forwarded sources, including a source that appears in both.
+    rows.delete(row.stream);
+    rows.set(row.stream, previous !== undefined && previous.offset > row.offset ? previous : row);
+  }
+
+  return Array.fromIterable(rows.values());
+};
+
 /** Append frontier rows to the buffers before the Commit writes any output. */
 export const frontierResult = (
   result: Result,
   collections: ReadonlyMap<string, string>,
   inputs: InputMap,
   unit: Unit,
+  batch: Slices<InputMap>,
 ): Result => {
   if (result === undefined || !("outputs" in result)) return result;
 
-  const rows = movedFrontiers(inputs, unit);
+  const rows = unitFrontiers(inputs, unit, batch);
 
   if (rows.length === 0) return result;
 
