@@ -156,7 +156,10 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
 ) {
   const context = yield* Effect.context<Streamsy.Services<G>>();
   const scope = yield* Scope.Scope;
-  const host = yield* View.localHost;
+  // Keep the workers' finalizer ahead of the host's even if the caller
+  // supplied a scope that closes its own finalizers in parallel.
+  const lifetime = yield* Scope.fork(scope, "sequential");
+  const host = yield* Scope.provide(View.localHost, lifetime);
   const workers = yield* Scope.make("parallel");
   const lock = yield* Semaphore.make(1);
   const commits = yield* PubSub.unbounded<Commit>();
@@ -828,7 +831,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
         );
 
   yield* Scope.addFinalizer(
-    scope,
+    lifetime,
     Effect.gen(function* () {
       yield* lockTransition(
         Effect.sync(() => {

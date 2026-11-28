@@ -274,7 +274,7 @@ test("entry release is idempotent and reacquiring within linger reuses the circu
 test("engine scope close interrupts lingering workers before the Views host is disposed", () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const scope = yield* Scope.make();
+      const scope = yield* Scope.make("parallel");
 
       const context = yield* Layer.buildWithScope(
         Sync.layerMemory({ streams, linger: 100 }),
