@@ -1,0 +1,106 @@
+---
+title: The output stream
+description: The items, headers, row JSON and frontier rows that @streamsy/postgres-cdc appends to its State stream.
+---
+
+The connector writes one [Durable State](/docs/streams/durable-state) stream, the address you pass as `output`. This page is its contract. Read it with any State reader that applies snapshot brackets, for example `DurableState.materialize`, a [View](/docs/views), or a [`StateTable`](/docs/projections/state-table).
+
+## Appends
+
+Each row of this table is one append. Every append sets `Stream-Seq`, and each item of the append has the same value in `headers.offset`.
+
+| Event in Postgres                               | Items in the append                                              | `Stream-Seq`                                 |
+| ----------------------------------------------- | ---------------------------------------------------------------- | -------------------------------------------- |
+| Start of a snapshot                             | `snapshot-start`                                                 | `<generation>-<consistent point>-0-00000000` |
+| A page of snapshot rows                         | An `upsert` for each row                                         | The same prefix, page `00000001` and up      |
+| End of a snapshot                               | The frontier row when declared, then `snapshot-end`              | The same prefix, page `ffffffff`             |
+| A committed transaction                         | Its changes in commit order, then the frontier row when declared | `<generation>-<commit end LSN>-1-00000000`   |
+| A commit with a `TRUNCATE` of a published table | `reset` alone. A new generation and a full snapshot follow       | `<generation>-<commit end LSN>-1-00000000`   |
+
+`Stream-Seq` has four fields:
+
+```text
+<generation: 6 hex>-<LSN: 16 hex>-<phase: 1>-<page: 8 hex>
+```
+
+The generation starts at 1 and rises by one on each new snapshot. Phase 0 is a snapshot and phase 1 is a commit. Each value sorts after the one before it, so a server refuses a redelivered commit as a sequence conflict. The connector reads that conflict as a duplicate. See [Acknowledgement and redelivery](/docs/postgres-cdc/recovery#acknowledgement-and-redelivery).
+
+A snapshot copies the tables in pages of `pageSize` rows, 1000 by default, under `REPEATABLE READ READ ONLY` with the slot's exported snapshot. Readers see empty state after `snapshot-start`, partial state while pages arrive, and the complete copy at `snapshot-end`. `snapshot-end` removes each row that the snapshot did not copy.
+
+Without a frontier collection, a commit with no change to a published table appends nothing.
+
+## Changes
+
+A change is an `upsert` or a `delete`. The connector writes no `insert` or `update`.
+
+- An insert and an update are each an `upsert` of the new row.
+- A delete is a `delete` of the row's key. Under `REPLICA IDENTITY FULL`, it carries the deleted row as `old_value`.
+- An update that changes the primary key is a `delete` of the old key, then an `upsert`, in the same append.
+
+The headers of a change:
+
+| Header      | Live change                                          | Snapshot row and frontier row       |
+| ----------- | ---------------------------------------------------- | ----------------------------------- |
+| `operation` | `upsert` or `delete`                                 | `upsert`                            |
+| `txid`      | The transaction's xid, as an unsigned decimal string | The default, `<Stream-Seq>:<index>` |
+| `timestamp` | The commit time, as ISO text                         | Not set                             |
+| `offset`    | The append's `Stream-Seq`                            | The append's `Stream-Seq`           |
+
+Inside a transaction, `pg_current_xact_id()::xid::text` returns the `txid` that its changes carry.
+
+One transaction is one append across every collection, so readers see it whole or not at all.
+
+## Row values
+
+The connector builds a JSON object with one field for each column, applies the table's `map` when there is one, and decodes the result with the collection schema, as a reader decodes the wire. Snapshot rows and live rows use one decoder: `PgTypes` from `@effect/sql-pg` decodes each binary value by its column's type OID. A row has the same JSON in the snapshot and after a live change.
+
+| Postgres type                                                               | JSON                                                                                                                |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `int2`, `int4`, `float8`, `bool`, `text`, `uuid`, `json`, `jsonb`, `int4[]` | The JSON value                                                                                                      |
+| `int8`, `numeric`                                                           | Decimal text, for example `"9007199254740993"`                                                                      |
+| `timestamp`, `timestamptz`                                                  | ISO text, for example `"2026-11-27T10:00:00.000Z"`                                                                  |
+| `date`                                                                      | `"YYYY-MM-DD"`. An infinite date is `"infinity"`                                                                    |
+| `time`                                                                      | `"HH:MM:SS"`, with up to 6 fractional digits when they are not zero, for example `"10:11:12.0405"`                  |
+| `timetz`                                                                    | `"HH:MM:SS+HH:MM"`, for example `"10:11:12+02:00"`                                                                  |
+| `interval`                                                                  | ISO 8601 duration as Postgres prints it with `IntervalStyle = iso_8601`, for example `"P1DT2H"` or `"P1Y-1DT1.25S"` |
+| `bytea`                                                                     | Base64, for example `"3q2+7w=="`                                                                                    |
+| Any other type                                                              | What `PgTypes` decodes, when it is JSON. `PgTypes` reads a type it has no codec for as UTF-8 text                   |
+
+These values have no JSON form, and a row that holds one fails with `RowDecodeFailed`:
+
+- arrays of `time`, `interval` or `bytea`;
+- an infinite `timestamp`;
+- any other value that is not JSON.
+
+`RowDecodeFailed` also covers a `map` that throws and a row that the collection schema rejects. It names the table, and the column when the failure has one. The connector stops before it appends the row's transaction.
+
+## Frontier rows
+
+Declare a collection with `Streamsy.frontier` to turn frontier rows on. The row is [`Streamsy.Frontier`](/docs/reference/core/streamsy#streamsyfrontier-and-streamsyfrontier), `{ stream, offset }`, keyed by `stream`.
+
+- `stream` is the `source` option. It defaults to the slot name.
+- `offset` is an LSN as 16 lowercase hex digits: the commit's end LSN for a commit, and the consistent point for a snapshot.
+- The row means "this stream reflects the source up to `offset`".
+
+The connector places frontier rows by these rules:
+
+- A commit's frontier row is the last item of the commit's append. A commit with no change to a published table still appends its frontier row.
+- A snapshot's frontier row is in the last append of the snapshot, before `snapshot-end`.
+- A `reset` stands alone. After a `TRUNCATE`, the stream has no frontier row until the new snapshot ends.
+
+Offsets rise across generations on one Postgres cluster, because a later slot has a later consistent point. After a restore, or a move to another cluster, they can fall. Change `source` in that case.
+
+## Confirm a write
+
+To know when your write reached the stream, read its `txid` inside the transaction and wait for a change with that `txid`:
+
+```sql
+BEGIN;
+UPDATE projects SET name = 'alpha' WHERE id = 1;
+SELECT pg_current_xact_id()::xid::text AS txid;
+COMMIT;
+```
+
+This is the confirmation rule in this release. A transaction that changes no published row never confirms this way.
+
+An LSN token does not confirm promptly. An LSN read with `pg_current_wal_insert_lsn()` after `COMMIT` is at or past the transaction's commit end LSN. On a quiet database the two are equal, and the commit's own frontier row confirms it. When other WAL was written in between, the token confirms only when the next decoded commit appends its frontier row. The connector writes no frontier row while the database is idle, and the package has no token helper.

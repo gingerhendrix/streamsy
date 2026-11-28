@@ -1,0 +1,103 @@
+---
+title: Set up Postgres
+description: Configure logical replication, a publication, replica identity and a replication role for @streamsy/postgres-cdc, and map tables to collections.
+---
+
+The connector reads a publication through a logical replication slot. It creates and drops the slot itself. You create the publication and the role.
+
+## Configure the server
+
+The connector needs Postgres 14 or later, because it requests binary values from `pgoutput`. It is tested on Postgres 17. Set these server parameters and restart Postgres:
+
+| Parameter               | Value                                                             |
+| ----------------------- | ----------------------------------------------------------------- |
+| `wal_level`             | `logical`                                                         |
+| `max_replication_slots` | At least one for each connector, plus the slots you already use   |
+| `max_wal_senders`       | At least one for each connector, plus the senders you already use |
+
+A slot holds WAL on the server until the connector acknowledges it. A connector that stays stopped makes the server keep WAL for its slot.
+
+## Create a role and a publication
+
+The role must be able to connect, replicate, and select every published table. For an existing database, an administrator can run:
+
+```sql
+CREATE ROLE streamsy_cdc LOGIN REPLICATION PASSWORD 'replace-me';
+GRANT CONNECT ON DATABASE app TO streamsy_cdc;
+GRANT USAGE ON SCHEMA public TO streamsy_cdc;
+GRANT SELECT ON public.projects, public.labels TO streamsy_cdc;
+CREATE PUBLICATION app_changes FOR TABLE public.projects, public.labels;
+ALTER TABLE public.labels REPLICA IDENTITY FULL;
+```
+
+At start, the connector reads the publication and compares it with the declaration. It stops with `PublicationMismatch` when:
+
+- a collection other than the frontier collection has no published table, or a published table has no collection;
+- the publication has a row filter or a column list;
+- the publication does not publish all of insert, update, delete and truncate.
+
+The `publication` and `slot` options must match `/^[a-z_][a-z0-9_]*$/`. Two connectors on one Postgres server need different slot names. Two connectors on one storage also need different slot names, because the slot name keys the [slot record](/docs/postgres-cdc/recovery#the-slot-record).
+
+## Choose keys and replica identity
+
+Each published table needs exactly one primary-key column. With no `map`, the collection's declared `key` must be the primary-key column name. A key value must be a finite number or a non-empty string. Otherwise the connector stops with `UnsupportedKey` before it appends a row.
+
+The replica identity decides what a `delete` carries:
+
+| Replica identity         | Delete                                      | Unchanged TOAST value in an update |
+| ------------------------ | ------------------------------------------- | ---------------------------------- |
+| `DEFAULT`                | The key only                                | Fails with `UnchangedToast`        |
+| `FULL`                   | The key, and the deleted row as `old_value` | Filled from the old row            |
+| `NOTHING`, `USING INDEX` | Not supported. Fails with `UnsupportedKey`  | Not supported                      |
+
+Use `REPLICA IDENTITY FULL` on a table with large `text`, `jsonb` or `bytea` values that updates can leave unchanged. See [Unchanged TOAST values](/docs/postgres-cdc/recovery#unchanged-toast-values).
+
+## Map collections to tables
+
+A collection with no entry in `tables` maps to the table `public.<collection>`. Use `tables` to name another table, or to change a row before the collection schema decodes it:
+
+```ts
+import { Streamsy } from "@streamsy/core";
+import { PostgresCdc } from "@streamsy/postgres-cdc";
+import { Redacted, Schema } from "effect";
+
+const Label = Schema.Struct({ labelId: Schema.Int, name: Schema.String });
+
+class AppDb extends Streamsy.state<AppDb>()("App/Db", "pg/app", {
+  params: {},
+  collections: { labels: { schema: Label, key: "labelId" } },
+}) {}
+
+export const connector = PostgresCdc.layer({
+  url: Redacted.make("postgres://streamsy_cdc:replace-me@localhost/app"),
+  publication: "app_changes",
+  slot: "app_changes_slot",
+  output: AppDb.at({}),
+  tables: {
+    labels: {
+      table: "audit.labels",
+      // The table's primary key is `id`. The collection's key field is `labelId`.
+      map: ({ id, name }) => ({ labelId: id ?? null, name: name ?? null }),
+    },
+  },
+});
+```
+
+`table` takes `"name"` or `"schema.name"`. `map` runs on the JSON row, one field for each column, and returns JSON. With a `map`, the key field can have another name. The connector then checks on every upsert that the mapped row's key field equals the primary-key value, and stops with `UnsupportedKey` when it does not. A `map` that throws stops the connector with `RowDecodeFailed`.
+
+A collection declared with `Streamsy.frontier` maps to no table. It turns on [frontier rows](/docs/postgres-cdc/output#frontier-rows). A declaration may have one such collection.
+
+A bad option is a defect: `run` and the layer's `await` die with a `RangeError` when a name does not match the pattern, `tables` names an unknown collection, two collections map to one table, or `pageSize` or `maxTransactionChanges` is out of range.
+
+## Run Postgres for the Streamsy tests
+
+The Streamsy repository has a compose service `postgres-logical`: Postgres 17 with `wal_level=logical`, bound to `127.0.0.1:54339`. `bun run db:up` does not start it. From the repository root:
+
+```sh
+docker compose up -d --wait postgres-logical
+STREAMSY_PG_LOGICAL_URL=postgres://streamsy:streamsy@127.0.0.1:54339/streamsy \
+  bun run test:postgres-cdc
+docker compose rm -sf postgres-logical
+```
+
+The tests refuse any other database URL. Set `STREAMSY_PG_LOGICAL_RESTART=1` to also run the test that restarts the container. CI does not run that test.

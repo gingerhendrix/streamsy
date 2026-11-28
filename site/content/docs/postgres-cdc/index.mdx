@@ -1,0 +1,103 @@
+---
+title: Postgres CDC
+description: Copy a Postgres publication into a State stream, then append each committed transaction, with @streamsy/postgres-cdc.
+---
+
+`@streamsy/postgres-cdc` turns a Postgres publication into a [Durable State](/docs/streams/durable-state) stream. The connector copies every published table at one exported snapshot, then reads logical replication and appends each committed transaction to the same stream. Readers follow that stream with the tools they already use for State: a [View](/docs/views), a [`StateTable`](/docs/projections/state-table), or [`DurableState.materialize`](/docs/streams/durable-state).
+
+Your `Streamsy.state` declaration is the connector's configuration. Each collection maps to one published table, its schema decodes the table's rows, and its key is the table's primary key. The same declaration is the input of every reader.
+
+## Install
+
+The connector needs Postgres 14 or later. It is tested on Postgres 17 and on Bun.
+
+```sh
+bun add @streamsy/postgres-cdc @streamsy/core @effect/sql-pg effect
+```
+
+[Set up Postgres](/docs/postgres-cdc/setup) before you start the connector: it needs `wal_level=logical`, a publication, and a role that can replicate.
+
+## Run the connector and read it with a View
+
+Declare the tables as collections, start the connector with `PostgresCdc.layer`, and read the stream with `View.live`. With no `tables` option, each collection maps to the table `public.<collection>`.
+
+```ts
+import { Streamsy } from "@streamsy/core";
+import { PostgresCdc } from "@streamsy/postgres-cdc";
+import { View } from "@streamsy/views";
+import { Effect, type Redacted, Schema, Stream } from "effect";
+
+const Project = Schema.Struct({ id: Schema.Int, name: Schema.String });
+
+const Task = Schema.Struct({ id: Schema.Int, project_id: Schema.Int, title: Schema.String });
+
+/**
+ * The connector's configuration and the View's input. Each collection maps to the
+ * table `public.<collection>`: `projects (id int primary key, name text NOT NULL)` and
+ * `tasks (id int primary key, project_id int NOT NULL, title text NOT NULL)`.
+ */
+export class AppDb extends Streamsy.state<AppDb>()("Example/AppDb", "pg/app", {
+  params: {},
+  collections: {
+    projects: { schema: Project, key: "id" },
+    tasks: { schema: Task, key: "id" },
+    // Optional. Turns on frontier rows. A View reads only the collections it names.
+    frontier: Streamsy.frontier,
+  },
+}) {}
+
+/** Provide `AppDb` and `PostgresCdc.Slots` from one storage layer. */
+export const streams = Streamsy.group(AppDb, PostgresCdc.Slots);
+
+export const connector = (url: Redacted.Redacted) =>
+  PostgresCdc.layer({
+    url,
+    publication: "app_changes",
+    slot: "app_changes_slot",
+    output: AppDb.at({}),
+  });
+
+const projects = View.from(AppDb, "projects");
+
+/** The number of tasks in each project, with the project's name. */
+export const taskCounts = View.from(AppDb, "tasks")
+  .join(projects, { as: "project", on: (task, project) => task.project_id.eq(project.id) })
+  .groupBy((row) => ({ projectId: row.project_id, name: row.project.name }))
+  .aggregate(() => ({ tasks: View.count() }));
+
+export const reader = View.live({ id: "task-counts", params: {}, views: { taskCounts } });
+
+/** Log the counts after the initial replay, then after each committed change. */
+export const watchCounts = Effect.gen(function* () {
+  const live = yield* reader.at({});
+  yield* live.caughtUp;
+
+  yield* live.snapshots.pipe(
+    Stream.map(({ rows }) => rows.taskCounts),
+    Stream.changesWith(Object.is),
+    Stream.runForEach((counts) => Effect.log(counts)),
+  );
+}).pipe(Effect.scoped);
+```
+
+This is `packages/postgres-cdc/examples/task-counts.ts`. `streams` groups `AppDb` with `PostgresCdc.Slots`, the stream where the connector keeps its [slot record](/docs/postgres-cdc/recovery#the-slot-record). Provide both from one storage layer, for example `BunStorage.layer(streams, { client })`, under the connector and under the reader. A reader on another host provides `AppDb` through `RemoteStreams.layer`.
+
+A Postgres test runs this example against Postgres and compares the counts with the same query in Postgres after the snapshot, inserts, primary-key moves, a delete and a `TRUNCATE`.
+
+## What the connector writes
+
+- A snapshot of every published table, bracketed by `snapshot-start` and `snapshot-end`.
+- One append for each committed transaction, holding its changes as `upsert` and `delete` in commit order. Readers see a transaction whole or not at all.
+- A `reset` and a new snapshot after a `TRUNCATE`.
+- When the declaration has a `Streamsy.frontier` collection, a frontier row at the end of each commit and of each snapshot.
+
+[The output stream](/docs/postgres-cdc/output) describes each item, its headers, the JSON form of each Postgres type, and frontier rows.
+
+## Limits
+
+- **One stream for the publication.** Every published table writes to one State stream. The connector has no layout with one stream for each table.
+- **Confirm a write by `txid`.** A change carries its transaction's `txid`. Frontier rows confirm an LSN read after `COMMIT` only when the next decoded commit arrives. See [Confirm a write](/docs/postgres-cdc/output#confirm-a-write).
+- **Views do not forward frontier rows.** A View reads the collections it names and skips the frontier collection. A View's output has no frontier row.
+- **Readers share the connector's declaration.** A reader decodes every collection in the stream, so it must declare every collection that the connector declares. To add a table to the publication, deploy readers with the new collection first, then the connector.
+- **Single-column primary keys.** Each published table needs one primary-key column.
+- **Bun.** The connector is tested on Bun. Other runtimes are untested.

@@ -1,0 +1,4 @@
+{
+  "title": "Postgres CDC",
+  "pages": ["index", "setup", "output", "recovery"]
+}

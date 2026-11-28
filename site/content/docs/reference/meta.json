@@ -1,4 +1,4 @@
 {
   "title": "Reference",
-  "pages": ["index", "core", "projection", "views", "storage", "serve"]
+  "pages": ["index", "core", "projection", "views", "postgres-cdc", "storage", "serve"]
 }

@@ -5,6 +5,7 @@
     "projections",
     "views",
     "sync",
+    "postgres-cdc",
     "storage",
     "servers",
     "reference",

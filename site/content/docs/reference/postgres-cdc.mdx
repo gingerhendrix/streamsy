@@ -1,0 +1,421 @@
+---
+title: "@streamsy/postgres-cdc"
+description: Reference for every public export of @streamsy/postgres-cdc, including PostgresCdc.run, layer, Options, Status, Slots, and the error classes.
+---
+
+```ts
+import {
+  PostgresCdc,
+  PostgresFault,
+  PublicationMismatch,
+  RelationChanged,
+  RowDecodeFailed,
+  TransactionTooLarge,
+  UnchangedToast,
+  UnsupportedKey,
+} from "@streamsy/postgres-cdc";
+import type { PostgresCdcError } from "@streamsy/postgres-cdc";
+```
+
+Install with `bun add @streamsy/postgres-cdc @streamsy/core @effect/sql-pg effect`. The package has one entry point, `.`. It needs Postgres 14 or later and is tested on Postgres 17 and Bun. For the guides, see [Postgres CDC](/docs/postgres-cdc).
+
+## Root exports
+
+| Export                | Kind                         | Purpose                                                                           |
+| --------------------- | ---------------------------- | --------------------------------------------------------------------------------- |
+| `PostgresCdc`         | Namespace                    | `run`, `layer`, `Service`, `Slots`, `SlotRecord`, and the option and status types |
+| `PostgresFault`       | Class (`Schema.TaggedError`) | A Postgres or driver failure, with `operation` and `retryable`                    |
+| `PublicationMismatch` | Class (`Schema.TaggedError`) | The publication does not match the declaration                                    |
+| `UnsupportedKey`      | Class (`Schema.TaggedError`) | A table key the connector cannot map to one State key                             |
+| `RelationChanged`     | Class (`Schema.TaggedError`) | A relation message no longer matches the inspected table                          |
+| `UnchangedToast`      | Class (`Schema.TaggedError`) | An update left out a TOAST value that `DEFAULT` replica identity cannot supply    |
+| `TransactionTooLarge` | Class (`Schema.TaggedError`) | A transaction has more changes than `maxTransactionChanges`                       |
+| `RowDecodeFailed`     | Class (`Schema.TaggedError`) | A row value is not JSON, `map` threw, or the collection schema rejected the row   |
+| `PostgresCdcError`    | Type                         | The union of the seven classes and the core append, create and read failures      |
+
+## `PostgresCdc` namespace
+
+| Member                     | Kind            | Purpose                                                                    |
+| -------------------------- | --------------- | -------------------------------------------------------------------------- |
+| `PostgresCdc.run`          | Function        | Run the connector in the current fiber                                     |
+| `PostgresCdc.layer`        | Function        | Fork the connector in a layer's scope and provide `Service`                |
+| `PostgresCdc.Service`      | Service         | The connector's status and failure, `"@streamsy/postgres-cdc/PostgresCdc"` |
+| `PostgresCdc.Interface`    | Type            | The shape of `Service`                                                     |
+| `PostgresCdc.Options`      | Type            | The options of `run` and `layer`                                           |
+| `PostgresCdc.TableOptions` | Type            | The options of one table                                                   |
+| `PostgresCdc.Status`       | Type            | The connector's status                                                     |
+| `PostgresCdc.Failure`      | Type            | The last failure in a status                                               |
+| `PostgresCdc.Slots`        | State class     | The slot record stream at `postgres-cdc/slots/:slot`                       |
+| `PostgresCdc.SlotRecord`   | Schema and type | The connector's checkpoint for one slot                                    |
+
+### `PostgresCdc.run`
+
+```ts
+// ---cut-start---
+import type { StreamAddress } from "@streamsy/core";
+import { PostgresCdc, type PostgresCdcError } from "@streamsy/postgres-cdc";
+import type { Effect } from "effect";
+import { same } from "./reference-check.ts";
+type Collections = Readonly<Record<string, StreamAddress.Collection<any, any, never, never, any>>>;
+// ---cut-end---
+declare function run<Self, C extends Collections>(
+  options: PostgresCdc.Options<Self, C>,
+): Effect.Effect<never, PostgresCdcError, Self | PostgresCdc.Slots>;
+// ---cut-after---
+same<typeof run, typeof PostgresCdc.run>(true);
+```
+
+Copies the publication into `options.output`, then appends each committed transaction. Retries the failures that can pass, and fails with `PostgresCdcError` on a failure it does not retry. It never succeeds. `Collections` is the output declaration's collections, whose schemas need no services. A bad option is a defect: the effect dies with a `RangeError`. See [Retries](/docs/postgres-cdc/recovery#retries).
+
+### `PostgresCdc.layer`
+
+```ts
+// ---cut-start---
+import type { StreamAddress } from "@streamsy/core";
+import { PostgresCdc } from "@streamsy/postgres-cdc";
+import type { Layer } from "effect";
+import { same } from "./reference-check.ts";
+type Collections = Readonly<Record<string, StreamAddress.Collection<any, any, never, never, any>>>;
+// ---cut-end---
+declare function layer<Self, C extends Collections>(
+  options: PostgresCdc.Options<Self, C>,
+): Layer.Layer<PostgresCdc.Service, never, Self | PostgresCdc.Slots>;
+// ---cut-after---
+same<typeof layer, typeof PostgresCdc.layer>(true);
+```
+
+Forks `run` in the layer's scope and provides `PostgresCdc.Service`. Closing the scope stops replication and releases the SQL connections. The layer does not fail. The connector's failure is in `Service.await`.
+
+### `PostgresCdc.Options`
+
+```ts
+// ---cut-start---
+import type { StreamAddress, Streamsy } from "@streamsy/core";
+import type { PostgresCdc } from "@streamsy/postgres-cdc";
+import type { Redacted } from "effect";
+import { same } from "./reference-check.ts";
+type Collections = Readonly<Record<string, StreamAddress.Collection<any, any, never, never, any>>>;
+declare class AppDb {}
+type AppCollections = {
+  projects: StreamAddress.Collection<{ id: number }, { id: number }, never, never, "id">;
+};
+// ---cut-end---
+interface Options<Self, C extends Collections> {
+  readonly url: Redacted.Redacted;
+  readonly publication: string;
+  readonly slot: string;
+  readonly output: StreamAddress.StateAddress<C, never, never> &
+    Streamsy.Address<StreamAddress.CollectionsEvent<C>, Self>;
+  readonly tables?: { readonly [K in keyof C]?: PostgresCdc.TableOptions };
+  readonly source?: string;
+  readonly pageSize?: number;
+  readonly maxTransactionChanges?: number;
+}
+// ---cut-after---
+same<Options<AppDb, AppCollections>, PostgresCdc.Options<AppDb, AppCollections>>(true);
+```
+
+| Option                  | Default                                       | Meaning                                                                                                                 |
+| ----------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `url`                   | Required                                      | The Postgres connection URL. The role needs `LOGIN`, `REPLICATION`, and `SELECT` on each published table                |
+| `publication`           | Required                                      | The publication to read. Must match `/^[a-z_][a-z0-9_]*$/`                                                              |
+| `slot`                  | Required                                      | The replication slot the connector creates and owns. Must match `/^[a-z_][a-z0-9_]*$/`. Also the key of the slot record |
+| `output`                | Required                                      | A State address, for example `AppDb.at({})`, from a declaration whose schemas need no services                          |
+| `tables`                | Each collection maps to `public.<collection>` | Table options, keyed by collection                                                                                      |
+| `source`                | The slot name                                 | The `stream` field of frontier rows. Must not be empty                                                                  |
+| `pageSize`              | `1000`                                        | Rows in each snapshot page, from 1 to 100000                                                                            |
+| `maxTransactionChanges` | `100000`                                      | Row and truncate messages in one transaction before the connector stops with `TransactionTooLarge`                      |
+
+Each collection maps to one published table, except a collection declared with `Streamsy.frontier`, which turns on [frontier rows](/docs/postgres-cdc/output#frontier-rows). A declaration may have one such collection, keyed by `stream`. A bad option dies with a `RangeError`. See [Set up Postgres](/docs/postgres-cdc/setup#map-collections-to-tables).
+
+### `PostgresCdc.TableOptions`
+
+```ts
+// ---cut-start---
+import type { PostgresCdc } from "@streamsy/postgres-cdc";
+import type { Schema } from "effect";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+interface TableOptions {
+  readonly table?: string;
+  readonly map?: (row: Readonly<Record<string, Schema.Json>>) => Schema.Json;
+}
+// ---cut-after---
+same<TableOptions, PostgresCdc.TableOptions>(true);
+```
+
+`table` is `"name"` or `"schema.name"`. The default is `public.<collection>`. `map` runs on the JSON row, one field for each column, before the collection schema decodes it. With a `map`, the collection's key field may differ from the primary-key column. The connector then checks on every upsert that the mapped key equals the primary key.
+
+### `PostgresCdc.Service` and `PostgresCdc.Interface`
+
+```ts
+// ---cut-start---
+import { PostgresCdc, type PostgresCdcError } from "@streamsy/postgres-cdc";
+import type { Effect, Stream } from "effect";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+interface Interface {
+  readonly status: Effect.Effect<PostgresCdc.Status>;
+  readonly changes: Stream.Stream<PostgresCdc.Status>;
+  readonly await: Effect.Effect<never, PostgresCdcError>;
+}
+// ---cut-after---
+same<Interface, PostgresCdc.Interface>(true);
+same<PostgresCdc.Service["Service"], PostgresCdc.Interface>(true);
+```
+
+`Service` is a `Context.Service` with the key `"@streamsy/postgres-cdc/PostgresCdc"` and the shape `Interface`. `PostgresCdc.layer` provides it.
+
+- `status` reads the current status.
+- `changes` gives the current status, then each change.
+- `await` fails with the `PostgresCdcError` that stopped the connector, and never succeeds. A defect, such as a bad option, makes it die.
+
+### `PostgresCdc.Status` and `PostgresCdc.Failure`
+
+```ts
+// ---cut-start---
+import type { PostgresCdc, PostgresCdcError } from "@streamsy/postgres-cdc";
+import type { Option } from "effect";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+interface Status {
+  readonly state: "starting" | "snapshotting" | "streaming" | "retrying" | "failed";
+  readonly generation: Option.Option<number>;
+  readonly lsn: Option.Option<string>;
+  readonly failure: Option.Option<Failure>;
+}
+
+interface Failure {
+  readonly at: number;
+  readonly retryable: boolean;
+  readonly tag: PostgresCdcError["_tag"];
+  readonly message: string;
+}
+// ---cut-after---
+same<Status, PostgresCdc.Status>(true);
+same<Failure, PostgresCdc.Failure>(true);
+```
+
+| Field        | Meaning                                                                                                                                         |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `state`      | `starting` until the first pass, then `snapshotting` or `streaming`. `retrying` after a retried failure, `failed` after one that is not retried |
+| `generation` | The generation the stream is in                                                                                                                 |
+| `lsn`        | The end LSN of the last commit the stream holds, or the snapshot's consistent point, as 16 hex digits                                           |
+| `failure`    | The last failure. `at` is epoch milliseconds, and `tag` is the error's `_tag`                                                                   |
+
+The status is in memory only. A restart begins at `starting`.
+
+### `PostgresCdc.Slots`
+
+```ts
+// ---cut-start---
+import { PostgresCdc } from "@streamsy/postgres-cdc";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+const template = "postgres-cdc/slots/:slot";
+const collection = "slot";
+// ---cut-after---
+same<typeof template, typeof PostgresCdc.Slots.template>(true);
+same<typeof collection, keyof typeof PostgresCdc.Slots.collections>(true);
+```
+
+The State declaration of the slot record stream, named `"PostgresCdc/Slots"`, with one stream for each slot at `postgres-cdc/slots/:slot` and one collection `slot`, keyed by `slot`. Add it to the host's group beside the output declaration: `Streamsy.group(AppDb, PostgresCdc.Slots)`. The connector writes it through the bound service. See [The slot record](/docs/postgres-cdc/recovery#the-slot-record).
+
+### `SlotRecord`
+
+```ts
+// ---cut-start---
+import { PostgresCdc } from "@streamsy/postgres-cdc";
+import { Schema } from "effect";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+const SlotRecord = Schema.Struct({
+  slot: Schema.String,
+  generation: Schema.Int,
+  consistentPoint: Schema.String,
+  phase: Schema.Literals(["snapshotting", "streaming"]),
+  tables: Schema.Array(Schema.String),
+});
+// ---cut-after---
+same<typeof SlotRecord.Type, typeof PostgresCdc.SlotRecord.Type>(true);
+same<typeof SlotRecord.Type, PostgresCdc.SlotRecord>(true);
+```
+
+`PostgresCdc.SlotRecord` is the schema and the type of the connector's checkpoint.
+
+| Field             | Meaning                                                                                                                        |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `slot`            | The slot name, and the record's key                                                                                            |
+| `generation`      | The generation of the current snapshot                                                                                         |
+| `consistentPoint` | The snapshot's consistent point as a Postgres LSN. Empty while the connector reserves a generation before it replaces the slot |
+| `phase`           | `snapshotting` until the snapshot is in the stream, then `streaming`                                                           |
+| `tables`          | The published tables as sorted `schema.name` strings                                                                           |
+
+## Errors
+
+Each error is a `Schema.TaggedError` with a `message`. Every class but `PostgresFault` stops the connector. See [Failures that stop the connector](/docs/postgres-cdc/recovery#failures-that-stop-the-connector).
+
+### `PostgresFault`
+
+```ts
+// ---cut-start---
+import type * as Real from "@streamsy/postgres-cdc";
+import { same, type Fields, type Flat } from "./reference-check.ts";
+// ---cut-end---
+interface PostgresFault {
+  readonly _tag: "PostgresFault";
+  readonly operation:
+    "inspect" | "drop-slot" | "export-snapshot" | "copy" | "connect" | "stream" | "acknowledge";
+  readonly message: string;
+  readonly retryable: boolean;
+  readonly cause?: unknown;
+}
+// ---cut-after---
+same<Omit<PostgresFault, "message" | "cause">, Flat<Omit<Fields<Real.PostgresFault>, "brand">>>(
+  true,
+);
+```
+
+A Postgres or driver failure. `operation` names the connector step. `message` includes the SQLSTATE when the failure has one. `retryable` is set where the failure is classified, by the rule in [Retries](/docs/postgres-cdc/recovery#retries).
+
+### `PublicationMismatch`
+
+```ts
+// ---cut-start---
+import type * as Real from "@streamsy/postgres-cdc";
+import { same, type Fields, type Flat } from "./reference-check.ts";
+// ---cut-end---
+interface PublicationMismatch {
+  readonly _tag: "PublicationMismatch";
+  readonly message: string;
+}
+// ---cut-after---
+same<Omit<PublicationMismatch, "message">, Flat<Omit<Fields<Real.PublicationMismatch>, "brand">>>(
+  true,
+);
+```
+
+The publication is missing a declared table, has a table with no collection, has a row filter or a column list, or does not publish insert, update, delete and truncate.
+
+### `UnsupportedKey`
+
+```ts
+// ---cut-start---
+import type * as Real from "@streamsy/postgres-cdc";
+import { same, type Fields, type Flat } from "./reference-check.ts";
+// ---cut-end---
+interface UnsupportedKey {
+  readonly _tag: "UnsupportedKey";
+  readonly table: string;
+  readonly message: string;
+}
+// ---cut-after---
+same<Omit<UnsupportedKey, "message">, Flat<Omit<Fields<Real.UnsupportedKey>, "brand">>>(true);
+```
+
+The table has no single-column primary key, or a replica identity other than `DEFAULT` or `FULL`. Or the declared key is not the primary-key column and the table has no `map`, a key value is not a finite number or a non-empty string, or a mapped key differs from the primary key.
+
+### `RelationChanged`
+
+```ts
+// ---cut-start---
+import type * as Real from "@streamsy/postgres-cdc";
+import { same, type Fields, type Flat } from "./reference-check.ts";
+// ---cut-end---
+interface RelationChanged {
+  readonly _tag: "RelationChanged";
+  readonly table: string;
+  readonly message: string;
+}
+// ---cut-after---
+same<Omit<RelationChanged, "message">, Flat<Omit<Fields<Real.RelationChanged>, "brand">>>(true);
+```
+
+A relation message changed the key column's name or type, or the `DEFAULT` replica key set. The connector stops before it appends or acknowledges the change.
+
+### `UnchangedToast`
+
+```ts
+// ---cut-start---
+import type * as Real from "@streamsy/postgres-cdc";
+import { same, type Fields, type Flat } from "./reference-check.ts";
+// ---cut-end---
+interface UnchangedToast {
+  readonly _tag: "UnchangedToast";
+  readonly table: string;
+  readonly column: string;
+  readonly message: string;
+}
+// ---cut-after---
+same<Omit<UnchangedToast, "message">, Flat<Omit<Fields<Real.UnchangedToast>, "brand">>>(true);
+```
+
+An update left out an unchanged TOAST value of `column`, and the table's replica identity is `DEFAULT`. See [Unchanged TOAST values](/docs/postgres-cdc/recovery#unchanged-toast-values).
+
+### `TransactionTooLarge`
+
+```ts
+// ---cut-start---
+import type * as Real from "@streamsy/postgres-cdc";
+import { same, type Fields, type Flat } from "./reference-check.ts";
+// ---cut-end---
+interface TransactionTooLarge {
+  readonly _tag: "TransactionTooLarge";
+  readonly txid: string;
+  readonly limit: number;
+  readonly message: string;
+}
+// ---cut-after---
+same<Omit<TransactionTooLarge, "message">, Flat<Omit<Fields<Real.TransactionTooLarge>, "brand">>>(
+  true,
+);
+```
+
+The transaction `txid` has more changes than `limit`, the `maxTransactionChanges` option. The connector appended and acknowledged no part of it.
+
+### `RowDecodeFailed`
+
+```ts
+// ---cut-start---
+import type * as Real from "@streamsy/postgres-cdc";
+import { same, type Fields, type Flat } from "./reference-check.ts";
+// ---cut-end---
+interface RowDecodeFailed {
+  readonly _tag: "RowDecodeFailed";
+  readonly table: string;
+  readonly column?: string;
+  readonly message: string;
+  readonly cause?: unknown;
+}
+// ---cut-after---
+same<Omit<RowDecodeFailed, "message" | "cause">, Flat<Omit<Fields<Real.RowDecodeFailed>, "brand">>>(
+  true,
+);
+```
+
+A value of `column` has no JSON form, `map` threw, or the collection schema rejected the row. See [Row values](/docs/postgres-cdc/output#row-values).
+
+### `PostgresCdcError`
+
+```ts
+// ---cut-start---
+import type * as Real from "@streamsy/postgres-cdc";
+import type { Streams } from "@streamsy/core/protocol";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+type PostgresCdcError =
+  | Real.PostgresFault
+  | Real.PublicationMismatch
+  | Real.UnsupportedKey
+  | Real.RelationChanged
+  | Real.UnchangedToast
+  | Real.TransactionTooLarge
+  | Real.RowDecodeFailed
+  | Streams.AppendFailure
+  | Streams.CreateFailure
+  | Streams.ReadFailure;
+// ---cut-after---
+same<PostgresCdcError, Real.PostgresCdcError>(true);
+```
+
+The failure of `run` and `await`. The `Streams` failures come from the output stream and the slot record stream, for example an `AppendConflict` without `reason: "sequence"` or a `StorageFault`. See [`Streams`](/docs/reference/core/streams).
