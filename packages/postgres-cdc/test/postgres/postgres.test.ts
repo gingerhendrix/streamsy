@@ -23,25 +23,19 @@ import {
   Option,
   Order,
   Redacted,
+  Schedule,
   Schema,
   Stream,
   String,
 } from "effect";
-import { FetchHttpClient, HttpServer } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpServer } from "effect/http";
 import { PostgresCdc } from "../../src/index.ts";
 import { adminLayer, PgAdmin } from "../../src/admin.ts";
-import { consume } from "../../src/consume.ts";
 import { resolve, type Resolved } from "../../src/options.ts";
-import { CdcOutput, outputLayer, Slots } from "../../src/output.ts";
-import { encodePosition } from "../../src/position.ts";
-import {
-  begin,
-  commit,
-  projects,
-  relation,
-  resolved as fixtureResolved,
-  TestDb,
-} from "../support/fixtures.ts";
+import { outputLayer, Slots } from "../../src/output.ts";
+import { makeFeed, ReplicationFeed } from "../../src/replication.ts";
+import { layerWith, type MakeServices } from "../../src/run.ts";
+import { snapshotLayer } from "../../src/snapshot.ts";
 import {
   assertLogicalUrl,
   logicalUrl,
@@ -380,8 +374,61 @@ integration("real Postgres snapshot, live changes, persistent restart and reconn
   );
 });
 
-integration("HTTP remote sequence-conflict classification against published serve", () => {
-  it("redelivery is a duplicate by reason sequence over HTTP and ACK still advances", async () => {
+const redeliveryPublication = "slice5_redelivery_publication";
+
+const redeliverySlot = "slice5_redelivery_slot";
+
+const redeliveryTable = "slice5_redelivery_items";
+
+class Redelivery extends Streamsy.state<Redelivery>()(
+  "PostgresCdcTest/Redelivery",
+  "pg/redelivery",
+  {
+    params: {},
+    collections: { items: { schema: Item, key: "id" } },
+  },
+) {}
+
+const redeliveryOptions = {
+  url: Redacted.make(url ?? ""),
+  publication: redeliveryPublication,
+  slot: redeliverySlot,
+  output: Redelivery.at({}),
+  tables: { items: { table: redeliveryTable } },
+};
+
+integration("HTTP redelivery of a commit that Postgres sends again", () => {
+  it("the redelivered commit is a 409 with reason sequence, a duplicate, and is acknowledged", async () => {
+    const sql = new Client({ connectionString: url });
+    sql.on("error", () => {});
+    await sql.connect();
+
+    const clean = async () => {
+      await sql.query(
+        "SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name = $1",
+        [redeliverySlot],
+      );
+      await sql.query(
+        `DROP PUBLICATION IF EXISTS ${redeliveryPublication}; DROP TABLE IF EXISTS ${redeliveryTable}`,
+      );
+    };
+
+    const lsnQuery = async (text: string, values: ReadonlyArray<string> = []) =>
+      Schema.decodeUnknownSync(Schema.Struct({ lsn: Schema.String }))(
+        (await sql.query(text, [...values])).rows[0],
+      ).lsn;
+
+    const confirmedFlush = () =>
+      lsnQuery(
+        "SELECT confirmed_flush_lsn::text AS lsn FROM pg_replication_slots WHERE slot_name = $1",
+        [redeliverySlot],
+      );
+
+    const isAfter = async (lsn: string, than: string) =>
+      Schema.decodeUnknownSync(Schema.Struct({ after: Schema.Boolean }))(
+        (await sql.query("SELECT $1::pg_lsn > $2::pg_lsn AS after", [lsn, than])).rows[0],
+      ).after;
+
     const server = ManagedRuntime.make(
       Serve.layer(routes()).pipe(
         Layer.provideMerge(MemoryStorage.layerProtocol()),
@@ -389,75 +436,153 @@ integration("HTTP remote sequence-conflict classification against published serv
       ),
     );
 
-    let disposeRemote: (() => Promise<void>) | undefined;
+    let current: { readonly dispose: () => Promise<void> } | undefined;
 
     try {
+      await clean();
+      await sql.query(
+        `CREATE TABLE ${redeliveryTable} (id int primary key, name text); CREATE PUBLICATION ${redeliveryPublication} FOR TABLE ${redeliveryTable}`,
+      );
+
       const baseUrl = await server.runPromise(
         Effect.gen(function* () {
           return HttpServer.formatAddress((yield* HttpServer.HttpServer).address);
         }),
       );
 
-      const remote = RemoteStreams.layer(Streamsy.group(TestDb, Slots), { baseUrl }).pipe(
-        Layer.provide(FetchHttpClient.layer),
-      );
+      // Each 409 the connector receives, with its stream-conflict-reason header.
+      const conflicts: { status: number; reason: string | undefined }[] = [];
 
-      const output = Layer.unwrap(
+      const recording = Layer.effect(
+        HttpClient.HttpClient,
         Effect.gen(function* () {
-          return outputLayer(fixtureResolved, yield* TestDb, yield* Slots);
+          return HttpClient.tap(yield* HttpClient.HttpClient, (response) =>
+            Effect.sync(() => {
+              if (response.status === 409)
+                conflicts.push({
+                  status: response.status,
+                  reason: response.headers["stream-conflict-reason"],
+                });
+            }),
+          );
         }),
+      ).pipe(Layer.provide(FetchHttpClient.layer));
+
+      const remote = RemoteStreams.layer(Streamsy.group(Redelivery, Slots), { baseUrl }).pipe(
+        Layer.provide(recording),
       );
 
-      const current = ManagedRuntime.make(output.pipe(Layer.provideMerge(remote)));
-      disposeRemote = () => current.dispose();
+      // The first run appends through HTTP but never acknowledges, as if it stopped
+      // between the append and its ACK. Postgres then sends the commit again.
+      const withheld: string[] = [];
 
-      const messages = [
-        begin,
-        { tag: "insert", relation: relation(projects), new: { id: 1, name: "http" } } as const,
-        commit,
-      ];
+      const holdAcks: MakeServices<unknown> = (resolved, data, slots) => {
+        const feed = makeFeed(resolved);
 
-      const acks: string[] = [];
-
-      const data = await current.runPromise(
-        Effect.gen(function* () {
-          return yield* (yield* CdcOutput).open;
-        }),
-      );
-
-      const session = {
-        events: Stream.fromIterable(messages),
-        acknowledge: (lsn: string) =>
-          Effect.sync(() => {
-            acks.push(lsn);
-          }),
+        return Layer.mergeAll(adminLayer(resolved), snapshotLayer(resolved)).pipe(
+          Layer.provide(PgClient.layer({ url: resolved.url })),
+          Layer.merge(
+            Layer.succeed(
+              ReplicationFeed,
+              ReplicationFeed.of({
+                ...feed,
+                connect: (lsn) =>
+                  Effect.map(feed.connect(lsn), (session) => ({
+                    ...session,
+                    acknowledge: (acknowledged: string) =>
+                      Effect.sync(() => {
+                        withheld.push(acknowledged);
+                      }),
+                  })),
+              }),
+            ),
+          ),
+          Layer.merge(outputLayer(resolved, data, slots)),
+        );
       };
 
-      const consumeOptions = { maxTransactionChanges: fixtureResolved.maxTransactionChanges };
-      await current.runPromise(consume(session, data, [projects], 1, consumeOptions));
-      const seq = encodePosition({ generation: 1, lsn: "0/120", phase: 1 });
+      const streaming = Effect.gen(function* () {
+        const cdc = yield* PostgresCdc.Service;
 
-      const conflict = await current.runPromise(
-        Effect.gen(function* () {
-          return yield* (yield* TestDb).append({}, [StreamAddress.snapshotEnd()], { seq });
-        }).pipe(Effect.flip),
+        const status = yield* cdc.changes.pipe(
+          Stream.filter((value) => value.state === "streaming" || value.state === "failed"),
+          Stream.runHead,
+        );
+
+        if (Option.isNone(status) || status.value.state === "failed")
+          throw new Error(JSON.stringify(status));
+      }).pipe(Effect.timeout("20 seconds"));
+
+      const items = Effect.gen(function* () {
+        return (yield* (yield* Redelivery).collect({})).items;
+      });
+
+      const waitForItems = (count: number) =>
+        items.pipe(
+          Effect.repeat({
+            until: (found) => found.length >= count,
+            schedule: Schedule.spaced("20 millis"),
+          }),
+          Effect.timeout("20 seconds"),
+        );
+
+      const first = ManagedRuntime.make(
+        layerWith(redeliveryOptions, holdAcks).pipe(Layer.provideMerge(remote)),
       );
 
-      console.log(`HTTP AppendConflict: ${JSON.stringify(conflict)}`);
-      expect(conflict).toMatchObject({ _tag: "AppendConflict", reason: "sequence" });
-      await current.runPromise(consume(session, data, [projects], 1, consumeOptions));
-      expect(acks).toEqual(["0/120", "0/120"]);
+      current = first;
+      await first.runPromise(streaming);
+
+      const before = await lsnQuery("SELECT pg_current_wal_insert_lsn()::text AS lsn");
+      await sql.query(`INSERT INTO ${redeliveryTable} VALUES (1, 'once')`);
+      // snapshot-start, snapshot-end, then the commit.
+      await first.runPromise(waitForItems(3));
+      await first.dispose();
+      current = undefined;
+
+      // Nothing was acknowledged past the commit, so the slot will send it again.
+      expect(withheld.length).toBeGreaterThan(0);
+      expect(await isAfter(await confirmedFlush(), before)).toBe(false);
+      expect(conflicts).toEqual([]);
+
+      const second = ManagedRuntime.make(
+        PostgresCdc.layer(redeliveryOptions).pipe(Layer.provideMerge(remote)),
+      );
+
+      current = second;
+      await second.runPromise(streaming);
+
+      // The redelivered commit's append is refused as a sequence conflict, and the
+      // connector acknowledges it as a duplicate.
+      const deadline = Date.now() + 20000;
+
+      while (!(await isAfter(await confirmedFlush(), before)) && Date.now() < deadline)
+        await Bun.sleep(50);
+      expect(await isAfter(await confirmedFlush(), before)).toBe(true);
+      expect(conflicts).toEqual([{ status: 409, reason: "sequence" }]);
+
+      const resumed = await second.runPromise(items);
+      expect(resumed).toHaveLength(3);
+      expect(Array.filter(resumed, (item) => StreamAddress.isControl(item))).toHaveLength(2);
       expect(
-        await current.runPromise(
-          Effect.gen(function* () {
-            return (yield* (yield* TestDb).collect({})).items;
-          }),
-        ),
-      ).toHaveLength(1);
-      await current.dispose();
+        Array.filter(resumed, (item) => !StreamAddress.isControl(item) && item.type === "items"),
+      ).toMatchObject([{ key: "1", value: { id: 1, name: "once" } }]);
+
+      // The connector keeps streaming after the duplicate.
+      await sql.query(`INSERT INTO ${redeliveryTable} VALUES (2, 'after')`);
+      expect((await second.runPromise(waitForItems(4)))[3]).toMatchObject({
+        type: "items",
+        value: { id: 2, name: "after" },
+      });
+      expect((await second.runPromise(PostgresCdc.Service.use((cdc) => cdc.status))).state).toBe(
+        "streaming",
+      );
+      expect(conflicts).toHaveLength(1);
     } finally {
-      await disposeRemote?.();
+      await current?.dispose();
       await server.dispose();
+      await clean();
+      await sql.end();
     }
-  });
+  }, 60000);
 });
