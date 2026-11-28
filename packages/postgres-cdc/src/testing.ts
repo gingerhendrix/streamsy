@@ -22,7 +22,8 @@ export const testFeedLayer = Layer.effectContext(
         Effect.succeed({
           startLsn: lsn,
           events: Stream.fromQueue(queue),
-          acknowledge: (lsn) => Queue.offer(acknowledgements, lsn).pipe(Effect.asVoid),
+          acknowledge: (acknowledged) =>
+            Queue.offer(acknowledgements, acknowledged).pipe(Effect.asVoid),
         }),
     });
 

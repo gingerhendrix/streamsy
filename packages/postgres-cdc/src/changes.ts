@@ -33,6 +33,7 @@ export const mapRow = Effect.fn("Cdc.mapRow")(function* (table: Table, row: PgRo
       catch: (cause) => new DecodePoison({ table: tableName(table), column: "*", cause }),
     }).pipe(
       Effect.flatMap((value) =>
+        // oxlint-disable-next-line effecttsgo/prefer-typed-schema-decoder -- Imported unchanged; the row decoder is redesigned later.
         Schema.decodeUnknownEffect(table.valueSchema ?? Schema.Record(Schema.String, Schema.Json))(
           value,
         ),
@@ -48,6 +49,7 @@ export const mapRow = Effect.fn("Cdc.mapRow")(function* (table: Table, row: PgRo
     });
   }
 
+  // oxlint-disable-next-line effecttsgo/prefer-typed-schema-decoder -- Imported unchanged; the row decoder is redesigned later.
   return yield* Schema.decodeUnknownEffect(
     table.valueSchema ?? Schema.Record(Schema.String, Schema.Json),
   )(mapped).pipe(
@@ -90,6 +92,7 @@ export const dataAddress = (id: string, tables: ReadonlyArray<Table>) => {
     // SAFETY: StateKey cannot express a runtime-discovered column in a JSON dictionary. rowKey validates it before every append.
     collections[collectionName(table)] = {
       schema: table.valueSchema ?? Schema.Record(Schema.String, Schema.Json),
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- See the SAFETY comment above.
       key: table.key as never,
     };
   }
@@ -175,11 +178,11 @@ export const mapChange = Effect.fn("Cdc.mapChange")(function* (
     const key = yield* rowKey(table, value);
 
     if (message.tag === "update") {
-      const source = message.old ?? message.key;
+      const oldSource = message.old ?? message.key;
 
-      if (source) {
+      if (oldSource) {
         const old = message.old ? yield* mapRow(table, message.old) : undefined;
-        const oldKey = yield* rowKey(table, old ?? source);
+        const oldKey = yield* rowKey(table, old ?? oldSource);
 
         if (oldKey !== key)
           output.push({

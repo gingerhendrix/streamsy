@@ -51,6 +51,7 @@ export const copySnapshot = Effect.fn("Cdc.copySnapshot")(function* <E, R>(
   });
 
   yield* Effect.scoped(work).pipe(
+    // oxlint-disable-next-line effecttsgo/strict-effect-provide -- Imported unchanged; the snapshot copy owns its SQL pool.
     Effect.provide(PgClient.layer({ url: Redacted.make(config.url) })),
   );
 });

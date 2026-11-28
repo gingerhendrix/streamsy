@@ -31,6 +31,7 @@ export interface ExportedSnapshot {
   readonly name: string;
 }
 
+// oxlint-disable-next-line effecttsgo/lazy-effect -- Imported unchanged; each call starts a fresh operation. The service surface is redesigned later.
 export class ReplicationFeed extends Context.Service<
   ReplicationFeed,
   {
@@ -103,6 +104,7 @@ export const replicationLayer = (config: CdcConfig) =>
           );
 
           const fail = (cause: unknown) =>
+            // oxlint-disable-next-line effecttsgo/run-effect-inside-effect -- Imported unchanged; pg-logical-replication callbacks run outside the fiber.
             Effect.runPromise(Queue.fail(queue, new ReplicationDisconnected({ cause })));
 
           service.on("error", (cause) => {
@@ -125,6 +127,7 @@ export const replicationLayer = (config: CdcConfig) =>
           };
 
           service.on("data", (_lsn: string, message: Pgoutput.Message) =>
+            // oxlint-disable-next-line effecttsgo/run-effect-inside-effect -- Imported unchanged; pg-logical-replication callbacks run outside the fiber.
             Effect.runPromise(Queue.offer(queue, message)).then(() => {
               offered++;
             }),
@@ -132,6 +135,7 @@ export const replicationLayer = (config: CdcConfig) =>
           // Library heartbeats bypass its flow-control queue. Capture whether all preceding
           // parsed WAL has reached our queue; the sole consumer decides the safe ACK.
           service.on("heartbeat", (walEnd, _timestamp, respond) => {
+            // oxlint-disable-next-line effecttsgo/run-effect-inside-effect -- Imported unchanged; pg-logical-replication callbacks run outside the fiber.
             void Effect.runPromise(
               Queue.offer(queue, {
                 tag: "keepalive",
@@ -148,6 +152,7 @@ export const replicationLayer = (config: CdcConfig) =>
           return {
             startLsn: lsn,
             events: Stream.fromQueue(queue),
+            // oxlint-disable-next-line typescript/consistent-return -- Imported unchanged; the generator returns only through yield* of a failure.
             acknowledge: Effect.fn("ReplicationFeed.acknowledge")(function* (commitLsn: string) {
               const ok = yield* Effect.tryPromise({
                 try: () => service.acknowledge(commitLsn),

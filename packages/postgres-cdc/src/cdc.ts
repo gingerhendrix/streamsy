@@ -80,6 +80,7 @@ export const consume = Effect.fn("PostgresCdc.consume")(function* (
 
   return yield* session.events.pipe(
     Stream.runForEach(
+      // oxlint-disable-next-line typescript/consistent-return -- Imported unchanged; the generator returns only through yield* of a failure.
       Effect.fn("PostgresCdc.message")(function* (message: Message) {
         if (
           message.tag === "insert" ||
@@ -117,6 +118,7 @@ export const consume = Effect.fn("PostgresCdc.consume")(function* (
             if (message.commitEndLsn === null)
               return yield* new ReplicationDisconnected({ cause: "Commit missing end LSN" });
             const position = encodePosition({ generation, lsn: message.commitEndLsn, phase: 1 });
+            // oxlint-disable-next-line effecttsgo/global-date-in-effect -- Formats the commit time that pgoutput sends, not the clock.
             const timestamp = new Date(Number(message.commitTime) / 1000).toISOString();
 
             const entries = Array.map(pending, (item) => ({
@@ -173,6 +175,7 @@ export const runOnce = Effect.fn("PostgresCdc.runOnce")(function* (
   const resume =
     previous?.phase === "streaming" &&
     inspection.slot !== undefined &&
+    // oxlint-disable-next-line effecttsgo/prefer-schema-over-json -- Compares two sorted string arrays by value.
     JSON.stringify(names) === JSON.stringify(previous.tables);
 
   const data = yield* output.open(inspection.tables);
@@ -315,6 +318,7 @@ export const cdcLayer = (config: CdcConfig) =>
             : Effect.void,
         ),
         Effect.retry({ schedule: backoff, while: retryable }),
+        // oxlint-disable-next-line effecttsgo/catch-conditional-refail-to-catch-if -- Imported unchanged; the retry loop is redesigned later.
         Effect.catchCause((cause) =>
           Cause.hasInterrupts(cause)
             ? Effect.failCause(cause)

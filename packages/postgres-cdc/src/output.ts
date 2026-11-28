@@ -53,6 +53,7 @@ export interface DataOutput {
 
 export type OutputError = Streams.AppendFailure | Streams.CreateFailure | Streams.ReadFailure;
 
+// oxlint-disable-next-line effecttsgo/lazy-effect -- Imported unchanged; each call starts a fresh operation. The service surface is redesigned later.
 export class CdcOutput extends Context.Service<
   CdcOutput,
   {
@@ -136,6 +137,7 @@ export const outputLayer = (config: CdcConfig) =>
                 : state,
           ).pipe(
             Effect.map((result) => result.state),
+            // oxlint-disable-next-line effecttsgo/effect-succeed-with-void -- readStatus returns undefined when no status exists.
             Effect.catchTag("StreamNotFound", () => Effect.succeed(undefined)),
             Effect.provide(context),
           );

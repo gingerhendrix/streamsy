@@ -32,6 +32,7 @@ export interface Inspection {
   readonly slot: { readonly confirmed: string | null; readonly active: boolean } | undefined;
 }
 
+// oxlint-disable-next-line effecttsgo/lazy-effect -- Imported unchanged; each call starts a fresh operation. The service surface is redesigned later.
 export class PgAdmin extends Context.Service<
   PgAdmin,
   {
@@ -82,7 +83,9 @@ export const adminLayer = (config: CdcConfig) =>
           if (
             names.length === 0 ||
             new Set(names).size !== names.length ||
+            // oxlint-disable-next-line effecttsgo/prefer-schema-over-json -- Compares two sorted string arrays by value.
             JSON.stringify(names) !==
+              // oxlint-disable-next-line effecttsgo/prefer-schema-over-json -- As above.
               JSON.stringify(Array.sort(Array.map(published, tableName), String.Order))
           ) {
             return yield* new PublicationMismatch({
