@@ -1,11 +1,10 @@
 import { BunCrypto } from "@effect/platform-bun";
-import { MemoryStorage, StreamAddress } from "@streamsy/core";
-import { CheckpointStore } from "@streamsy/projection";
-import { BunStorage } from "@streamsy/storage/bun";
+import { StreamAddress } from "@streamsy/core";
+import { CheckpointStore, Transaction } from "@streamsy/projection";
 import { Array, Effect, Layer, Schedule, Schema } from "effect";
 import type { Stamp } from "../server/decide.ts";
 import { IssueTrackerLive } from "../server/issue-tracker.ts";
-import { streams, Workspaces } from "../server/streams.ts";
+import { storage, Workspaces } from "../server/streams.ts";
 import { ProjectionWatchersLive } from "../server/watchers.ts";
 
 export const createdAt = "2026-10-06T00:00:00.000Z";
@@ -27,19 +26,17 @@ export const stamp = (id: string, now = createdAt, txid = fixtureTxid()): Stamp 
   txid,
 });
 
-/**
- * A memory store with the checkpoint store on the same owner, as the server
- * builds it. Each `Effect.provide` builds a new, empty store.
- */
-export const MemoryHost = CheckpointStore.layer.pipe(
-  Layer.provideMerge(MemoryStorage.layer(streams)),
-);
-
-/** A Bun SQLite store in `filename`, as the server builds it with `ISSUE_TRACKER_DB`. */
+/** A Bun SQLite store in `filename`, with the checkpoint store on the same owner, as the server builds it. */
 export const fileHost = (filename: string) =>
-  CheckpointStore.layer.pipe(
-    Layer.provideMerge(BunStorage.layer(streams, { client: { filename } })),
+  Layer.mergeAll(CheckpointStore.layer, Transaction.layer).pipe(
+    Layer.provideMerge(storage(filename)),
   );
+
+/**
+ * An in-memory SQLite store, as the server builds it without `ISSUE_TRACKER_DB`.
+ * Each `Effect.provide` builds a new, empty store.
+ */
+export const MemoryHost = fileHost(":memory:");
 
 /** The tracker, its watchers and crypto over a host. The host stays visible to the test. */
 export const trackerOn = <E>(host: Layer.Layer<Layer.Success<typeof MemoryHost>, E>) =>
