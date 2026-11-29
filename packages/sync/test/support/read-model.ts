@@ -1,7 +1,7 @@
 // Bench only: the test-11 server with a switchable read model and timing probes.
 //
-// "projection": Events -> workspaceProjection (Projection.mapAccumBatch, frontier: true,
-// every row in checkpoint state) -> Workspaces, as startServer does.
+// "projection": Events -> checkpointProjection (Projection.mapAccumBatch, frontier: true,
+// every row in checkpoint state) -> Workspaces, the sync tests' fixture before the table.
 //
 // "circuit": Events -> Projection.emit (Commit.producer, frontier: true, no state) -> Rows
 // -> View.circuit (frontier: true) -> Workspaces. View.circuit needs a generation-addressed
@@ -15,7 +15,8 @@ import { attachOwner, OwnerRecords, ownerOf } from "@streamsy/core/internal";
 import { CheckpointStore, Commit, Projection, Transaction } from "@streamsy/projection";
 import { View, ViewBackend } from "@streamsy/views";
 import { Sync } from "../../src/index.ts";
-import { projectionStats, workspaceProjection } from "./projection.ts";
+import { checkpointProjection } from "./checkpoint-projection.ts";
+import { projectionStats } from "./projection.ts";
 import {
   Comment,
   type EventChange,
@@ -280,7 +281,7 @@ export const startReadModelServer = Effect.fn("SyncBench.startServer")(function*
       if (model === "projection") {
         yield* workspaces.create({ workspaceId });
         yield* run(
-          Projection.follow(workspaceProjection.at({ workspaceId })).pipe(
+          Projection.follow(checkpointProjection.at({ workspaceId })).pipe(
             Stream.provideService(Workspaces, timedAppend(workspaces, probe.appends)),
           ),
         );

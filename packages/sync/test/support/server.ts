@@ -1,10 +1,11 @@
 import { Array, Context, Effect, Layer, Predicate, Schema, type Scope, Stream } from "effect";
 import { HttpServer } from "effect/http";
-import { DurableState, Http, MemoryStorage, Streamsy } from "@streamsy/core";
-import { CheckpointStore, Projection, Transaction } from "@streamsy/projection";
+import { DurableState, Http, Streamsy } from "@streamsy/core";
+import { CheckpointStore, Projection, StateTableBackend, Transaction } from "@streamsy/projection";
 import { Serve } from "@streamsy/serve";
 import { listener } from "@streamsy/serve/bun";
-import { WIP_LIMIT, workspaceProjection } from "./projection.ts";
+import { BunStorage } from "@streamsy/storage/bun";
+import { migrateReadModel, WIP_LIMIT, workspaceProjection } from "./projection.ts";
 import { type EventChange, Events, type WorkspaceEvent, Workspaces } from "./schema.ts";
 
 export { WIP_LIMIT };
@@ -39,7 +40,15 @@ const changeOf = (entry: Entry): EventChange => {
 };
 
 export const startServer = Effect.fn("Spike.startServer")(function* (scope: Scope.Scope) {
-  const storage = MemoryStorage.layer(group, { longPollTimeoutMs: 30_000 });
+  // A private in-memory SQLite database per server: the projection's StateTable and wip table need SQLite.
+  const storage = Layer.merge(
+    Layer.effectDiscard(migrateReadModel),
+    StateTableBackend.layerSql,
+  ).pipe(
+    Layer.provideMerge(
+      BunStorage.layer(group, { client: { filename: ":memory:" }, longPollTimeoutMs: 30_000 }),
+    ),
+  );
 
   const context = yield* Layer.buildWithScope(
     Serve.layer(Http.routes(Streamsy.group(Workspaces), { prefix: "/streams", access: "full" }), {
