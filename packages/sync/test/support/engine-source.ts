@@ -2,7 +2,7 @@
 import { Streamsy } from "@streamsy/core";
 import { Array, Deferred, Effect, Exit, Schema } from "effect";
 import { Sync } from "../../src/index.ts";
-import type { CommitDiagnostics as Commit } from "../../src/engine.ts";
+import type { CommitDiagnostics as Commit, Instrumentation } from "../../src/engine.ts";
 import { pageViews, Workspaces } from "./schema.ts";
 import { IssueRejected } from "./server.ts";
 import { Recorded, type Change } from "./recorded.ts";
@@ -33,7 +33,11 @@ export interface Committed {
 
 export const makeEngineSource = Effect.fn("SyncTest.makeEngineSource")(function* (
   workspaceId: string,
-  options?: { readonly onCommit?: (committed: Committed) => void },
+  options?: {
+    readonly onCommit?: (committed: Committed) => void;
+    /** Wrap the replica follower, for the read-model bench's timing marks. */
+    readonly follow?: Instrumentation["follow"];
+  },
 ) {
   const params = { workspaceId };
   const id = Workspaces.at(params).id;
@@ -61,6 +65,7 @@ export const makeEngineSource = Effect.fn("SyncTest.makeEngineSource")(function*
         };
         options?.onCommit?.(current);
       },
+      follow: options?.follow,
     },
   );
 

@@ -30,6 +30,8 @@ export interface ProjectionStats {
   ignored: number;
   /** Time inside the handler, summed over units. The kernel's checkpoint and append are outside it. */
   handlerMs: number;
+  /** Wall-clock marks of the last unit's handler, for the read-model bench. */
+  lastHandler: { start: number; end: number };
 }
 
 export const projectionStats: ProjectionStats = {
@@ -39,6 +41,7 @@ export const projectionStats: ProjectionStats = {
   unchanged: 0,
   ignored: 0,
   handlerMs: 0,
+  lastHandler: { start: 0, end: 0 },
 };
 
 const inProgress = (rows: Record<string, Row>, projectId: Schema.Json | undefined) =>
@@ -119,7 +122,9 @@ export const workspaceProjection = Projection.mapAccumBatch({
     }
 
     projectionStats.units++;
-    projectionStats.handlerMs += performance.now() - t0;
+    const t1 = performance.now();
+    projectionStats.handlerMs += t1 - t0;
+    projectionStats.lastHandler = { start: t0, end: t1 };
     projectionStats.rowsWritten += out.length;
 
     return [next, { rows: out }] as const;
