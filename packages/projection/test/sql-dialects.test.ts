@@ -2,8 +2,8 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each test provides its host within the fresh database scope. */
 /**
  * Checkpoints on the storage owner (`CheckpointStore.layer`) and fused commits on
- * Postgres and MySQL, plus runner concurrency on all three SQL dialects. Server
- * dialects use fresh databases and skip when their URL is absent.
+ * Postgres and MySQL, plus runner concurrency and StateTable on all three SQL dialects.
+ * Server dialects use fresh databases and skip when their URL is absent.
  */
 import { describe, expect, test } from "vitest";
 import { Array, Context, Deferred, Effect, Layer, Option, Order, Result, Schema } from "effect";
@@ -28,6 +28,7 @@ import {
   registerSwallowedDeadlock,
 } from "./support/first-unit-races.ts";
 import { registerMysqlLifecycle } from "./support/mysql-lifecycle.ts";
+import { registerStateTableDialects } from "./support/state-table-dialects.ts";
 import { initialize, input, output, readAll } from "./support/scenarios.ts";
 import {
   dialectClient,
@@ -810,3 +811,5 @@ registerFirstUnitRaces();
 registerSwallowedCleanup();
 
 registerSwallowedDeadlock();
+
+registerStateTableDialects();

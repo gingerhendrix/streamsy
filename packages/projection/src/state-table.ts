@@ -16,18 +16,21 @@ import { ProjectionFault } from "./fault.ts";
 import { Transaction } from "./transaction.ts";
 import { Change, message } from "./state-table-message.ts";
 import { decodeRow, storedValues } from "./state-table-rows.ts";
-
-interface Head {
-  readonly applied_offset: string;
-  readonly epoch: number;
-  readonly snapshot_open: number;
-}
+import {
+  createTables,
+  type Head,
+  lockHead,
+  saveHead,
+  unstorable,
+  upsertRow,
+} from "./state-table-sql.ts";
 
 const empty: Head = { applied_offset: ZERO_OFFSET, epoch: 0, snapshot_open: 0 };
 
-const head = (sql: SqlClient.SqlClient, id: string) =>
+/** A unit reads the head with `locked`, so server dialects lock its row until the unit ends. */
+const head = (sql: SqlClient.SqlClient, id: string, locked = false) =>
   Effect.map(
-    sql<Head>`SELECT applied_offset, epoch, snapshot_open FROM streamsy_state_heads WHERE stream_id = ${id}`,
+    sql<Head>`SELECT applied_offset, epoch, snapshot_open FROM streamsy_state_heads WHERE stream_id = ${id} ${locked ? lockHead(sql) : sql``}`,
     Array.head,
   );
 
@@ -37,12 +40,6 @@ const appliedOffset = (sql: SqlClient.SqlClient, id: string) =>
 
 const clearRows = (sql: SqlClient.SqlClient, id: string) =>
   sql`DELETE FROM streamsy_state_rows WHERE stream_id = ${id}`;
-
-const save = (sql: SqlClient.SqlClient, id: string, state: Head) =>
-  sql`INSERT INTO streamsy_state_heads (stream_id, applied_offset, epoch, snapshot_open)
-    VALUES (${id}, ${state.applied_offset}, ${state.epoch}, ${state.snapshot_open})
-    ON CONFLICT (stream_id) DO UPDATE SET applied_offset = excluded.applied_offset,
-      epoch = excluded.epoch, snapshot_open = excluded.snapshot_open`;
 
 const sqlFault = (id: string) => (cause: SqlError.SqlError) =>
   new ProjectionFault({
@@ -100,12 +97,23 @@ const apply = Effect.fn("StateTable.apply")(
             sql`DELETE FROM streamsy_state_rows WHERE stream_id = ${id} AND epoch < ${epoch}`,
           );
         },
-        Upsert: ({ collection, key, value }) =>
-          Effect.asVoid(sql`INSERT INTO streamsy_state_rows (stream_id, collection, row_key, value, epoch)
-            VALUES (${id}, ${collection}, ${key}, ${value}, ${epoch})
-            ON CONFLICT (stream_id, collection, row_key) DO UPDATE SET value = excluded.value, epoch = excluded.epoch`),
+        Upsert: (row) =>
+          Option.match(unstorable(sql, row.collection, row.key), {
+            onNone: () => Effect.asVoid(upsertRow(sql, id, row, epoch)),
+            onSome: (reason) =>
+              Effect.fail(
+                new ProjectionFault({
+                  phase: "process",
+                  reason: "invalid-record",
+                  message: `A stored message of ${id} has a row that the table cannot store. ${reason}`,
+                }),
+              ),
+          }),
+        // The table holds no row under a key that it cannot store.
         Delete: ({ collection, key }) =>
-          Effect.asVoid(sql`DELETE FROM streamsy_state_rows WHERE stream_id = ${id}
+          Option.isSome(unstorable(sql, collection, key))
+            ? Effect.void
+            : Effect.asVoid(sql`DELETE FROM streamsy_state_rows WHERE stream_id = ${id}
             AND collection = ${collection} AND row_key = ${key}`),
       });
     }
@@ -126,33 +134,9 @@ const apply = Effect.fn("StateTable.apply")(
     ),
 );
 
-/** Create the SQLite row index at host startup, outside storage migrations. */
+/** Create the row index on SQLite, Postgres or MySQL at host startup, outside storage migrations. */
 export const migrate = Effect.fn("StateTable.migrate")(function* (sql: SqlClient.SqlClient) {
-  yield* sql.onDialectOrElse({
-    sqlite: () => Effect.void,
-    orElse: () =>
-      Effect.fail(
-        new ProjectionFault({
-          phase: "load",
-          reason: "unsupported-composition",
-          message: "StateTable requires SQLite",
-        }),
-      ),
-  });
-  yield* sql`CREATE TABLE IF NOT EXISTS streamsy_state_heads (
-    stream_id TEXT PRIMARY KEY,
-    applied_offset TEXT NOT NULL,
-    epoch INTEGER NOT NULL DEFAULT 0,
-    snapshot_open INTEGER NOT NULL DEFAULT 0
-  ) WITHOUT ROWID`;
-  yield* sql`CREATE TABLE IF NOT EXISTS streamsy_state_rows (
-    stream_id TEXT NOT NULL,
-    collection TEXT NOT NULL,
-    row_key TEXT NOT NULL,
-    value TEXT NOT NULL,
-    epoch INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (stream_id, collection, row_key)
-  ) WITHOUT ROWID`;
+  yield* createTables(sql);
 });
 
 /** The State stream as stored JSON text, so that apply never needs a collection schema. */
@@ -180,7 +164,7 @@ const synchronize = <R>(
         cause,
       });
 
-    const stored = yield* head(sql, address.id);
+    const stored = yield* head(sql, address.id, true);
 
     const tail = yield* wire.head(address.id).pipe(
       Effect.catchTags({
@@ -229,7 +213,7 @@ const synchronize = <R>(
       };
     }
 
-    return yield* save(sql, address.id, state);
+    return yield* saveHead(sql, address.id, state);
   }).pipe(
     Effect.catchTag("SqlError", sqlFault(address.id)),
     Effect.asVoid,
@@ -242,7 +226,7 @@ const applySlice = <R>(
 ): Effect.Effect<void, ProjectionFault, SqlClient.SqlClient | R> =>
   Effect.gen(function* () {
     const sql = yield* transactionClient(address.id);
-    const stored = yield* head(sql, address.id);
+    const stored = yield* head(sql, address.id, true);
 
     if (
       (Option.isSome(stored) && stored.value.applied_offset === slice.from) ||
@@ -257,7 +241,7 @@ const applySlice = <R>(
         slice.items,
       );
 
-      yield* save(sql, address.id, { ...next, applied_offset: slice.nextOffset });
+      yield* saveHead(sql, address.id, { ...next, applied_offset: slice.nextOffset });
     } else yield* synchronize(address);
   }).pipe(
     Effect.catchTag("SqlError", sqlFault(address.id)),
@@ -390,9 +374,11 @@ const reads = <C extends StreamAddress.Collections>(
       const sql = yield* SqlClient.SqlClient;
       const offset = yield* appliedOffset(sql, id);
 
-      const rows = yield* sql<{
-        readonly value: string;
-      }>`SELECT value FROM streamsy_state_rows WHERE stream_id = ${id} AND collection = ${collection} AND row_key = ${key}`;
+      const rows = Option.isSome(unstorable(sql, collection, key))
+        ? []
+        : yield* sql<{
+            readonly value: string;
+          }>`SELECT value FROM streamsy_state_rows WHERE stream_id = ${id} AND collection = ${collection} AND row_key = ${key}`;
 
       const row = rows[0];
 

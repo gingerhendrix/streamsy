@@ -1,0 +1,638 @@
+/* oxlint-disable effecttsgo/async-function -- Bun owns the database fixtures. */
+/* oxlint-disable effecttsgo/strict-effect-provide -- Each test provides its host within the fresh database scope. */
+/**
+ * StateTable and FoldByKey on SQLite, Postgres and MySQL. Every dialect runs the same
+ * histories, so rows, epochs and page order must agree with SQLite. Server dialects use
+ * fresh databases and skip when their URL is absent.
+ */
+import { describe, expect, test } from "vitest";
+import { Array, Context, Deferred, Effect, Layer, Result, Schema } from "effect";
+import { SqlClient } from "effect/sql";
+import { DurableState, StreamAddress, Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import { SqlStorage } from "@streamsy/storage";
+import { BunStorage } from "@streamsy/storage/bun";
+import {
+  CheckpointStore,
+  Commit,
+  FoldByKey,
+  Projection,
+  ProjectionFault,
+  StateTable,
+  Transaction,
+} from "@streamsy/projection";
+import { Facts, Table as SumTable, Workspace, fold } from "./fold-by-key.ts";
+import {
+  dialectClient,
+  freshDatabase,
+  sqlDialects,
+  type SqlDialect,
+} from "../../../storage/test/dialects/support.ts";
+
+const TIMEOUT_MS = 60_000;
+
+const Row = Schema.Struct({ id: Schema.String, count: Schema.Finite });
+
+class Board extends Streamsy.state<Board>()("StateTableDialects/Board", "state-dialects/:id", {
+  params: { id: Schema.String },
+  collections: { issue: { schema: Row, key: "id" } },
+}) {}
+
+const BoardTable = StateTable.define(Board);
+
+type Entry = DurableState.Entry<typeof Board.collections>;
+
+const group = Streamsy.group(Board, Facts, Workspace);
+
+const commits = Layer.mergeAll(CheckpointStore.layer, Transaction.layer);
+
+const migrated = <A, E, R>(layer: Layer.Layer<A, E, R>) =>
+  Layer.effectDiscard(Effect.flatMap(SqlClient.SqlClient, StateTable.migrate)).pipe(
+    Layer.provideMerge(layer),
+  );
+
+// A read limit of 3 splits every history below into several pages and units.
+const serverHost = (dialect: SqlDialect, url: string) =>
+  migrated(
+    commits.pipe(
+      Layer.provideMerge(SqlStorage.layer(group, { readLimit: 3 })),
+      Layer.provideMerge(dialectClient(dialect, url)),
+    ),
+  );
+
+const sqliteHost = () =>
+  migrated(
+    commits.pipe(
+      Layer.provideMerge(
+        BunStorage.layer(group, {
+          client: { filename: ":memory:" },
+          readLimit: 3,
+        }),
+      ),
+    ),
+  );
+
+type Services = Layer.Success<ReturnType<typeof serverHost>>;
+
+interface Target {
+  readonly name: "sqlite" | "pg" | "mysql";
+  readonly server?: SqlDialect;
+}
+
+const targets: ReadonlyArray<Target> = [
+  { name: "sqlite" },
+  { name: "pg", server: sqlDialects.pg },
+  { name: "mysql", server: sqlDialects.mysql },
+];
+
+const skipped = (target: Target) => target.server !== undefined && target.server.url === undefined;
+
+const onTarget = <A, E>(
+  target: Target,
+  body: Effect.Effect<A, E, Services | import("effect").Scope.Scope>,
+) => {
+  const server = target.server;
+
+  if (server === undefined)
+    return Effect.runPromise(body.pipe(Effect.provide(sqliteHost()), Effect.scoped));
+
+  if (server.url === undefined) throw new Error(`Missing test URL for ${server.name}`);
+
+  return Effect.runPromise(
+    freshDatabase(server, server.url).pipe(
+      Effect.flatMap((url) => body.pipe(Effect.provide(serverHost(server, url)))),
+      Effect.scoped,
+    ),
+  );
+};
+
+const transaction = <A, E, R>(body: Effect.Effect<A, E, R>) =>
+  Effect.flatMap(Transaction, (tx) => tx.withTransaction(body));
+
+const upsert = (id: string, count: number): Entry => DurableState.upsert("issue", { id, count });
+
+const append = (id: string, entries: ReadonlyArray<Entry>) =>
+  Effect.gen(function* () {
+    const stream = yield* Board;
+    const changes = DurableState.changes(Board.at({ id }), {}, entries);
+
+    if (!Array.isReadonlyArrayNonEmpty(changes)) throw new Error("Expected changes");
+
+    return yield* stream.append({ id }, changes);
+  });
+
+const create = (id: string) => Effect.flatMap(Board, (stream) => stream.create({ id }));
+
+/** The rows and head of one table, as the database holds them. */
+const database = (id: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const stream = Board.at({ id }).id;
+
+    const rows = yield* sql<{
+      readonly collection: string;
+      readonly row_key: string;
+      readonly value: string;
+      readonly epoch: unknown;
+    }>`SELECT collection, row_key, value, epoch FROM streamsy_state_rows WHERE stream_id = ${stream} ORDER BY collection, row_key`;
+
+    const heads = yield* sql<{
+      readonly applied_offset: string;
+      readonly epoch: unknown;
+      readonly snapshot_open: unknown;
+    }>`SELECT applied_offset, epoch, snapshot_open FROM streamsy_state_heads WHERE stream_id = ${stream}`;
+
+    return {
+      rows: Array.map(rows, (row) => ({ ...row, epoch: Number(row.epoch) })),
+      heads: Array.map(heads, (head) => ({
+        applied_offset: head.applied_offset,
+        epoch: Number(head.epoch),
+        snapshot_open: Number(head.snapshot_open),
+      })),
+    };
+  });
+
+/** Every key in byte order, the order of SQLite's BINARY collation. */
+const ORDERED = ["Z", "a", "a b", "ab", "z", "z ", "ß", "é", "", "😀"] as const;
+
+// Not sorted, so that insertion order cannot explain the result.
+const SHUFFLED = ["é", "😀", "z ", "a b", "Z", "", "ab", "a", "ß", "z"] as const;
+
+/** Every row of `id`'s table, page by page. */
+const pages = (id: string, limit: number) =>
+  Effect.gen(function* () {
+    const table = BoardTable.at({ id });
+    const keys: string[] = [];
+    let after: string | undefined;
+
+    do {
+      const page = yield* table.list("issue", { after, limit });
+      keys.push(...Array.map(page.rows, (row) => row.key));
+      after = page.next;
+    } while (after !== undefined);
+
+    return keys;
+  });
+
+const failingCheckpoints = Effect.map(CheckpointStore, (owner) =>
+  CheckpointStore.of({
+    ...owner,
+    compareAndSet: () =>
+      Effect.fail(
+        new ProjectionFault({
+          phase: "checkpoint",
+          reason: "storage-failure",
+          message: "forced",
+        }),
+      ),
+  }),
+);
+
+/** A key or collection each server dialect cannot store, with the fault message it gives. */
+const unstorable = {
+  pg: {
+    key: "a\u0000b",
+    message: "StateTable row_key contains a NUL character",
+  },
+  mysql: {
+    key: "😀".repeat(193),
+    message: "StateTable row_key has 193 characters; the MySQL limit is 192",
+  },
+} as const;
+
+/** Register the StateTable and FoldByKey cases for every dialect. */
+export const registerStateTableDialects = () => {
+  for (const target of targets) {
+    describe.skipIf(skipped(target))(`${target.name} StateTable`, () => {
+      test(
+        "migrate is idempotent and an empty table reads empty",
+        () =>
+          onTarget(
+            target,
+            Effect.gen(function* () {
+              yield* StateTable.migrate(yield* SqlClient.SqlClient);
+              const table = BoardTable.at({ id: "empty" });
+              expect(yield* table.offset()).toBe(ZERO_OFFSET);
+              expect(yield* table.get("issue", "missing")).toEqual({
+                offset: ZERO_OFFSET,
+                value: undefined,
+              });
+              expect((yield* table.getMany("issue", ["missing"])).rows).toEqual(new Map());
+              expect(yield* table.list("issue", { limit: 2 })).toEqual({
+                offset: ZERO_OFFSET,
+                rows: [],
+                next: undefined,
+              });
+            }),
+          ),
+        TIMEOUT_MS,
+      );
+
+      test(
+        "runs, sync, snapshots and resets give SQLite's rows, epochs and byte-ordered pages",
+        () =>
+          onTarget(
+            target,
+            Effect.gen(function* () {
+              const id = "history";
+              const table = BoardTable.at({ id });
+              yield* create(id);
+
+              // A run applies slices through `process`.
+              yield* append(id, [
+                ...Array.map(SHUFFLED, (key, i) => upsert(key, i)),
+                upsert("gone", 0),
+                DurableState.remove("issue", "gone"),
+              ]);
+              yield* Projection.run(table);
+              expect(yield* pages(id, 3)).toEqual(ORDERED);
+              expect((yield* database(id)).heads[0]).toMatchObject({
+                epoch: 0,
+                snapshot_open: 0,
+              });
+
+              // `sync` replays a gap. The snapshot drops the rows it did not write.
+              const kept = Array.filter(SHUFFLED, (key) => key !== "Z" && key !== "a");
+
+              const synced = yield* append(id, [
+                StreamAddress.snapshotStart(),
+                ...Array.map(kept, (key, i) => upsert(key, 100 + i)),
+                StreamAddress.snapshotEnd(),
+              ]);
+
+              yield* transaction(table.sync());
+              expect(yield* table.offset()).toBe(synced.offset);
+              expect(yield* pages(id, 4)).toEqual(ORDERED.slice(2));
+              expect((yield* database(id)).heads[0]).toMatchObject({
+                epoch: 1,
+                snapshot_open: 0,
+              });
+
+              // The runner's checkpoint is behind the head, so its slice replays nothing twice.
+              yield* Projection.run(table);
+              expect(yield* pages(id, 1)).toEqual(ORDERED.slice(2));
+              expect((yield* database(id)).heads[0]).toMatchObject({
+                epoch: 1,
+                snapshot_open: 0,
+              });
+
+              const first = yield* table.list("issue", { limit: 2 });
+              expect(first.next).toBe("ab");
+              expect(Array.map(first.rows, (row) => row.key)).toEqual(["a b", "ab"]);
+              const rest = yield* table.list("issue", { after: "z" });
+              expect(Array.map(rest.rows, (row) => row.key)).toEqual(ORDERED.slice(5));
+              expect(rest.next).toBeUndefined();
+              expect((yield* table.get("issue", "é")).value).toEqual({
+                id: "é",
+                count: 100,
+              });
+              // Keys that differ only by a trailing space or by case are different rows.
+              expect((yield* table.get("issue", "z ")).value).toEqual({
+                id: "z ",
+                count: 102,
+              });
+              expect((yield* table.get("issue", "A B")).value).toBeUndefined();
+
+              const many = yield* table.getMany("issue", [...ORDERED, "missing"]);
+              expect(new Set(many.rows.keys())).toEqual(new Set(ORDERED.slice(2)));
+
+              // An open snapshot keeps the old rows until it ends; a reset clears them.
+              yield* append(id, [StreamAddress.snapshotStart(), upsert("open", 1)]);
+              yield* Projection.run(table);
+              expect((yield* database(id)).heads[0]).toMatchObject({
+                epoch: 2,
+                snapshot_open: 1,
+              });
+              expect((yield* pages(id, 5)).length).toBe(ORDERED.length - 1);
+              yield* StateTable.reset(table);
+              yield* append(id, [upsert("après", 1)]);
+              yield* Projection.run(table);
+              expect((yield* database(id)).heads[0]).toMatchObject({
+                epoch: 2,
+                snapshot_open: 0,
+              });
+              expect((yield* table.list("issue")).rows).toEqual([
+                { key: "après", value: { id: "après", count: 1 } },
+              ]);
+            }),
+          ),
+        TIMEOUT_MS,
+      );
+
+      test(
+        "clear and rebuild restore the same rows and leave the checkpoint alone",
+        () =>
+          onTarget(
+            target,
+            Effect.gen(function* () {
+              const id = "rebuild";
+              const table = BoardTable.at({ id });
+              const store = yield* CheckpointStore;
+              yield* create(id);
+              yield* append(id, [
+                ...Array.map(SHUFFLED, (key, i) => upsert(key, i)),
+                StreamAddress.reset(),
+                upsert("a", 1),
+                StreamAddress.snapshotStart(),
+                upsert("b", 2),
+                StreamAddress.snapshotEnd(),
+                upsert("😀", 3),
+                DurableState.remove("issue", "b"),
+              ]);
+              yield* Projection.run(table);
+              const before = yield* database(id);
+              const checkpoint = yield* store.load(table);
+              expect(Array.map(before.rows, (row) => row.row_key)).toEqual(["😀"]);
+
+              yield* StateTable.rebuild(table);
+              expect(yield* database(id)).toEqual(before);
+              expect(yield* store.load(table)).toEqual(checkpoint);
+
+              yield* StateTable.clear(table);
+              expect(yield* database(id)).toEqual({ rows: [], heads: [] });
+              expect(yield* table.offset()).toBe(ZERO_OFFSET);
+              yield* transaction(table.sync());
+              expect(yield* database(id)).toEqual(before);
+            }),
+          ),
+        TIMEOUT_MS,
+      );
+
+      test(
+        "a failed unit rolls back its rows, head and checkpoint",
+        () =>
+          onTarget(
+            target,
+            Effect.gen(function* () {
+              const id = "rollback";
+              const table = BoardTable.at({ id });
+              const store = yield* CheckpointStore;
+              yield* create(id);
+              yield* append(id, [upsert("a", 1)]);
+              yield* Projection.run(table);
+              const before = yield* database(id);
+              const checkpoint = yield* store.load(table);
+              yield* append(id, [StreamAddress.snapshotStart(), upsert("b", 2), upsert("é", 3)]);
+
+              const failed = yield* Projection.run(table).pipe(
+                Effect.provideService(CheckpointStore, yield* failingCheckpoints),
+                Effect.flip,
+              );
+
+              expect(failed).toMatchObject({
+                phase: "checkpoint",
+                message: "forced",
+              });
+              expect(yield* database(id)).toEqual(before);
+              expect(yield* store.load(table)).toEqual(checkpoint);
+              yield* Projection.run(table);
+              expect(yield* pages(id, 2)).toEqual(["a", "b", "é"]);
+            }),
+          ),
+        TIMEOUT_MS,
+      );
+
+      test(
+        target.name === "sqlite"
+          ? "SQLite stores long keys and keys with NUL"
+          : `a key that ${target.name} cannot store fails the unit before any write`,
+        () =>
+          onTarget(
+            target,
+            Effect.gen(function* () {
+              const id = "limits";
+              const table = BoardTable.at({ id });
+              yield* create(id);
+              yield* append(id, [upsert("a", 1)]);
+              yield* Projection.run(table);
+              const before = yield* database(id);
+
+              if (target.name === "sqlite") {
+                for (const { key } of [unstorable.pg, unstorable.mysql]) {
+                  yield* append(id, [upsert(key, 2)]);
+                  yield* Projection.run(table);
+                  expect((yield* table.get("issue", key)).value).toEqual({
+                    id: key,
+                    count: 2,
+                  });
+                }
+
+                return;
+              }
+
+              const bad = unstorable[target.name];
+              yield* append(id, [upsert("b", 2), upsert(bad.key, 3)]);
+              const failed = yield* Projection.run(table).pipe(Effect.flip);
+              expect(failed).toBeInstanceOf(ProjectionFault);
+              expect(failed).toMatchObject({
+                phase: "process",
+                reason: "invalid-record",
+              });
+              expect(Schema.is(ProjectionFault)(failed) && failed.retryable).toBe(false);
+              expect(failed.message).toContain(bad.message);
+              expect(yield* database(id)).toEqual(before);
+              // Reads of such a key find no row instead of failing.
+              expect((yield* table.get("issue", bad.key)).value).toBeUndefined();
+              expect((yield* table.getMany("issue", [bad.key, "a"])).rows.size).toBe(1);
+
+              // A delete of such a key has no row to delete.
+              const deletes = BoardTable.at({ id: "deletes" });
+              yield* create("deletes");
+              yield* append("deletes", [DurableState.remove("issue", bad.key), upsert("c", 1)]);
+              yield* Projection.run(deletes);
+              expect(yield* pages("deletes", 2)).toEqual(["c"]);
+
+              if (target.name !== "mysql") return;
+              // The longest storable key is 192 characters, here 768 bytes.
+              const longest = BoardTable.at({ id: "longest" });
+              yield* create("longest");
+              yield* append("longest", [upsert("😀".repeat(192), 1)]);
+              yield* Projection.run(longest);
+              expect(yield* pages("longest", 1)).toEqual(["😀".repeat(192)]);
+
+              // Collections are limited to 64 characters.
+              const collection = BoardTable.at({ id: "collection" });
+              yield* create("collection");
+              const stream = yield* Board;
+              yield* stream.wire.append(Board.at({ id: "collection" }).id, {
+                contentType: "application/json",
+                data: new TextEncoder().encode(
+                  `{"type":"${"c".repeat(65)}","key":"k","value":{"id":"k","count":1},"headers":{"operation":"insert"}}`,
+                ),
+              });
+              expect((yield* Projection.run(collection).pipe(Effect.flip)).message).toContain(
+                "StateTable collection has 65 characters; the MySQL limit is 64",
+              );
+            }),
+          ),
+        TIMEOUT_MS,
+      );
+
+      test(
+        "FoldByKey folds into byte-ordered rows and rejects keys the table cannot store",
+        () =>
+          onTarget(
+            target,
+            Effect.gen(function* () {
+              const facts = yield* Facts;
+              const params = { workspace: "fold", source: "events" };
+
+              const sums = Projection.process({
+                id: "dialect-sums",
+                params: { workspace: Schema.String, source: Schema.String },
+                inputs: { facts: Facts },
+                outputs: { state: Workspace },
+                commit: Commit.transaction,
+                process: FoldByKey.process(SumTable, {
+                  output: "state",
+                  collection: "sum",
+                  key: (record) => record.id,
+                  fold,
+                }),
+              }).at(params);
+
+              yield* facts.create(params);
+              yield* facts.append(
+                params,
+                Array.flatMap(SHUFFLED, (id, i) => [
+                  { id, n: i },
+                  { id, n: 1 },
+                ]),
+              );
+              yield* Projection.run(sums);
+              const table = SumTable.at({ workspace: "fold" });
+              // FoldByKey syncs the table before each unit, so the last unit's rows need a sync.
+              yield* transaction(table.sync());
+
+              expect((yield* table.list("sum")).rows).toEqual(
+                Array.map(ORDERED, (id) => ({
+                  key: id,
+                  value: { id, count: SHUFFLED.indexOf(id) + 1 },
+                })),
+              );
+
+              if (target.name === "sqlite") return;
+              const bad = unstorable[target.name];
+              const workspace = yield* Workspace;
+              const tail = yield* workspace.head({ workspace: "fold" });
+              yield* facts.append(params, [{ id: bad.key, n: 1 }]);
+              const failed = yield* Projection.run(sums).pipe(Effect.flip);
+              expect(failed).toMatchObject({
+                phase: "process",
+                reason: "invalid-output",
+              });
+              expect(failed.message).toContain(bad.message);
+              // The fault comes before the append, so the State stream is unchanged.
+              expect((yield* workspace.head({ workspace: "fold" })).nextOffset).toBe(
+                tail.nextOffset,
+              );
+            }),
+          ),
+        TIMEOUT_MS,
+      );
+    });
+  }
+
+  for (const target of targets) {
+    const server = target.server;
+
+    if (server === undefined) continue;
+    describe.skipIf(server.url === undefined)(`${target.name} StateTable runners`, () => {
+      test(
+        "two runners on one binding from two pools apply a gap once",
+        async () => {
+          if (server.url === undefined) return;
+          const baseUrl = server.url;
+
+          await Effect.runPromise(
+            Effect.gen(function* () {
+              const url = yield* freshDatabase(server, baseUrl);
+              // Build one host first, so the second finds the tables migrated.
+              const first = yield* Layer.build(serverHost(server, url));
+              const second = yield* Layer.build(serverHost(server, url));
+              const id = "race";
+              const table = BoardTable.at({ id });
+
+              yield* Effect.gen(function* () {
+                yield* create(id);
+                yield* append(id, [upsert("a", 1)]);
+                yield* Projection.run(table);
+                yield* append(id, [
+                  StreamAddress.snapshotStart(),
+                  upsert("b", 2),
+                  upsert("c", 3),
+                  StreamAddress.snapshotEnd(),
+                  StreamAddress.snapshotStart(),
+                  upsert("😀", 4),
+                ]);
+              }).pipe(Effect.provide(first));
+
+              // Both runners read their first page before either opens its transaction.
+              const both = yield* Deferred.make<void>();
+              let arrived = 0;
+
+              const runner = (context: Context.Context<Services>) =>
+                Effect.gen(function* () {
+                  const stream = yield* Board;
+                  let waited = false;
+
+                  const gated = {
+                    ...stream,
+                    wire: {
+                      ...stream.wire,
+                      read: (...args: Parameters<typeof stream.wire.read>) =>
+                        Effect.suspend(() => {
+                          if (waited) return stream.wire.read(...args);
+                          waited = true;
+                          arrived += 1;
+
+                          return (
+                            arrived === 2 ? Deferred.succeed(both, undefined) : Effect.void
+                          ).pipe(
+                            Effect.andThen(Deferred.await(both)),
+                            Effect.andThen(stream.wire.read(...args)),
+                          );
+                        }),
+                    },
+                  };
+
+                  return yield* Projection.run(table).pipe(
+                    Effect.provideService(Board, gated),
+                    Effect.result,
+                  );
+                }).pipe(Effect.provide(context));
+
+              const outcomes = yield* Effect.all([runner(first), runner(second)], {
+                concurrency: 2,
+              });
+
+              for (const outcome of outcomes)
+                if (Result.isFailure(outcome))
+                  expect(
+                    Schema.is(ProjectionFault)(outcome.failure) && outcome.failure.retryable,
+                  ).toBe(true);
+              expect(Array.some(outcomes, Result.isSuccess)).toBe(true);
+
+              yield* Effect.gen(function* () {
+                yield* Projection.run(table);
+                const stored = yield* database(id);
+                // A second apply of the gap would open two more snapshots.
+                expect(stored.heads[0]).toMatchObject({
+                  epoch: 2,
+                  snapshot_open: 1,
+                });
+                expect(Array.map(stored.rows, ({ row_key, epoch }) => [row_key, epoch])).toEqual([
+                  ["b", 1],
+                  ["c", 1],
+                  ["😀", 2],
+                ]);
+                const tail = yield* (yield* Board).head({ id });
+                expect(stored.heads[0]?.applied_offset).toBe(tail.nextOffset);
+              }).pipe(Effect.provide(first));
+            }).pipe(Effect.scoped),
+          );
+        },
+        TIMEOUT_MS,
+      );
+    });
+  }
+};

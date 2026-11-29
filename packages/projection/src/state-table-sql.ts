@@ -1,0 +1,158 @@
+import { Effect, Option } from "effect";
+import type { SqlClient } from "effect/sql";
+import { ProjectionFault } from "./fault.ts";
+
+/**
+ * InnoDB limits an index key to 3072 bytes, and utf8mb4 reserves 4 bytes for each
+ * character. The row key holds a stream id of at most 512 characters (storage's limit),
+ * so the collection and the row key share the other 256 characters.
+ */
+export const MYSQL_COLLECTION_LENGTH = 64;
+
+export const MYSQL_ROW_KEY_LENGTH = 192;
+
+// `utf8mb4_0900_bin` compares bytes and does not pad, like SQLite's BINARY and Postgres "C".
+const MYSQL_TEXT_KEY = "CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin";
+
+const unsupported = () =>
+  Effect.fail(
+    new ProjectionFault({
+      phase: "load",
+      reason: "unsupported-composition",
+      message: "Unsupported SQL dialect; StateTable supports sqlite, pg and mysql",
+    }),
+  );
+
+/** Create both tables. The SQLite DDL is unchanged since StateTable was added. */
+export const createTables = (sql: SqlClient.SqlClient) =>
+  sql.onDialectOrElse({
+    sqlite: () =>
+      Effect.gen(function* () {
+        yield* sql`CREATE TABLE IF NOT EXISTS streamsy_state_heads (
+    stream_id TEXT PRIMARY KEY,
+    applied_offset TEXT NOT NULL,
+    epoch INTEGER NOT NULL DEFAULT 0,
+    snapshot_open INTEGER NOT NULL DEFAULT 0
+  ) WITHOUT ROWID`;
+        yield* sql`CREATE TABLE IF NOT EXISTS streamsy_state_rows (
+    stream_id TEXT NOT NULL,
+    collection TEXT NOT NULL,
+    row_key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    epoch INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (stream_id, collection, row_key)
+  ) WITHOUT ROWID`;
+      }),
+    pg: () =>
+      Effect.gen(function* () {
+        yield* sql`CREATE TABLE IF NOT EXISTS streamsy_state_heads (
+    stream_id TEXT COLLATE "C" PRIMARY KEY,
+    applied_offset TEXT NOT NULL,
+    epoch INTEGER NOT NULL DEFAULT 0,
+    snapshot_open INTEGER NOT NULL DEFAULT 0
+  )`;
+        yield* sql`CREATE TABLE IF NOT EXISTS streamsy_state_rows (
+    stream_id TEXT COLLATE "C" NOT NULL,
+    collection TEXT COLLATE "C" NOT NULL,
+    row_key TEXT COLLATE "C" NOT NULL,
+    value TEXT NOT NULL,
+    epoch INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (stream_id, collection, row_key)
+  )`;
+      }),
+    mysql: () =>
+      Effect.gen(function* () {
+        yield* sql.unsafe(`CREATE TABLE IF NOT EXISTS streamsy_state_heads (
+    stream_id VARCHAR(512) ${MYSQL_TEXT_KEY} PRIMARY KEY,
+    applied_offset TEXT NOT NULL,
+    epoch INT NOT NULL DEFAULT 0,
+    snapshot_open INT NOT NULL DEFAULT 0
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin`);
+        yield* sql.unsafe(`CREATE TABLE IF NOT EXISTS streamsy_state_rows (
+    stream_id VARCHAR(512) ${MYSQL_TEXT_KEY} NOT NULL,
+    collection VARCHAR(${MYSQL_COLLECTION_LENGTH}) ${MYSQL_TEXT_KEY} NOT NULL,
+    row_key VARCHAR(${MYSQL_ROW_KEY_LENGTH}) ${MYSQL_TEXT_KEY} NOT NULL,
+    value LONGTEXT NOT NULL,
+    epoch INT NOT NULL DEFAULT 0,
+    PRIMARY KEY (stream_id, collection, row_key)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin`);
+      }),
+    orElse: unsupported,
+  });
+
+/**
+ * Lock the head row on server dialects, so that concurrent units apply one gap in turn
+ * and the second sees the first's head. SQLite already has one writer.
+ */
+export const lockHead = (sql: SqlClient.SqlClient) =>
+  sql.onDialectOrElse({ sqlite: () => sql``, orElse: () => sql`FOR UPDATE` });
+
+export interface Head {
+  readonly applied_offset: string;
+  readonly epoch: number;
+  readonly snapshot_open: number;
+}
+
+export const saveHead = (sql: SqlClient.SqlClient, id: string, state: Head) => {
+  const values = sql`(stream_id, applied_offset, epoch, snapshot_open)
+    VALUES (${id}, ${state.applied_offset}, ${state.epoch}, ${state.snapshot_open})`;
+
+  return sql.onDialectOrElse({
+    mysql: () => sql`INSERT INTO streamsy_state_heads ${values}
+    ON DUPLICATE KEY UPDATE applied_offset = VALUES(applied_offset),
+      epoch = VALUES(epoch), snapshot_open = VALUES(snapshot_open)`,
+    orElse: () => sql`INSERT INTO streamsy_state_heads ${values}
+    ON CONFLICT (stream_id) DO UPDATE SET applied_offset = excluded.applied_offset,
+      epoch = excluded.epoch, snapshot_open = excluded.snapshot_open`,
+  });
+};
+
+export const upsertRow = (
+  sql: SqlClient.SqlClient,
+  id: string,
+  row: { readonly collection: string; readonly key: string; readonly value: string },
+  epoch: number,
+) => {
+  const values = sql`(stream_id, collection, row_key, value, epoch)
+    VALUES (${id}, ${row.collection}, ${row.key}, ${row.value}, ${epoch})`;
+
+  return sql.onDialectOrElse({
+    mysql: () => sql`INSERT INTO streamsy_state_rows ${values}
+    ON DUPLICATE KEY UPDATE value = VALUES(value), epoch = VALUES(epoch)`,
+    orElse: () => sql`INSERT INTO streamsy_state_rows ${values}
+    ON CONFLICT (stream_id, collection, row_key) DO UPDATE SET value = excluded.value, epoch = excluded.epoch`,
+  });
+};
+
+const tooLong = (column: string, value: string, limit: number) => {
+  // MySQL VARCHAR counts code points, which is what the spread yields.
+  // oxlint-disable-next-line typescript/no-misused-spread -- code points are the intended unit
+  const length = [...value].length;
+
+  return length > limit
+    ? Option.some(`StateTable ${column} has ${length} characters; the MySQL limit is ${limit}`)
+    : Option.none();
+};
+
+const hasNul = (column: string, value: string) =>
+  value.includes("\u0000")
+    ? Option.some(`StateTable ${column} contains a NUL character, which Postgres text cannot store`)
+    : Option.none();
+
+/**
+ * Why the table cannot store a row of `collection` under `key`, if it cannot. MySQL
+ * keys are bounded, and Postgres text rejects NUL. SQLite stores every string.
+ */
+export const unstorable = (
+  sql: SqlClient.SqlClient,
+  collection: string,
+  key: string,
+): Option.Option<string> =>
+  sql.onDialectOrElse({
+    mysql: () =>
+      Option.orElse(tooLong("collection", collection, MYSQL_COLLECTION_LENGTH), () =>
+        tooLong("row_key", key, MYSQL_ROW_KEY_LENGTH),
+      ),
+    pg: () => Option.orElse(hasNul("collection", collection), () => hasNul("row_key", key)),
+    orElse: () => Option.none(),
+  });
