@@ -1,5 +1,10 @@
-import { CheckpointStore, Projection, ProjectionRetry, Transaction } from "@streamsy/projection";
-import { SqlClient } from "effect/sql";
+import {
+  CheckpointStore,
+  Projection,
+  ProjectionRetry,
+  StateTableBackend,
+  Transaction,
+} from "@streamsy/projection";
 import { Cause, Context, Effect, FiberMap, Layer, Stream } from "effect";
 import { readModel } from "./read-model.ts";
 import { WorkspaceEvents, Workspaces } from "./streams.ts";
@@ -20,7 +25,7 @@ export const ProjectionWatchersLive = Layer.effect(
     const runners = yield* FiberMap.make<string>();
 
     const context = yield* Effect.context<
-      CheckpointStore | Transaction | SqlClient.SqlClient | WorkspaceEvents | Workspaces
+      CheckpointStore | Transaction | StateTableBackend | WorkspaceEvents | Workspaces
     >();
 
     const retry = yield* ProjectionRetry;

@@ -162,7 +162,7 @@ const boot = Effect.gen(function* () {
       }).pipe(
 ```
 
-`StorageLive` wraps the Bun SQLite storage layer in `CheckpointStore.layer` and `Transaction.layer` so events, projected rows, the row table, and checkpoints share one SQLite database. It runs `StateTable.migrate` once when storage is built. With `ISSUE_TRACKER_DB` unset, the database is in memory. `server/index.ts` serves the base app's UI directly:
+`StorageLive` wraps the Bun SQLite storage layer in `CheckpointStore.layer` and `Transaction.layer` so events, projected rows, the row table, and checkpoints share one SQLite database. It runs `StateTable.migrate` once when storage is built, and `StateTableBackend.layerSql` gives the read model's `StateTable` the same SQLite client. With `ISSUE_TRACKER_DB` unset, the database is in memory. `server/index.ts` serves the base app's UI directly:
 
 ```ts title="server/index.ts"
 // The base app's page, scripts and styles. This variant changes only the server.
