@@ -45,6 +45,17 @@ export class ReplicationFeed extends Context.Service<
  * raw bytes for `PgTypes.decode`. Needs a Postgres 14 or later publisher.
  */
 export class BinaryPgoutputPlugin extends PgoutputPlugin {
+  /**
+   * Parse a copy of the message. The library keeps binary values (and logical message
+   * content) as `subarray` views of `buffer`, and `buffer` is a view of pg-protocol's
+   * read buffer. pg-protocol reuses that buffer when a socket chunk ends mid-message,
+   * so the views are overwritten before the connector decodes a queued message.
+   * One copy per XLogData message makes every value own its bytes.
+   */
+  override parse(buffer: Buffer) {
+    return super.parse(Buffer.from(buffer));
+  }
+
   override start(client: Client, slotName: string, lastLsn: string) {
     const options = [
       `proto_version '${this.options.protoVersion}'`,

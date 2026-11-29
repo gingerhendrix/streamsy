@@ -5,7 +5,7 @@
 import { EventEmitter } from "node:events";
 import { expect, it } from "@effect/vitest";
 import { LogicalReplicationService, PgoutputPlugin, type Pgoutput } from "pg-logical-replication";
-import { countParsed } from "../src/replication.ts";
+import { BinaryPgoutputPlugin, countParsed } from "../src/replication.ts";
 
 /** A pgoutput Begin message inside an XLogData frame at WAL position 0/`lsn`. */
 const xlogBegin = (lsn: number) => {
@@ -91,4 +91,67 @@ it("pg-logical-replication parses each frame on arrival and emits heartbeats bef
     { tag: "begin", xid: 0x10 },
     { tag: "begin", xid: 0x20 },
   ]);
+});
+
+/** A pgoutput Relation message for `public.items` with one text column, `name`. */
+const relationMessage = (relationOid: number) =>
+  Buffer.concat([
+    Buffer.from([0x52]),
+    int32(relationOid),
+    Buffer.from("public\0items\0", "latin1"),
+    Buffer.from([0x64]),
+    int16(1),
+    Buffer.from([1]),
+    Buffer.from("name\0", "latin1"),
+    int32(25),
+    int32(-1),
+  ]);
+
+/** A pgoutput Insert message whose one column is a binary value. */
+const binaryInsertMessage = (relationOid: number, value: Uint8Array) =>
+  Buffer.concat([
+    Buffer.from([0x49]),
+    int32(relationOid),
+    Buffer.from([0x4e]),
+    int16(1),
+    Buffer.from([0x62]),
+    int32(value.byteLength),
+    value,
+  ]);
+
+const int32 = (value: number) => {
+  const buffer = Buffer.alloc(4);
+  buffer.writeInt32BE(value);
+
+  return buffer;
+};
+
+const int16 = (value: number) => {
+  const buffer = Buffer.alloc(2);
+  buffer.writeInt16BE(value);
+
+  return buffer;
+};
+
+// pg-protocol reuses its read buffer when a socket chunk ends mid-message, so the bytes
+// under a parsed message can change before the connector decodes it from the queue.
+it("BinaryPgoutputPlugin values keep their bytes when the source buffer is overwritten", () => {
+  const plugin = new BinaryPgoutputPlugin({ protoVersion: 1, publicationNames: ["changes"] });
+  const parsed = countParsed(plugin);
+  const value = Buffer.from("hello", "utf8");
+  plugin.parse(relationMessage(7));
+
+  // The message sits inside a larger buffer, as it does inside pg-protocol's.
+  const insert = binaryInsertMessage(7, value);
+  const protocolBuffer = Buffer.alloc(insert.byteLength + 16);
+  insert.copy(protocolBuffer, 8);
+  const message = plugin.parse(protocolBuffer.subarray(8, 8 + insert.byteLength));
+  protocolBuffer.fill(0xff);
+
+  if (message.tag !== "insert") throw new Error(`expected an insert, got ${message.tag}`);
+  const name: unknown = message.new["name"];
+
+  if (!(name instanceof Uint8Array)) throw new Error("expected a binary value");
+  expect(Buffer.from(name).toString("utf8")).toBe("hello");
+  expect(parsed()).toBe(2);
 });
