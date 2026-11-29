@@ -22,24 +22,24 @@ bun run --cwd examples/issue-tracker-demo-event-sourced dev
 
 Open <http://localhost:1338>. The settings are the base app's settings.
 
-| Variable           | Default       | Meaning                                                          |
-| ------------------ | ------------- | ---------------------------------------------------------------- |
-| `PORT`             | `1338`        | HTTP port                                                        |
-| `ISSUE_TRACKER_DB` | unset         | SQLite file for events, rows and checkpoints; unset keeps memory |
-| `NODE_ENV`         | `development` | `production` turns off hot reload and console echoing            |
+| Variable           | Default       | Meaning                                                                               |
+| ------------------ | ------------- | ------------------------------------------------------------------------------------- |
+| `PORT`             | `1338`        | HTTP port                                                                             |
+| `ISSUE_TRACKER_DB` | unset         | SQLite file for events, rows and checkpoints; unset uses an in-memory SQLite database |
+| `NODE_ENV`         | `development` | `production` turns off hot reload and console echoing                                 |
 
 ## How it differs
 
-| File                      | Role                                                                                                        |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `server/events.ts`        | The domain events: `ProjectCreated`, `IssueCreated`, `IssueRenamed`, `IssueStatusChanged`, `CommentAdded`   |
-| `server/streams.ts`       | The event stream, the public State stream, the workspace registry, and storage with `CheckpointStore.layer` |
-| `server/command-view.ts`  | A fold projection that holds what the rules read                                                            |
-| `server/decide.ts`        | The base app's rules, as decisions that return events                                                       |
-| `server/issue-tracker.ts` | `Projection.decide` for each command, workspace creation, and boot                                          |
-| `server/read-model.ts`    | A `Commit.producer` projection that writes the rows with each event's txid and time                         |
-| `server/watchers.ts`      | One read model runner for each workspace, at boot and on create                                             |
-| `server/index.ts`         | The base app's layer graph, and the base app's `public/index.html`                                          |
+| File                      | Role                                                                                                                                |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `server/events.ts`        | The domain events: `ProjectCreated`, `IssueCreated`, `IssueRenamed`, `IssueStatusChanged`, `CommentAdded`                           |
+| `server/streams.ts`       | The event stream, the public State stream, the workspace registry, and SQLite storage with `CheckpointStore.layer`                  |
+| `server/command-view.ts`  | A fold projection that holds what the rules read                                                                                    |
+| `server/decide.ts`        | The base app's rules, as decisions that return events                                                                               |
+| `server/issue-tracker.ts` | `Projection.decide` for each command, workspace creation, and boot                                                                  |
+| `server/read-model.ts`    | A `Commit.transaction` projection that reads the issue rows from a `StateTable` and writes the rows with each event's txid and time |
+| `server/watchers.ts`      | One read model runner for each workspace, at boot and on create                                                                     |
+| `server/index.ts`         | The base app's layer graph, and the base app's `public/index.html`                                                                  |
 
 The routes in `server/routes/` and `server/api.ts` are the base app's, with
 the variant's domain imports. One status differs: a patch with no title and no
@@ -87,5 +87,7 @@ and writes no checkpoint. It requires `state:`. With no command view follower,
 each command replays the events from the start.
 
 The read model trails the event append. The txid wait hides this from the
-writer. The read model saves its whole state at each unit, which suits a demo
-workspace. The event stream has no route yet.
+writer. The read model reads the issue rows back from a `StateTable` in SQLite,
+so its checkpoint holds offsets only and does not grow with the issue count.
+Each unit applies the State stream's new rows to the table first. The event
+stream has no route yet.

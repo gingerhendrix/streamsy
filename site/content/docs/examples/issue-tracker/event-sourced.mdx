@@ -21,14 +21,14 @@ Open `http://localhost:1338`. Set `ISSUE_TRACKER_DB=./tracker.sqlite` to persist
 
 ## What changes from the base app
 
-| Concern            | Base app                                  | This variant                                                              |
-| ------------------ | ----------------------------------------- | ------------------------------------------------------------------------- |
-| Source of truth    | Durable State stream of full rows         | Private JSON stream of domain events (`workspace-events/:workspaceId`)    |
-| Write payload      | One whole-row upsert                      | One or more granular events (e.g., `IssueRenamed` + `IssueStatusChanged`) |
-| Rule validation    | `Workspaces.decide` folding the State log | `Projection.decide` over a `commandView` fold                             |
-| Browser stream     | Written directly by API handlers          | Written by `readModel` (`Projection.mapAccum` + `Commit.producer`)        |
-| Dynamic workspaces | Created on demand as streams              | Tracked in a registry stream so each workspace gets a watcher fiber       |
-| Browser UI         | `src/`, `public/index.html`               | Imported directly from `issue-tracker-demo` (no copied files)             |
+| Concern            | Base app                                  | This variant                                                               |
+| ------------------ | ----------------------------------------- | -------------------------------------------------------------------------- |
+| Source of truth    | Durable State stream of full rows         | Private JSON stream of domain events (`workspace-events/:workspaceId`)     |
+| Write payload      | One whole-row upsert                      | One or more granular events (e.g., `IssueRenamed` + `IssueStatusChanged`)  |
+| Rule validation    | `Workspaces.decide` folding the State log | `Projection.decide` over a `commandView` fold                              |
+| Browser stream     | Written directly by API handlers          | Written by `readModel` (`Projection.mapAccumBatch` + `Commit.transaction`) |
+| Dynamic workspaces | Created on demand as streams              | Tracked in a registry stream so each workspace gets a watcher fiber        |
+| Browser UI         | `src/`, `public/index.html`               | Imported directly from `issue-tracker-demo` (no copied files)              |
 
 HTTP routes, schemas, and error codes (`422` for WIP limit, `409` on lost write races) stay identical.
 
@@ -37,7 +37,7 @@ HTTP routes, schemas, and error codes (`422` for WIP limit, `409` on lost write 
 Instead of mutating the `Workspaces` State stream directly, writes take a two-step path:
 
 1. **Validate and append domain events (`Projection.decide`).** API handlers run [`Projection.decide`](/docs/projections/state#read-decide-append) over `commandView` (a `Projection.fold` of `WorkspaceEvents`). A patch changing both title and status emits both `IssueRenamed` and `IssueStatusChanged` with the same `txid` and server timestamp.
-2. **Project rows onto `Workspaces` (`Projection.mapAccum`).** A background [`Projection.mapAccum`](/docs/projections/outputs#mapaccum) (`readModel`) folds `WorkspaceEvents` with `Commit.producer`, maintains the current issue rows in checkpoint state (needed because `IssueRenamed` carries only the new title while Durable State needs the full row), and emits row upserts carrying the event's `txid` and `at` headers onto `Workspaces`.
+2. **Project rows onto `Workspaces` (`Projection.mapAccumBatch`).** A background [`Projection.mapAccumBatch`](/docs/projections/outputs#mapaccumbatch) (`readModel`) folds `WorkspaceEvents` with `Commit.transaction`. `IssueRenamed` carries only the new title while Durable State needs the full row, so each unit reads the issue rows it edits from a [`StateTable`](/docs/projections/state-table) of `Workspaces` in SQLite. It emits row upserts carrying the event's `txid` and `at` headers onto `Workspaces`.
 3. **Keep one watcher per workspace.** Because users can create workspaces at runtime, a registry stream records every workspace ID. At boot (and whenever a new workspace is created), a `FiberMap` starts one runner per workspace (`Projection.run` followed by `Projection.follow`), resuming from SQLite checkpoints after a restart.
 
 ## Inside the event-sourced server
@@ -100,27 +100,37 @@ const decideAt = <A, E>(
 
 Unlike the base app, an empty patch with neither `title` nor `status` produces no events and returns `400` (`NothingToChange`) because the browser awaits a `txid` on the stream for every accepted write.
 
-### Projecting into `Workspaces` with `Commit.producer`
+### Projecting into `Workspaces` with `Commit.transaction`
 
-`readModel` outputs directly to the base app's `Workspaces` State stream using `Commit.producer` so retries after a crash never duplicate projected rows. Copying `event.txid` and `event.at` onto the State change headers keeps the browser's `awaitTxId` working transparently:
+`readModel` outputs directly to the base app's `Workspaces` State stream. Copying `event.txid` and `event.at` onto the State change headers keeps the browser's `awaitTxId` working transparently. The issue rows live in `WorkspaceTable`, a `StateTable` of `Workspaces`, and not in checkpoint state. Each unit syncs the table to the tail of `Workspaces`, reads the issues that its events name with `getMany`, and folds its events over those rows. The fold keeps the unit's own writes, so an `IssueCreated` and an `IssueRenamed` in the same unit work. `Commit.transaction` commits the appended rows, the table and the checkpoint in one storage owner transaction, so retries after a crash never duplicate projected rows:
 
 ```ts title="server/read-model.ts"
 const headers = (event: WorkspaceEvent) => ({
   headers: { timestamp: event.at, txid: event.txid },
 });
 // ...
-export const readModel = Projection.mapAccum({
+export const WorkspaceTable = StateTable.define(Workspaces);
+// ...
+export const readModel = Projection.mapAccumBatch({
   id: "issue-tracker-rows",
-  commit: Commit.producer,
+  commit: Commit.transaction,
   params: { workspaceId: Schema.String },
   inputs: { events: WorkspaceEvents },
   outputs: { workspace: Workspaces },
-  state: { schema: IssueRows, initial: {} },
-  mapAccum: (issues, { item }) => {
-    const [next, changes] = project(issues, item);
+  state: { schema: Schema.Null, initial: null },
+  mapAccumBatch: (state, batch, unit) =>
+    Effect.gen(function* () {
+      const table = WorkspaceTable.at({ workspaceId: unit.params.workspaceId });
 
-    return [next, { workspace: changes }] as const;
-  },
+      yield* table.sync();
+      const events = batch.events.items;
+      const ids = issueIds(events);
+
+      const stored =
+        ids.length === 0 ? new Map<string, Issue>() : (yield* table.getMany("issue", ids)).rows;
+
+      return [state, { workspace: projectBatch(Record.fromEntries(stored), events) }] as const;
+    }),
 });
 ```
 
@@ -152,7 +162,7 @@ const boot = Effect.gen(function* () {
       }).pipe(
 ```
 
-`StorageLive` wraps the storage layer in `CheckpointStore.layer` so events, projected rows, and checkpoints share one SQLite file, and `server/index.ts` serves the base app's UI directly:
+`StorageLive` wraps the Bun SQLite storage layer in `CheckpointStore.layer` and `Transaction.layer` so events, projected rows, the row table, and checkpoints share one SQLite database. It runs `StateTable.migrate` once when storage is built. With `ISSUE_TRACKER_DB` unset, the database is in memory. `server/index.ts` serves the base app's UI directly:
 
 ```ts title="server/index.ts"
 // The base app's page, scripts and styles. This variant changes only the server.
@@ -165,7 +175,7 @@ import index from "issue-tracker-demo/public/index.html";
 
 - **Read-model lag and `awaitOffset`.** Because `readModel` runs asynchronously after the event append, the shared response field `awaitOffset` holds the `WorkspaceEvents` offset—not the `Workspaces` State offset. Clients should always wait on `txid` on the State stream.
 - **Checkpoint `commandView` for long histories.** `commandView` has no background follower here, so commands replay from the start; attaching a follower (or `Projection.attach`) bounds command replay via checkpoints.
-- **Checkpoint state size and runner failures.** `readModel` stores every issue row in one checkpoint record, rewritten per unit; larger workspaces should project from SQL tables. A perpetually failing runner retries up to every 30 seconds while pausing updates for that workspace only.
+- **Checkpoint state size and runner failures.** `readModel` keeps its issue rows in a `StateTable`, so its checkpoint state is `null` and does not grow with the workspace. A perpetually failing runner retries up to every 30 seconds while pausing updates for that workspace only.
 - **Exposing the event log.** `WorkspaceEvents` is currently private, but mounting it read-only with `Serve.mount` unlocks an audit or activity feed without changing writes.
 - The persistence and auth notes from the [base issue tracker](/docs/examples/issue-tracker#going-further) also apply.
 
