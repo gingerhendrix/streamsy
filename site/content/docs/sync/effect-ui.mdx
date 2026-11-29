@@ -114,7 +114,7 @@ Each query entry follows one engine entry. When Effect UI opens the entry's stre
 
 `retry.send` and `retry.follow` customize the two schedules. During follower retries, `online` is false and existing query results remain available. The first successful read restores `online`. A lost follower stores its `Sync.Failure` as the query's typed error and closes the stream. The next read of the entry, such as a remount, `get` or `invalidate`, opens a new stream on a new replica.
 
-Each query entry is stored on its own, so two queries can render results from different engine commits in the same frame. Use a single `views` result when those relations must render together. The adapter keeps its replica in memory. Server rendering and hydration of `Live` queries are untested.
+The adapter keeps its replica in memory. Server rendering and hydration of `Live` queries are untested.
 
 ## Test in memory
 
