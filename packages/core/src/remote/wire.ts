@@ -10,14 +10,13 @@ import { Array, Effect, Schema, Stream } from "effect";
 import type { HttpClientResponse } from "effect/http";
 import { TransportFault } from "../fault.ts";
 import type { ReadMessage } from "../protocol/results.ts";
+import { isValid } from "../offset/index.ts";
 
 export type HttpResponse = HttpClientResponse.HttpClientResponse;
 
 export type FaultReason = "request" | "response" | "decode" | "configuration";
 
 const INTEGER = /^(0|[1-9]\d*)$/;
-
-const OFFSET = /^\d{16}_\d{16}$/;
 
 const CONTENT_TYPE = /^[^\s/;]+\/[^\s;]+(?:;.*)?$/;
 
@@ -71,7 +70,7 @@ export const optionalOffset = (
 
   if (value === undefined) return Effect.as(Effect.void, undefined);
 
-  if (!OFFSET.test(value))
+  if (!isValid(value))
     return Effect.fail(
       failure(
         operation,
@@ -214,15 +213,23 @@ export const readMessages = (
   if (bytes.byteLength === 0) return Effect.succeed([]);
 
   return contentType(operation, response).pipe(
-    Effect.flatMap((value) => {
-      if (value.split(";")[0]?.trim().toLowerCase() === "application/json")
-        return text(operation, bytes).pipe(
-          Effect.flatMap((decoded) => jsonMessages(operation, decoded)),
-        );
-
-      return Effect.succeed([{ data: bytes }]);
-    }),
+    Effect.flatMap((value) => decodeMessages(operation, value, bytes)),
   );
+};
+
+export const decodeMessages = (
+  operation: string,
+  mediaType: string,
+  bytes: Uint8Array,
+): Effect.Effect<ReadMessage[], TransportFault> => {
+  if (bytes.byteLength === 0) return Effect.succeed([]);
+
+  if (mediaType.split(";")[0]?.trim().toLowerCase() === "application/json")
+    return text(operation, bytes).pipe(
+      Effect.flatMap((decoded) => jsonMessages(operation, decoded)),
+    );
+
+  return Effect.succeed([{ data: bytes }]);
 };
 
 const jsonArray = Schema.fromJsonString(Schema.Array(Schema.Unknown));

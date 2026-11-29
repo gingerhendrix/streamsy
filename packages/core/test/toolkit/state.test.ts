@@ -2,7 +2,7 @@ import { expect, it as baseIt, layer } from "@effect/vitest";
 import { Array, Effect, Schema, Stream } from "effect";
 import * as DurableState from "../../src/toolkit/durable-state.ts";
 import * as StreamAddress from "../../src/toolkit/address.ts";
-import { MemoryStorage } from "../../src/index.ts";
+import { DecodeFault, EncodeFault, MemoryStorage } from "../../src/index.ts";
 import * as Streams from "../../src/toolkit/streams.ts";
 
 const Story = Schema.Struct({ id: Schema.Finite, title: Schema.String });
@@ -218,15 +218,88 @@ layer(MemoryStorage.layerProtocol())((it) => {
   );
 });
 
-baseIt.effect("fails to decode an event whose type is not a declared collection", () =>
-  Effect.gen(function* () {
-    const result = yield* Schema.decodeEffect(stories.codec)(
-      '{"type":"comment","key":"1","value":{"id":1,"title":"x"},"headers":{"operation":"upsert"}}',
-    ).pipe(Effect.result);
+layer(MemoryStorage.layerProtocol({ readLimit: 1 }))((it) => {
+  const options = { collections: stories.collections };
+  const reader = StreamAddress.state("state-subset", options);
 
-    expect(result._tag).toBe("Failure");
-  }),
-);
+  const writer = StreamAddress.state(reader.id, {
+    collections: { ...options.collections, comment: { schema: Story, key: "id" } },
+  });
+
+  const [comment] = DurableState.changes(writer, {}, [
+    DurableState.upsert("comment", { id: 3, title: "hidden" }),
+  ]);
+
+  const [story] = DurableState.changes(writer, {}, [
+    DurableState.upsert("story", { id: 4, title: "visible" }),
+  ]);
+
+  it.effect("read and follow deliver a skipped-only page with its cursor and retain controls", () =>
+    Effect.gen(function* () {
+      yield* Streams.create(writer);
+      const skipped = yield* Streams.append(writer, [comment]);
+      const visible = yield* Streams.append(writer, [story]);
+      const reset = StreamAddress.reset();
+      const end = yield* Streams.append(writer, [reset]);
+
+      for (const batches of [Streams.read(reader), Streams.follow(reader).pipe(Stream.take(3))]) {
+        const pages = yield* Stream.runCollect(batches);
+        expect(Array.map(pages, ({ items, nextOffset }) => [items, nextOffset])).toEqual([
+          [[], skipped.offset],
+          [[story], visible.offset],
+          [[reset], end.offset],
+        ]);
+      }
+    }),
+  );
+
+  it.effect("strict reads and appends still reject undeclared changes", () =>
+    Effect.gen(function* () {
+      const address = StreamAddress.state("state-strict", options);
+      const raw = StreamAddress.json(address.id, { schema: Schema.Unknown });
+      yield* Streams.create(address);
+
+      const error = yield* Streams.append(
+        address,
+        // @ts-expect-error A reader's narrower State address does not accept this change on write.
+        [comment],
+      ).pipe(Effect.flip);
+
+      expect(Schema.is(EncodeFault)(error)).toBe(true);
+
+      yield* Streams.append(raw, [comment]);
+
+      const failure = yield* Streams.collect(
+        StreamAddress.state(address.id, { ...options, strict: true }),
+      ).pipe(Effect.flip);
+
+      expect(Schema.is(DecodeFault)(failure)).toBe(true);
+    }),
+  );
+
+  it.effect("malformed changes and controls fail even in a non-strict read", () =>
+    Effect.gen(function* () {
+      const address = StreamAddress.state("state-malformed", options);
+      const raw = StreamAddress.json(address.id, { schema: Schema.Unknown });
+      yield* Streams.create(raw);
+      let { nextOffset: offset } = yield* Streams.head(raw);
+
+      for (const item of [
+        { ...story, value: { id: "bad", title: "visible" } },
+        { ...comment, key: 3 },
+        { ...comment, headers: {} },
+        { ...comment, headers: { operation: "truncate" } },
+        { ...comment, headers: { operation: "upsert", control: "truncate" } },
+        { headers: { control: "truncate" } },
+      ]) {
+        const appended = yield* Streams.append(raw, [item]);
+        const error = yield* Streams.collect(address, { offset }).pipe(Effect.flip);
+        expect(Schema.is(DecodeFault)(error)).toBe(true);
+        offset = appended.offset;
+      }
+    }),
+  );
+});
 
 baseIt.effect("decodes foreign-writer optional headers and delete null values", () =>
   Effect.gen(function* () {

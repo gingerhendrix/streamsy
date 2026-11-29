@@ -1,0 +1,121 @@
+---
+title: Effect UI adapter
+description: Render live State queries and reconcile optimistic commands in Effect UI.
+---
+
+**Experimental.** Import `Live` from `@streamsy/sync/effect-ui`. The adapter uses the `@effect/ui` snapshot at commit `ce02e79`. Install it alongside the sync engine.
+
+```sh
+bun add @streamsy/sync @streamsy/core @streamsy/views effect
+bun add https://pkg.pr.new/Effect-TS/ui/@effect/ui@ce02e79
+```
+
+## Declare a query and a mutation
+
+Use `Live.Query` as an Effect UI stream query (`Query.StreamService`). Arguments named by a State template address its stream. The remaining arguments are parameters of the local view. Each result contains `rows`, `pending` for the entry, and `offsets` keyed by stream ID. Use `views` to read several relations in one result.
+
+A `Live.Mutation` runs the synchronous `optimistic` function through the engine. Its `toLayer` receives the send function, or an Effect that builds it. Return a confirmation token for the write. The Command completes once the replica reaches that token and the engine removes the optimistic changes.
+
+```ts
+import { Command, Component, UiSchema } from "@effect/ui";
+import { Html } from "@effect/ui/html";
+import { DurableState, Streamsy } from "@streamsy/core";
+import { RemoteStreams } from "@streamsy/core/remote";
+import { Sync } from "@streamsy/sync";
+import { Live } from "@streamsy/sync/effect-ui";
+import { Array, Effect, Layer, Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { View } from "@streamsy/views";
+
+const Note = Schema.Struct({ id: Schema.String, text: Schema.String });
+
+class Notes extends Streamsy.state<Notes>()("Notes/State", "notes/:notebook", {
+  params: { notebook: Schema.String },
+  collections: { note: { schema: Note, key: "id" } },
+}) {}
+
+class ListNotes extends Live.Query<ListNotes>()("Notes/List", {
+  args: Notes.paramCodecs,
+  view: View.from(Notes, "note"),
+}) {}
+
+class SaveNote extends Live.Mutation<SaveNote>()("Notes/Save", {
+  args: { ...Notes.paramCodecs, id: Schema.String, text: Schema.String },
+  error: Schema.Never,
+  optimistic: (tx, { notebook, id, text }) => {
+    tx.at(Notes, { notebook }).note.upsert({ id, text });
+  },
+}) {
+  static readonly layer = this.toLayer(
+    Effect.map(Notes, (notes) => ({ notebook, id, text }, { txid }) => {
+      const params = { notebook };
+      const address = Notes.at(params);
+      const change = DurableState.upsert("note", { id, text }, { headers: { txid } });
+
+      return notes
+        .append(params, DurableState.changes(address, {}, [change]))
+        .pipe(Effect.map((result) => Sync.token(address, result)));
+    }),
+  );
+}
+
+const Message = UiSchema.TaggedEnum({
+  Save: {},
+  Failed: { reason: Schema.String },
+});
+
+const Panel = Html.component({
+  name: "Notes",
+  props: Schema.Struct(Notes.paramCodecs),
+  model: Schema.Struct({ error: Schema.String }),
+  message: Message,
+  queries: { notes: { query: ListNotes, args: ({ props }) => props } },
+}).make({
+  init: () => ({ error: "" }),
+  update: {
+    Save: ($) =>
+      $.run(
+        Command.match(SaveNote.make({ ...$.props, id: "n1", text: "Draft" }), {
+          onSuccess: () => Component.noop,
+          onFailure: (error) => Message.Failed({ reason: error.reason }),
+        }),
+      ),
+    Failed: ($, { reason }) => $.evolve({ error: reason }),
+  },
+  view: (h, model) =>
+    h.div.children(
+      h.button.on("click", Message.Save()).children("Save"),
+      AsyncResult.isSuccess(h.queries.notes) &&
+        Array.map(h.queries.notes.value.rows, (note) => h.p.key(note.id).children(note.text)),
+      model.error,
+    ),
+});
+
+const streams = Streamsy.group(Notes);
+
+export const NotesApp = (baseUrl: string) =>
+  Component.provide(
+    Panel,
+    SaveNote.layer.pipe(
+      Layer.provideMerge(Live.layer({ streams, queries: [ListNotes] })),
+      Layer.provide(RemoteStreams.layer(streams, { baseUrl })),
+    ),
+    { onFailure: () => Message.Failed({ reason: "Unable to connect to the stream service" }) },
+  );
+```
+
+The example appends directly to a provisioned State stream. When writes go through an API, return the same `{ stream, offset }` token from the API and decode it with `Sync.Token`. Use the supplied `txid` as the API's idempotency key. A failure matching the declared `error` schema rolls back immediately. The engine retries other typed failures with the same `txid` and continues a write if its Command unmounts.
+
+## Mount and observe
+
+Provide `Live.layer` under the mounted root with `Component.provide`. List the queries for that root in `queries`. The layer also provides `Live.Status`, a stream query with empty args that reports `online`, replica offsets, pending writes, and the latest engine failure. It reads the engine status when it opens and again after each engine commit. `Live.layer` returns a `Layer.Layer` that provides `Sync.Engine`, `Live.Status` and each query in `queries`, and requires the group's State services.
+
+Each query entry follows one engine entry. When Effect UI opens the entry's stream, the adapter acquires the engine entry, emits its current result and then each new result. Each result replaces the cached value, so a commit causes no refetch. The cache closes the stream when it collects the entry, `idleTimeToLive` after it was last watched (5 minutes unless the query sets it), and the adapter then releases the engine entry. Set `linger` to keep the engine entry after that for a quick remount.
+
+`retry.send` and `retry.follow` customize the two schedules. During follower retries, `online` is false and existing query results remain available. The first successful read restores `online`. A lost follower stores its `Sync.Failure` as the query's typed error and closes the stream. The next read of the entry, such as a remount, `get` or `invalidate`, opens a new stream on a new replica.
+
+Each query entry is stored on its own, so two queries can render results from different engine commits in the same frame. Use a single `views` result when those relations must render together. The adapter keeps its replica in memory. Server rendering and hydration of `Live` queries are untested.
+
+## Test in memory
+
+Import `Live` from `@streamsy/sync/effect-ui/testing` and use `Live.layerMemory({ streams, queries })` with `Component.provide` in a mounted TestHost. The same memory host supplies both the State services for test appends and the engine. After an append, `Sync.Engine.settled` can wait for the replica to reach the new tail. Story and Scene can supply results with `loaded`. `@streamsy/sync/testing` gives the headless `Sync.layerMemory` and does not load `@effect/ui`.

@@ -16,7 +16,9 @@ export const IssuesLive = HttpApiBuilder.group(IssueTrackerApi, "issues", (handl
           const stamp = yield* tracker.stamp("issue", payload.txid);
           const written = yield* tracker.mutate(params.ws, createIssue(payload, stamp));
 
-          return { issue: written.value, awaitOffset: written.awaitOffset, txid: stamp.txid };
+          const { value, awaitOffset, token } = written;
+
+          return { issue: value, awaitOffset, token, txid: stamp.txid };
         }, issueApiErrors),
       )
       .handle(
@@ -25,7 +27,9 @@ export const IssuesLive = HttpApiBuilder.group(IssueTrackerApi, "issues", (handl
           const stamp = yield* tracker.stamp("issue", payload.txid);
           const written = yield* tracker.mutate(params.ws, updateIssue(params.id, payload, stamp));
 
-          return { issue: written.value, awaitOffset: written.awaitOffset, txid: stamp.txid };
+          const { value, awaitOffset, token } = written;
+
+          return { issue: value, awaitOffset, token, txid: stamp.txid };
         }, issueApiErrors),
       );
   }),

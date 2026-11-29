@@ -1,3 +1,4 @@
+import { Streamsy } from "@streamsy/core";
 import { Schema, Struct } from "effect";
 import { Comment, Issue, Project } from "./state-schema.ts";
 
@@ -39,8 +40,15 @@ export const CommentInput = input(Comment, ["createdAt"]);
 
 export type CommentInput = typeof CommentInput.Type;
 
-/** Every accepted write returns the stream offset and txid to wait for. */
-export const Written = Schema.Struct({ awaitOffset: Schema.String, txid: Schema.String });
+/**
+ * Every accepted write returns the stream offset and txid to wait for. A server that
+ * appends to the workspace State stream also returns its confirmation token.
+ */
+export const Written = Schema.Struct({
+  awaitOffset: Schema.String,
+  token: Schema.optionalKey(Streamsy.Token),
+  txid: Schema.String,
+});
 
 export interface Written extends Schema.Schema.Type<typeof Written> {}
 

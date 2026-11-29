@@ -110,7 +110,13 @@ A State stream takes `expectedOffset` and `decide` like any other stream. See [C
 
 ## Read and fold rows
 
-A Durable State read gives the change events and the control messages that the stream holds, in order. To fold the rows yourself, clear them at a `reset` and apply the items after it.
+A typed Durable State read gives the changes for its declared collections and all State controls, in stream order. If a writer adds a collection, readers with the older declaration skip its well-formed changes. A page can contain only skipped changes. Both `read` and `follow` still deliver that batch with an empty `items` array and the advanced `nextOffset`.
+
+Malformed messages and values that fail a declared collection's schema fail the read with `DecodeFault`. Set `strict: true` in the State declaration or address options to also fail on changes to undeclared collections.
+
+`strict` only applies to reads through the address options. Code that calls `Schema.decode(address.codec)` on one item directly still fails on a change to an undeclared collection, whatever `strict` says.
+
+To fold the rows yourself, clear them at a `reset` and apply the items after it.
 
 `DurableState.materialize` folds items into rows with the rules of the protocol. Start it from `DurableState.materialized`, which gives one empty map for each collection.
 
@@ -131,6 +137,12 @@ const issues = Effect.gen(function* () {
 ```
 
 `rows.issue` is a `ReadonlyMap` from key to value. A `snapshot-end` removes each row that no upsert named since the `snapshot-start` before it. See [`DurableState.materialize`](/docs/reference/core/durable-state#durablestatematerialize) for every rule.
+
+## Frontier rows
+
+A frontier row carries `{ stream, offset }` and tells a reader how much of a source the State stream reflects. Add `progress: Streamsy.frontier` to `collections`, choosing any collection name. The row's key is its source stream id. Offsets for one source must be fixed-width strings that sort in write order, such as Streamsy offsets or 16-digit hexadecimal Postgres LSNs.
+
+Set [`frontier: true`](/docs/projections/outputs#frontier-rows) on a projection to publish these rows with its State output. Readers that need the progress declare the frontier collection. Other typed readers can keep their existing collections.
 
 ## Serve and project
 

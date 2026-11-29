@@ -58,7 +58,7 @@ import { same } from "./reference-check.ts";
 // ---cut-end---
 declare const append: <A, RD, RE, const O extends AppendCallOptions = {}>(
   address: StreamAddress.StreamAddress<A, RD, RE>,
-  items: Streams.AppendItems<A, O>,
+  items: Streams.AppendItems<NoInfer<A>, O>,
   options?: O,
 ) => Effect.Effect<AppendResult, Streams.AppendFailure<O>, RE | StreamsWriter>;
 // ---cut-after---
@@ -89,7 +89,7 @@ declare function read<A, RD, RE>(
 same<typeof read, typeof Streams.read>(true);
 ```
 
-`read` returns a stream of decoded batches from `options.offset` to the tail. It reads one page at a time, and it ends after the first batch whose `upToDate` is `true`. `read` fails with `DecodeFault` when the codec cannot decode a message. See [Read](/docs/streams/read#read).
+`read` returns a stream of decoded batches from `options.offset` to the tail. It reads one page at a time, and it ends after the first batch whose `upToDate` is `true`. For State addresses, `read` skips well-formed changes to undeclared collections by default. Other decode failures raise `DecodeFault`. See [Read](/docs/streams/read#read).
 
 ### `Streams.follow`
 
@@ -108,7 +108,7 @@ declare function follow<A, RD, RE>(
 same<typeof follow, typeof Streams.follow>(true);
 ```
 
-`follow` reads to the tail, then makes one long-poll wait at a time with `readNext`. It sends the `cursor` of each wait in the next one. It emits no empty batch, except the last batch of a closed stream, and it ends after a batch whose `closed` is `true`.
+`follow` reads to the tail, then makes one live read at a time with `readNext`. It sends the `cursor` of each result in the next call. It emits an empty batch with `nextOffset` when a State page contains only skipped changes. The final batch of a closed stream can also be empty. It ends after a batch whose `closed` is `true`.
 
 When a read fails with a retryable `TransportFault` or `StorageFault`, `follow` retries it from the same offset on the `retry` schedule, so it emits each item once. Any other failure ends the stream. See [Follow](/docs/streams/read#follow).
 
@@ -217,7 +217,7 @@ declare const session: <A, RD, RE>(
 same<typeof session, typeof Streams.session>(true);
 ```
 
-`session` makes one long-poll wait with `readNext`, and returns the raw result. It does not decode the messages. See [Session](/docs/streams/read#session).
+`session` makes one live read with `readNext` and returns the raw result with the message bytes. See [Session](/docs/streams/read#session).
 
 ### `Streams.head`
 

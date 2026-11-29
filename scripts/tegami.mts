@@ -31,6 +31,28 @@ const sharedReleaseTag = (): TegamiPlugin => ({
   name: "streamsy-shared-release-tag",
 });
 
+/**
+ * Keep held packages at their current version. `ignore` keeps a package out of
+ * the release, but Tegami 1.5.0's npm plugin still gives it a patch bump when a
+ * workspace dependency bumps. Runs before the npm plugin writes package.json.
+ */
+const holdVersions = (names: ReadonlyArray<string>): TegamiPlugin => ({
+  applyDraft(draft) {
+    for (const name of names) {
+      draft.getPackageDrafts().delete(`npm:${name}`);
+    }
+  },
+  enforce: "pre",
+  name: "streamsy-hold-versions",
+});
+
+// Hold @streamsy/sync back until @effect/ui has an npm release: its dev
+// dependency is a pkg.pr.new URL. Its pending notes are in
+// packages/sync/.tegami-pending/. To release it, empty this list, move those
+// notes back to .tegami/ and set its version to the group's current version
+// (see "New packages" in docs/releasing.md). Its `packages` entry stays.
+const held = ["@streamsy/sync"];
+
 // Tegami matches each pattern against the package name and its internal id
 // (`npm:<name>`). Use a list of names: a negative regex removes every package.
 const paper = tegami({
@@ -41,6 +63,7 @@ const paper = tegami({
     },
   },
   ignore: [
+    ...held,
     "durable-streams",
     "@streamsy/conformance-tests",
     "@streamsy/docs-snippets",
@@ -53,6 +76,7 @@ const paper = tegami({
     "hex-board",
     "issue-tracker-demo",
     "issue-tracker-demo-atom",
+    "issue-tracker-demo-effect-ui",
     "issue-tracker-demo-event-sourced",
     "issue-tracker-demo-foldkit",
     "issue-tracker-demo-foldkit-views",
@@ -71,6 +95,7 @@ const paper = tegami({
     "@streamsy/projection": { group: "streamsy" },
     "@streamsy/serve": { group: "streamsy" },
     "@streamsy/storage": { group: "streamsy" },
+    "@streamsy/sync": { group: "streamsy" },
     "@streamsy/views": { group: "streamsy" },
   },
   plugins: [
@@ -81,6 +106,7 @@ const paper = tegami({
       },
     }),
     sharedReleaseTag(),
+    holdVersions(held),
   ],
 });
 

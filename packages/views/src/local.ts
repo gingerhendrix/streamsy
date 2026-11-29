@@ -1,0 +1,235 @@
+import type { StreamRoute } from "@streamsy/core/protocol";
+import { Array, Effect, Record } from "effect";
+import type { JsonObject, RowKey } from "./ir/contracts.ts";
+import { withLocalDraft, type LocalHost } from "./local-host.ts";
+import { compileSeedFilter } from "./local-seed.ts";
+import { groupEdits, OutputRelation } from "./output-relation.ts";
+import { compilePlan, deepFreeze } from "./relation.ts";
+import { encodeRowKey } from "./runtime/key.ts";
+import type { ViewDataFault } from "./sql/data-fault.ts";
+// oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- makeEngine compiles an inert plan.
+import { makeEngine, type StateChange } from "./sql/engine.ts";
+import {
+  assertInputParameters,
+  resolveViews,
+  type ViewDeclarations,
+  type Views,
+} from "./view-definition.ts";
+import { ViewFault } from "./view-fault.ts";
+import type { Input } from "./view.ts";
+
+/** A keyed change to the current rows of one State collection. */
+export type LocalInputChange = {
+  readonly state: string;
+  readonly collection: string;
+  readonly key: string;
+} & (
+  | { readonly kind: "upsert"; readonly value: JsonObject }
+  | { readonly kind: "delete"; readonly value?: never }
+);
+
+/** A keyed change produced by a named view in a local circuit. */
+export type LocalOutputChange = {
+  readonly view: string;
+  readonly key: RowKey;
+} & (
+  | { readonly kind: "upsert"; readonly value: JsonObject }
+  | { readonly kind: "delete"; readonly value?: never }
+);
+
+type LocalFault = ViewFault | ViewDataFault;
+
+type SeedRow = Extract<LocalInputChange, { readonly kind: "upsert" }>;
+
+type LocalOptions<C extends StreamRoute.ParamCodecs, V extends Views> = {
+  readonly id: string;
+  readonly params?: C;
+  readonly views: ViewDeclarations<C, V>;
+};
+
+/** A compiled set of views. Open an independent circuit for each set of current rows. */
+export interface LocalDefinition<C extends StreamRoute.ParamCodecs, V extends Views> {
+  readonly id: string;
+  readonly open: (
+    host: LocalHost,
+    params: StreamRoute.Params<C>,
+    options: { readonly seed: Iterable<SeedRow> },
+  ) => Effect.Effect<LocalCircuit<V>, LocalFault>;
+}
+
+type Rows<V extends Views> = {
+  readonly [K in keyof V]: ReadonlyArray<V[K] extends { readonly rowType?: infer A } ? A : never>;
+};
+
+/** An independent instance of a local definition on its host. */
+export interface LocalCircuit<V extends Views> {
+  /** The output changes produced by open. The draft can still roll them back. */
+  readonly seeded: readonly LocalOutputChange[];
+  readonly apply: (
+    changes: readonly LocalInputChange[],
+  ) => Effect.Effect<readonly LocalOutputChange[], LocalFault>;
+  /** The latest committed rows of each view in row-key order. */
+  readonly rows: () => Rows<V>;
+  readonly close: Effect.Effect<void, LocalFault>;
+}
+
+/** Compile named views for direct, transactional updates in memory. */
+export function local<
+  // oxlint-disable-next-line typescript/no-generated-empty-object-type -- Definitions can omit the parameter codecs.
+  C extends StreamRoute.ParamCodecs = Record<never, never>,
+  const V extends Views = Views,
+>(definition: LocalOptions<C, V>): LocalDefinition<C, V> {
+  return makeLocal(definition, "filtered");
+}
+
+/** Benchmarks and tests can run the same local circuit with seed filtering bypassed. */
+export function makeLocal<C extends StreamRoute.ParamCodecs, const V extends Views>(
+  definition: LocalOptions<C, V>,
+  seedMode: "filtered" | "unfiltered",
+): LocalDefinition<C, V> {
+  const { id, views, params } = definition;
+  const { relations, parameters } = resolveViews<C, V>(views, params);
+  const names = Record.keys(relations);
+  const inputs = new Map<string, Input>();
+  const sources = new Map<string, Map<string, Set<string>>>();
+
+  const plans = Record.fromEntries(
+    Array.map(names, (name) => {
+      const relation = relations[name]!;
+
+      if (relation.routing !== undefined)
+        throw new RangeError("View.routed requires a routed output");
+
+      for (const [sourceId, { state, collection }] of relation.inputs) {
+        inputs.set(state.key, state);
+        const collections = sources.get(state.key) ?? new Map<string, Set<string>>();
+        sources.set(state.key, collections);
+        const sourceIds = collections.get(collection) ?? new Set<string>();
+        collections.set(collection, sourceIds);
+        sourceIds.add(sourceId);
+      }
+
+      return [name, compilePlan(name, relation.expression, parameters)] as const;
+    }),
+  );
+
+  assertInputParameters(inputs.values(), params ?? {});
+  const engine = Effect.runSync(makeEngine(plans, false));
+
+  const filterSeed =
+    seedMode === "filtered" ? compileSeedFilter(engine.program, sources) : undefined;
+
+  const toStateChanges = (changes: Iterable<LocalInputChange>): StateChange[] => {
+    const input: StateChange[] = [];
+
+    for (const change of changes) {
+      const sourceIds = sources.get(change.state)?.get(change.collection);
+
+      if (sourceIds === undefined) continue;
+
+      for (const sourceId of sourceIds)
+        input.push(
+          change.kind === "delete"
+            ? { sourceId, kind: "delete", key: change.key }
+            : { sourceId, kind: "upsert", key: change.key, value: structuredClone(change.value) },
+        );
+    }
+
+    return input;
+  };
+
+  const makeCircuit = (
+    host: LocalHost,
+    namespace: string,
+    parameter: StreamRoute.Params<C> | undefined,
+  ) => {
+    const outputs = Record.fromEntries(
+      Array.map(names, (name) => [name, new OutputRelation()] as const),
+    );
+
+    const prepare = (changes: readonly LocalOutputChange[]) => {
+      const writes = groupEdits(
+        Array.map(changes, (change) => ({
+          relation: outputs[change.view]!,
+          key: encodeRowKey(change.key),
+          row: change.value,
+        })),
+      );
+
+      return () => {
+        for (const [relation, edits] of writes) relation.update(edits);
+      };
+    };
+
+    let closed = false;
+
+    const dispose = () => {
+      closed = true;
+
+      for (const relation of Record.values(outputs)) relation.clear();
+    };
+
+    const apply: LocalCircuit<V>["apply"] = (changes) =>
+      withLocalDraft(host, ({ backend }, callbacks) =>
+        Effect.gen(function* () {
+          if (closed) return yield* new ViewFault({ message: "Local Views circuit is closed" });
+
+          const input = toStateChanges(changes);
+
+          if (input.length === 0) return [];
+          const delta = yield* engine.process(backend, namespace, input, parameter);
+          const output = deepFreeze(structuredClone(delta));
+          callbacks.commit = prepare(output);
+
+          return output;
+        }),
+      );
+
+    const close = withLocalDraft(host, ({ backend, disposeCircuits }, callbacks) =>
+      Effect.gen(function* () {
+        if (closed) return;
+        yield* backend.clear(namespace);
+        closed = true;
+
+        callbacks.commit = () => {
+          dispose();
+          disposeCircuits.delete(dispose);
+        };
+
+        callbacks.rollback = () => {
+          closed = false;
+        };
+      }),
+    );
+
+    // SAFETY: Each output contains only the rows of the relation compiled for its name.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The engine represents rows as JSON.
+    const rows = () => Object.freeze(Record.map(outputs, (relation) => relation.array)) as Rows<V>;
+
+    return { circuit: { apply, rows, close }, prepare, dispose };
+  };
+
+  const open: LocalDefinition<C, V>["open"] = (host, values, { seed }) =>
+    withLocalDraft(host, (state, callbacks) =>
+      Effect.gen(function* () {
+        const namespace = `${id}#${++state.nextNamespace}`;
+        const parameter = parameters.length === 0 ? undefined : Object.freeze({ ...values });
+        const { circuit, prepare, dispose } = makeCircuit(host, namespace, parameter);
+        const input = toStateChanges(filterSeed === undefined ? seed : filterSeed(seed, parameter));
+        const delta = yield* engine.process(state.backend, namespace, input, parameter);
+        const seeded = deepFreeze(structuredClone(delta));
+        const commit = prepare(seeded);
+
+        callbacks.commit = () => {
+          state.disposeCircuits.add(dispose);
+          commit();
+        };
+
+        callbacks.rollback = dispose;
+
+        return { ...circuit, seeded };
+      }),
+    );
+
+  return { id, open };
+}

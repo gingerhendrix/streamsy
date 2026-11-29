@@ -35,3 +35,5 @@ export {
   type WakeActions,
   type WakeActionsOptions,
 } from "./toolkit/wake.ts";
+
+export { Frontier, frontier, Token, token } from "./toolkit/frontier.ts";

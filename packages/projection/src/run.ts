@@ -1,4 +1,5 @@
 import { acceptedOutput, acceptedResult } from "./accepted.ts";
+import { frontierOutputs, frontierResult } from "./frontier.ts";
 /* oxlint-disable typescript/no-misused-spread -- CheckpointRecord and Range are Schema.Struct plain data records. */
 import { Array, Clock, Effect, Option, Record } from "effect";
 import {
@@ -121,6 +122,7 @@ const step = Effect.fn("Projection.pass")(function* <
       message: `Commit ${projection.commit.name} cannot resume a pinned unit`,
     });
   let batch: Slices<Inputs>;
+  let counts: Record<string, number>;
   let count = 0;
   let due = pending?.due;
   let dueOnly = pending !== undefined && due !== undefined && Record.isEmptyRecord(pending.ranges);
@@ -132,6 +134,7 @@ const step = Effect.fn("Projection.pass")(function* <
   }
 
   if (pending !== undefined) {
+    counts = Record.map(pending.ranges, (range) => range.count);
     const slices: Record<string, Slice<unknown>> = {};
 
     for (const [name, address] of inputEntries(projection.inputs)) {
@@ -157,6 +160,7 @@ const step = Effect.fn("Projection.pass")(function* <
 
     batch = read.slices;
     count = read.items;
+    counts = read.counts;
 
     const terminal = Array.some(
       Record.toEntries<string, Slice<unknown>>(batch),
@@ -164,7 +168,9 @@ const step = Effect.fn("Projection.pass")(function* <
         slice.gone === true || (slice.closed && slice.upToDate && !before.record.closed?.[name]),
     );
 
-    if (count === 0 && !terminal && (due === undefined || !allowEmptyDue))
+    const empty = Record.isEmptyRecord(counts);
+
+    if (empty && !terminal && (due === undefined || !allowEmptyDue))
       return {
         status: Array.every(Record.values<string, Slice<unknown>>(batch), (slice) => slice.closed)
           ? "source-closed"
@@ -176,7 +182,7 @@ const step = Effect.fn("Projection.pass")(function* <
         wakeAt: Option.fromUndefinedOr(before.record.wakeAt),
       };
 
-    dueOnly = count === 0 && !terminal;
+    dueOnly = empty && !terminal;
 
     if (dueOnly) {
       // Closed inputs have already contributed their terminal ranges. A wake alone
@@ -235,22 +241,30 @@ const step = Effect.fn("Projection.pass")(function* <
     projection.process(batch, unit, before.record.state, prepared, context?.attempt ?? 1),
   ).pipe(
     Effect.map((value) => {
-      if (projection.accepted === undefined) return value;
+      const frontier = frontierOutputs(projection);
 
-      // SAFETY: build validates an output-writing Commit before accepted is installed.
+      if (projection.accepted === undefined && frontier === undefined) return value;
+
+      // SAFETY: build validates an output-writing Commit before installing kernel outputs.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The kernel adds outputs while retaining the handler's encoded state.
       const handled = value as Settled;
 
-      const output = acceptedOutput(
-        projection.accepted,
-        projection.inputs,
-        unit,
-        before.record.closed,
-      );
+      const withFrontier =
+        frontier === undefined
+          ? handled
+          : frontierResult(handled, frontier, projection.inputs, unit, batch);
+
+      const enriched =
+        projection.accepted === undefined
+          ? withFrontier
+          : acceptedResult(
+              withFrontier,
+              acceptedOutput(projection.accepted, projection.inputs, unit, before.record.closed),
+            );
 
       // SAFETY: only the two built-in output Commit strategies consume this enriched result.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The encoded state and original output batches are retained by the adapter.
-      return acceptedResult(handled, output) as Result;
+      return enriched as Result;
     }),
     Effect.tap((value) =>
       Effect.sync(() => {
@@ -291,7 +305,7 @@ const step = Effect.fn("Projection.pass")(function* <
           name,
           {
             ...range,
-            count: batch[name]?.items.length ?? 0,
+            count: counts[name] ?? 0,
             closed: batch[name]?.closed ?? false,
             upToDate: batch[name]?.upToDate ?? false,
           },

@@ -71,6 +71,7 @@ declare function state<
   options: {
     readonly params: Codecs & StreamRoute.ExactTemplateParams<Template, Codecs>;
     readonly collections: C & StreamAddress.ValidCollections<C>;
+    readonly strict?: boolean;
   },
 ): StreamRoute.StateRoute<StreamRoute.Params<Codecs>, C, Template> &
   WithPathSchema<StreamRoute.Params<Codecs>> &

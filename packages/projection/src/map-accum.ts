@@ -32,6 +32,7 @@ type Definition<
 > = Common<C, I, W, HE, HR> &
   Committing<Accumulated<NoInfer<A>, NoInfer<O>>, P, Q> & {
     readonly outputs: O & OutputsWithin<C, O>;
+    readonly frontier?: true;
     readonly state: StateDefinition<A, SI, StreamRoute.Params<C>>;
   };
 

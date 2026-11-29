@@ -2,6 +2,7 @@ import { SecureRandom } from "effect/crypto";
 import { MaterializedState } from "@durable-streams/state";
 import {
   StreamAddress,
+  Streamsy,
   ZERO_OFFSET,
   type ReadFailure,
   type AppendFailure,
@@ -60,6 +61,7 @@ export interface Materialized {
 export interface Appended<A> {
   readonly value: A;
   readonly awaitOffset: string;
+  readonly token: Streamsy.Token;
 }
 
 /** The issue tracker's domain: every read and write of a workspace stream. */
@@ -187,7 +189,11 @@ export const IssueTrackerLive = Layer.effect(
             () => new WorkspaceNotFound({ workspaceId }),
           ),
           Effect.flatMap(({ value: answer, offset }) =>
-            Effect.map(Effect.fromResult(answer), ({ value }) => ({ value, awaitOffset: offset })),
+            Effect.map(Effect.fromResult(answer), ({ value }) => ({
+              value,
+              awaitOffset: offset,
+              token: Streamsy.token(Workspaces.at({ workspaceId }), { offset }),
+            })),
           ),
           Effect.withSpan("IssueTracker.mutate"),
         );

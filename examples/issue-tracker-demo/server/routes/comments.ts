@@ -15,7 +15,9 @@ export const CommentsLive = HttpApiBuilder.group(IssueTrackerApi, "comments", (h
         const stamp = yield* tracker.stamp("comment", payload.txid);
         const written = yield* tracker.mutate(params.ws, createComment(payload, stamp));
 
-        return { comment: written.value, awaitOffset: written.awaitOffset, txid: stamp.txid };
+        const { value, awaitOffset, token } = written;
+
+        return { comment: value, awaitOffset, token, txid: stamp.txid };
       }, apiErrors),
     );
   }),

@@ -1,4 +1,4 @@
-import { Effect, Option, Predicate, Record, Schema } from "effect";
+import { Effect, Option, Record, Schema } from "effect";
 import {
   Offset,
   compare,
@@ -16,7 +16,7 @@ import {
   type Slice,
   type Slices,
 } from "./batch.ts";
-import { offsetsOf } from "@streamsy/core/internal";
+import { decodeMessage, offsetsOf } from "@streamsy/core/internal";
 import { ProjectionFault } from "./fault.ts";
 import { terminalOf, type PinnedRange } from "./unit.ts";
 
@@ -40,6 +40,8 @@ export const validateOptions = (options: RunOptions) =>
 
 export interface Read<A> {
   readonly slice: Slice<A>;
+  /** Stored messages before filtering, used to reproduce a pinned range. */
+  readonly count: number;
 }
 
 /** One bounded read after `from`; retain input history and never reuse a deleted stream id. */
@@ -102,19 +104,17 @@ export const readSlice = Effect.fn("Projection.readSlice")(function* <A, R>(
       input,
       message: `Read of ${address.id} did not advance past ${from}`,
     });
-  const items = yield* decodeMessages(input, address, result.messages);
-
-  const offsets = pageOffsets(result);
+  const decoded = yield* decodeMessages(input, address, result.messages, pageOffsets(result));
 
   const slice = {
     from,
-    items,
+    ...decoded,
     nextOffset: result.nextOffset,
     upToDate: result.upToDate,
     closed: result.closed,
   };
 
-  return { slice: offsets === undefined ? slice : { ...slice, offsets } };
+  return { slice, count: result.messages.length };
 });
 
 /** Empty reads know all their offsets; malformed metadata is treated as unavailable. */
@@ -164,7 +164,10 @@ export const readOrGone = Effect.fn("Projection.readOrGone")(function* <A, R>(
 
         if (!gone) return yield* fault;
 
-        return { slice: { ...emptySlice<A>(from), upToDate: true, closed: true, gone: true } };
+        return {
+          slice: { ...emptySlice<A>(from), upToDate: true, closed: true, gone: true },
+          count: 0,
+        };
       });
     }),
   );
@@ -175,22 +178,36 @@ const decodeMessages = <A>(
   input: string,
   address: StreamAddress.StreamAddress<A>,
   messages: ReadonlyArray<ReadMessage>,
+  offsets: ReadonlyArray<string> | undefined,
 ) =>
-  Effect.forEach(messages, (message, index) =>
-    Schema.decodeEffect(address.codec)(
-      Predicate.isTagged(address, "Json") ? new TextDecoder().decode(message.data) : message.data,
-    ).pipe(
-      Effect.mapError(
-        () =>
-          new ProjectionFault({
-            phase: "read",
-            reason: "invalid-source",
-            input,
-            message: `Cannot decode ${address.id} at read message ${index}`,
-          }),
-      ),
-    ),
-  );
+  Effect.gen(function* () {
+    const items: A[] = [];
+    const keptOffsets: string[] = [];
+
+    for (const [index, message] of messages.entries()) {
+      const decoded = yield* decodeMessage(address, message, index).pipe(
+        Effect.mapError(
+          (cause) =>
+            new ProjectionFault({
+              phase: "read",
+              reason: "invalid-source",
+              input,
+              message: cause.message,
+              cause,
+            }),
+        ),
+      );
+
+      if (Option.isNone(decoded)) continue;
+
+      items.push(decoded.value);
+      const offset = offsets?.[index];
+
+      if (offset !== undefined) keptOffsets.push(offset);
+    }
+
+    return offsets === undefined ? { items } : { items, offsets: keptOffsets };
+  });
 
 /** Re-read server pages, retaining the pinned count and checking the boundary where available. */
 export const reproduce = Effect.fn("Projection.reproduce")(function* <A, R>(
@@ -222,7 +239,7 @@ export const reproduce = Effect.fn("Projection.reproduce")(function* <A, R>(
       ...terminalOf(range),
     };
 
-    return { slice };
+    return { slice, count: 0 };
   }
 
   let messages: Array<ReadMessage> = [];
@@ -290,18 +307,19 @@ export const reproduce = Effect.fn("Projection.reproduce")(function* <A, R>(
 
   const slice = {
     from: range.from,
-    items: yield* decodeMessages(input, address, messages),
+    ...(yield* decodeMessages(input, address, messages, offsets)),
     nextOffset: range.nextOffset,
     upToDate: range.upToDate ?? (last.upToDate && cursor === range.nextOffset),
     closed: range.closed === true,
   };
 
-  return { slice: offsets === undefined ? slice : { ...slice, offsets } };
+  return { slice, count: messages.length };
 });
 
 export interface Pass<Inputs extends InputMap> {
   readonly slices: Slices<Inputs>;
   readonly items: number;
+  readonly counts: Record<string, number>;
 }
 
 /** Read one server page per input in declaration order. */
@@ -311,6 +329,7 @@ export const readInputs = Effect.fn("Projection.readInputs")(function* <Inputs e
   seen = false,
 ): Effect.fn.Return<Pass<Inputs>, ProjectionFault, InputServices<Inputs>> {
   const slices: Record<string, Slice<unknown>> = {};
+  const counts: Record<string, number> = {};
   let items = 0;
 
   for (const [name, address] of inputEntries(inputs)) {
@@ -318,11 +337,13 @@ export const readInputs = Effect.fn("Projection.readInputs")(function* <Inputs e
     const read = yield* readOrGone(name, address, from, readSlice(name, address, from), seen);
     slices[name] = read.slice;
     items += read.slice.items.length;
+
+    if (read.count > 0) counts[name] = read.count;
   }
 
   // SAFETY: `slices` has exactly the keys of `inputs`, each read through that input's codec.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: TypeScript cannot correlate Object.entries keys with each decoded input codec.
-  return { slices: slices as Slices<Inputs>, items };
+  return { slices: slices as Slices<Inputs>, items, counts };
 });
 
 /** Tagged items in declaration order, then stream order within each input. */

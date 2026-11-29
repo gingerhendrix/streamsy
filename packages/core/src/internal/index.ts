@@ -38,3 +38,9 @@ export { enlist, type TransactionParticipant } from "../storage/memory/boundary.
 
 /** Storage message offsets consumed by projection reads. */
 export { attachOffsets, offsetsOf } from "./read-offsets.ts";
+
+/** Typed message decoding shared by the toolkit and projection reads. */
+export { decodeMessage } from "../toolkit/read-message.ts";
+
+/** Wire envelope for StateTable's schema-independent index. */
+export { decodeStateWire } from "../toolkit/state-wire.ts";

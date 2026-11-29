@@ -368,11 +368,35 @@
       "version": "0.0.1",
       "dependencies": {
         "@durable-streams/state": "^0.3.2",
+        "@streamsy/core": "workspace:*",
         "effect": "4.1.5",
       },
       "devDependencies": {
         "bun-types": "^1.4.3",
         "typescript": "catalog:",
+        "vitest": "catalog:",
+      },
+    },
+    "examples/issue-tracker-demo-effect-ui": {
+      "name": "issue-tracker-demo-effect-ui",
+      "version": "0.0.0",
+      "dependencies": {
+        "@effect/platform-browser": "4.1.5",
+        "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@ce02e79",
+        "@streamsy/core": "workspace:*",
+        "@streamsy/issue-tracker-demo-contract": "workspace:*",
+        "@streamsy/sync": "workspace:*",
+        "@streamsy/views": "workspace:*",
+        "effect": "4.1.5",
+        "issue-tracker-demo": "workspace:*",
+      },
+      "devDependencies": {
+        "@effect/platform-bun": "4.1.5",
+        "@effect/vitest": "catalog:",
+        "@streamsy/test-support": "workspace:*",
+        "happy-dom": "21.0.4",
+        "typescript": "catalog:",
+        "vite": "8.3.5",
         "vitest": "catalog:",
       },
     },
@@ -724,6 +748,32 @@
         "@effect/sql-sqlite-do",
       ],
     },
+    "packages/sync": {
+      "name": "@streamsy/sync",
+      "version": "0.15.0",
+      "dependencies": {
+        "@streamsy/core": "workspace:^",
+        "@streamsy/views": "workspace:^",
+      },
+      "devDependencies": {
+        "@effect/platform-bun": "4.1.5",
+        "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@ce02e79",
+        "@streamsy/projection": "workspace:*",
+        "@streamsy/serve": "workspace:*",
+        "@streamsy/storage": "workspace:*",
+        "@types/bun": "^1.4.3",
+        "effect": "4.1.5",
+        "typescript": "catalog:",
+        "vitest": "catalog:",
+      },
+      "peerDependencies": {
+        "@effect/ui": "0.0.0",
+        "effect": "^4.1.5",
+      },
+      "optionalPeers": [
+        "@effect/ui",
+      ],
+    },
     "packages/views": {
       "name": "@streamsy/views",
       "version": "0.15.0",
@@ -775,10 +825,12 @@
         "@cloudflare/workers-types": "4.20251228.0",
         "@effect/platform-bun": "4.1.5",
         "@effect/sql-sqlite-bun": "4.1.5",
+        "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@ce02e79",
         "@streamsy/core": "workspace:*",
         "@streamsy/projection": "workspace:*",
         "@streamsy/serve": "workspace:*",
         "@streamsy/storage": "workspace:*",
+        "@streamsy/sync": "workspace:*",
         "@streamsy/views": "workspace:*",
         "@types/bun": "^1.4.3",
         "alchemy": "2.0.0-beta.87",
@@ -936,6 +988,8 @@
     "@effect/tsgo-win32-arm64": ["@effect/tsgo-win32-arm64@0.53.4", "", { "os": "win32", "cpu": "arm64" }, "sha512-x/N1L4ftE8YQkuUGGLDSCCEMVchjCnUxc4h0133a5KwJx0R7/elUssER5vKzgr6qtptNL7Gi45UdhZTMYWU0bQ=="],
 
     "@effect/tsgo-win32-x64": ["@effect/tsgo-win32-x64@0.53.4", "", { "os": "win32", "cpu": "x64" }, "sha512-JhGPuxARi/U0ZB0iKVOsh3HvVhHvQ3cc3XisRo4Fn8ff4VsEeWOZ5/nvhNNvTc22qCzv9l4Yx6D+FFoIt4JgPw=="],
+
+    "@effect/ui": ["@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@ce02e79", { "peerDependencies": { "effect": "^4.1.4" } }, "sha512-I2bORC0NxOJmWhRhqWgkxJRlOlkDKbw5ikhTq+x6Jtl3xM+WJy7N43/Xx65z31gw+5VFzTjrFdNxFGXEwi1tOQ=="],
 
     "@effect/vitest": ["@effect/vitest@4.1.5", "", { "peerDependencies": { "effect": "^4.1.5", "vitest": ">=5.0.0 <6.0.0" } }, "sha512-18u1013wkJtSelk1ZYLc/5aUnluTQyDfi2hAemkJW1GQ9qXw4mtPSiSf0AXZPhesmGCvG1Dk2C4JYD2sz+R72w=="],
 
@@ -1236,6 +1290,8 @@
     "@streamsy/serve": ["@streamsy/serve@workspace:packages/serve"],
 
     "@streamsy/storage": ["@streamsy/storage@workspace:packages/storage"],
+
+    "@streamsy/sync": ["@streamsy/sync@workspace:packages/sync"],
 
     "@streamsy/test-support": ["@streamsy/test-support@workspace:examples/test-support"],
 
@@ -1680,6 +1736,8 @@
     "issue-tracker-demo": ["issue-tracker-demo@workspace:examples/issue-tracker-demo"],
 
     "issue-tracker-demo-atom": ["issue-tracker-demo-atom@workspace:examples/issue-tracker-demo-atom"],
+
+    "issue-tracker-demo-effect-ui": ["issue-tracker-demo-effect-ui@workspace:examples/issue-tracker-demo-effect-ui"],
 
     "issue-tracker-demo-event-sourced": ["issue-tracker-demo-event-sourced@workspace:examples/issue-tracker-demo-event-sourced"],
 
@@ -2206,6 +2264,8 @@
     "hex-domination/react": ["react@19.2.8", "", {}, "sha512-PWaYA1L/q9u2u7xYQi+Y3L3Yfnie7XyLeaJICV1MGD6LprsBxcAqGjYyr0eY3p+QdsA+x/Irkt4Qif8D63+Sbw=="],
 
     "hex-domination/react-dom": ["react-dom@19.2.8", "", { "dependencies": { "scheduler": "^0.27.0" }, "peerDependencies": { "react": "^19.2.8" } }, "sha512-rVprimfGBG3DR+Tq0IQG2DT5PxKth1WIGDmj5yPmlzr4YBe7uyE+Du4oVqTDXZSHGGGXRtTJEGSSePyQCMBglQ=="],
+
+    "issue-tracker-demo/@types/react": ["@types/react@19.3.3", "", { "dependencies": { "csstype": "^3.2.2" } }, "sha512-K8uWpJc4teiuOPdiP1umjeA9rGMgVPiXuoL66fcS1QlwBT1WMqY8PORmub9FadopIs+RCW6siYEs7Lpq+vDlog=="],
 
     "just-bash/typescript": ["typescript@5.9.3", "", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw=="],
 

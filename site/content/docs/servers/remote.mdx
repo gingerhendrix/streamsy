@@ -45,10 +45,17 @@ The remote Layer needs an `HttpClient`. `FetchHttpClient.layer` uses the global 
 | ----------------------------- | ----------------------------------------------------------------------------------------- |
 | `baseUrl`                     | The protocol prefix on the server. HTTP or HTTPS, with no query, fragment, or credentials |
 | `headers`                     | Headers for each request, such as `authorization`                                         |
+| `live`                        | `"long-poll"` (default) or `"sse"` for live reads                                         |
 | `capabilities.expectedOffset` | The server accepts `Stream-Expected-Offset`                                               |
 | `capabilities.producer`       | The server accepts the producer headers                                                   |
 
 An invalid `baseUrl` fails the Layer build with a `TransportFault` whose `reason` is `"configuration"`. A stream id that is not a canonical, URL-safe path fails its call with the same fault, before any request. A network failure is a `TransportFault` with `reason` `"request"`.
+
+## Live reads over SSE
+
+Set `live: "sse"` on either remote Layer to use Server-Sent Events for the live phase of `follow` and for `session`. The server must serve `GET` with `live=sse` and answer `HEAD` so the client can get the stream's content type when it connects. Catch-up still uses ordinary HTTP pages.
+
+The Layer reuses an open response for the next batch at the same position. When a response ends or drops, reading resumes from the last reported offset. The Layer closes idle responses after 30 seconds and closes all its responses when its scope ends. See [RemoteStreams options](/docs/reference/core/remote-streams#remotestreamsoptions).
 
 ## Capabilities
 
@@ -75,7 +82,7 @@ A projection can read its inputs over the remote Layer.
 | Feature             | Over the remote Layer                                                                                                |
 | ------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | `Projection.run`    | Works. It reads pages only                                                                                           |
-| `Projection.follow` | Works. It waits with long polls and replaces a parked poll every `repairIntervalMs` (default 30 s)                   |
+| `Projection.follow` | Works. It uses the selected live mode and restarts a parked read every `repairIntervalMs` (default 30 s)             |
 | `Projection.attach` | Needs local `Storage`; process hosts can follow a remote wake stream in `triggers` when its stream class is provided |
 | Outputs             | Existing remote outputs work with `Commit.producer`. `Commit.transaction` requires outputs on its transaction owner  |
 | Checkpoints         | The remote Layer has no `CommitBoundary`. Provide a standalone store, such as `CheckpointStore.layerMemory`          |

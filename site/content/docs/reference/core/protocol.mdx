@@ -228,7 +228,7 @@ same<Reader<never>, P.Reader<never>>(true);
 | ---------- | ----------------------------------------------------------------------------------------------------------- |
 | `head`     | Returns the metadata of the stream as a [`HeadResult`](/docs/reference/core/options-and-results#headresult) |
 | `read`     | Returns one catch-up page after `options.offset`                                                            |
-| `readNext` | Returns the messages after `options.offset`. When there are none, it waits for new messages (long poll)     |
+| `readNext` | Returns one live batch after `options.offset` using the reader's live transport                             |
 
 The options and results are on [Options and results](/docs/reference/core/options-and-results#read), and the errors are on [Errors](/docs/reference/core/errors#errors-by-operation).
 

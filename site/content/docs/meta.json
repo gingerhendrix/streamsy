@@ -4,6 +4,7 @@
     "streams",
     "projections",
     "views",
+    "sync",
     "storage",
     "servers",
     "reference",

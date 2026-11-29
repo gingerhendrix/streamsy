@@ -1,38 +1,13 @@
 import { compare, ZERO_OFFSET, type Offset } from "@streamsy/core";
-import { Array, Effect, Order, PubSub, Record, Stream, type Exit, type Take } from "effect";
+import { Array, Effect, PubSub, Record, Stream, type Exit, type Take } from "effect";
 import type { CircuitError } from "./circuit.ts";
-import type { JsonObject } from "./ir/contracts.ts";
 import type { LiveSnapshot, Views } from "./live.ts";
 import { deepFreeze } from "./relation.ts";
-import { compareRowKeys, encodeRowKey } from "./runtime/key.ts";
+import { groupEdits, OutputRelation } from "./output-relation.ts";
+import { encodeRowKey } from "./runtime/key.ts";
 import type { OutputChange } from "./sql/engine.ts";
 
-const snapshotKeyOrder = Order.make<string>((left, right) => {
-  const order = compareRowKeys(left, right);
-
-  return order < 0 ? -1 : order > 0 ? 1 : 0;
-});
-
 type Tails = Readonly<Record<string, { readonly offset: Offset }>>;
-
-class OutputRelation {
-  private readonly rows = new Map<string, JsonObject>();
-  private cached: ReadonlyArray<JsonObject> | undefined = Object.freeze([]);
-
-  set(key: string, row: JsonObject | undefined) {
-    if (row === undefined) {
-      if (!this.rows.delete(key)) return;
-    } else this.rows.set(key, row);
-
-    this.cached = undefined;
-  }
-
-  get array() {
-    return (this.cached ??= Object.freeze(
-      Array.map(Array.sort([...this.rows.keys()], snapshotKeyOrder), (key) => this.rows.get(key)!),
-    ));
-  }
-}
 
 export const makeLiveOutputs = <V extends Views>(
   names: readonly string[],
@@ -75,7 +50,7 @@ export const makeLiveOutputs = <V extends Views>(
         // SAFETY: Each output contains the rows of the relation compiled from its declaration.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The engine represents rows as JSON.
         rows: Object.freeze(
-          Record.map(relations, (relation) => relation.array),
+          Record.map(relations, (relation) => relation.frozenArray),
         ) as LiveSnapshot<V>["rows"],
         offsets,
         caughtUp,
@@ -85,14 +60,16 @@ export const makeLiveOutputs = <V extends Views>(
 
     return {
       stage: (changes: readonly OutputChange[], next: Record<string, Offset>) => {
-        const staged = Array.map(changes, (change) => ({
-          relation: relations[change.view]!,
-          key: encodeRowKey(change.key),
-          row: change.kind === "delete" ? undefined : deepFreeze(structuredClone(change.value)),
-        }));
+        const staged = groupEdits(
+          Array.map(changes, (change) => ({
+            relation: relations[change.view]!,
+            key: encodeRowKey(change.key),
+            row: change.kind === "delete" ? undefined : deepFreeze(structuredClone(change.value)),
+          })),
+        );
 
         return () => {
-          for (const { relation, key, row } of staged) relation.set(key, row);
+          for (const [relation, edits] of staged) relation.update(edits);
 
           offsets = Object.freeze(next);
           caughtUp ||= reachTails();

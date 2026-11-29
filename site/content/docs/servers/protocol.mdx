@@ -71,7 +71,7 @@ The typed API sends the content type of the stream class on `create`, `append`, 
 - A `POST` has a `Content-Type` that matches the content type the stream was created with. A mismatch answers 409.
 - An existing stream accepts a `PUT` only with the same configuration. A different configuration answers 409.
 
-The server does not decode JSON items with the stream's schema. A raw HTTP client can create a stream with another content type, or append JSON that the schema rejects. On a stream with another content type, a typed `create` fails with `CreateConflict` and a typed `append` fails with `AppendConflict`. On a stream that holds JSON the schema rejects, a typed read fails with `DecodeFault` at the first message that does not decode.
+The server does not decode JSON items with the stream's schema. A raw HTTP client can create a stream with another content type, or append JSON that the schema rejects. On a stream with another content type, a typed `create` fails with `CreateConflict` and a typed `append` fails with `AppendConflict`. Typed readers apply their decoding rules and report [read errors](/docs/streams/read#errors).
 
 To make every write go through the codec, set `access` to `"read"` for the stream, and write through the typed API on the server. See [Declare streams](/docs/streams/declare) for the content type and codec of each factory, and [Over HTTP](/docs/streams/create#over-http) for create status codes.
 

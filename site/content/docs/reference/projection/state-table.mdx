@@ -170,7 +170,7 @@ type C0 = typeof Workspace.collections;
 same<Bound<C0, Workspace>, StateTable.Bound<C0, Workspace>>(true);
 ```
 
-`Bound` is the bound table. It is also a bound projection, so `Projection.run` and `Projection.follow` take it. It uses `Commit.transaction`. Its one input, `state`, reads the State stream as stored JSON text, so the table never decodes a stored value with a collection schema.
+`Bound` is the bound table. It is also a bound projection, so `Projection.run` and `Projection.follow` take it. It uses `Commit.transaction`. Its one input, `state`, reads stored JSON and validates the State envelope as it indexes rows. Table queries expose the declared collections and decode their row values on demand.
 
 | Member                       | Meaning                                                                                                                        |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |

@@ -34,6 +34,7 @@ export function emit<
   definition: Common<C, I, W, HE, HR> &
     Committing<Emitted<NoInfer<O>>, P, Q> & {
       readonly outputs: O & OutputsWithin<C, O>;
+      readonly frontier?: true;
       readonly emit: ((
         entry: Entry<Addresses<I>>,
         unit: Unit<StreamRoute.Params<C>>,

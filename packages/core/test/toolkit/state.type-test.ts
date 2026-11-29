@@ -2,6 +2,7 @@
 import { Array, Schema } from "effect";
 import * as DurableState from "../../src/toolkit/durable-state.ts";
 import * as StreamAddress from "../../src/toolkit/address.ts";
+import { Streamsy } from "../../src/index.ts";
 
 const Entry = Schema.Struct({
   id: Schema.String,
@@ -55,6 +56,21 @@ type Item = Schema.Schema.Type<typeof workspace.codec>;
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 
 type Assert<T extends true> = T;
+
+class Report extends Streamsy.state<Report>()("Frontier/Report", "report", {
+  params: {},
+  collections: { reflected: { ...Streamsy.frontier } },
+}) {}
+
+export type FrontierChecks = [
+  Assert<Same<typeof Report.collections.reflected.key, "stream">>,
+  Assert<
+    Same<
+      StreamAddress.CollectionsChange<typeof Report.collections>,
+      StreamAddress.StateChange<Streamsy.Frontier, "reflected">
+    >
+  >,
+];
 
 export type ItemChecks = [
   Assert<Same<Item, StreamAddress.CollectionsEvent<typeof workspace.collections>>>,

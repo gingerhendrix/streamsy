@@ -1,0 +1,101 @@
+---
+title: Optimistic sync
+description: Follow State streams and reconcile optimistic mutations with local query results.
+---
+
+**Experimental.** The headless `@streamsy/sync` engine follows [Durable State streams](/docs/streams/durable-state), replays pending mutations, and maintains [local Views](/docs/views/local). Install it with `bun add @streamsy/sync @streamsy/core @streamsy/views effect`.
+
+For a mounted app using Effect UI, see the [Effect UI adapter](/docs/sync/effect-ui).
+
+## Declare a query and a mutation
+
+A query declares a name, argument codecs, and a View relation. `Sync.query` returns an opaque `Sync.Query`: its `name` and `args` are public, and only the engine reads the rest. Use `views` for a record of named relations. The result's `rows` then has one array per name. Either form accepts a function of View parameter expressions. Arguments named by an input State template address that stream. The remaining arguments are view parameters. A query that joins inputs from several streams reports a separate offset for each.
+
+```ts
+import { Effect, Layer, Schema, Stream } from "effect";
+import { DurableState, Streamsy } from "@streamsy/core";
+import { RemoteStreams } from "@streamsy/core/remote";
+import { Sync } from "@streamsy/sync";
+import { View } from "@streamsy/views";
+
+const Note = Schema.Struct({ id: Schema.String, text: Schema.String });
+
+class Notes extends Streamsy.state<Notes>()("Notes/Sync", "notes/:notebook", {
+  params: { notebook: Schema.String },
+  collections: { note: { schema: Note, key: "id" } },
+}) {}
+
+const streams = Streamsy.group(Notes);
+
+const listNotes = Sync.query({
+  name: "list-notes",
+  args: Notes.paramCodecs,
+  view: View.from(Notes, "note"),
+});
+
+const saveNote = Sync.mutation({
+  name: "save-note",
+  args: { ...Notes.paramCodecs, id: Schema.String, text: Schema.String },
+  error: Schema.Never,
+  optimistic: (tx, { notebook, id, text }) => {
+    tx.at(Notes, { notebook }).note.upsert({ id, text });
+  },
+  send: ({ notebook, id, text }, { txid }) =>
+    Effect.gen(function* () {
+      const notes = yield* Notes;
+      const params = { notebook };
+      const address = Notes.at(params);
+      const changes = DurableState.changes(address, {}, [
+        DurableState.upsert("note", { id, text }, { headers: { txid } }),
+      ]);
+      const appended = yield* notes.append(params, changes);
+      return Sync.token(address, appended);
+    }),
+});
+
+export const remote = (baseUrl: string) =>
+  Sync.layer({ streams }).pipe(Layer.provideMerge(RemoteStreams.layer(streams, { baseUrl })));
+
+export const watchNotes = (notebook: string) =>
+  Stream.unwrap(Effect.map(Sync.Engine, (engine) => engine.watch(listNotes, { notebook })));
+
+export const save = Effect.gen(function* () {
+  const engine = yield* Sync.Engine;
+  yield* engine.mutate(saveNote, { notebook: "main", id: "n1", text: "Draft" });
+});
+```
+
+The synchronous `optimistic` function may run repeatedly. Read through `get`, `getMany`, and `list`, and write through `upsert`, `update`, and `delete` on the collections returned by `tx.at(State, params)`. Reads see confirmed rows, earlier pending mutations, and the current run's writes. A missing row makes `update` skip the patch. A throwing run contributes no writes, and the engine records what it threw in `status.lastFailure` as a `Sync.Failure` that names the mutation. A `tx.at` for a State that is missing from `Sync.layer` throws such a failure.
+
+A typed error accepted by the mutation's required `error` schema is a refusal, and its optimistic rows revert at once. Use `Schema.Never` for a mutation that the server never refuses. Other typed errors are retried with the original `txid`. Use that id as an idempotency key in the write API. While a retry is pending, the transaction is `unknown` and its optimistic rows stay visible. Exhausting retries removes the optimistic changes and returns `Sync.Failure`.
+
+## Run the engine
+
+Provide the State services for the group to `Sync.layer({ streams, retry?, linger? })`. Use `retry.send` to change the send schedule, which defaults to five exponential retries starting at 100 ms. `retry.follow` defaults to unbounded exponential retries starting at 200 ms with jitter and a 30-second cap. `linger` defaults to zero and controls how long the engine retains idle entries and replicas.
+
+- `watch(query, args)` yields the first result after all input streams catch up. Each result contains `rows`, the server `offsets` under the overlay, and `pending` for writes to the collections this query reads.
+- `entry(query, args)` gives you `results`, an optional `current` snapshot, and an idempotent `release` effect. Matching acquires share one circuit. `watch` releases its acquire when the stream scope closes. `entry` fails with `Sync.Failure` when the query reads a State that is missing from `Sync.layer`.
+- `mutate(mutation, args)` completes after the settling commit. The engine owns the send. Interrupting a caller leaves the mutation running.
+- `status` reports replica offsets, catch-up, pending states (`sending`, `sent`, or `unknown`), and the latest engine failure. `lastFailure` is never cleared and carries no time or txid, so compare it by identity to see a new failure. During a retryable read failure the engine reports offline and retains the last results and pending writes. A successful read restores online.
+- A terminal follower failure fails the entries on that replica and each pending mutation that holds a segment on it. A failed handle keeps its failure until it is released. The next `entry` or `watch` for the same query and args opens a new replica and follower, even while failed handles are still held.
+- `commits` yields one `Sync.Commit` when a transition changes results, pending transactions, connectivity, or offsets. A commit has its `seq`, the `key` of each entry handle in `changed` with a new result or failure, the `pending` txids, and the replica `offsets`. `settled` waits for transitions already running or queued.
+
+## Confirm a write
+
+Return `Sync.token(address, appendResult)` when a write appends to a Streamsy stream. The token pairs the stream id with the offset after the append. `Sync.Token` and `Sync.token` re-export [`Streamsy.Token` and `Streamsy.token`](/docs/reference/core/streamsy#streamsytoken-and-streamsytoken) from `@streamsy/core`, so a server can answer a token without depending on `@streamsy/sync`. Each replica implicitly tracks its own applied offset. For an event stream read through a projection, declare a collection with `Streamsy.frontier` in the State output and use [`frontier: true`](/docs/projections/outputs#frontier-rows) on the projection. The replica learns the input offsets from those rows.
+
+A mutation keeps a segment for each replica it reads or writes. With one token or several, a segment drops once every token known to that replica has reached its offset. A replica that knows none retains a segment it wrote and releases a segment it only read. The mutation settles after all its segments drop.
+
+A replica can only know a token for its own stream, or for another stream through a `Streamsy.frontier` collection. When every confirmation in the answer is a token for another stream and the State of a written replica declares no frontier collection, that segment could never drop. The mutation then fails with a `Sync.Failure` that names the missing collection, and its optimistic rows revert.
+
+Return `Sync.Txid.make({ txid })` to confirm from a State change carrying the same `headers.txid`. The replica can see the change before or after the reply. A replica that has yet to see that id treats it as unknown. Return `void` only when the write is already visible, since it releases every segment immediately.
+
+A `Txid` cannot confirm through a [`View.circuit` that publishes frontier rows](/docs/views/declare-and-run#publish-frontier-rows). The circuit's rows carry `txid: unit.key`, not the writer's txid. Answer a token for such a stream.
+
+## Limits
+
+Collection schemas must be JSON-identity: a row's decoded value must equal its JSON value. Replica rows are decoded values, as in `View.live`, so a transformation such as a date puts non-JSON values into the local circuits and into the overlay's row comparison.
+
+## Test in memory
+
+Import `Sync` from `@streamsy/sync/testing` and provide `Sync.layerMemory({ streams })` to your test. The layer provides both the engine and the group's State services on one in-process host. Create streams and append rows through those services. With an entry open, `yield* engine.settled` also waits for the active streams to reach their captured memory-host tails, so you can read the updated result from the entry's `current` effect.

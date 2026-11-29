@@ -5,7 +5,7 @@ description: Incrementally maintain derived Durable State collections with decla
 
 `@streamsy/views` maintains derived [Durable State](/docs/streams/durable-state) collections incrementally. A circuit consumes input State pages, updates indexed operator state, appends changed output rows, and saves its checkpoint in one owner transaction.
 
-Views supports [SQLite](/docs/views/sqlite) (Bun and Cloudflare Durable Objects), [Postgres](/docs/views/postgres), and [MySQL](/docs/views/mysql) for SQL operator state, plus a [memory host](/docs/views/memory) that keeps operator state in the heap. Use [`View.live`](/docs/views/live) to read committed snapshots in a browser or any Effect client without output streams.
+Views supports [SQLite](/docs/views/sqlite) (Bun and Cloudflare Durable Objects), [Postgres](/docs/views/postgres), and [MySQL](/docs/views/mysql) for SQL operator state, plus a [memory host](/docs/views/memory) that keeps operator state in the heap. Use [`View.live`](/docs/views/live) to read committed snapshots in a browser or any Effect client without output streams. Use [`View.local`](/docs/views/local) to update views directly from rows your application holds.
 
 ## Install
 
@@ -92,13 +92,16 @@ Supported relational operators and features:
 - `View.routed` to route one circuit binding's output rows across multiple streams
 - binding parameter expressions via `views: (params) => ({ ... })`
 
-Features outside the current scope include `avg`, `distinct`, fact folds, dynamic parameters-as-data, frontier rows, and `old_value` on emitted upserts.
+Fixed circuit outputs can publish [frontier rows](/docs/views/declare-and-run#publish-frontier-rows) alongside derived State rows.
+
+Features outside the current scope include `avg`, `distinct`, fact folds, dynamic parameters-as-data, and `old_value` on emitted upserts.
 
 ## Next
 
 - [Build relations](/docs/views/relations) — operators, expressions, and `View.fn`
 - [Declare and run a circuit](/docs/views/declare-and-run) — State classes, `View.circuit`, and routed outputs
 - [Read live snapshots](/docs/views/live) — scoped in-memory reads with `View.live`
+- [Maintain local views](/docs/views/local) — transactional updates with `View.local`
 - [Lifecycle and rebuilds](/docs/views/lifecycle) — generations, side-by-side cutovers, and retirement
 - [Ordering and limits](/docs/views/ordering-and-limits) — UTF-16 order, `maxAffectedKeys`, faults, and scope
 - Hosts: [SQLite](/docs/views/sqlite), [Postgres](/docs/views/postgres), [MySQL](/docs/views/mysql), and [Memory](/docs/views/memory)
