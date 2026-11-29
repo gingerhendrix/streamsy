@@ -1,8 +1,9 @@
-import { MemoryStorage, Streamsy } from "@streamsy/core";
+import { Streamsy } from "@streamsy/core";
 import { Comment, Issue, Project } from "@streamsy/issue-tracker-demo-contract/state-schema";
-import { CheckpointStore } from "@streamsy/projection";
+import { CheckpointStore, StateTable, Transaction } from "@streamsy/projection";
 import { BunStorage } from "@streamsy/storage/bun";
 import { Effect, Layer, Option, Schema } from "effect";
+import { SqlClient } from "effect/sql";
 import { ServerConfig } from "./config.ts";
 import { WorkspaceEvent } from "./events.ts";
 
@@ -45,20 +46,27 @@ export class WorkspaceRegistry extends Streamsy.json<WorkspaceRegistry>()(
 export const streams = Streamsy.group(WorkspaceEvents, Workspaces, WorkspaceRegistry);
 
 /**
- * SQLite when `ISSUE_TRACKER_DB` is set, otherwise a process-local memory store.
- * `CheckpointStore.layer` keeps the projection checkpoints on the same owner, so
- * a checkpoint and the State rows it wrote commit together, and a restart with
- * a database path resumes each projection where it stopped.
+ * SQLite in `ISSUE_TRACKER_DB` when it is set, otherwise an in-memory SQLite
+ * database. The read model reads its rows back from a `StateTable`, which needs
+ * SQLite, so the server has no memory store. `CheckpointStore.layer` and
+ * `Transaction.layer` keep the projection checkpoints on the same owner, so a
+ * checkpoint and the State rows it wrote commit together, and a restart with a
+ * database path resumes each projection where it stopped.
  */
 export const StorageLive = Layer.unwrap(
   Effect.map(ServerConfig, ({ databasePath }) =>
-    CheckpointStore.layer.pipe(Layer.provideMerge(storage(databasePath))),
+    Layer.mergeAll(CheckpointStore.layer, Transaction.layer).pipe(
+      Layer.provideMerge(storage(Option.getOrElse(databasePath, () => ":memory:"))),
+    ),
   ),
 );
 
-function storage(databasePath: Option.Option<string>) {
-  return Option.match(databasePath, {
-    onNone: () => MemoryStorage.layer(streams),
-    onSome: (filename) => BunStorage.layer(streams, { client: { filename } }),
-  });
+/** Create the read model's StateTable index. Run once when storage is built. */
+const migrateReadModel = Effect.flatMap(SqlClient.SqlClient, StateTable.migrate);
+
+/** A Bun SQLite store in `filename`, with the read model's table index. */
+export function storage(filename: string) {
+  return Layer.effectDiscard(migrateReadModel).pipe(
+    Layer.provideMerge(BunStorage.layer(streams, { client: { filename } })),
+  );
 }

@@ -1,10 +1,10 @@
-import { Projection } from "@streamsy/projection";
+import { CheckpointStore, Projection } from "@streamsy/projection";
 import { it } from "@effect/vitest";
 import { expect, test } from "vitest";
-import { Array, Effect } from "effect";
+import { Array, Effect, Option } from "effect";
 import { mainWorkspaceSeed } from "../../server/decide.ts";
 import { WorkspaceEvent } from "../../server/events.ts";
-import { project, readModel } from "../../server/read-model.ts";
+import { issueIds, project, projectBatch, readModel } from "../../server/read-model.ts";
 import { WorkspaceEvents, Workspaces } from "../../server/streams.ts";
 import {
   createdAt,
@@ -63,9 +63,33 @@ test("an edit of an unknown issue writes nothing", () => {
   expect(project({}, moved)).toEqual([{}, []]);
 });
 
+test("one unit sees its own writes: a create and a rename of the same issue", () => {
+  const renamed = IssueRenamed.make({
+    issueId: "issue_a",
+    title: "Second",
+    at: later,
+    txid: editTxid,
+  });
+
+  expect(issueIds([created, renamed])).toEqual(["issue_a"]);
+  expect(
+    Array.map(projectBatch({}, [created, renamed]), (change) =>
+      "value" in change ? change.value : undefined,
+    ),
+  ).toEqual([
+    expect.objectContaining({ id: "issue_a", title: "First" }),
+    expect.objectContaining({ id: "issue_a", title: "Second", updatedAt: later }),
+  ]);
+});
+
+test("a batch edit of an unknown issue writes nothing", () => {
+  const moved = IssueStatusChanged.make({ issueId: "nope", status: "done", at: later, txid });
+  expect(projectBatch({}, [moved])).toEqual([]);
+});
+
 it.live("the projection writes the base app's rows to the State stream, once", () =>
   Effect.gen(function* () {
-    const { first, again } = yield* Effect.gen(function* () {
+    const { first, again, state } = yield* Effect.gen(function* () {
       const events = yield* WorkspaceEvents;
       yield* events.create({ workspaceId });
       yield* (yield* Workspaces).create({ workspaceId });
@@ -79,8 +103,13 @@ it.live("the projection writes the base app's rows to the State stream, once", (
       const once = yield* stateChanges(workspaceId);
       // A second run starts from the checkpoint and writes nothing.
       yield* Projection.run(rows);
+      const stored = yield* (yield* CheckpointStore).load(rows);
 
-      return { first: once, again: yield* stateChanges(workspaceId) };
+      return {
+        first: once,
+        again: yield* stateChanges(workspaceId),
+        state: Option.map(stored.record, (record) => record.state),
+      };
     }).pipe(withLayer(MemoryHost));
 
     expect(Array.map(first, (change) => change.type)).toEqual([
@@ -104,5 +133,7 @@ it.live("the projection writes the base app's rows to the State stream, once", (
     ]);
     expect(Array.every(edits, (change) => change.headers.timestamp === later)).toBe(true);
     expect(again).toHaveLength(first.length);
+    // The rows live in the StateTable, so the checkpoint state stays null however many issues there are.
+    expect(state).toEqual(Option.some("null"));
   }),
 );

@@ -1,4 +1,5 @@
-import { CheckpointStore, Projection, ProjectionRetry } from "@streamsy/projection";
+import { CheckpointStore, Projection, ProjectionRetry, Transaction } from "@streamsy/projection";
+import { SqlClient } from "effect/sql";
 import { Cause, Context, Effect, FiberMap, Layer, Stream } from "effect";
 import { readModel } from "./read-model.ts";
 import { WorkspaceEvents, Workspaces } from "./streams.ts";
@@ -18,7 +19,9 @@ export const ProjectionWatchersLive = Layer.effect(
     // The layer scope owns every runner, so they stop before storage closes.
     const runners = yield* FiberMap.make<string>();
 
-    const context = yield* Effect.context<CheckpointStore | WorkspaceEvents | Workspaces>();
+    const context = yield* Effect.context<
+      CheckpointStore | Transaction | SqlClient.SqlClient | WorkspaceEvents | Workspaces
+    >();
 
     const retry = yield* ProjectionRetry;
 
