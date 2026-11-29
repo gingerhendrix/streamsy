@@ -1,4 +1,3 @@
-/* oxlint-disable effecttsgo/strict-effect-provide -- Test fixtures select SQL assertions when a SQL reader is present. */
 import { CommitBoundary, MemoryStorage, Streamsy } from "@streamsy/core";
 import { CheckpointStore, StateTable, StateTableBackend, Transaction } from "@streamsy/projection";
 import { Array, Effect, Layer, Option, Order } from "effect";
@@ -17,9 +16,12 @@ export type Fixture = SqlFixture | typeof memory;
 export const memoryHost = <const Keys extends readonly Streamsy.Any[]>(
   group: Streamsy.Group<Keys>,
 ) =>
-  Layer.mergeAll(CheckpointStore.layer, Transaction.layer, ViewBackend.layerMemory).pipe(
-    Layer.provideMerge(MemoryStorage.layer(group, { readLimit: 200 })),
-  );
+  Layer.mergeAll(
+    CheckpointStore.layer,
+    Transaction.layer,
+    ViewBackend.layerMemory,
+    StateTableBackend.layerMemory,
+  ).pipe(Layer.provideMerge(MemoryStorage.layer(group, { readLimit: 200 })));
 
 export const circuitHost = <const Keys extends readonly Streamsy.Any[]>(
   fixture: Fixture,
@@ -87,20 +89,3 @@ export const migrateViews = Effect.flatMap(Effect.serviceOption(SqlClient.SqlCli
 export const migrateReader = Effect.flatMap(Effect.serviceOption(SqlClient.SqlClient), (sql) =>
   Option.isSome(sql) ? StateTable.migrate(sql.value) : Effect.void,
 );
-
-export const readSql = <A, E, R>(run: Effect.Effect<A, E, R>) =>
-  Effect.gen(function* () {
-    const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
-    const tx = yield* Effect.serviceOption(Transaction);
-    const backend = yield* Effect.serviceOption(StateTableBackend);
-
-    if (Option.isNone(sql) || Option.isNone(tx) || Option.isNone(backend)) return Option.none();
-
-    return Option.some(
-      yield* run.pipe(
-        Effect.provideService(SqlClient.SqlClient, sql.value),
-        Effect.provideService(Transaction, tx.value),
-        Effect.provideService(StateTableBackend, backend.value),
-      ),
-    );
-  });

@@ -8,7 +8,6 @@ import {
   memoryDump,
   migrateReader,
   migrateViews,
-  readSql,
   type Fixture,
 } from "../support/memory.ts";
 import { DurableState, StreamAddress, Streamsy, ZERO_OFFSET } from "@streamsy/core";
@@ -188,15 +187,10 @@ const resultRows = <C extends keyof typeof Results.collections>(
 ) =>
   Effect.gen(function* () {
     const table = Table.at(address);
-    const rows = yield* readSql(Projection.run(table).pipe(Effect.andThen(table.list(collection))));
+    yield* Projection.run(table);
+    const rows = yield* table.list(collection);
 
-    if (Option.isSome(rows))
-      return new Map(Array.map(rows.value.rows, ({ key, value }) => [key, value] as const));
-
-    const { items } = yield* (yield* Results).collect(address);
-    const materialized = DurableState.materialize(DurableState.materialized(Results), items);
-
-    return materialized.rows[collection];
+    return new Map(Array.map(rows.rows, ({ key, value }) => [key, value] as const));
   });
 
 const checkRecompute = (
@@ -270,17 +264,9 @@ const NumericTable = StateTable.define(NumericResult);
 
 const numericIds = Effect.gen(function* () {
   const table = NumericTable.at({ generation: 1 });
-  const rows = yield* readSql(Projection.run(table).pipe(Effect.andThen(table.list("row"))));
+  yield* Projection.run(table);
 
-  if (Option.isSome(rows)) return Array.map(rows.value.rows, ({ value }) => value.id);
-
-  const { items } = yield* (yield* NumericResult).collect({ generation: 1 });
-  const materialized = DurableState.materialize(DurableState.materialized(NumericResult), items);
-
-  return Array.sort(
-    Array.map(Array.fromIterable(materialized.rows.row.values()), ({ id }) => id),
-    Order.Number,
-  );
+  return Array.map((yield* table.list("row")).rows, ({ value }) => value.id);
 });
 
 const numericUpsert = (id: number, n: number) => DurableState.upsert("row", { id, n });
@@ -392,9 +378,7 @@ export function registerLifecycle(fixture: Fixture) {
       const recomputed = yield* checkRecompute(second, [order, small], changedViews);
       expect([...recomputed.goldOrder.keys()]).toEqual(["o1"]);
       expect(yield* output.collect(first)).toEqual(oldStream);
-      const rerun = yield* readSql(Projection.run(Table.at(first)));
-
-      if (Option.isSome(rerun)) expect(rerun.value.units).toBe(0);
+      expect((yield* Projection.run(Table.at(first))).units).toBe(0);
       expect(yield* resultRows(first, "goldOrder")).toEqual(before);
 
       for (const name of Record.keys(Results.collections))

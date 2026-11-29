@@ -1,7 +1,7 @@
 /* oxlint-disable anti-slop-effect/no-service-constructor-imports -- The suite constructs its isolated engine or test scheduler. */
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each test is an entry point with its own in-memory host. */
 import { expect, it } from "@effect/vitest";
-import { Array, Context, Effect, Layer, Option, Order, Schedule, Schema } from "effect";
+import { Array, Context, Effect, Layer, Option, Schedule, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { SqlClient } from "effect/sql";
 import {
@@ -9,7 +9,6 @@ import {
   memoryDump,
   migrateReader,
   migrateViews,
-  readSql,
   type Fixture,
 } from "../support/memory.ts";
 import { DurableState, Streamsy, ZERO_OFFSET } from "@streamsy/core";
@@ -170,24 +169,10 @@ const planHashes = Effect.gen(function* () {
 const resultRows = (params: { readonly minimum: number; readonly generation: number }) =>
   Effect.gen(function* () {
     const table = Table.at(params);
-    const rows = yield* readSql(Projection.run(table).pipe(Effect.andThen(table.list("row"))));
+    yield* Projection.run(table);
+    const rows = yield* table.list("row");
 
-    if (Option.isSome(rows))
-      return new Map(Array.map(rows.value.rows, ({ key, value }) => [key, value]));
-
-    const history = yield* (yield* Results).collect(params);
-
-    const materialized = DurableState.materialize(
-      DurableState.materialized(Results),
-      history.items,
-    );
-
-    return new Map(
-      Array.sort(
-        [...materialized.rows.row],
-        Order.mapInput(Order.String, (entry: readonly [string, typeof Result.Type]) => entry[0]),
-      ),
-    );
+    return new Map(Array.map(rows.rows, ({ key, value }) => [key, value]));
   });
 
 export function registerApi(fixture: Fixture) {
@@ -328,16 +313,8 @@ export function registerApi(fixture: Fixture) {
         expect((yield* resultRows(outputParams)).size).toBe(3);
         const mirror = yield* Mirror;
         const table = MirrorTable.at(outputParams);
-        const rows = yield* readSql(Projection.run(table).pipe(Effect.andThen(table.list("row"))));
-
-        const count = Option.isSome(rows)
-          ? rows.value.rows.length
-          : DurableState.materialize(
-              DurableState.materialized(Mirror),
-              (yield* mirror.collect(outputParams)).items,
-            ).rows.row.size;
-
-        expect(count).toBe(4);
+        yield* Projection.run(table);
+        expect((yield* table.list("row")).rows.length).toBe(4);
         yield* TestClock.adjust(100);
         const wake = yield* Projection.run(declaration.at(params));
         expect(wake).toMatchObject({ units: 1, items: 0, wakeAt: Option.none() });
