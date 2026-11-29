@@ -27,18 +27,18 @@ A circuit compiles one or more relational views into a single transactional `Pro
 4. The circuit coalesces the resulting row changes and appends at most one change per collection and key pair to each generation-addressed output stream, carrying `txid: unit.key`.
 5. Operator state, plan metadata, output appends, and the input checkpoint commit together in the storage owner's transaction.
 
-When a unit produces no net output changes, the circuit appends no output messages and still advances its checkpoint.
+When a unit produces no net output changes, the circuit appends no output messages and still advances its checkpoint (unless `frontier: true` publishes frontier rows for advanced inputs).
 
 ## Where Views sits among projections
 
 Streamsy offers four layers for deriving and indexing data. Choose the smallest one that fits your workload.
 
-| Layer                   | Constructor or API                                                | What it does                                                                                                                                                                                                  |
-| ----------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Hand-written projection | `Projection.fold`, `emit`, `mapAccum`, `mapAccumBatch`, `process` | Runs custom entry or batch handlers over JSON or State streams, keeping a checkpoint value or writing custom SQL tables. See [Projections](/docs/projections)                                                 |
-| Keyed fold              | `FoldByKey.process`                                               | Folds input records into one State collection, loading previous rows from the output's `StateTable`. Good for event-to-row state machines. See [Keyed folds](/docs/projections/fold-by-key)                   |
-| State table             | `StateTable.define`                                               | Indexes an existing State stream in SQL tables for `get`, `getMany`, and `list` reads by key. Does not join, filter, aggregate, or rank across collections. See [State tables](/docs/projections/state-table) |
-| View circuit            | `View.circuit`                                                    | Maintains joins, filters, projections, grouped aggregates, bounded top-N, unions, and ancestor closures over State collections incrementally, writing derived State streams                                   |
+| Layer                   | Constructor or API                                                | What it does                                                                                                                                                                                                                                            |
+| ----------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Hand-written projection | `Projection.fold`, `emit`, `mapAccum`, `mapAccumBatch`, `process` | Runs custom entry or batch handlers over JSON or State streams, keeping a checkpoint value or writing custom SQL tables. See [Projections](/docs/projections)                                                                                           |
+| Keyed fold              | `FoldByKey.process`                                               | Folds input records into one State collection, loading previous rows from the output's `StateTable`. Good for event-to-row state machines. See [Keyed folds](/docs/projections/fold-by-key)                                                             |
+| State table             | `StateTable.define`                                               | Indexes an existing State stream in SQL tables or on a memory host (`StateTableBackend`) for `get`, `getMany`, and `list` reads by key. Does not join, filter, aggregate, or rank across collections. See [State tables](/docs/projections/state-table) |
+| View circuit            | `View.circuit`                                                    | Maintains joins, filters, projections, grouped aggregates, bounded top-N, unions, and ancestor closures over State collections incrementally, writing derived State streams                                                                             |
 
 Output streams written by a circuit are normal State streams. Readers can materialize them directly or index them with `StateTable.define`.
 

@@ -110,7 +110,7 @@ const host = Projection.attach(WorkspaceTable, { durable: true }).pipe(
 
 The table binding uses `Commit.transaction`. Compose `Transaction.layer` and `StateTableBackend.layerSql` over the storage and retain its `SqlClient` with `Layer.provideMerge`. `StateTableBackend` chooses where the rows live: `layerSql` keeps them in the storage database, and `layerMemory` keeps them in the heap of a `MemoryStorage` host. A table or a keyed fold on a host without `StateTableBackend` does not compile.
 
-On a Durable Object, run `migrate` in the object's `layer` and pass `ProjectionWakeup.attach(WorkspaceTable)` in `wakeups`. See [Projections on Cloudflare](/docs/servers/cloudflare/alarms#projections).
+On a Durable Object, run `migrate` and provide `Transaction.layer` and `StateTableBackend.layerSql` in the object's `layer`, and pass `ProjectionWakeup.attach(WorkspaceTable)` in `wakeups`. See [Projections on Cloudflare](/docs/servers/cloudflare/alarms#projections).
 
 ## Read rows
 
@@ -188,7 +188,7 @@ The first release has no filter and no secondary index. To find rows by a field 
 
 ## Sync
 
-`table.sync()` applies the stream from the head of the table to the tail of the stream, in the caller's transaction. It writes through the host's `StateTableBackend`: the storage owner’s `SqlClient`, or the memory owner's heap. Call it inside a `Commit.transaction` unit or wrap it in `Transaction.withTransaction`. With no transaction open on that client, or on a memory host outside the owner's transaction on the calling fiber, `sync`, a table run, `rebuild` and `clear` fail with phase `process` and reason `unsupported-composition`. `sync` moves the head of the table and never writes the checkpoint of the table binding, so it can run beside an attached table. A read after `sync` in the same transaction sees every write that came before it:
+`table.sync()` applies the stream from the head of the table to the tail of the stream, in the caller's transaction. It writes through the host's `StateTableBackend`: the storage owner's `SqlClient`, or the memory owner's heap. Call `sync` inside a `Commit.transaction` unit or wrap it in `Transaction.withTransaction`; without an open transaction on that owner (or on a forked fiber on a memory host), `sync` fails with phase `process` and reason `unsupported-composition`. Table runs, `rebuild`, and `clear` open `Transaction` themselves, and hit `unsupported-composition` only if `StateTableBackend` does not share that transaction's owner (or on a forked memory fiber). `sync` moves the head of the table and never writes the checkpoint of the table binding, so it can run beside an attached table. A read after `sync` in the same transaction sees every write that came before it:
 
 ```ts
 // @filename: streams.ts

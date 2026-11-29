@@ -1,10 +1,6 @@
 # @streamsy/sync
 
-**Experimental.** Optimistic sync engine over Streamsy Durable State streams and local views. Follows State streams, replays pending mutations until server confirmation, and includes an Effect UI adapter (`@streamsy/sync/effect-ui`).
-
-```sh
-bun add @streamsy/sync @streamsy/core @streamsy/views effect
-```
+**Experimental — not yet published to npm.** Optimistic sync engine over Streamsy Durable State streams and local views. Follows State streams, replays pending mutations until server confirmation, and includes an Effect UI adapter (`@streamsy/sync/effect-ui`). Currently held out of npm publishing until `@effect/ui` has an npm release.
 
 ## Documentation
 

@@ -1381,7 +1381,7 @@ same<Flat<ReturnType<Shown>>, Flat<ReturnType<Real>>>(true);
 
 `mapAccum` declares a projection that keeps a state value and emits output items for each entry. The runner calls the `mapAccum` handler once for each entry, with the state that the previous call returned. The handler returns `[state, emits]`, or an Effect of it.
 
-`state` follows the rules of [`Projection.fold`](#projectionfold), and `outputs` and `emits` follow the rules of [`Projection.emit`](#projectionemit). `commit` is required. Use `Commit.producer`, `Commit.transaction` or a custom commit that accepts the handler result.
+`state` follows the rules of [`Projection.fold`](#projectionfold), and `outputs`, `frontier`, and `emits` follow the rules of [`Projection.emit`](#projectionemit). `commit` is required. Use `Commit.producer`, `Commit.transaction` or a custom commit that accepts the handler result.
 
 ### `Projection.mapAccumBatch`
 

@@ -25,7 +25,7 @@ Each row of this table is one append. Every append sets `Stream-Seq`, and each i
 
 The generation starts at 1 and rises by one on each new snapshot. Phase 0 is a snapshot and phase 1 is a commit. Each value sorts after the one before it, so a server refuses a redelivered commit as a sequence conflict. The connector reads that conflict as a duplicate. See [Acknowledgement and redelivery](/docs/postgres-cdc/recovery#acknowledgement-and-redelivery).
 
-A snapshot copies the tables in pages of `pageSize` rows, 1000 by default, under `REPEATABLE READ READ ONLY` with the slot's exported snapshot. Readers see empty state after `snapshot-start`, partial state while pages arrive, and the complete copy at `snapshot-end`. `snapshot-end` removes each row that the snapshot did not copy.
+A snapshot copies the tables in pages of `pageSize` rows, 1000 by default, under `REPEATABLE READ READ ONLY` with the slot's exported snapshot. On an initial snapshot (or after a `reset`), readers see empty state after `snapshot-start`, partial state while pages arrive, and the complete copy at `snapshot-end`. On a re-snapshot without `reset`, previously visible rows stay visible while pages arrive, and `snapshot-end` removes each row that the new snapshot did not copy.
 
 Without a frontier collection, a commit with no change to a published table appends nothing.
 
@@ -59,7 +59,7 @@ The connector builds a JSON object with one field for each column, applies the t
 | `int2`, `int4`, `float8`, `bool`, `text`, `uuid`, `json`, `jsonb`, `int4[]` | The JSON value                                                                                                      |
 | `int8`, `numeric`                                                           | Decimal text, for example `"9007199254740993"`                                                                      |
 | `timestamp`, `timestamptz`                                                  | ISO text, for example `"2026-11-27T10:00:00.000Z"`                                                                  |
-| `date`                                                                      | `"YYYY-MM-DD"`. An infinite date is `"infinity"`                                                                    |
+| `date`                                                                      | `"YYYY-MM-DD"`. An infinite date is `"infinity"` or `"-infinity"`                                                   |
 | `time`                                                                      | `"HH:MM:SS"`, with up to 6 fractional digits when they are not zero, for example `"10:11:12.0405"`                  |
 | `timetz`                                                                    | `"HH:MM:SS+HH:MM"`, for example `"10:11:12+02:00"`                                                                  |
 | `interval`                                                                  | ISO 8601 duration as Postgres prints it with `IntervalStyle = iso_8601`, for example `"P1DT2H"` or `"P1Y-1DT1.25S"` |
@@ -68,8 +68,8 @@ The connector builds a JSON object with one field for each column, applies the t
 
 These values have no JSON form, and a row that holds one fails with `RowDecodeFailed`:
 
-- arrays of `time`, `interval` or `bytea`;
-- an infinite `timestamp`;
+- arrays of `int8`, `timestamp`, `timestamptz`, `time`, `interval`, or `bytea`;
+- an infinite `timestamp` or `timestamptz`, or a non-finite `float4` or `float8` (`NaN`, `Infinity`, `-Infinity`);
 - any other value that is not JSON.
 
 `RowDecodeFailed` also covers a `map` that throws and a row that the collection schema rejects. It names the table, and the column when the failure has one. The connector stops before it appends the row's transaction.
@@ -105,6 +105,6 @@ COMMIT;
 
 This is the confirmation rule in this release. A transaction that changes no published row never confirms this way.
 
-With [`@streamsy/sync`](/docs/sync#confirm-a-write), answer the write with `Sync.Txid.make({ txid })`, where `txid` is the value of `pg_current_xact_id()::xid::text`. The replica must read the connector's output directly. A [`View.circuit`](/docs/views/declare-and-run#publish-frontier-rows) writes its rows with its unit key as `txid`, so a `Sync.Txid` does not confirm through a circuit.
+To match by `txid`, read the connector's output stream directly and check `headers.txid`. A [`View.circuit`](/docs/views/declare-and-run#publish-frontier-rows) writes its derived rows with its unit key as `txid`, so a Postgres `txid` does not confirm through a circuit. (The experimental, not-yet-published [`@streamsy/sync`](/docs/sync#confirm-a-write) engine accepts `Sync.Txid.make({ txid })` on a direct reader of the connector's output.)
 
-An LSN token does not confirm promptly. As a [`Streamsy.Token`](/docs/reference/core/streamsy#streamsytoken-and-streamsytoken), the token is `{ stream: <source>, offset: <LSN as 16 hex digits> }`, and the connector's frontier row with the same `stream` confirms it, on a replica that declares the frontier collection. An LSN read with `pg_current_wal_insert_lsn()` after `COMMIT` is at or past the transaction's commit end LSN. On a quiet database the two are equal, and the commit's own frontier row confirms it. When other WAL was written in between, the token confirms only when the next decoded commit appends its frontier row. The connector writes no frontier row while the database is idle, and the package has no token helper.
+An LSN token does not confirm promptly. As a [`Streamsy.Token`](/docs/reference/core/streamsy#streamsytoken-and-streamsytoken), the token is `{ stream: <source>, offset: <LSN as 16 hex digits> }`, and a reader that declares the frontier collection can compare it against the frontier row with the same `stream`. An LSN read with `pg_current_wal_insert_lsn()` after `COMMIT` is at or past the transaction's commit end LSN. On a quiet database the two are equal, and the commit's own frontier row confirms it. When other WAL was written in between, the token confirms only when the next decoded commit appends its frontier row. The connector writes no frontier row while the database is idle, and the package has no token helper.

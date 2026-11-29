@@ -141,7 +141,7 @@ declare function routed<
 
 Wraps a `Relation` for an output declared with `Projection.perGeneration(StateClass, param, { routeBy: [...] })`. `by` must return an expression (`string`, finite `number`, or `boolean`) for every parameter listed in `routeBy` with matching decoded types. Pass `row` when the emitted JSON object row is nested inside the relation row.
 
-Passing a `RoutedView` to a non-routed circuit output or to `View.live` throws `RangeError`. See [Route output rows](/docs/views/declare-and-run#route-output-rows).
+Passing a `RoutedView` to a non-routed circuit output, to `View.live`, or to `View.local` throws `RangeError`. See [Route output rows](/docs/views/declare-and-run#route-output-rows).
 
 ### `View.circuit`
 
@@ -211,21 +211,22 @@ Open a reader outside any transaction. A terminal startup or follower fault fail
 
 ### `View.local`
 
-`View.local({ id, params?, views })` returns a `LocalDefinition<C, V>`. Supply a record of named relations or a function from typed parameter expressions to that record. As with `View.live`, the parameter codecs must cover the input declarations' parameters. A routed relation or missing input parameter throws `RangeError`. An invalid compiled plan throws `PlanCheckFailed`.
+`View.local({ id, params?, views })` returns a [`LocalDefinition<C, V>`](#localhost-localdefinition-and-localcircuit). Supply a record of named relations or a function from typed parameter expressions to that record. As with `View.live`, the parameter codecs must cover the input declarations' parameters. A routed relation or missing input parameter throws `RangeError`. An invalid compiled plan throws `PlanCheckFailed`. `View.local` has no `maxAffectedKeys` option.
 
-| Member                         | Result                                                             | Behavior                                                                                          |
-| ------------------------------ | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
-| `open(host, params, { seed })` | `Effect<LocalCircuit<V>, ViewFault \| ViewDataFault>`              | Seeds an independent circuit from an iterable of current input upserts                            |
-| `seeded`                       | `readonly LocalOutputChange[]`                                     | Keyed changes produced by opening the circuit                                                     |
-| `apply(changes)`               | `Effect<readonly LocalOutputChange[], ViewFault \| ViewDataFault>` | Applies an array of `LocalInputChange` and returns the output changes                             |
-| `rows()`                       | Read-only arrays keyed by the declared view names                  | Returns each view's committed rows in encoded key order, with the row type inferred from the view |
-| `close`                        | `Effect<void, ViewFault \| ViewDataFault>`                         | Clears the circuit's operator state and published rows on commit                                  |
+| Interface         | Member                         | Result                                                             | Behavior                                                                                                    |
+| ----------------- | ------------------------------ | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| `LocalDefinition` | `id`                           | `string`                                                           | Declaration identifier used to namespace opened circuits                                                    |
+| `LocalDefinition` | `open(host, params, { seed })` | `Effect<LocalCircuit<V>, ViewFault \| ViewDataFault>`              | Seeds an independent circuit from an iterable of current input upserts                                      |
+| `LocalCircuit`    | `seeded`                       | `readonly LocalOutputChange[]`                                     | Keyed changes produced by opening the circuit                                                               |
+| `LocalCircuit`    | `apply(changes)`               | `Effect<readonly LocalOutputChange[], ViewFault \| ViewDataFault>` | Applies an array of `LocalInputChange` and returns the output changes; fails with `ViewFault` after `close` |
+| `LocalCircuit`    | `rows()`                       | Read-only arrays keyed by the declared view names                  | Returns each view's committed rows in encoded key order, with the row type inferred from the view           |
+| `LocalCircuit`    | `close`                        | `Effect<void, ViewFault \| ViewDataFault>`                         | Idempotently clears the circuit's operator state and published rows on commit                               |
 
-A `LocalInputChange` contains `state`, `collection`, `kind`, and a string `key`. State is the key of the declaration passed to `View.from`. A `LocalOutputChange` contains `view`, `kind`, and a `key` that is a string, finite number, boolean, or a read-only array of those values. For both types, an upsert has a JSON object `value` and a delete omits it.
+A `LocalInputChange` contains `state`, `collection`, `kind`, and a string `key`. `state` is the key of the declaration passed to `View.from`. A `LocalOutputChange` contains `view`, `kind`, and a `key` that is a string, finite number, boolean, or a read-only array of those values. For both types, an upsert has a JSON object `value` and a delete omits it.
 
 ### `View.localHost`
 
-`View.localHost` is an `Effect<LocalHost, never, Scope>`. Each acquisition creates a fresh host. `host.transaction(body)` preserves the body's success, error, and service types. Run circuit writes on the calling fiber in this transaction. Writes and published rows commit together, and a failed transaction rolls them back. Calls outside the owning draft fail with `ViewFault` with the enlist failure as its cause. Scope closure releases the host and its circuits. See [Maintain local views](/docs/views/local).
+`View.localHost` is an `Effect<LocalHost, never, Scope>`. Each acquisition creates a fresh host. `host.transaction(body)` preserves the body's success, error, and service types. Run circuit writes on the calling fiber in this transaction. Writes and published rows commit together, and a failed transaction rolls them back. Calls outside the owning draft fail with `ViewFault` with the enlist failure as its cause. Scope closure releases the host and its circuits; subsequent calls against a closed host fail with `ViewFault` (`"Local Views host is closed"`). See [Maintain local views](/docs/views/local).
 
 ### `View.migrate`
 
@@ -535,6 +536,81 @@ same<LiveReader<Views>, ExportedReader<Views>>(true);
 ```
 
 The snapshot and its rows are read-only. Use a State input's `key` to look up its committed offset. `caughtUp` records completion of the initial replay. Rows within each view are ordered by the encoded relation key. Select a key as a row field when the caller needs it.
+
+### `LocalHost`, `LocalDefinition`, and `LocalCircuit`
+
+```ts
+// ---cut-start---
+import type { StreamRoute } from "@streamsy/core/protocol";
+import type { Effect } from "effect";
+import type {
+  LocalCircuit as ExportedLocalCircuit,
+  LocalDefinition as ExportedLocalDefinition,
+  LocalHost as ExportedLocalHost,
+  LocalInputChange as ExportedLocalInputChange,
+  LocalOutputChange as ExportedLocalOutputChange,
+  Relation,
+  ViewDataFault,
+  ViewFault,
+} from "@streamsy/views";
+import { same } from "./reference-check.ts";
+type JsonScalar = null | boolean | number | string;
+type JsonValue = JsonScalar | JsonObject | readonly JsonValue[];
+type JsonObject = { readonly [name: string]: JsonValue };
+type RowKeyPart = boolean | number | string;
+type RowKey = RowKeyPart | readonly RowKeyPart[];
+// ---cut-end---
+type LocalInputChange = {
+  readonly state: string;
+  readonly collection: string;
+  readonly key: string;
+} & (
+  | { readonly kind: "upsert"; readonly value: JsonObject }
+  | { readonly kind: "delete"; readonly value?: never }
+);
+
+type LocalOutputChange = {
+  readonly view: string;
+  readonly key: RowKey;
+} & (
+  | { readonly kind: "upsert"; readonly value: JsonObject }
+  | { readonly kind: "delete"; readonly value?: never }
+);
+
+interface LocalHost {
+  readonly transaction: <A, E, R>(body: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+}
+
+interface LocalDefinition<
+  C extends StreamRoute.ParamCodecs,
+  V extends Readonly<Record<string, Relation<any, any>>>,
+> {
+  readonly id: string;
+  readonly open: (
+    host: LocalHost,
+    params: StreamRoute.Params<C>,
+    options: { readonly seed: Iterable<Extract<LocalInputChange, { readonly kind: "upsert" }>> },
+  ) => Effect.Effect<LocalCircuit<V>, ViewFault | ViewDataFault>;
+}
+
+interface LocalCircuit<V extends Readonly<Record<string, Relation<any, any>>>> {
+  readonly seeded: readonly LocalOutputChange[];
+  readonly apply: (
+    changes: readonly LocalInputChange[],
+  ) => Effect.Effect<readonly LocalOutputChange[], ViewFault | ViewDataFault>;
+  readonly rows: () => {
+    readonly [K in keyof V]: ReadonlyArray<V[K] extends { readonly rowType?: infer A } ? A : never>;
+  };
+  readonly close: Effect.Effect<void, ViewFault | ViewDataFault>;
+}
+// ---cut-after---
+type Views = { orders: Relation<{ id: string }> };
+same<LocalInputChange, ExportedLocalInputChange>(true);
+same<LocalOutputChange, ExportedLocalOutputChange>(true);
+same<LocalHost, ExportedLocalHost>(true);
+same<LocalDefinition<{}, Views>, ExportedLocalDefinition<{}, Views>>(true);
+same<LocalCircuit<Views>, ExportedLocalCircuit<Views>>(true);
+```
 
 ### `CircuitError`
 

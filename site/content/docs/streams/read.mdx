@@ -137,7 +137,7 @@ const next = (previous: ReadNextResult) =>
 
 In remote SSE mode, `session` returns one batch through its control event. The first batch can be empty and return immediately when the connection starts at the tail. Pass its `nextOffset` and `cursor` to resume.
 
-`session` returns a [`ReadNextResult`](/docs/reference/core/options-and-results#readnextresult) with `messages`, `nextOffset`, `upToDate`, `closed`, `cursor`, and `timedOut`. The messages are raw bytes. `session` does not decode them and does not retry. `timedOut` is `true` when the wait ended with no new messages. Pass `nextOffset` and `cursor` to the next call.
+`session` returns a [`ReadNextResult`](/docs/reference/core/options-and-results#readnextresult) with `messages`, `nextOffset`, `upToDate`, `closed`, `cursor`, and `timedOut`. The messages are raw bytes. `session` does not decode them and does not retry. `timedOut` is `true` on a long-poll timeout or an empty SSE control batch (including the immediate initial control at the tail). Pass `nextOffset` and `cursor` to the next call.
 
 ## Fold
 

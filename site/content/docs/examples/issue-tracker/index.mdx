@@ -40,14 +40,14 @@ The issue tracker is designed as a family of examples built around one shared co
 
 Because both sides program strictly to that contract, **any server variant can pair with any client variant**, and each variant page only covers what changes from the base app:
 
-| Side        | Variant                                                          | What it uses                                                                             |
-| ----------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Base server | **This page**                                                    | Direct Durable State stream as database (`workspaces.decide` + `Serve.mount`)            |
-| Server      | [Event sourced](/docs/examples/issue-tracker/event-sourced)      | Domain event log (`Streamsy.json`) + `Projection.mapAccum` projecting into `Workspaces`  |
-| Base client | **This page**                                                    | React + `@durable-streams/state` (`createStreamDB`) + TanStack DB (`useLiveQuery`)       |
-| Client      | [Foldkit](/docs/examples/issue-tracker/foldkit)                  | Elm architecture on Effect (`Model`, `Message`, `update`, `Subscription`, `Command`)     |
-| Client      | [Foldkit with Views](/docs/examples/issue-tracker/foldkit-views) | Foldkit subscription with a browser-local `View.live` circuit                            |
-| Client      | [Effect Atom](/docs/examples/issue-tracker/atom)                 | `effect/reactivity` + `@effect/atom-react`, `Stream.scan` replica, typed `HttpApiClient` |
+| Side        | Variant                                                          | What it uses                                                                                                  |
+| ----------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Base server | **This page**                                                    | Direct Durable State stream as database (`workspaces.decide` + `Serve.mount`)                                 |
+| Server      | [Event sourced](/docs/examples/issue-tracker/event-sourced)      | Domain event log (`Streamsy.json`) + `Projection.mapAccumBatch` and `StateTable` projecting into `Workspaces` |
+| Base client | **This page**                                                    | React + `@durable-streams/state` (`createStreamDB`) + TanStack DB (`useLiveQuery`)                            |
+| Client      | [Foldkit](/docs/examples/issue-tracker/foldkit)                  | Elm architecture on Effect (`Model`, `Message`, `update`, `Subscription`, `Command`)                          |
+| Client      | [Foldkit with Views](/docs/examples/issue-tracker/foldkit-views) | Foldkit subscription with a browser-local `View.live` circuit                                                 |
+| Client      | [Effect Atom](/docs/examples/issue-tracker/atom)                 | `effect/reactivity` + `@effect/atom-react`, `Stream.scan` replica, typed `HttpApiClient`                      |
 
 ## How the base app works
 
@@ -261,7 +261,7 @@ export function useVisibleIssues(db: IssueDb, projectId: string, filter: StatusF
 
 ### Related examples
 
-- [Event sourced](/docs/examples/issue-tracker/event-sourced) — swaps the server for a domain event log + `Projection.mapAccum` without changing the browser.
+- [Event sourced](/docs/examples/issue-tracker/event-sourced) — swaps the server for a domain event log + `Projection.mapAccumBatch` and `StateTable` without changing the browser.
 - [Foldkit](/docs/examples/issue-tracker/foldkit) — swaps the browser for Foldkit (Elm architecture on Effect).
 - [Effect Atom](/docs/examples/issue-tracker/atom) — swaps the browser data layer for `effect/reactivity` derived atoms and `HttpApiClient`.
 - [Hacker News newest](/docs/examples/hackernews-newest-stream) & [Folder sync](/docs/examples/folder-sync) — other live browser apps built on Durable State and TanStack DB.

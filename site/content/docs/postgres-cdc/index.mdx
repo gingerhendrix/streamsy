@@ -9,13 +9,13 @@ Your `Streamsy.state` declaration is the connector's configuration. Each collect
 
 ## Install
 
-The connector needs Postgres 14 or later. It is tested on Postgres 17 and on Bun.
+The connector needs Postgres 15 or later. It is tested on Postgres 17 and on Bun.
 
 ```sh
 bun add @streamsy/postgres-cdc @streamsy/core @effect/sql-pg effect
 ```
 
-[Set up Postgres](/docs/postgres-cdc/setup) before you start the connector: it needs `wal_level=logical`, a publication, and a role that can replicate.
+Add `@streamsy/views` as well to run the `View.live` reader in the example below. [Set up Postgres](/docs/postgres-cdc/setup) before you start the connector: it needs `wal_level=logical`, a publication, and a role that can replicate.
 
 ## Run the connector and read it with a View
 
@@ -97,12 +97,12 @@ A reader that sets `strict: true` on its declaration or address fails with `Deco
 - A `reset` and a new snapshot after a `TRUNCATE`.
 - When the declaration has a `Streamsy.frontier` collection, a frontier row at the end of each commit and of each snapshot.
 
-[The output stream](/docs/postgres-cdc/output) describes each item, its headers, the JSON form of each Postgres type, and frontier rows.
+[The output stream](/docs/postgres-cdc/output) describes each item, its headers, the JSON form of each Postgres type, and frontier rows. See [Recovery and failures](/docs/postgres-cdc/recovery) for restarts, retries, and error handling, and the [`@streamsy/postgres-cdc` reference](/docs/reference/postgres-cdc) for every export.
 
 ## Limits
 
 - **One stream for the publication.** Every published table writes to one State stream. The connector has no layout with one stream for each table.
-- **Confirm a write by `txid`.** A change carries its transaction's `txid`. Read it from the connector's output, not through a `View.circuit`, whose rows carry its unit key as `txid`. Frontier rows confirm an LSN read after `COMMIT` only when the next decoded commit arrives. See [Confirm a write](/docs/postgres-cdc/output#confirm-a-write).
+- **Confirm a write by `txid`.** A change carries its transaction's `txid`. Read it from the connector's output, not through a `View.circuit`, whose rows carry its unit key as `txid`. Frontier rows confirm an LSN read after `COMMIT` on a quiet database, but wait for the next decoded commit when other WAL was written in between. See [Confirm a write](/docs/postgres-cdc/output#confirm-a-write).
 - **Frontier rows reach a derived stream only through a projection or a circuit.** A [`View.circuit`](/docs/views/declare-and-run#publish-frontier-rows) or a [projection](/docs/projections/outputs#frontier-rows) with `frontier: true` forwards the connector's frontier rows to its State output, keyed by the connector's `source`. Its input declaration must declare the frontier collection. `View.live` writes no stream: its snapshots carry view rows and input offsets, and no frontier row.
 - **Single-column primary keys.** Each published table needs one primary-key column.
 - **Bun.** The connector is tested on Bun. Other runtimes are untested.

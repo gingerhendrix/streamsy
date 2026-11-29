@@ -51,7 +51,7 @@ export const updateOrder = Effect.gen(function* () {
 }).pipe(Effect.scoped);
 ```
 
-Use the State declaration's `key` and the collection name from `View.from`. Each upsert supplies the full JSON row. A delete supplies the row key. The circuit ignores changes for collections it never reads. A single change reaches all branches that read its collection, including both sides of a self-join.
+Use the State declaration's `key` and the collection name from `View.from`. Each upsert supplies the full JSON row (`kind: "upsert"`, `value`). A delete still supplies `state`, `collection`, `kind: "delete"`, and `key`, omitting `value`. The circuit ignores changes for collections it never reads. A single change reaches all branches that read its collection, including both sides of a self-join. `View.local` has no `maxAffectedKeys` option.
 
 The seed contains upserts for the current rows of every input collection. Views uses the decoded parameters to skip rows that fail all pushed-down predicates for their source. If a consumer reads that source without a pushed-down filter, its rows are kept. Predicates that fail to evaluate are left to the engine so its usual fault handling applies.
 
@@ -63,4 +63,4 @@ Run `open`, `apply`, and `close` on the calling fiber inside `host.transaction`.
 
 Invalid row data fails the call with `ViewDataFault`. Operator failures and calls outside the owning draft fail with `ViewFault`. A caller can catch an individual circuit failure inside the draft and still commit other circuit writes. The failed call's writes roll back.
 
-A committed `close` clears the circuit's operator state and rows. Further calls to `apply` fail with `ViewFault`. Closing the host scope releases all its circuits. See the [local Views reference](/docs/reference/views#viewlocal).
+A committed `close` clears the circuit's operator state and rows and is idempotent. Further calls to `apply` fail with `ViewFault`. Closing the host scope releases all its circuits; calls against a closed host fail with `ViewFault`. See the [local Views reference](/docs/reference/views#viewlocal).

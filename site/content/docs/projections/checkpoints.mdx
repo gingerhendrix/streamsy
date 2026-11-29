@@ -17,7 +17,7 @@ The runner does not detect a codec change that keeps the content type. Declare a
 
 ## Layers
 
-`CheckpointStore` holds the records. `Transaction` gives `Commit.transaction` its SQL client and its transaction. Three Layers build them:
+`CheckpointStore` holds the records. `Transaction` gives `Commit.transaction` its owner transaction on a memory or SQL host. Three Layers build them:
 
 | Layer                         | Provides          | Requires                                     |
 | ----------------------------- | ----------------- | -------------------------------------------- |
@@ -62,7 +62,7 @@ const host = Layer.mergeAll(CheckpointStore.layer, Transaction.layer).pipe(
 await Effect.runPromise(program.pipe(Effect.provide(host)));
 ```
 
-A memory host has no `SqlClient`, so `Transaction.layer` does not fit it. Use `CheckpointStore.layer` alone, with `Commit.producer` for outputs:
+On a memory host, you can pair `Transaction.layer` with `CheckpointStore.layer` for `Commit.transaction`, or use `CheckpointStore.layer` alone with `Commit.producer` for outputs:
 
 ```ts
 // @filename: streams.ts

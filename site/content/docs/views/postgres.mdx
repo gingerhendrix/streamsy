@@ -34,7 +34,7 @@ export const runShop = (databaseUrl: string, shopId: string) => {
 };
 ```
 
-The example uses the [shop circuit declarations](/docs/views/declare-and-run#declare-input-and-output-state-classes). Create the input for `shopId` before running the circuit. If your host indexes circuit outputs with `StateTable`, also call `StateTable.migrate(sql)` at startup and provide `StateTableBackend.layerSql`. For the SQL transaction-context requirement, see [Transaction context](/docs/views/sqlite#transaction-context).
+The example uses the [shop circuit declarations](/docs/views/declare-and-run#declare-input-and-output-state-classes). Create the input for `shopId` before running the circuit. If your host indexes circuit outputs with `StateTable`, also call `StateTable.migrate(sql)` at startup and provide `StateTableBackend.layerSql` (see [Postgres and MySQL](/docs/projections/state-table#postgres-and-mysql)). For the SQL transaction-context requirement, see [Transaction context](/docs/views/sqlite#transaction-context).
 
 ## Migration and stored state
 

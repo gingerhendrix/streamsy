@@ -288,8 +288,8 @@ const syncedRenames = Projection.mapAccumBatch({
 `StateTable.unit` creates a missing unwrapped output and calls `sync`, as steps 1 and 2 of `FoldByKey.process` do. It then serves the rows as the unit sees them:
 
 - `get` returns the unit's own last write of a key, or else the stored row. A removed key gives `undefined`. `load` reads the stored rows of many keys first, 50 keys for each query. `get` reads a key that was not loaded on its own.
-- `upsert` and `remove` record one change for each call, in call order, with the headers you pass. A key written twice gives two changes, so every `txid` reaches the stream.
-- `upsert` returns `false` and records nothing when the row encodes to the stored JSON. `remove` returns `false` when the key has no row. Use the result to keep a secondary SQL table in step, in the same transaction.
+- `upsert` and `remove` record one change for each changing call, in call order, with the headers you pass. A key whose value changes twice gives two changes, so each changing write's `txid` reaches the stream.
+- `upsert` returns `false` and records nothing when the row encodes to the JSON of the row `get` returns (the unit's own last write or else the stored row). `remove` returns `false` when the key has no row. Use the result to keep a secondary SQL table in step, in the same transaction.
 - The helper appends nothing. Return `rows.changes()` under the output's name. A unit with no changes still publishes its frontier row, and that row confirms a write that the fold refused or that changed nothing.
 
 Any failure rolls back the table head, your own SQL writes, the append and the checkpoint together. The helper needs `Commit.transaction` or `Commit.transactionWithCleanup`. Under `Commit.producer` the handler has no open transaction, and the unit fails with a `ProjectionFault` with reason `unsupported-composition`. For a [`Projection.perGeneration`](/docs/projections/outputs#generation-addressed-outputs) output, bind the table with `unit.generation`. See [`StateTable.unit`](/docs/reference/projection/state-table#statetableunit).

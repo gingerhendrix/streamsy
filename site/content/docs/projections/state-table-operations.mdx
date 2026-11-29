@@ -19,7 +19,7 @@ This page lists the operator steps for [State tables](/docs/projections/state-ta
 
 ## Clear a retired stream's rows
 
-Stop and drain the table runner and any other jobs that update its rows. After you remove the retired State stream, call `StateTable.clear(table)` with the table bound to that stream's address. The call deletes the cached rows and their applied offset in one SQL transaction. It works after the stream is gone. The stream and the table binding's checkpoint are outside this operation.
+Stop and drain the table runner and any other jobs that update its rows. After you remove the retired State stream, call `StateTable.clear(table)` with the table bound to that stream's address. The call deletes the cached rows and their applied offset in one transaction. It works after the stream is gone. The stream and the table binding's checkpoint are outside this operation.
 
 If you need the index again while the stream still exists, call `StateTable.rebuild(table)` to replay it. A table runner at the end of the stream can find no new work after a clear. A later sync or a unit with new input can repopulate the index.
 

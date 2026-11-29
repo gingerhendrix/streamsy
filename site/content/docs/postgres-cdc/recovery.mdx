@@ -25,7 +25,7 @@ const streams = Streamsy.group(AppDb, PostgresCdc.Slots);
 
 A connector on another host provides both through `RemoteStreams.layer(streams, { baseUrl })`.
 
-The record is a [`PostgresCdc.SlotRecord`](/docs/reference/postgres-cdc#slotrecord): the slot name, the generation, the consistent point of the generation's snapshot, the sorted list of published tables, and a phase, `snapshotting` or `streaming`.
+The record is a [`PostgresCdc.SlotRecord`](/docs/reference/postgres-cdc#postgrescdcslotrecord): the slot name, the generation, the consistent point of the generation's snapshot, the sorted list of published tables, and a phase, `snapshotting` or `streaming`.
 
 ## Generations
 
@@ -63,14 +63,14 @@ On a keepalive, the connector acknowledges the server's WAL end only when it hol
 
 ## Failures that stop the connector
 
-| Failure               | Cause                                                                                                                               | What to do                                                                                                                 |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `PublicationMismatch` | The publication does not match the declaration, filters rows or columns, or skips an operation                                      | Change the publication or the declaration. See [Set up Postgres](/docs/postgres-cdc/setup#create-a-role-and-a-publication) |
-| `UnsupportedKey`      | A table has no single-column primary key, an unsupported replica identity, or a key that is not a finite number or non-empty string | Change the table, or add a `map`                                                                                           |
-| `RelationChanged`     | The key column's name or type, or the `DEFAULT` replica key, changed while the connector ran                                        | The connector stops before it appends or acknowledges the change                                                           |
-| `UnchangedToast`      | An update left a TOAST value unchanged on a `DEFAULT` replica identity table                                                        | See [Unchanged TOAST values](#unchanged-toast-values)                                                                      |
-| `TransactionTooLarge` | A transaction has more changes than `maxTransactionChanges`, 100000 by default                                                      | Raise the limit and restart. The connector appended and acknowledged no part of the transaction, so it replays it          |
-| `RowDecodeFailed`     | A value has no JSON form, `map` threw, or the collection schema rejected a row                                                      | Change the table, the `map` or the schema. See [Row values](/docs/postgres-cdc/output#row-values)                          |
+| Failure               | Cause                                                                                                                                                                                                                                                       | What to do                                                                                                                                              |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PublicationMismatch` | The publication does not match the declaration, filters rows or columns, skips an operation, or an existing slot uses a plugin other than `pgoutput`                                                                                                        | Change the publication, slot, or declaration. See [Set up Postgres](/docs/postgres-cdc/setup#create-a-role-and-a-publication)                           |
+| `UnsupportedKey`      | A table has no single-column primary key, an unsupported replica identity, a declared `key` that differs from the primary key without `map`, a key value that is not a finite number or non-empty string, or a mapped key that differs from the primary key | Change the table, declaration, or `map`                                                                                                                 |
+| `RelationChanged`     | A relation message named an unknown relation OID, renamed the table or schema, changed the key column's name or type, or changed replica identity incompatibly while the connector ran                                                                      | The connector stops before appending or acknowledging. Update the declaration or table as needed, drop the replication slot, and restart to re-snapshot |
+| `UnchangedToast`      | An update left a TOAST value unchanged on a `DEFAULT` replica identity table                                                                                                                                                                                | See [Unchanged TOAST values](#unchanged-toast-values)                                                                                                   |
+| `TransactionTooLarge` | A transaction has more changes than `maxTransactionChanges`, 100000 by default                                                                                                                                                                              | Raise the limit and restart. The connector appended and acknowledged no part of the transaction, so it replays it                                       |
+| `RowDecodeFailed`     | A value has no JSON form, `map` threw, or the collection schema rejected a row                                                                                                                                                                              | Change the table, the `map` or the schema. See [Row values](/docs/postgres-cdc/output#row-values)                                                       |
 
 `maxTransactionChanges` counts row and truncate messages, not bytes. A transaction stays in memory until its commit.
 
@@ -105,14 +105,6 @@ A Postgres failure is a `PostgresFault` with an `operation`, a `message` that in
 `PostgresCdc.layer` forks the connector in the layer's scope and provides `PostgresCdc.Service`. Closing the scope stops replication and releases the SQL connections. The layer itself does not fail. Watch the service to learn that the connector stopped:
 
 ```ts
-// ---cut-start---
-import { Streamsy } from "@streamsy/core";
-import { Schema } from "effect";
-class AppDb extends Streamsy.state<AppDb>()("App/Db", "pg/app", {
-  params: {},
-  collections: { projects: { schema: Schema.Struct({ id: Schema.Int }), key: "id" } },
-}) {}
-// ---cut-end---
 import { PostgresCdc } from "@streamsy/postgres-cdc";
 import { Effect, Option, Stream } from "effect";
 
@@ -141,7 +133,7 @@ The service has three members:
 - `changes` gives the current status, then each change.
 - `await` fails with the `PostgresCdcError` that stopped the connector. It never succeeds.
 
-A `Status` has a `state`, `starting`, `snapshotting`, `streaming`, `retrying` or `failed`, the current `generation`, the end `lsn` of the last commit the stream holds as 16 hex digits, and the last `failure`. The status lives in memory. After a restart it starts again at `starting`.
+A `Status` has a `state` (`starting`, `snapshotting`, `streaming`, `retrying`, or `failed`) and `Option` fields for `generation`, `lsn` (the end LSN of the last commit the stream holds, or the snapshot's consistent point when a snapshot finishes, as 16 hex digits), and the last `failure`. `lsn` is `Option.none()` initially, during snapshotting before `snapshot-end`, and after a resume until the first commit arrives. The status lives in memory; after a restart it starts again at `starting`.
 
 To supervise the connector yourself, run `PostgresCdc.run` instead. It runs the same loop in the current fiber and fails with the same `PostgresCdcError`:
 

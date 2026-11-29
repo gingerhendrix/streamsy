@@ -114,7 +114,7 @@ A typed Durable State read gives the changes for its declared collections and al
 
 Malformed messages and values that fail a declared collection's schema fail the read with `DecodeFault`. Set `strict: true` in the State declaration or address options to also fail on changes to undeclared collections.
 
-`strict` only applies to reads through the address options. Code that calls `Schema.decode(address.codec)` on one item directly still fails on a change to an undeclared collection, whatever `strict` says.
+`strict` only applies to reads through the address options. Code that calls `Schema.decodeEffect(address.codec)` (or `Schema.decodeSync(address.codec)`) on one item directly still fails on a change to an undeclared collection, whatever `strict` says.
 
 To fold the rows yourself, clear them at a `reset` and apply the items after it.
 

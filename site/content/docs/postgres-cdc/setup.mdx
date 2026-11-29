@@ -7,7 +7,7 @@ The connector reads a publication through a logical replication slot. It creates
 
 ## Configure the server
 
-The connector needs Postgres 14 or later, because it requests binary values from `pgoutput`. It is tested on Postgres 17. Set these server parameters and restart Postgres:
+The connector needs Postgres 15 or later: it requests binary values from `pgoutput` and inspects `pg_publication_tables.rowfilter` and `attnames`. It is tested on Postgres 17. Set these server parameters and restart Postgres:
 
 | Parameter               | Value                                                             |
 | ----------------------- | ----------------------------------------------------------------- |
@@ -19,7 +19,7 @@ A slot holds WAL on the server until the connector acknowledges it. A connector 
 
 ### Failover slots
 
-PlanetScale Postgres accepts only failover slots, which a standby can take over when the primary fails. On such a server, pass `failover: true` to `PostgresCdc.layer` or `PostgresCdc.run`. The connector then creates its slot with `FAILOVER true`. This form needs Postgres 17 or later. With the default `failover: false`, the connector uses the Postgres 14 form, and the slot cannot move to a standby.
+PlanetScale Postgres accepts only failover slots, which a standby can take over when the primary fails. On such a server, pass `failover: true` to `PostgresCdc.layer` or `PostgresCdc.run`. The connector then creates its slot with `FAILOVER true`. This form needs Postgres 17 or later. With the default `failover: false`, the connector uses the legacy `EXPORT_SNAPSHOT` syntax, and the slot cannot move to a standby.
 
 ## Create a role and a publication
 
@@ -38,7 +38,8 @@ At start, the connector reads the publication and compares it with the declarati
 
 - a collection other than the frontier collection has no published table, or a published table has no collection;
 - the publication has a row filter or a column list;
-- the publication does not publish all of insert, update, delete and truncate.
+- the publication does not publish all of insert, update, delete and truncate;
+- an existing replication slot with the configured `slot` name uses an output plugin other than `pgoutput`.
 
 The `publication` and `slot` options must match `/^[a-z_][a-z0-9_]*$/`. Two connectors on one Postgres server need different slot names. Two connectors on one storage also need different slot names, because the slot name keys the [slot record](/docs/postgres-cdc/recovery#the-slot-record).
 
@@ -87,21 +88,8 @@ export const connector = PostgresCdc.layer({
 });
 ```
 
-`table` takes `"name"` or `"schema.name"`. `map` runs on the JSON row, one field for each column, and returns JSON. With a `map`, the key field can have another name. The connector then checks on every upsert that the mapped row's key field equals the primary-key value, and stops with `UnsupportedKey` when it does not. A `map` that throws stops the connector with `RowDecodeFailed`.
+`table` takes `"name"` or `"schema.name"`. `map` runs on the JSON row, one field for each column, and returns JSON. With a `map`, the key field can have another name. The connector then checks on every decoded row (snapshot rows, upserts, and `old` rows under `REPLICA IDENTITY FULL`) that the mapped row's key field equals the primary-key value, and stops with `UnsupportedKey` when it does not. A `map` that throws stops the connector with `RowDecodeFailed`.
 
 A collection declared with `Streamsy.frontier` maps to no table. It turns on [frontier rows](/docs/postgres-cdc/output#frontier-rows). A declaration may have one such collection.
 
-A bad option is a defect: `run` and the layer's `await` die with a `RangeError` when a name does not match the pattern, `tables` names an unknown collection, two collections map to one table, or `pageSize` or `maxTransactionChanges` is out of range.
-
-## Run Postgres for the Streamsy tests
-
-The Streamsy repository has a compose service `postgres-logical`: Postgres 17 with `wal_level=logical`, bound to `127.0.0.1:54339`. `bun run db:up` does not start it. From the repository root:
-
-```sh
-docker compose up -d --wait postgres-logical
-STREAMSY_PG_LOGICAL_URL=postgres://streamsy:streamsy@127.0.0.1:54339/streamsy \
-  bun run test:postgres-cdc
-docker compose rm -sf postgres-logical
-```
-
-The tests refuse any other database URL. Set `STREAMSY_PG_LOGICAL_RESTART=1` to also run the test that restarts the container. CI does not run that test.
+A bad option is a defect: `run` and the layer's `await` die with a `RangeError` when a name does not match the pattern, `tables` names an unknown collection, the frontier collection, or a malformed table name, a collection does not use a string key, the declaration has no table collections, two collections map to one table, or `pageSize` or `maxTransactionChanges` is out of range.

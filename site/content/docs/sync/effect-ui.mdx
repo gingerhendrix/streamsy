@@ -3,18 +3,13 @@ title: Effect UI adapter
 description: Render live State queries and reconcile optimistic commands in Effect UI.
 ---
 
-**Experimental.** Import `Live` from `@streamsy/sync/effect-ui`. The adapter uses the `@effect/ui` snapshot at commit `ce02e79`. Install it alongside the sync engine.
-
-```sh
-bun add @streamsy/sync @streamsy/core @streamsy/views effect
-bun add https://pkg.pr.new/Effect-TS/ui/@effect/ui@ce02e79
-```
+**Experimental — not yet published to npm.** `@streamsy/sync` is held back from npm publishing until `@effect/ui` has an npm release (currently built against `@effect/ui` commit `ce02e79` in the Streamsy repository workspace). Import `Live` from `@streamsy/sync/effect-ui`.
 
 ## Declare a query and a mutation
 
-Use `Live.Query` as an Effect UI stream query (`Query.StreamService`). Arguments named by a State template address its stream. The remaining arguments are parameters of the local view. Each result contains `rows`, `pending` for the entry, and `offsets` keyed by stream ID. Use `views` to read several relations in one result.
+Use `Live.Query` as an Effect UI stream query (`Query.StreamService`). Arguments matching an input State template's parameter names address its stream; all arguments are also available as parameters of the local view. Each result contains `rows`, `pending` for the entry, and `offsets` keyed by stream ID. Use `views` to read several relations in one result.
 
-A `Live.Mutation` runs the synchronous `optimistic` function through the engine. Its `toLayer` receives the send function, or an Effect that builds it. Return a confirmation token for the write. The Command completes once the replica reaches that token and the engine removes the optimistic changes.
+A `Live.Mutation` runs the synchronous `optimistic` function through the [sync engine](/docs/sync#declare-a-query-and-a-mutation). Its `toLayer` receives the send function, or an Effect that builds it. Return a [`Sync.Token`, `Sync.Txid`, array of confirmations, or `void`](/docs/sync#confirm-a-write). The Command completes once the replica confirms the write and the engine removes the optimistic changes. `Live.Mutation` widens the Command error schema to `Schema.Union([options.error, Sync.Failure])`, so `onFailure` receives either a declared refusal or a `Sync.Failure`.
 
 ```ts
 import { Command, Component, UiSchema } from "@effect/ui";
@@ -24,6 +19,7 @@ import { RemoteStreams } from "@streamsy/core/remote";
 import { Sync } from "@streamsy/sync";
 import { Live } from "@streamsy/sync/effect-ui";
 import { Array, Effect, Layer, Schema } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { AsyncResult } from "effect/reactivity";
 import { View } from "@streamsy/views";
 
@@ -99,23 +95,24 @@ export const NotesApp = (baseUrl: string) =>
     SaveNote.layer.pipe(
       Layer.provideMerge(Live.layer({ streams, queries: [ListNotes] })),
       Layer.provide(RemoteStreams.layer(streams, { baseUrl })),
+      Layer.provide(FetchHttpClient.layer),
     ),
     { onFailure: () => Message.Failed({ reason: "Unable to connect to the stream service" }) },
   );
 ```
 
-The example appends directly to a provisioned State stream. When writes go through an API, return the same `{ stream, offset }` token from the API and decode it with `Sync.Token`. Use the supplied `txid` as the API's idempotency key. A failure matching the declared `error` schema rolls back immediately. The engine retries other typed failures with the same `txid` and continues a write if its Command unmounts.
+The example appends directly to a provisioned State stream. When writes go through an API, return the same `{ stream, offset }` token from the API and decode it with `Sync.Token`. Use the supplied `txid` as the API's idempotency key. A failure matching the declared `error` schema rolls back immediately. The engine retries other typed failures with the same `txid` and continues a write if its Command unmounts. See [Optimistic sync limits](/docs/sync#limits) for collection schema requirements.
 
 ## Mount and observe
 
 Provide `Live.layer` under the mounted root with `Component.provide`. List the queries for that root in `queries`. The layer also provides `Live.Status`, a stream query with empty args that reports `online`, replica offsets, pending writes, and the latest engine failure. It reads the engine status when it opens and again after each engine commit. `Live.layer` returns a `Layer.Layer` that provides `Sync.Engine`, `Live.Status` and each query in `queries`, and requires the group's State services.
 
-Each query entry follows one engine entry. When Effect UI opens the entry's stream, the adapter acquires the engine entry, emits its current result and then each new result. Each result replaces the cached value, so a commit causes no refetch. The cache closes the stream when it collects the entry, `idleTimeToLive` after it was last watched (5 minutes unless the query sets it), and the adapter then releases the engine entry. Set `linger` to keep the engine entry after that for a quick remount.
+Each query entry follows one engine entry. When Effect UI opens the entry's stream, the adapter acquires the engine entry, emits its current result and then each new result. Each result replaces the cached value, so a commit causes no refetch. The cache closes the stream when it collects the entry, `idleTimeToLive` after it was last watched (5 minutes unless the query sets it), and the adapter then releases the engine entry. Set `linger` on `Live.layer` to keep the engine entry after that for a quick remount.
 
-`retry.send` and `retry.follow` customize the two schedules. During follower retries, `online` is false and existing query results remain available. The first successful read restores `online`. A lost follower stores its `Sync.Failure` as the query's typed error and closes the stream. The next read of the entry, such as a remount, `get` or `invalidate`, opens a new stream on a new replica.
+Pass `retry.send`, `retry.follow`, and `linger` to `Live.layer` (or `Live.layerMemory`) to customize retries and retention. During follower retries, `online` is false and existing query results remain available. The first successful read restores `online`. A lost follower stores its `Sync.Failure` as the query's typed error and closes the stream. The next read of the entry, such as a remount, `get` or `invalidate`, opens a new stream on a new replica.
 
 The adapter keeps its replica in memory. Server rendering and hydration of `Live` queries are untested.
 
 ## Test in memory
 
-Import `Live` from `@streamsy/sync/effect-ui/testing` and use `Live.layerMemory({ streams, queries })` with `Component.provide` in a mounted TestHost. The same memory host supplies both the State services for test appends and the engine. After an append, `Sync.Engine.settled` can wait for the replica to reach the new tail. Story and Scene can supply results with `loaded`. `@streamsy/sync/testing` gives the headless `Sync.layerMemory` and does not load `@effect/ui`.
+Import `Live` from `@streamsy/sync/effect-ui/testing` and use `Live.layerMemory({ streams, queries })` with `Component.provide` in a mounted TestHost. The same memory host supplies both the State services for test appends and the engine. After an append, yield `Sync.Engine` and run `engine.settled` to wait for the replica to reach the new tail. Story and Scene can supply results with `loaded`. `@streamsy/sync/testing` gives the headless `Sync.layerMemory` and does not load `@effect/ui`.

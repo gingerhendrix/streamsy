@@ -85,7 +85,7 @@ type WithParamCodecs<Codecs extends StreamRoute.ParamCodecs> = { readonly paramC
 same<typeof state, typeof StreamRoute.state>(true);
 ```
 
-`state` returns a route whose addresses are [State addresses](/docs/reference/core/stream-address#streamaddressstate) with the collections `collections`. The route keeps the `params` codec record as `paramCodecs`. [`StateTable.define`](/docs/reference/projection/state-table#statetabledefine) reads it for the params of the table declaration.
+`state` returns a route whose addresses are [State addresses](/docs/reference/core/stream-address#streamaddressstate) with the collections `collections`. Set `strict: true` to fail typed reads on changes to undeclared collections instead of skipping them. The route keeps the `params` codec record as `paramCodecs`. [`StateTable.define`](/docs/reference/projection/state-table#statetabledefine) reads it for the params of the table declaration.
 
 ### `StreamRoute.bytes`
 

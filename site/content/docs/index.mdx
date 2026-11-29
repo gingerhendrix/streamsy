@@ -9,6 +9,7 @@ Streamsy is an Effect 4 implementation of the [Durable Streams](https://durables
 - Create, read, follow, fork, and conditionally append with typed Effect errors.
 - Back streams with swappable storage Layers—in memory, SQLite (Bun, Node, Deno, or Cloudflare Durable Objects), Postgres, or MySQL.
 - Derive state, tables, and output streams with checkpointed [Projections](/docs/projections) and incremental relational [Views](/docs/views).
+- Stream a Postgres logical replication publication into a Durable State stream with [Postgres CDC](/docs/postgres-cdc).
 - Serve the official Durable Streams HTTP protocol and read-only app routes on Bun, Node, Deno, or Cloudflare Workers, and consume them from Effect or browser clients.
 
 ## Quick start
@@ -50,15 +51,16 @@ await Effect.runPromise(program.pipe(Effect.provide(MemoryStorage.layer(Streamsy
 
 ![Streamsy architecture. Application programs, HTTP routes, Projections, and Views depend on typed stream services from @streamsy/core. Those services are backed either by a local storage Layer (Memory, SQLite, Postgres, MySQL, or Cloudflare Durable Objects) or by RemoteStreams.layer over HTTP to a remote server. Runtime hosts from @streamsy/serve run the stack on Bun, Node, Deno, or Cloudflare Workers and Durable Objects.](/docs/overview-architecture.svg)
 
-All five `@streamsy/*` packages share one version and require Effect 4:
+All six `@streamsy/*` packages share one version and require Effect 4:
 
-| Package                                                      | What it gives you                                                                    |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
-| [`@streamsy/core`](/docs/reference#streamsycore)             | Protocol, typed stream classes, `MemoryStorage`, `Http.routes`, and `RemoteStreams`  |
-| [`@streamsy/storage`](/docs/reference#streamsystorage)       | `SqlStorage` (SQLite, Postgres, MySQL), `BunStorage`, and `DurableObjectStorage`     |
-| [`@streamsy/projection`](/docs/reference#streamsyprojection) | Checkpointed projections, `FoldByKey`, `StateTable`, and attached runners            |
-| [`@streamsy/views`](/docs/reference/views)                   | Incremental relational `View.circuit` projections and in-memory `View.live` readers  |
-| [`@streamsy/serve`](/docs/reference#streamsyserve)           | Application read routes, Bun/Node/Deno process hosts, and Cloudflare Durable Objects |
+| Package                                                      | What it gives you                                                                        |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| [`@streamsy/core`](/docs/reference#streamsycore)             | Protocol, typed stream classes, `MemoryStorage`, `Http.routes`, and `RemoteStreams`      |
+| [`@streamsy/storage`](/docs/reference#streamsystorage)       | `SqlStorage` (SQLite, Postgres, MySQL), `BunStorage`, and `DurableObjectStorage`         |
+| [`@streamsy/projection`](/docs/reference#streamsyprojection) | Checkpointed projections, `FoldByKey`, `StateTable`, and attached runners                |
+| [`@streamsy/views`](/docs/reference/views)                   | Incremental relational `View.circuit` projections, `View.live` readers, and `View.local` |
+| [`@streamsy/postgres-cdc`](/docs/reference/postgres-cdc)     | Postgres logical replication connector streaming publications into Durable State         |
+| [`@streamsy/serve`](/docs/reference#streamsyserve)           | Application read routes, Bun/Node/Deno process hosts, and Cloudflare Durable Objects     |
 
 ## Explore runnable examples
 
@@ -81,7 +83,8 @@ Browse [all 13 examples](/docs/examples)—including AI agents ([Fold agent](/do
 | ------------------------------------ | -------------------------------------------------------------------------------------------------- |
 | [Streams](/docs/streams/declare)     | Declare, create, read, write, and fork byte, JSON, Durable State, and wake streams                 |
 | [Projections](/docs/projections)     | Derive values, SQL tables, and output streams with checkpointed units and commits                  |
-| [Views](/docs/views)                 | Maintain incremental joins, aggregates, top-N, and closures, or read `View.live` snapshots         |
+| [Views](/docs/views)                 | Maintain incremental joins, aggregates, top-N, and closures, or run `View.live` and `View.local`   |
+| [Postgres CDC](/docs/postgres-cdc)   | Stream a Postgres publication into a Durable State stream with snapshots, WAL, and frontier rows   |
 | [Storage](/docs/storage)             | Choose Memory, SQLite, Postgres, MySQL, or Durable Object storage, or write a custom adapter       |
 | [Servers and clients](/docs/servers) | Expose the protocol, serve read routes, connect clients, and run on Bun, Node, Deno, or Cloudflare |
 | [Reference](/docs/reference)         | Every public export, organized by package                                                          |

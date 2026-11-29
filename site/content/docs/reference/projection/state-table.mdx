@@ -188,16 +188,16 @@ same<Bound<C0, Workspace>, StateTable.Bound<C0, Workspace>>(true);
 
 Each read takes `offset` first and then the rows, so the rows reflect at least `offset`. Each read decodes the stored values with the collection schema and fails with a `SchemaError` when a value does not decode. `list` fails with a `ProjectionFault` with phase `load` and reason `invalid-options` when `limit` is not a positive safe integer.
 
-`sync` deletes the rows of the stream when the head is past the tail. The reads and `sync` need [`StateTableBackend`](#statetablebackend), and `sync` also needs the service of the State stream. `sync` writes inside the storage owner's transaction: on SQL the backend's client must have an open transaction, and on memory the calling fiber must hold the owner's transaction. Otherwise `sync`, a table run, `rebuild` and `clear` fail with phase `process` and reason `unsupported-composition`. Reads keep `SqlError` in their error type on both backends. Only `layerSql` fails with it. `sync` fails only with a `ProjectionFault`:
+`sync` deletes the rows of the stream when the head is past the tail. The reads and `sync` need [`StateTableBackend`](#statetablebackend), and `sync` also needs the service of the State stream. `sync` requires an open transaction on the storage owner (on SQL, on the backend's `SqlClient`; on memory, on the calling fiber), or it fails with phase `process` and reason `unsupported-composition`. Table runs, `rebuild`, and `clear` open `Transaction` themselves and fail with `unsupported-composition` only if `StateTableBackend` does not share that transaction's owner (or on a forked memory fiber). Reads keep `SqlError` in their error type on both backends. Only `layerSql` fails with it. `sync` fails only with a `ProjectionFault`:
 
-| Cause                                                            | `phase`   | `reason`                  |
-| ---------------------------------------------------------------- | --------- | ------------------------- |
-| The stream does not exist or is gone, or a read does not advance | `read`    | `history-unavailable`     |
-| The stream rejects the read request                              | `read`    | `invalid-source`          |
-| A storage or transport fault of the stream                       | `read`    | `storage-failure`         |
-| A stored message is not a State message                          | `process` | `invalid-record`          |
-| A SQL statement on the row tables fails                          | `process` | `storage-failure`         |
-| The write is outside the storage owner's transaction             | `process` | `unsupported-composition` |
+| Cause                                                                                   | `phase`   | `reason`                  |
+| --------------------------------------------------------------------------------------- | --------- | ------------------------- |
+| The stream does not exist or is gone, or a read does not advance                        | `read`    | `history-unavailable`     |
+| The stream rejects the read request                                                     | `read`    | `invalid-source`          |
+| A storage or transport fault of the stream                                              | `read`    | `storage-failure`         |
+| A stored message is not a State message, or an upsert exceeds Postgres/MySQL key limits | `process` | `invalid-record`          |
+| A SQL statement on the row tables fails                                                 | `process` | `storage-failure`         |
+| The write is outside the storage owner's transaction                                    | `process` | `unsupported-composition` |
 
 A `storage-failure` fault is retryable unless its `cause` is a stream fault that is not. The `cause` field holds the original error.
 
@@ -385,11 +385,11 @@ same<UnitRows<C1>, StateTable.UnitRows<C1>>(true);
 | `get(collection, key)`              | The unit's own last write of `key`, or else the stored row. `undefined` when the key has no row or the unit removed it. A key that was not loaded is read on its own |
 | `upsert(collection, row, options?)` | Records an upsert with the headers in `options`. Returns `false` and records nothing when the row encodes to the JSON of the row that `get` returns                  |
 | `remove(collection, key, options?)` | Records a delete with the headers in `options`. Returns `false` and records nothing when the key has no row                                                          |
-| `changes()`                         | The recorded changes, in call order. A key written twice gives two changes                                                                                           |
+| `changes()`                         | The recorded changes, in call order. A key whose value changes twice gives two changes                                                                               |
 
 `upsert` reads the key from the key field of the row. It encodes the row with the collection schema and compares the canonical JSON that the table would store. The rows stay as the table holds them: the unit's own changes reach the table in the next unit's `sync`.
 
-The failures are `ProjectionFault`s with phase `process`. A read that fails with `SqlError` fails with reason `storage-failure`. Only `layerSql` fails this way. A stored row that does not decode fails with `invalid-record`. A row that does not encode fails with `invalid-output`.
+The failures are `ProjectionFault`s with phase `process`. A read that fails with `SqlError` fails with reason `storage-failure`. Only `layerSql` fails this way. A stored row that does not decode fails with `invalid-record`. A row that does not encode fails with `invalid-output`. Unlike `FoldByKey.process`, `StateTable.unit`'s `upsert` does not pre-check Postgres or MySQL key limits before appending, so callers on those dialects must keep collection names and keys within [dialect limits](/docs/projections/state-table#postgres-and-mysql).
 
 ## `StateTableBackend`
 
@@ -551,7 +551,7 @@ same<ReturnType<WithoutRecords>, ReturnType<RealWithoutRecords>>(true);
 | `key`        | Gives the row key of a record. `undefined` skips the record                                                             |
 | `fold`       | Gives the next row from the previous row and a record, or `FoldByKey.remove` to delete the row. It can return an Effect |
 
-In each unit the handler creates the output if it is missing, calls `sync` on the table, groups the records by key in first-seen order, loads the stored rows of those keys, and folds each key's records in order. It drops a key whose new stored JSON equals its stored row, and appends one change for each other key in one append. It does not apply its own append to the table. See [What a unit does](/docs/projections/fold-by-key#what-a-unit-does).
+In each unit the handler creates an unwrapped output if it is missing (a `Projection.perGeneration` output is created by the transaction commit on the first unit, and a missing one later fails with `invalid-output`), calls `sync` on the table, groups the records by key in first-seen order, loads the stored rows of those keys, and folds each key's records in order. It drops a key whose new stored JSON equals its stored row, checks each row against Postgres/MySQL key limits before appending, and appends one change for each other key in one append. It does not apply its own append to the table. See [What a unit does](/docs/projections/fold-by-key#what-a-unit-does).
 
 ### `FoldByKey.Handler`
 
@@ -621,14 +621,15 @@ The handler fails with:
 | `E`                                 | A `fold` Effect fails. The error passes through unchanged                                   |
 | `ProjectionFault`                   | `sync` faults, or the handler cannot read the rows or write the output. See the table below |
 
-| Cause                                                    | `phase`   | `reason`          |
-| -------------------------------------------------------- | --------- | ----------------- |
-| A storage or transport fault on the create or the append | `process` | `storage-failure` |
-| The output is busy                                       | `process` | `output-busy`     |
-| The output otherwise refuses the create or the append    | `process` | `invalid-output`  |
-| The read of the stored rows fails                        | `process` | `storage-failure` |
-| A stored row does not decode with the collection schema  | `process` | `invalid-record`  |
-| A folded row does not encode with the collection schema  | `process` | `invalid-output`  |
+| Cause                                                                                              | `phase`   | `reason`          |
+| -------------------------------------------------------------------------------------------------- | --------- | ----------------- |
+| A storage or transport fault on the create or the append                                           | `process` | `storage-failure` |
+| The output is busy                                                                                 | `process` | `output-busy`     |
+| The output otherwise refuses the create or the append                                              | `process` | `invalid-output`  |
+| The read of the stored rows fails                                                                  | `process` | `storage-failure` |
+| A stored row does not decode with the collection schema                                            | `process` | `invalid-record`  |
+| A folded row does not encode with the collection schema, or its key violates Postgres/MySQL limits | `process` | `invalid-output`  |
+| A `Projection.perGeneration` output stream is missing when `sync` runs                             | `process` | `invalid-output`  |
 
 A `records`, `key` or `fold` callback that throws is a defect, as in every other handler kind. The handler does not catch it.
 

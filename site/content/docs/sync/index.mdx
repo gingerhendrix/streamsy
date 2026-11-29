@@ -3,16 +3,17 @@ title: Optimistic sync
 description: Follow State streams and reconcile optimistic mutations with local query results.
 ---
 
-**Experimental.** The headless `@streamsy/sync` engine follows [Durable State streams](/docs/streams/durable-state), replays pending mutations, and maintains [local Views](/docs/views/local). Install it with `bun add @streamsy/sync @streamsy/core @streamsy/views effect`.
+**Experimental — not yet published to npm.** `@streamsy/sync` is held back from npm publishing until `@effect/ui` has an npm release and is currently available only from the Streamsy repository workspace.
 
-For a mounted app using Effect UI, see the [Effect UI adapter](/docs/sync/effect-ui).
+The headless `@streamsy/sync` engine follows [Durable State streams](/docs/streams/durable-state), replays pending mutations, and maintains [local Views](/docs/views/local). For a mounted app using Effect UI, see the [Effect UI adapter](/docs/sync/effect-ui).
 
 ## Declare a query and a mutation
 
-A query declares a name, argument codecs, and a View relation. `Sync.query` returns an opaque `Sync.Query`: its `name` and `args` are public, and only the engine reads the rest. Use `views` for a record of named relations. The result's `rows` then has one array per name. Either form accepts a function of View parameter expressions. Arguments named by an input State template address that stream. The remaining arguments are view parameters. A query that joins inputs from several streams reports a separate offset for each.
+A query declares a name, argument codecs, and a View relation. `Sync.query` returns an opaque `Sync.Query`: its `name` and `args` are public, and only the engine reads the rest. Use `views` for a record of named relations. The result's `rows` then has one array per name. Either form accepts a function of View parameter expressions. Arguments matching an input State template's parameter names address that stream; all arguments are also available as View parameter expressions. A query that joins inputs from several streams reports a separate offset for each.
 
 ```ts
 import { Effect, Layer, Schema, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { DurableState, Streamsy } from "@streamsy/core";
 import { RemoteStreams } from "@streamsy/core/remote";
 import { Sync } from "@streamsy/sync";
@@ -54,7 +55,10 @@ const saveNote = Sync.mutation({
 });
 
 export const remote = (baseUrl: string) =>
-  Sync.layer({ streams }).pipe(Layer.provideMerge(RemoteStreams.layer(streams, { baseUrl })));
+  Sync.layer({ streams }).pipe(
+    Layer.provideMerge(RemoteStreams.layer(streams, { baseUrl })),
+    Layer.provide(FetchHttpClient.layer),
+  );
 
 export const watchNotes = (notebook: string) =>
   Stream.unwrap(Effect.map(Sync.Engine, (engine) => engine.watch(listNotes, { notebook })));
@@ -65,20 +69,20 @@ export const save = Effect.gen(function* () {
 });
 ```
 
-The synchronous `optimistic` function may run repeatedly. Read through `get`, `getMany`, and `list`, and write through `upsert`, `update`, and `delete` on the collections returned by `tx.at(State, params)`. Reads see confirmed rows, earlier pending mutations, and the current run's writes. A missing row makes `update` skip the patch. A throwing run contributes no writes, and the engine records what it threw in `status.lastFailure` as a `Sync.Failure` that names the mutation. A `tx.at` for a State that is missing from `Sync.layer` throws such a failure.
+The synchronous `optimistic` function may run repeatedly. Read through `get`, `getMany`, and `list`, and write through `upsert`, `update`, and `delete` on the collections returned by `tx.at(State, params)`. Reads see confirmed rows, earlier pending mutations, and the current run's writes. A missing row makes `update` skip the patch. A throwing run contributes no writes, records what it threw in `status.lastFailure` as a `Sync.Failure` naming the mutation, and still runs `send`. Calling `tx.at` for a State missing from `Sync.layer` records a `Sync.Failure` naming that missing State instead.
 
-A typed error accepted by the mutation's required `error` schema is a refusal, and its optimistic rows revert at once. Use `Schema.Never` for a mutation that the server never refuses. Other typed errors are retried with the original `txid`. Use that id as an idempotency key in the write API. While a retry is pending, the transaction is `unknown` and its optimistic rows stay visible. Exhausting retries removes the optimistic changes and returns `Sync.Failure`.
+A typed error accepted by the mutation's required `error` schema is a refusal: its optimistic rows revert at once, and `mutate` fails with that refusal error without setting `status.lastFailure`. Use `Schema.Never` for a mutation that the server never refuses. Other typed errors are retried with the original `txid`. Use that id as an idempotency key in the write API. While a retry is pending, the transaction is `unknown` and its optimistic rows stay visible. Exhausting retries removes the optimistic changes, records `status.lastFailure`, and fails `mutate` with `Sync.Failure`.
 
 ## Run the engine
 
 Provide the State services for the group to `Sync.layer({ streams, retry?, linger? })`. Use `retry.send` to change the send schedule, which defaults to five exponential retries starting at 100 ms. `retry.follow` defaults to unbounded exponential retries starting at 200 ms with jitter and a 30-second cap. `linger` defaults to zero and controls how long the engine retains idle entries and replicas.
 
-- `watch(query, args)` yields the first result after all input streams catch up. Each result contains `rows`, the server `offsets` under the overlay, and `pending` for writes to the collections this query reads.
-- `entry(query, args)` gives you `results`, an optional `current` snapshot, and an idempotent `release` effect. Matching acquires share one circuit. `watch` releases its acquire when the stream scope closes. `entry` fails with `Sync.Failure` when the query reads a State that is missing from `Sync.layer`.
+- `watch(query, args)` yields the first result after all input streams catch up. Each result contains `rows`, the server `offsets` under the overlay (keyed by stream ID), and `pending` for writes to the collections this query reads.
+- `entry(query, args)` returns an `EntryHandle` with `key`, `results`, `current` (`Effect<Option<Result>>`), and an idempotent `release` effect. Matching acquires share one circuit. `watch` releases its acquire when the stream scope closes. `entry` fails with `Sync.Failure` when the query reads a State that is missing from `Sync.layer`.
 - `mutate(mutation, args)` completes after the settling commit. The engine owns the send. Interrupting a caller leaves the mutation running.
-- `status` reports replica offsets, catch-up, pending states (`sending`, `sent`, or `unknown`), and the latest engine failure. `lastFailure` is never cleared and carries no time or txid, so compare it by identity to see a new failure. During a retryable read failure the engine reports offline and retains the last results and pending writes. A successful read restores online.
+- `status` returns a `Sync.Status` with `online`, `streams` (per-replica offsets and catch-up state), `pending` (entries with `txid`, `state` of `sending`, `sent`, or `unknown`, and `age`), and `lastFailure`. `lastFailure` is never cleared and carries no time or txid, so compare it by identity to see a new failure. During a retryable read failure the engine reports `online: false` and retains the last results and pending writes. A successful read restores `online: true`.
 - A terminal follower failure fails the entries on that replica and each pending mutation that holds a segment on it. A failed handle keeps its failure until it is released. The next `entry` or `watch` for the same query and args opens a new replica and follower, even while failed handles are still held.
-- `commits` yields one `Sync.Commit` when a transition changes results, pending transactions, connectivity, or offsets. A commit has its `seq`, the `key` of each entry handle in `changed` with a new result or failure, the `pending` txids, and the replica `offsets`. `settled` waits for transitions already running or queued.
+- `commits` yields one `Sync.Commit` when a transition changes results, pending transactions or their states (`sending`, `sent`, `unknown`), connectivity, offsets, or `lastFailure`. A commit has its `seq`, the `key` of each entry handle in `changed` with a new result or failure, the `pending` txids, and the replica `offsets`. `settled` waits for transitions already running or queued.
 
 ## Confirm a write
 
@@ -98,4 +102,4 @@ Collection schemas must be JSON-identity: a row's decoded value must equal its J
 
 ## Test in memory
 
-Import `Sync` from `@streamsy/sync/testing` and provide `Sync.layerMemory({ streams })` to your test. The layer provides both the engine and the group's State services on one in-process host. Create streams and append rows through those services. With an entry open, `yield* engine.settled` also waits for the active streams to reach their captured memory-host tails, so you can read the updated result from the entry's `current` effect.
+Import `Sync` from `@streamsy/sync/testing` and provide `Sync.layerMemory({ streams, retry?, linger? })` to your test. The layer provides both the engine and the group's State services on one in-process host. Create streams and append rows through those services. With an entry open, `yield* engine.settled` also waits for the active streams to reach their captured memory-host tails, so you can read the updated result from the entry's `current` effect.

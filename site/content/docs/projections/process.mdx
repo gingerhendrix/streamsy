@@ -156,7 +156,7 @@ const orderTotals = Projection.fold({
 });
 ```
 
-`Commit.transaction` needs a SQL host with the `CheckpointStore` and `Transaction` services. A memory host has no `Transaction`. See [Layers](/docs/projections/checkpoints#layers).
+`Commit.transaction` needs a memory or SQL host with `CheckpointStore` and `Transaction` (plus the storage owner's `SqlClient` when the handler runs SQL statements, as above). See [Layers](/docs/projections/checkpoints#layers).
 
 Before the handler runs, the Commit loads the record again inside the transaction. When another writer changed the record after the unit was read, the unit fails with a `ProjectionFault` with phase `checkpoint` and reason `token-conflict`, and nothing commits. A failed handler rolls back its rows.
 

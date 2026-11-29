@@ -17,7 +17,7 @@ import {
 import type { PostgresCdcError } from "@streamsy/postgres-cdc";
 ```
 
-Install with `bun add @streamsy/postgres-cdc @streamsy/core @effect/sql-pg effect`. The package has one entry point, `.`. It needs Postgres 14 or later and is tested on Postgres 17 and Bun. For the guides, see [Postgres CDC](/docs/postgres-cdc).
+Install with `bun add @streamsy/postgres-cdc @streamsy/core @effect/sql-pg effect`. The package has one entry point, `.`. It needs Postgres 15 or later and is tested on Postgres 17 and Bun. For the guides, see [Postgres CDC](/docs/postgres-cdc).
 
 ## Root exports
 
@@ -116,19 +116,19 @@ interface Options<Self, C extends Collections> {
 same<Options<AppDb, AppCollections>, PostgresCdc.Options<AppDb, AppCollections>>(true);
 ```
 
-| Option                  | Default                                       | Meaning                                                                                                                 |
-| ----------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `url`                   | Required                                      | The Postgres connection URL. The role needs `LOGIN`, `REPLICATION`, and `SELECT` on each published table                |
-| `publication`           | Required                                      | The publication to read. Must match `/^[a-z_][a-z0-9_]*$/`                                                              |
-| `slot`                  | Required                                      | The replication slot the connector creates and owns. Must match `/^[a-z_][a-z0-9_]*$/`. Also the key of the slot record |
-| `output`                | Required                                      | A State address, for example `AppDb.at({})`, from a declaration whose schemas need no services                          |
-| `tables`                | Each collection maps to `public.<collection>` | Table options, keyed by collection                                                                                      |
-| `source`                | The slot name                                 | The `stream` field of frontier rows. Must not be empty                                                                  |
-| `pageSize`              | `1000`                                        | Rows in each snapshot page, from 1 to 100000                                                                            |
-| `maxTransactionChanges` | `100000`                                      | Row and truncate messages in one transaction before the connector stops with `TransactionTooLarge`                      |
-| `failover`              | `false`                                       | Create the slot with `FAILOVER true`, so a standby can take it over. Needs Postgres 17. PlanetScale requires it         |
+| Option                  | Default                                       | Meaning                                                                                                                       |
+| ----------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `url`                   | Required                                      | The Postgres connection URL. The role needs `LOGIN`, `REPLICATION`, and `SELECT` on each published table                      |
+| `publication`           | Required                                      | The publication to read. Must match `/^[a-z_][a-z0-9_]*$/`                                                                    |
+| `slot`                  | Required                                      | The replication slot the connector creates and owns. Must match `/^[a-z_][a-z0-9_]*$/`. Also the key of the slot record       |
+| `output`                | Required                                      | A State address, for example `AppDb.at({})`, from a declaration whose schemas need no services                                |
+| `tables`                | Each collection maps to `public.<collection>` | Table options, keyed by collection                                                                                            |
+| `source`                | The slot name                                 | The `stream` field of frontier rows. Must not be empty                                                                        |
+| `pageSize`              | `1000`                                        | Rows in each snapshot page, from 1 to 100000                                                                                  |
+| `maxTransactionChanges` | `100000`                                      | Positive integer (`>= 1`). Row and truncate messages in one transaction before the connector stops with `TransactionTooLarge` |
+| `failover`              | `false`                                       | Create the slot with `FAILOVER true`, so a standby can take it over. Needs Postgres 17 or later. PlanetScale requires it      |
 
-Each collection maps to one published table, except a collection declared with `Streamsy.frontier`, which turns on [frontier rows](/docs/postgres-cdc/output#frontier-rows). A declaration may have one such collection, keyed by `stream`. A bad option dies with a `RangeError`. See [Set up Postgres](/docs/postgres-cdc/setup#map-collections-to-tables).
+Each collection maps to one published table, except a collection declared with `Streamsy.frontier`, which turns on [frontier rows](/docs/postgres-cdc/output#frontier-rows). A declaration must have at least one table collection (each using a string `key`), may have one frontier collection (not listed in `tables`), and must not map two collections to the same table. A bad option dies with a `RangeError`. See [Set up Postgres](/docs/postgres-cdc/setup#map-collections-to-tables).
 
 ### `PostgresCdc.TableOptions`
 
@@ -146,7 +146,7 @@ interface TableOptions {
 same<TableOptions, PostgresCdc.TableOptions>(true);
 ```
 
-`table` is `"name"` or `"schema.name"`. The default is `public.<collection>`. `map` runs on the JSON row, one field for each column, before the collection schema decodes it. With a `map`, the collection's key field may differ from the primary-key column. The connector then checks on every upsert that the mapped key equals the primary key.
+`table` is `"name"` or `"schema.name"`. The default is `public.<collection>`. `map` runs on the JSON row, one field for each column, before the collection schema decodes it. With a `map`, the collection's key field may differ from the primary-key column. The connector checks on every decoded row (snapshot rows, upserts, and `old` rows under `REPLICA IDENTITY FULL`) that the mapped key equals the primary key.
 
 ### `PostgresCdc.Service` and `PostgresCdc.Interface`
 
@@ -223,7 +223,7 @@ same<typeof collection, keyof typeof PostgresCdc.Slots.collections>(true);
 
 The State declaration of the slot record stream, named `"PostgresCdc/Slots"`, with one stream for each slot at `postgres-cdc/slots/:slot` and one collection `slot`, keyed by `slot`. Add it to the host's group beside the output declaration: `Streamsy.group(AppDb, PostgresCdc.Slots)`. The connector writes it through the bound service. See [The slot record](/docs/postgres-cdc/recovery#the-slot-record).
 
-### `SlotRecord`
+### `PostgresCdc.SlotRecord`
 
 ```ts
 // ---cut-start---
@@ -255,7 +255,7 @@ same<typeof SlotRecord.Type, PostgresCdc.SlotRecord>(true);
 
 ## Errors
 
-Each error is a `Schema.TaggedError` with a `message`. Every class but `PostgresFault` stops the connector. See [Failures that stop the connector](/docs/postgres-cdc/recovery#failures-that-stop-the-connector).
+Each error is a `Schema.TaggedError` with a `message`. Every connector error class except a retryable `PostgresFault` stops the connector. See [Failures that stop the connector](/docs/postgres-cdc/recovery#failures-that-stop-the-connector).
 
 ### `PostgresFault`
 
@@ -297,7 +297,7 @@ same<Omit<PublicationMismatch, "message">, Flat<Omit<Fields<Real.PublicationMism
 );
 ```
 
-The publication is missing a declared table, has a table with no collection, has a row filter or a column list, or does not publish insert, update, delete and truncate.
+The publication is missing a declared table, has a table with no collection, has a row filter or a column list, does not publish insert, update, delete and truncate, or an existing slot with the configured `slot` name uses an output plugin other than `pgoutput`.
 
 ### `UnsupportedKey`
 
@@ -333,7 +333,7 @@ interface RelationChanged {
 same<Omit<RelationChanged, "message">, Flat<Omit<Fields<Real.RelationChanged>, "brand">>>(true);
 ```
 
-A relation message changed the key column's name or type, or the `DEFAULT` replica key set. The connector stops before it appends or acknowledges the change.
+A relation message named an unknown relation OID, changed the table's schema or name, changed the key column's name or type, or changed replica identity incompatibly (including the `DEFAULT` replica key set or switching away from `DEFAULT`/`FULL`). The connector stops before it appends or acknowledges the change.
 
 ### `UnchangedToast`
 
