@@ -1,9 +1,9 @@
 // Test 11's measures against a switchable server read model, with a per-write timeline.
 //
-//   bun bench/read-model.ts --model projection|circuit --rows 10000 [--out file.json]
+//   bun bench/read-model.ts --model projection|circuit|table --rows 10000 [--out file.json]
 //
-// One model per process, so each run starts from a fresh memory host. Test 11 itself
-// (test/engine.test.ts) is unchanged and still runs the projection read model.
+// One model per process, so each run starts from a fresh in-memory SQLite host. All three
+// models run on that host. Test 11 itself (test/engine.test.ts) runs the table read model.
 import { compare, DurableState } from "@streamsy/core";
 import { Array, Effect, Exit, Option, Order, Record, Schema, Scope, Stream } from "effect";
 import type { Token } from "../src/confirm.ts";
@@ -25,7 +25,7 @@ const arg = (name: string, fallback: string) => {
   return i === -1 ? fallback : (process.argv[i + 1] ?? fallback);
 };
 
-const model = Schema.decodeUnknownSync(Schema.Literals(["projection", "circuit"]))(
+const model = Schema.decodeUnknownSync(Schema.Literals(["projection", "circuit", "table"]))(
   arg("model", "projection"),
 );
 
@@ -162,6 +162,9 @@ const bench = (server: Effect.Success<ReturnType<typeof startReadModelServer>>) 
     resetProbe();
     const units0 = projectionStats.units;
     const handler0 = projectionStats.handlerMs;
+    const sync0 = projectionStats.syncMs;
+    const read0 = projectionStats.readMs;
+    const wip0 = projectionStats.wipMs;
     const emit0 = probe.emitMs;
     const emitUnits0 = probe.emitUnits;
     const t0 = source.stats.transitions.length;
@@ -187,8 +190,7 @@ const bench = (server: Effect.Success<ReturnType<typeof startReadModelServer>>) 
           appended,
           done: performance.now(),
           received: Array.findFirst(received, (r) => r >= appended),
-          handler:
-            model === "projection" ? Option.some(projectionStats.lastHandler) : Option.none(),
+          handler: model === "circuit" ? Option.none() : Option.some(projectionStats.lastHandler),
         });
       });
 
@@ -244,7 +246,7 @@ const bench = (server: Effect.Success<ReturnType<typeof startReadModelServer>>) 
         ),
       );
 
-    // Inferred costs: one empty outer transaction (the memory host copies its whole state), and
+    // Inferred costs: one empty outer transaction on the host, and
     // encoding a checkpoint state of the same shape as workspaceProjection's.
     const emptyTx: number[] = [];
 
@@ -290,8 +292,22 @@ const bench = (server: Effect.Success<ReturnType<typeof startReadModelServer>>) 
       engineServerTransitionMs: med(Array.map(serverSteps, (x) => x.ms)),
       finalWriterUnits: probe.appends.length,
       handlerMsPerUnit:
-        model === "projection"
-          ? +((projectionStats.handlerMs - handler0) / (projectionStats.units - units0)).toFixed(2)
+        model === "circuit"
+          ? null
+          : +((projectionStats.handlerMs - handler0) / (projectionStats.units - units0)).toFixed(2),
+      // Table model: the handler's parts, per unit, summed in the handler (measured).
+      tableMsPerUnit:
+        model === "table"
+          ? {
+              sync: +((projectionStats.syncMs - sync0) / (projectionStats.units - units0)).toFixed(
+                3,
+              ),
+              getMany: +(
+                (projectionStats.readMs - read0) /
+                (projectionStats.units - units0)
+              ).toFixed(3),
+              wip: +((projectionStats.wipMs - wip0) / (projectionStats.units - units0)).toFixed(3),
+            }
           : null,
       emitMsPerUnit:
         model === "circuit"

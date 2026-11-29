@@ -1,7 +1,15 @@
 // Bench only: the test-11 server with a switchable read model and timing probes.
 //
+// Every model runs on the same host: Bun SQLite in memory, as startServer uses, with the
+// Views operator state in the same database (ViewBackend.layerSql), and the table model's
+// StateTable rows there too (StateTableBackend.layerSql).
+//
 // "projection": Events -> checkpointProjection (Projection.mapAccumBatch, frontier: true,
-// every row in checkpoint state) -> Workspaces, the sync tests' fixture before the table.
+// every row in checkpoint state) -> Workspaces. The sync tests' fixture before the table.
+//
+// "table": Events -> workspaceProjection (Projection.mapAccumBatch, frontier: true, null
+// state, rows read from a StateTable over Workspaces and a wip table) -> Workspaces, as
+// startServer does.
 //
 // "circuit": Events -> Projection.emit (Commit.producer, frontier: true, no state) -> Rows
 // -> View.circuit (frontier: true) -> Workspaces. View.circuit needs a generation-addressed
@@ -10,13 +18,21 @@
 // numeric workspace id: both classes address the same stream id, and the client engine reads
 // it through Workspaces unchanged. The bench therefore uses numeric workspace ids.
 import { Array, Context, Effect, Layer, Predicate, Schema, type Scope, Stream } from "effect";
-import { DurableState, MemoryStorage, Streamsy, CommitBoundary } from "@streamsy/core";
+import { SqlClient } from "effect/sql";
+import { DurableState, Streamsy, CommitBoundary } from "@streamsy/core";
 import { attachOwner, OwnerRecords, ownerOf } from "@streamsy/core/internal";
-import { CheckpointStore, Commit, Projection, Transaction } from "@streamsy/projection";
+import {
+  CheckpointStore,
+  Commit,
+  Projection,
+  StateTableBackend,
+  Transaction,
+} from "@streamsy/projection";
+import { BunStorage } from "@streamsy/storage/bun";
 import { View, ViewBackend } from "@streamsy/views";
 import { Sync } from "../../src/index.ts";
 import { checkpointProjection } from "./checkpoint-projection.ts";
-import { projectionStats } from "./projection.ts";
+import { migrateReadModel, projectionStats, workspaceProjection } from "./projection.ts";
 import {
   Comment,
   type EventChange,
@@ -27,7 +43,7 @@ import {
   Workspaces,
 } from "./schema.ts";
 
-export type ReadModel = "projection" | "circuit";
+export type ReadModel = "projection" | "circuit" | "table";
 
 type Entry = DurableState.Entry<typeof Workspaces.collections>;
 
@@ -251,10 +267,25 @@ export const startReadModelServer = Effect.fn("SyncBench.startServer")(function*
   // Workspaces service: same owner and wire, and the wire addresses streams by id.
   const group = Streamsy.group(Workspaces, Events, Rows);
 
+  const migrations = Layer.effectDiscard(
+    Effect.gen(function* () {
+      yield* migrateReadModel;
+      yield* View.migrate(yield* SqlClient.SqlClient);
+    }),
+  );
+
   const context = yield* Layer.buildWithScope(
-    Layer.mergeAll(CheckpointStore.layer, Transaction.layer, ViewBackend.layerMemory).pipe(
+    Layer.mergeAll(
+      CheckpointStore.layer,
+      Transaction.layer,
+      ViewBackend.layerSql,
+      StateTableBackend.layerSql,
+    ).pipe(
       Layer.provideMerge(Layer.mergeAll(timedRecords, timedBoundary)),
-      Layer.provideMerge(MemoryStorage.layer(group, { longPollTimeoutMs: 30_000 })),
+      Layer.provideMerge(migrations),
+      Layer.provideMerge(
+        BunStorage.layer(group, { client: { filename: ":memory:" }, longPollTimeoutMs: 30_000 }),
+      ),
     ),
     scope,
   );
@@ -282,6 +313,17 @@ export const startReadModelServer = Effect.fn("SyncBench.startServer")(function*
         yield* workspaces.create({ workspaceId });
         yield* run(
           Projection.follow(checkpointProjection.at({ workspaceId })).pipe(
+            Stream.provideService(Workspaces, timedAppend(workspaces, probe.appends)),
+          ),
+        );
+
+        return;
+      }
+
+      if (model === "table") {
+        yield* workspaces.create({ workspaceId });
+        yield* run(
+          Projection.follow(workspaceProjection.at({ workspaceId })).pipe(
             Stream.provideService(Workspaces, timedAppend(workspaces, probe.appends)),
           ),
         );
@@ -320,7 +362,7 @@ export const startReadModelServer = Effect.fn("SyncBench.startServer")(function*
       changes: Array.map(entries, changeOf),
     });
 
-  /** An empty outer transaction on the owner: the memory host's per-transaction state copy. */
+  /** An empty outer transaction on the owner. */
   const emptyTransaction = Effect.gen(function* () {
     const t0 = performance.now();
     yield* boundary.withTransaction(Effect.void);
