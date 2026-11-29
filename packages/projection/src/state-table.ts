@@ -1,9 +1,16 @@
 import { validateAccepted } from "./accepted.ts";
 import type { WakeOutput } from "./wake.ts";
 import type { AcceptedServices, OneWithin } from "./declaration.ts";
-import { Array, Effect, Option, Schema } from "effect";
+import { Array, Effect, Option, Predicate, Schema } from "effect";
 import type { SqlClient, SqlError } from "effect/sql";
-import { compare, StreamAddress, type Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import {
+  compare,
+  DurableState,
+  isStreamsFault,
+  StreamAddress,
+  type Streamsy,
+  ZERO_OFFSET,
+} from "@streamsy/core";
 import { Streams, StreamsWriter, type StreamRoute } from "@streamsy/core/protocol";
 import type { Slice, Slices } from "./batch.ts";
 import * as Commit from "./commit.ts";
@@ -15,10 +22,11 @@ import {
 import { ProjectionFault } from "./fault.ts";
 import { Transaction } from "./transaction.ts";
 import { Change, message } from "./state-table-message.ts";
-import { decodeRow, storedValues } from "./state-table-rows.ts";
+import { decodeRow, encodeRow, storedValues } from "./state-table-rows.ts";
 import { currentStore, StateTableBackend } from "./state-table-backend.ts";
 import { createTables } from "./state-table-sql.ts";
 import type { Head, Store } from "./state-table-store.ts";
+import { TransactionGenerationOutputs } from "./per-generation.ts";
 
 const empty: Head = { applied_offset: ZERO_OFFSET, epoch: 0, snapshot_open: 0 };
 
@@ -414,6 +422,9 @@ const reads = <C extends StreamAddress.Collections>(
   };
 };
 
+/** The collections of a bound table, for `unit`. */
+const TableCollections = Symbol.for("@streamsy/projection/internal/StateTableCollections");
+
 /** A State stream's declaration, kept current by the ordinary projection runners. */
 export function define<
   Codecs extends StreamRoute.ParamCodecs,
@@ -446,7 +457,7 @@ export function define<
       if (accepted?.id === address.id)
         throw new RangeError("An accepted stream may not name an input stream");
 
-      return {
+      const bound: Bound<C, R | AcceptedServices<W>> = {
         ...key,
         accepted,
         inputs: { state: raw },
@@ -455,6 +466,9 @@ export function define<
         ...reads(address.id, state.collections),
         sync: () => synchronize(raw),
       };
+
+      // Hidden, so that the bound table's shape and equality stay as they were.
+      return Object.defineProperty(bound, TableCollections, { value: state.collections });
     },
   );
 
@@ -501,4 +515,214 @@ export const reset = Effect.fn("StateTable.reset")(function* <
   return yield* Streams.append(state, [StreamAddress.reset()]).pipe(
     Effect.provideService(StreamsWriter, wire),
   );
+});
+
+/** The rows of one State stream as one unit sees them, and the changes the unit makes. */
+export interface UnitRows<C extends StreamAddress.Collections> {
+  /** Read the stored rows of these keys into the unit, 50 keys for each query. */
+  readonly load: (
+    collection: keyof C & string,
+    keys: Iterable<string>,
+  ) => Effect.Effect<void, ProjectionFault, StateTableBackend>;
+  /** The unit's own last write of the key, or else the stored row. A removed key gives undefined. */
+  readonly get: <K extends keyof C & string>(
+    collection: K,
+    key: string,
+  ) => Effect.Effect<
+    C[K]["schema"]["Type"] | undefined,
+    ProjectionFault,
+    StateTableBackend | C[K]["schema"]["DecodingServices"]
+  >;
+  /** Record an upsert. False when the row equals what `get` returns, and then nothing is recorded. */
+  readonly upsert: <K extends keyof C & string>(
+    collection: K,
+    row: C[K]["schema"]["Type"],
+    options?: { readonly headers?: DurableState.ChangeHeaders },
+  ) => Effect.Effect<
+    boolean,
+    ProjectionFault,
+    StateTableBackend | C[K]["schema"]["EncodingServices"]
+  >;
+  /** Record a delete. False when the key has no row, and then nothing is recorded. */
+  readonly remove: (
+    collection: keyof C & string,
+    key: string,
+    options?: { readonly headers?: DurableState.ChangeHeaders },
+  ) => Effect.Effect<boolean, ProjectionFault, StateTableBackend>;
+  /** The recorded changes in call order. Return them under the output's name. */
+  readonly changes: () => ReadonlyArray<DurableState.Entry<C>>;
+}
+
+/** What the unit knows of one key: the canonical JSON, or undefined for no row. */
+interface Known {
+  readonly json: string | undefined;
+  value?: unknown;
+}
+
+const unitFault =
+  (reason: "invalid-record" | "invalid-output" | "output-busy" | "storage-failure", text: string) =>
+  (cause: unknown) =>
+    new ProjectionFault({ phase: "process", reason, message: text, cause });
+
+/** The unit's map key for one row. */
+const rowId = (collection: string, key: string) => `${collection}\u0000${key}`;
+
+const isBoundTable = <C extends StreamAddress.Collections, R>(
+  table: Bound<C, R>,
+): table is Bound<C, R> & { readonly [TableCollections]: C } =>
+  Predicate.hasProperty(table, TableCollections);
+
+/**
+ * Create a missing unwrapped output, call `sync`, and open the unit's rows. Call it once
+ * for each unit, inside a `Commit.transaction` handler, and return `changes()`.
+ */
+export const unit = Effect.fn("StateTable.unit")(function* <C extends StreamAddress.Collections, R>(
+  table: Bound<C, R>,
+) {
+  // The compiler accepts only bound tables, so a hand-built one is a defect.
+  if (!isBoundTable(table))
+    return yield* Effect.die(new RangeError("StateTable.unit requires a table from define"));
+  const collections = table[TableCollections];
+  const address = table.inputs.state;
+  const id = address.id;
+  // Fail before any write when the handler runs outside the owner's transaction.
+  const store = yield* writer(id);
+  const { wire } = yield* address.stream;
+  const managed = yield* TransactionGenerationOutputs;
+
+  const generationBound =
+    managed !== undefined &&
+    Array.some([...managed.values()], (output) => output.address.id === id);
+
+  if (!generationBound)
+    yield* wire
+      .create(id, { contentType: address.contentType })
+      .pipe(
+        Effect.mapError((cause) =>
+          unitFault(
+            isStreamsFault(cause)
+              ? "storage-failure"
+              : Predicate.isTagged(cause, "StreamBusy")
+                ? "output-busy"
+                : "invalid-output",
+            `Cannot write output ${id}`,
+          )(cause),
+        ),
+      );
+
+  yield* table
+    .sync()
+    .pipe(
+      Effect.mapError((cause) =>
+        generationBound && cause.reason === "history-unavailable"
+          ? unitFault("invalid-output", `Cannot write output ${id}`)(cause)
+          : cause,
+      ),
+    );
+
+  const known = new Map<string, Known>();
+  const entries: Array<DurableState.Entry<C>> = [];
+
+  const collectionOf = <K extends keyof C & string>(collection: K): C[K] => {
+    const entry = collections[collection];
+
+    // The compiler rejects an undeclared collection, so this is a defect.
+    if (entry === undefined) throw new RangeError(`Unknown State collection ${collection}`);
+
+    return entry;
+  };
+
+  const read = (collection: string, keys: ReadonlyArray<string>) =>
+    storedValues(store, id, collection, keys).pipe(
+      Effect.mapError(unitFault("storage-failure", `Cannot read the rows of ${id}`)),
+      Effect.map((found) => {
+        for (const key of keys) known.set(rowId(collection, key), { json: found.get(key) });
+      }),
+    );
+
+  const current = (collection: string, key: string) =>
+    Effect.gen(function* () {
+      const found = known.get(rowId(collection, key));
+
+      if (found !== undefined) return found;
+      yield* read(collection, [key]);
+
+      return known.get(rowId(collection, key)) ?? { json: undefined };
+    });
+
+  const rows: UnitRows<C> = {
+    load: (collection, keys) =>
+      Effect.suspend(() => {
+        const missing = Array.filter(
+          [...new Set(keys)],
+          (key) => !known.has(rowId(collection, key)),
+        );
+
+        return missing.length === 0 ? Effect.void : read(collection, missing);
+      }),
+    get: <K extends keyof C & string>(collection: K, key: string) =>
+      Effect.gen(function* () {
+        type Row = C[K]["schema"];
+
+        const schema: Row = collectionOf(collection).schema;
+        const found = yield* current(collection, key);
+
+        if (found.json === undefined) return undefined;
+
+        if (!("value" in found))
+          found.value = yield* decodeRow<
+            Row["Type"],
+            Row["Encoded"],
+            Row["DecodingServices"],
+            Row["EncodingServices"]
+          >(schema, found.json).pipe(
+            Effect.mapError(unitFault("invalid-record", `Row ${key} of ${id} does not decode`)),
+          );
+
+        return found.value;
+      }),
+    upsert: <K extends keyof C & string>(
+      collection: K,
+      row: C[K]["schema"]["Type"],
+      options: { readonly headers?: DurableState.ChangeHeaders } = {},
+    ) =>
+      Effect.gen(function* () {
+        type Row = C[K]["schema"];
+
+        const entry = collectionOf(collection);
+        const schema: Row = entry.schema;
+        const field: PropertyKey = entry.key;
+        const key = Predicate.hasProperty(row, field) ? String(row[field]) : "undefined";
+        const before = yield* current(collection, key);
+
+        const after = yield* encodeRow<
+          Row["Type"],
+          Row["Encoded"],
+          Row["DecodingServices"],
+          Row["EncodingServices"]
+        >(schema, row).pipe(
+          Effect.mapError(unitFault("invalid-output", `Cannot encode row ${key} of ${id}`)),
+        );
+
+        // The table stores canonical JSON, so equal strings mean an unchanged row.
+        if (after === before.json) return false;
+        known.set(rowId(collection, key), { json: after, value: row });
+        entries.push(DurableState.upsert(collection, row, options));
+
+        return true;
+      }),
+    remove: (collection, key, options = {}) =>
+      Effect.gen(function* () {
+        const before = yield* current(collection, key);
+
+        if (before.json === undefined) return false;
+        known.set(rowId(collection, key), { json: undefined });
+        entries.push(DurableState.remove(collection, key, options));
+
+        return true;
+      }),
+    changes: () => [...entries],
+  };
+
+  return rows;
 });

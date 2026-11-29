@@ -1,24 +1,32 @@
-import { DurableState } from "@streamsy/core";
-import { Commit, Projection } from "@streamsy/projection";
-import { Array, Predicate, Record, Schema } from "effect";
+import { Commit, Projection, StateTable } from "@streamsy/projection";
+import { Array, Effect, Predicate, Schema } from "effect";
+import { SqlClient } from "effect/sql";
 import { Events, Workspaces } from "./schema.ts";
 
-// Events -> Workspaces. The projection is the authority on rows: it applies
-// each event's changes to its own copy of the rows, and writes a frontier row
-// `{ stream, offset }` last in every unit, as frontier.ts in the projected
-// sync spike does.
+// Events -> Workspaces. The projection is the authority on rows, and writes a frontier row
+// `{ stream, offset }` last in every unit, as frontier.ts in the projected sync spike does.
+//
+// The rows it reads live in SQL, not in checkpoint state. WorkspaceTable indexes the
+// Workspaces stream that this projection writes, and StateTable.unit opens it for each unit:
+// it applies the stream from the table's head to its tail (the previous units' rows), reads
+// the rows the batch names, and lets later events see earlier events' writes. The
+// `sync_test_wip` table lists the in_progress issues of each project for the WIP limit.
+// Both are written in the unit's transaction (Commit.transaction), so they commit with the
+// rows and the checkpoint, and the checkpoint holds offsets only.
+//
+// Needs a SQLite host: StateTable.migrate and migrateReadModel run at server start.
 
 /** WIP limit, as in the API vision: at most 3 in_progress issues per project. */
 export const WIP_LIMIT = 3;
 
 type Row = Readonly<Record<string, Schema.Json>>;
 
-type Entry = DurableState.Entry<typeof Workspaces.collections>;
+type Collections = typeof Workspaces.collections;
 
-const ck = (type: string, key: string) => `${type}\u0000${key}`;
-
-const same = (a: Row | undefined, b: Row | undefined) =>
-  a !== undefined && b !== undefined && JSON.stringify(a) === JSON.stringify(b);
+/** The wip table's project column: the row's projectId as JSON, so any Json value compares as `===` did. */
+const projectOf = (projectId: Schema.Json | undefined) =>
+  // oxlint-disable-next-line effecttsgo/prefer-schema-over-json -- A plain Json value as a SQL key.
+  JSON.stringify(projectId ?? null);
 
 export interface ProjectionStats {
   units: number;
@@ -30,6 +38,12 @@ export interface ProjectionStats {
   ignored: number;
   /** Time inside the handler, summed over units. The kernel's checkpoint and append are outside it. */
   handlerMs: number;
+  /** Wall-clock marks of the last unit's handler, for the read-model bench. */
+  lastHandler: { start: number; end: number };
+  /** Table model only: time in `StateTable.unit` (create and `sync()`), in `load`, and in the wip table, summed over units. */
+  syncMs: number;
+  readMs: number;
+  wipMs: number;
 }
 
 export const projectionStats: ProjectionStats = {
@@ -39,89 +53,172 @@ export const projectionStats: ProjectionStats = {
   unchanged: 0,
   ignored: 0,
   handlerMs: 0,
+  lastHandler: { start: 0, end: 0 },
+  syncMs: 0,
+  readMs: 0,
+  wipMs: 0,
 };
 
-const inProgress = (rows: Record<string, Row>, projectId: Schema.Json | undefined) =>
-  Array.filter(
-    Record.toEntries(rows),
-    ([id, r]) =>
-      id.startsWith("issue\u0000") && r.projectId === projectId && r.status === "in_progress",
-  ).length;
+/** The Workspaces stream as SQLite rows. */
+export const WorkspaceTable = StateTable.define(Workspaces);
+
+/** Create the StateTable index and the wip table. Run once at host startup. */
+export const migrateReadModel = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* StateTable.migrate(sql);
+  yield* sql`CREATE TABLE IF NOT EXISTS sync_test_wip (
+    workspace_id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    issue_id TEXT NOT NULL,
+    PRIMARY KEY (workspace_id, project_id, issue_id)
+  ) WITHOUT ROWID`;
+});
+
+const timed = <A, E, R>(effect: Effect.Effect<A, E, R>, add: (ms: number) => void) =>
+  Effect.suspend(() => {
+    const t0 = performance.now();
+
+    return Effect.ensuring(
+      effect,
+      Effect.sync(() => add(performance.now() - t0)),
+    );
+  });
+
+const addWip = (ms: number) => {
+  projectionStats.wipMs += ms;
+};
+
+const collections = ["project", "issue", "comment"] as const;
+
+type Collection = (typeof collections)[number];
+
+const isCollection = (type: string): type is Collection => Array.contains(collections, type);
 
 export const workspaceProjection = Projection.mapAccumBatch({
-  id: "workspace-rows",
+  id: "workspace-table",
   params: Workspaces.paramCodecs,
   inputs: { events: Events },
   outputs: { rows: Workspaces },
   commit: Commit.transaction,
   frontier: true,
-  state: {
-    schema: Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.Json)),
-    initial: {},
-  },
-  mapAccumBatch: (state, batch) => {
-    const t0 = performance.now();
-    const next = { ...state };
-    const out: Entry[] = [];
+  // No row state: the checkpoint holds offsets and this null.
+  state: { schema: Schema.Null, initial: null },
+  mapAccumBatch: (state, batch, unit) =>
+    Effect.gen(function* () {
+      const t0 = performance.now();
+      const { workspaceId } = unit.params;
+      const sql = yield* SqlClient.SqlClient;
 
-    for (const event of batch.events.items) {
-      projectionStats.events++;
-      const headers = { headers: { txid: event.txid } };
+      const rows = yield* timed(StateTable.unit(WorkspaceTable.at({ workspaceId })), (ms) => {
+        projectionStats.syncMs += ms;
+      });
 
-      for (const change of event.changes) {
-        const key = change.op === "upsert" ? change.value.id : change.key;
+      // One read for each collection, not one for each event.
+      const keys: Record<Collection, Set<string>> = {
+        project: new Set(),
+        issue: new Set(),
+        comment: new Set(),
+      };
 
-        if (!Predicate.isString(key)) throw new Error("Expected a string row key");
-        const id = ck(change.type, key);
-        const base = next[id];
+      for (const event of batch.events.items)
+        for (const change of event.changes) {
+          const key = change.op === "upsert" ? change.value.id : change.key;
 
-        if (change.op === "delete") {
-          if (base === undefined) {
+          if (Predicate.isString(key) && isCollection(change.type)) keys[change.type].add(key);
+        }
+
+      yield* timed(
+        Effect.forEach(collections, (collection) => rows.load(collection, keys[collection])),
+        (ms) => {
+          projectionStats.readMs += ms;
+        },
+      );
+
+      const inProgress = (projectId: Schema.Json | undefined) =>
+        timed(
+          sql<{
+            readonly n: number;
+          }>`SELECT count(*) AS n FROM sync_test_wip WHERE workspace_id = ${workspaceId} AND project_id = ${projectOf(projectId)}`,
+          addWip,
+        ).pipe(Effect.map((found) => found[0]?.n ?? 0));
+
+      /** Keep sync_test_wip equal to the in_progress issues of the rows this unit writes. */
+      const track = (id: string, before: Row | undefined, after: Row | undefined) =>
+        timed(
+          Effect.gen(function* () {
+            if (before?.status === "in_progress")
+              yield* sql`DELETE FROM sync_test_wip WHERE workspace_id = ${workspaceId}
+                AND project_id = ${projectOf(before.projectId)} AND issue_id = ${id}`;
+
+            if (after?.status === "in_progress")
+              yield* sql`INSERT INTO sync_test_wip (workspace_id, project_id, issue_id)
+                VALUES (${workspaceId}, ${projectOf(after.projectId)}, ${id}) ON CONFLICT DO NOTHING`;
+          }),
+          addWip,
+        );
+
+      for (const event of batch.events.items) {
+        projectionStats.events++;
+        const headers = { headers: { txid: event.txid } };
+
+        for (const change of event.changes) {
+          const key = change.op === "upsert" ? change.value.id : change.key;
+
+          if (!Predicate.isString(key)) throw new Error("Expected a string row key");
+
+          if (!isCollection(change.type)) throw new Error(`Unknown collection ${change.type}`);
+          const type = change.type;
+          const base: Row | undefined = yield* rows.get(type, key);
+
+          if (change.op === "delete") {
+            if (!(yield* rows.remove(type, key, headers))) {
+              projectionStats.ignored++;
+              continue;
+            }
+
+            if (type === "issue") yield* track(key, base, undefined);
+            continue;
+          }
+
+          if (change.op === "update" && base === undefined) {
             projectionStats.ignored++;
             continue;
           }
 
-          delete next[id];
-          // SAFETY: the fixture server emits changes for the declared State collections.
+          const row: Row = change.op === "upsert" ? change.value : { ...base, ...change.patch };
+
+          // A move into in_progress past the WIP limit is refused here, after the API accepted the event.
+          if (
+            type === "issue" &&
+            row.status === "in_progress" &&
+            base?.status !== "in_progress" &&
+            (yield* inProgress(row.projectId)) >= WIP_LIMIT
+          ) {
+            projectionStats.ignored++;
+            continue;
+          }
+
+          // SAFETY: the fixture server emits rows of the declared State collections, and the
+          // upsert encodes the row against the collection schema.
           // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- A dynamic fixture dispatches against the State declarations.
-          out.push(DurableState.remove(change.type, key, headers) as Entry);
-          continue;
+          const value = row as Collections[typeof type]["schema"]["Type"];
+
+          if (!(yield* rows.upsert(type, value, headers))) {
+            projectionStats.unchanged++;
+            continue;
+          }
+
+          if (type === "issue") yield* track(key, base, row);
         }
-
-        if (change.op === "update" && base === undefined) {
-          projectionStats.ignored++;
-          continue;
-        }
-
-        const row: Row = change.op === "upsert" ? change.value : { ...base, ...change.patch };
-
-        // A move into in_progress past the WIP limit is refused here, after the API accepted the event.
-        if (
-          change.type === "issue" &&
-          row.status === "in_progress" &&
-          base?.status !== "in_progress" &&
-          inProgress(next, row.projectId) >= WIP_LIMIT
-        ) {
-          projectionStats.ignored++;
-          continue;
-        }
-
-        if (same(base, row)) {
-          projectionStats.unchanged++;
-          continue;
-        }
-
-        next[id] = row;
-        // SAFETY: the fixtures pair each collection with a row of that collection.
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The projection's append encodes against the declared State schema.
-        out.push(DurableState.upsert(change.type, row, headers) as Entry);
       }
-    }
 
-    projectionStats.units++;
-    projectionStats.handlerMs += performance.now() - t0;
-    projectionStats.rowsWritten += out.length;
+      const out = rows.changes();
+      projectionStats.units++;
+      const t1 = performance.now();
+      projectionStats.handlerMs += t1 - t0;
+      projectionStats.lastHandler = { start: t0, end: t1 };
+      projectionStats.rowsWritten += out.length;
 
-    return [next, { rows: out }] as const;
-  },
+      return [state, { rows: out }] as const;
+    }),
 });
