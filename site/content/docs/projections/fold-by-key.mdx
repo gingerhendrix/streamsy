@@ -218,6 +218,93 @@ const applyRenames = Projection.process({
 
 `getMany` does not see the unit's own appends. A handler that changes one key twice in a unit must fold the changes in memory, as `titles` does here. The handler appends to an existing stream. Create the output first, or create it in the handler, as `FoldByKey.process` does.
 
+### Publish frontier rows from a fold
+
+A `Projection.process` handler cannot set `frontier: true`, so the fold above publishes no [frontier rows](/docs/projections/outputs#frontier-rows). A sync client needs them to confirm its writes. To publish them, write the fold as a `Projection.mapAccumBatch` with no state, and read and write the rows through `StateTable.unit`. The handler returns its changes, and the kernel appends them with the frontier rows in one append.
+
+```ts
+import { Array, Effect, Schema } from "effect";
+import { Streamsy } from "@streamsy/core";
+import { Commit, Projection, StateTable } from "@streamsy/projection";
+
+const Issue = Schema.Struct({ id: Schema.String, projectId: Schema.String, title: Schema.String });
+
+const Rename = Schema.Struct({ txid: Schema.String, issueId: Schema.String, title: Schema.String });
+
+class Renames extends Streamsy.json<Renames>()(
+  "Tracker/SyncedRenames",
+  "synced/:workspaceId/renames",
+  {
+    params: { workspaceId: Schema.String },
+    schema: Rename,
+  },
+) {}
+
+class Synced extends Streamsy.state<Synced>()("Tracker/Synced", "synced/:workspaceId", {
+  params: { workspaceId: Schema.String },
+  collections: {
+    issue: { schema: Issue, key: "id" },
+    progress: Streamsy.frontier,
+  },
+}) {}
+
+const SyncedTable = StateTable.define(Synced);
+
+const syncedRenames = Projection.mapAccumBatch({
+  id: "synced-renames",
+  params: { workspaceId: Schema.String },
+  inputs: { renames: Renames },
+  outputs: { synced: Synced },
+  commit: Commit.transaction,
+  frontier: true,
+  // No row state: the rows live in the table, and the checkpoint holds offsets.
+  state: { schema: Schema.Null, initial: null },
+  mapAccumBatch: (state, batch, unit) =>
+    Effect.gen(function* () {
+      const rows = yield* StateTable.unit(SyncedTable.at(unit.params));
+      const renames = batch.renames.items;
+      // One query for the batch, not one for each rename.
+      yield* rows.load(
+        "issue",
+        Array.map(renames, (rename) => rename.issueId),
+      );
+
+      for (const rename of renames) {
+        // `get` sees the earlier renames of this unit.
+        const issue = yield* rows.get("issue", rename.issueId);
+        if (issue === undefined) continue;
+        yield* rows.upsert(
+          "issue",
+          { ...issue, title: rename.title },
+          { headers: { txid: rename.txid } },
+        );
+      }
+
+      return [state, { synced: rows.changes() }] as const;
+    }),
+});
+```
+
+`StateTable.unit` creates a missing unwrapped output and calls `sync`, as steps 1 and 2 of `FoldByKey.process` do. It then serves the rows as the unit sees them:
+
+- `get` returns the unit's own last write of a key, or else the stored row. A removed key gives `undefined`. `load` reads the stored rows of many keys first, 50 keys for each query. `get` reads a key that was not loaded on its own.
+- `upsert` and `remove` record one change for each call, in call order, with the headers you pass. A key written twice gives two changes, so every `txid` reaches the stream.
+- `upsert` returns `false` and records nothing when the row encodes to the stored JSON. `remove` returns `false` when the key has no row. Use the result to keep a secondary SQL table in step, in the same transaction.
+- The helper appends nothing. Return `rows.changes()` under the output's name. A unit with no changes still publishes its frontier row, and that row confirms a write that the fold refused or that changed nothing.
+
+Any failure rolls back the table head, your own SQL writes, the append and the checkpoint together. The helper needs `Commit.transaction`. Under `Commit.producer` the handler has no open transaction, and the unit fails with a `ProjectionFault` with reason `unsupported-composition`. For a [`Projection.perGeneration`](/docs/projections/outputs#generation-addressed-outputs) output, bind the table with `unit.generation`. A `reset` or snapshot of the State stream clears the table rows in `sync`, so rebuild a secondary table from the State table after one. See [`StateTable.unit`](/docs/reference/projection/state-table#statetableunit).
+
+### One frontier writer for each source
+
+A frontier row is keyed by its source stream. A sync client confirms a write when the frontier row of its source reaches the write's offset. If another projection writes rows that derive from the same source, the frontier can arrive before those rows, and the client drops its optimistic rows too early. So on one State stream, the projection that publishes the frontier row for source S writes every row that derives from S. In the same way, one projection writes every row that carries a given `txid`.
+
+Streamsy does not check this rule. For a read model that several projections build, use one of two layouts:
+
+- **A chain.** A second projection reads the first projection's State stream and forwards its frontier rows after its own rows. The client follows the last stream.
+- **One State stream for each projection.** Each projection sets `frontier: true` on its own stream. The client confirms each stream against its own frontier.
+
+Projections that read different sources can share one State stream, as `agentDeclared` and `agentStatus` do above, because their frontier rows have different keys.
+
 ## One writer per collection
 
 Each collection must have one writer: one fold, one hand-written projection, or one outside writer. Several projections can write one stream when each writes its own collection, as `agentDeclared` and `agentStatus` do. Streamsy does not check this rule. Two writers on one collection interleave their rows with no error.

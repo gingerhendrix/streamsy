@@ -305,6 +305,92 @@ same<ListOptions, StateTable.ListOptions>(true);
 | `after` | Read rows whose key sorts after this key                      |
 | `limit` | The most rows to read. With no `limit`, `list` reads them all |
 
+### `StateTable.unit`
+
+```ts
+// ---cut-start---
+import type { Effect } from "effect";
+import type { StreamAddress } from "@streamsy/core";
+import { StateTable, type ProjectionFault, type StateTableBackend } from "@streamsy/projection";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+declare function unit<C extends StreamAddress.Collections, R>(
+  table: StateTable.Bound<C, R>,
+): Effect.Effect<StateTable.UnitRows<C>, ProjectionFault, StateTableBackend | R>;
+// ---cut-after---
+same<typeof unit, typeof StateTable.unit>(true);
+```
+
+`unit` opens the rows of a bound table for one unit of a `Commit.transaction` handler. It reads and writes through [`StateTableBackend`](#statetablebackend), so it runs on SQL and memory hosts. Call it once for each unit, and return `changes()` of the result under the name of the output. For an example, see [Publish frontier rows from a fold](/docs/projections/fold-by-key#publish-frontier-rows-from-a-fold).
+
+1. It fails outside the storage owner's transaction, before it writes anything. On SQL the backend's client must have an open transaction, and on memory the calling fiber must hold the owner's transaction.
+2. It creates the State stream unless the transaction commit manages it as a `Projection.perGeneration` output.
+3. It calls `sync`.
+
+It fails only with a `ProjectionFault`. A missing generation-bound stream fails with phase `process` and reason `invalid-output`.
+
+| Cause                                                                             | `phase`                           | `reason`                                             |
+| --------------------------------------------------------------------------------- | --------------------------------- | ---------------------------------------------------- |
+| The unit runs outside the storage owner's transaction, as under `Commit.producer` | `process`                         | `unsupported-composition`                            |
+| The stream cannot be created                                                      | `process`                         | `storage-failure`, `output-busy` or `invalid-output` |
+| `sync` fails                                                                      | As for [`sync`](#statetablebound) | As for `sync`                                        |
+
+### `StateTable.UnitRows`
+
+```ts
+// ---cut-start---
+import type { Effect } from "effect";
+import type { DurableState, StreamAddress } from "@streamsy/core";
+import type { ProjectionFault, StateTable, StateTableBackend } from "@streamsy/projection";
+import { Workspace } from "./notes-streams.ts";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+interface UnitRows<C extends StreamAddress.Collections> {
+  readonly load: (
+    collection: keyof C & string,
+    keys: Iterable<string>,
+  ) => Effect.Effect<void, ProjectionFault, StateTableBackend>;
+  readonly get: <K extends keyof C & string>(
+    collection: K,
+    key: string,
+  ) => Effect.Effect<
+    C[K]["schema"]["Type"] | undefined,
+    ProjectionFault,
+    StateTableBackend | C[K]["schema"]["DecodingServices"]
+  >;
+  readonly upsert: <K extends keyof C & string>(
+    collection: K,
+    row: C[K]["schema"]["Type"],
+    options?: { readonly headers?: DurableState.ChangeHeaders },
+  ) => Effect.Effect<
+    boolean,
+    ProjectionFault,
+    StateTableBackend | C[K]["schema"]["EncodingServices"]
+  >;
+  readonly remove: (
+    collection: keyof C & string,
+    key: string,
+    options?: { readonly headers?: DurableState.ChangeHeaders },
+  ) => Effect.Effect<boolean, ProjectionFault, StateTableBackend>;
+  readonly changes: () => ReadonlyArray<DurableState.Entry<C>>;
+}
+// ---cut-after---
+type C1 = typeof Workspace.collections;
+same<UnitRows<C1>, StateTable.UnitRows<C1>>(true);
+```
+
+| Member                              | Meaning                                                                                                                                                              |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `load(collection, keys)`            | Reads the stored rows of `keys` into the unit, 50 keys for each query. A key the unit already knows is not read again                                                |
+| `get(collection, key)`              | The unit's own last write of `key`, or else the stored row. `undefined` when the key has no row or the unit removed it. A key that was not loaded is read on its own |
+| `upsert(collection, row, options?)` | Records an upsert with the headers in `options`. Returns `false` and records nothing when the row encodes to the JSON of the row that `get` returns                  |
+| `remove(collection, key, options?)` | Records a delete with the headers in `options`. Returns `false` and records nothing when the key has no row                                                          |
+| `changes()`                         | The recorded changes, in call order. A key written twice gives two changes                                                                                           |
+
+`upsert` reads the key from the key field of the row. It encodes the row with the collection schema and compares the canonical JSON that the table would store. The rows stay as the table holds them: the unit's own changes reach the table in the next unit's `sync`.
+
+The failures are `ProjectionFault`s with phase `process`. A read that fails with `SqlError` fails with reason `storage-failure`. Only `layerSql` fails this way. A stored row that does not decode fails with `invalid-record`. A row that does not encode fails with `invalid-output`.
+
 ## `StateTableBackend`
 
 `StateTableBackend` is an opaque Effect service that chooses where the rows of `StateTable` and `FoldByKey` live. Supply it through a layer.
