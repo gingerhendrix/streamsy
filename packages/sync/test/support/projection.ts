@@ -1,6 +1,5 @@
-import { DurableState } from "@streamsy/core";
 import { Commit, Projection, StateTable } from "@streamsy/projection";
-import { Array, Effect, Predicate, Record, Schema } from "effect";
+import { Array, Effect, Predicate, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { Events, Workspaces } from "./schema.ts";
 
@@ -8,9 +7,10 @@ import { Events, Workspaces } from "./schema.ts";
 // `{ stream, offset }` last in every unit, as frontier.ts in the projected sync spike does.
 //
 // The rows it reads live in SQL, not in checkpoint state. WorkspaceTable indexes the
-// Workspaces stream that this projection writes: each unit first applies the stream from the
-// table's head to its tail (the previous units' rows), then reads the rows the batch names.
-// The `sync_test_wip` table lists the in_progress issues of each project for the WIP limit.
+// Workspaces stream that this projection writes, and StateTable.unit opens it for each unit:
+// it applies the stream from the table's head to its tail (the previous units' rows), reads
+// the rows the batch names, and lets later events see earlier events' writes. The
+// `sync_test_wip` table lists the in_progress issues of each project for the WIP limit.
 // Both are written in the unit's transaction (Commit.transaction), so they commit with the
 // rows and the checkpoint, and the checkpoint holds offsets only.
 //
@@ -21,25 +21,12 @@ export const WIP_LIMIT = 3;
 
 type Row = Readonly<Record<string, Schema.Json>>;
 
-type Entry = DurableState.Entry<typeof Workspaces.collections>;
-
-const ck = (type: string, key: string) => `${type}\u0000${key}`;
-
-/** JSON with sorted keys: a row read back from the table has the schema's key order, an event's row has its own. */
-const canonical = (row: Row) =>
-  // oxlint-disable-next-line effecttsgo/prefer-schema-over-json -- A structural comparison of plain rows.
-  JSON.stringify(Record.fromEntries(Array.sort(Record.toEntries(row), byKey)));
-
-const byKey = (a: readonly [string, unknown], b: readonly [string, unknown]) =>
-  a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0;
+type Collections = typeof Workspaces.collections;
 
 /** The wip table's project column: the row's projectId as JSON, so any Json value compares as `===` did. */
 const projectOf = (projectId: Schema.Json | undefined) =>
   // oxlint-disable-next-line effecttsgo/prefer-schema-over-json -- A plain Json value as a SQL key.
   JSON.stringify(projectId ?? null);
-
-const same = (a: Row | undefined, b: Row | undefined) =>
-  a !== undefined && b !== undefined && canonical(a) === canonical(b);
 
 export interface ProjectionStats {
   units: number;
@@ -53,7 +40,7 @@ export interface ProjectionStats {
   handlerMs: number;
   /** Wall-clock marks of the last unit's handler, for the read-model bench. */
   lastHandler: { start: number; end: number };
-  /** Table model only: time in `sync()`, in `getMany`, and in the wip table, summed over units. */
+  /** Table model only: time in `StateTable.unit` (create and `sync()`), in `load`, and in the wip table, summed over units. */
   syncMs: number;
   readMs: number;
   wipMs: number;
@@ -121,13 +108,12 @@ export const workspaceProjection = Projection.mapAccumBatch({
       const t0 = performance.now();
       const { workspaceId } = unit.params;
       const sql = yield* SqlClient.SqlClient;
-      const table = WorkspaceTable.at({ workspaceId });
 
-      yield* timed(table.sync(), (ms) => {
+      const rows = yield* timed(StateTable.unit(WorkspaceTable.at({ workspaceId })), (ms) => {
         projectionStats.syncMs += ms;
       });
 
-      // The rows this unit reads, then its own writes on top, so later events see earlier ones.
+      // One read for each collection, not one for each event.
       const keys: Record<Collection, Set<string>> = {
         project: new Set(),
         issue: new Set(),
@@ -141,17 +127,8 @@ export const workspaceProjection = Projection.mapAccumBatch({
           if (Predicate.isString(key) && isCollection(change.type)) keys[change.type].add(key);
         }
 
-      const rows = new Map<string, Row | undefined>();
-
       yield* timed(
-        Effect.forEach(collections, (collection) =>
-          Effect.gen(function* () {
-            if (keys[collection].size === 0) return;
-            const found = yield* table.getMany(collection, [...keys[collection]]);
-
-            for (const [key, value] of found.rows) rows.set(ck(collection, key), value);
-          }),
-        ),
+        Effect.forEach(collections, (collection) => rows.load(collection, keys[collection])),
         (ms) => {
           projectionStats.readMs += ms;
         },
@@ -180,8 +157,6 @@ export const workspaceProjection = Projection.mapAccumBatch({
           addWip,
         );
 
-      const out: Entry[] = [];
-
       for (const event of batch.events.items) {
         projectionStats.events++;
         const headers = { headers: { txid: event.txid } };
@@ -190,21 +165,18 @@ export const workspaceProjection = Projection.mapAccumBatch({
           const key = change.op === "upsert" ? change.value.id : change.key;
 
           if (!Predicate.isString(key)) throw new Error("Expected a string row key");
-          const id = ck(change.type, key);
-          const base = rows.get(id);
+
+          if (!isCollection(change.type)) throw new Error(`Unknown collection ${change.type}`);
+          const type = change.type;
+          const base: Row | undefined = yield* rows.get(type, key);
 
           if (change.op === "delete") {
-            if (base === undefined) {
+            if (!(yield* rows.remove(type, key, headers))) {
               projectionStats.ignored++;
               continue;
             }
 
-            rows.set(id, undefined);
-
-            if (change.type === "issue") yield* track(key, base, undefined);
-            // SAFETY: the fixture server emits changes for the declared State collections.
-            // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- A dynamic fixture dispatches against the State declarations.
-            out.push(DurableState.remove(change.type, key, headers) as Entry);
+            if (type === "issue") yield* track(key, base, undefined);
             continue;
           }
 
@@ -217,7 +189,7 @@ export const workspaceProjection = Projection.mapAccumBatch({
 
           // A move into in_progress past the WIP limit is refused here, after the API accepted the event.
           if (
-            change.type === "issue" &&
+            type === "issue" &&
             row.status === "in_progress" &&
             base?.status !== "in_progress" &&
             (yield* inProgress(row.projectId)) >= WIP_LIMIT
@@ -226,20 +198,21 @@ export const workspaceProjection = Projection.mapAccumBatch({
             continue;
           }
 
-          if (same(base, row)) {
+          // SAFETY: the fixture server emits rows of the declared State collections, and the
+          // upsert encodes the row against the collection schema.
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- A dynamic fixture dispatches against the State declarations.
+          const value = row as Collections[typeof type]["schema"]["Type"];
+
+          if (!(yield* rows.upsert(type, value, headers))) {
             projectionStats.unchanged++;
             continue;
           }
 
-          rows.set(id, row);
-
-          if (change.type === "issue") yield* track(key, base, row);
-          // SAFETY: the fixtures pair each collection with a row of that collection.
-          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The projection's append encodes against the declared State schema.
-          out.push(DurableState.upsert(change.type, row, headers) as Entry);
+          if (type === "issue") yield* track(key, base, row);
         }
       }
 
+      const out = rows.changes();
       projectionStats.units++;
       const t1 = performance.now();
       projectionStats.handlerMs += t1 - t0;
