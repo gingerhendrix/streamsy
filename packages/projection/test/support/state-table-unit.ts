@@ -1,5 +1,5 @@
 import { Array, Effect, Schema } from "effect";
-import type { SqlClient, SqlError } from "effect/sql";
+import type { SqlError } from "effect/sql";
 import { Streamsy } from "@streamsy/core";
 import {
   Commit,
@@ -82,17 +82,14 @@ export class Injected extends Schema.TaggedError<Injected, { readonly brand: uni
   {},
 ) {}
 
-export type Handle = (
+/** A unit's handler. `R` is what it needs beside the backend, such as a SQL host's `SqlClient`. */
+export type Handle<R = never> = (
   rows: Rows,
   ops: ReadonlyArray<Op>,
-) => Effect.Effect<
-  void,
-  ProjectionFault | Injected | SqlError.SqlError,
-  SqlClient.SqlClient | StateTableBackend
->;
+) => Effect.Effect<void, ProjectionFault | Injected | SqlError.SqlError, StateTableBackend | R>;
 
 /** A frontier read model on `StateTable.unit`, as the docs show it. */
-export const notes = (id = "unit-notes", handle: Handle = applyOps) =>
+export const notes = <R = never>(id = "unit-notes", handle: Handle<R> = applyOps) =>
   Projection.mapAccumBatch({
     id,
     params: { workspace: Schema.String },
