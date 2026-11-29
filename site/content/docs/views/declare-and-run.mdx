@@ -174,10 +174,10 @@ In the first unit, the circuit uses `Commit.transaction` to create each non-rout
 
 Every host provides `CheckpointStore.layer`, `Transaction.layer`, and a `ViewBackend` layer over the storage owner. SQL hosts also call `View.migrate(sql)` at startup.
 
-| Host                               | Storage layer                            | Views backend             | Notes                                                     |
-| ---------------------------------- | ---------------------------------------- | ------------------------- | --------------------------------------------------------- |
-| [SQLite](/docs/views/sqlite)       | `BunStorage` or `DurableObjectStorage`   | `ViewBackend.layerSql`    | Supports `StateTable` on the same SQLite owner            |
-| [Postgres](/docs/views/postgres)   | `SqlStorage` with `@effect/sql-pg`       | `ViewBackend.layerSql`    | Shared server database                                    |
-| [MySQL](/docs/views/mysql)         | `SqlStorage` with `@effect/sql-mysql2`   | `ViewBackend.layerSql`    | Requires MySQL 8.0.17+ and `READ COMMITTED`               |
-| [Memory](/docs/views/memory)       | `MemoryStorage`                          | `ViewBackend.layerMemory` | Heap-only, no migration; useful for tests and prototypes  |
-| [Live snapshots](/docs/views/live) | Private heap host created by `View.live` | Managed internally        | Reads committed snapshots directly without output streams |
+| Host                               | Storage layer                            | Views backend             | Notes                                                                                                                |
+| ---------------------------------- | ---------------------------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| [SQLite](/docs/views/sqlite)       | `BunStorage` or `DurableObjectStorage`   | `ViewBackend.layerSql`    | Supports `StateTable` on the same SQLite owner                                                                       |
+| [Postgres](/docs/views/postgres)   | `SqlStorage` with `@effect/sql-pg`       | `ViewBackend.layerSql`    | Shared server database                                                                                               |
+| [MySQL](/docs/views/mysql)         | `SqlStorage` with `@effect/sql-mysql2`   | `ViewBackend.layerSql`    | Requires MySQL 8.0.17+ and `READ COMMITTED`                                                                          |
+| [Memory](/docs/views/memory)       | `MemoryStorage`                          | `ViewBackend.layerMemory` | Heap-only, no migration; useful for tests and prototypes; supports `StateTable` with `StateTableBackend.layerMemory` |
+| [Live snapshots](/docs/views/live) | Private heap host created by `View.live` | Managed internally        | Reads committed snapshots directly without output streams                                                            |

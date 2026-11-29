@@ -17,7 +17,7 @@ Call `View.migrate(sql)` during host startup, before running or attaching any ci
 - `streamsy_view_key_owners`
 - `streamsy_view_circuits`
 
-Use UTF-8 database encoding on SQLite. If your host indexes circuit outputs with `StateTable`, also call `StateTable.migrate(sql)` at startup.
+Use UTF-8 database encoding on SQLite. If your host indexes circuit outputs with `StateTable`, also call `StateTable.migrate(sql)` at startup and provide `StateTableBackend.layerSql`.
 
 For server SQL hosts, see [Postgres](/docs/views/postgres) or [MySQL](/docs/views/mysql).
 
@@ -58,7 +58,13 @@ export * from "./views-shop-streams.ts";
 import { Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { Streamsy } from "@streamsy/core";
-import { CheckpointStore, Projection, StateTable, Transaction } from "@streamsy/projection";
+import {
+  CheckpointStore,
+  Projection,
+  StateTable,
+  StateTableBackend,
+  Transaction,
+} from "@streamsy/projection";
 import { BunStorage } from "@streamsy/storage/bun";
 import { View, ViewBackend } from "@streamsy/views";
 import { Orders, ShopViews, shopCircuit } from "./streams.ts";
@@ -85,7 +91,12 @@ export const host = Layer.mergeAll(
   Layer.provideMerge(migrate),
   Layer.provideMerge(Projection.Registry.layer),
   Layer.provideMerge(
-    Layer.mergeAll(CheckpointStore.layer, ViewBackend.layerSql, Transaction.layer),
+    Layer.mergeAll(
+      CheckpointStore.layer,
+      ViewBackend.layerSql,
+      Transaction.layer,
+      StateTableBackend.layerSql,
+    ),
   ),
   Layer.provideMerge(storage),
 );
@@ -95,7 +106,7 @@ Follow the [one-writer rule](/docs/projections/checkpoints#one-writer): do not c
 
 ## Durable Objects
 
-On Cloudflare Durable Objects, provide `DurableObjectStorage.layer` with the object's full `state.storage` handle alongside `CheckpointStore.layer`, `Transaction.layer`, and `ViewBackend.layerSql`. The circuit and any `StateTable` share that transaction service. Run `View.migrate(sql)` during object layer initialization, then run bound circuits with `Projection.run` or attach them through `ProjectionWakeup.attach`. The example treats a Views setup failure as fatal to object startup.
+On Cloudflare Durable Objects, provide `DurableObjectStorage.layer` with the object's full `state.storage` handle alongside `CheckpointStore.layer`, `Transaction.layer`, and `ViewBackend.layerSql`, plus `StateTableBackend.layerSql` for any `StateTable`. The circuit and any `StateTable` share that transaction service. Run `View.migrate(sql)` during object layer initialization, then run bound circuits with `Projection.run` or attach them through `ProjectionWakeup.attach`. The example treats a Views setup failure as fatal to object startup.
 
 ```ts
 // @filename: streams.ts
@@ -110,6 +121,7 @@ import {
   Projection,
   ProjectionWakeup,
   StateTable,
+  StateTableBackend,
   Transaction,
 } from "@streamsy/projection";
 import { StreamsyObject } from "@streamsy/serve/cloudflare";
@@ -121,7 +133,13 @@ const shopViews = shopCircuit(1);
 const ShopViewsTable = StateTable.define(ShopViews);
 
 type HostServices =
-  CheckpointStore | Orders | ShopViews | SqlClient.SqlClient | Transaction | ViewBackend;
+  | CheckpointStore
+  | Orders
+  | ShopViews
+  | SqlClient.SqlClient
+  | StateTableBackend
+  | Transaction
+  | ViewBackend;
 
 export class ShopObject extends StreamsyObject.make<unknown, HostServices>({
   app: Layer.empty,
@@ -142,6 +160,7 @@ export class ShopObject extends StreamsyObject.make<unknown, HostServices>({
       CheckpointStore.layer,
       ViewBackend.layerSql.pipe(Layer.orDie),
       Transaction.layer,
+      StateTableBackend.layerSql,
       Projection.Registry.layer,
     ).pipe(Layer.provideMerge(storage));
   },
