@@ -1,5 +1,4 @@
 import { Array, Effect, Option, Predicate } from "effect";
-import { SqlClient } from "effect/sql";
 import {
   isStreamsFault,
   type AppendError,
@@ -16,7 +15,7 @@ import { items } from "./read.ts";
 import type * as StateTable from "./state-table.ts";
 import { deleteJson, upsertJson } from "./state-table-message.ts";
 import { decodeRow, encodeRow, storedValues } from "./state-table-rows.ts";
-import { unstorable } from "./state-table-sql.ts";
+import { currentStore, type StateTableBackend } from "./state-table-backend.ts";
 import type { Step } from "./step.ts";
 import type { Unit } from "./unit.ts";
 import { TransactionGenerationOutputs } from "./per-generation.ts";
@@ -55,7 +54,7 @@ export type Handler<
   E | FoldByKeyError | ProjectionFault,
   | R
   | TR
-  | SqlClient.SqlClient
+  | StateTableBackend
   | StreamAddress.CollectionsDecodingServices<C>
   | StreamAddress.CollectionsEncodingServices<C>
 >;
@@ -174,11 +173,11 @@ const make =
         }
       }
 
-      const sql = yield* SqlClient.SqlClient;
+      const store = yield* currentStore;
 
-      const stored = yield* storedValues(sql, output.id, spec.collection, [...groups.keys()]).pipe(
-        Effect.mapError(fault("storage-failure", `Cannot read the rows of ${output.id}`)),
-      );
+      const stored = yield* storedValues(store, output.id, spec.collection, [
+        ...groups.keys(),
+      ]).pipe(Effect.mapError(fault("storage-failure", `Cannot read the rows of ${output.id}`)));
 
       type Row = C[K]["schema"];
 
@@ -223,7 +222,7 @@ const make =
           });
 
         // Fail before the append, so the State stream never holds a row the table rejects.
-        const rejected = unstorable(sql, spec.collection, key);
+        const rejected = store.unstorable(spec.collection, key);
 
         if (Option.isSome(rejected))
           return yield* new ProjectionFault({

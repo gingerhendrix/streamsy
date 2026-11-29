@@ -135,8 +135,10 @@ collection. Two outputs cannot name the same stream or an input.
 ## State tables
 
 `StateTable.define(State)` declares a projection that keeps the rows of a
-`Streamsy.state` stream in SQLite, Postgres or MySQL tables beside the stream.
-Run `StateTable.migrate(sql)` at host start and attach the table with
+`Streamsy.state` stream in SQLite, Postgres or MySQL tables beside the stream,
+or in the heap of a `MemoryStorage` host. Provide `StateTableBackend.layerSql`
+or `StateTableBackend.layerMemory` beside `Transaction.layer`. On SQL, run
+`StateTable.migrate(sql)` at host start. Attach the table with
 `Projection.attach(table, { durable: true })`. A bound table reads rows with
 `get`, `getMany` and `list`, each with the offset that the rows reflect.
 `StateTable.rebuild` makes the rows again from the stream alone. The types of
@@ -144,8 +146,8 @@ a declaration and a bound table are `StateTable.Declaration` and
 `StateTable.Bound`.
 
 `FoldByKey.process(table, spec)` builds a `Projection.process` handler on a SQL
-host. Put the State stream in `outputs` to fold records into one collection. Use
-`Commit.transaction` and provide the storage owner’s `SqlClient` to the runner.
+or memory host. Put the State stream in `outputs` to fold records into one
+collection. Use `Commit.transaction` and provide `StateTableBackend` to the runner.
 The fold reads each key’s previous row from the table. `sync` and the fold handler
 fail with `ProjectionFault` for every wire, SQL and schema failure,
 and the handler adds `FoldByKeyError` for a row with the wrong key. A fold's
@@ -214,11 +216,13 @@ to discard its progress.
 
 ## Hosts
 
-| Layer                         | Provides                     | Requires                        |
-| ----------------------------- | ---------------------------- | ------------------------------- |
-| `CheckpointStore.layer`       | `CheckpointStore`            | `CommitBoundary`, owner records |
-| `Transaction.layer`           | `Transaction`                | `CommitBoundary`                |
-| `CheckpointStore.layerMemory` | Standalone `CheckpointStore` | Nothing                         |
+| Layer                           | Provides                     | Requires                        |
+| ------------------------------- | ---------------------------- | ------------------------------- |
+| `CheckpointStore.layer`         | `CheckpointStore`            | `CommitBoundary`, owner records |
+| `Transaction.layer`             | `Transaction`                | `CommitBoundary`                |
+| `StateTableBackend.layerSql`    | `StateTableBackend`          | `SqlClient`                     |
+| `StateTableBackend.layerMemory` | `StateTableBackend`          | `CommitBoundary`                |
+| `CheckpointStore.layerMemory`   | Standalone `CheckpointStore` | Nothing                         |
 
 `CheckpointStore.layer` keeps checkpoints on the owner of the streams. It works
 over every Streamsy storage host: `MemoryStorage.layer`, `BunStorage.layer`, and

@@ -29,10 +29,12 @@ export const host = Layer.mergeAll(
 
 At the start of each outer transaction, `MemoryStorage` copies the owner's stream state, including stored message bytes, into a transaction draft. A host that owns streams pays that cost even when a unit writes only a small part of its view state. The Views backend records its own changes in an undo journal.
 
+To index circuit outputs with `StateTable` on the same host, add `StateTableBackend.layerMemory` beside `ViewBackend.layerMemory`. It needs no migration, and its rows commit with the circuit's units. See [Memory hosts](/docs/projections/state-table#memory-hosts).
+
 `ViewBackend.layerMemory` checks that the running fiber holds an active transaction on the same memory owner. If the transaction is missing or belongs to another owner, the unit fails with a non-retryable `ViewFault`; see [`ViewBackend`](/docs/reference/views#viewbackend).
 
 ## Compare with `View.live`
 
 Each `View.live` reader creates its own private memory host for operator state and checkpoints, requires only the input State services and an Effect scope, and exposes snapshots directly instead of appending to output streams. Open it outside any transaction; the inputs keep their own hosts and lifetimes. See [Read live snapshots](/docs/views/live).
 
-Memory circuits and live readers need no migration. A memory circuit's operator state, checkpoints, and streams live as long as its host. A live reader releases its host when its scope closes and retains its final committed snapshot.
+Memory circuits and live readers need no migration. A memory circuit's operator state, checkpoints, streams, and `StateTable` rows live as long as its host. A live reader releases its host when its scope closes and retains its final committed snapshot.

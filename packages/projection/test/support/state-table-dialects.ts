@@ -1,14 +1,25 @@
 /* oxlint-disable effecttsgo/async-function -- Bun owns the database fixtures. */
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each test provides its host within the fresh database scope. */
 /**
- * StateTable and FoldByKey on SQLite, Postgres and MySQL. Every dialect runs the same
- * histories, so rows, epochs and page order must agree with SQLite. Server dialects use
- * fresh databases and skip when their URL is absent.
+ * StateTable and FoldByKey on SQLite, Postgres, MySQL and the memory backend. Every
+ * target runs the same histories, so rows, epochs and page order must agree with SQLite.
+ * Server dialects use fresh databases and skip when their URL is absent.
  */
 import { describe, expect, test } from "vitest";
-import { Array, Context, Deferred, Effect, Layer, Result, Schema } from "effect";
+import {
+  Array,
+  Context,
+  Deferred,
+  Effect,
+  Layer,
+  Option,
+  Order,
+  Predicate,
+  Result,
+  Schema,
+} from "effect";
 import { SqlClient } from "effect/sql";
-import { DurableState, StreamAddress, Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import { DurableState, MemoryStorage, StreamAddress, Streamsy, ZERO_OFFSET } from "@streamsy/core";
 import { SqlStorage } from "@streamsy/storage";
 import { BunStorage } from "@streamsy/storage/bun";
 import {
@@ -18,8 +29,10 @@ import {
   Projection,
   ProjectionFault,
   StateTable,
+  StateTableBackend,
   Transaction,
 } from "@streamsy/projection";
+import { byCodePoint } from "../../src/state-table-memory.ts";
 import { Facts, Table as SumTable, Workspace, fold } from "./fold-by-key.ts";
 import {
   dialectClient,
@@ -43,7 +56,11 @@ type Entry = DurableState.Entry<typeof Board.collections>;
 
 const group = Streamsy.group(Board, Facts, Workspace);
 
-const commits = Layer.mergeAll(CheckpointStore.layer, Transaction.layer);
+const commits = Layer.mergeAll(
+  CheckpointStore.layer,
+  Transaction.layer,
+  StateTableBackend.layerSql,
+);
 
 const migrated = <A, E, R>(layer: Layer.Layer<A, E, R>) =>
   Layer.effectDiscard(Effect.flatMap(SqlClient.SqlClient, StateTable.migrate)).pipe(
@@ -71,10 +88,20 @@ const sqliteHost = () =>
     ),
   );
 
-type Services = Layer.Success<ReturnType<typeof serverHost>>;
+// The memory host needs no migration: its rows live in the heap of the storage owner.
+const memoryHost = () =>
+  Layer.mergeAll(CheckpointStore.layer, Transaction.layer, StateTableBackend.layerMemory).pipe(
+    Layer.provideMerge(MemoryStorage.layer(group, { readLimit: 3 })),
+  );
+
+/** What every target provides. SQL targets also provide a `SqlClient`. */
+type Services = Extract<
+  Layer.Success<ReturnType<typeof serverHost>>,
+  Layer.Success<ReturnType<typeof memoryHost>>
+>;
 
 interface Target {
-  readonly name: "sqlite" | "pg" | "mysql";
+  readonly name: "sqlite" | "pg" | "mysql" | "memory";
   readonly server?: SqlDialect;
 }
 
@@ -82,6 +109,7 @@ const targets: ReadonlyArray<Target> = [
   { name: "sqlite" },
   { name: "pg", server: sqlDialects.pg },
   { name: "mysql", server: sqlDialects.mysql },
+  { name: "memory" },
 ];
 
 const skipped = (target: Target) => target.server !== undefined && target.server.url === undefined;
@@ -91,6 +119,9 @@ const onTarget = <A, E>(
   body: Effect.Effect<A, E, Services | import("effect").Scope.Scope>,
 ) => {
   const server = target.server;
+
+  if (target.name === "memory")
+    return Effect.runPromise(body.pipe(Effect.provide(memoryHost()), Effect.scoped));
 
   if (server === undefined)
     return Effect.runPromise(body.pipe(Effect.provide(sqliteHost()), Effect.scoped));
@@ -122,11 +153,69 @@ const append = (id: string, entries: ReadonlyArray<Entry>) =>
 
 const create = (id: string) => Effect.flatMap(Board, (stream) => stream.create({ id }));
 
-/** The rows and head of one table, as the database holds them. */
+const MemoryRows = Symbol.for("@streamsy/projection/internal/StateTableMemoryRows");
+
+const StoreKey = Symbol.for("@streamsy/projection/internal/StateTableStore");
+
+const MemoryDump = Schema.Struct({
+  head: Schema.UndefinedOr(
+    Schema.Struct({
+      applied_offset: Schema.String,
+      epoch: Schema.Finite,
+      snapshot_open: Schema.Finite,
+    }),
+  ),
+  rows: Schema.Array(
+    Schema.Struct({
+      collection: Schema.String,
+      key: Schema.String,
+      value: Schema.String,
+      epoch: Schema.Finite,
+    }),
+  ),
+});
+
+interface DumpRow {
+  readonly collection: string;
+  readonly row_key: string;
+}
+
+/** The committed rows and head of a memory table, in the shape of the SQL dump. */
+const memoryDatabase = (stream: string) =>
+  Effect.map(StateTableBackend, (backend) => {
+    // The memory store exposes its committed rows under private registry symbols.
+    const store = Predicate.hasProperty(backend, StoreKey) ? backend[StoreKey] : undefined;
+
+    if (!Predicate.hasProperty(store, MemoryRows) || !Predicate.isFunction(store[MemoryRows]))
+      throw new Error("Expected the memory StateTable store");
+
+    const { head, rows } = Schema.decodeUnknownSync(MemoryDump)(store[MemoryRows](stream));
+
+    return {
+      rows: Array.sort(
+        Array.map(rows, ({ collection, key, value, epoch }) => ({
+          collection,
+          row_key: key,
+          value,
+          epoch,
+        })),
+        Order.combine(
+          Order.mapInput(byCodePoint, (row: DumpRow) => row.collection),
+          Order.mapInput(byCodePoint, (row: DumpRow) => row.row_key),
+        ),
+      ),
+      heads: head === undefined ? [] : [{ ...head }],
+    };
+  });
+
+/** The rows and head of one table, as the database or the memory store holds them. */
 const database = (id: string) =>
   Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
+    const client = yield* Effect.serviceOption(SqlClient.SqlClient);
     const stream = Board.at({ id }).id;
+
+    if (Option.isNone(client)) return yield* memoryDatabase(stream);
+    const sql = client.value;
 
     const rows = yield* sql<{
       readonly collection: string;
@@ -209,7 +298,9 @@ export const registerStateTableDialects = () => {
           onTarget(
             target,
             Effect.gen(function* () {
-              yield* StateTable.migrate(yield* SqlClient.SqlClient);
+              const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
+
+              if (Option.isSome(sql)) yield* StateTable.migrate(sql.value);
               const table = BoardTable.at({ id: "empty" });
               expect(yield* table.offset()).toBe(ZERO_OFFSET);
               expect(yield* table.get("issue", "missing")).toEqual({
@@ -392,8 +483,8 @@ export const registerStateTableDialects = () => {
       );
 
       test(
-        target.name === "sqlite"
-          ? "SQLite stores long keys and keys with NUL"
+        target.server === undefined
+          ? `${target.name} stores long keys and keys with NUL`
           : `a key that ${target.name} cannot store fails the unit before any write`,
         () =>
           onTarget(
@@ -406,7 +497,7 @@ export const registerStateTableDialects = () => {
               yield* Projection.run(table);
               const before = yield* database(id);
 
-              if (target.name === "sqlite") {
+              if (target.name === "sqlite" || target.name === "memory") {
                 for (const { key } of [unstorable.pg, unstorable.mysql]) {
                   yield* append(id, [upsert(key, 2)]);
                   yield* Projection.run(table);
@@ -510,7 +601,7 @@ export const registerStateTableDialects = () => {
                 })),
               );
 
-              if (target.name === "sqlite") return;
+              if (target.name === "sqlite" || target.name === "memory") return;
               const bad = unstorable[target.name];
               const workspace = yield* Workspace;
               const tail = yield* workspace.head({ workspace: "fold" });
@@ -535,6 +626,7 @@ export const registerStateTableDialects = () => {
   for (const target of targets) {
     const server = target.server;
 
+    // SQLite and memory have one writer per owner, so only server dialects race.
     if (server === undefined) continue;
     describe.skipIf(server.url === undefined)(`${target.name} StateTable runners`, () => {
       test(

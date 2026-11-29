@@ -50,6 +50,8 @@ export { InvalidBinding, NonRetryable, NotAttached, ProjectionFault } from "./fa
 
 export { Transaction } from "./transaction.ts";
 
+export { StateTableBackend } from "./state-table-backend.ts";
+
 export * as Commit from "./commit.ts";
 
 export {

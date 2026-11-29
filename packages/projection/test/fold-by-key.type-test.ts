@@ -1,4 +1,3 @@
-import type { SqlClient } from "effect/sql";
 import { Effect, Schema } from "effect";
 import {
   FoldByKey,
@@ -8,6 +7,7 @@ import {
   type Unit,
   type CheckpointStore,
   type ProjectionFault,
+  type StateTableBackend,
   type Transaction,
 } from "@streamsy/projection";
 import { Facts, Workspace, Table, fold, sums, type Fact } from "./support/fold-by-key.ts";
@@ -108,7 +108,7 @@ export type ErrorChecks = [
   Assert<
     Same<
       Effect.Services<typeof namedRun>,
-      CheckpointStore | Transaction | Facts | Workspace | SqlClient.SqlClient
+      CheckpointStore | Transaction | Facts | Workspace | StateTableBackend
     >
   >,
 ];
