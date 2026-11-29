@@ -51,7 +51,8 @@ await Effect.runPromise(Layer.launch(host));
 ```
 
 Read the output with a `View`, a `StateTable` or `DurableState.materialize`, using
-the same `AppDb` declaration. See [examples/task-counts.ts](examples/task-counts.ts).
+the same `AppDb` declaration or one that declares a subset of its collections. See
+[examples/task-counts.ts](examples/task-counts.ts).
 
 ## Documentation
 

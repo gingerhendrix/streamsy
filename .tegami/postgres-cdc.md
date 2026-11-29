@@ -22,6 +22,7 @@ const host = connector.pipe(
 
 - Each transaction is one append of `upsert` and `delete` changes, with the Postgres `txid` and the commit time. Snapshots are bracketed by `snapshot-start` and `snapshot-end`, and a `TRUNCATE` writes `reset` and a new snapshot.
 - Snapshot rows and live rows have the same JSON. `time`, `interval` and `bytea` have defined forms. Arrays of `time`, `interval` or `bytea`, and an infinite `timestamp`, fail with `RowDecodeFailed`.
+- A reader may declare a subset of the connector's collections. Adding a table to the publication needs no reader deploy first, unless the reader sets `strict: true`.
 - `PostgresCdc.layer` provides `PostgresCdc.Service` with `status`, `changes` and `await`. `PostgresCdc.run` runs the connector in the current fiber and fails with a typed `PostgresCdcError` when it stops.
 
 The first release has these limits:
@@ -29,7 +30,6 @@ The first release has these limits:
 - One State stream for the whole publication.
 - Confirm a write by its `txid`. An LSN read after `COMMIT` confirms only when the next decoded commit arrives.
 - Views do not forward frontier rows to their output.
-- A reader must declare every collection that the connector declares. To add a table, deploy readers with the new collection first.
 - Postgres 14 or later, tested on Postgres 17 and on Bun.
 
 See [Postgres CDC](https://streamsy.dev/docs/postgres-cdc).
