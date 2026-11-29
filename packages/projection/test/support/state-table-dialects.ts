@@ -18,6 +18,7 @@ import {
   Projection,
   ProjectionFault,
   StateTable,
+  StateTableBackend,
   Transaction,
 } from "@streamsy/projection";
 import { Facts, Table as SumTable, Workspace, fold } from "./fold-by-key.ts";
@@ -43,7 +44,11 @@ type Entry = DurableState.Entry<typeof Board.collections>;
 
 const group = Streamsy.group(Board, Facts, Workspace);
 
-const commits = Layer.mergeAll(CheckpointStore.layer, Transaction.layer);
+const commits = Layer.mergeAll(
+  CheckpointStore.layer,
+  Transaction.layer,
+  StateTableBackend.layerSql,
+);
 
 const migrated = <A, E, R>(layer: Layer.Layer<A, E, R>) =>
   Layer.effectDiscard(Effect.flatMap(SqlClient.SqlClient, StateTable.migrate)).pipe(

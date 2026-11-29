@@ -9,6 +9,7 @@ import {
   Projection,
   ProjectionFault,
   StateTable,
+  StateTableBackend,
   Transaction,
 } from "@streamsy/projection";
 import { Facts, Table, Workspace, sums } from "./support/fold-by-key.ts";
@@ -18,7 +19,11 @@ const host = Layer.effectDiscard(Effect.flatMap(SqlClient.SqlClient, StateTable.
   Layer.provideMerge(
     Layer.mergeAll(CheckpointStore.layer, Transaction.layer).pipe(
       Layer.provideMerge(MemoryStorage.layer(Streamsy.group(Facts, Workspace))),
-      Layer.merge(SqliteClient.layer({ filename: ":memory:" })),
+      Layer.merge(
+        StateTableBackend.layerSql.pipe(
+          Layer.provideMerge(SqliteClient.layer({ filename: ":memory:" })),
+        ),
+      ),
     ),
   ),
 );

@@ -3,7 +3,7 @@ import { Effect, Layer } from "effect";
 import { Streamsy } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
-import { CheckpointStore, Transaction } from "@streamsy/projection";
+import { CheckpointStore, StateTableBackend, Transaction } from "@streamsy/projection";
 import { ViewBackend } from "../../../src/index.ts";
 import { Shop, Results } from "./shop.ts";
 import { proof } from "./proof.ts";
@@ -65,6 +65,7 @@ export class ShopObject {
       CheckpointStore.layer,
       Transaction.layer,
       ViewBackend.layerSql,
+      StateTableBackend.layerSql,
     ).pipe(
       Layer.provideMerge(
         DurableObjectStorage.layerProtocol({ client: { storage }, readLimit: 200 }),

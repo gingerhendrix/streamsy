@@ -2,7 +2,7 @@ import { validateAccepted } from "./accepted.ts";
 import type { WakeOutput } from "./wake.ts";
 import type { AcceptedServices, OneWithin } from "./declaration.ts";
 import { Array, Effect, Option, Schema } from "effect";
-import { SqlClient, type SqlError } from "effect/sql";
+import type { SqlClient, SqlError } from "effect/sql";
 import { compare, StreamAddress, type Streamsy, ZERO_OFFSET } from "@streamsy/core";
 import { Streams, StreamsWriter, type StreamRoute } from "@streamsy/core/protocol";
 import type { Slice, Slices } from "./batch.ts";
@@ -16,30 +16,18 @@ import { ProjectionFault } from "./fault.ts";
 import { Transaction } from "./transaction.ts";
 import { Change, message } from "./state-table-message.ts";
 import { decodeRow, storedValues } from "./state-table-rows.ts";
-import {
-  createTables,
-  type Head,
-  lockHead,
-  saveHead,
-  unstorable,
-  upsertRow,
-} from "./state-table-sql.ts";
+import { currentStore, StateTableBackend } from "./state-table-backend.ts";
+import { createTables } from "./state-table-sql.ts";
+import type { Head, Store } from "./state-table-store.ts";
 
 const empty: Head = { applied_offset: ZERO_OFFSET, epoch: 0, snapshot_open: 0 };
 
-/** A unit reads the head with `locked`, so server dialects lock its row until the unit ends. */
-const head = (sql: SqlClient.SqlClient, id: string, locked = false) =>
-  Effect.map(
-    sql<Head>`SELECT applied_offset, epoch, snapshot_open FROM streamsy_state_heads WHERE stream_id = ${id} ${locked ? lockHead(sql) : sql``}`,
-    Array.head,
-  );
-
 /** The offset that the rows reflect. A table with no head has no rows. */
-const appliedOffset = (sql: SqlClient.SqlClient, id: string) =>
-  Effect.map(head(sql, id), (stored) => Option.getOrElse(stored, () => empty).applied_offset);
-
-const clearRows = (sql: SqlClient.SqlClient, id: string) =>
-  sql`DELETE FROM streamsy_state_rows WHERE stream_id = ${id}`;
+const appliedOffset = (store: Store, id: string) =>
+  Effect.map(
+    store.head(id, false),
+    (stored) => Option.getOrElse(stored, () => empty).applied_offset,
+  );
 
 const sqlFault = (id: string) => (cause: SqlError.SqlError) =>
   new ProjectionFault({
@@ -49,24 +37,18 @@ const sqlFault = (id: string) => (cause: SqlError.SqlError) =>
     cause,
   });
 
-/** Statements of a client without an open transaction would outlive a rolled-back unit. */
-const transactionClient = (id: string) =>
+/** Writes outside the storage owner's transaction would outlive a rolled-back unit. */
+const writer = (id: string) =>
   Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
+    const store = yield* currentStore;
+    yield* store.writer(id);
 
-    if (Option.isNone(yield* Effect.serviceOption(sql.transactionService)))
-      return yield* new ProjectionFault({
-        phase: "process",
-        reason: "unsupported-composition",
-        message: `The SqlClient for the rows of ${id} has no open transaction. Use the storage owner's client inside its transaction.`,
-      });
-
-    return sql;
+    return store;
   });
 
 const apply = Effect.fn("StateTable.apply")(
   function* (
-    sql: SqlClient.SqlClient,
+    store: Store,
     id: string,
     before: Pick<Head, "epoch" | "snapshot_open">,
     items: ReadonlyArray<string>,
@@ -80,7 +62,7 @@ const apply = Effect.fn("StateTable.apply")(
           if (control === "reset") {
             open = 0;
 
-            return Effect.asVoid(clearRows(sql, id));
+            return store.clearRows(id);
           }
 
           if (control === "snapshot-start") {
@@ -93,13 +75,11 @@ const apply = Effect.fn("StateTable.apply")(
           if (open === 0) return Effect.void;
           open = 0;
 
-          return Effect.asVoid(
-            sql`DELETE FROM streamsy_state_rows WHERE stream_id = ${id} AND epoch < ${epoch}`,
-          );
+          return store.deleteBefore(id, epoch);
         },
         Upsert: (row) =>
-          Option.match(unstorable(sql, row.collection, row.key), {
-            onNone: () => Effect.asVoid(upsertRow(sql, id, row, epoch)),
+          Option.match(store.unstorable(row.collection, row.key), {
+            onNone: () => store.upsertRow(id, row, epoch),
             onSome: (reason) =>
               Effect.fail(
                 new ProjectionFault({
@@ -111,16 +91,15 @@ const apply = Effect.fn("StateTable.apply")(
           }),
         // The table holds no row under a key that it cannot store.
         Delete: ({ collection, key }) =>
-          Option.isSome(unstorable(sql, collection, key))
+          Option.isSome(store.unstorable(collection, key))
             ? Effect.void
-            : Effect.asVoid(sql`DELETE FROM streamsy_state_rows WHERE stream_id = ${id}
-            AND collection = ${collection} AND row_key = ${key}`),
+            : store.deleteRow(id, collection, key),
       });
     }
 
     return { epoch, snapshot_open: open };
   },
-  (effect, _sql, id) =>
+  (effect, _store, id) =>
     Effect.catchTag(
       effect,
       "SchemaError",
@@ -134,7 +113,10 @@ const apply = Effect.fn("StateTable.apply")(
     ),
 );
 
-/** Create the row index on SQLite, Postgres or MySQL at host startup, outside storage migrations. */
+/**
+ * Create the row index on SQLite, Postgres or MySQL at host startup, outside storage
+ * migrations. A host with `StateTableBackend.layerSql` runs it with the same client.
+ */
 export const migrate = Effect.fn("StateTable.migrate")(function* (sql: SqlClient.SqlClient) {
   yield* createTables(sql);
 });
@@ -144,9 +126,9 @@ type Raw<R> = Streamsy.Address<string, R>;
 
 const synchronize = <R>(
   address: Raw<R>,
-): Effect.Effect<void, ProjectionFault, SqlClient.SqlClient | R> =>
+): Effect.Effect<void, ProjectionFault, StateTableBackend | R> =>
   Effect.gen(function* () {
-    const sql = yield* transactionClient(address.id);
+    const store = yield* writer(address.id);
     const { wire } = yield* address.stream;
 
     const unavailable = () =>
@@ -164,7 +146,7 @@ const synchronize = <R>(
         cause,
       });
 
-    const stored = yield* head(sql, address.id, true);
+    const stored = yield* store.head(address.id, true);
 
     const tail = yield* wire.head(address.id).pipe(
       Effect.catchTags({
@@ -178,7 +160,7 @@ const synchronize = <R>(
     let state = Option.getOrElse(stored, () => empty);
 
     if (Option.isNone(stored) || compare(state.applied_offset, tail.nextOffset) > 0) {
-      yield* clearRows(sql, address.id);
+      yield* store.clearRows(address.id);
       state = empty;
     }
 
@@ -204,7 +186,7 @@ const synchronize = <R>(
 
       state = {
         ...(yield* apply(
-          sql,
+          store,
           address.id,
           state,
           Array.map(page.messages, (item) => new TextDecoder().decode(item.data)),
@@ -213,7 +195,7 @@ const synchronize = <R>(
       };
     }
 
-    return yield* saveHead(sql, address.id, state);
+    return yield* store.saveHead(address.id, state);
   }).pipe(
     Effect.catchTag("SqlError", sqlFault(address.id)),
     Effect.asVoid,
@@ -223,25 +205,25 @@ const synchronize = <R>(
 const applySlice = <R>(
   address: Raw<R>,
   slice: Slice<string>,
-): Effect.Effect<void, ProjectionFault, SqlClient.SqlClient | R> =>
+): Effect.Effect<void, ProjectionFault, StateTableBackend | R> =>
   Effect.gen(function* () {
-    const sql = yield* transactionClient(address.id);
-    const stored = yield* head(sql, address.id, true);
+    const store = yield* writer(address.id);
+    const stored = yield* store.head(address.id, true);
 
     if (
       (Option.isSome(stored) && stored.value.applied_offset === slice.from) ||
       (Option.isNone(stored) && slice.from === ZERO_OFFSET)
     ) {
-      if (Option.isNone(stored)) yield* clearRows(sql, address.id);
+      if (Option.isNone(stored)) yield* store.clearRows(address.id);
 
       const next = yield* apply(
-        sql,
+        store,
         address.id,
         Option.getOrElse(stored, () => empty),
         slice.items,
       );
 
-      yield* saveHead(sql, address.id, { ...next, applied_offset: slice.nextOffset });
+      yield* store.saveHead(address.id, { ...next, applied_offset: slice.nextOffset });
     } else yield* synchronize(address);
   }).pipe(
     Effect.catchTag("SqlError", sqlFault(address.id)),
@@ -254,6 +236,9 @@ export interface ListOptions {
   readonly limit?: number | undefined;
 }
 
+/** Bound reads keep `SqlError` in their errors. Only SQL backends fail with it. */
+type ReadError = SqlError.SqlError;
+
 /** A State stream bound to its params: a bound projection, plus the row reads and `sync`. */
 export interface Bound<C extends StreamAddress.Collections, R> {
   readonly id: string;
@@ -265,15 +250,15 @@ export interface Bound<C extends StreamAddress.Collections, R> {
   readonly commit: typeof Commit.transaction;
   readonly process: (
     batch: Slices<{ readonly state: Streamsy.Address<string, R> }>,
-  ) => Effect.Effect<void, ProjectionFault, SqlClient.SqlClient | R>;
+  ) => Effect.Effect<void, ProjectionFault, StateTableBackend | R>;
   /** The row of `key`. `value` is undefined when the row is absent. */
   readonly get: <K extends keyof C & string>(
     collection: K,
     key: string,
   ) => Effect.Effect<
     { readonly offset: string; readonly value: C[K]["schema"]["Type"] | undefined },
-    Schema.SchemaError | SqlError.SqlError,
-    SqlClient.SqlClient | C[K]["schema"]["DecodingServices"]
+    Schema.SchemaError | ReadError,
+    StateTableBackend | C[K]["schema"]["DecodingServices"]
   >;
   /** The rows of `keys` that exist, by key. */
   readonly getMany: <K extends keyof C & string>(
@@ -281,8 +266,8 @@ export interface Bound<C extends StreamAddress.Collections, R> {
     keys: ReadonlyArray<string>,
   ) => Effect.Effect<
     { readonly offset: string; readonly rows: ReadonlyMap<string, C[K]["schema"]["Type"]> },
-    Schema.SchemaError | SqlError.SqlError,
-    SqlClient.SqlClient | C[K]["schema"]["DecodingServices"]
+    Schema.SchemaError | ReadError,
+    StateTableBackend | C[K]["schema"]["DecodingServices"]
   >;
   /** The rows in key order. `next` is the last key of a full page. */
   readonly list: <K extends keyof C & string>(
@@ -297,15 +282,15 @@ export interface Bound<C extends StreamAddress.Collections, R> {
       }>;
       readonly next: string | undefined;
     },
-    ProjectionFault | Schema.SchemaError | SqlError.SqlError,
-    SqlClient.SqlClient | C[K]["schema"]["DecodingServices"]
+    ProjectionFault | Schema.SchemaError | ReadError,
+    StateTableBackend | C[K]["schema"]["DecodingServices"]
   >;
   /** The stream offset that the rows reflect. */
   // oxlint-disable-next-line effecttsgo/lazy-effect -- Every member of a bound table is a call, so each call gets its own span.
-  readonly offset: () => Effect.Effect<string, SqlError.SqlError, SqlClient.SqlClient>;
+  readonly offset: () => Effect.Effect<string, ReadError, StateTableBackend>;
   /** Apply the stream from the head of the table to its tail, in the caller's transaction. */
   // oxlint-disable-next-line effecttsgo/lazy-effect -- Every member of a bound table is a call, so each call gets its own span.
-  readonly sync: () => Effect.Effect<void, ProjectionFault, SqlClient.SqlClient | R>;
+  readonly sync: () => Effect.Effect<void, ProjectionFault, StateTableBackend | R>;
 }
 
 /** The declaration of a State table. Runners and `attach` take it like any declaration. */
@@ -365,37 +350,33 @@ const reads = <C extends StreamAddress.Collections>(
 
   return {
     offset: Effect.fn("StateTable.offset")(function* () {
-      return yield* appliedOffset(yield* SqlClient.SqlClient, id);
+      return yield* appliedOffset(yield* currentStore, id);
     }),
     get: Effect.fn("StateTable.get")(function* <K extends keyof C & string>(
       collection: K,
       key: string,
     ) {
-      const sql = yield* SqlClient.SqlClient;
-      const offset = yield* appliedOffset(sql, id);
+      const store = yield* currentStore;
+      const offset = yield* appliedOffset(store, id);
 
-      const rows = Option.isSome(unstorable(sql, collection, key))
-        ? []
-        : yield* sql<{
-            readonly value: string;
-          }>`SELECT value FROM streamsy_state_rows WHERE stream_id = ${id} AND collection = ${collection} AND row_key = ${key}`;
-
-      const row = rows[0];
+      const row = Option.isSome(store.unstorable(collection, key))
+        ? Option.none()
+        : yield* store.value(id, collection, key);
 
       return {
         offset,
-        value: row === undefined ? undefined : yield* readValue(collection, row.value),
+        value: Option.isNone(row) ? undefined : yield* readValue(collection, row.value),
       };
     }),
     getMany: Effect.fn("StateTable.getMany")(function* <K extends keyof C & string>(
       collection: K,
       keys: ReadonlyArray<string>,
     ) {
-      const sql = yield* SqlClient.SqlClient;
-      const offset = yield* appliedOffset(sql, id);
+      const store = yield* currentStore;
+      const offset = yield* appliedOffset(store, id);
       const rows = new Map<string, C[K]["schema"]["Type"]>();
 
-      for (const [key, value] of yield* storedValues(sql, id, collection, keys))
+      for (const [key, value] of yield* storedValues(store, id, collection, keys))
         rows.set(key, yield* readValue(collection, value));
 
       return { offset, rows };
@@ -413,16 +394,9 @@ const reads = <C extends StreamAddress.Collections>(
           reason: "invalid-options",
           message: "StateTable list limit must be a positive safe integer",
         });
-      const sql = yield* SqlClient.SqlClient;
-      const offset = yield* appliedOffset(sql, id);
-
-      const found = yield* sql<{
-        readonly row_key: string;
-        readonly value: string;
-      }>`SELECT row_key, value FROM streamsy_state_rows
-        WHERE stream_id = ${id} AND collection = ${collection}
-        ${options.after === undefined ? sql`` : sql`AND row_key > ${options.after}`}
-        ORDER BY row_key ${options.limit === undefined ? sql`` : sql`LIMIT ${options.limit}`}`;
+      const store = yield* currentStore;
+      const offset = yield* appliedOffset(store, id);
+      const found = yield* store.list(id, collection, options);
 
       const rows = yield* Effect.forEach(found, (row) =>
         Effect.map(readValue(collection, row.value), (value) => ({ key: row.row_key, value })),
@@ -489,9 +463,9 @@ export function define<
 
 const clearIndex = (id: string) =>
   Effect.gen(function* () {
-    const sql = yield* transactionClient(id);
-    yield* clearRows(sql, id);
-    yield* sql`DELETE FROM streamsy_state_heads WHERE stream_id = ${id}`;
+    const store = yield* writer(id);
+    yield* store.clearRows(id);
+    yield* store.deleteHead(id);
   }).pipe(Effect.catchTag("SqlError", sqlFault(id)));
 
 /** Delete cached rows and their applied offset, even if the State stream has been removed. */

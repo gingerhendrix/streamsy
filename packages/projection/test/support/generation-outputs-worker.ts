@@ -8,7 +8,14 @@ import { Effect, Layer, Option } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { Http, StreamBusy, Streamsy } from "@streamsy/core";
-import { CheckpointStore, Commit, Projection, StateTable, Transaction } from "@streamsy/projection";
+import {
+  CheckpointStore,
+  Commit,
+  Projection,
+  StateTable,
+  StateTableBackend,
+  Transaction,
+} from "@streamsy/projection";
 import { Placement, router, rule, StreamsyObject } from "@streamsy/serve/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import {
@@ -44,7 +51,7 @@ const streams = router<Env>({
 });
 
 const layer = (state: DurableObjectState) =>
-  Layer.mergeAll(CheckpointStore.layer, Transaction.layer).pipe(
+  Layer.mergeAll(CheckpointStore.layer, Transaction.layer, StateTableBackend.layerSql).pipe(
     Layer.provideMerge(DurableObjectStorage.layer(group, { client: { storage: state.storage } })),
   );
 

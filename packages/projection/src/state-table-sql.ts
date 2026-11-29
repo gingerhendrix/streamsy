@@ -1,6 +1,7 @@
-import { Effect, Option } from "effect";
+import { Array, Effect, Option } from "effect";
 import type { SqlClient } from "effect/sql";
 import { ProjectionFault } from "./fault.ts";
+import type { Head, Store, StoredRow } from "./state-table-store.ts";
 
 /**
  * InnoDB limits an index key to 3072 bytes, and utf8mb4 reserves 4 bytes for each
@@ -84,16 +85,10 @@ export const createTables = (sql: SqlClient.SqlClient) =>
  * Lock the head row on server dialects, so that concurrent units apply one gap in turn
  * and the second sees the first's head. SQLite already has one writer.
  */
-export const lockHead = (sql: SqlClient.SqlClient) =>
+const lockHead = (sql: SqlClient.SqlClient) =>
   sql.onDialectOrElse({ sqlite: () => sql``, orElse: () => sql`FOR UPDATE` });
 
-export interface Head {
-  readonly applied_offset: string;
-  readonly epoch: number;
-  readonly snapshot_open: number;
-}
-
-export const saveHead = (sql: SqlClient.SqlClient, id: string, state: Head) => {
+const saveHead = (sql: SqlClient.SqlClient, id: string, state: Head) => {
   const values = sql`(stream_id, applied_offset, epoch, snapshot_open)
     VALUES (${id}, ${state.applied_offset}, ${state.epoch}, ${state.snapshot_open})`;
 
@@ -107,12 +102,7 @@ export const saveHead = (sql: SqlClient.SqlClient, id: string, state: Head) => {
   });
 };
 
-export const upsertRow = (
-  sql: SqlClient.SqlClient,
-  id: string,
-  row: { readonly collection: string; readonly key: string; readonly value: string },
-  epoch: number,
-) => {
+const upsertRow = (sql: SqlClient.SqlClient, id: string, row: StoredRow, epoch: number) => {
   const values = sql`(stream_id, collection, row_key, value, epoch)
     VALUES (${id}, ${row.collection}, ${row.key}, ${row.value}, ${epoch})`;
 
@@ -143,7 +133,7 @@ const hasNul = (column: string, value: string) =>
  * Why the table cannot store a row of `collection` under `key`, if it cannot. MySQL
  * keys are bounded, and Postgres text rejects NUL. SQLite stores every string.
  */
-export const unstorable = (
+const unstorable = (
   sql: SqlClient.SqlClient,
   collection: string,
   key: string,
@@ -156,3 +146,67 @@ export const unstorable = (
     pg: () => Option.orElse(hasNul("collection", collection), () => hasNul("row_key", key)),
     orElse: () => Option.none(),
   });
+
+/** The store over the storage owner's SQL client. Statements are unchanged per dialect. */
+export const sqlStore = (sql: SqlClient.SqlClient): Store => ({
+  // Statements of a client without an open transaction would outlive a rolled-back unit.
+  writer: (id) =>
+    Effect.flatMap(Effect.serviceOption(sql.transactionService), (transaction) =>
+      Option.isSome(transaction)
+        ? Effect.void
+        : Effect.fail(
+            new ProjectionFault({
+              phase: "process",
+              reason: "unsupported-composition",
+              message: `The SqlClient for the rows of ${id} has no open transaction. Use the storage owner's client inside its transaction.`,
+            }),
+          ),
+    ),
+  head: (id, locked) =>
+    Effect.map(
+      sql<Head>`SELECT applied_offset, epoch, snapshot_open FROM streamsy_state_heads WHERE stream_id = ${id} ${locked ? lockHead(sql) : sql``}`,
+      Array.head,
+    ),
+  saveHead: (id, head) => Effect.asVoid(saveHead(sql, id, head)),
+  deleteHead: (id) => Effect.asVoid(sql`DELETE FROM streamsy_state_heads WHERE stream_id = ${id}`),
+  clearRows: (id) => Effect.asVoid(sql`DELETE FROM streamsy_state_rows WHERE stream_id = ${id}`),
+  deleteBefore: (id, epoch) =>
+    Effect.asVoid(
+      sql`DELETE FROM streamsy_state_rows WHERE stream_id = ${id} AND epoch < ${epoch}`,
+    ),
+  upsertRow: (id, row, epoch) => Effect.asVoid(upsertRow(sql, id, row, epoch)),
+  deleteRow: (id, collection, key) =>
+    Effect.asVoid(sql`DELETE FROM streamsy_state_rows WHERE stream_id = ${id}
+            AND collection = ${collection} AND row_key = ${key}`),
+  value: (id, collection, key) =>
+    Effect.map(
+      sql<{
+        readonly value: string;
+      }>`SELECT value FROM streamsy_state_rows WHERE stream_id = ${id} AND collection = ${collection} AND row_key = ${key}`,
+      (rows) => Option.map(Array.head(rows), (row) => row.value),
+    ),
+  values: Effect.fn("StateTable.storedValues")(function* (id, collection, keys) {
+    const values = new Map<string, string>();
+
+    // A 50-key chunk binds 52 parameters, below Durable Objects' limit of 100 per query.
+    for (const chunk of Array.chunksOf(keys, 50)) {
+      const found = yield* sql<{
+        readonly row_key: string;
+        readonly value: string;
+      }>`SELECT row_key, value FROM streamsy_state_rows WHERE stream_id = ${id} AND collection = ${collection} AND ${sql.in("row_key", chunk)}`;
+
+      for (const row of found) values.set(row.row_key, row.value);
+    }
+
+    return values;
+  }),
+  list: (id, collection, options) =>
+    sql<{
+      readonly row_key: string;
+      readonly value: string;
+    }>`SELECT row_key, value FROM streamsy_state_rows
+        WHERE stream_id = ${id} AND collection = ${collection}
+        ${options.after === undefined ? sql`` : sql`AND row_key > ${options.after}`}
+        ORDER BY row_key ${options.limit === undefined ? sql`` : sql`LIMIT ${options.limit}`}`,
+  unstorable: (collection, key) => unstorable(sql, collection, key),
+});
