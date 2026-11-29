@@ -482,7 +482,7 @@ test("Live.Status goes offline and back while retaining the board", () =>
   ));
 
 for (const flush of ["queued", "first", "last"] as const) {
-  test(`tear measurement under ${flush} flushes`, () =>
+  test(`no tear between two queries under ${flush} flushes`, () =>
     run(
       Effect.scoped(
         Effect.gen(function* () {
@@ -516,6 +516,7 @@ for (const flush of ["queued", "first", "last"] as const) {
           }
 
           expect(app.play.root.text()).toMatch(/\[counts@[^\]]+\]22/);
+          expect({ commitTears, valueTears }).toEqual({ commitTears: 0, valueTears: 0 });
           const directory = yield* Config.option(Config.String("SYNC_REPORT_DIR"));
 
           if (Option.isSome(directory)) {
