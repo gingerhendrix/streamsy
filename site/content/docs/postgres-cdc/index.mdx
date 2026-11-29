@@ -102,7 +102,7 @@ A reader that sets `strict: true` on its declaration or address fails with `Deco
 ## Limits
 
 - **One stream for the publication.** Every published table writes to one State stream. The connector has no layout with one stream for each table.
-- **Confirm a write by `txid`.** A change carries its transaction's `txid`. Frontier rows confirm an LSN read after `COMMIT` only when the next decoded commit arrives. See [Confirm a write](/docs/postgres-cdc/output#confirm-a-write).
-- **Views do not forward frontier rows.** A View reads the collections it names and skips the frontier collection. A View's output has no frontier row.
+- **Confirm a write by `txid`.** A change carries its transaction's `txid`. Read it from the connector's output, not through a `View.circuit`, whose rows carry its unit key as `txid`. Frontier rows confirm an LSN read after `COMMIT` only when the next decoded commit arrives. See [Confirm a write](/docs/postgres-cdc/output#confirm-a-write).
+- **Frontier rows reach a derived stream only through a projection or a circuit.** A [`View.circuit`](/docs/views/declare-and-run#publish-frontier-rows) or a [projection](/docs/projections/outputs#frontier-rows) with `frontier: true` forwards the connector's frontier rows to its State output, keyed by the connector's `source`. Its input declaration must declare the frontier collection. `View.live` writes no stream: its snapshots carry view rows and input offsets, and no frontier row.
 - **Single-column primary keys.** Each published table needs one primary-key column.
 - **Bun.** The connector is tested on Bun. Other runtimes are untested.

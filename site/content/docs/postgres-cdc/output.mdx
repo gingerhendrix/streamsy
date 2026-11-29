@@ -76,7 +76,7 @@ These values have no JSON form, and a row that holds one fails with `RowDecodeFa
 
 ## Frontier rows
 
-Declare a collection with `Streamsy.frontier` to turn frontier rows on. The row is [`Streamsy.Frontier`](/docs/reference/core/streamsy#streamsyfrontier-and-streamsyfrontier), `{ stream, offset }`, keyed by `stream`.
+Declare a collection with `Streamsy.frontier` to turn frontier rows on. The row is [`Streamsy.Frontier`](/docs/reference/core/streamsy#streamsyfrontier-and-streamsyfrontier), `{ stream, offset }`, keyed by `stream`. [Frontier rows](/docs/streams/durable-state#frontier-rows) describes the row for every State stream.
 
 - `stream` is the `source` option. It defaults to the slot name.
 - `offset` is an LSN as 16 lowercase hex digits: the commit's end LSN for a commit, and the consistent point for a snapshot.
@@ -89,6 +89,8 @@ The connector places frontier rows by these rules:
 - A `reset` stands alone. After a `TRUNCATE`, the stream has no frontier row until the new snapshot ends.
 
 Offsets rise across generations on one Postgres cluster, because a later slot has a later consistent point. After a restore, or a move to another cluster, they can fall. Change `source` in that case.
+
+A [projection](/docs/projections/outputs#frontier-rows) or a [`View.circuit`](/docs/views/declare-and-run#publish-frontier-rows) with `frontier: true` that reads this stream forwards the connector's row to its State output, with the same `stream` and `offset`, when its input declaration declares the frontier collection.
 
 ## Confirm a write
 
@@ -103,4 +105,6 @@ COMMIT;
 
 This is the confirmation rule in this release. A transaction that changes no published row never confirms this way.
 
-An LSN token does not confirm promptly. An LSN read with `pg_current_wal_insert_lsn()` after `COMMIT` is at or past the transaction's commit end LSN. On a quiet database the two are equal, and the commit's own frontier row confirms it. When other WAL was written in between, the token confirms only when the next decoded commit appends its frontier row. The connector writes no frontier row while the database is idle, and the package has no token helper.
+With [`@streamsy/sync`](/docs/sync#confirm-a-write), answer the write with `Sync.Txid.make({ txid })`, where `txid` is the value of `pg_current_xact_id()::xid::text`. The replica must read the connector's output directly. A [`View.circuit`](/docs/views/declare-and-run#publish-frontier-rows) writes its rows with its unit key as `txid`, so a `Sync.Txid` does not confirm through a circuit.
+
+An LSN token does not confirm promptly. As a [`Streamsy.Token`](/docs/reference/core/streamsy#streamsytoken-and-streamsytoken), the token is `{ stream: <source>, offset: <LSN as 16 hex digits> }`, and the connector's frontier row with the same `stream` confirms it, on a replica that declares the frontier collection. An LSN read with `pg_current_wal_insert_lsn()` after `COMMIT` is at or past the transaction's commit end LSN. On a quiet database the two are equal, and the commit's own frontier row confirms it. When other WAL was written in between, the token confirms only when the next decoded commit appends its frontier row. The connector writes no frontier row while the database is idle, and the package has no token helper.

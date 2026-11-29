@@ -29,7 +29,7 @@ The first release has these limits:
 
 - One State stream for the whole publication.
 - Confirm a write by its `txid`. An LSN read after `COMMIT` confirms only when the next decoded commit arrives.
-- Views do not forward frontier rows to their output.
+- Frontier rows reach a derived stream only through a projection or a `View.circuit` with `frontier: true`. `View.live` has no frontier rows.
 - Postgres 14 or later, tested on Postgres 17 and on Bun.
 
 See [Postgres CDC](https://streamsy.dev/docs/postgres-cdc).
@@ -40,4 +40,4 @@ See [Postgres CDC](https://streamsy.dev/docs/postgres-cdc).
 
 ## Record a stream's source position with `Streamsy.Frontier`
 
-`Streamsy.Frontier` is a row `{ stream, offset }` that says a State stream reflects a source up to `offset`. Add `Streamsy.frontier` to a declaration's collections under any name. `@streamsy/postgres-cdc` writes this row after each commit and snapshot when the declaration has one. See [`Streamsy.Frontier`](https://streamsy.dev/docs/reference/core/streamsy#streamsyfrontier-and-streamsyfrontier).
+`Streamsy.Frontier` is a row `{ stream, offset }` that says a State stream reflects a source up to `offset`. Add `Streamsy.frontier` to a declaration's collections under any name. `@streamsy/postgres-cdc` writes this row after each commit and snapshot when the declaration has one. A projection or a `View.circuit` with `frontier: true` also writes it to its State output, for its inputs and for the frontier rows they forward. See [Frontier rows](https://streamsy.dev/docs/streams/durable-state#frontier-rows) and [`Streamsy.Frontier`](https://streamsy.dev/docs/reference/core/streamsy#streamsyfrontier-and-streamsyfrontier).
