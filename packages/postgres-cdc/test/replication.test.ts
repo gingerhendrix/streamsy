@@ -5,7 +5,7 @@
 import { EventEmitter } from "node:events";
 import { expect, it } from "@effect/vitest";
 import { LogicalReplicationService, PgoutputPlugin, type Pgoutput } from "pg-logical-replication";
-import { BinaryPgoutputPlugin, countParsed } from "../src/replication.ts";
+import { BinaryPgoutputPlugin, countParsed, createSlotCommand } from "../src/replication.ts";
 
 /** A pgoutput Begin message inside an XLogData frame at WAL position 0/`lsn`. */
 const xlogBegin = (lsn: number) => {
@@ -154,4 +154,13 @@ it("BinaryPgoutputPlugin values keep their bytes when the source buffer is overw
   if (!(name instanceof Uint8Array)) throw new Error("expected a binary value");
   expect(Buffer.from(name).toString("utf8")).toBe("hello");
   expect(parsed()).toBe(2);
+});
+
+it("createSlotCommand adds FAILOVER only when the option asks for it", () => {
+  expect(createSlotCommand({ slot: "app_slot", failover: false })).toBe(
+    'CREATE_REPLICATION_SLOT "app_slot" LOGICAL pgoutput EXPORT_SNAPSHOT',
+  );
+  expect(createSlotCommand({ slot: "app_slot", failover: true })).toBe(
+    `CREATE_REPLICATION_SLOT "app_slot" LOGICAL pgoutput (SNAPSHOT 'export', FAILOVER true)`,
+  );
 });

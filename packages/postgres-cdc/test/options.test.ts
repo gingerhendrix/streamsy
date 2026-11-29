@@ -75,6 +75,7 @@ it("resolve applies each default in one place", () => {
     pageSize: 1000,
     maxTransactionChanges: 100000,
     frontier: undefined,
+    failover: false,
   });
   expect(
     Array.map(resolved.tables, (table) => [table.collection, table.schema, table.name]),
@@ -93,10 +94,16 @@ it("tables maps a collection to a named or schema-qualified table", () => {
     source: "app",
     pageSize: 1,
     maxTransactionChanges: 5,
+    failover: true,
     tables: { projects: { table: "work" }, labels: { table: "audit.labels", map } },
   });
 
-  expect(resolved).toMatchObject({ source: "app", pageSize: 1, maxTransactionChanges: 5 });
+  expect(resolved).toMatchObject({
+    source: "app",
+    pageSize: 1,
+    maxTransactionChanges: 5,
+    failover: true,
+  });
   expect(resolved.tables).toMatchObject([
     { collection: "projects", schema: "public", name: "work", keyField: "id" },
     { collection: "labels", schema: "audit", name: "labels", keyField: "id", map },

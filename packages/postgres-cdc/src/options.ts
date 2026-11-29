@@ -44,6 +44,11 @@ export interface Options<Self, C extends Collections> {
   readonly pageSize?: number;
   /** Changes per transaction before the connector stops. Default 100000. */
   readonly maxTransactionChanges?: number;
+  /**
+   * Create the slot with `FAILOVER true`, so a standby can take it over. Needs Postgres 17
+   * or later. PlanetScale Postgres requires failover slots. Default false.
+   */
+  readonly failover?: boolean;
 }
 
 /** One table of the publication, from the declaration and the options. */
@@ -84,6 +89,7 @@ export interface Resolved {
   readonly source: string;
   readonly pageSize: number;
   readonly maxTransactionChanges: number;
+  readonly failover: boolean;
 }
 
 const identifier = /^[a-z_][a-z0-9_]*$/;
@@ -186,5 +192,6 @@ export const resolve = <Self, C extends Collections>(options: Options<Self, C>):
       "maxTransactionChanges",
       options.maxTransactionChanges ?? 100000,
     ),
+    failover: options.failover ?? false,
   };
 };

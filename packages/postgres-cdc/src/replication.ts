@@ -91,6 +91,15 @@ export const countParsed = (plugin: PgoutputPlugin) => {
   return () => parsed;
 };
 
+/**
+ * The command that creates the slot and exports its snapshot. Without `failover` it keeps
+ * the Postgres 14 form. With it, it uses the Postgres 17 option list.
+ */
+export const createSlotCommand = (resolved: Pick<Resolved, "slot" | "failover">) =>
+  resolved.failover
+    ? `CREATE_REPLICATION_SLOT ${quoteIdentifier(resolved.slot)} LOGICAL pgoutput (SNAPSHOT 'export', FAILOVER true)`
+    : `CREATE_REPLICATION_SLOT ${quoteIdentifier(resolved.slot)} LOGICAL pgoutput EXPORT_SNAPSHOT`;
+
 const ended = (message: string) =>
   new PostgresFault({ operation: "stream", message, retryable: true });
 
@@ -115,10 +124,7 @@ export const makeFeed = (resolved: Resolved) =>
       });
 
       const result = yield* Effect.tryPromise({
-        try: () =>
-          client.query(
-            `CREATE_REPLICATION_SLOT ${quoteIdentifier(resolved.slot)} LOGICAL pgoutput EXPORT_SNAPSHOT`,
-          ),
+        try: () => client.query(createSlotCommand(resolved)),
         catch: (cause) => postgresFault("export-snapshot", cause),
       });
 
