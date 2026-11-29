@@ -110,6 +110,7 @@ interface Options<Self, C extends Collections> {
   readonly source?: string;
   readonly pageSize?: number;
   readonly maxTransactionChanges?: number;
+  readonly failover?: boolean;
 }
 // ---cut-after---
 same<Options<AppDb, AppCollections>, PostgresCdc.Options<AppDb, AppCollections>>(true);
@@ -125,6 +126,7 @@ same<Options<AppDb, AppCollections>, PostgresCdc.Options<AppDb, AppCollections>>
 | `source`                | The slot name                                 | The `stream` field of frontier rows. Must not be empty                                                                  |
 | `pageSize`              | `1000`                                        | Rows in each snapshot page, from 1 to 100000                                                                            |
 | `maxTransactionChanges` | `100000`                                      | Row and truncate messages in one transaction before the connector stops with `TransactionTooLarge`                      |
+| `failover`              | `false`                                       | Create the slot with `FAILOVER true`, so a standby can take it over. Needs Postgres 17. PlanetScale requires it         |
 
 Each collection maps to one published table, except a collection declared with `Streamsy.frontier`, which turns on [frontier rows](/docs/postgres-cdc/output#frontier-rows). A declaration may have one such collection, keyed by `stream`. A bad option dies with a `RangeError`. See [Set up Postgres](/docs/postgres-cdc/setup#map-collections-to-tables).
 

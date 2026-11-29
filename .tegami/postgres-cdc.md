@@ -30,7 +30,7 @@ The first release has these limits:
 - One State stream for the whole publication.
 - Confirm a write by its `txid`. An LSN read after `COMMIT` confirms only when the next decoded commit arrives.
 - Frontier rows reach a derived stream only through a projection or a `View.circuit` with `frontier: true`. `View.live` has no frontier rows.
-- Postgres 14 or later, tested on Postgres 17 and on Bun.
+- Postgres 14 or later, tested on Postgres 17 and on Bun. The `failover: true` option, which PlanetScale Postgres requires, needs Postgres 17.
 
 See [Postgres CDC](https://streamsy.dev/docs/postgres-cdc).
 

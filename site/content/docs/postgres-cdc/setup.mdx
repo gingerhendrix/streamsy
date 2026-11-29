@@ -17,6 +17,10 @@ The connector needs Postgres 14 or later, because it requests binary values from
 
 A slot holds WAL on the server until the connector acknowledges it. A connector that stays stopped makes the server keep WAL for its slot.
 
+### Failover slots
+
+PlanetScale Postgres accepts only failover slots, which a standby can take over when the primary fails. On such a server, pass `failover: true` to `PostgresCdc.layer` or `PostgresCdc.run`. The connector then creates its slot with `FAILOVER true`. This form needs Postgres 17 or later. With the default `failover: false`, the connector uses the Postgres 14 form, and the slot cannot move to a standby.
+
 ## Create a role and a publication
 
 The role must be able to connect, replicate, and select every published table. For an existing database, an administrator can run:
