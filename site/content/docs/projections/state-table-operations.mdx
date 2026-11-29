@@ -69,7 +69,7 @@ A checkpoint that an operator moves by hand, to skip a bad record, needs no step
 
 ## Faults and recovery
 
-The table binding, `sync` and `rebuild` report storage, history and message failures as `ProjectionFault`. A `storage-failure` is retryable unless its underlying stream fault is non-retryable. Missing history (`history-unavailable`), rejected reads (`invalid-source`) and invalid stored State messages (`invalid-record`) are non-retryable. An attached binding backs off alone on a retryable failure and stops on a non-retryable fault. You can also fix the cause and call `StateTable.rebuild`. See [Faults](/docs/projections/checkpoints#faults).
+The table binding, `sync` and `rebuild` report storage, history and message failures as `ProjectionFault`. A `storage-failure` is retryable unless its underlying stream fault is non-retryable. Missing history (`history-unavailable`), rejected reads (`invalid-source`) and invalid stored State messages (`invalid-record`) are non-retryable. A row that Postgres or MySQL cannot store is also `invalid-record`. See [Postgres and MySQL](/docs/projections/state-table#postgres-and-mysql). An attached binding backs off alone on a retryable failure and stops on a non-retryable fault. You can also fix the cause and call `StateTable.rebuild`. See [Faults](/docs/projections/checkpoints#faults).
 
 A fault in the table also fails every fold that writes the stream with the same fault, because each fold calls `sync` before it reads rows.
 
@@ -78,6 +78,6 @@ Recovery and health checks need to account for failed marks:
 - **Fixing the cause does not resume the binding.** Rebuilding the table, a source commit or a trigger row neither shortens backoff nor ends a stop. A retryable failure waits by default from 1 s doubling to 1 hour under the declaration's [binding retry policy](/docs/reference/projection/runners#binding-retry). A stopped binding waits for `registry.retry`, `registry.schedule` or a runner restart. After fixing the cause, request the binding when it must run sooner.
 - **Count every failed mark.** In either mode, inspect `marks.retryDue`, `marks.backingOff` and `marks.stopped`, and use `registry.failed` for the causes. A Durable Object's `Wakeups.status` reports their sum as the [`ProjectionWakeup`](/docs/reference/projection/runners#projectionwakeup) `deferred` count, including stopped bindings. Also inspect the runner's `failure` and `triggers` for pass and trigger-stream failures.
 
-## SQLite only
+## Supported dialects
 
-`StateTable` requires SQLite. `StateTable.migrate` fails on Postgres and MySQL with reason `unsupported-composition`. Views circuits on those databases maintain their own operator tables through `View.migrate`. See [Migrate tables for Views](/docs/views/sqlite#migrate-tables).
+`StateTable` runs on SQLite, Postgres and MySQL, the dialects of Streamsy storage. `StateTable.migrate` fails on other dialects with reason `unsupported-composition`. Postgres rejects NUL in keys, and MySQL limits the length of keys and collection names. See [Postgres and MySQL](/docs/projections/state-table#postgres-and-mysql).

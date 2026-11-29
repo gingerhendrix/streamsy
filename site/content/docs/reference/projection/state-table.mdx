@@ -210,7 +210,9 @@ declare function migrate(
 same<typeof migrate, typeof StateTable.migrate>(true);
 ```
 
-`migrate` creates `streamsy_state_heads` and `streamsy_state_rows` with `CREATE TABLE IF NOT EXISTS`. Run it once at host start, outside storage migrations. On a dialect other than SQLite it fails with a `ProjectionFault` with phase `load` and reason `unsupported-composition`.
+`migrate` creates `streamsy_state_heads` and `streamsy_state_rows` with `CREATE TABLE IF NOT EXISTS`. Run it once at host start, outside storage migrations. It supports SQLite, Postgres and MySQL. On another dialect it fails with a `ProjectionFault` with phase `load` and reason `unsupported-composition`.
+
+The key columns compare bytes on every dialect. On MySQL, `collection` holds at most 64 characters and `row_key` at most 192. On Postgres, neither can hold NUL. A run that meets a row past these limits fails with reason `invalid-record`. See [Postgres and MySQL](/docs/projections/state-table#postgres-and-mysql).
 
 ### `StateTable.rebuild`
 

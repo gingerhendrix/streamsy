@@ -177,7 +177,7 @@ Every host provides `CheckpointStore.layer`, `Transaction.layer`, and a `ViewBac
 | Host                               | Storage layer                            | Views backend             | Notes                                                     |
 | ---------------------------------- | ---------------------------------------- | ------------------------- | --------------------------------------------------------- |
 | [SQLite](/docs/views/sqlite)       | `BunStorage` or `DurableObjectStorage`   | `ViewBackend.layerSql`    | Supports `StateTable` on the same SQLite owner            |
-| [Postgres](/docs/views/postgres)   | `SqlStorage` with `@effect/sql-pg`       | `ViewBackend.layerSql`    | Shared server database; `StateTable` is SQLite-only       |
+| [Postgres](/docs/views/postgres)   | `SqlStorage` with `@effect/sql-pg`       | `ViewBackend.layerSql`    | Shared server database                                    |
 | [MySQL](/docs/views/mysql)         | `SqlStorage` with `@effect/sql-mysql2`   | `ViewBackend.layerSql`    | Requires MySQL 8.0.17+ and `READ COMMITTED`               |
 | [Memory](/docs/views/memory)       | `MemoryStorage`                          | `ViewBackend.layerMemory` | Heap-only, no migration; useful for tests and prototypes  |
 | [Live snapshots](/docs/views/live) | Private heap host created by `View.live` | Managed internally        | Reads committed snapshots directly without output streams |
