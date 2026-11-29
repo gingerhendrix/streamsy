@@ -15,8 +15,7 @@
   "files": [
     "dist",
     "README.md",
-    "LICENSE",
-    "docs"
+    "LICENSE"
   ],
   "type": "module",
   "sideEffects": false,

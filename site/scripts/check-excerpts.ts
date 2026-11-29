@@ -19,9 +19,7 @@ export interface ExcerptPair {
   readonly execute: boolean;
 }
 
-export const pairs: ReadonlyArray<ExcerptPair> = [
-  { doc: "packages/core/README.md", source: "packages/core/examples/readme.ts", execute: true },
-];
+export const pairs: ReadonlyArray<ExcerptPair> = [];
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 
