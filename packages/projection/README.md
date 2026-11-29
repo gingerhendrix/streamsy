@@ -135,8 +135,8 @@ collection. Two outputs cannot name the same stream or an input.
 ## State tables
 
 `StateTable.define(State)` declares a projection that keeps the rows of a
-`Streamsy.state` stream in SQLite tables beside the stream. Run
-`StateTable.migrate(sql)` at host start and attach the table with
+`Streamsy.state` stream in SQLite, Postgres or MySQL tables beside the stream.
+Run `StateTable.migrate(sql)` at host start and attach the table with
 `Projection.attach(table, { durable: true })`. A bound table reads rows with
 `get`, `getMany` and `list`, each with the offset that the rows reflect.
 `StateTable.rebuild` makes the rows again from the stream alone. The types of

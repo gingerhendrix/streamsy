@@ -11,7 +11,6 @@ import {
   readSql,
   type Fixture,
 } from "../support/memory.ts";
-import { withTestReader } from "../support/backends.ts";
 import { DurableState, StreamAddress, Streamsy, ZERO_OFFSET } from "@streamsy/core";
 import { NonRetryable, Projection, StateTable } from "@streamsy/projection";
 import { PlanChanged, View, ViewBackend } from "../../src/index.ts";
@@ -324,7 +323,7 @@ export function registerLifecycle(fixture: Fixture) {
       expect((yield* (yield* Results).head(first)).nextOffset).toBe(head.nextOffset);
       yield* Projection.run(circuit().at(params));
       expect((yield* resultRows(first, "customerTotals")).get("c1")?.revenue).toBe(20);
-    }).pipe(Effect.provide(host), withTestReader(fixture));
+    }).pipe(Effect.provide(host));
   });
 
   it.live(
@@ -367,7 +366,7 @@ export function registerLifecycle(fixture: Fixture) {
 
         expect((yield* Projection.run(circuit(1, false, 100).at(params))).units).toBe(1);
         expect((yield* resultRows(first, "goldOrder")).get("o1")?.customerName).toBe("Renamed");
-      }).pipe(Effect.provide(host), withTestReader(fixture)),
+      }).pipe(Effect.provide(host)),
   );
 
   it.live("rebuild drops filtered keys while generation-pinned readers keep their rows", () =>
@@ -400,7 +399,7 @@ export function registerLifecycle(fixture: Fixture) {
 
       for (const name of Record.keys(Results.collections))
         expect(yield* resultRows(second, name)).toEqual(recomputed[name]);
-    }).pipe(Effect.provide(host), withTestReader(fixture)),
+    }).pipe(Effect.provide(host)),
   );
 
   it.live("rollback resumes the older checkpoint and updates its own stream", () =>
@@ -423,7 +422,7 @@ export function registerLifecycle(fixture: Fixture) {
       );
       yield* checkRecompute(first, [{ ...order, total: 20 }], views);
       expect(yield* output.collect(second)).toEqual(current);
-    }).pipe(Effect.provide(host), withTestReader(fixture)),
+    }).pipe(Effect.provide(host)),
   );
 
   it.live("a downstream circuit needs a raised generation to repin its input", () =>
@@ -454,7 +453,7 @@ export function registerLifecycle(fixture: Fixture) {
       expect(result.rows.goldOrder).toEqual(
         (yield* checkRecompute(second, [order], changedViews)).goldOrder,
       );
-    }).pipe(Effect.provide(host), withTestReader(fixture)),
+    }).pipe(Effect.provide(host)),
   );
 
   it.live("retirement atomically clears one generation and fences its checkpoint", () =>
@@ -509,7 +508,7 @@ export function registerLifecycle(fixture: Fixture) {
       expect(yield* state).toEqual(after);
       expect(yield* output.collect(second)).toEqual(currentStream);
       expect(yield* Projection.read(serving)).toEqual(currentCheckpoint);
-    }).pipe(Effect.provide(host), withTestReader(fixture)),
+    }).pipe(Effect.provide(host)),
   );
 
   it.live(
@@ -555,7 +554,7 @@ export function registerLifecycle(fixture: Fixture) {
         expect((yield* Projection.read(binding)).offsets).toEqual({ [Shop.key]: ZERO_OFFSET });
         yield* Projection.run(circuit(3).at(params));
         yield* checkRecompute({ ...params, generation: 3 }, [order], views);
-      }).pipe(Effect.provide(host), withTestReader(fixture)),
+      }).pipe(Effect.provide(host)),
   );
 
   it.live("forget rolls back its checkpoint deletion when state cleanup fails", () => {
@@ -570,7 +569,7 @@ export function registerLifecycle(fixture: Fixture) {
       });
       expect(yield* state).toEqual(before);
       expect(yield* Projection.read(circuit().at(params))).toEqual(checkpoint);
-    }).pipe(Effect.provide(host), withTestReader(fixture));
+    }).pipe(Effect.provide(host));
   });
 
   it.live("failed output appends roll back operators and input checkpoints", () => {
@@ -583,7 +582,7 @@ export function registerLifecycle(fixture: Fixture) {
       yield* Projection.run(circuit().at(params)).pipe(Effect.flip);
       expect(yield* state).toEqual(before);
       expect(yield* Projection.read(circuit().at(params))).toEqual(checkpoint);
-    }).pipe(Effect.provide(host), withTestReader(fixture));
+    }).pipe(Effect.provide(host));
   });
 
   it.live("bindings with identical row keys remain independent", () => {
@@ -604,7 +603,7 @@ export function registerLifecycle(fixture: Fixture) {
         (yield* resultRows({ ...other, generation: 1 }, "customerTotals")).get("c1")?.revenue,
       ).toBe(99);
       expect((yield* state).circuits).toHaveLength(2);
-    }).pipe(Effect.provide(host), withTestReader(fixture));
+    }).pipe(Effect.provide(host));
   });
 
   it.live("reordering view declarations preserves the plan and operator identities", () => {
@@ -626,7 +625,7 @@ export function registerLifecycle(fixture: Fixture) {
 
       yield* Projection.run(reordered.at(params));
       expect((yield* resultRows(first, "customerTotals")).get("c1")?.revenue).toBe(20);
-    }).pipe(Effect.provide(host), withTestReader(fixture));
+    }).pipe(Effect.provide(host));
   });
 
   it.live("numeric wire keys, reset and snapshots across units follow State semantics", () => {
@@ -675,7 +674,7 @@ export function registerLifecycle(fixture: Fixture) {
         yield* append([StreamAddress.reset(), DurableState.upsert("row", { id: 5, n: 50 })]),
       ).toEqual([5]);
       expect(yield* append([DurableState.remove("row", 5)])).toEqual([]);
-    }).pipe(Effect.provide(numericHost), withTestReader(fixture));
+    }).pipe(Effect.provide(numericHost));
   });
 
   it.live("filters a source integral across snapshots", () =>
@@ -732,7 +731,7 @@ export function registerLifecycle(fixture: Fixture) {
       ).toEqual([5]);
       expect(yield* append([DurableState.remove("row", 5)])).toEqual([]);
       expect(yield* integralKeys).toEqual([]);
-    }).pipe(Effect.provide(numericHost), withTestReader(fixture)),
+    }).pipe(Effect.provide(numericHost)),
   );
 
   it.live("an attached circuit advances through the normal Projection registry", () => {
@@ -757,7 +756,7 @@ export function registerLifecycle(fixture: Fixture) {
         .awaitOffset(circuit().at(params), Shop.key, receipt.offset)
         .pipe(Effect.timeout("5 seconds"));
       expect((yield* resultRows(first, "customerTotals")).get("c1")?.revenue).toBe(10);
-    }).pipe(Effect.provide(attached), withTestReader(fixture));
+    }).pipe(Effect.provide(attached));
   });
 
   it.live(

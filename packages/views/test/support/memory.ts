@@ -1,6 +1,6 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- Test fixtures select SQL assertions when a SQL reader is present. */
 import { CommitBoundary, MemoryStorage, Streamsy } from "@streamsy/core";
-import { CheckpointStore, Transaction } from "@streamsy/projection";
+import { CheckpointStore, StateTable, Transaction } from "@streamsy/projection";
 import { Array, Effect, Layer, Option, Order } from "effect";
 import { SqlClient } from "effect/sql";
 import type { Backend } from "../../src/backend.ts";
@@ -8,7 +8,7 @@ import { View, ViewBackend } from "../../src/index.ts";
 import { canonicalJson } from "../../src/runtime/key.ts";
 import { memoryStateOf } from "../../src/memory/backend.ts";
 import { currentBackend } from "../../src/view-backend.ts";
-import { hostFor, migrateTestReader, type SqlFixture } from "./backends.ts";
+import { hostFor, type SqlFixture } from "./backends.ts";
 
 export const memory = { name: "Memory", memory: true } as const;
 
@@ -85,7 +85,7 @@ export const migrateViews = Effect.flatMap(Effect.serviceOption(SqlClient.SqlCli
 );
 
 export const migrateReader = Effect.flatMap(Effect.serviceOption(SqlClient.SqlClient), (sql) =>
-  Option.isSome(sql) ? migrateTestReader(sql.value) : Effect.void,
+  Option.isSome(sql) ? StateTable.migrate(sql.value) : Effect.void,
 );
 
 export const readSql = <A, E, R>(run: Effect.Effect<A, E, R>) =>

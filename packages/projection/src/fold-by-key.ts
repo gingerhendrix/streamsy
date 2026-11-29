@@ -16,6 +16,7 @@ import { items } from "./read.ts";
 import type * as StateTable from "./state-table.ts";
 import { deleteJson, upsertJson } from "./state-table-message.ts";
 import { decodeRow, encodeRow, storedValues } from "./state-table-rows.ts";
+import { unstorable } from "./state-table-sql.ts";
 import type { Step } from "./step.ts";
 import type { Unit } from "./unit.ts";
 import { TransactionGenerationOutputs } from "./per-generation.ts";
@@ -173,9 +174,11 @@ const make =
         }
       }
 
-      const stored = yield* storedValues(yield* SqlClient.SqlClient, output.id, spec.collection, [
-        ...groups.keys(),
-      ]).pipe(Effect.mapError(fault("storage-failure", `Cannot read the rows of ${output.id}`)));
+      const sql = yield* SqlClient.SqlClient;
+
+      const stored = yield* storedValues(sql, output.id, spec.collection, [...groups.keys()]).pipe(
+        Effect.mapError(fault("storage-failure", `Cannot read the rows of ${output.id}`)),
+      );
 
       type Row = C[K]["schema"];
 
@@ -217,6 +220,16 @@ const make =
         if (actual !== key)
           return yield* new FoldByKeyError({
             message: `FoldByKey key "${key}" differs from folded row key "${actual}"`,
+          });
+
+        // Fail before the append, so the State stream never holds a row the table rejects.
+        const rejected = unstorable(sql, spec.collection, key);
+
+        if (Option.isSome(rejected))
+          return yield* new ProjectionFault({
+            phase: "process",
+            reason: "invalid-output",
+            message: `Cannot write a row of ${output.id}. ${rejected.value}`,
           });
 
         const after = yield* encodeRow<
