@@ -14,6 +14,7 @@ The engine (`@streamsy/sync`) and `@streamsy/sync/testing` do not need `@effect/
 
 - [Effect UI guide](https://streamsy.dev/docs/sync/effect-ui)
 - [Headless sync engine](https://streamsy.dev/docs/sync/engine)
+- [API reference](https://streamsy.dev/docs/reference/sync)
 - [Streamsy docs](https://streamsy.dev)
 
 ## License

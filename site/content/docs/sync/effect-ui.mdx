@@ -1,9 +1,11 @@
 ---
-title: Effect UI (experimental)
+title: Effect UI
 description: Render live synced queries and reconcile optimistic mutations in Effect UI with @streamsy/sync/effect-ui.
 ---
 
-> **Experimental.** `@effect/ui` is an optional peer dependency of `@streamsy/sync`, so install it yourself. Effect UI is not on npm yet. Install the pkg.pr.new snapshot at commit `ce02e79`, which the adapter is tested against.
+`@streamsy/sync/effect-ui` is the primary way to use `@streamsy/sync`. It exposes `Live.Query`, `Live.Mutation`, `Live.Status`, and `Live.layer` so Effect UI components stay in sync with [Durable State streams](/docs/streams/durable-state), apply optimistic writes instantly, and reconcile them automatically when the server confirms.
+
+## Install
 
 ```sh
 bun add @streamsy/sync @streamsy/core @streamsy/views effect
@@ -11,7 +13,7 @@ bun add @streamsy/sync @streamsy/core @streamsy/views effect
 bun add https://pkg.pr.new/Effect-TS/ui/@effect/ui@ce02e79
 ```
 
-`@streamsy/sync/effect-ui` is the primary way to use `@streamsy/sync`. It exposes `Live.Query`, `Live.Mutation`, `Live.Status`, and `Live.layer` so Effect UI components stay in sync with [Durable State streams](/docs/streams/durable-state), apply optimistic writes instantly, and reconcile them automatically when the server confirms.
+`@effect/ui` is an optional peer dependency of `@streamsy/sync`, so install it yourself. Because Effect UI is not on npm yet, install the `pkg.pr.new` snapshot at commit `ce02e79`, which the adapter is tested against.
 
 ## Queries
 
@@ -49,14 +51,14 @@ export class ListNotes extends Live.Query<ListNotes>()("Notes/List", {
 
 ## Mutations
 
-Define an optimistic write with `Live.Mutation`:
+Define an optimistic write with `Live.Mutation` and attach its `send` handler with `this.toLayer`:
 
 ```ts include sync-effect-ui-mutation
 // @include: sync-effect-ui-setup
 // @filename: mutations.ts
 // ---cut---
 import { Effect, Schema } from "effect";
-import { DurableState } from "@streamsy/core";
+import { HttpBody, HttpClient, HttpClientResponse } from "effect/http";
 import { Sync } from "@streamsy/sync";
 import { Live } from "@streamsy/sync/effect-ui";
 import { Notes } from "./streams.ts";
@@ -68,19 +70,18 @@ export class SaveNote extends Live.Mutation<SaveNote>()("Notes/Save", {
     tx.at(Notes, { notebook }).note.upsert({ id, text });
   },
 }) {
-  static readonly layer = this.toLayer(
-    Effect.map(Notes, (notes) => ({ notebook, id, text }, { txid }) => {
-      const params = { notebook };
-      const address = Notes.at(params);
-      const change = DurableState.upsert("note", { id, text }, { headers: { txid } });
-
-      return notes
-        .append(params, DurableState.changes(address, {}, [change]))
-        .pipe(Effect.map((result) => Sync.token(address, result)));
-    }),
+  static readonly layer = this.toLayer(({ notebook, id, text }, { txid }) =>
+    HttpClient.post(`/api/notebooks/${encodeURIComponent(notebook)}/notes`, {
+      body: HttpBody.jsonUnsafe({ id, text, txid }),
+    }).pipe(
+      Effect.flatMap(HttpClientResponse.filterStatusOk),
+      Effect.flatMap(HttpClientResponse.schemaBodyJson(Sync.Token)),
+    ),
   );
 }
 ```
+
+`Live.Mutation` declares the Effect UI command's arguments, refusal schema, and optimistic overlay. `this.toLayer(...)` pairs that declaration with your `send` handler (either a `(args, { txid }) => Effect` function directly, or an Effect that resolves services once and returns it) to produce the Effect `Layer` you provide to your component tree. Here `send` posts to your server's write API and decodes the [`Sync.Token`](/docs/reference/core/streamsy#streamsytoken-and-streamsytoken) returned by the server after appending to `Notes`.
 
 ### Optimistic updates
 
@@ -187,4 +188,5 @@ After appending test rows, yield `Sync.Engine` and run `engine.settled` to wait 
 ## Next steps
 
 - [Headless sync engine](/docs/sync/engine) — low-level engine APIs for custom framework adapters or non-Effect-UI usage.
+- [`@streamsy/sync` reference](/docs/reference/sync) — every public export of `@streamsy/sync` and `@streamsy/sync/effect-ui`.
 - [Browser sync overview](/docs/sync) — compare Effect UI with [TanStack DB](/docs/sync/tanstack-db) and [Live Views snapshots](/docs/sync/live).

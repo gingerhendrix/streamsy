@@ -1,11 +1,17 @@
 ---
-title: Headless sync engine (experimental)
+title: Headless sync engine
 description: Low-level @streamsy/sync engine APIs for custom framework adapters and non-UI consumers.
 ---
 
-> **Experimental.** Install the engine with `bun add @streamsy/sync @streamsy/core @streamsy/views effect`. The engine and `@streamsy/sync/testing` do not need `@effect/ui`, which only the [Effect UI adapter](/docs/sync/effect-ui) uses.
-
 Most applications should use the [Effect UI adapter](/docs/sync/effect-ui). Use the headless `@streamsy/sync` engine directly when building an adapter for another UI framework or driving optimistic sync from plain Effect code.
+
+## Install
+
+```sh
+bun add @streamsy/sync @streamsy/core @streamsy/views effect
+```
+
+The engine and `@streamsy/sync/testing` do not need `@effect/ui`, which only the [Effect UI adapter](/docs/sync/effect-ui) uses.
 
 ## Queries
 
@@ -59,7 +65,7 @@ Declare a mutation with `Sync.mutation` and run it through `engine.mutate`:
 // @filename: mutations.ts
 // ---cut---
 import { Effect, Schema } from "effect";
-import { DurableState } from "@streamsy/core";
+import { HttpBody, HttpClient, HttpClientResponse } from "effect/http";
 import { Sync } from "@streamsy/sync";
 import { Notes } from "./streams.ts";
 
@@ -71,16 +77,12 @@ export const saveNote = Sync.mutation({
     tx.at(Notes, { notebook }).note.upsert({ id, text });
   },
   send: ({ notebook, id, text }, { txid }) =>
-    Effect.gen(function* () {
-      const notes = yield* Notes;
-      const params = { notebook };
-      const address = Notes.at(params);
-      const changes = DurableState.changes(address, {}, [
-        DurableState.upsert("note", { id, text }, { headers: { txid } }),
-      ]);
-      const appended = yield* notes.append(params, changes);
-      return Sync.token(address, appended);
-    }),
+    HttpClient.post(`/api/notebooks/${encodeURIComponent(notebook)}/notes`, {
+      body: HttpBody.jsonUnsafe({ id, text, txid }),
+    }).pipe(
+      Effect.flatMap(HttpClientResponse.filterStatusOk),
+      Effect.flatMap(HttpClientResponse.schemaBodyJson(Sync.Token)),
+    ),
 });
 
 export const save = Effect.gen(function* () {
@@ -106,7 +108,7 @@ export const save = Effect.gen(function* () {
 
 Configure `Sync.layer({ streams, retry?, linger? })` with `retry.send` (default: 5 exponential retries from `100 ms`), `retry.follow` (default: unbounded jittered backoff from `200 ms` to `30 s`), and `linger` (default: `0`).
 
-- **`status`** returns `Sync.Status`: `online`, `streams` (per-replica offsets and catch-up flags), `pending` (`txid`, `"sending" | "sent" | "unknown"`, `age`), and `lastFailure` (never cleared; compare by reference). Transient read errors set `online: false` while retaining results and pending writes.
+- **`status`** returns `Sync.Status`: `online`, `streams` (per-replica offsets and catch-up flags), `pending` (`txid`, `mutation`, `state` as `"sending" | "sent" | "unknown"`, `age`), and `lastFailure` (never cleared; compare by reference). Transient read errors set `online: false` while retaining results and pending writes.
 - **`commits` and `settled`** — `commits` emits a `Sync.Commit` (`seq`, `changed` entry keys, `pending` txids, `offsets`) whenever results, pending transactions/states, connectivity, offsets, or `lastFailure` change. `settled` waits for running or queued transitions.
 - **Terminal follower failures** fail affected entries and pending mutations holding segments on that replica; failed handles retain their error until released, while the next `entry` or `watch` opens a fresh replica.
 
@@ -117,3 +119,9 @@ Collection schemas must be JSON-identity (decoded values must equal raw JSON; av
 ## Test in memory
 
 Import `Sync` from `@streamsy/sync/testing` (free of `@effect/ui`) and provide `Sync.layerMemory({ streams, retry?, linger? })`. It provides both `Sync.Engine` and your group's State services on one in-process memory host. With an entry open, `yield* engine.settled` waits for active streams to reach the memory host's tails before you inspect `entry.current`.
+
+## Next steps
+
+- [Effect UI](/docs/sync/effect-ui) — mount live synced queries and optimistic mutations in Effect UI components.
+- [`@streamsy/sync` reference](/docs/reference/sync) — every public export of `@streamsy/sync`, `@streamsy/sync/testing`, and `@streamsy/sync/effect-ui`.
+- [Browser sync overview](/docs/sync) — compare `@streamsy/sync` with [TanStack DB](/docs/sync/tanstack-db) and [Live Views snapshots](/docs/sync/live).

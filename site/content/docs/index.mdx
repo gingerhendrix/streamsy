@@ -51,7 +51,7 @@ await Effect.runPromise(program.pipe(Effect.provide(MemoryStorage.layer(Streamsy
 
 ![Streamsy architecture. Application programs, HTTP routes, Projections, and Views depend on typed stream services from @streamsy/core. Those services are backed either by a local storage Layer (Memory, SQLite, Postgres, MySQL, or Cloudflare Durable Objects) or by RemoteStreams.layer over HTTP to a remote server. Runtime hosts from @streamsy/serve run the stack on Bun, Node, Deno, or Cloudflare Workers and Durable Objects.](/docs/overview-architecture.svg)
 
-All six `@streamsy/*` packages share one version and require Effect 4:
+All seven `@streamsy/*` packages share one version and require Effect 4:
 
 | Package                                                      | What it gives you                                                                        |
 | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
@@ -61,6 +61,7 @@ All six `@streamsy/*` packages share one version and require Effect 4:
 | [`@streamsy/views`](/docs/reference/views)                   | Incremental relational `View.circuit` projections, `View.live` readers, and `View.local` |
 | [`@streamsy/postgres-cdc`](/docs/reference/postgres-cdc)     | Postgres logical replication connector streaming publications into Durable State         |
 | [`@streamsy/serve`](/docs/reference#streamsyserve)           | Application read routes, Bun/Node/Deno process hosts, and Cloudflare Durable Objects     |
+| [`@streamsy/sync`](/docs/reference/sync)                     | Experimental optimistic sync engine and Effect UI adapter over Durable State streams     |
 
 ## Explore runnable examples
 

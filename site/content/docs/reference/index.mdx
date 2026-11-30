@@ -3,7 +3,7 @@ title: How the reference works
 description: Reference pages for every public entry point of the @streamsy packages.
 ---
 
-The guides show how to use Streamsy. The reference describes each public export of `@streamsy/core`, `@streamsy/projection`, `@streamsy/views`, `@streamsy/postgres-cdc`, `@streamsy/storage`, and `@streamsy/serve`, organised by package and topic.
+The guides show how to use Streamsy. The reference describes each public export of `@streamsy/core`, `@streamsy/projection`, `@streamsy/views`, `@streamsy/postgres-cdc`, `@streamsy/storage`, `@streamsy/serve`, and `@streamsy/sync`, organised by package and topic.
 
 ## `@streamsy/core`
 
@@ -74,3 +74,9 @@ The guides show how to use Streamsy. The reference describes each public export 
 | [Deno](/docs/reference/serve/deno)                 | `@streamsy/serve/deno`       | The Deno listener, its options and defaults, and `nodeSqliteCompat`            |
 | [Cloudflare](/docs/reference/serve/cloudflare)     | `@streamsy/serve/cloudflare` | Worker routing, Durable Object hosts, placement, wakeups, and object links     |
 | [Alchemy](/docs/reference/serve/alchemy)           | `@streamsy/serve/alchemy`    | Effect routing, object transports, handlers, and the shared Cloudflare exports |
+
+## `@streamsy/sync`
+
+| Page                                     | Entry point                                                                                                | Exports                                                                                          |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| [`@streamsy/sync`](/docs/reference/sync) | `@streamsy/sync`, `@streamsy/sync/testing`, `@streamsy/sync/effect-ui`, `@streamsy/sync/effect-ui/testing` | Experimental `Sync` engine, `Sync.layerMemory`, `Live` Effect UI adapter, and `Live.layerMemory` |

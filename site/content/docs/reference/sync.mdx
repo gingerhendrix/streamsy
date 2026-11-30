@@ -1,0 +1,310 @@
+---
+title: "@streamsy/sync"
+description: Reference for every public export of @streamsy/sync, including Sync, Sync.layerMemory, Live, and Live.layerMemory.
+---
+
+```ts
+import { Sync } from "@streamsy/sync";
+import { Sync as SyncTesting } from "@streamsy/sync/testing";
+import { Live } from "@streamsy/sync/effect-ui";
+import { Live as LiveTesting } from "@streamsy/sync/effect-ui/testing";
+```
+
+> **Experimental.** Install the engine with `bun add @streamsy/sync @streamsy/core @streamsy/views effect`. `@effect/ui` is an optional peer dependency used only by `@streamsy/sync/effect-ui` and `@streamsy/sync/effect-ui/testing` (install `https://pkg.pr.new/Effect-TS/ui/@effect/ui@ce02e79` until Effect UI publishes to npm).
+
+The package has four entry points:
+
+| Entry point                        | Export | Requires `@effect/ui` | Purpose                                                                 |
+| ---------------------------------- | ------ | --------------------- | ----------------------------------------------------------------------- |
+| `@streamsy/sync`                   | `Sync` | No                    | Headless optimistic sync engine, queries, mutations, and confirmations  |
+| `@streamsy/sync/testing`           | `Sync` | No                    | Re-exports `Sync` and adds `Sync.layerMemory` on an in-memory host      |
+| `@streamsy/sync/effect-ui`         | `Live` | Yes                   | Effect UI adapter (`Live.Query`, `Live.Mutation`, `Live.Status`, layer) |
+| `@streamsy/sync/effect-ui/testing` | `Live` | Yes                   | Re-exports `Live` and adds `Live.layerMemory` on an in-memory host      |
+
+For guides, see [Browser sync](/docs/sync), [Effect UI](/docs/sync/effect-ui), and [Headless sync engine](/docs/sync/engine).
+
+## `Sync` (`@streamsy/sync`)
+
+| Member               | Kind                         | Purpose                                                                                        |
+| -------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------- |
+| `Sync.Engine`        | Service                      | Sync engine service (`"@streamsy/sync/Engine"`)                                                |
+| `Sync.layer`         | Function                     | Build a `Sync.Engine` layer from a `Streamsy.group` of State services                          |
+| `Sync.Options`       | Type                         | Options for `Sync.layer` and `Sync.layerMemory`                                                |
+| `Sync.query`         | Function                     | Declare a reactive query backed by `View.local`                                                |
+| `Sync.Query`         | Type                         | Opaque query declaration returned by `Sync.query`                                              |
+| `Sync.Result`        | Type                         | Committed query result (`rows`, `pending`, `offsets`)                                          |
+| `Sync.EntryHandle`   | Type                         | Shared query handle (`key`, `results`, `current`, `release`)                                   |
+| `Sync.mutation`      | Function                     | Declare an optimistic mutation with `error`, `optimistic`, and `send`                          |
+| `Sync.Mutation`      | Type                         | Mutation declaration passed to `engine.mutate`                                                 |
+| `Sync.Tx`            | Type                         | Optimistic transaction overlay (`tx.at(State, params)`)                                        |
+| `Sync.CollectionTx`  | Type                         | Per-collection reads and writes inside `optimistic`                                            |
+| `Sync.Settled`       | Type                         | Result type (`void`) of a settled mutation                                                     |
+| `Sync.Token`         | Schema and type              | Re-export of [`Streamsy.Token`](/docs/reference/core/streamsy#streamsytoken-and-streamsytoken) |
+| `Sync.token`         | Function                     | Re-export of [`Streamsy.token`](/docs/reference/core/streamsy#streamsytoken-and-streamsytoken) |
+| `Sync.Txid`          | Schema (`TaggedStruct`)      | `txid` confirmation matching `headers.txid` on incoming State changes                          |
+| `Sync.Confirmation`  | Schema and type              | Union of `Sync.Token` and `Sync.Txid`                                                          |
+| `Sync.Status`        | Type                         | Engine connectivity, per-replica offsets, pending writes, and `lastFailure`                    |
+| `Sync.StreamStatus`  | Type                         | One replica's `id`, `offset`, and `caughtUp` flag                                              |
+| `Sync.PendingStatus` | Type                         | One pending mutation's `txid`, `mutation`, `state`, and `age`                                  |
+| `Sync.Commit`        | Type                         | Published engine commit (`seq`, `changed`, `pending`, `offsets`)                               |
+| `Sync.Failure`       | Class (`Schema.TaggedError`) | Terminal sync failure (`_tag: "SyncFailure"`, `reason`, optional `cause`)                      |
+
+### `Sync.Engine`
+
+```ts
+// ---cut-start---
+import type { Sync } from "@streamsy/sync";
+import type { Effect, Stream } from "effect";
+import { same } from "./reference-check.ts";
+type ArgValues = Readonly<Record<string, unknown>>;
+// ---cut-end---
+interface EngineService {
+  readonly watch: <A extends ArgValues, B>(
+    query: Sync.Query<A, B>,
+    args: A,
+  ) => Stream.Stream<Sync.Result<B>, Sync.Failure>;
+  readonly entry: <A extends ArgValues, B>(
+    query: Sync.Query<A, B>,
+    args: A,
+  ) => Effect.Effect<Sync.EntryHandle<B>, Sync.Failure>;
+  readonly mutate: <A, E, R>(
+    mutation: Sync.Mutation<A, E, R>,
+    args: A,
+  ) => Effect.Effect<Sync.Settled, E | Sync.Failure, R>;
+  readonly status: Effect.Effect<Sync.Status>;
+  readonly commits: Stream.Stream<Sync.Commit>;
+  readonly settled: Effect.Effect<void>;
+}
+// ---cut-after---
+same<EngineService, Sync.Engine["Service"]>(true);
+```
+
+`Sync.Engine` is a `Context.Service` with the key `"@streamsy/sync/Engine"`.
+
+- **`watch`** — streams `Sync.Result` once all input streams catch up, and releases its entry handle when the stream scope closes.
+- **`entry`** — acquires a ref-counted `Sync.EntryHandle` sharing one local circuit per matching `(query, args)`.
+- **`mutate`** — applies `optimistic`, runs `send` on an engine-owned fiber, and completes once every optimistic segment reconciles or reverts.
+- **`status`** — reads the current `Sync.Status`.
+- **`commits`** — emits a `Sync.Commit` after each state transition.
+- **`settled`** — waits for running and queued transitions (and, on `Sync.layerMemory`, for active streams to catch up to the memory host's tails).
+
+### `Sync.layer` and `Sync.Options`
+
+```ts
+// ---cut-start---
+import type { Streamsy } from "@streamsy/core";
+import { Sync } from "@streamsy/sync";
+import type { Duration, Layer, Schedule } from "effect";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+interface Options<G extends Streamsy.Group = Streamsy.Group> {
+  readonly streams: G;
+  readonly retry?: {
+    readonly send?: Schedule.Schedule<unknown>;
+    readonly follow?: Schedule.Schedule<unknown>;
+  };
+  readonly linger?: Duration.Input;
+}
+
+declare function layer<G extends Streamsy.Group>(
+  options: Sync.Options<G>,
+): Layer.Layer<Sync.Engine, never, Streamsy.Services<G>>;
+// ---cut-after---
+same<Options, Sync.Options>(true);
+same<typeof layer, typeof Sync.layer>(true);
+```
+
+`retry.send` defaults to 5 exponential retries starting at `100 ms`. `retry.follow` defaults to unbounded jittered exponential backoff from `200 ms` capped at `30 s`. `linger` defaults to `0`.
+
+### `Sync.query`, `Sync.Result`, and `Sync.EntryHandle`
+
+```ts
+// ---cut-start---
+import type { Sync } from "@streamsy/sync";
+import type { Effect, Option, Stream } from "effect";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+interface Result<A> {
+  readonly rows: A;
+  readonly pending: boolean;
+  readonly offsets: Readonly<Record<string, string>>;
+}
+
+interface EntryHandle<A> {
+  readonly key: string;
+  readonly results: Stream.Stream<Sync.Result<A>, Sync.Failure>;
+  readonly current: Effect.Effect<Option.Option<Sync.Result<A>>>;
+  readonly release: Effect.Effect<void>;
+}
+// ---cut-after---
+same<Result<string>, Sync.Result<string>>(true);
+same<EntryHandle<string>, Sync.EntryHandle<string>>(true);
+```
+
+`Sync.query({ name, args, view })` declares a single-relation query whose `Result.rows` is an array of output rows; `Sync.query({ name, args, views })` declares a record of named relations whose `Result.rows` is a matching record of row arrays. `view` and `views` also accept a function `(params) => ...` receiving View parameter expressions for `args`. See [Queries](/docs/sync/engine#queries).
+
+### `Sync.mutation`, `Sync.Tx`, and `Sync.CollectionTx`
+
+```ts
+// ---cut-start---
+import type { Sync } from "@streamsy/sync";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+interface CollectionTx<Row> {
+  readonly get: (key: string) => Row | undefined;
+  readonly getMany: (keys: Iterable<string>) => Map<string, Row>;
+  readonly list: () => ReadonlyArray<Row>;
+  readonly upsert: (row: Row) => void;
+  readonly update: (key: string, patch: Partial<Row>) => void;
+  readonly delete: (key: string) => void;
+}
+// ---cut-after---
+same<CollectionTx<{ id: string }>, Sync.CollectionTx<{ id: string }>>(true);
+```
+
+`Sync.mutation({ name, args?, error, optimistic, send })` returns a `Sync.Mutation`. `error` is the schema of server refusals (`Schema.Never` for none). `optimistic(tx, args)` is synchronous and pure, accessing collections via `tx.at(State, params)`. `send(args, { txid })` returns an Effect yielding a `Sync.Confirmation`, an array of confirmations, or `void`. See [Mutations](/docs/sync/engine#mutations).
+
+### `Sync.Token`, `Sync.token`, `Sync.Txid`, and `Sync.Confirmation`
+
+```ts
+// ---cut-start---
+import { Streamsy } from "@streamsy/core";
+import { Sync } from "@streamsy/sync";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+type Confirmation = Sync.Token | { readonly _tag: "Txid"; readonly txid: string };
+// ---cut-after---
+same<typeof Sync.Token, typeof Streamsy.Token>(true);
+same<typeof Sync.token, typeof Streamsy.token>(true);
+same<Confirmation, Sync.Confirmation>(true);
+```
+
+`Sync.Token` and `Sync.token` re-export `Streamsy.Token` and `Streamsy.token` from `@streamsy/core`. `Sync.Txid` is `Schema.TaggedStruct("Txid", { txid: Schema.String })`. See [Confirm a write](/docs/sync/engine#confirm-a-write).
+
+### `Sync.Status`, `Sync.Commit`, and `Sync.Failure`
+
+```ts
+// ---cut-start---
+import type { Sync } from "@streamsy/sync";
+import { same, type Fields, type Flat } from "./reference-check.ts";
+// ---cut-end---
+interface StreamStatus {
+  readonly id: string;
+  readonly offset: string;
+  readonly caughtUp: boolean;
+}
+
+interface PendingStatus {
+  readonly txid: string;
+  readonly mutation: string;
+  readonly state: "sending" | "sent" | "unknown";
+  readonly age: number;
+}
+
+interface Status {
+  readonly online: boolean;
+  readonly streams: ReadonlyArray<Sync.StreamStatus>;
+  readonly pending: ReadonlyArray<Sync.PendingStatus>;
+  readonly lastFailure: Sync.Failure | undefined;
+}
+
+interface Commit {
+  readonly seq: number;
+  readonly changed: ReadonlyArray<string>;
+  readonly pending: ReadonlyArray<string>;
+  readonly offsets: Readonly<Record<string, string>>;
+}
+
+interface Failure {
+  readonly _tag: "SyncFailure";
+  readonly reason: string;
+  readonly cause?: unknown;
+}
+// ---cut-after---
+same<StreamStatus, Sync.StreamStatus>(true);
+same<PendingStatus, Sync.PendingStatus>(true);
+same<Status, Sync.Status>(true);
+same<Commit, Sync.Commit>(true);
+same<Omit<Failure, "cause">, Flat<Omit<Fields<Sync.Failure>, "brand" | "cause">>>(true);
+```
+
+## `Sync.layerMemory` (`@streamsy/sync/testing`)
+
+```ts
+// ---cut-start---
+import type { Streamsy } from "@streamsy/core";
+import { Sync } from "@streamsy/sync/testing";
+import type { Layer } from "effect";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+declare function layerMemory<const Keys extends ReadonlyArray<Streamsy.Any>>(
+  options: Sync.Options<Streamsy.Group<Keys>>,
+): Layer.Layer<Sync.Engine | Streamsy.Services<Streamsy.Group<Keys>>>;
+// ---cut-after---
+same<typeof layerMemory, typeof Sync.layerMemory>(true);
+```
+
+`@streamsy/sync/testing` re-exports all of `Sync` and adds `Sync.layerMemory`, providing both `Sync.Engine` and the group's State services on one in-process `MemoryStorage` host without requiring `@effect/ui`.
+
+## `Live` (`@streamsy/sync/effect-ui`)
+
+| Member              | Kind                  | Purpose                                                                            |
+| ------------------- | --------------------- | ---------------------------------------------------------------------------------- |
+| `Live.Query`        | Service factory       | Declare an Effect UI `Query.StreamService` backed by a local sync query            |
+| `Live.Mutation`     | Service factory       | Declare an Effect UI `Command.Service` with optimistic overlay and reconciliation  |
+| `Live.Status`       | `Query.StreamService` | Zero-argument stream query (`"@streamsy/sync/effect-ui/Status"`) for `Sync.Status` |
+| `Live.layer`        | Function              | Provide `Sync.Engine`, `Live.Status`, and all registered `Live.Query` services     |
+| `Live.Result`       | Type                  | `Sync.Result<ReadonlyArray<Row>>` shorthand for single-view query results          |
+| `Live.Options`      | Type                  | `Sync.Options<G>` plus `{ readonly queries: Q }`                                   |
+| `Live.Registration` | Type                  | Shape satisfied by every `Live.Query` class passed to `Live.layer`                 |
+| `Live.Provided`     | Type                  | Union of query service types registered in `queries`                               |
+
+### `Live.layer` and `Live.Options`
+
+```ts
+// ---cut-start---
+import type { Streamsy } from "@streamsy/core";
+import type { Sync } from "@streamsy/sync";
+import { Live } from "@streamsy/sync/effect-ui";
+import type { Layer } from "effect";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+interface Options<
+  G extends Streamsy.Group,
+  Q extends ReadonlyArray<Live.Registration>,
+> extends Sync.Options<G> {
+  readonly queries: Q;
+}
+
+declare function layer<G extends Streamsy.Group, const Q extends ReadonlyArray<Live.Registration>>(
+  options: Live.Options<G, Q>,
+): Layer.Layer<Sync.Engine | Live.Status | Live.Provided<Q>, never, Streamsy.Services<G>>;
+// ---cut-after---
+same<typeof layer, typeof Live.layer>(true);
+```
+
+Provide `Live.layer({ streams, queries, retry?, linger? })` under a mounted Effect UI root to share its query cache. See [Effect UI](/docs/sync/effect-ui).
+
+## `Live.layerMemory` (`@streamsy/sync/effect-ui/testing`)
+
+```ts
+// ---cut-start---
+import type { Streamsy } from "@streamsy/core";
+import type { Sync } from "@streamsy/sync";
+import { Live } from "@streamsy/sync/effect-ui/testing";
+import type { Layer } from "effect";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+declare function layerMemory<
+  const Keys extends ReadonlyArray<Streamsy.Any>,
+  const Q extends ReadonlyArray<Live.Registration>,
+>(
+  options: Live.Options<Streamsy.Group<Keys>, Q>,
+): Layer.Layer<
+  Sync.Engine | Live.Status | Live.Provided<Q> | Streamsy.Services<Streamsy.Group<Keys>>
+>;
+// ---cut-after---
+same<typeof layerMemory, typeof Live.layerMemory>(true);
+```
+
+`@streamsy/sync/effect-ui/testing` re-exports all of `Live` and adds `Live.layerMemory`, providing `Sync.Engine`, `Live.Status`, the registered `Live.Query` services, and the group's State services on one in-process `MemoryStorage` host for mounted Effect UI tests.

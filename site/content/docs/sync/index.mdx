@@ -1,6 +1,6 @@
 ---
 title: Browser sync
-description: Sync Durable State streams to browser apps with TanStack DB, RemoteStreams and View.live, or the experimental @streamsy/sync engine.
+description: Sync Durable State streams to browser apps with TanStack DB, RemoteStreams and View.live, or @streamsy/sync.
 ---
 
 Streamsy syncs live server state to browsers over standard HTTP using [Durable State streams](/docs/streams/durable-state). Your server mounts a read-only State stream alongside its write API; browser clients tail the stream over long-poll or SSE, maintain reactive local collections, apply optimistic updates immediately, and drop them once the server's write lands on the stream.
@@ -9,15 +9,15 @@ Streamsy syncs live server state to browsers over standard HTTP using [Durable S
 
 Because Streamsy speaks the open Durable Streams protocol, you can choose the client stack that fits your frontend:
 
-| Approach                                   | Status        | Best for                                                                                                                                      | Guide                                                                   |
-| ------------------------------------------ | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| **TanStack DB (`@durable-streams/state`)** | Available now | React, Vue, Solid, or vanilla web apps that want reactive `useLiveQuery` queries and optimistic actions without bundling Effect               | [TanStack DB](/docs/sync/tanstack-db)                                   |
-| **`RemoteStreams` + `View.live`**          | Available now | Effect browser apps (such as Foldkit or Effect Atom) reusing server stream classes with incremental relational views                          | [Live Views snapshots](/docs/sync/live)                                 |
-| **`@streamsy/sync` for Effect UI**         | Experimental  | Effect UI apps wanting `Live.Query` and `Live.Mutation` with automatic optimistic reconciliation (plus a headless engine for custom adapters) | [Effect UI](/docs/sync/effect-ui), [Headless engine](/docs/sync/engine) |
+| Approach                                   | Best for                                                                                                                                     | Guide                                                                   |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| **TanStack DB (`@durable-streams/state`)** | React, Vue, Solid, or vanilla web apps that want reactive `useLiveQuery` queries and optimistic actions without bundling Effect              | [TanStack DB](/docs/sync/tanstack-db)                                   |
+| **`RemoteStreams` + `View.live`**          | Effect browser apps (such as Foldkit or Effect Atom) reusing server stream classes with incremental relational views                         | [Live Views snapshots](/docs/sync/live)                                 |
+| **`@streamsy/sync`**                       | Effect UI apps wanting `Live.Query` and `Live.Mutation` with automatic optimistic reconciliation, plus a headless engine for custom adapters | [Effect UI](/docs/sync/effect-ui), [Headless engine](/docs/sync/engine) |
 
-You can also use the low-level Durable Streams [TypeScript client](https://durablestreams.com/typescript-client) directly or pair `RemoteStreams.layer` with [`DurableState.materialize`](/docs/streams/durable-state#read-and-fold-rows) if you don't need reactive queries.
+Install `@streamsy/sync` with `bun add @streamsy/sync @streamsy/core @streamsy/views effect`—the engine and `@streamsy/sync/testing` do not need `@effect/ui`, which is an optional peer dependency used only by the [Effect UI adapter](/docs/sync/effect-ui).
 
-Install the experimental engine with `bun add @streamsy/sync @streamsy/core @streamsy/views effect`. The engine and `@streamsy/sync/testing` do not need `@effect/ui`. The [Effect UI adapter](/docs/sync/effect-ui) needs `@effect/ui`, an optional peer dependency that you install yourself.
+If you don't need reactive queries, you can also use the low-level Durable Streams [TypeScript client](https://durablestreams.com/typescript-client) directly or pair `RemoteStreams.layer` with [`DurableState.materialize`](/docs/streams/durable-state#read-and-fold-rows).
 
 ## How browser sync fits together
 
@@ -38,5 +38,5 @@ Optimistic UIs need a reliable signal that a client's write has arrived on the s
 
 - [TanStack DB](/docs/sync/tanstack-db) — wire `@durable-streams/state` and `@tanstack/react-db` for live queries and optimistic mutations today.
 - [Live Views snapshots](/docs/sync/live) — follow streams from Effect in the browser with `RemoteStreams` and `View.live` (see also the [Foldkit with Views example](/docs/examples/issue-tracker/foldkit-views)).
-- [Effect UI (experimental)](/docs/sync/effect-ui) — explore `@streamsy/sync`'s Effect UI integration (or the [headless engine](/docs/sync/engine) underneath for custom framework adapters).
+- [Effect UI](/docs/sync/effect-ui) — explore `@streamsy/sync`'s Effect UI integration (or the [headless engine](/docs/sync/engine) underneath for custom framework adapters).
 - [Issue tracker examples](/docs/examples/issue-tracker) — compare React + TanStack DB, Foldkit, Foldkit + Views, and Effect Atom clients against the same Streamsy server.
