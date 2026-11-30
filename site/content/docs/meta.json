@@ -2,12 +2,12 @@
   "pages": [
     "index",
     "streams",
+    "storage",
+    "servers",
     "projections",
     "views",
     "sync",
     "postgres-cdc",
-    "storage",
-    "servers",
     "reference",
     "examples",
     "..."

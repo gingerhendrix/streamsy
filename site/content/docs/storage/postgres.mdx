@@ -1,0 +1,131 @@
+---
+title: Postgres
+description: Store streams, projections, State tables, and Views in Postgres with SqlStorage and @effect/sql-pg.
+---
+
+Use Postgres when multiple processes need to share one database. `SqlStorage.layer` works with `@effect/sql-pg` and exposes the same `SqlClient`, `CommitBoundary`, `CheckpointStore`, `StateTable`, and `Views` capabilities as SQLite.
+
+Looking to replicate an _existing_ Postgres database into a Durable State stream instead? See [Postgres CDC](/docs/postgres-cdc).
+
+## Connect with `SqlStorage`
+
+Install `@streamsy/storage` and `@effect/sql-pg`, then pass `PgClient.make` through `SqlStorage.clientLayer` and `SqlStorage.layer`:
+
+```ts no-twoslash
+import { Layer, Redacted } from "effect";
+import { PgClient } from "@effect/sql-pg";
+import { SqlStorage } from "@streamsy/storage";
+import { shop } from "./streams.ts";
+
+const client = SqlStorage.clientLayer(
+  PgClient.make({ url: Redacted.make(process.env.DATABASE_URL!) }),
+);
+
+export const storage = SqlStorage.layer(shop).pipe(Layer.provideMerge(client));
+```
+
+`SqlStorage.clientLayer` creates a shared `Reactivity` paired with the `PgClient` so commits immediately wake in-process readers. `Layer.provideMerge(client)` keeps `SqlClient` available for your own SQL queries, `StateTable.migrate`, and `View.migrate`.
+
+### Transactions and concurrency
+
+- **Storage migrations:** Building `SqlStorage.layer` runs the streams schema migration inside a transaction under a Postgres advisory lock so concurrent hosts migrate one at a time (currently schema version `3`).
+- **Stream locking:** Each mutation transaction locks the rows of the streams it writes with `SELECT ... FOR UPDATE` in stream-id order, serializing concurrent writers across connections.
+- **Cross-process wakes:** Commits in the same process wake readers immediately; commits from other processes are picked up within `repairIntervalMs` (default `1 s`).
+- **Your own tables:** Use [`CommitBoundary.withTransaction`](/docs/storage/sqlite#commit-with-your-own-tables) to commit application SQL rows atomically with stream mutations. Never wrap stream mutations in a raw `sql.withTransaction`.
+- **Stream and producer id bounds:** Stream ids are limited to 512 code points and producer ids to 255 code points across all SQL dialects. See [`SqlStorage.layer`](/docs/reference/storage/sql-storage#sqlstoragelayer).
+
+## Projections, State tables, and Views
+
+Compose `CheckpointStore.layer`, `Transaction.layer`, `StateTableBackend.layerSql`, and `ViewBackend.layerSql` over `storage` using `Layer.provideMerge(storage)` so they share the storage owner's `SqlClient` and transaction context.
+
+This example wires a Postgres host for the `shopCircuit` from [Declare and run a circuit](/docs/views/declare-and-run#declare-input-and-output-state-classes):
+
+```ts no-twoslash
+import { Effect, Layer, Redacted } from "effect";
+import { SqlClient } from "effect/sql";
+import { PgClient } from "@effect/sql-pg";
+import { Streamsy } from "@streamsy/core";
+import {
+  CheckpointStore,
+  Projection,
+  StateTable,
+  StateTableBackend,
+  Transaction,
+} from "@streamsy/projection";
+import { SqlStorage } from "@streamsy/storage";
+import { View, ViewBackend } from "@streamsy/views";
+import { Orders, ShopViews, shopCircuit } from "./streams.ts";
+
+export const runShop = (databaseUrl: string, shopId: string) => {
+  const client = SqlStorage.clientLayer(PgClient.make({ url: Redacted.make(databaseUrl) }));
+  const storage = SqlStorage.layer(Streamsy.group(Orders, ShopViews)).pipe(
+    Layer.provideMerge(client),
+  );
+  const host = Layer.mergeAll(
+    CheckpointStore.layer,
+    Transaction.layer,
+    StateTableBackend.layerSql,
+    ViewBackend.layerSql,
+  ).pipe(Layer.provideMerge(storage));
+
+  return Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* StateTable.migrate(sql);
+    yield* View.migrate(sql);
+    yield* Projection.run(shopCircuit(1).at({ shopId }));
+  }).pipe(Effect.provide(host));
+};
+```
+
+Create the input stream for `shopId` before running the circuit. For the shared SQL transaction-context requirement (`The Views SQL client is outside the storage owner's transaction`), see [Transaction context](/docs/storage/sqlite#transaction-context). Follow the [one-writer rule](/docs/projections/checkpoints#one-writer) when running multiple processes against one Postgres database.
+
+## Migrations and stored state
+
+### `StateTable.migrate`
+
+`StateTable.migrate(sql)` creates `streamsy_state_heads` and `streamsy_state_rows` with `COLLATE "C"` byte-order keys so `list` returns identical page order to SQLite, MySQL, and memory hosts. During a unit, Postgres locks the stream's head row until commit so concurrent units applying the same stream serialize cleanly.
+
+### `View.migrate`
+
+`View.migrate(sql)` runs inside a transaction and acquires the transaction-level advisory lock `pg_advisory_xact_lock(8319400226123769207)` before creating tables and checking the layout version. Concurrent hosts wait on that lock.
+
+| Table                        | Contents                                        |
+| ---------------------------- | ----------------------------------------------- |
+| `streamsy_view_layout`       | Views storage layout version                    |
+| `streamsy_view_circuits`     | Binding namespaces and plan hashes              |
+| `streamsy_view_integrals`    | Rows retained by circuit relations              |
+| `streamsy_view_arrangements` | Index entries and snapshot marks                |
+| `streamsy_view_accumulators` | Group keys and aggregate state                  |
+| `streamsy_view_key_owners`   | Output keys and the relation keys that own them |
+
+The current Postgres Views layout version is `1`. A newer database layout version fails `View.migrate` with a non-retryable `ViewFault`. The database layout version is independent of a circuit's `generation`.
+
+Equality lookups use SHA-256 digests of the UTF-8 namespace and keys while retaining full row, output, and owner keys as bytes. Values and group keys are stored as JSON text, and namespace text and full encoded sort keys are stored alongside their lookup columns.
+
+## Keys, identifiers, and lookup cost
+
+### State table key limits
+
+Postgres `text` columns cannot store NUL (`\u0000`) characters:
+
+- A `StateTable` collection name or key must not contain `\u0000`.
+- A table run that encounters an upsert with NUL fails before writing with a non-retryable `ProjectionFault` (`phase: "process"`, `reason: "invalid-record"`). `StateTable.rebuild` cannot fix it because it replays the same message; keep keys NUL-free when writing.
+- Deletes of a NUL key are no-ops, `get` and `getMany` find no row, and `list` with a NUL `after` cursor fails with a `SqlError`.
+- `FoldByKey.process` pre-checks rows before appending and fails with `invalid-output` so invalid rows never enter the State stream.
+
+### Views key and identifier limits
+
+- **Row and sort keys:** Views imposes no length limit on row keys or sort keys on Postgres, and `U+0000` is valid in Views keys.
+- **Identifiers:** Stored relation, arrangement, and node identifiers are capped at **255 UTF-8 bytes**. For a source collection, count the full snapshot arrangement identifier: `@snapshot/` followed by the JSON array of `[serviceKey, collectionName]` (including punctuation and escapes).
+- **Faults:** An identifier over 255 bytes or an encoded row, output, or owner key containing a lone UTF-16 surrogate fails the unit with a non-retryable `ViewDataFault`.
+
+### Ordered lookup cost
+
+A Views arrangement concatenates its encoded sort key, a zero-byte separator, and its encoded row key, storing the first **1,024 bytes** as an ordered index prefix. If a limited lookup fills its limit and the last returned row has a full 1,024-byte prefix, Views issues a second query to read every row with that prefix and sorts candidates by the full sort key and row key before applying the limit. Long shared prefixes can therefore widen a bounded lookup into reading the entire prefix bucket.
+
+## Next steps
+
+- [`SqlStorage` reference](/docs/reference/storage/sql-storage) — options, retry defaults, and schema migration details
+- [MySQL](/docs/storage/mysql) — shared MySQL 8.0.17+ databases
+- [SQLite](/docs/storage/sqlite) and [Durable Objects](/docs/storage/durable-objects) — Bun, Node, Deno, and Cloudflare Durable Objects
+- [Postgres CDC](/docs/postgres-cdc) — stream an existing Postgres publication into a Durable State stream

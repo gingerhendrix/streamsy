@@ -1,0 +1,103 @@
+---
+title: Memory
+description: Run streams, projections, State tables, and Views in process memory for tests, prototypes, and ephemeral workers.
+---
+
+`MemoryStorage.layer` keeps streams in process memory for the lifetime of its `Layer` scope. When the scope closes, all data is discarded. Use it for unit tests, local prototypes, and ephemeral workers.
+
+## Stream storage
+
+Provide `MemoryStorage.layer(group, options)` to any Effect program that needs stream services:
+
+```ts
+// @filename: streams.ts
+export * from "./shop-streams.ts";
+// @filename: index.ts
+// ---cut---
+import { Effect } from "effect";
+import { MemoryStorage } from "@streamsy/core";
+import { Orders, shop } from "./streams.ts";
+
+const program = Effect.gen(function* () {
+  const orders = yield* Orders;
+  yield* orders.create({});
+  yield* orders.append({}, [{ orderId: "o-17", amount: 40 }]);
+  return yield* orders.head({});
+});
+
+const head = await Effect.runPromise(program.pipe(Effect.provide(MemoryStorage.layer(shop))));
+```
+
+### Performance note
+
+At the start of each outer transaction (or standalone mutation), `MemoryStorage` copies the owner's stream state—including stored message bytes—into a transaction draft so rollbacks are clean. Append and unit cost therefore grow with the total size of the store. For an in-memory host on Bun that scales to larger workloads without copying on every write, use `BunStorage.layer` with `filename: ":memory:"` alongside `StateTableBackend.layerSql` and `ViewBackend.layerSql`.
+
+### Options
+
+| Option              | Effect                                                         |
+| ------------------- | -------------------------------------------------------------- |
+| `constrained`       | Copies fork prefixes, polls for wakes, and has no expiry index |
+| `pollIntervalMs`    | Poll interval in constrained mode. Default `25 ms`             |
+| `readLimit`         | Largest catch-up page. Default `1000` messages                 |
+| `longPollTimeoutMs` | Longest long-poll wait. Default `30 s`                         |
+
+By default, `MemoryStorage` enables every storage capability: chained forks, multi-stream atomic mutations, push wakes on commit, and an indexed expiry map. Setting `constrained: true` turns those down to the minimum capabilities any adapter may provide—run your test suite once with `constrained: true` to confirm your code does not rely on optional capabilities. See [Capabilities](/docs/storage/adapter#capabilities) and [`MemoryStorage`](/docs/reference/core/memory-storage).
+
+## Testing
+
+Application tests provide `MemoryStorage.layer(group)` directly to the same Effect programs that production runs. Because each test builds its own `Layer`, tests never share streams. `MemoryStorage` also provides `CommitBoundary`, so transactional stream logic runs unchanged in tests (without SQL statements).
+
+For protocol-level and custom adapter tests, `@streamsy/core/testing` exports `layerTest`, `StreamsTest`, and `StorageContract.run`. See [Testing](/docs/reference/core/testing) and [Contract tests](/docs/storage/adapter#contract-tests).
+
+## Projections, State tables, and Views
+
+`MemoryStorage` supports the full transactional projection stack in memory—no SQL client or migrations required:
+
+- `CheckpointStore.layer` — keeps projection checkpoints on the `MemoryStorage` owner.
+- `Transaction.layer` — exposes the owner's transaction for `Commit.transaction`.
+- `StateTableBackend.layerMemory` — keeps `StateTable` rows in the heap, committing and rolling back with the owner's transaction.
+- `ViewBackend.layerMemory` — keeps `Views` operator state in the heap using an undo journal, committing and rolling back with the owner's transaction.
+
+```ts
+// @filename: streams.ts
+export * from "./views-shop-streams.ts";
+// @filename: index.ts
+// ---cut---
+import { Layer } from "effect";
+import { MemoryStorage, Streamsy } from "@streamsy/core";
+import { CheckpointStore, StateTableBackend, Transaction } from "@streamsy/projection";
+import { ViewBackend } from "@streamsy/views";
+import { Orders, ShopViews } from "./streams.ts";
+
+export const host = Layer.mergeAll(
+  CheckpointStore.layer,
+  Transaction.layer,
+  StateTableBackend.layerMemory,
+  ViewBackend.layerMemory,
+).pipe(Layer.provideMerge(MemoryStorage.layer(Streamsy.group(Orders, ShopViews))));
+```
+
+### Transaction and fiber rules
+
+Memory backends mirror SQL transaction behavior closely:
+
+- **Read committed isolation:** A unit's writes stay private until the owner's transaction commits, and a rollback drops them. Reads outside a unit see only committed rows.
+- **Ordering and keys:** `StateTable.list` orders keys by Unicode code point (matching the byte order of SQLite, Postgres, and MySQL). Memory imposes no key-length or NUL restrictions, and reads still decode with the collection schema.
+- **Shared owner state:** Every `StateTableBackend.layerMemory` over the same `MemoryStorage` owner shares its rows for the owner's lifetime. `StateTable.clear` and `StateTable.rebuild` work as on SQL.
+- **Stay on the unit's fiber:** A read inside a unit on a fiber that the unit forked cannot join the owner's transaction, so it sees only committed rows and misses uncommitted writes. A write on a forked fiber (or outside the storage owner's transaction) fails with `ProjectionFault` (`unsupported-composition`) for `StateTableBackend.layerMemory`, or a non-retryable `ViewFault` for `ViewBackend.layerMemory`.
+
+If you run projections over `RemoteStreams.layer` (which has no local storage owner) or want ephemeral checkpoints independent of storage, use `CheckpointStore.layerMemory` instead of `CheckpointStore.layer`. See [Checkpoint layers](/docs/projections/checkpoints#layers).
+
+## Compare in-memory Views runtimes
+
+Streamsy provides three in-memory ways to run Views, none of which require a SQL migration:
+
+- **`View.circuit` with `ViewBackend.layerMemory`:** Runs a full projection against a `MemoryStorage` owner, committing checkpoints, operator state, derived output streams, and optional `StateTable` rows together for the lifetime of the host.
+- **[`View.live`](/docs/sync/live):** Creates its own private memory host, follows input State services (local or remote over `RemoteStreams.layer`), and exposes committed snapshots without writing output streams.
+- **[`View.local`](/docs/views/local):** Runs directly over keyed row changes your application already holds, without projections, checkpoints, or stream followers. Circuits share a scoped `View.localHost` and advance or roll back together in `host.transaction`.
+
+## Next steps
+
+- [SQLite](/docs/storage/sqlite) and [Durable Objects](/docs/storage/durable-objects) — persistent local files, `:memory:` SQLite on Bun, and Cloudflare Durable Objects
+- [Postgres](/docs/storage/postgres) and [MySQL](/docs/storage/mysql) — shared SQL databases
+- [Write a storage adapter](/docs/storage/adapter) — implement a custom backend

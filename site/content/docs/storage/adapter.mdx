@@ -155,12 +155,12 @@ The contract tests check the `Storage` members against the capabilities that `ex
 
 ## Shipped adapters
 
-| Capability    | Memory    | Constrained memory | Bun SQLite         | Durable Object SQLite         |
-| ------------- | --------- | ------------------ | ------------------ | ----------------------------- |
-| `fork`        | `chain`   | `copy`             | `chain`            | `chain`                       |
-| `atomicScope` | `store`   | `stream`           | `store`            | `store`                       |
-| `wake`        | `push`    | `poll`             | `push` with repair | `push` with repair            |
-| `expiryIndex` | `indexed` | `lazy`             | `indexed`          | `indexed`, swept by the alarm |
+| Capability    | Memory    | Constrained memory | `SqlStorage` / `BunStorage` | Durable Object SQLite         |
+| ------------- | --------- | ------------------ | --------------------------- | ----------------------------- |
+| `fork`        | `chain`   | `copy`             | `chain`                     | `chain`                       |
+| `atomicScope` | `store`   | `stream`           | `store`                     | `store`                       |
+| `wake`        | `push`    | `poll`             | `push` with repair          | `push` with repair            |
+| `expiryIndex` | `indexed` | `lazy`             | `indexed`                   | `indexed`, swept by the alarm |
 
 ## Projection storage
 

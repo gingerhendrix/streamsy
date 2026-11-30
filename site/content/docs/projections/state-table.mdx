@@ -320,9 +320,9 @@ The rows behave as on SQL:
 - The memory host stores every key. Reads decode with the collection schema, as on SQL.
 - Every `layerMemory` over one storage owner shares its rows. They last as long as the owner. `clear` and `rebuild` work as on SQL.
 
-A read inside a unit on a fiber that the unit forked cannot join the owner's transaction, so it sees the committed rows and misses the unit's own writes. Read on the unit's fiber. A write on such a fiber fails with reason `unsupported-composition`. The same fiber rule applies to [`ViewBackend.layerMemory`](/docs/views/memory).
+A read inside a unit on a fiber that the unit forked cannot join the owner's transaction, so it sees the committed rows and misses the unit's own writes. Read on the unit's fiber. A write on such a fiber fails with reason `unsupported-composition`. The same fiber rule applies to [`ViewBackend.layerMemory`](/docs/storage/memory#transaction-and-fiber-rules).
 
-The memory host is not a fast host. Each outer transaction of `MemoryStorage` copies the stream state of the owner, so units cost more as the streams grow. See [Memory host](/docs/views/memory). For a heap-only table on Bun, use SQLite with `filename: ":memory:"` and `StateTableBackend.layerSql`.
+The memory host is not a fast host. Each outer transaction of `MemoryStorage` copies the stream state of the owner, so units cost more as the streams grow. See [Memory storage](/docs/storage/memory). For a heap-only table on Bun, use SQLite with `filename: ":memory:"` and `StateTableBackend.layerSql`.
 
 ## Example: an issue tracker
 

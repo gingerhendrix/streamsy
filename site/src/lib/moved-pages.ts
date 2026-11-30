@@ -44,6 +44,10 @@ export const movedPages = new Map([
   ["reference/serve/action-errors", "projections/effects"],
   ["views/reference", "reference/views"],
   ["views/live", "sync/live"],
+  ["views/sqlite", "storage/sqlite"],
+  ["views/postgres", "storage/postgres"],
+  ["views/mysql", "storage/mysql"],
+  ["views/memory", "storage/memory"],
 ]);
 
 /**
@@ -63,23 +67,39 @@ export const movedSections = new Map([
   // hosting
   ["storage#commit-with-your-own-tables", "storage/sqlite#commit-with-your-own-tables"],
   ["storage#protocol-tier", "storage/adapter#protocol-tier"],
+  ["storage#memory", "storage/memory#stream-storage"],
   // hosting/bun and hosting/host-contract
   ["servers/process#sqlite-storage", "storage/sqlite#bun"],
   ["servers/process#several-processes", "storage/sqlite#several-processes"],
-  ["servers/process#projection-services", "storage/sqlite#projection-services"],
+  ["servers/process#projection-services", "storage/sqlite#projections-state-tables-and-views"],
   ["servers/process#shared-parts", "servers/process#listener"],
   ["servers/process#sqlite-on-node-and-deno", "storage/sqlite#sqlite-on-node-and-deno"],
   // hosting/cloudflare
   ["servers/cloudflare#wakeups", "servers/cloudflare/alarms#deadlines"],
   ["servers/cloudflare#projections", "servers/cloudflare/alarms#projections"],
   ["servers/cloudflare#streams-on-other-objects", "servers/cloudflare/objects#owner-and-caller"],
-  ["servers/cloudflare#projection-services", "storage/sqlite#projection-services"],
-  // views/declare-and-run
+  [
+    "servers/cloudflare#projection-services",
+    "storage/durable-objects#projections-state-tables-and-views",
+  ],
+  // views/declare-and-run and moved views hosts
   ["views/declare-and-run#build-relations", "views/relations#start-from-a-state-collection"],
-  ["views/declare-and-run#migrate-tables", "views/sqlite#migrate-tables"],
-  ["views/declare-and-run#run-on-bun-sqlite", "views/sqlite#bun"],
-  ["views/declare-and-run#run-on-a-durable-object", "views/sqlite#durable-objects"],
-  ["views/declare-and-run#upgrade-an-existing-circuit-host", "views/sqlite#transaction-context"],
+  ["views/declare-and-run#migrate-tables", "storage/sqlite#migrations"],
+  [
+    "views/declare-and-run#run-on-bun-sqlite",
+    "storage/sqlite#bun-host-with-views-and-state-tables",
+  ],
+  [
+    "views/declare-and-run#run-on-a-durable-object",
+    "storage/durable-objects#projections-state-tables-and-views",
+  ],
+  ["views/declare-and-run#upgrade-an-existing-circuit-host", "storage/sqlite#transaction-context"],
+  ["storage/sqlite#durable-objects", "storage/durable-objects#connect-with-durableobjectstorage"],
+  ["storage/sqlite#migrate-tables", "storage/sqlite#migrations"],
+  ["storage/postgres#migration-and-stored-state", "storage/postgres#migrations-and-stored-state"],
+  ["storage/postgres#keys-and-identifiers", "storage/postgres#views-key-and-identifier-limits"],
+  ["storage/mysql#migration-and-stored-state", "storage/mysql#migrations-and-stored-state"],
+  ["storage/mysql#keys-and-identifiers", "storage/mysql#views-key-and-identifier-limits"],
 ]);
 
 /** The section that replaced `fragment` on the page at `slug`, as a slug path and a fragment. */

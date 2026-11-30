@@ -1,21 +1,22 @@
 ---
-title: Use SQLite
-description: Keep streams in SQLite on Bun, Node, Deno, or a Durable Object, and commit your own SQL rows with stream writes.
+title: SQLite
+description: Keep streams, projections, State tables, and Views in SQLite on Bun, Node, or Deno.
 ---
 
-The SQLite Layers keep streams in a SQLite database. They also provide the `SqlClient` of that database, so your own tables can commit in the same transaction as a stream write.
+SQLite is the simplest persistent backend for Streamsy on Bun, Node, or Deno. The SQLite storage Layers also expose the underlying `SqlClient` and `CommitBoundary`, so your own SQL tables, projection checkpoints, `StateTable` indexes, and `Views` circuits commit in the same transaction as stream writes.
 
-| Runtime        | Layer                                            | Package                            | Client                                   |
-| -------------- | ------------------------------------------------ | ---------------------------------- | ---------------------------------------- |
-| Bun            | `BunStorage.layer`                               | `@streamsy/storage/bun`            | Built by the Layer, `bun:sqlite`         |
-| Node, Deno     | `SqlStorage.layer` with `SqlStorage.clientLayer` | `@streamsy/storage`                | `@effect/sql-sqlite-node`, which you add |
-| Durable Object | `DurableObjectStorage.layer`                     | `@streamsy/storage/durable-object` | Built by the Layer, from `ctx.storage`   |
+| Runtime    | Layer                                            | Package                 | Client                                   |
+| ---------- | ------------------------------------------------ | ----------------------- | ---------------------------------------- |
+| Bun        | `BunStorage.layer`                               | `@streamsy/storage/bun` | Built by the Layer (`bun:sqlite`)        |
+| Node, Deno | `SqlStorage.layer` with `SqlStorage.clientLayer` | `@streamsy/storage`     | `@effect/sql-sqlite-node`, which you add |
 
-The reference pages list every option: [`BunStorage`](/docs/reference/storage/bun-storage), [`SqlStorage`](/docs/reference/storage/sql-storage), and [`DurableObjectStorage`](/docs/reference/storage/durable-object-storage).
+For Cloudflare Durable Object SQLite storage, see [Durable Objects](/docs/storage/durable-objects).
+
+Use UTF-8 database encoding on SQLite. For full option signatures, see [`BunStorage`](/docs/reference/storage/bun-storage) and [`SqlStorage`](/docs/reference/storage/sql-storage).
 
 ## Bun
 
-This script keeps the `shop` streams in `shop.sqlite`. It starts no server.
+`BunStorage.layer` manages a `bun:sqlite` file directly without starting a server:
 
 ```ts
 // @filename: streams.ts
@@ -41,15 +42,15 @@ const program = Effect.gen(function* () {
 const items = await Effect.runPromise(program.pipe(Effect.provide(storage)));
 ```
 
-Each run appends one more order, and the read returns every order that earlier runs wrote.
+Each run appends another order, and `read` returns every order written so far.
 
-The Layer creates `data/` and the file when they do not exist. A `readonly` open, or `create: false`, creates nothing. The Layer refuses a file with an older Streamsy format or a newer schema version, and does not change it. Use a new file for an older format.
-
-`client` holds the options of `SqliteClient.make` from `@effect/sql-sqlite-bun`. A `filename` of `":memory:"` gives a database that lives as long as the Layer.
+- The Layer creates parent directories (like `data/`) and the SQLite file automatically unless opened with `readonly` or `create: false`.
+- Building the Layer upgrades the streams schema automatically (currently version `3`). It refuses an older incompatible format or a newer schema version without modifying the file.
+- `client` accepts `SqliteClient.make` options from `@effect/sql-sqlite-bun`. Pass `filename: ":memory:"` for an in-memory SQLite database scoped to the Layer.
 
 ## SQLite on Node and Deno
 
-On Node and Deno, add `@effect/sql-sqlite-node` and give its client to `SqlStorage.layer`:
+On Node and Deno, install `@effect/sql-sqlite-node` and pass its client to `SqlStorage.layer` through `SqlStorage.clientLayer`:
 
 ```ts no-twoslash
 import { Layer } from "effect";
@@ -62,9 +63,9 @@ const client = SqlStorage.clientLayer(SqliteClient.make({ filename: "./data/shop
 export const storage = SqlStorage.layer(shop).pipe(Layer.provideMerge(client));
 ```
 
-`SqlStorage.layer` requires a `SqlClient` and the `Reactivity` that the client was made with. The store invalidates reads through that `Reactivity` after each commit. `SqlStorage.clientLayer` runs the driver's `make` and provides the client together with its `Reactivity`. `Layer.provideMerge` keeps the client in the output, so your own SQL can use it.
+`SqlStorage.layer` requires a `SqlClient` paired with the `Reactivity` instance that created it, so commits immediately wake in-process readers. `SqlStorage.clientLayer` constructs that pair, and `Layer.provideMerge` keeps `SqlClient` available for your own SQL queries and migrations.
 
-On Deno, `@effect/sql-sqlite-node` calls `DatabaseSync.enableLoadExtension` on each open, and Deno's `node:sqlite` has no such method. Run `nodeSqliteCompat` from `@streamsy/serve/deno` before the client opens:
+On Deno, `@effect/sql-sqlite-node` calls `DatabaseSync.enableLoadExtension` on open, which Deno's `node:sqlite` does not implement. Run `nodeSqliteCompat` from `@streamsy/serve/deno` before opening the client:
 
 ```ts no-twoslash
 import { Effect, Layer } from "effect";
@@ -80,19 +81,11 @@ const client = SqlStorage.clientLayer(
 export const storage = SqlStorage.layer(shop).pipe(Layer.provideMerge(client));
 ```
 
-`nodeSqliteCompat` adds a no-op method when it is missing, and changes nothing on a runtime that has it. Node and Deno pass the official conformance suite with SQLite through these Layers.
-
-`SqlStorage.layer` also accepts a Postgres or MySQL client. See [`SqlStorage.layer`](/docs/reference/storage/sql-storage#sqlstoragelayer) for the migration rules of each database.
-
-## Durable Objects
-
-`DurableObjectStorage.layer(group, { client: { storage: ctx.storage } })` keeps streams in the SQLite storage of one Durable Object. Pass the full `ctx.storage` handle. Each mutation runs in a transaction, so the client needs the transaction API of that handle.
-
-The data belongs to that object only. A fork, a mutation, and a `CommitBoundary` transaction stay inside one object. To write a stream that another object owns, use a [Commit.producer](/docs/projections/commits#producer) output or an [object link](/docs/servers/cloudflare/objects). The object builds the Layer on first access. See [Run on Cloudflare](/docs/servers/cloudflare) for the object class, placement, and lifecycle.
+`nodeSqliteCompat` adds a no-op stub when missing and does nothing on runtimes that already provide it.
 
 ## Commit with your own tables
 
-Each SQLite Layer provides `CommitBoundary`. `CommitBoundary.withTransaction` runs its body in one SQL transaction. Your SQL statements and stream mutations on that client commit or roll back together.
+Every SQLite Layer provides `CommitBoundary`. Wrap SQL statements and stream mutations in `CommitBoundary.withTransaction` so they commit or roll back together:
 
 ```ts
 // @filename: streams.ts
@@ -119,35 +112,121 @@ const placeOrder = (orderId: string, amount: number, expectedOffset: Offset) =>
   }).pipe(Effect.catchTag("OffsetMismatch", () => Effect.succeed(undefined)));
 ```
 
-The program needs `CommitBoundary`, `SqlClient`, and `Orders`. `BunStorage.layer(shop, options)` provides all three. Create the `invoices` table with your own migration.
+If another writer appends first, `orders.append` fails with `OffsetMismatch`. Because that failure escapes `withTransaction`, the transaction rolls back and the invoice row is not written. Catch expected errors **outside** `withTransaction`—an error caught inside the body commits whatever SQL already ran.
 
-When another writer appends first, the append fails with `OffsetMismatch`. The failure leaves the boundary, so the transaction rolls back and the invoice row is not written. Catch the failure outside `withTransaction`, as above. A failure that you catch inside the body does not reach the boundary, so the transaction commits the rows that the body already wrote.
+Transaction rules (these apply to Postgres and MySQL as well):
 
-These rules apply to the transaction:
-
-- Readers see the owner's changes after its transaction commits. Wakes and attached projections start after that commit. A rollback publishes nothing for that transaction.
-- A nested `withTransaction` on the same `SqlClient` joins the outer transaction without a savepoint. A failure that escapes the outer body rolls back the transaction. With two boundaries over one client, only the outer boundary's hooks and `committed` subscribers see the commit.
-- On another SQL client, a nested boundary or a lone storage mutation opens its own transaction. It commits first and survives an outer rollback. This also applies to units run by `Commit.transaction`.
-- Use one client per database for nested work. With two clients on one database, SQLite can wait until it reports a busy lock. Postgres or MySQL can wait for a row lock that the outer transaction holds.
-- Durable Object clients share the driver's transaction, so a second client joins the first. Use only one object's storage on a fiber. See [`CommitBoundaryApi`](/docs/reference/core/storage#commitboundaryapi) for the driver behavior.
-- Open the transaction with `withTransaction`, not with `sql.withTransaction`. A stream mutation inside a transaction that `sql.withTransaction` opened dies, and so does a `withTransaction` call inside it.
-- The store retries a busy transaction that it opens for one mutation. It does not retry `withTransaction`. A busy lock fails the call with a `SqlError`, and you decide whether to retry the whole body.
-
-`MemoryStorage` also provides `CommitBoundary`, so the same program runs in tests without the SQL statements. It dies when work enters another `MemoryStorage` owner. See [`CommitBoundary`](/docs/reference/core/storage#commitboundary).
+- **Visibility:** Readers, wakes, and attached projections see changes only after the outer transaction commits. Rollbacks publish nothing.
+- **Nesting on one client:** A nested `withTransaction` on the same `SqlClient` joins the outer transaction without a savepoint; a failure escaping the outer body rolls back the whole transaction.
+- **Separate clients:** A nested boundary or storage mutation on a _different_ `SqlClient` opens an independent transaction that commits separately. Avoid two SQL clients against the same database in nested work—SQLite can hit a busy lock, and Postgres or MySQL can deadlock on row locks.
+- **Durable Objects:** Durable Object clients share the driver's transaction; use only one object's storage per fiber. See [`CommitBoundaryApi`](/docs/reference/core/storage#commitboundaryapi).
+- **Do not use `sql.withTransaction`:** Always open transactions with `CommitBoundary.withTransaction` (or `Transaction.withTransaction`). A stream mutation or `withTransaction` call inside a raw `sql.withTransaction` dies.
+- **Retries:** Streamsy automatically retries busy transactions that it opens for a single mutation, but never retries `withTransaction`—if a busy lock raises a `SqlError`, decide whether to retry the whole body.
 
 ## Several processes
 
-| Runtime    | Locking                                                                                                | Processes for each file |
-| ---------- | ------------------------------------------------------------------------------------------------------ | ----------------------- |
-| Bun        | WAL mode and a busy timeout of 0. The store retries a busy transaction without blocking the event loop | Several                 |
-| Node, Deno | WAL mode and the driver's busy timeout of 5 s. A busy lock blocks the event loop for up to 5 s         | One                     |
+| Runtime    | Locking                                                                                        | Processes per file |
+| ---------- | ---------------------------------------------------------------------------------------------- | ------------------ |
+| Bun        | WAL mode, busy timeout `0`; Streamsy retries busy transactions without blocking the event loop | Several            |
+| Node, Deno | WAL mode, driver busy timeout `5 s`; a busy lock blocks the event loop up to 5 s               | One                |
 
-`transactionRetryAttempts` (default 16) and `transactionRetryDelayMs` (default 25 ms) set the retry of a busy transaction.
+Configure single-mutation retries with `transactionRetryAttempts` (default `16`) and `transactionRetryDelayMs` (default `25 ms`).
 
-Several Bun processes can share one file. Creates, conditional appends, and producer epoch fences hold across processes. A commit in one process wakes the readers in another within `repairIntervalMs`, which is 1 s by default. Within one process, a commit wakes readers at once.
+Several Bun processes can share one SQLite file safely: creates, conditional appends, and producer epoch fences hold across processes. Commits in the same process wake readers immediately; commits from another process wake readers within `repairIntervalMs` (default `1 s`). Even on a shared file, keep one projection runner per projection key and one HTTP listener per port.
 
-Some work belongs to one process even when the file is shared. Run one projection runner for each projection key, and one listener for each port. A `CommitBoundary` transaction runs in the process that opened it.
+## Projections, State tables, and Views
 
-## Projection services
+Compose the projection, `StateTable`, and `Views` layers over your SQLite storage Layer with `Layer.provideMerge(storage)` so they all share the same storage owner and `SqlClient`:
 
-`CheckpointStore.layer` keeps projection checkpoints on the same SQL owner as the streams. `Transaction.layer` gives `Commit.transaction` the SQL client and its transaction. Compose both from `@streamsy/projection` over the storage Layer with `Layer.provideMerge`. See [Checkpoints](/docs/projections/checkpoints#layers) and [Commits](/docs/projections/commits).
+- `CheckpointStore.layer` — stores projection checkpoints in the storage owner's tables.
+- `Transaction.layer` — gives `Commit.transaction` the owner's SQL transaction.
+- `StateTableBackend.layerSql` — stores `StateTable` rows in SQLite (call `StateTable.migrate(sql)` at startup).
+- `ViewBackend.layerSql` — stores `Views` operator state in SQLite (call `View.migrate(sql)` at startup).
+
+### Migrations
+
+Call `View.migrate(sql)` and/or `StateTable.migrate(sql)` once during host startup before running or attaching bindings:
+
+- `StateTable.migrate(sql)` creates `streamsy_state_heads` and `streamsy_state_rows` with `CREATE TABLE IF NOT EXISTS`.
+- `View.migrate(sql)` creates five SQLite tables with `CREATE TABLE IF NOT EXISTS`:
+  - `streamsy_view_integrals`
+  - `streamsy_view_arrangements`
+  - `streamsy_view_accumulators`
+  - `streamsy_view_key_owners`
+  - `streamsy_view_circuits`
+
+Both migrations sit outside the streams storage schema migration and do not change its version. SQLite imposes no key-length or NUL-character restrictions on `StateTable` or `Views` keys.
+
+### Bun host with Views and State tables
+
+This example wires a long-lived Bun host with `BunStorage`, startup migrations, an attached `View.circuit`, and an output `StateTable` using the declarations from [Declare and run a circuit](/docs/views/declare-and-run#declare-input-and-output-state-classes):
+
+```ts
+// @filename: streams.ts
+export * from "./views-shop-streams.ts";
+// @filename: index.ts
+// ---cut---
+import { Effect, Layer } from "effect";
+import { SqlClient } from "effect/sql";
+import { Streamsy } from "@streamsy/core";
+import {
+  CheckpointStore,
+  Projection,
+  StateTable,
+  StateTableBackend,
+  Transaction,
+} from "@streamsy/projection";
+import { BunStorage } from "@streamsy/storage/bun";
+import { View, ViewBackend } from "@streamsy/views";
+import { Orders, ShopViews, shopCircuit } from "./streams.ts";
+
+const shopViews = shopCircuit(1);
+const ShopViewsTable = StateTable.define(ShopViews);
+
+const storage = BunStorage.layer(Streamsy.group(Orders, ShopViews), {
+  client: { filename: "./shop.sqlite" },
+});
+
+const migrate = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* View.migrate(sql);
+    yield* StateTable.migrate(sql);
+  }),
+);
+
+export const host = Layer.mergeAll(
+  Projection.attach(shopViews, { durable: true }),
+  Projection.attach(ShopViewsTable, { durable: true }),
+).pipe(
+  Layer.provideMerge(migrate),
+  Layer.provideMerge(Projection.Registry.layer),
+  Layer.provideMerge(
+    Layer.mergeAll(
+      CheckpointStore.layer,
+      ViewBackend.layerSql,
+      Transaction.layer,
+      StateTableBackend.layerSql,
+    ),
+  ),
+  Layer.provideMerge(storage),
+);
+```
+
+Follow the [one-writer rule](/docs/projections/checkpoints#one-writer): do not call `Projection.run` or `Projection.follow` on a binding that is already attached. Use `registry.awaitOffset` for read-your-writes; see [Observe attached runners](/docs/projections/run#observe-attached-runners).
+
+### Transaction context
+
+`ViewBackend.layerSql` and `StateTableBackend.layerSql` must be provided over the same `SqlClient` as the storage owner (via `Layer.provideMerge(storage)`). On any SQL dialect (SQLite, Postgres, or MySQL), if a circuit runs without an active transaction on the storage owner's client—even if a second client has its own transaction open—it fails with a non-retryable `ViewFault`:
+
+> `The Views SQL client is outside the storage owner's transaction`
+
+If your code names the circuit's commit type, use [`Commit.TransactionCommit`](/docs/reference/projection/commit#committransactioncommit).
+
+## Next steps
+
+- [Durable Objects](/docs/storage/durable-objects) — Cloudflare Durable Object SQLite storage
+- [Postgres](/docs/storage/postgres) — shared Postgres databases
+- [MySQL](/docs/storage/mysql) — shared MySQL 8.0.17+ databases
+- [Memory](/docs/storage/memory) — in-memory hosts for tests
+- [Run a process server](/docs/servers/process) — serve your streams over HTTP on Bun, Node, or Deno

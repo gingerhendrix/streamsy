@@ -1,4 +1,13 @@
 {
   "title": "Storage",
-  "pages": ["index", "sqlite", "adapter"]
+  "pages": [
+    "index",
+    "sqlite",
+    "durable-objects",
+    "postgres",
+    "mysql",
+    "memory",
+    "---Advanced---",
+    "adapter"
+  ]
 }

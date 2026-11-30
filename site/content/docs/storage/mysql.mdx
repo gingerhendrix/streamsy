@@ -1,0 +1,129 @@
+---
+title: MySQL
+description: Store streams, projections, State tables, and Views in MySQL 8.0.17+ with SqlStorage and @effect/sql-mysql2.
+---
+
+Use MySQL when multiple processes need to share a MySQL database. `SqlStorage.layer` works with `@effect/sql-mysql2` and supports streams, `CommitBoundary`, `CheckpointStore`, `StateTable`, and `Views`.
+
+## Version and server requirements
+
+Check these MySQL requirements before deploying:
+
+- **MySQL version:** Requires **MySQL 8.0.17 or later** for the `utf8mb4_0900_bin` collation. The dialect test suites ran against MySQL 8.4.11; versions 8.0.17 through 8.4.10 remain untested. See [MySQL Unicode collations](https://dev.mysql.com/doc/refman/8.0/en/charset-unicode-sets.html).
+- **Matching package versions:** Install `@streamsy/storage` at the same version as `@streamsy/views` so transaction isolation matches what Views expects.
+- **Strict `sql_mode`:** Keep MySQL's `sql_mode` strict so overlong binary values are rejected instead of silently truncated. See [MySQL binary column types](https://dev.mysql.com/doc/refman/8.4/en/binary-varbinary.html).
+- **Packet limits:** MySQL closes the connection on packets larger than `max_allowed_packet`. Size both client and server packet limits for the rows and batches your app writes. See [MySQL packet limits](https://dev.mysql.com/doc/refman/8.4/en/packet-too-large.html).
+- **Multi-statement & autocommit:** Keep the session in autocommit with multi-statement requests enabled (the default in `@effect/sql-mysql2`; do not disable with `-MULTI_STATEMENTS`).
+- **Binary logging:** If binary logging is enabled, use `binlog_format=ROW` or `MIXED`.
+
+## Connect with `SqlStorage`
+
+Install `@streamsy/storage` and `@effect/sql-mysql2`, then wire `MysqlClient.make` through `SqlStorage.clientLayer` and `SqlStorage.layer`:
+
+```ts no-twoslash
+import { Layer, Redacted } from "effect";
+import { MysqlClient } from "@effect/sql-mysql2";
+import { SqlStorage } from "@streamsy/storage";
+import { shop } from "./streams.ts";
+
+const client = SqlStorage.clientLayer(
+  MysqlClient.make({ url: Redacted.make(process.env.DATABASE_URL!) }),
+);
+
+export const storage = SqlStorage.layer(shop).pipe(Layer.provideMerge(client));
+```
+
+`SqlStorage.clientLayer` pairs `MysqlClient` with its `Reactivity` so commits wake in-process readers immediately; commits from other processes are picked up within `repairIntervalMs` (default `1 s`).
+
+## Transactions and `READ COMMITTED`
+
+The storage boundary opens MySQL transactions at **`READ COMMITTED`** (sending `SET TRANSACTION ISOLATION LEVEL READ COMMITTED` and `START TRANSACTION` in one request) for both `CommitBoundary.withTransaction` and internal mutation transactions.
+
+Keep this default `READ COMMITTED` isolation when running multiple hosts or Views circuits:
+
+- At `READ COMMITTED`, a circuit reads operator state consistent with its checkpoint if another host advances an existing binding during the transaction.
+- At `REPEATABLE READ`, MySQL can take gap locks when a Views unit deletes nonexistent operator entries, causing units of two unrelated bindings to deadlock (the losing unit fails with a retryable `storage-failure` and retries).
+- To protect an absent key or range against concurrent inserts under `READ COMMITTED`, enforce a unique constraint or lock an existing parent row (`FOR UPDATE` alone does not lock gaps).
+
+See [MySQL transactions](/docs/reference/storage/sql-storage#mysql-transactions) for full details. For committing your own SQL tables with stream writes, see [Commit with your own tables](/docs/storage/sqlite#commit-with-your-own-tables).
+
+## Projections, State tables, and Views
+
+Compose `CheckpointStore.layer`, `Transaction.layer`, `StateTableBackend.layerSql`, and `ViewBackend.layerSql` over `storage` with `Layer.provideMerge(storage)`.
+
+This example wires a MySQL host for the `shopCircuit` from [Declare and run a circuit](/docs/views/declare-and-run#declare-input-and-output-state-classes):
+
+```ts no-twoslash
+import { Effect, Layer, Redacted } from "effect";
+import { SqlClient } from "effect/sql";
+import { MysqlClient } from "@effect/sql-mysql2";
+import { Streamsy } from "@streamsy/core";
+import {
+  CheckpointStore,
+  Projection,
+  StateTable,
+  StateTableBackend,
+  Transaction,
+} from "@streamsy/projection";
+import { SqlStorage } from "@streamsy/storage";
+import { View, ViewBackend } from "@streamsy/views";
+import { Orders, ShopViews, shopCircuit } from "./streams.ts";
+
+export const runShop = (databaseUrl: string, shopId: string) => {
+  const client = SqlStorage.clientLayer(MysqlClient.make({ url: Redacted.make(databaseUrl) }));
+  const storage = SqlStorage.layer(Streamsy.group(Orders, ShopViews)).pipe(
+    Layer.provideMerge(client),
+  );
+  const host = Layer.mergeAll(
+    CheckpointStore.layer,
+    Transaction.layer,
+    StateTableBackend.layerSql,
+    ViewBackend.layerSql,
+  ).pipe(Layer.provideMerge(storage));
+
+  return Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* StateTable.migrate(sql);
+    yield* View.migrate(sql);
+    yield* Projection.run(shopCircuit(1).at({ shopId }));
+  }).pipe(Effect.provide(host));
+};
+```
+
+Create the input stream for `shopId` before running the circuit. Several hosts can share one MySQL database, but assign **one writer per binding** and stop and drain runners before lifecycle operations—see [One writer](/docs/projections/checkpoints#one-writer) and [Lifecycle and rebuilds](/docs/views/lifecycle). For the SQL transaction-context requirement, see [Transaction context](/docs/storage/sqlite#transaction-context).
+
+## Migrations and stored state
+
+MySQL commits DDL one statement at a time, so Streamsy coordinates concurrent startup migrations with named locks (`GET_LOCK`, 30-second timeout):
+
+- **Streams storage (`SqlStorage.layer`):** Migrates automatically to schema version `4`. If upgrading an existing database from 0.13.0 (schema version 3), stop all 0.13.0 processes before starting a version 4 host—see [SQL storage migrations](/docs/reference/storage/sql-storage#sqlstoragelayer). Durable projection ids are capped at 255 Unicode code points; stream ids at 512 and producer ids at 255.
+- **`StateTable.migrate(sql)`:** Creates `streamsy_state_heads` and `streamsy_state_rows` using `utf8mb4_0900_bin` byte ordering (matching SQLite, Postgres, and memory). Concurrent units applying the same stream serialize on the stream's head row lock.
+- **`View.migrate(sql)`:** Reserves one connection and takes the named lock `streamsy_view_layout` (waiting up to 30 s). **Call `View.migrate` outside a transaction**—calling it inside a transaction requires a second pool connection and hangs if the pool has none. The layout table tracks layout version `1` alongside the five Views operator tables; a newer layout fails with a non-retryable `ViewFault`. You can safely rerun `View.migrate` after an interrupted startup.
+
+## Keys, identifiers, and lookup cost
+
+### State table key limits
+
+InnoDB caps primary keys at 3,072 bytes, and the 512-character stream id uses 2,048 bytes under `utf8mb4`:
+
+- **Collection names:** at most **64 Unicode code points**.
+- **Row keys:** at most **192 Unicode code points** (192 emoji fit).
+- A table run that encounters an upsert past either limit fails before writing with a non-retryable `ProjectionFault` (`phase: "process"`, `reason: "invalid-record"`). `StateTable.rebuild` cannot recover because it replays the same message; enforce limits at write time.
+- Deletes of overlong keys are no-ops, and `get` / `getMany` return absent.
+- `FoldByKey.process` validates keys before appending and fails with `invalid-output` so invalid rows never enter the State stream.
+
+### Views key and identifier limits
+
+- **Row and sort keys:** Views adds no length limit to row keys or sort keys on MySQL, and `U+0000` is valid in Views keys (keep `sql_mode` strict to prevent silent truncation).
+- **Identifiers:** Stored relation, arrangement, and node identifiers are capped at **255 UTF-8 bytes**. For a source collection, count `@snapshot/` plus the complete JSON array of `[serviceKey, collectionName]` (including punctuation and escapes).
+- **Faults:** An overlong identifier or an encoded row, output, or owner key containing a lone UTF-16 surrogate fails the unit with a non-retryable `ViewDataFault`.
+
+### Ordered lookup cost
+
+Like Postgres, MySQL Views operator tables use SHA-256 digests for equality lookups, retain full row/output/owner keys as bytes, and index the first 1,024 bytes of `sortKey + 0x00 + rowKey`. See [Postgres ordered lookup cost](/docs/storage/postgres#ordered-lookup-cost) for how shared prefixes affect bounded lookups.
+
+## Next steps
+
+- [`SqlStorage` reference](/docs/reference/storage/sql-storage) — MySQL transaction isolation, owner record listing, and migration details
+- [Postgres](/docs/storage/postgres) — shared Postgres databases
+- [SQLite](/docs/storage/sqlite) and [Durable Objects](/docs/storage/durable-objects) — Bun, Node, Deno, and Cloudflare Durable Objects

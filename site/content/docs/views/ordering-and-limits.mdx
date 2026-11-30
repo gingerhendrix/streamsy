@@ -62,7 +62,7 @@ Under `Projection.attach` and `ProjectionWakeup.attach`, non-retryable faults (`
 
 ## Current limits
 
-- **SQL backends.** Views supports SQLite, Postgres, and MySQL. See [Postgres key and identifier limits](/docs/views/postgres#keys-and-identifiers) and [MySQL key and identifier limits](/docs/views/mysql#keys-and-identifiers).
+- **SQL backends.** Views supports [SQLite](/docs/storage/sqlite), [Postgres](/docs/storage/postgres), and [MySQL](/docs/storage/mysql). See [Postgres key and identifier limits](/docs/storage/postgres#views-key-and-identifier-limits) and [MySQL key and identifier limits](/docs/storage/mysql#views-key-and-identifier-limits).
 - **SQLite bind limit.** The SQLite store computes index keys in JavaScript and binds at most 100 parameters per statement, fitting Cloudflare Durable Object SQLite limits.
 - **JSON object rows.** Input collection values must be JSON objects, and collection codecs must require no Effect services.
 - **Equi-joins only.** Join conditions must test equality between a left-only expression and a right-only expression.

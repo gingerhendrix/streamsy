@@ -35,7 +35,7 @@ import type {
 } from "@streamsy/views";
 ```
 
-Install with `bun add @streamsy/views @streamsy/projection @streamsy/core effect`. All public APIs are exported from the package root. Views supports [SQLite](/docs/views/sqlite), [Postgres](/docs/views/postgres), [MySQL](/docs/views/mysql), and [memory](/docs/views/memory) backends, plus scoped in-memory [live snapshots](/docs/sync/live) and [local circuits](/docs/views/local).
+Install with `bun add @streamsy/views @streamsy/projection @streamsy/core effect`. All public APIs are exported from the package root. Views supports [SQLite](/docs/storage/sqlite), [Postgres](/docs/storage/postgres), [MySQL](/docs/storage/mysql), and [memory](/docs/storage/memory) backends, plus scoped in-memory [live snapshots](/docs/sync/live) and [local circuits](/docs/views/local).
 
 ## Root exports
 
@@ -244,7 +244,7 @@ declare const migrate: (
 same<typeof migrate, typeof View.migrate>(true);
 ```
 
-Creates `streamsy_view_integrals`, `streamsy_view_arrangements`, `streamsy_view_accumulators`, `streamsy_view_key_owners`, and `streamsy_view_circuits` if they do not exist. On Postgres and MySQL it also creates and checks `streamsy_view_layout`. An unsupported SQL dialect fails with `ViewFault`. See the migration rules for [SQLite](/docs/views/sqlite#migrate-tables), [Postgres](/docs/views/postgres#migration-and-stored-state), and [MySQL](/docs/views/mysql#migration-and-stored-state).
+Creates `streamsy_view_integrals`, `streamsy_view_arrangements`, `streamsy_view_accumulators`, `streamsy_view_key_owners`, and `streamsy_view_circuits` if they do not exist. On Postgres and MySQL it also creates and checks `streamsy_view_layout`. An unsupported SQL dialect fails with `ViewFault`. See the migration rules for [SQLite](/docs/storage/sqlite#migrations), [Postgres](/docs/storage/postgres#migrations-and-stored-state), and [MySQL](/docs/storage/mysql#migrations-and-stored-state).
 
 ### Aggregates
 
