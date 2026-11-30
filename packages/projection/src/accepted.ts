@@ -46,7 +46,7 @@ export const validateAccepted = (
   if (accepted.collections !== Streamsy.wakeCollections) {
     // State declarations with the same wake collection schema are valid too.
     if (
-      accepted.collections.stream?.schema !== Streamsy.WakeRow ||
+      accepted.collections.stream?.schema !== Streamsy.Frontier ||
       accepted.collections.stream.key !== "stream"
     )
       throw new RangeError("accepted requires a wake stream declaration");

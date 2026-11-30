@@ -20,14 +20,31 @@ class Rows extends Streamsy.state<Rows>()("Frontier/Rows", "frontier/rows", {
   collections: { reflected: { ...Streamsy.frontier } },
 }) {}
 
-baseIt("decodes Streamsy offsets, LSNs, and encoded wake rows", () => {
+baseIt("decodes Streamsy offsets, LSNs, and closed rows", () => {
   const decode = Schema.decodeUnknownSync(Streamsy.Frontier);
 
   expect(decode({ stream, offset })).toEqual({ stream, offset });
   expect(decode({ stream, offset: lsn })).toEqual({ stream, offset: lsn });
-  expect(decode(Schema.encodeSync(Streamsy.WakeRow)({ stream, offset, closed: true }))).toEqual({
-    stream,
-    offset,
+  expect(decode({ stream, offset, closed: true })).toEqual({ stream, offset, closed: true });
+  expect(() => decode({ stream, offset, closed: false })).toThrow();
+});
+
+baseIt("wake streams hold frontier rows and keep the State type stream", () => {
+  expect(Streamsy.wakeCollections.stream).toBe(Streamsy.frontier);
+  expect(Streamsy.wakeCollections.stream.schema).toBe(Streamsy.Frontier);
+});
+
+baseIt("decodes a wake stream message written in the old encoded row shape", () => {
+  // The JSON an earlier release stored for a closed source in a wake stream.
+  const stored = JSON.parse(
+    '{"type":"stream","key":"source/events","value":{"stream":"source/events","offset":"0000000000000001_0000000000000000","closed":true},"headers":{"operation":"upsert"}}',
+  );
+
+  expect(Schema.decodeUnknownSync(Streamsy.WakeMessage)(stored)).toEqual({
+    type: "stream",
+    key: stream,
+    value: { stream, offset, closed: true },
+    headers: { operation: "upsert" },
   });
 });
 

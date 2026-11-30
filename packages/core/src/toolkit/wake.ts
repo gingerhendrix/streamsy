@@ -11,30 +11,20 @@
  */
 import { Data, Effect, Option, Schema, Stream, type Context } from "effect";
 import { compare } from "../offset/index.ts";
-import { Offset, StreamId } from "../schema/index.ts";
+import { StreamId } from "../schema/index.ts";
+import { Frontier, frontier } from "./frontier.ts";
 import * as Route from "./route.ts";
 import * as StreamAddress from "./address.ts";
 import type * as Streams from "./streams.ts";
 import { state, type Api } from "./streamsy.ts";
 
-/** One row of a wake stream: the latest known state of one source stream. */
-export const WakeRow = Schema.Struct({
-  /** Canonical id of the source stream. It is also the State key. */
-  stream: StreamId,
-  /**
-   * A position in the source that the row's writer vouches for. The stream
-   * holding the row says what is vouched: written in a source wake stream,
-   * or accepted in a projection's accepted stream.
-   */
-  offset: Offset,
-  /** Present when the source stream is closed. */
-  closed: Schema.optionalKey(Schema.Literal(true)),
-});
-
-export type WakeRow = typeof WakeRow.Type;
-
-/** The one collection of every wake stream. Its State `type` is `stream`. */
-export const wakeCollections = { stream: { schema: WakeRow, key: "stream" } } as const;
+/**
+ * The one collection of every wake stream. Its State `type` is `stream`, and each row is a
+ * `Frontier`: the source stream id, a position in the source that the row's writer vouches
+ * for, and `closed` when the source is closed. The stream holding the row says what is
+ * vouched: written in a source wake stream, or accepted in a projection's frontier stream.
+ */
+export const wakeCollections = { stream: frontier } as const;
 
 export type WakeCollections = typeof wakeCollections;
 
@@ -49,12 +39,12 @@ export const WakeMessage: Schema.Codec<
   WakeEvent,
   StreamAddress.CollectionsEncodedEvent<WakeCollections>
 > = Schema.Union([
-  StreamAddress.stateChange({ type: "stream", schema: WakeRow }),
+  StreamAddress.stateChange({ type: "stream", schema: Frontier }),
   StreamAddress.stateControl,
 ]);
 
 /**
- * Declare a wake stream: a State stream of `WakeRow`s at a template.
+ * Declare a wake stream: a State stream of `Frontier` rows at a template.
  *
  * ```ts
  * class UserWake extends Streamsy.wake<UserWake>()("App/UserWake", "users/:user/wake", {
@@ -197,7 +187,7 @@ export function wakeActions(
       continue;
     }
 
-    const row: WakeRow = event.value;
+    const row: Frontier = event.value;
     const removed = prior?.removed ?? false;
     const base = removed || reset ? "-1" : (cursors.get(stream) ?? "-1");
     const dirty = compare(row.offset, base) > 0 || row.closed === true;

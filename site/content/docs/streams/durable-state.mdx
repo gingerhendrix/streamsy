@@ -140,7 +140,7 @@ const issues = Effect.gen(function* () {
 
 ## Frontier rows
 
-A frontier row carries `{ stream, offset }` and tells a reader how much of a source the State stream reflects. Add `progress: Streamsy.frontier` to `collections`, choosing any collection name. The row's key is its source stream id. Offsets for one source must be fixed-width strings that sort in write order, such as Streamsy offsets or 16-digit hexadecimal Postgres LSNs.
+A frontier row carries `{ stream, offset, closed? }` and tells a reader how much of a source the State stream reflects. `closed` is `true` when the source is closed. Add `progress: Streamsy.frontier` to `collections`, choosing any collection name. The row's key is its source stream id. Offsets for one source must be fixed-width strings that sort in write order, such as Streamsy offsets or 16-digit hexadecimal Postgres LSNs.
 
 Set [`frontier: true`](/docs/projections/outputs#frontier-rows) on a projection to publish these rows with its State output. Readers that need the progress declare the frontier collection. Other typed readers can keep their existing collections.
 

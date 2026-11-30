@@ -216,9 +216,9 @@ export const triggersOf = <B>(
                         if (!StreamAddress.isChange(event)) continue;
 
                         const binding = match(
-                          StreamAddress.isUpsert(event)
-                            ? event.value.stream
-                            : StreamId.make(event.key),
+                          StreamId.make(
+                            StreamAddress.isUpsert(event) ? event.value.stream : event.key,
+                          ),
                         );
 
                         if (Option.isSome(binding)) found.add(binding.value[0]);
@@ -339,9 +339,9 @@ export const triggersOf = <B>(
                       if (!StreamAddress.isChange(event)) continue;
 
                       const binding = match(
-                        StreamAddress.isUpsert(event)
-                          ? event.value.stream
-                          : StreamId.make(event.key),
+                        StreamId.make(
+                          StreamAddress.isUpsert(event) ? event.value.stream : event.key,
+                        ),
                       );
 
                       if (Option.isSome(binding)) found.add(binding.value[0]);

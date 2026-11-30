@@ -24,7 +24,6 @@ export {
   awaitWake,
   wakeActions,
   WakeMessage,
-  WakeRow,
   wakeCollections,
   type WakeBatch,
   type WakeCollections,

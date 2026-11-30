@@ -144,7 +144,11 @@ import { Schema } from "effect";
 import { Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-const Frontier = Schema.Struct({ stream: Schema.String, offset: Schema.String });
+const Frontier = Schema.Struct({
+  stream: Schema.String,
+  offset: Schema.String,
+  closed: Schema.optionalKey(Schema.Literal(true)),
+});
 type Frontier = typeof Frontier.Type;
 const frontier = { schema: Frontier, key: "stream" } as const;
 // ---cut-after---
@@ -153,7 +157,7 @@ same<Frontier, Streamsy.Frontier>(true);
 same<typeof frontier, typeof Streamsy.frontier>(true);
 ```
 
-`Frontier` is the schema and type of a row that records the source position a State stream reflects. `frontier` is its collection declaration, keyed by `stream`. Use it under any collection name. Compare fixed-width `offset` strings from the same source. See [Frontier rows](/docs/streams/durable-state#frontier-rows).
+`Frontier` is the schema and type of a row that records the source position a State stream reflects. `closed` is `true` when the source is closed. A row for an open source leaves it out. `frontier` is its collection declaration, keyed by `stream`. Use it under any collection name. Compare fixed-width `offset` strings from the same source. See [Frontier rows](/docs/streams/durable-state#frontier-rows).
 
 ## `Streamsy.Token` and `Streamsy.token`
 

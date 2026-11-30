@@ -251,10 +251,10 @@ With `durable: true`, trigger cursors and pending binding marks commit in one ow
 
 With `durable: false`, the saved cursor still advances at ingestion, but the requested work then lives only in memory. A process shutdown or eviction before the binding finishes loses that request. Restart does not replay rows already read. Use `durable: true` when trigger requests must survive a restart. It is the default for `ProjectionWakeup.attach`; Bun's `Projection.attach` defaults to `false`.
 
-A hand-written request must include a valid `WakeRow.offset`:
+A hand-written request must include an `offset`:
 
 - If the wake stream is also a served index, read the source head and write its real tail. This keeps the row truthful for other readers, as in folder-sync's `FolderWake`.
-- For a stream used only to trigger, use the zero offset `0000000000000000_0000000000000000`. It requests a run, but a `followWake` reader comparing saved source offsets may report no `Dirty` item for it. `"-1"` and a missing offset do not decode as `WakeRow`.
+- For a stream used only to trigger, use the zero offset `0000000000000000_0000000000000000`. It requests a run, but a `followWake` reader comparing saved source offsets may report no `Dirty` item for it. A row without an offset does not decode as `Streamsy.Frontier`.
 
 `Projection.wake` already publishes real source tails across owners with producer deduplication. The [folder-sync example](/docs/examples/folder-sync) uses it to trigger one search binding per folder on the index object, so a failing folder backs off alone.
 

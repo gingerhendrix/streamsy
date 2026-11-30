@@ -137,32 +137,6 @@ A `snapshot-end` with no open snapshot gives no item.
 
 ## Rows and messages
 
-### `Streamsy.WakeRow`
-
-```ts
-// ---cut-start---
-import { Streamsy, type Offset, type StreamId } from "@streamsy/core";
-import { same } from "./reference-check.ts";
-// ---cut-end---
-type WakeRow = {
-  readonly stream: StreamId;
-  readonly offset: Offset;
-  readonly closed?: true;
-};
-// ---cut-after---
-same<WakeRow, Streamsy.WakeRow>(true);
-```
-
-`WakeRow` is a row of a wake stream: the latest known state of a source stream. `Streamsy.WakeRow` is also the `Schema` of a row.
-
-| Field    | Meaning                                                                                                   |
-| -------- | --------------------------------------------------------------------------------------------------------- |
-| `stream` | The id of the source stream. It is also the State key of the row                                          |
-| `offset` | A source position the writer vouches for: written in a source wake stream, accepted in an accepted stream |
-| `closed` | `true` when the source stream is closed. A row for an open stream leaves it out                           |
-
-A row lags its source by one projection pass, because only the projection writes the row. A write to the source alone writes no row.
-
 ### `Streamsy.wakeCollections`
 
 ```ts
@@ -171,13 +145,23 @@ import { Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare const wakeCollections: {
-  readonly stream: { readonly schema: typeof Streamsy.WakeRow; readonly key: "stream" };
+  readonly stream: typeof Streamsy.frontier;
 };
 // ---cut-after---
 same<typeof wakeCollections, typeof Streamsy.wakeCollections>(true);
 ```
 
 `wakeCollections` holds the only collection of every wake stream. Its State `type` is `stream`, and its key is the `stream` field of the row. A class from [`Streamsy.wake`](#streamsywake) has `wakeCollections` as its `collections`.
+
+Each row is a [`Streamsy.Frontier`](/docs/reference/core/streamsy#streamsyfrontier-and-streamsyfrontier): the latest known state of a source stream.
+
+| Field    | Meaning                                                                                                   |
+| -------- | --------------------------------------------------------------------------------------------------------- |
+| `stream` | The id of the source stream. It is also the State key of the row                                          |
+| `offset` | A source position the writer vouches for: written in a source wake stream, accepted in an accepted stream |
+| `closed` | `true` when the source stream is closed. A row for an open stream leaves it out                           |
+
+A row lags its source by one projection pass, because only the projection writes the row. A write to the source alone writes no row.
 
 ### `Streamsy.WakeCollections`
 
@@ -205,7 +189,7 @@ type WakeEvent = StreamAddress.CollectionsEvent<Streamsy.WakeCollections>;
 same<WakeEvent, Streamsy.WakeEvent>(true);
 ```
 
-`WakeEvent` is an item of a wake stream: a change to a `WakeRow`, or a State control message. See [`StreamAddress.CollectionsEvent`](/docs/reference/core/stream-address#streamaddresscollectionsevent).
+`WakeEvent` is an item of a wake stream: a change to a `Streamsy.Frontier` row, or a State control message. See [`StreamAddress.CollectionsEvent`](/docs/reference/core/stream-address#streamaddresscollectionsevent).
 
 ### `Streamsy.WakeMessage`
 

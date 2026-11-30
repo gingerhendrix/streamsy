@@ -3,7 +3,7 @@ title: Accepted stream
 description: Publish the input offsets a projection has accepted, and wait for them across storage owners with an ordinary wake stream.
 ---
 
-An accepted stream is a normal `Streamsy.wake` stream whose rows describe the input offsets a projection has accepted. Set `accepted` on the declaration. The kernel adds one `WakeRow` upsert for each input that moved in a unit, using that unit's accepted offset. A terminal close can also publish the final offset with `closed: true`. The State key is the source stream id.
+An accepted stream is a normal `Streamsy.wake` stream whose rows describe the input offsets a projection has accepted. Set `accepted` on the declaration. The kernel adds one `Streamsy.Frontier` upsert for each input that moved in a unit, using that unit's accepted offset. A terminal close can also publish the final offset with `closed: true`. The State key is the source stream id.
 
 Use an accepted stream for server-side waits on a separate stream. Use [frontier rows](/docs/projections/outputs#frontier-rows) when readers of a State output need to know how far its rows reflect the inputs.
 
