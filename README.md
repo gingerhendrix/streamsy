@@ -16,8 +16,9 @@ Documentation: [streamsy.dev](https://streamsy.dev)
 | [`@streamsy/serve`](packages/serve/README.md)               | HttpRouter routes, Bun and Cloudflare hosts, projection wakeups                |
 | [`@streamsy/views`](packages/views/README.md)               | Incremental views over State collections on SQLite, Postgres, MySQL, or memory |
 | [`@streamsy/postgres-cdc`](packages/postgres-cdc/README.md) | Postgres logical replication into a State stream                               |
+| [`@streamsy/sync`](packages/sync/README.md)                 | Experimental optimistic sync, with an Effect UI adapter                        |
 
-All six packages share one version. `effect` 4 is a peer dependency. See
+All seven packages share one version. `effect` 4 is a peer dependency. See
 [docs/releasing.md](docs/releasing.md) for the release process.
 
 ## Quick start
