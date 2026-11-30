@@ -9,11 +9,11 @@ Streamsy syncs live server state to browsers over standard HTTP using [Durable S
 
 Because Streamsy speaks the open Durable Streams protocol, you can choose the client stack that fits your frontend:
 
-| Approach                                   | Status                    | Best for                                                                                                                                      | Guide                                                                   |
-| ------------------------------------------ | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| **TanStack DB (`@durable-streams/state`)** | Available now             | React, Vue, Solid, or vanilla web apps that want reactive `useLiveQuery` queries and optimistic actions without bundling Effect               | [TanStack DB](/docs/sync/tanstack-db)                                   |
-| **`RemoteStreams` + `View.live`**          | Available now             | Effect browser apps (such as Foldkit or Effect Atom) reusing server stream classes with incremental relational views                          | [Live Views snapshots](/docs/sync/live)                                 |
-| **`@streamsy/sync` for Effect UI**         | Experimental (not on npm) | Effect UI apps wanting `Live.Query` and `Live.Mutation` with automatic optimistic reconciliation (plus a headless engine for custom adapters) | [Effect UI](/docs/sync/effect-ui), [Headless engine](/docs/sync/engine) |
+| Approach                                   | Status        | Best for                                                                                                                                      | Guide                                                                   |
+| ------------------------------------------ | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| **TanStack DB (`@durable-streams/state`)** | Available now | React, Vue, Solid, or vanilla web apps that want reactive `useLiveQuery` queries and optimistic actions without bundling Effect               | [TanStack DB](/docs/sync/tanstack-db)                                   |
+| **`RemoteStreams` + `View.live`**          | Available now | Effect browser apps (such as Foldkit or Effect Atom) reusing server stream classes with incremental relational views                          | [Live Views snapshots](/docs/sync/live)                                 |
+| **`@streamsy/sync` for Effect UI**         | Experimental  | Effect UI apps wanting `Live.Query` and `Live.Mutation` with automatic optimistic reconciliation (plus a headless engine for custom adapters) | [Effect UI](/docs/sync/effect-ui), [Headless engine](/docs/sync/engine) |
 
 You can also use the low-level Durable Streams [TypeScript client](https://durablestreams.com/typescript-client) directly or pair `RemoteStreams.layer` with [`DurableState.materialize`](/docs/streams/durable-state#read-and-fold-rows) if you don't need reactive queries.
 

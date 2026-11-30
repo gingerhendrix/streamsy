@@ -3,7 +3,7 @@ title: Headless sync engine (experimental)
 description: Low-level @streamsy/sync engine APIs for custom framework adapters and non-UI consumers.
 ---
 
-> **Experimental — not yet published to npm.** `@streamsy/sync` is held back from npm publishing until `@effect/ui` has an npm release and is available only inside the Streamsy repository workspace.
+> **Experimental.** Install the engine with `bun add @streamsy/sync @streamsy/core @streamsy/views effect`. The engine and `@streamsy/sync/testing` do not need `@effect/ui`, which only the [Effect UI adapter](/docs/sync/effect-ui) uses.
 
 Most applications should use the [Effect UI adapter](/docs/sync/effect-ui). Use the headless `@streamsy/sync` engine directly when building an adapter for another UI framework or driving optimistic sync from plain Effect code.
 
