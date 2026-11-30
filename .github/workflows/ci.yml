@@ -61,6 +61,11 @@ jobs:
       - name: Package dry runs
         run: bun run pack:dry-run
 
+      # Installs the packed @streamsy/sync without its optional @effect/ui peer
+      # and imports the root and /testing entries.
+      - name: Sync install without Effect UI
+        run: bun run check:sync-install
+
   # The workerd profile runs the upstream conformance suite against Miniflare.
   # It has a known transient socket-close failure on one producer-header case
   # (review items L8 and T3). It runs as its own job so a flake is visible on
