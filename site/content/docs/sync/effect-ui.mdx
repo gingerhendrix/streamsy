@@ -1,41 +1,61 @@
 ---
-title: Effect UI adapter
-description: Render live State queries and reconcile optimistic commands in Effect UI.
+title: Effect UI (experimental)
+description: Render live synced queries and reconcile optimistic mutations in Effect UI with @streamsy/sync/effect-ui.
 ---
 
-**Experimental — not yet published to npm.** `@streamsy/sync` is held back from npm publishing until `@effect/ui` has an npm release (currently built against `@effect/ui` commit `ce02e79` in the Streamsy repository workspace). Import `Live` from `@streamsy/sync/effect-ui`.
+> **Experimental — not yet published to npm.** `@streamsy/sync` is held back from npm publishing until `@effect/ui` has an npm release (currently built against `@effect/ui` commit `ce02e79` in the Streamsy repository workspace).
 
-## Declare a query and a mutation
+`@streamsy/sync/effect-ui` is the primary way to use `@streamsy/sync`. It exposes `Live.Query`, `Live.Mutation`, `Live.Status`, and `Live.layer` so Effect UI components stay in sync with [Durable State streams](/docs/streams/durable-state), apply optimistic writes instantly, and reconcile them automatically when the server confirms.
 
-Use `Live.Query` as an Effect UI stream query (`Query.StreamService`). Arguments matching an input State template's parameter names address its stream; all arguments are also available as parameters of the local view. Each result contains `rows`, `pending` for the entry, and `offsets` keyed by stream ID. Use `views` to read several relations in one result.
+## Queries
 
-A `Live.Mutation` runs the synchronous `optimistic` function through the [sync engine](/docs/sync#declare-a-query-and-a-mutation). Its `toLayer` receives the send function, or an Effect that builds it. Return a [`Sync.Token`, `Sync.Txid`, array of confirmations, or `void`](/docs/sync#confirm-a-write). The Command completes once the replica confirms the write and the engine removes the optimistic changes. `Live.Mutation` widens the Command error schema to `Schema.Union([options.error, Sync.Failure])`, so `onFailure` receives either a declared refusal or a `Sync.Failure`.
+Define a synced read with `Live.Query`. It behaves like an Effect UI stream query (`Query.StreamService`) backed by an in-memory [local View](/docs/views/local):
 
-```ts
-import { Command, Component, UiSchema } from "@effect/ui";
-import { Html } from "@effect/ui/html";
-import { DurableState, Streamsy } from "@streamsy/core";
-import { RemoteStreams } from "@streamsy/core/remote";
-import { Sync } from "@streamsy/sync";
-import { Live } from "@streamsy/sync/effect-ui";
-import { Array, Effect, Layer, Schema } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { AsyncResult } from "effect/reactivity";
+```ts include sync-effect-ui-setup
+// @filename: streams.ts
+// ---cut---
+import { Schema } from "effect";
+import { Streamsy } from "@streamsy/core";
 import { View } from "@streamsy/views";
+import { Live } from "@streamsy/sync/effect-ui";
 
-const Note = Schema.Struct({ id: Schema.String, text: Schema.String });
+export const Note = Schema.Struct({ id: Schema.String, text: Schema.String });
 
-class Notes extends Streamsy.state<Notes>()("Notes/State", "notes/:notebook", {
+export class Notes extends Streamsy.state<Notes>()("Notes/State", "notes/:notebook", {
   params: { notebook: Schema.String },
   collections: { note: { schema: Note, key: "id" } },
 }) {}
 
-class ListNotes extends Live.Query<ListNotes>()("Notes/List", {
+export class ListNotes extends Live.Query<ListNotes>()("Notes/List", {
   args: Notes.paramCodecs,
   view: View.from(Notes, "note"),
 }) {}
+```
 
-class SaveNote extends Live.Mutation<SaveNote>()("Notes/Save", {
+- **Arguments:** Any argument matching an input State template's parameter names addresses that stream; all arguments are also available as View parameter expressions.
+- **Single or multiple views:** Pass `view` for one relation or `views` for a record of named relations.
+- **Result shape:** Each emission contains `rows`, `pending` (whether local optimistic writes affect the collections this query reads), and `offsets` (keyed by stream ID).
+- **Zero-refetch updates:** When a commit arrives, the adapter pushes the new result directly into Effect UI's query cache without triggering a refetch.
+
+### Connection and pending status (`Live.Status`)
+
+`Live.layer` automatically provides `Live.Status`, a zero-argument stream query that reports `online`, per-replica offsets, pending writes (`sending`, `sent`, `unknown`), and the latest engine failure after every engine commit.
+
+## Mutations
+
+Define an optimistic write with `Live.Mutation`:
+
+```ts include sync-effect-ui-mutation
+// @include: sync-effect-ui-setup
+// @filename: mutations.ts
+// ---cut---
+import { Effect, Schema } from "effect";
+import { DurableState } from "@streamsy/core";
+import { Sync } from "@streamsy/sync";
+import { Live } from "@streamsy/sync/effect-ui";
+import { Notes } from "./streams.ts";
+
+export class SaveNote extends Live.Mutation<SaveNote>()("Notes/Save", {
   args: { ...Notes.paramCodecs, id: Schema.String, text: Schema.String },
   error: Schema.Never,
   optimistic: (tx, { notebook, id, text }) => {
@@ -54,6 +74,48 @@ class SaveNote extends Live.Mutation<SaveNote>()("Notes/Save", {
     }),
   );
 }
+```
+
+### Optimistic updates
+
+The synchronous `optimistic` callback runs against a local overlay and may be replayed whenever new server rows arrive:
+
+- Call `tx.at(State, params)` to read (`get`, `getMany`, `list`) or write (`upsert`, `update`, `delete`). Reads see confirmed rows, earlier pending mutations, and the current run's writes.
+- Calling `update` on a missing row is a no-op.
+- If `optimistic` throws, it writes nothing, records a `Sync.Failure` in `status.lastFailure`, and still runs `send`.
+
+### Confirm a write
+
+Your `toLayer` handler receives `{ txid }` (use it as your write API's idempotency key) and returns a confirmation so the engine knows when to remove the optimistic rows:
+
+- **Confirmation token (`Sync.token`):** Recommended. Return `{ stream, offset }` (built on the server with [`Streamsy.token`](/docs/reference/core/streamsy#streamsytoken-and-streamsytoken) and decoded with `Sync.Token`). Works for direct State streams as well as derived streams fed by [projections](/docs/projections/outputs#frontier-rows) or [`View.circuit`](/docs/views/declare-and-run#publish-frontier-rows) with `frontier: true`.
+- **Transaction ID (`Sync.Txid`):** Return `Sync.Txid.make({ txid })` to match incoming `headers.txid` on direct State streams or [`@streamsy/postgres-cdc`](/docs/postgres-cdc/frontiers-and-writes#confirm-a-write) outputs (does not match through a `View.circuit`).
+- **Immediate (`void`):** Releases optimistic rows at once—use only when the write is already reflected on the replica.
+
+### Refusals and retries
+
+- **Refusals:** Any typed error matching the mutation's `error` schema rolls back optimistic rows immediately and fails the Command without setting `status.lastFailure`. Use `Schema.Never` if the server never refuses.
+- **Transient failures:** Other typed failures retry with the same `txid` while keeping optimistic rows visible, and continue running even if the calling Command unmounts.
+- **Error channel:** `Live.Mutation` automatically widens the Command error schema to `Schema.Union([options.error, Sync.Failure])`, so `Command.match` `onFailure` receives either a refusal or a `Sync.Failure`.
+
+## Mount in a component
+
+Wire your mutations and queries into a component root with `Live.layer` and `RemoteStreams.layer`:
+
+```ts
+// @include: sync-effect-ui-mutation
+// @filename: panel.ts
+// ---cut---
+import { Command, Component, UiSchema } from "@effect/ui";
+import { Html } from "@effect/ui/html";
+import { Streamsy } from "@streamsy/core";
+import { RemoteStreams } from "@streamsy/core/remote";
+import { Live } from "@streamsy/sync/effect-ui";
+import { Array, Layer, Schema } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { AsyncResult } from "effect/reactivity";
+import { ListNotes, Notes } from "./streams.ts";
+import { SaveNote } from "./mutations.ts";
 
 const Message = UiSchema.TaggedEnum({
   Save: {},
@@ -101,18 +163,22 @@ export const NotesApp = (baseUrl: string) =>
   );
 ```
 
-The example appends directly to a provisioned State stream. When writes go through an API, return the same `{ stream, offset }` token from the API and decode it with `Sync.Token`. Use the supplied `txid` as the API's idempotency key. A failure matching the declared `error` schema rolls back immediately. The engine retries other typed failures with the same `txid` and continues a write if its Command unmounts. See [Optimistic sync limits](/docs/sync#limits) for collection schema requirements.
+`Live.layer({ streams, queries, retry?, linger? })` requires your group's State services and provides `Sync.Engine`, `Live.Status`, and every query listed in `queries`.
 
-## Mount and observe
+## Retries, retention, and limits
 
-Provide `Live.layer` under the mounted root with `Component.provide`. List the queries for that root in `queries`. The layer also provides `Live.Status`, a stream query with empty args that reports `online`, replica offsets, pending writes, and the latest engine failure. It reads the engine status when it opens and again after each engine commit. `Live.layer` returns a `Layer.Layer` that provides `Sync.Engine`, `Live.Status` and each query in `queries`, and requires the group's State services.
+- **Cache retention:** Effect UI closes a query stream once `idleTimeToLive` elapses after its last watcher leaves (5 minutes by default), releasing the underlying engine entry. Set `linger` on `Live.layer` to keep entries warm beyond that for fast remounts.
+- **Retry schedules:** Customize `retry.send` (default: 5 exponential retries from `100 ms`) and `retry.follow` (default: unbounded jittered backoff from `200 ms` to `30 s`) on `Live.layer` or `Live.layerMemory`.
+- **Offline and lost followers:** During follower retries, `Live.Status` reports `online: false` while existing query results remain rendered. A terminal follower error stores its `Sync.Failure` on the query and closes the stream; the next read (remount, `get`, or `invalidate`) opens a fresh replica.
+- **Limits:** Collection schemas must be JSON-identity (decoded values must equal their JSON representation—avoid transforms like `Date`). Replicas live in memory; SSR and hydration of `Live` queries are untested.
 
-Each query entry follows one engine entry. When Effect UI opens the entry's stream, the adapter acquires the engine entry, emits its current result and then each new result. Each result replaces the cached value, so a commit causes no refetch. The cache closes the stream when it collects the entry, `idleTimeToLive` after it was last watched (5 minutes unless the query sets it), and the adapter then releases the engine entry. Set `linger` on `Live.layer` to keep the engine entry after that for a quick remount.
+## Testing
 
-Pass `retry.send`, `retry.follow`, and `linger` to `Live.layer` (or `Live.layerMemory`) to customize retries and retention. During follower retries, `online` is false and existing query results remain available. The first successful read restores `online`. A lost follower stores its `Sync.Failure` as the query's typed error and closes the stream. The next read of the entry, such as a remount, `get` or `invalidate`, opens a new stream on a new replica.
+Import `Live` from `@streamsy/sync/effect-ui/testing` and provide `Live.layerMemory({ streams, queries })` inside a mounted `TestHost`. It supplies both the in-memory State services for test appends and the sync engine.
 
-The adapter keeps its replica in memory. Server rendering and hydration of `Live` queries are untested.
+After appending test rows, yield `Sync.Engine` and run `engine.settled` to wait for active queries to catch up. For isolated component tests, `Story` and `Scene` can supply query results directly via `loaded`.
 
-## Test in memory
+## Next steps
 
-Import `Live` from `@streamsy/sync/effect-ui/testing` and use `Live.layerMemory({ streams, queries })` with `Component.provide` in a mounted TestHost. The same memory host supplies both the State services for test appends and the engine. After an append, yield `Sync.Engine` and run `engine.settled` to wait for the replica to reach the new tail. Story and Scene can supply results with `loaded`. `@streamsy/sync/testing` gives the headless `Sync.layerMemory` and does not load `@effect/ui`.
+- [Headless sync engine](/docs/sync/engine) — low-level engine APIs for custom framework adapters or non-Effect-UI usage.
+- [Browser sync overview](/docs/sync) — compare Effect UI with [TanStack DB](/docs/sync/tanstack-db) and [Live Views snapshots](/docs/sync/live).

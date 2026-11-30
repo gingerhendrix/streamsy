@@ -1,4 +1,11 @@
 {
-  "title": "Optimistic sync",
-  "pages": ["index", "effect-ui"]
+  "title": "Browser sync",
+  "pages": [
+    "index",
+    "tanstack-db",
+    "live",
+    "---Experimental: @streamsy/sync---",
+    "effect-ui",
+    "engine"
+  ]
 }

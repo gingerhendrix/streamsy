@@ -3,7 +3,7 @@ title: Build relations
 description: Compose relational views over Durable State collections with joins, filters, projections, aggregates, top-N, concat, closure, and typed expressions.
 ---
 
-Views relations describe derived collections declaratively using typed expression callbacks. Start from any `Streamsy.state` collection with `View.from`, chain operators, and pass the resulting relations to [`View.circuit`](/docs/views/declare-and-run) or [`View.live`](/docs/views/live).
+Views relations describe derived collections declaratively using typed expression callbacks. Start from any `Streamsy.state` collection with `View.from`, chain operators, and pass the resulting relations to [`View.circuit`](/docs/views/declare-and-run) or [`View.live`](/docs/sync/live).
 
 ## Start from a State collection
 
@@ -392,5 +392,5 @@ See [`TypedExpression` operations](/docs/reference/views#typedexpression-operati
 ## Next
 
 - [Declare and run a circuit](/docs/views/declare-and-run) — wire relations into `View.circuit` and routed outputs
-- [Read live snapshots](/docs/views/live) — run relations in memory with `View.live`
+- [Live Views snapshots](/docs/sync/live) — run relations in memory with `View.live`
 - [Ordering and limits](/docs/views/ordering-and-limits) — UTF-16 ordering, `top` tie-breakers, and `maxAffectedKeys`

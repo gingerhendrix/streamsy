@@ -4,8 +4,8 @@
 
 ## Documentation
 
-- [Optimistic sync guide](https://streamsy.dev/docs/sync)
-- [Effect UI adapter](https://streamsy.dev/docs/sync/effect-ui)
+- [Effect UI guide](https://streamsy.dev/docs/sync/effect-ui)
+- [Headless sync engine](https://streamsy.dev/docs/sync/engine)
 - [Streamsy docs](https://streamsy.dev)
 
 ## License

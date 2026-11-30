@@ -1,0 +1,136 @@
+---
+title: Live Views snapshots
+description: Follow Durable State streams in Effect or Foldkit and read consistent in-memory Views snapshots with View.live.
+---
+
+Use `View.live` to maintain named [Views](/docs/views) relations directly in memory and read their committed rows together. Unlike `View.circuit`, `View.live` writes no output State streams, needs no `Projection.perGeneration` or `generation` tracking, and creates its own private memory host for operator state and checkpoints.
+
+Provide the input State services (for example, over HTTP with [`RemoteStreams.layer`](/docs/servers/remote)), open the reader in an Effect scope outside any transaction, and pass your binding parameters to `at(params)`.
+
+## Read from Effect
+
+Declare your views with `View.live`, provide the remote input services, and open the reader inside `Effect.scoped`. This example reuses the `Orders` State class from [Declare and run a circuit](/docs/views/declare-and-run#declare-input-and-output-state-classes):
+
+```ts
+// @filename: streams.ts
+export * from "./views-shop-streams.ts";
+// @filename: index.ts
+// ---cut---
+import { Effect, Layer, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Streamsy } from "@streamsy/core";
+import { RemoteStreams } from "@streamsy/core/remote";
+import { View } from "@streamsy/views";
+import { Orders } from "./streams.ts";
+
+export const shop = View.live({
+  id: "shop-page",
+  params: Orders.paramCodecs,
+  views: { orders: View.from(Orders, "order") },
+});
+
+export const pageHost = (baseUrl: string) =>
+  RemoteStreams.layer(Streamsy.group(Orders), { baseUrl }).pipe(
+    Layer.provide(FetchHttpClient.layer),
+  );
+
+export const watchOrders = (baseUrl: string, shopId: string) =>
+  Effect.gen(function* () {
+    const live = yield* shop.at({ shopId });
+    yield* live.caughtUp;
+    const initial = yield* live.snapshot;
+    yield* Effect.log(`Replayed ${initial.rows.orders.length} orders`);
+
+    yield* live.snapshots.pipe(
+      Stream.map(({ rows }) => rows.orders),
+      Stream.changesWith(Object.is),
+      Stream.runForEach(Effect.log),
+    );
+  }).pipe(Effect.scoped, Effect.provide(pageHost(baseUrl)));
+```
+
+A `LiveReader` exposes three members:
+
+- **`snapshot`** — reads the latest committed `LiveSnapshot`, containing all views from the same commit, each input's committed offset, and `caughtUp`.
+- **`snapshots`** — emits the current snapshot immediately, then emits after each committed unit and when initial catch-up completes. Slow subscribers may skip intermediate snapshots. Unchanged views keep their array identity, so `Stream.changesWith(Object.is)` fires only when a selected view actually changes.
+- **`caughtUp`** — waits for the first snapshot that reaches the input tails captured at startup. Once `true`, `caughtUp` stays `true` for subsequent updates.
+
+Startup tail reads and live followers use your declaration's `retry` schedule (or the default `ProjectionRetry`). A terminal fault or exhausted retry schedule fails `snapshots`.
+
+## Confirm a write
+
+To know when a write has reached the live reader, return the append offset from your write API and compare it against `snapshot.offsets[StateClass.key]` using `compare` from `@streamsy/core`. Once `offset` is defined and `compare(offset, awaitOffset) >= 0`, the snapshot includes the write:
+
+- **Response arrives first:** Store `awaitOffset` on the pending write and check it on each incoming snapshot.
+- **Snapshot arrives first:** Compare the response's `awaitOffset` against the offset you already hold.
+- **Same stream only:** Offsets confirm writes only on that input stream—not writes to another stream such as a command stream feeding it via a projection.
+- **Stream recreation:** Offsets belong to one incarnation of a stream. If a stream is deleted and recreated at the same address, open a fresh reader so an old offset is not mistaken for confirmed.
+
+## Subscribe from Foldkit
+
+Open the `View.live` reader inside a Foldkit subscription and tie its dependencies to your route parameters so Foldkit tears down the old reader automatically when the user navigates. This example reuses `shop` and `pageHost` from above:
+
+```ts no-twoslash
+import { Effect, Schema, Stream } from "effect";
+import { Subscription } from "foldkit";
+import { pageHost, shop } from "./shop-live.ts";
+
+type Model = { readonly shopId: string };
+type Order = { readonly orderId: string; readonly customerId: string; readonly total: number };
+type Message =
+  | {
+      readonly _tag: "ReceivedOrders";
+      readonly rows: ReadonlyArray<Order>;
+      readonly caughtUp: boolean;
+    }
+  | { readonly _tag: "OrderReadFailed"; readonly message: string };
+
+export const subscriptions = Subscription.make<Model, Message>()((entry) => ({
+  orders: entry(
+    { shopId: Schema.String },
+    {
+      modelToDependencies: ({ shopId }) => ({ shopId }),
+      dependenciesToStream: ({ shopId }) =>
+        Stream.unwrap(
+          Effect.map(shop.at({ shopId }), (live) =>
+            live.snapshots.pipe(
+              Stream.map(({ rows, caughtUp }): Message => ({
+                _tag: "ReceivedOrders",
+                rows: rows.orders,
+                caughtUp,
+              })),
+            ),
+          ).pipe(Effect.provide(pageHost(new URL("/streams", window.location.origin).href))),
+        ).pipe(
+          Stream.catch((error) =>
+            Stream.succeed<Message>({ _tag: "OrderReadFailed", message: error.message }),
+          ),
+        ),
+    },
+  ),
+}));
+```
+
+See the [Foldkit with Views example](/docs/examples/issue-tracker/foldkit-views) for a complete app that subscribes to five views and confirms optimistic writes by offset.
+
+## End a reader
+
+Multiple readers can open the same declaration and parameters; each replays its inputs independently.
+
+- **Scope close:** Closing the reader's scope interrupts its follower and releases its private host. Subscribers receive the final snapshot before the stream ends, and `snapshot` continues to return the last committed rows and offsets.
+- **Interrupted catch-up:** If the reader ends normally before reaching the startup tails (for example, because its scope closed or an input was deleted during catch-up), `caughtUp` interrupts its caller rather than failing in the typed error channel.
+- **Faults:** Terminal failures emit after any final snapshot on `snapshots`, and fail any pending `caughtUp` wait with the same error (for example, `history-unavailable` when required input history is missing). See the [`View.live` reference](/docs/reference/views#viewlive).
+- **Normal stream end:** The stream ends cleanly once all inputs close or a read input is removed. If an input closes without new messages while `Projection.follow` is parked, notice can take up to its 30-second repair interval.
+
+## Replay and snapshot costs
+
+- **Full replay on open:** Each new reader replays its inputs from the start without persisting checkpoints or operator state across reloads. Put related views into one `View.live` declaration so they share a single follower and input integral.
+- **Parameter changes:** Changing binding parameters opens a new reader and replays its inputs. When switching filters or selections frequently in the UI, keep grouped rows in one `View.live` and select the active group client-side.
+- **Row ordering:** Each view's array is ordered by encoded row key (length-prefixed, so `"b"` sorts before `"aa"`) rather than a `top` view's sort order. `View.live` does not expose raw row keys, deltas, or caller-defined sorts—select a stable ID field in your view if the UI needs one.
+- **Incremental maintenance:** Each view keeps its rows in key order as edits arrive (without re-sorting on read) and freezes changed view arrays once per commit while reusing unchanged arrays by reference.
+
+## Next steps
+
+- [Browser sync overview](/docs/sync) — compare `View.live` with TanStack DB and the experimental `@streamsy/sync` engine.
+- [Build relations](/docs/views/relations) — learn all relational operators (`join`, `groupBy`, `top`, `closure`, `View.fn`).
+- [Maintain local views](/docs/views/local) — feed rows your application already holds directly into `View.local`.

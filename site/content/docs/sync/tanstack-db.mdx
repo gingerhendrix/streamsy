@@ -1,0 +1,144 @@
+---
+title: TanStack DB
+description: Sync Streamsy Durable State streams into TanStack DB collections for reactive queries and optimistic writes in the browser.
+---
+
+Because Streamsy implements the open Durable State protocol, you can pair any Streamsy server with [`@durable-streams/state`](https://durablestreams.com) and [TanStack DB](https://tanstack.com/db) to get reactive client queries (`useLiveQuery`) and automatic optimistic rollbacks—without bundling Effect into your browser app.
+
+## Install
+
+Install the Durable Streams State adapter and TanStack DB (plus your framework binding, such as `@tanstack/react-db` for React):
+
+```sh
+bun add @durable-streams/state @tanstack/db @tanstack/react-db
+```
+
+## 1. Serve a Durable State stream on the server
+
+Mount your `Streamsy.state` declaration read-only with [`Serve.mount`](/docs/servers/serve), and stamp changes written by your API with the client's `txid`:
+
+```ts
+// @filename: streams.ts
+export * from "./notes-streams.ts";
+// @filename: index.ts
+// ---cut---
+import { Effect } from "effect";
+import { DurableState } from "@streamsy/core";
+import { Serve } from "@streamsy/serve";
+import { Workspace } from "./streams.ts";
+
+type Issue = typeof Workspace.collections.issue.schema.Type;
+
+// Mount read-only Durable State at an application URL
+export const StreamRoute = Serve.mount(Workspace, "/streams/workspace/:workspaceId");
+
+// Stamp `txid` on writes so TanStack DB can confirm optimistic rows
+export const writeIssue = (workspaceId: string, issue: Issue, txid: string) =>
+  Effect.gen(function* () {
+    const workspaces = yield* Workspace;
+    const address = Workspace.at({ workspaceId });
+    const changes = DurableState.changes(address, {}, [
+      DurableState.upsert("issue", issue, { headers: { txid } }),
+    ]);
+
+    yield* workspaces.append({ workspaceId }, changes);
+    return { txid };
+  });
+```
+
+If your browser runs on a different origin than the server, add CORS middleware exposing the Durable Streams headers. See [Browser clients and CORS](/docs/servers/serve#browser-clients-and-cors).
+
+## 2. Declare the client state schema
+
+Use `createStateSchema` from `@durable-streams/state` to map each Durable State collection `type` to a Standard Schema and `primaryKey`.
+
+If you share an Effect contract package between server and client, convert your Effect schemas with `Schema.toStandardSchemaV1`. Otherwise, pass any Standard Schema library (such as Zod or Valibot) directly:
+
+```ts no-twoslash
+import { createStateSchema } from "@durable-streams/state";
+import { Schema } from "effect";
+import { Comment, Issue, Project } from "./types";
+
+export const workspaceState = createStateSchema({
+  projects: { schema: Schema.toStandardSchemaV1(Project), type: "project", primaryKey: "id" },
+  issues: { schema: Schema.toStandardSchemaV1(Issue), type: "issue", primaryKey: "id" },
+  comments: { schema: Schema.toStandardSchemaV1(Comment), type: "comment", primaryKey: "id" },
+});
+```
+
+Each entry's `type` and `primaryKey` must match the collection name and `key` field declared on your server's `Streamsy.state` class.
+
+## 3. Connect `createStreamDB` and add optimistic actions
+
+`createStreamDB` tails the mounted State URL, handles snapshots and `reset` controls, and keeps each TanStack DB collection synchronized. Define optimistic writes under `actions`:
+
+- **`onMutate`** updates the local collection immediately so the UI responds with zero latency.
+- **`mutationFn`** posts the write (with a generated `txid`) to your server API, then awaits `db.utils.awaitTxId(result.txid)` so the optimistic row stays in place until the matching stream change arrives. If the API rejects the write, the thrown error causes TanStack DB to roll back the optimistic change automatically.
+
+```ts no-twoslash
+import { createStreamDB } from "@durable-streams/state/db";
+import { workspaceState } from "./state-schema";
+
+export function createWorkspaceDb(workspaceId: string) {
+  return createStreamDB({
+    streamOptions: {
+      url: `/streams/workspace/${encodeURIComponent(workspaceId)}`,
+      contentType: "application/json",
+    },
+    state: workspaceState,
+    actions: ({ db }) => ({
+      createIssue: {
+        onMutate: ({ issue }) => {
+          db.collections.issues.insert(issue);
+        },
+        mutationFn: async ({ issue, txid }) => {
+          const response = await fetch(`/api/w/${workspaceId}/issues`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ ...issue, txid }),
+          });
+
+          if (!response.ok) throw new Error(`Request failed (${response.status})`);
+          const result: { txid: string } = await response.json();
+          await db.utils.awaitTxId(result.txid);
+        },
+      },
+    }),
+  });
+}
+```
+
+## 4. Query live collections in React
+
+Use `useLiveQuery` from `@tanstack/react-db` to filter, join, and sort synced collections reactively. Rows inserted optimistically carry `$synced: false` until `awaitTxId` resolves, making it easy to style pending items:
+
+```ts no-twoslash
+import { eq, useLiveQuery } from "@tanstack/react-db";
+
+export function useProjectIssues(db: ReturnType<typeof createWorkspaceDb>, projectId: string) {
+  const { data } = useLiveQuery(
+    (q) =>
+      q
+        .from({ issue: db.collections.issues })
+        .where(({ issue }) => eq(issue.projectId, projectId))
+        .orderBy(({ issue }) => issue.updatedAt, "desc"),
+    [projectId],
+  );
+
+  return data ?? [];
+}
+```
+
+## Important notes
+
+- **Use `txid` on direct State streams or CDC outputs.** `awaitTxId` matches `headers.txid` on incoming changes. If your browser reads a derived stream written by a [`View.circuit`](/docs/views/declare-and-run#publish-frontier-rows), its rows carry the circuit's unit key rather than the caller's `txid`—for derived streams, confirm via stream/frontier offsets instead.
+- **No-op writes will not trigger `awaitTxId`.** Only call `awaitTxId` when the server actually appended a change carrying that `txid`.
+- **Clean up on unmount.** Close or dispose the `StreamDB` instance when switching workspaces so the browser cancels its active long-poll or SSE connection.
+
+## Runnable examples
+
+See full working applications built with Streamsy and TanStack DB:
+
+- [Issue tracker](/docs/examples/issue-tracker) — collaborative issue board with optimistic creates/updates, WIP-limit rollback, and `$synced` pending styling.
+- [Hacker News newest](/docs/examples/hackernews-newest-stream) — live feed reconciled into Durable State and queried in React with TanStack DB.
+- [Folder sync](/docs/examples/folder-sync) — versioned file workspace synced to a React + TanStack DB browser UI.

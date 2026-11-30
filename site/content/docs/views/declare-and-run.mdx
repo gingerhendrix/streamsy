@@ -138,7 +138,7 @@ export const summaryCircuit = View.circuit({
 });
 ```
 
-The circuit appends each source's highest reflected offset after the unit's derived rows in the same append, using the same transaction ID. That ID is the unit key, not the txid of the write that produced the input, so `txid`-based confirmation (such as `Sync.Txid` in the experimental [`@streamsy/sync`](/docs/sync#confirm-a-write) engine) cannot match these rows—confirm by token instead. A unit can publish frontier rows on its own when it advances an input without changing a view. The circuit forwards frontier positions from State inputs and keeps those rows out of the view engine. See [Frontier rows](/docs/streams/durable-state#frontier-rows) for the row format.
+The circuit appends each source's highest reflected offset after the unit's derived rows in the same append, using the same transaction ID. That ID is the unit key, not the txid of the write that produced the input, so `txid`-based confirmation (such as `Sync.Txid` in the experimental [`@streamsy/sync`](/docs/sync/engine#confirm-a-write) engine) cannot match these rows—confirm by token instead. A unit can publish frontier rows on its own when it advances an input without changing a view. The circuit forwards frontier positions from State inputs and keeps those rows out of the view engine. See [Frontier rows](/docs/streams/durable-state#frontier-rows) for the row format.
 
 ## Route output rows
 
@@ -216,10 +216,10 @@ In the first unit, the circuit uses `Commit.transaction` to create each non-rout
 
 Every host provides `CheckpointStore.layer`, `Transaction.layer`, and a `ViewBackend` layer over the storage owner. SQL hosts also call `View.migrate(sql)` at startup and support `StateTable` with `StateTableBackend.layerSql` (and `StateTable.migrate(sql)`).
 
-| Host                               | Storage layer                            | Views backend             | Notes                                                                                                |
-| ---------------------------------- | ---------------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------- |
-| [SQLite](/docs/views/sqlite)       | `BunStorage` or `DurableObjectStorage`   | `ViewBackend.layerSql`    | Local file or Cloudflare Durable Object SQLite; supports `StateTable` on the same owner              |
-| [Postgres](/docs/views/postgres)   | `SqlStorage` with `@effect/sql-pg`       | `ViewBackend.layerSql`    | Shared server database; supports `StateTable` with `StateTableBackend.layerSql`                      |
-| [MySQL](/docs/views/mysql)         | `SqlStorage` with `@effect/sql-mysql2`   | `ViewBackend.layerSql`    | Requires MySQL 8.0.17+ and `READ COMMITTED`; supports `StateTable` with `StateTableBackend.layerSql` |
-| [Memory](/docs/views/memory)       | `MemoryStorage`                          | `ViewBackend.layerMemory` | Heap-only, no migration; supports `StateTable` with `StateTableBackend.layerMemory`                  |
-| [Live snapshots](/docs/views/live) | Private heap host created by `View.live` | Managed internally        | Reads committed snapshots directly without output streams                                            |
+| Host                              | Storage layer                            | Views backend             | Notes                                                                                                |
+| --------------------------------- | ---------------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------- |
+| [SQLite](/docs/views/sqlite)      | `BunStorage` or `DurableObjectStorage`   | `ViewBackend.layerSql`    | Local file or Cloudflare Durable Object SQLite; supports `StateTable` on the same owner              |
+| [Postgres](/docs/views/postgres)  | `SqlStorage` with `@effect/sql-pg`       | `ViewBackend.layerSql`    | Shared server database; supports `StateTable` with `StateTableBackend.layerSql`                      |
+| [MySQL](/docs/views/mysql)        | `SqlStorage` with `@effect/sql-mysql2`   | `ViewBackend.layerSql`    | Requires MySQL 8.0.17+ and `READ COMMITTED`; supports `StateTable` with `StateTableBackend.layerSql` |
+| [Memory](/docs/views/memory)      | `MemoryStorage`                          | `ViewBackend.layerMemory` | Heap-only, no migration; supports `StateTable` with `StateTableBackend.layerMemory`                  |
+| [Live snapshots](/docs/sync/live) | Private heap host created by `View.live` | Managed internally        | Reads committed snapshots directly without output streams                                            |

@@ -31,7 +31,7 @@ Both are Effect `HttpRouter` route Layers. A server can merge both with `Layer.m
 | A browser app with the Durable Streams client | The protocol routes | [Browsers](/docs/servers/remote#browsers)                                |
 | A browser app that reads Serve endpoints      | Serve routes        | [Browser clients and CORS](/docs/servers/serve#browser-clients-and-cors) |
 
-An Effect client—on a server, CLI, or in a browser (for example with [`View.live`](/docs/views/live))—uses `RemoteStreams.layer` with the same stream classes and codecs as the server. A lightweight browser app that does not bundle Effect reads the wire format through `@durable-streams/client`, `@durable-streams/state`, or `@streamsy/serve/contract`.
+An Effect client—on a server, CLI, or in a browser (for example with [`View.live`](/docs/sync/live))—uses `RemoteStreams.layer` with the same stream classes and codecs as the server. A lightweight browser app that does not bundle Effect reads the wire format through `@durable-streams/client`, `@durable-streams/state`, or `@streamsy/serve/contract`.
 
 ## Runtimes
 

@@ -43,6 +43,7 @@ export const movedPages = new Map([
   ["reference/serve/action-sql", "projections/effects"],
   ["reference/serve/action-errors", "projections/effects"],
   ["views/reference", "reference/views"],
+  ["views/live", "sync/live"],
 ]);
 
 /**

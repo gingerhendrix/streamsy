@@ -18,7 +18,7 @@ COMMIT;
 
 Keep two caveats in mind when confirming by `txid`:
 
-- **Read the CDC stream directly.** A [`View.circuit`](/docs/views/declare-and-run#publish-frontier-rows) stamps derived rows with its unit key as `txid`, not the originating Postgres `txid`, so `txid` confirmation only matches changes read directly from the connector's output. (The experimental, not-yet-published [`@streamsy/sync`](/docs/sync#confirm-a-write) engine accepts `Sync.Txid.make({ txid })` on a direct reader of the connector's output.)
+- **Read the CDC stream directly.** A [`View.circuit`](/docs/views/declare-and-run#publish-frontier-rows) stamps derived rows with its unit key as `txid`, not the originating Postgres `txid`, so `txid` confirmation only matches changes read directly from the connector's output. (The experimental, not-yet-published [`@streamsy/sync`](/docs/sync/engine#confirm-a-write) engine accepts `Sync.Txid.make({ txid })` on a direct reader of the connector's output.)
 - **Empty writes do not confirm.** A transaction that changes no published rows emits no row changes and cannot be confirmed by `txid`.
 
 ### Why LSN tokens are not prompt

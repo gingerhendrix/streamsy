@@ -1,105 +1,40 @@
 ---
-title: Optimistic sync
-description: Follow State streams and reconcile optimistic mutations with local query results.
+title: Browser sync
+description: Sync Durable State streams to browser apps with TanStack DB, RemoteStreams and View.live, or the experimental @streamsy/sync engine.
 ---
 
-**Experimental — not yet published to npm.** `@streamsy/sync` is held back from npm publishing until `@effect/ui` has an npm release and is currently available only from the Streamsy repository workspace.
+Streamsy syncs live server state to browsers over standard HTTP using [Durable State streams](/docs/streams/durable-state). Your server mounts a read-only State stream alongside its write API; browser clients tail the stream over long-poll or SSE, maintain reactive local collections, apply optimistic updates immediately, and drop them once the server's write lands on the stream.
 
-The headless `@streamsy/sync` engine follows [Durable State streams](/docs/streams/durable-state), replays pending mutations, and maintains [local Views](/docs/views/local). For a mounted app using Effect UI, see the [Effect UI adapter](/docs/sync/effect-ui).
+## Choose a browser client
 
-## Declare a query and a mutation
+Because Streamsy speaks the open Durable Streams protocol, you can choose the client stack that fits your frontend:
 
-A query declares a name, argument codecs, and a View relation. `Sync.query` returns an opaque `Sync.Query`: its `name` and `args` are public, and only the engine reads the rest. Use `views` for a record of named relations. The result's `rows` then has one array per name. Either form accepts a function of View parameter expressions. Arguments matching an input State template's parameter names address that stream; all arguments are also available as View parameter expressions. A query that joins inputs from several streams reports a separate offset for each.
+| Approach                                   | Status                    | Best for                                                                                                                                      | Guide                                                                   |
+| ------------------------------------------ | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| **TanStack DB (`@durable-streams/state`)** | Available now             | React, Vue, Solid, or vanilla web apps that want reactive `useLiveQuery` queries and optimistic actions without bundling Effect               | [TanStack DB](/docs/sync/tanstack-db)                                   |
+| **`RemoteStreams` + `View.live`**          | Available now             | Effect browser apps (such as Foldkit or Effect Atom) reusing server stream classes with incremental relational views                          | [Live Views snapshots](/docs/sync/live)                                 |
+| **`@streamsy/sync` for Effect UI**         | Experimental (not on npm) | Effect UI apps wanting `Live.Query` and `Live.Mutation` with automatic optimistic reconciliation (plus a headless engine for custom adapters) | [Effect UI](/docs/sync/effect-ui), [Headless engine](/docs/sync/engine) |
 
-```ts
-import { Effect, Layer, Schema, Stream } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { DurableState, Streamsy } from "@streamsy/core";
-import { RemoteStreams } from "@streamsy/core/remote";
-import { Sync } from "@streamsy/sync";
-import { View } from "@streamsy/views";
+You can also use the low-level Durable Streams [TypeScript client](https://durablestreams.com/typescript-client) directly or pair `RemoteStreams.layer` with [`DurableState.materialize`](/docs/streams/durable-state#read-and-fold-rows) if you don't need reactive queries.
 
-const Note = Schema.Struct({ id: Schema.String, text: Schema.String });
+## How browser sync fits together
 
-class Notes extends Streamsy.state<Notes>()("Notes/Sync", "notes/:notebook", {
-  params: { notebook: Schema.String },
-  collections: { note: { schema: Note, key: "id" } },
-}) {}
+Every browser sync setup shares the same three server-side pieces:
 
-const streams = Streamsy.group(Notes);
+1. **Expose a read-only State stream.** Use [`Serve.mount`](/docs/servers/serve) at an application URL (such as `/streams/workspace/:workspaceId`) or [`Http.routes`](/docs/servers/protocol) with `access: "read"`. Keep writes behind your authenticated API routes.
+2. **Write changes with confirmation metadata.** When a write API appends to a State stream, stamp each `DurableState.upsert` / `DurableState.remove` with a client-supplied `headers.txid`, or return a [`Streamsy.Token`](/docs/reference/core/streamsy#streamsytoken-and-streamsytoken) (`Streamsy.token(address, appendResult)`).
+3. **Configure CORS if cross-origin.** Expose the Durable Streams response headers (and `stream-conflict-reason` on protocol mounts). See [Browser clients and CORS](/docs/servers/serve#browser-clients-and-cors).
 
-const listNotes = Sync.query({
-  name: "list-notes",
-  args: Notes.paramCodecs,
-  view: View.from(Notes, "note"),
-});
+## Confirming writes
 
-const saveNote = Sync.mutation({
-  name: "save-note",
-  args: { ...Notes.paramCodecs, id: Schema.String, text: Schema.String },
-  error: Schema.Never,
-  optimistic: (tx, { notebook, id, text }) => {
-    tx.at(Notes, { notebook }).note.upsert({ id, text });
-  },
-  send: ({ notebook, id, text }, { txid }) =>
-    Effect.gen(function* () {
-      const notes = yield* Notes;
-      const params = { notebook };
-      const address = Notes.at(params);
-      const changes = DurableState.changes(address, {}, [
-        DurableState.upsert("note", { id, text }, { headers: { txid } }),
-      ]);
-      const appended = yield* notes.append(params, changes);
-      return Sync.token(address, appended);
-    }),
-});
+Optimistic UIs need a reliable signal that a client's write has arrived on the stream so they can remove their local optimistic row without flicker. Streamsy supports two confirmation patterns:
 
-export const remote = (baseUrl: string) =>
-  Sync.layer({ streams }).pipe(
-    Layer.provideMerge(RemoteStreams.layer(streams, { baseUrl })),
-    Layer.provide(FetchHttpClient.layer),
-  );
+- **By `txid`:** The browser generates a `txid`, sends it to your write API, and your server stamps that `txid` onto the `DurableState` change headers. Clients like TanStack DB (`db.utils.awaitTxId(txid)`) and `@streamsy/sync` (`Sync.Txid`) wait until a change carrying that `txid` arrives. Best when your API writes directly to the State stream (or when reading [`@streamsy/postgres-cdc`](/docs/postgres-cdc/frontiers-and-writes#confirm-a-write) directly).
+- **By stream offset / frontier token:** After appending, your server answers `{ stream, offset }` via `Streamsy.token(address, appendResult)`. If the browser reads a derived stream written by a [projection](/docs/projections/outputs#frontier-rows) or [`View.circuit`](/docs/views/declare-and-run#publish-frontier-rows) with `frontier: true`, frontier rows carry the source stream's offset forward so the client knows when its write is reflected—even when the projection rejected or coalesced the change.
 
-export const watchNotes = (notebook: string) =>
-  Stream.unwrap(Effect.map(Sync.Engine, (engine) => engine.watch(listNotes, { notebook })));
+## Next steps
 
-export const save = Effect.gen(function* () {
-  const engine = yield* Sync.Engine;
-  yield* engine.mutate(saveNote, { notebook: "main", id: "n1", text: "Draft" });
-});
-```
-
-The synchronous `optimistic` function may run repeatedly. Read through `get`, `getMany`, and `list`, and write through `upsert`, `update`, and `delete` on the collections returned by `tx.at(State, params)`. Reads see confirmed rows, earlier pending mutations, and the current run's writes. A missing row makes `update` skip the patch. A throwing run contributes no writes, records what it threw in `status.lastFailure` as a `Sync.Failure` naming the mutation, and still runs `send`. Calling `tx.at` for a State missing from `Sync.layer` records a `Sync.Failure` naming that missing State instead.
-
-A typed error accepted by the mutation's required `error` schema is a refusal: its optimistic rows revert at once, and `mutate` fails with that refusal error without setting `status.lastFailure`. Use `Schema.Never` for a mutation that the server never refuses. Other typed errors are retried with the original `txid`. Use that id as an idempotency key in the write API. While a retry is pending, the transaction is `unknown` and its optimistic rows stay visible. Exhausting retries removes the optimistic changes, records `status.lastFailure`, and fails `mutate` with `Sync.Failure`.
-
-## Run the engine
-
-Provide the State services for the group to `Sync.layer({ streams, retry?, linger? })`. Use `retry.send` to change the send schedule, which defaults to five exponential retries starting at 100 ms. `retry.follow` defaults to unbounded exponential retries starting at 200 ms with jitter and a 30-second cap. `linger` defaults to zero and controls how long the engine retains idle entries and replicas.
-
-- `watch(query, args)` yields the first result after all input streams catch up. Each result contains `rows`, the server `offsets` under the overlay (keyed by stream ID), and `pending` for writes to the collections this query reads.
-- `entry(query, args)` returns an `EntryHandle` with `key`, `results`, `current` (`Effect<Option<Result>>`), and an idempotent `release` effect. Matching acquires share one circuit. `watch` releases its acquire when the stream scope closes. `entry` fails with `Sync.Failure` when the query reads a State that is missing from `Sync.layer`.
-- `mutate(mutation, args)` completes after the settling commit. The engine owns the send. Interrupting a caller leaves the mutation running.
-- `status` returns a `Sync.Status` with `online`, `streams` (per-replica offsets and catch-up state), `pending` (entries with `txid`, `state` of `sending`, `sent`, or `unknown`, and `age`), and `lastFailure`. `lastFailure` is never cleared and carries no time or txid, so compare it by identity to see a new failure. During a retryable read failure the engine reports `online: false` and retains the last results and pending writes. A successful read restores `online: true`.
-- A terminal follower failure fails the entries on that replica and each pending mutation that holds a segment on it. A failed handle keeps its failure until it is released. The next `entry` or `watch` for the same query and args opens a new replica and follower, even while failed handles are still held.
-- `commits` yields one `Sync.Commit` when a transition changes results, pending transactions or their states (`sending`, `sent`, `unknown`), connectivity, offsets, or `lastFailure`. A commit has its `seq`, the `key` of each entry handle in `changed` with a new result or failure, the `pending` txids, and the replica `offsets`. `settled` waits for transitions already running or queued.
-
-## Confirm a write
-
-Return `Sync.token(address, appendResult)` when a write appends to a Streamsy stream. The token pairs the stream id with the offset after the append. `Sync.Token` and `Sync.token` re-export [`Streamsy.Token` and `Streamsy.token`](/docs/reference/core/streamsy#streamsytoken-and-streamsytoken) from `@streamsy/core`, so a server can answer a token without depending on `@streamsy/sync`. Each replica implicitly tracks its own applied offset. For an event stream read through a projection, declare a collection with `Streamsy.frontier` in the State output and use [`frontier: true`](/docs/projections/outputs#frontier-rows) on the projection. The replica learns the input offsets from those rows.
-
-A mutation keeps a segment for each replica it reads or writes. With one token or several, a segment drops once every token known to that replica has reached its offset. A replica that knows none retains a segment it wrote and releases a segment it only read. The mutation settles after all its segments drop.
-
-A replica can only know a token for its own stream, or for another stream through a `Streamsy.frontier` collection. When every confirmation in the answer is a token for another stream and the State of a written replica declares no frontier collection, that segment could never drop. The mutation then fails with a `Sync.Failure` that names the missing collection, and its optimistic rows revert.
-
-Return `Sync.Txid.make({ txid })` to confirm from a State change carrying the same `headers.txid`. The replica can see the change before or after the reply. A replica that has yet to see that id treats it as unknown. Return `void` only when the write is already visible, since it releases every segment immediately.
-
-A `Txid` cannot confirm through a [`View.circuit` that publishes frontier rows](/docs/views/declare-and-run#publish-frontier-rows). The circuit's rows carry `txid: unit.key`, not the writer's txid. Answer a token for such a stream.
-
-## Limits
-
-Collection schemas must be JSON-identity: a row's decoded value must equal its JSON value. Replica rows are decoded values, as in `View.live`, so a transformation such as a date puts non-JSON values into the local circuits and into the overlay's row comparison.
-
-## Test in memory
-
-Import `Sync` from `@streamsy/sync/testing` and provide `Sync.layerMemory({ streams, retry?, linger? })` to your test. The layer provides both the engine and the group's State services on one in-process host. Create streams and append rows through those services. With an entry open, `yield* engine.settled` also waits for the active streams to reach their captured memory-host tails, so you can read the updated result from the entry's `current` effect.
+- [TanStack DB](/docs/sync/tanstack-db) — wire `@durable-streams/state` and `@tanstack/react-db` for live queries and optimistic mutations today.
+- [Live Views snapshots](/docs/sync/live) — follow streams from Effect in the browser with `RemoteStreams` and `View.live` (see also the [Foldkit with Views example](/docs/examples/issue-tracker/foldkit-views)).
+- [Effect UI (experimental)](/docs/sync/effect-ui) — explore `@streamsy/sync`'s Effect UI integration (or the [headless engine](/docs/sync/engine) underneath for custom framework adapters).
+- [Issue tracker examples](/docs/examples/issue-tracker) — compare React + TanStack DB, Foldkit, Foldkit + Views, and Effect Atom clients against the same Streamsy server.

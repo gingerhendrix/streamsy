@@ -1,0 +1,119 @@
+---
+title: Headless sync engine (experimental)
+description: Low-level @streamsy/sync engine APIs for custom framework adapters and non-UI consumers.
+---
+
+> **Experimental — not yet published to npm.** `@streamsy/sync` is held back from npm publishing until `@effect/ui` has an npm release and is available only inside the Streamsy repository workspace.
+
+Most applications should use the [Effect UI adapter](/docs/sync/effect-ui). Use the headless `@streamsy/sync` engine directly when building an adapter for another UI framework or driving optimistic sync from plain Effect code.
+
+## Queries
+
+Declare a query with `Sync.query` using a name, argument codecs, and a `View` relation (or a record of named relations under `views`):
+
+```ts include sync-engine-setup
+// @filename: streams.ts
+// ---cut---
+import { Effect, Layer, Schema, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Streamsy } from "@streamsy/core";
+import { RemoteStreams } from "@streamsy/core/remote";
+import { Sync } from "@streamsy/sync";
+import { View } from "@streamsy/views";
+
+export const Note = Schema.Struct({ id: Schema.String, text: Schema.String });
+
+export class Notes extends Streamsy.state<Notes>()("Notes/Sync", "notes/:notebook", {
+  params: { notebook: Schema.String },
+  collections: { note: { schema: Note, key: "id" } },
+}) {}
+
+export const streams = Streamsy.group(Notes);
+
+export const listNotes = Sync.query({
+  name: "list-notes",
+  args: Notes.paramCodecs,
+  view: View.from(Notes, "note"),
+});
+
+export const remote = (baseUrl: string) =>
+  Sync.layer({ streams }).pipe(
+    Layer.provideMerge(RemoteStreams.layer(streams, { baseUrl })),
+    Layer.provide(FetchHttpClient.layer),
+  );
+
+export const watchNotes = (notebook: string) =>
+  Stream.unwrap(Effect.map(Sync.Engine, (engine) => engine.watch(listNotes, { notebook })));
+```
+
+- **Arguments:** Arguments matching an input State template's parameter names address that stream; all arguments are also available as View parameter expressions. `Sync.query` returns an opaque `Sync.Query` whose `name` and `args` are public.
+- **`engine.watch(query, args)`** — emits the first `Result` (`rows`, `offsets` keyed by stream ID, and `pending`) once all input streams catch up, and releases its handle when the stream scope closes.
+- **`engine.entry(query, args)`** — acquires a shared `EntryHandle` with `key`, `results`, `current` (`Effect<Option<Result>>`), and an idempotent `release` effect. Matching queries share one underlying local circuit. Fails with `Sync.Failure` if the query reads a State missing from `Sync.layer`.
+
+## Mutations
+
+Declare a mutation with `Sync.mutation` and run it through `engine.mutate`:
+
+```ts
+// @include: sync-engine-setup
+// @filename: mutations.ts
+// ---cut---
+import { Effect, Schema } from "effect";
+import { DurableState } from "@streamsy/core";
+import { Sync } from "@streamsy/sync";
+import { Notes } from "./streams.ts";
+
+export const saveNote = Sync.mutation({
+  name: "save-note",
+  args: { ...Notes.paramCodecs, id: Schema.String, text: Schema.String },
+  error: Schema.Never,
+  optimistic: (tx, { notebook, id, text }) => {
+    tx.at(Notes, { notebook }).note.upsert({ id, text });
+  },
+  send: ({ notebook, id, text }, { txid }) =>
+    Effect.gen(function* () {
+      const notes = yield* Notes;
+      const params = { notebook };
+      const address = Notes.at(params);
+      const changes = DurableState.changes(address, {}, [
+        DurableState.upsert("note", { id, text }, { headers: { txid } }),
+      ]);
+      const appended = yield* notes.append(params, changes);
+      return Sync.token(address, appended);
+    }),
+});
+
+export const save = Effect.gen(function* () {
+  const engine = yield* Sync.Engine;
+  yield* engine.mutate(saveNote, { notebook: "main", id: "n1", text: "Draft" });
+});
+```
+
+- **Ownership:** `engine.mutate` completes once all optimistic segments settle. The engine owns the send fiber, so interrupting the caller leaves the write running.
+- **Optimistic overlay:** `optimistic` must be synchronous and pure—it replays whenever new rows arrive. Use `tx.at(State, params)` (`get`, `getMany`, `list`, `upsert`, `update`, `delete`). If `optimistic` throws, it contributes no writes, records a `Sync.Failure` in `status.lastFailure` (naming the mutation, or the missing State if `tx.at` named a State absent from `Sync.layer`), and still executes `send`.
+- **Refusals vs. retries:** A typed error matching `error` (`Schema.Never` for none) reverts optimistic rows immediately and fails `mutate` without updating `status.lastFailure`. Other typed errors retry with the same `txid` while the transaction stays `unknown`; exhausting retries reverts optimistic rows, records `status.lastFailure`, and fails `mutate` with `Sync.Failure`.
+
+## Confirm a write
+
+`send` returns a `Sync.Token`, `Sync.Txid`, array of confirmations, or `void`:
+
+- **Tokens (`Sync.token`):** Re-exports [`Streamsy.Token` and `Streamsy.token`](/docs/reference/core/streamsy#streamsytoken-and-streamsytoken) from `@streamsy/core`. Each replica tracks its own stream offset, and learns upstream source offsets from `Streamsy.frontier` rows published by [projections](/docs/projections/outputs#frontier-rows) or [`View.circuit`](/docs/views/declare-and-run#publish-frontier-rows) with `frontier: true`.
+- **Segment reconciliation:** A mutation keeps one segment per replica it reads or writes, dropping a segment once every token known to that replica reaches its offset (or immediately for a read-only replica that knows none). If every returned token names another stream and a written replica's State declares no `Streamsy.frontier` collection, the mutation fails immediately with a `Sync.Failure` naming the missing collection and reverts its optimistic rows.
+- **Transaction IDs (`Sync.Txid`):** `Sync.Txid.make({ txid })` confirms when a State change carrying matching `headers.txid` arrives (before or after the reply). Does not confirm through a `View.circuit`, whose rows carry `txid: unit.key`.
+- **Immediate (`void`):** Releases every segment immediately; return `void` only when the write is already visible.
+
+## Engine lifecycle, status, and limits
+
+Configure `Sync.layer({ streams, retry?, linger? })` with `retry.send` (default: 5 exponential retries from `100 ms`), `retry.follow` (default: unbounded jittered backoff from `200 ms` to `30 s`), and `linger` (default: `0`).
+
+- **`status`** returns `Sync.Status`: `online`, `streams` (per-replica offsets and catch-up flags), `pending` (`txid`, `"sending" | "sent" | "unknown"`, `age`), and `lastFailure` (never cleared; compare by reference). Transient read errors set `online: false` while retaining results and pending writes.
+- **`commits` and `settled`** — `commits` emits a `Sync.Commit` (`seq`, `changed` entry keys, `pending` txids, `offsets`) whenever results, pending transactions/states, connectivity, offsets, or `lastFailure` change. `settled` waits for running or queued transitions.
+- **Terminal follower failures** fail affected entries and pending mutations holding segments on that replica; failed handles retain their error until released, while the next `entry` or `watch` opens a fresh replica.
+
+## Limits
+
+Collection schemas must be JSON-identity (decoded values must equal raw JSON; avoid transforms like `Date`).
+
+## Test in memory
+
+Import `Sync` from `@streamsy/sync/testing` (free of `@effect/ui`) and provide `Sync.layerMemory({ streams, retry?, linger? })`. It provides both `Sync.Engine` and your group's State services on one in-process memory host. With an entry open, `yield* engine.settled` waits for active streams to reach the memory host's tails before you inspect `entry.current`.

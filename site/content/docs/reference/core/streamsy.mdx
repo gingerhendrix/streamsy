@@ -176,7 +176,7 @@ same<Token, Streamsy.Token>(true);
 same<typeof token, typeof Streamsy.token>(true);
 ```
 
-`Token` is the schema and type of a confirmation token: a reader sees the write once it reflects `stream` up to `offset`. `token(address, appendResult)` builds one from the address that was appended to and the append's result. A server answers a token after a write, and the experimental (not yet published to npm) `@streamsy/sync` package re-exports both as `Sync.Token` and `Sync.token`. `Token` is a separate schema object from `Frontier`, so a collection declared with it is not a frontier collection. See [Confirm a write](/docs/sync#confirm-a-write).
+`Token` is the schema and type of a confirmation token: a reader sees the write once it reflects `stream` up to `offset`. `token(address, appendResult)` builds one from the address that was appended to and the append's result. A server answers a token after a write, and the experimental (not yet published to npm) `@streamsy/sync` package re-exports both as `Sync.Token` and `Sync.token`. `Token` is a separate schema object from `Frontier`, so a collection declared with it is not a frontier collection. See [Confirming writes](/docs/sync#confirming-writes).
 
 ## `Streamsy.custom`
 

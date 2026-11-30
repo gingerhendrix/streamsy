@@ -262,7 +262,7 @@ BunRuntime.runMain(Layer.launch(Server), { teardown: Serve.teardown });`,
     label: "Live",
     filename: "client.ts",
     caption: "Follow remote streams in an Effect client or browser with View.live.",
-    href: "/docs/views/live",
+    href: "/docs/sync/live",
     linkLabel: "Live snapshots guide",
     code: `import { Effect, Layer, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
