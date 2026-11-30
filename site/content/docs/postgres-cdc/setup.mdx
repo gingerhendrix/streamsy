@@ -1,29 +1,31 @@
 ---
 title: Set up Postgres
-description: Configure logical replication, a publication, replica identity and a replication role for @streamsy/postgres-cdc, and map tables to collections.
+description: Configure logical replication, publications, replica identity, roles, and table mappings for @streamsy/postgres-cdc.
 ---
 
-The connector reads a publication through a logical replication slot. It creates and drops the slot itself. You create the publication and the role.
+`@streamsy/postgres-cdc` consumes a Postgres publication through a logical replication slot. You configure the server, create the replication role, and define the publication; the connector creates, manages, and drops its own replication slot.
 
 ## Configure the server
 
-The connector needs Postgres 15 or later: it requests binary values from `pgoutput` and inspects `pg_publication_tables.rowfilter` and `attnames`. It is tested on Postgres 17. Set these server parameters and restart Postgres:
+The connector requires **Postgres 15 or later** (it requests binary values from `pgoutput` and inspects `pg_publication_tables.rowfilter` and `attnames`), and is tested on Postgres 17. Set these parameters in `postgresql.conf` and restart Postgres:
 
-| Parameter               | Value                                                             |
-| ----------------------- | ----------------------------------------------------------------- |
-| `wal_level`             | `logical`                                                         |
-| `max_replication_slots` | At least one for each connector, plus the slots you already use   |
-| `max_wal_senders`       | At least one for each connector, plus the senders you already use |
+| Parameter               | Value                                                 |
+| ----------------------- | ----------------------------------------------------- |
+| `wal_level`             | `logical`                                             |
+| `max_replication_slots` | At least one per connector, plus any existing slots   |
+| `max_wal_senders`       | At least one per connector, plus any existing senders |
 
-A slot holds WAL on the server until the connector acknowledges it. A connector that stays stopped makes the server keep WAL for its slot.
+> Postgres retains WAL for a replication slot until the connector acknowledges it. Leaving a connector stopped indefinitely causes WAL to accumulate on the server.
 
-### Failover slots
+### Failover slots (PlanetScale & high availability)
 
-PlanetScale Postgres accepts only failover slots, which a standby can take over when the primary fails. On such a server, pass `failover: true` to `PostgresCdc.layer` or `PostgresCdc.run`. The connector then creates its slot with `FAILOVER true`. This form needs Postgres 17 or later. With the default `failover: false`, the connector uses the legacy `EXPORT_SNAPSHOT` syntax, and the slot cannot move to a standby.
+Some managed Postgres providers—including PlanetScale Postgres—require **failover slots** so a standby can take over replication if the primary fails. Pass `failover: true` to `PostgresCdc.layer` or `PostgresCdc.run` to create the slot with `FAILOVER true` (requires **Postgres 17 or later**).
+
+With the default `failover: false`, the connector uses the legacy `EXPORT_SNAPSHOT` command and the slot cannot fail over to a standby.
 
 ## Create a role and a publication
 
-The role must be able to connect, replicate, and select every published table. For an existing database, an administrator can run:
+The replication role needs permission to connect, open a replication stream, and `SELECT` from every published table (for initial snapshots):
 
 ```sql
 CREATE ROLE streamsy_cdc LOGIN REPLICATION PASSWORD 'replace-me';
@@ -34,32 +36,34 @@ CREATE PUBLICATION app_changes FOR TABLE public.projects, public.labels;
 ALTER TABLE public.labels REPLICA IDENTITY FULL;
 ```
 
-At start, the connector reads the publication and compares it with the declaration. It stops with `PublicationMismatch` when:
+### Publication validation
 
-- a collection other than the frontier collection has no published table, or a published table has no collection;
-- the publication has a row filter or a column list;
-- the publication does not publish all of insert, update, delete and truncate;
-- an existing replication slot with the configured `slot` name uses an output plugin other than `pgoutput`.
+On startup, the connector inspects the publication and compares it with your `Streamsy.state` declaration. It stops immediately with `PublicationMismatch` if:
 
-The `publication` and `slot` options must match `/^[a-z_][a-z0-9_]*$/`. Two connectors on one Postgres server need different slot names. Two connectors on one storage also need different slot names, because the slot name keys the [slot record](/docs/postgres-cdc/recovery#the-slot-record).
+- A declared collection (other than a `Streamsy.frontier` collection) has no matching published table, or a published table has no declared collection.
+- The publication defines a row filter (`WHERE`) or column list.
+- The publication does not publish all four operations (`INSERT`, `UPDATE`, `DELETE`, and `TRUNCATE`).
+- An existing replication slot with the configured `slot` name uses an output plugin other than `pgoutput`.
+
+Both `publication` and `slot` must match `/^[a-z_][a-z0-9_]*$/`. Give every connector a unique `slot` name—both per Postgres server and per Streamsy storage host, since the slot name keys the connector's [slot record](/docs/postgres-cdc/run#wire-checkpoint-storage-postgrescdcslots).
 
 ## Choose keys and replica identity
 
-Each published table needs exactly one primary-key column. With no `map`, the collection's declared `key` must be the primary-key column name. A key value must be a finite number or a non-empty string. Otherwise the connector stops with `UnsupportedKey` before it appends a row.
+Every published table must have a **single-column primary key**. Without a custom `map`, the collection's declared `key` must match that primary-key column name, and every key value must be a finite number or a non-empty string; otherwise the connector stops with `UnsupportedKey` before appending.
 
-The replica identity decides what a `delete` carries:
+Your table's `REPLICA IDENTITY` controls how deletes and large TOAST columns behave:
 
-| Replica identity         | Delete                                      | Unchanged TOAST value in an update |
-| ------------------------ | ------------------------------------------- | ---------------------------------- |
-| `DEFAULT`                | The key only                                | Fails with `UnchangedToast`        |
-| `FULL`                   | The key, and the deleted row as `old_value` | Filled from the old row            |
-| `NOTHING`, `USING INDEX` | Not supported. Fails with `UnsupportedKey`  | Not supported                      |
+| Replica identity         | What `delete` carries                     | Unchanged TOAST column on `UPDATE` |
+| ------------------------ | ----------------------------------------- | ---------------------------------- |
+| `DEFAULT`                | Key only                                  | Stops with `UnchangedToast`        |
+| `FULL`                   | Key plus deleted row as `old_value`       | Filled automatically from old row  |
+| `NOTHING`, `USING INDEX` | Unsupported — stops with `UnsupportedKey` | Unsupported                        |
 
-Use `REPLICA IDENTITY FULL` on a table with large `text`, `jsonb` or `bytea` values that updates can leave unchanged. See [Unchanged TOAST values](/docs/postgres-cdc/recovery#unchanged-toast-values).
+Set `REPLICA IDENTITY FULL` on any table with large `text`, `jsonb`, or `bytea` columns that updates might leave untouched. See [Unchanged TOAST values](/docs/postgres-cdc/recovery#unchanged-toast-values) for recovery steps if you hit this later.
 
 ## Map collections to tables
 
-A collection with no entry in `tables` maps to the table `public.<collection>`. Use `tables` to name another table, or to change a row before the collection schema decodes it:
+By default, each collection maps to `public.<collection>`. Pass `tables` when a table lives in another schema, uses a different name, or needs a transformation before schema decoding:
 
 ```ts
 import { Streamsy } from "@streamsy/core";
@@ -88,8 +92,14 @@ export const connector = PostgresCdc.layer({
 });
 ```
 
-`table` takes `"name"` or `"schema.name"`. `map` runs on the JSON row, one field for each column, and returns JSON. With a `map`, the key field can have another name. The connector then checks on every decoded row (snapshot rows, upserts, and `old` rows under `REPLICA IDENTITY FULL`) that the mapped row's key field equals the primary-key value, and stops with `UnsupportedKey` when it does not. A `map` that throws stops the connector with `RowDecodeFailed`.
+- **`table`** accepts `"name"` (defaults to `public`) or `"schema.name"`.
+- **`map`** receives the raw JSON object (one key per column) and returns the JSON object passed to your collection schema. When `map` renames the key field, the connector verifies on every decoded row—snapshot rows, upserts, and `old` rows under `REPLICA IDENTITY FULL`—that the mapped key still equals the Postgres primary key, stopping with `UnsupportedKey` if they diverge. A `map` function that throws stops the connector with `RowDecodeFailed`.
+- **Frontier collection:** A collection declared with `Streamsy.frontier` does not map to a Postgres table and must not appear in `tables`; it enables [frontier rows](/docs/postgres-cdc/frontiers-and-writes#frontier-rows). You may declare at most one frontier collection.
 
-A collection declared with `Streamsy.frontier` maps to no table. It turns on [frontier rows](/docs/postgres-cdc/output#frontier-rows). A declaration may have one such collection.
+Invalid configuration is treated as a programming defect: `PostgresCdc.run` and `Service.await` die with a `RangeError` if `publication`/`slot` fail the identifier pattern, `tables` references an unknown or frontier collection or a malformed table name, any collection lacks a string `key`, the declaration has no table collections, two collections map to the same table, or `pageSize` / `maxTransactionChanges` are out of range.
 
-A bad option is a defect: `run` and the layer's `await` die with a `RangeError` when a name does not match the pattern, `tables` names an unknown collection, the frontier collection, or a malformed table name, a collection does not use a string key, the declaration has no table collections, two collections map to one table, or `pageSize` or `maxTransactionChanges` is out of range.
+## Next steps
+
+- [Run and monitor](/docs/postgres-cdc/run) — wire `PostgresCdc.Slots` and start the connector.
+- [Frontiers and write confirmation](/docs/postgres-cdc/frontiers-and-writes) — confirm Postgres writes and forward frontier rows.
+- [Row types and decoding](/docs/postgres-cdc/types) — see how Postgres column types map to JSON.

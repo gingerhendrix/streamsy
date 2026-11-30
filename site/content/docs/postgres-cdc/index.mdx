@@ -1,25 +1,27 @@
 ---
 title: Postgres CDC
-description: Copy a Postgres publication into a State stream, then append each committed transaction, with @streamsy/postgres-cdc.
+description: Stream a Postgres publication into a Durable State stream with @streamsy/postgres-cdc.
 ---
 
-`@streamsy/postgres-cdc` turns a Postgres publication into a [Durable State](/docs/streams/durable-state) stream. The connector copies every published table at one exported snapshot, then reads logical replication and appends each committed transaction to the same stream. Readers follow that stream with the tools they already use for State: a [View](/docs/views), a [`StateTable`](/docs/projections/state-table), or [`DurableState.materialize`](/docs/streams/durable-state).
+`@streamsy/postgres-cdc` streams a Postgres publication into a Streamsy [Durable State](/docs/streams/durable-state) stream. On startup, the connector snapshots every published table at a single consistent point, then follows Postgres logical replication and appends each committed transaction to the same stream.
 
-Your `Streamsy.state` declaration is the connector's configuration. Each collection maps to one published table, its schema decodes the table's rows, and its key is the table's primary key. A reader can use the same declaration, or [declare a subset](#readers-declare-the-collections-they-read) of its collections.
+Because the output is a standard Durable State stream, downstream consumers work out of the box—you can query it with a [View](/docs/views), index it into a [`StateTable`](/docs/projections/state-table), or fold it directly with [`DurableState.materialize`](/docs/streams/durable-state).
+
+Your `Streamsy.state` class doubles as the connector's configuration. Each collection maps to a published table, its schema decodes the table's rows, and its key matches the table's primary key. Readers can share that declaration or [declare only the collections they care about](#readers-declare-the-collections-they-read).
 
 ## Install
 
-The connector needs Postgres 15 or later. It is tested on Postgres 17 and on Bun.
+Requires **Postgres 15 or later** (tested on Postgres 17 and Bun).
 
 ```sh
 bun add @streamsy/postgres-cdc @streamsy/core @effect/sql-pg effect
 ```
 
-Add `@streamsy/views` as well to run the `View.live` reader in the example below. [Set up Postgres](/docs/postgres-cdc/setup) before you start the connector: it needs `wal_level=logical`, a publication, and a role that can replicate.
+Add `@streamsy/views` as well if you want to run the `View.live` reader in the example below. Before starting the connector, [set up Postgres](/docs/postgres-cdc/setup) with `wal_level=logical`, a publication, and a replication role.
 
-## Run the connector and read it with a View
+## Quick start: replicate tables into a live View
 
-Declare the tables as collections, start the connector with `PostgresCdc.layer`, and read the stream with `View.live`. With no `tables` option, each collection maps to the table `public.<collection>`.
+Define a `Streamsy.state` class for your published tables, start the connector with `PostgresCdc.layer`, and consume the stream with `View.live`. Unless you override mappings via `tables`, each collection maps to `public.<collection>`.
 
 ```ts
 import { Streamsy } from "@streamsy/core";
@@ -80,29 +82,43 @@ export const watchCounts = Effect.gen(function* () {
 }).pipe(Effect.scoped);
 ```
 
-This is `packages/postgres-cdc/examples/task-counts.ts`. `streams` groups `AppDb` with `PostgresCdc.Slots`, the stream where the connector keeps its [slot record](/docs/postgres-cdc/recovery#the-slot-record). Provide both from one storage layer, for example `BunStorage.layer(streams, { client })`, under the connector and under the reader. A reader on another host provides `AppDb` through `RemoteStreams.layer`.
+This example lives at `packages/postgres-cdc/examples/task-counts.ts` and is verified against live Postgres across snapshots, inserts, primary-key updates, deletes, and `TRUNCATE`.
 
-A Postgres test runs this example against Postgres and compares the counts with the same query in Postgres after the snapshot, inserts, primary-key moves, a delete and a `TRUNCATE`.
+Note two pieces of wiring when running it:
+
+- **Checkpoint storage:** Group `AppDb` with `PostgresCdc.Slots` so the connector can persist its [slot record](/docs/postgres-cdc/run#wire-checkpoint-storage-postgrescdcslots) alongside the output stream—for example, via `BunStorage.layer(streams, { client })`.
+- **Remote readers:** Readers running in another process or browser don't need direct storage access; provide `AppDb` over HTTP with `RemoteStreams.layer`.
+
+## How the stream stays consistent
+
+The connector turns Postgres snapshots and WAL commits into atomic Durable State appends:
+
+- **Initial snapshot:** Copies every published table between `snapshot-start` and `snapshot-end` control messages.
+- **Transactional commits:** Appends every `upsert` and `delete` from a Postgres transaction in a single append, in commit order, so readers observe each transaction atomically.
+- **Truncates:** Appends a `reset` control message on `TRUNCATE`, then takes a fresh snapshot of the publication.
+- **Frontier rows (optional):** When your declaration includes a `Streamsy.frontier` collection, appends a frontier row at the end of every commit and snapshot.
 
 ## Readers declare the collections they read
 
-A typed reader skips well-formed changes to collections it does not declare, so a reader's declaration may hold a subset of the connector's collections, with or without the frontier collection. To add a table to the publication, add its collection to the connector's declaration. Readers that do not read the table need no deploy first.
+Typed State readers automatically skip well-formed changes for collections they don't declare. That means a downstream service can declare a smaller subset of your tables—with or without the frontier collection—and you can add new tables to the publication without deploying unrelated readers first.
 
-A reader that sets `strict: true` on its declaration or address fails with `DecodeFault` on a change to a collection it does not declare. Deploy such a reader with the new collection before the connector. See [Read and fold rows](/docs/streams/durable-state#read-and-fold-rows).
+If a reader opts into `strict: true` on its declaration or address, undeclared collection changes fail with `DecodeFault`, so deploy those readers before expanding the publication. See [Read and fold rows](/docs/streams/durable-state#read-and-fold-rows).
 
-## What the connector writes
+## Current limits
 
-- A snapshot of every published table, bracketed by `snapshot-start` and `snapshot-end`.
-- One append for each committed transaction, holding its changes as `upsert` and `delete` in commit order. Readers see a transaction whole or not at all.
-- A `reset` and a new snapshot after a `TRUNCATE`.
-- When the declaration has a `Streamsy.frontier` collection, a frontier row at the end of each commit and of each snapshot.
+Keep these constraints in mind when designing around `@streamsy/postgres-cdc`:
 
-[The output stream](/docs/postgres-cdc/output) describes each item, its headers, the JSON form of each Postgres type, and frontier rows. See [Recovery and failures](/docs/postgres-cdc/recovery) for restarts, retries, and error handling, and the [`@streamsy/postgres-cdc` reference](/docs/reference/postgres-cdc) for every export.
+- **One stream per publication.** All published tables share a single State stream; per-table stream layouts are not supported.
+- **Single-column primary keys.** Every published table must have a single-column primary key.
+- **Confirming writes.** Live changes carry the Postgres `txid`, which you can match directly on the connector's output stream (not through a `View.circuit`, whose rows carry its unit key as `txid`). Frontier rows confirm a post-`COMMIT` LSN immediately on a quiet database, but wait for the next decoded commit if other WAL was written in between. See [Frontiers and write confirmation](/docs/postgres-cdc/frontiers-and-writes#confirm-a-write).
+- **Forwarding frontier rows.** Only a [projection](/docs/projections/outputs#frontier-rows) or [`View.circuit`](/docs/views/declare-and-run#publish-frontier-rows) with `frontier: true` forwards the connector's frontier rows to a derived stream (and its input declaration must include the frontier collection). `View.live` exposes snapshots and input offsets in memory without writing frontier rows.
+- **Runtime support.** Tested on Bun and Postgres 17; other JavaScript runtimes are currently untested.
 
-## Limits
+## Next steps
 
-- **One stream for the publication.** Every published table writes to one State stream. The connector has no layout with one stream for each table.
-- **Confirm a write by `txid`.** A change carries its transaction's `txid`. Read it from the connector's output, not through a `View.circuit`, whose rows carry its unit key as `txid`. Frontier rows confirm an LSN read after `COMMIT` on a quiet database, but wait for the next decoded commit when other WAL was written in between. See [Confirm a write](/docs/postgres-cdc/output#confirm-a-write).
-- **Frontier rows reach a derived stream only through a projection or a circuit.** A [`View.circuit`](/docs/views/declare-and-run#publish-frontier-rows) or a [projection](/docs/projections/outputs#frontier-rows) with `frontier: true` forwards the connector's frontier rows to its State output, keyed by the connector's `source`. Its input declaration must declare the frontier collection. `View.live` writes no stream: its snapshots carry view rows and input offsets, and no frontier row.
-- **Single-column primary keys.** Each published table needs one primary-key column.
-- **Bun.** The connector is tested on Bun. Other runtimes are untested.
+- [Set up Postgres](/docs/postgres-cdc/setup) — configure `wal_level=logical`, roles, publications, replica identity, and custom table mappings.
+- [Run and monitor](/docs/postgres-cdc/run) — wire `PostgresCdc.Slots`, start `PostgresCdc.layer` or `PostgresCdc.run`, and observe restarts and `TRUNCATE`.
+- [Frontiers and write confirmation](/docs/postgres-cdc/frontiers-and-writes) — confirm Postgres writes and forward `Streamsy.frontier` rows.
+- [Row types and decoding](/docs/postgres-cdc/types) — inspect Postgres-to-JSON mappings and how changes and snapshots appear to readers.
+- [Errors and recovery](/docs/postgres-cdc/recovery) — understand retry policies and recovery runbooks for stopping errors.
+- [API reference](/docs/reference/postgres-cdc) — full signatures, error classes, and wire format.

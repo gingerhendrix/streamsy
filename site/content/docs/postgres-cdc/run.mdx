@@ -1,0 +1,112 @@
+---
+title: Run and monitor
+description: Wire PostgresCdc.Slots, run the connector with PostgresCdc.layer or PostgresCdc.run, observe status, and understand restarts and TRUNCATE.
+---
+
+Once Postgres is configured, wire the connector into your Streamsy host, choose how you want to supervise it, and monitor its status for terminal errors.
+
+## Wire checkpoint storage (`PostgresCdc.Slots`)
+
+The connector stores its checkpoint—the **slot record**—in a built-in Durable State stream at `postgres-cdc/slots/:slot` (`PostgresCdc.Slots`). Include it in your storage group alongside your output stream:
+
+```ts
+// ---cut-start---
+import { Streamsy } from "@streamsy/core";
+import { Schema } from "effect";
+class AppDb extends Streamsy.state<AppDb>()("App/Db", "pg/app", {
+  params: {},
+  collections: { projects: { schema: Schema.Struct({ id: Schema.Int }), key: "id" } },
+}) {}
+// ---cut-end---
+import { PostgresCdc } from "@streamsy/postgres-cdc";
+
+const streams = Streamsy.group(AppDb, PostgresCdc.Slots);
+```
+
+Provide `streams` from a single local storage layer (for example, `BunStorage.layer(streams, { client })`), or over HTTP with `RemoteStreams.layer(streams, { baseUrl })` when the connector runs on a separate host from storage.
+
+Each checkpoint is a [`PostgresCdc.SlotRecord`](/docs/reference/postgres-cdc#postgrescdcslotrecord) recording the slot name, active generation, snapshot consistent point, sorted list of published tables, and phase (`snapshotting` or `streaming`).
+
+## Managed layer with `PostgresCdc.layer`
+
+For most applications, start the connector with `PostgresCdc.layer`. It forks the replication loop inside the layer's scope and provides `PostgresCdc.Service`. Closing the scope stops replication and releases all Postgres connections.
+
+Because the layer itself never fails, observe `PostgresCdc.Service` to log state transitions and surface terminal errors:
+
+```ts
+import { PostgresCdc } from "@streamsy/postgres-cdc";
+import { Effect, Option, Stream } from "effect";
+
+export const watch = Effect.gen(function* () {
+  const cdc = yield* PostgresCdc.Service;
+
+  // Log each state, with the last failure.
+  yield* cdc.changes.pipe(
+    Stream.runForEach((status) =>
+      Effect.log(
+        status.state,
+        Option.map(status.failure, (failure) => failure.message),
+      ),
+    ),
+    Effect.forkScoped,
+  );
+
+  // Fails with the PostgresCdcError that stopped the connector.
+  return yield* cdc.await;
+});
+```
+
+`PostgresCdc.Service` exposes three members:
+
+- **`status`** — reads the current `Status` snapshot.
+- **`changes`** — emits the current status immediately, then every subsequent transition.
+- **`await`** — never succeeds; fails with the `PostgresCdcError` that stopped the connector.
+
+A `Status` snapshot lives in memory only (resetting to `starting` after a restart) and reports:
+
+- **`state`**: `"starting" | "snapshotting" | "streaming" | "retrying" | "failed"`.
+- **`generation`**: `Option<number>` for the active snapshot generation.
+- **`lsn`**: `Option<string>` (16 hex digits) for the end LSN of the last appended commit or the finished snapshot's consistent point. It is `Option.none()` initially, during a snapshot before `snapshot-end`, and after a resume until the first commit arrives.
+- **`failure`**: `Option<Failure>` for the most recent error.
+
+## Direct supervision with `PostgresCdc.run`
+
+If you already manage your own fiber supervision loop, call `PostgresCdc.run` directly. It runs in the current fiber, requires your output stream and `PostgresCdc.Slots`, provides no status service, and fails with `PostgresCdcError` when it stops:
+
+```ts
+// ---cut-start---
+import { Streamsy } from "@streamsy/core";
+import { Redacted, Schema } from "effect";
+class AppDb extends Streamsy.state<AppDb>()("App/Db", "pg/app", {
+  params: {},
+  collections: { projects: { schema: Schema.Struct({ id: Schema.Int }), key: "id" } },
+}) {}
+// ---cut-end---
+import { PostgresCdc } from "@streamsy/postgres-cdc";
+
+export const connector = PostgresCdc.run({
+  url: Redacted.make("postgres://streamsy_cdc:replace-me@localhost/app"),
+  publication: "app_changes",
+  slot: "app_changes_slot",
+  output: AppDb.at({}),
+});
+```
+
+## Restarts, generations, and `TRUNCATE`
+
+A **generation** is one full snapshot of the publication plus all live commits that follow it. Whenever the connector starts up, it compares its stored slot record against Postgres:
+
+- **Resume (no re-copy):** If the slot record's phase is `streaming`, the replication slot still exists, and the publication's table list matches the recorded tables, the connector resumes streaming directly from the slot's confirmed flush position.
+- **Fresh snapshot (next generation):** On first boot, after a dropped slot, after an interrupted snapshot, or after adding/removing published tables, the connector increments the generation, recreates the slot with an exported snapshot, copies all published tables between `snapshot-start` and `snapshot-end`, and then resumes live streaming. Readers converge cleanly because `snapshot-end` removes any row absent from the new copy.
+
+### How `TRUNCATE` is handled
+
+When a transaction truncates a published table, the connector appends a standalone `reset` control message, marks the slot record for recovery, and acknowledges the commit to Postgres. On the next pass, it starts a new generation and takes a full snapshot of every published table. Readers see empty state after `reset`, partial state as snapshot pages arrive, and the complete tables at `snapshot-end`.
+
+For the exact `Stream-Seq` format and crash-redelivery protocol, see [Wire format and redelivery](/docs/reference/postgres-cdc#wire-format-and-redelivery) in the API reference.
+
+## Next steps
+
+- [Frontiers and write confirmation](/docs/postgres-cdc/frontiers-and-writes) — confirm Postgres writes in readers and forward frontier positions through projections and Views.
+- [Row types and decoding](/docs/postgres-cdc/types) — see how Postgres types map to JSON and how row changes appear to readers.
+- [Errors and recovery](/docs/postgres-cdc/recovery) — understand retry policies and how to recover from stopping errors.

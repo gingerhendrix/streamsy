@@ -128,7 +128,7 @@ same<Options<AppDb, AppCollections>, PostgresCdc.Options<AppDb, AppCollections>>
 | `maxTransactionChanges` | `100000`                                      | Positive integer (`>= 1`). Row and truncate messages in one transaction before the connector stops with `TransactionTooLarge` |
 | `failover`              | `false`                                       | Create the slot with `FAILOVER true`, so a standby can take it over. Needs Postgres 17 or later. PlanetScale requires it      |
 
-Each collection maps to one published table, except a collection declared with `Streamsy.frontier`, which turns on [frontier rows](/docs/postgres-cdc/output#frontier-rows). A declaration must have at least one table collection (each using a string `key`), may have one frontier collection (not listed in `tables`), and must not map two collections to the same table. A bad option dies with a `RangeError`. See [Set up Postgres](/docs/postgres-cdc/setup#map-collections-to-tables).
+Each collection maps to one published table, except a collection declared with `Streamsy.frontier`, which turns on [frontier rows](/docs/postgres-cdc/frontiers-and-writes#frontier-rows). A declaration must have at least one table collection (each using a string `key`), may have one frontier collection (not listed in `tables`), and must not map two collections to the same table. A bad option dies with a `RangeError`. See [Set up Postgres](/docs/postgres-cdc/setup#map-collections-to-tables).
 
 ### `PostgresCdc.TableOptions`
 
@@ -221,7 +221,7 @@ same<typeof template, typeof PostgresCdc.Slots.template>(true);
 same<typeof collection, keyof typeof PostgresCdc.Slots.collections>(true);
 ```
 
-The State declaration of the slot record stream, named `"PostgresCdc/Slots"`, with one stream for each slot at `postgres-cdc/slots/:slot` and one collection `slot`, keyed by `slot`. Add it to the host's group beside the output declaration: `Streamsy.group(AppDb, PostgresCdc.Slots)`. The connector writes it through the bound service. See [The slot record](/docs/postgres-cdc/recovery#the-slot-record).
+The State declaration of the slot record stream, named `"PostgresCdc/Slots"`, with one stream for each slot at `postgres-cdc/slots/:slot` and one collection `slot`, keyed by `slot`. Add it to the host's group beside the output declaration: `Streamsy.group(AppDb, PostgresCdc.Slots)`. The connector writes it through the bound service. See [Wire checkpoint storage](/docs/postgres-cdc/run#wire-checkpoint-storage-postgrescdcslots).
 
 ### `PostgresCdc.SlotRecord`
 
@@ -395,7 +395,7 @@ same<Omit<RowDecodeFailed, "message" | "cause">, Flat<Omit<Fields<Real.RowDecode
 );
 ```
 
-A value of `column` has no JSON form, `map` threw, or the collection schema rejected the row. See [Row values](/docs/postgres-cdc/output#row-values).
+A value of `column` has no JSON form, `map` threw, or the collection schema rejected the row. See [Row types and decoding](/docs/postgres-cdc/types#row-values).
 
 ### `PostgresCdcError`
 
@@ -421,3 +421,38 @@ same<PostgresCdcError, Real.PostgresCdcError>(true);
 ```
 
 The failure of `run` and `await`. The `Streams` failures come from the output stream and the slot record stream, for example an `AppendConflict` without `reason: "sequence"` or a `StorageFault`. See [`Streams`](/docs/reference/core/streams).
+
+## Wire format and redelivery
+
+Each row in the table below is one atomic append to `options.output`. Every append sets `Stream-Seq`, and every item inside that append carries the same value in `headers.offset`.
+
+| Postgres event                                   | Items in the append                                             | `Stream-Seq`                                 |
+| ------------------------------------------------ | --------------------------------------------------------------- | -------------------------------------------- |
+| Snapshot starts                                  | `snapshot-start`                                                | `<generation>-<consistent point>-0-00000000` |
+| Snapshot page                                    | One `upsert` per row                                            | Same prefix, page `00000001` and up          |
+| Snapshot finishes                                | Frontier row (if declared), then `snapshot-end`                 | Same prefix, page `ffffffff`                 |
+| Committed transaction                            | Changes in commit order, then frontier row (if declared)        | `<generation>-<commit end LSN>-1-00000000`   |
+| Transaction with `TRUNCATE` on a published table | `reset` alone, followed by a new generation and a full snapshot | `<generation>-<commit end LSN>-1-00000000`   |
+
+`Stream-Seq` uses a strictly increasing four-part format:
+
+```text
+<generation: 6 hex>-<LSN: 16 hex>-<phase: 1>-<page: 8 hex>
+```
+
+`generation` starts at `1` and increments on each new snapshot; `phase` is `0` for snapshots and `1` for commits.
+
+### Change headers
+
+| Header      | Live change                                   | Snapshot row and frontier row  |
+| ----------- | --------------------------------------------- | ------------------------------ |
+| `operation` | `upsert` or `delete`                          | `upsert`                       |
+| `txid`      | Transaction xid as an unsigned decimal string | Default `<Stream-Seq>:<index>` |
+| `timestamp` | Commit time as ISO 8601 text                  | Not set                        |
+| `offset`    | The append's `Stream-Seq`                     | The append's `Stream-Seq`      |
+
+### Acknowledgement and redelivery
+
+The connector acknowledges a commit to Postgres only after its Streamsy append succeeds. If it stops between the append and the acknowledgement, Postgres redelivers the commit after restart. Because `Stream-Seq` does not sort after the last accepted sequence, a Streamsy server rejects the redelivery with `409` and `stream-conflict-reason: sequence` (`AppendConflict` with `reason: "sequence"`), which the connector treats as a duplicate before acknowledging the commit and continuing. Any `AppendConflict` with another reason or no reason stops the connector.
+
+On replication keepalives, the connector acknowledges Postgres's WAL end only when no partial transaction is buffered and every delivered commit has been appended.

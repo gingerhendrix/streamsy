@@ -1,159 +1,56 @@
 ---
-title: Recovery and failures
-description: How @streamsy/postgres-cdc resumes, re-snapshots after TRUNCATE, retries failures, and reports its status.
+title: Errors and recovery
+description: Retry policies, stopping errors, and operator recovery runbooks for @streamsy/postgres-cdc.
 ---
 
-The connector keeps its checkpoint in Streamsy storage and its position in a Postgres replication slot. After a restart it resumes from the slot when the two agree, and takes a new snapshot when they do not.
-
-## The slot record
-
-`PostgresCdc.Slots` is a State declaration at the fixed template `postgres-cdc/slots/:slot`, with one `slot` collection. The connector writes its checkpoint there, one stream for each slot name. Add it to the host's group beside the output declaration:
-
-```ts
-// ---cut-start---
-import { Streamsy } from "@streamsy/core";
-import { Schema } from "effect";
-class AppDb extends Streamsy.state<AppDb>()("App/Db", "pg/app", {
-  params: {},
-  collections: { projects: { schema: Schema.Struct({ id: Schema.Int }), key: "id" } },
-}) {}
-// ---cut-end---
-import { PostgresCdc } from "@streamsy/postgres-cdc";
-
-const streams = Streamsy.group(AppDb, PostgresCdc.Slots);
-```
-
-A connector on another host provides both through `RemoteStreams.layer(streams, { baseUrl })`.
-
-The record is a [`PostgresCdc.SlotRecord`](/docs/reference/postgres-cdc#postgrescdcslotrecord): the slot name, the generation, the consistent point of the generation's snapshot, the sorted list of published tables, and a phase, `snapshotting` or `streaming`.
-
-## Generations
-
-A generation is one snapshot of the publication and the commits after it. Each generation is the first field of `Stream-Seq`, and it rises by one each time the connector takes a snapshot.
-
-At start, the connector resumes when all of these hold:
-
-- the slot record's phase is `streaming`;
-- the replication slot exists;
-- the published tables are the tables in the record.
-
-A resume reads from the slot's confirmed flush position. It repeats no snapshot rows. Otherwise the connector takes a new snapshot in the next generation:
-
-1. It writes the record with the next generation and phase `snapshotting`, before it changes the slot.
-2. It drops the old slot, if one exists, and creates a slot with an exported snapshot.
-3. It writes the record with the snapshot's consistent point.
-4. It copies every table into the stream, between `snapshot-start` and `snapshot-end`.
-5. It writes the record with phase `streaming`, and streams from the consistent point.
-
-This path covers a slot that no longer exists, an interrupted snapshot, a publication whose tables changed, and a first start. The new snapshot goes to the same stream. Its `snapshot-end` removes the rows that the new copy did not hold, so readers end with the current tables.
-
-## TRUNCATE
-
-A commit that truncates a published table appends `reset` alone, at the commit's position. The connector writes a recovery marker to the slot record before it acknowledges the commit. The next pass takes a full snapshot of every table in the next generation.
-
-Readers see empty state after the `reset`, partial state while snapshot pages arrive, and the complete tables at `snapshot-end`. The stream has no frontier row in that time.
-
-## Acknowledgement and redelivery
-
-The connector acknowledges a commit to Postgres only after the commit's append succeeds. A connector that stops between the append and the acknowledgement gets the commit again after a restart. The server refuses the second append with an `AppendConflict` whose `reason` is `"sequence"`, because its `Stream-Seq` does not sort after the last one. The connector treats that as a duplicate, acknowledges the commit, and goes on.
-
-A Streamsy server sends the reason in the `stream-conflict-reason` header of the 409. An `AppendConflict` with another reason, or with no reason, stops the connector. That is the case with a server that does not send the header.
-
-On a keepalive, the connector acknowledges the server's WAL end only when it holds no partial transaction and every delivered commit is in the stream.
-
-## Failures that stop the connector
-
-| Failure               | Cause                                                                                                                                                                                                                                                       | What to do                                                                                                                                              |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PublicationMismatch` | The publication does not match the declaration, filters rows or columns, skips an operation, or an existing slot uses a plugin other than `pgoutput`                                                                                                        | Change the publication, slot, or declaration. See [Set up Postgres](/docs/postgres-cdc/setup#create-a-role-and-a-publication)                           |
-| `UnsupportedKey`      | A table has no single-column primary key, an unsupported replica identity, a declared `key` that differs from the primary key without `map`, a key value that is not a finite number or non-empty string, or a mapped key that differs from the primary key | Change the table, declaration, or `map`                                                                                                                 |
-| `RelationChanged`     | A relation message named an unknown relation OID, renamed the table or schema, changed the key column's name or type, or changed replica identity incompatibly while the connector ran                                                                      | The connector stops before appending or acknowledging. Update the declaration or table as needed, drop the replication slot, and restart to re-snapshot |
-| `UnchangedToast`      | An update left a TOAST value unchanged on a `DEFAULT` replica identity table                                                                                                                                                                                | See [Unchanged TOAST values](#unchanged-toast-values)                                                                                                   |
-| `TransactionTooLarge` | A transaction has more changes than `maxTransactionChanges`, 100000 by default                                                                                                                                                                              | Raise the limit and restart. The connector appended and acknowledged no part of the transaction, so it replays it                                       |
-| `RowDecodeFailed`     | A value has no JSON form, `map` threw, or the collection schema rejected a row                                                                                                                                                                              | Change the table, the `map` or the schema. See [Row values](/docs/postgres-cdc/output#row-values)                                                       |
-
-`maxTransactionChanges` counts row and truncate messages, not bytes. A transaction stays in memory until its commit.
-
-### Unchanged TOAST values
-
-Under `DEFAULT` replica identity, Postgres leaves out a large value that an update did not change, and the connector cannot build the full row. It stops with `UnchangedToast` before it appends or acknowledges the update. To recover:
-
-1. Stop the connector.
-2. Run `ALTER TABLE ... REPLICA IDENTITY FULL` on the table.
-3. Drop the connector's replication slot.
-4. Start the connector. It takes a complete snapshot in the next generation.
-
-Set `REPLICA IDENTITY FULL` before such updates happen, and the connector fills the value from the old row.
+`@streamsy/postgres-cdc` separates transient infrastructure glitches—which it retries automatically with backoff—from schema, publication, or data mismatches that require operator action. When a stopping error occurs, the connector halts before appending or acknowledging the failing change so nothing is skipped or half-written.
 
 ## Retries
 
-The connector classifies each failure where it meets it:
+Transient failures move the connector into `retrying` with jittered exponential backoff starting at `200 ms` and capped at `30 s`. Permanent failures transition to `failed` and terminate the connector with a `PostgresCdcError`.
 
-| Failure                                                                                                                        | Retried |
-| ------------------------------------------------------------------------------------------------------------------------------ | ------- |
-| A socket error, an ended connection, or another driver failure with no SQLSTATE                                                | Yes     |
-| SQLSTATE class 08 (connection), 40 (rollback), 53 (resources), 55 (object in use, for example an active slot) or 57 (shutdown) | Yes     |
-| Any other SQLSTATE, including 28 (authentication), 42 (permission, undefined object) and 3D (unknown database)                 | No      |
-| A catalog query result that does not decode                                                                                    | No      |
-| A Streamsy fault for which `isRetryableFault` is true, for example a `StorageFault` or a `TransportFault` that can pass        | Yes     |
-| Every other `PostgresCdcError`                                                                                                 | No      |
+| Failure                                                                                                                      | Retried |
+| ---------------------------------------------------------------------------------------------------------------------------- | ------- |
+| Socket error, closed connection, or other driver failure with no SQLSTATE                                                    | Yes     |
+| SQLSTATE class `08` (connection), `40` (rollback), `53` (resources), `55` (object in use, e.g. active slot), `57` (shutdown) | Yes     |
+| Any other SQLSTATE, including `28` (auth), `42` (permissions / undefined object), and `3D` (unknown database)                | No      |
+| Catalog query result that fails to decode                                                                                    | No      |
+| Streamsy fault where `isRetryableFault` is `true` (e.g. transient `StorageFault` or `TransportFault`)                        | Yes     |
+| Every other `PostgresCdcError`                                                                                               | No      |
 
-A Postgres failure is a `PostgresFault` with an `operation`, a `message` that includes the SQLSTATE when there is one, and `retryable`. A retried failure sets the status to `retrying` and waits on a jittered exponential backoff from 200 ms, capped at 30 s. A failure that is not retried sets the status to `failed` and fails the connector with a `PostgresCdcError`.
+Postgres and driver failures are wrapped in `PostgresFault`, carrying the failing `operation`, a `message` (including the SQLSTATE when present), and `retryable`.
 
-## Run the connector
+## Failures that stop the connector
 
-`PostgresCdc.layer` forks the connector in the layer's scope and provides `PostgresCdc.Service`. Closing the scope stops replication and releases the SQL connections. The layer itself does not fail. Watch the service to learn that the connector stopped:
+| Failure               | Cause                                                                                                                                                                                                                        | How to recover                                                                                                                             |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `PublicationMismatch` | Publication does not match the declaration, defines row filters or column lists, skips an operation, or an existing slot uses a plugin other than `pgoutput`                                                                 | Fix the publication, slot, or declaration and restart. See [Set up Postgres](/docs/postgres-cdc/setup#create-a-role-and-a-publication)     |
+| `UnsupportedKey`      | Table lacks a single-column primary key, uses an unsupported replica identity, declares a `key` differing from the primary key without `map`, produces an invalid key value, or maps a key that differs from the primary key | Fix the table, declaration, or `map` function and restart                                                                                  |
+| `RelationChanged`     | A live relation message named an unknown relation OID, renamed the table or schema, changed the key column's name or type, or changed replica identity incompatibly                                                          | Stops before appending or acknowledging. Update your declaration or table as needed, drop the replication slot, and restart to re-snapshot |
+| `UnchangedToast`      | An `UPDATE` omitted an unchanged TOAST column on a table with `REPLICA IDENTITY DEFAULT`                                                                                                                                     | Follow [Unchanged TOAST values](#unchanged-toast-values) below                                                                             |
+| `TransactionTooLarge` | A single transaction exceeded `maxTransactionChanges` (`100000` by default)                                                                                                                                                  | Raise `maxTransactionChanges` and restart. Nothing from the transaction was appended or acknowledged, so it replays cleanly                |
+| `RowDecodeFailed`     | A column value has no JSON form, `map` threw, or the collection schema rejected a row                                                                                                                                        | Fix the table data, `map`, or schema and restart. See [Row types and decoding](/docs/postgres-cdc/types#row-values)                        |
 
-```ts
-import { PostgresCdc } from "@streamsy/postgres-cdc";
-import { Effect, Option, Stream } from "effect";
+`maxTransactionChanges` counts individual row and truncate messages rather than bytes; each transaction is buffered in memory until its `COMMIT` arrives.
 
-export const watch = Effect.gen(function* () {
-  const cdc = yield* PostgresCdc.Service;
+### Unchanged TOAST values
 
-  // Log each state, with the last failure.
-  yield* cdc.changes.pipe(
-    Stream.runForEach((status) =>
-      Effect.log(
-        status.state,
-        Option.map(status.failure, (failure) => failure.message),
-      ),
-    ),
-    Effect.forkScoped,
-  );
+Under `REPLICA IDENTITY DEFAULT`, Postgres omits large TOAST columns that an `UPDATE` did not modify, leaving the connector unable to build a complete row. The connector stops with `UnchangedToast` before appending or acknowledging the update.
 
-  // Fails with the PostgresCdcError that stopped the connector.
-  return yield* cdc.await;
-});
-```
+To recover:
 
-The service has three members:
+1. Stop the connector.
+2. Run `ALTER TABLE <table_name> REPLICA IDENTITY FULL`.
+3. Drop the connector's replication slot.
+4. Restart the connector so it takes a fresh snapshot in a new generation.
 
-- `status` reads the current `Status`.
-- `changes` gives the current status, then each change.
-- `await` fails with the `PostgresCdcError` that stopped the connector. It never succeeds.
+Setting `REPLICA IDENTITY FULL` up front avoids this error because Postgres includes the prior row and the connector fills in unchanged TOAST columns automatically.
 
-A `Status` has a `state` (`starting`, `snapshotting`, `streaming`, `retrying`, or `failed`) and `Option` fields for `generation`, `lsn` (the end LSN of the last commit the stream holds, or the snapshot's consistent point when a snapshot finishes, as 16 hex digits), and the last `failure`. `lsn` is `Option.none()` initially, during snapshotting before `snapshot-end`, and after a resume until the first commit arrives. The status lives in memory; after a restart it starts again at `starting`.
+### Redelivery conflicts (`AppendConflict`)
 
-To supervise the connector yourself, run `PostgresCdc.run` instead. It runs the same loop in the current fiber and fails with the same `PostgresCdcError`:
+The connector acknowledges a commit to Postgres only after the append succeeds. If it restarts between an append and an acknowledgement, Postgres redelivers the commit; a Streamsy server rejects the duplicate `Stream-Seq` with `stream-conflict-reason: sequence`, which the connector treats as already delivered. Any `AppendConflict` with another reason—or with no reason, such as from a server that does not send `stream-conflict-reason`—stops the connector. See [Wire format and redelivery](/docs/reference/postgres-cdc#wire-format-and-redelivery).
 
-```ts
-// ---cut-start---
-import { Streamsy } from "@streamsy/core";
-import { Redacted, Schema } from "effect";
-class AppDb extends Streamsy.state<AppDb>()("App/Db", "pg/app", {
-  params: {},
-  collections: { projects: { schema: Schema.Struct({ id: Schema.Int }), key: "id" } },
-}) {}
-// ---cut-end---
-import { PostgresCdc } from "@streamsy/postgres-cdc";
+## Next steps
 
-export const connector = PostgresCdc.run({
-  url: Redacted.make("postgres://streamsy_cdc:replace-me@localhost/app"),
-  publication: "app_changes",
-  slot: "app_changes_slot",
-  output: AppDb.at({}),
-});
-```
-
-`connector` needs `AppDb` and `PostgresCdc.Slots`. It has no status service.
+- [Run and monitor](/docs/postgres-cdc/run) — observe `PostgresCdc.Service` to log retries and catch stopping errors.
+- [API reference](/docs/reference/postgres-cdc) — full definitions for every error class and `PostgresCdcError`.

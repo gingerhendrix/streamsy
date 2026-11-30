@@ -1,0 +1,48 @@
+---
+title: Row types and decoding
+description: How @streamsy/postgres-cdc maps Postgres types to JSON, validates rows, and emits row changes and snapshots.
+---
+
+`@streamsy/postgres-cdc` decodes snapshot rows and live WAL rows through the **same binary decoder** (`PgTypes` from `@effect/sql-pg`, keyed by Postgres type OID). That guarantees a row has the exact same JSON representation whether a reader receives it during an initial snapshot or from a live commit.
+
+For each row, the connector builds a JSON object with one field per column, applies your table's `map` function (if configured), and validates the result against your collection's Effect `Schema`.
+
+## Row values
+
+| Postgres type                                                               | JSON representation                                                                 |
+| --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `int2`, `int4`, `float8`, `bool`, `text`, `uuid`, `json`, `jsonb`, `int4[]` | Native JSON value                                                                   |
+| `int8`, `numeric`                                                           | Decimal string, e.g. `"9007199254740993"`                                           |
+| `timestamp`, `timestamptz`                                                  | ISO 8601 string, e.g. `"2026-11-27T10:00:00.000Z"`                                  |
+| `date`                                                                      | `"YYYY-MM-DD"`, or `"infinity"` / `"-infinity"`                                     |
+| `time`                                                                      | `"HH:MM:SS"` with up to 6 fractional digits when non-zero, e.g. `"10:11:12.0405"`   |
+| `timetz`                                                                    | `"HH:MM:SS+HH:MM"`, e.g. `"10:11:12+02:00"`                                         |
+| `interval`                                                                  | ISO 8601 duration (`IntervalStyle = iso_8601`), e.g. `"P1DT2H"` or `"P1Y-1DT1.25S"` |
+| `bytea`                                                                     | Base64 string, e.g. `"3q2+7w=="`                                                    |
+| Other types                                                                 | Whatever `PgTypes` decodes if valid JSON; unknown OIDs decode as UTF-8 text         |
+
+### Unsupported values (`RowDecodeFailed`)
+
+Values with no valid JSON form stop the connector with `RowDecodeFailed` before appending the transaction:
+
+- Arrays of `int8`, `timestamp`, `timestamptz`, `time`, `interval`, or `bytea`
+- Infinite `timestamp` or `timestamptz` values, or non-finite `float4` / `float8` values (`NaN`, `Infinity`, `-Infinity`)
+- Any other non-JSON value, a `map` function that throws, or a row rejected by your collection schema
+
+`RowDecodeFailed` always identifies the `table` (and `column` when the failure is column-specific).
+
+## How changes and snapshots appear to readers
+
+Any Durable State reader that handles snapshot brackets—such as `DurableState.materialize`, a [View](/docs/views), or a [`StateTable`](/docs/projections/state-table)—can consume the stream directly:
+
+- **Atomic transactions:** All changes from one Postgres transaction across all published tables are appended together in commit order, so readers observe each transaction whole or not at all. (Unless you declare a frontier collection, transactions that touch no published rows produce no appends.)
+- **Operations:** The connector emits only `upsert` and `delete` (never `insert` or `update`). `INSERT` and `UPDATE` become `upsert`; `DELETE` becomes `delete` (including `old_value` under `REPLICA IDENTITY FULL`); primary-key updates become a `delete` of the old key followed by an `upsert` of the new key in the same append.
+- **Initial snapshots (or after `reset`):** Snapshot tables are copied in `pageSize` pages (`1000` by default) under `REPEATABLE READ READ ONLY`. Readers see empty state after `snapshot-start`, partial state while pages arrive, and complete tables at `snapshot-end`.
+- **Re-snapshots without `reset`:** Previously visible rows remain visible while new pages arrive, and `snapshot-end` removes any row absent from the new snapshot.
+
+For the full `Stream-Seq` layout, append table, and change headers, see [Wire format and redelivery](/docs/reference/postgres-cdc#wire-format-and-redelivery).
+
+## Next steps
+
+- [Frontiers and write confirmation](/docs/postgres-cdc/frontiers-and-writes) — confirm Postgres writes and forward frontier rows.
+- [Errors and recovery](/docs/postgres-cdc/recovery) — troubleshoot decoding errors, schema changes, and retries.
