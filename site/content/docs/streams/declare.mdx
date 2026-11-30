@@ -27,13 +27,13 @@ The first argument is the service name. It is a global Effect service key, so tw
 
 ## Factories
 
-| Factory           | Items                                    | Page                                                 |
-| ----------------- | ---------------------------------------- | ---------------------------------------------------- |
-| `Streamsy.bytes`  | `Uint8Array`                             | [Byte streams](#byte-streams)                        |
-| `Streamsy.json`   | One schema value in each message         | [JSON streams](#json-streams)                        |
-| `Streamsy.state`  | Durable State change events and controls | [Durable State streams](/docs/streams/durable-state) |
-| `Streamsy.wake`   | `Frontier` change events and controls    | [Wake streams](/docs/streams/wake)                   |
-| `Streamsy.custom` | The items of the address that it returns | [Custom streams](/docs/streams/custom)               |
+| Factory                   | Items                                    | Page                                                 |
+| ------------------------- | ---------------------------------------- | ---------------------------------------------------- |
+| `Streamsy.bytes`          | `Uint8Array`                             | [Byte streams](#byte-streams)                        |
+| `Streamsy.json`           | One schema value in each message         | [JSON streams](#json-streams)                        |
+| `Streamsy.state`          | Durable State change events and controls | [Durable State streams](/docs/streams/durable-state) |
+| `Streamsy.frontierStream` | `Frontier` change events and controls    | [Wake streams](/docs/streams/wake)                   |
+| `Streamsy.custom`         | The items of the address that it returns | [Custom streams](/docs/streams/custom)               |
 
 ### Byte streams
 
@@ -63,7 +63,7 @@ A Durable State stream is a JSON stream of change events and control messages fo
 
 ### Wake streams
 
-`Streamsy.wake<Self>()(name, template, { params })`
+`Streamsy.frontierStream<Self>()(name, template, { params })`
 
 A wake stream is a Durable State stream with one `stream` collection, and each row holds the tail of one source stream. See [Wake streams](/docs/streams/wake).
 

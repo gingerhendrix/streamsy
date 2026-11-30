@@ -15,7 +15,7 @@ const headers = { authorization: `Bearer ${token}` };
 const digest = (text: string) => new Bun.CryptoHasher("sha256").update(text).digest("hex");
 
 class Waiting extends Schema.TaggedError<Waiting, { readonly brand: unique symbol }>()(
-  "WorkerWakeWaiting",
+  "WorkerFrontierWaiting",
   {},
 ) {}
 
@@ -34,7 +34,7 @@ const launch = (directory: string) =>
     (runtime) => Effect.promise(runtime.stop),
   );
 
-const create = Effect.fn("WorkerWake.create")(function* (url: string, folderId: string) {
+const create = Effect.fn("WorkerFrontier.create")(function* (url: string, folderId: string) {
   const response = yield* HttpClient.post(`${url}/api/folders`, {
     headers,
     body: HttpBody.jsonUnsafe({ txid: `create:${folderId}`, folderId, title: folderId }),
@@ -45,7 +45,7 @@ const create = Effect.fn("WorkerWake.create")(function* (url: string, folderId: 
 });
 
 /** Upload the text, commit it at `path`, and answer the folder's stream tail. */
-const write = Effect.fn("WorkerWake.write")(function* (
+const write = Effect.fn("WorkerFrontier.write")(function* (
   url: string,
   folderId: string,
   path: string,
@@ -83,17 +83,17 @@ const write = Effect.fn("WorkerWake.write")(function* (
   return tail.headers["stream-next-offset"];
 });
 
-const WakeEvent = Schema.Struct({
+const FrontierEvent = Schema.Struct({
   key: Schema.String,
   value: Schema.optionalKey(Schema.Struct({ offset: Schema.String })),
 });
 
-/** The public wake stream, folded to `stream id -> offset`. */
+/** The public frontier stream, folded to `stream id -> offset`. */
 const rows = (url: string) =>
   HttpClient.get(`${url}/streams/wake?offset=-1`).pipe(
     Effect.tap((response) => Effect.sync(() => expect(response.status).toBe(200))),
     Effect.flatMap((response) => response.json),
-    Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(WakeEvent))),
+    Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(FrontierEvent))),
     Effect.map((events) =>
       Array.reduce(events, Record.empty<string, string>(), (folded, event) =>
         event.value === undefined
@@ -121,7 +121,7 @@ const status = <E, R>(request: Effect.Effect<HttpClientResponse.HttpClientRespon
 layer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTestServices: true })(
   (it) => {
     it.effect(
-      "a folder write reaches the wake stream on the index object, which stays read-only",
+      "a folder write reaches the frontier stream on the index object, which stays read-only",
       () =>
         Effect.gen(function* () {
           const host = yield* testDirectory("worker-wake-").pipe(Effect.flatMap(launch));
@@ -202,7 +202,7 @@ layer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTestSer
           });
 
           yield* unpause.text;
-          // Acquire sees FolderWake ahead of its trigger cursor and arms the alarm.
+          // Acquire sees FolderFrontier ahead of its trigger cursor and arms the alarm.
           // Each folder runs as its own durable search binding, with no new write.
           yield* until(listed(host.url), (current) => current.length === 1);
           expect(yield* listed(host.url)).toEqual([{ folderId: "dirty" }]);

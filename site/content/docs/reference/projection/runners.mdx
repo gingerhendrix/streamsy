@@ -80,7 +80,7 @@ interface Executable<
   readonly inputs: I;
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.WakeEvent, OR>;
+  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
   readonly commit: Commit.Commit<Result, P, Q>;
   readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
   readonly process: (
@@ -176,7 +176,7 @@ interface Executable<
   readonly inputs: I;
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.WakeEvent, OR>;
+  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
   readonly commit: Commit.Commit<Result, P, Q>;
   readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
   readonly process: (
@@ -272,7 +272,7 @@ interface Executable<
   readonly inputs: I;
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.WakeEvent, OR>;
+  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
   readonly commit: Commit.Commit<Result, P, Q>;
   readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
   readonly process: (
@@ -369,7 +369,7 @@ interface Executable<
   readonly inputs: I;
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.WakeEvent, OR>;
+  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
   readonly commit: Commit.Commit<Result, P, Q>;
   readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
   readonly process: (
@@ -571,7 +571,7 @@ interface Executable<
   readonly inputs: I;
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.WakeEvent, OR>;
+  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
   readonly commit: Commit.Commit<Result, P, Q>;
   readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
   readonly process: (
@@ -706,7 +706,7 @@ interface Executable<
   readonly inputs: I;
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.WakeEvent, OR>;
+  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
   readonly commit: Commit.Commit<Result, P, Q>;
   readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
   readonly process: (
@@ -793,7 +793,7 @@ interface Executable<
   readonly inputs: I;
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.WakeEvent, OR>;
+  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
   readonly commit: Commit.Commit<Result, P, Q>;
   readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
   readonly process: (
@@ -881,7 +881,7 @@ interface Executable<
   readonly inputs: I;
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.WakeEvent, OR>;
+  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
   readonly commit: Commit.Commit<Result, P, Q>;
   readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
   readonly process: (
@@ -995,7 +995,7 @@ interface Executable<
   readonly inputs: I;
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.WakeEvent, OR>;
+  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
   readonly commit: Commit.Commit<Result, P, Q>;
   readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
   readonly process: (
@@ -1099,7 +1099,7 @@ interface Executable<
   readonly inputs: I;
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.WakeEvent, OR>;
+  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
   readonly commit: Commit.Commit<Result, P, Q>;
   readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
   readonly process: (
@@ -1182,7 +1182,7 @@ interface Executable<
   readonly inputs: I;
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.WakeEvent, OR>;
+  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
   readonly commit: Commit.Commit<Result, P, Q>;
   readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
   readonly process: (
@@ -1265,7 +1265,7 @@ interface Executable<
   readonly inputs: I;
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.WakeEvent, OR>;
+  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
   readonly commit: Commit.Commit<Result, P, Q>;
   readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
   readonly process: (
@@ -1352,7 +1352,7 @@ interface Executable<
   readonly inputs: I;
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.WakeEvent, OR>;
+  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
   readonly commit: Commit.Commit<Result, P, Q>;
   readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
   readonly process: (
@@ -1464,7 +1464,7 @@ import type {
   Identity,
   NotAttached,
   RegistryApi,
-  WakeOutput,
+  FrontierStream,
 } from "@streamsy/projection";
 import { same } from "./reference-check.ts";
 // ---cut-end---
@@ -1472,7 +1472,7 @@ type Binding = Pick<Identity, "id" | "params">;
 type Declaration = Omit<Attachable<Binding>, "retry">;
 declare function rescan(
   target: string | Declaration,
-  trigger: WakeOutput<{}> | string,
+  trigger: FrontierStream<{}> | string,
 ): Effect.Effect<void, NotAttached | StorageFault>;
 // ---cut-after---
 same<typeof rescan, RegistryApi["rescan"]>(true);

@@ -4,8 +4,8 @@ import { Files } from "../server/streams.ts";
 import { RemoteFailure } from "./client.ts";
 import type { SyncContext } from "./context.ts";
 
-/** The metadata key of the saved wake cursor. */
-const WAKE_CURSOR = "wakeCursor";
+/** The metadata key of the saved frontier stream cursor. The stored key keeps its old name. */
+const FRONTIER_CURSOR = "wakeCursor";
 
 /** The folders that registry discovery started, and a catch-up of one of them. */
 export interface ReadyFolders<E, R> {
@@ -19,7 +19,7 @@ export interface ReadyFolders<E, R> {
 }
 
 /**
- * One live read of the wake stream for the whole mirror, in place of one live
+ * One live read of the frontier stream for the whole mirror, in place of one live
  * read for each folder. Each row names a folder `Files` stream and its tail.
  * A row past the folder's saved cursor catches that folder up. The folder
  * cursors are saved first and the wake cursor last, so a stop between the two
@@ -38,8 +38,8 @@ export const waker = <E, R>(context: SyncContext, folders: ReadyFolders<E, R>) =
   let snapshot: ReadonlySet<StreamId> | undefined;
 
   /** The wake actions of one page, using one read of the saved folder cursors. */
-  const actionsOf = Effect.fn("Sync.wakeActions")(function* (
-    rows: ReadonlyArray<Streamsy.WakeEvent>,
+  const actionsOf = Effect.fn("Sync.frontierActions")(function* (
+    rows: ReadonlyArray<Streamsy.FrontierEvent>,
   ) {
     const cursors = new Map(
       Array.map(
@@ -48,26 +48,28 @@ export const waker = <E, R>(context: SyncContext, folders: ReadyFolders<E, R>) =
       ),
     );
 
-    return Streamsy.wakeActions(rows, { cursors, snapshot });
+    return Streamsy.frontierActions(rows, { cursors, snapshot });
   });
 
   /** Catch up each followed folder that a page moved past its saved cursor. */
-  const handle = Effect.fn("Sync.wakeItems")(function* (items: ReadonlyArray<Streamsy.WakeItem>) {
+  const handle = Effect.fn("Sync.frontierItems")(function* (
+    items: ReadonlyArray<Streamsy.FrontierItem>,
+  ) {
     // A reset drops every row. Each folder read reaches a tail at or past the rows after it.
-    if (Array.some(items, Streamsy.WakeItem.$is("Reset"))) return yield* catchUpAll;
+    if (Array.some(items, Streamsy.FrontierItem.$is("Reset"))) return yield* catchUpAll;
 
     for (const item of items) {
-      if (Streamsy.WakeItem.$is("Dirty")(item)) {
+      if (Streamsy.FrontierItem.$is("Dirty")(item)) {
         const folderId = Option.getOrUndefined(Files.parse(item.stream))?.folderId;
 
         // `catchUp` skips a folder that discovery did not start.
         if (folderId !== undefined) yield* folders.catchUp(folderId);
-      } else if (Streamsy.WakeItem.$is("Removed")(item)) {
+      } else if (Streamsy.FrontierItem.$is("Removed")(item)) {
         const folderId = Option.getOrUndefined(Files.parse(item.stream))?.folderId;
 
         // Folder delete is outside this demo. Keep the mirror and its cursor.
         if (folderId !== undefined)
-          yield* Effect.logWarning(`Wake stream removed ${folderId}; the mirror keeps it`);
+          yield* Effect.logWarning(`Frontier stream removed ${folderId}; the mirror keeps it`);
       }
       // No compaction writes a snapshot yet, and folder delete is outside this demo.
     }
@@ -76,20 +78,20 @@ export const waker = <E, R>(context: SyncContext, folders: ReadyFolders<E, R>) =
   });
 
   /** Handle one wake page, then save its cursor. */
-  const follow = Effect.fn("Sync.wake")(function* () {
-    const offset = (yield* state.get(WAKE_CURSOR)) ?? "-1";
+  const follow = Effect.fn("Sync.frontier")(function* () {
+    const offset = (yield* state.get(FRONTIER_CURSOR)) ?? "-1";
     const page = yield* remote.wake(offset, live);
 
     if (page.reset) {
       if (offset === "-1")
         return yield* new RemoteFailure({
-          message: "Wake stream history is unavailable from the beginning",
+          message: "Frontier stream history is unavailable from the beginning",
           retryable: false,
           status: 410,
         });
       // Rows before the saved cursor are gone. Catch up every folder, then read the wake from -1.
       yield* catchUpAll;
-      yield* state.set(WAKE_CURSOR, "-1");
+      yield* state.set(FRONTIER_CURSOR, "-1");
       snapshot = undefined;
       live = false;
 
@@ -98,7 +100,7 @@ export const waker = <E, R>(context: SyncContext, folders: ReadyFolders<E, R>) =
 
     const next = yield* actionsOf(page.rows);
     yield* handle(next.items);
-    yield* state.set(WAKE_CURSOR, page.cursor);
+    yield* state.set(FRONTIER_CURSOR, page.cursor);
     snapshot = next.snapshot;
     live = page.upToDate;
 

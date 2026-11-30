@@ -12,15 +12,19 @@ class Files extends Streamsy.json<Files>()("Wakeup/Files", "users/:user/folders/
   schema: Schema.String,
 }) {}
 
-class UserWake extends Streamsy.wake<UserWake>()("Wakeup/UserWake", "users/:user/wake", {
-  params: { user: Schema.String },
-}) {}
+class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
+  "Wakeup/UserFrontier",
+  "users/:user/wake",
+  {
+    params: { user: Schema.String },
+  },
+) {}
 
-const filesWake = Projection.wake({
+const filesFrontier = Projection.frontier({
   id: "files-wake",
   params: { user: Schema.String, folderId: Schema.String },
   input: Files,
-  output: UserWake,
+  output: UserFrontier,
 });
 
 const folder = { user: "ann", folderId: "docs" };
@@ -29,11 +33,11 @@ const folder = { user: "ann", folderId: "docs" };
 const host = () => {
   const local = memoryHost({ readLimit: 1 });
 
-  return Protocol.bind(local, Streamsy.group(Files, UserWake)).pipe(Layer.provideMerge(local));
+  return Protocol.bind(local, Streamsy.group(Files, UserFrontier)).pipe(Layer.provideMerge(local));
 };
 
 const ops = Effect.gen(function* () {
-  const { items } = yield* (yield* UserWake).collect({ user: "ann" });
+  const { items } = yield* (yield* UserFrontier).collect({ user: "ann" });
 
   return Array.flatMap(items, (item) =>
     StreamAddress.isChange(item) ? [item.headers.operation] : [],
@@ -43,7 +47,7 @@ const ops = Effect.gen(function* () {
 layer(host())((it) => {
   it.effect("next answers now while a binding has work, and run drains it", () =>
     Effect.gen(function* () {
-      const wakeup = yield* ProjectionWakeup.attach(filesWake, { limit: 2 });
+      const wakeup = yield* ProjectionWakeup.attach(filesFrontier, { limit: 2 });
       expect(wakeup.name).toBe("streamsy/projection/files-wake");
 
       // The source does not exist yet, so there is nothing to run.
@@ -70,7 +74,7 @@ layer(host())((it) => {
 layer(host())((it) => {
   it.effect("next sees a close with no body and a removed source", () =>
     Effect.gen(function* () {
-      const wakeup = yield* ProjectionWakeup.attach(filesWake);
+      const wakeup = yield* ProjectionWakeup.attach(filesFrontier);
       const files = yield* Files;
       yield* files.create(folder);
       yield* files.append(folder, ["a"]);
@@ -95,8 +99,8 @@ layer(host())((it) => {
 layer(host())((it) => {
   it.effect("the definition fits the Cloudflare Wakeup shape", () =>
     Effect.gen(function* () {
-      const wakeup: Wakeup<Files | UserWake | import("@streamsy/projection").CheckpointStore> =
-        yield* ProjectionWakeup.attach(filesWake);
+      const wakeup: Wakeup<Files | UserFrontier | import("@streamsy/projection").CheckpointStore> =
+        yield* ProjectionWakeup.attach(filesFrontier);
 
       expect(wakeup.retry).toBeDefined();
     }),
@@ -125,7 +129,7 @@ layer(host())((it) => {
         const scope = yield* Scope.fork(yield* Scope.Scope);
 
         // In-memory only: a durable mark would outlive the scope by design.
-        const first = yield* ProjectionWakeup.attach(filesWake, { durable: false }).pipe(
+        const first = yield* ProjectionWakeup.attach(filesFrontier, { durable: false }).pipe(
           Effect.provideService(Storage, observed),
           Scope.provide(scope),
         );
@@ -134,7 +138,7 @@ layer(host())((it) => {
         expect(Option.isSome(yield* first.next)).toBe(true);
         yield* Scope.close(scope, Exit.void);
         expect(releases).toBe(1);
-        const second = yield* ProjectionWakeup.attach(filesWake, { durable: false });
+        const second = yield* ProjectionWakeup.attach(filesFrontier, { durable: false });
         expect(Option.isNone(yield* second.next)).toBe(true);
         yield* (yield* Files).append(folder, ["after shutdown"]);
         expect(Option.isSome(yield* second.next)).toBe(true);
@@ -144,23 +148,29 @@ layer(host())((it) => {
   );
 });
 
-class RemoteWake extends Streamsy.wake<RemoteWake>()("Wakeup/RemoteWake", "remote-wake", {
-  params: {},
-}) {}
+class RemoteFrontier extends Streamsy.frontierStream<RemoteFrontier>()(
+  "Wakeup/RemoteFrontier",
+  "remote-wake",
+  {
+    params: {},
+  },
+) {}
 
 layer(
   host().pipe(
-    Layer.provideMerge(Protocol.bind(MemoryStorage.layerProtocol(), Streamsy.group(RemoteWake))),
+    Layer.provideMerge(
+      Protocol.bind(MemoryStorage.layerProtocol(), Streamsy.group(RemoteFrontier)),
+    ),
   ),
 )((it) => {
   it.effect("a remote trigger dies at attach with its id and owner restriction", () =>
     Effect.gen(function* () {
       const exit = yield* Effect.exit(
-        ProjectionWakeup.attach(filesWake, { triggers: [RemoteWake] }),
+        ProjectionWakeup.attach(filesFrontier, { triggers: [RemoteFrontier] }),
       );
 
       expect(Exit.isFailure(exit) && String(exit.cause)).toContain("RangeError");
-      expect(Exit.isFailure(exit) && String(exit.cause)).toContain(RemoteWake.address({}).id);
+      expect(Exit.isFailure(exit) && String(exit.cause)).toContain(RemoteFrontier.address({}).id);
       expect(Exit.isFailure(exit) && String(exit.cause)).toContain(
         "ProjectionWakeup.attach accepts only triggers on its own storage owner",
       );

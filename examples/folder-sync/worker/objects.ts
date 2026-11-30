@@ -9,9 +9,9 @@ import { CreateFolder } from "../server/domain.ts";
 import { FolderStoreLive, initialiseFolder } from "../server/folder-store.ts";
 import { mountFiles } from "../server/file-stream.ts";
 import { jsonBody, WriterTokenLive } from "../server/http.ts";
-import { Files, Folders, FolderWake } from "../server/streams.ts";
-import { filesLink, wakeLink } from "./links.ts";
-import { filesWake } from "../server/wake.ts";
+import { Files, Folders, FolderFrontier } from "../server/streams.ts";
+import { filesLink, frontierLink } from "./links.ts";
+import { filesFrontier } from "../server/frontier.ts";
 import { objectStorage } from "./storage.ts";
 import type { Env } from "./env.ts";
 
@@ -27,7 +27,7 @@ const FolderInternal = HttpRouter.add(
 );
 
 const folderLayer = (state: DurableObjectState, env: Env) => {
-  // No local `FolderWake`: the index object owns it, and `wakeLink` reaches it.
+  // No local `FolderFrontier`: the index object owns it, and `frontierLink` reaches it.
   // The host refuses to start the object if this group also holds it.
   const storage = objectStorage(state, env, Streamsy.group(Folders, Files));
 
@@ -63,10 +63,10 @@ const FolderApp = Layer.mergeAll(
 export const folderConfiguration = {
   app: FolderApp,
   layer: folderLayer,
-  links: (env: Env) => [wakeLink.client(env.INDEX)],
+  links: (env: Env) => [frontierLink.client(env.INDEX)],
   // Durable by default: each `Files` commit writes a pending mark, so an
-  // eviction or a deploy before the alarm still produces the wake row.
-  wakeups: [ProjectionWakeup.attach(filesWake)],
+  // eviction or a deploy before the alarm still produces the frontier row.
+  wakeups: [ProjectionWakeup.attach(filesFrontier)],
 };
 
 /** Preserve the immutable blob length while streaming through workerd. */
@@ -93,7 +93,7 @@ export const fileResponse = (
 export class FolderObject extends StreamsyObject.make<
   Env,
   Layer.Success<ReturnType<typeof folderLayer>>,
-  FolderWake
+  FolderFrontier
 >(folderConfiguration) {
   // oxlint-disable-next-line effecttsgo/async-function -- Native Durable Object response streaming boundary.
   override async fetch(request: Request): Promise<Response> {

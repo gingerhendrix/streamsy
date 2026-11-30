@@ -183,7 +183,7 @@ const nudge = (
       left -= 1;
       const stream = Files.at({ folderId }).id;
 
-      const rows = yield* Schema.decodeEffect(Schema.Array(Streamsy.WakeMessage))([
+      const rows = yield* Schema.decodeEffect(Schema.Array(Streamsy.FrontierMessage))([
         {
           type: "stream",
           key: stream,
@@ -203,7 +203,7 @@ const nudge = (
 
 layer(runtime, { excludeTestServices: true })((it) => {
   it.effect(
-    "three folders hold live reads only on the registry and the wake stream; a remote write still lands",
+    "three folders hold live reads only on the registry and the frontier stream; a remote write still lands",
     () =>
       Effect.gen(function* () {
         const directory = yield* testDirectory("sync-wake-live-");
@@ -741,7 +741,7 @@ layer(runtime, { excludeTestServices: true })((it) => {
       let replayed = false;
       let resetSent = false;
 
-      // After the start, only a wake row reads a folder. The write below gives one.
+      // After the start, only a frontier row reads a folder. The write below gives one.
       const modified = SyncRemote.of({
         ...remote,
         page: (folder, offset, live) =>
@@ -805,7 +805,7 @@ layer(runtime, { excludeTestServices: true })((it) => {
 
         const modified = SyncRemote.of({
           ...remote,
-          // Two wake rows past the folder cursor, after the start: each reads the folder once.
+          // Two frontier rows past the folder cursor, after the start: each reads the folder once.
           wake: nudge(remote, state, "daily/demo", 2),
           page: (folder, offset, live) =>
             Effect.gen(function* () {

@@ -47,7 +47,7 @@ const pillars = [
     icon: Radio,
     title: "Typed Streams",
     description:
-      "Declare byte, JSON, Durable State, and wake streams with Effect Schema, conditional appends, and native forks.",
+      "Declare byte, JSON, Durable State, and frontier streams with Effect Schema, conditional appends, and native forks.",
     href: "/docs/streams/declare",
   },
   {

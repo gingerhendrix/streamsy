@@ -38,7 +38,7 @@ import {
 } from "./failure.ts";
 import { triggersOf } from "./triggers.ts";
 import { storageFault } from "./storage-fault.ts";
-import type { WakeOutput } from "./wake.ts";
+import type { FrontierStream } from "./frontier-projection.ts";
 import { CheckpointStore } from "./checkpoint-store.ts";
 import { createOutputs } from "./outputs.ts";
 import { GenerationOutputs } from "./per-generation.ts";
@@ -62,7 +62,7 @@ export const deferDelay = (attempts: number): number =>
 
 export interface RunnerOptions<BE, BR> {
   readonly bindings?: Effect.Effect<ReadonlyArray<DecodedParams>, BE, BR>;
-  readonly triggers?: ReadonlyArray<WakeOutput<{}>> | undefined;
+  readonly triggers?: ReadonlyArray<FrontierStream<{}>> | undefined;
   /** Units for each binding in one run. Default 100. */
   readonly limit?: number | undefined;
   /** Keep a pending mark for each binding in the storage owner. Default false. */

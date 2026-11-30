@@ -4,7 +4,7 @@ import { SqlClient } from "effect/sql";
 import { Streamsy } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import { Commit, Projection } from "@streamsy/projection";
-import { Accepted, CommandChanges, Commands, type Request } from "./streams.ts";
+import { CommandFrontier, CommandChanges, Commands, type Request } from "./streams.ts";
 import { Storage } from "./host.ts";
 
 /** The request ledger is small here; a production ledger needs a retention policy. */
@@ -16,7 +16,7 @@ const requested = Projection.fold({
   fold: (keys, { item }) => Array.append(keys, item.key),
 });
 
-export const commandChanges = Projection.wake({
+export const commandChanges = Projection.frontier({
   id: "command-changes",
   params: {},
   input: Commands,
@@ -27,7 +27,7 @@ export const perform = Projection.process({
   id: "perform-commands",
   params: {},
   inputs: { commands: Commands },
-  frontier: Accepted,
+  frontier: CommandFrontier,
   commit: Commit.transaction,
   process: (batch) =>
     Effect.gen(function* () {
@@ -52,8 +52,8 @@ export const submit = (request: Request) =>
         }),
     });
 
-    yield* Streamsy.awaitWake(
-      Accepted,
+    yield* Streamsy.awaitFrontier(
+      CommandFrontier,
       {},
       {
         stream: Commands.at({}).id,
@@ -64,9 +64,10 @@ export const submit = (request: Request) =>
     return receipt;
   });
 
-const local = Protocol.bind(Storage, Streamsy.group(Commands, CommandChanges, Accepted)).pipe(
-  Layer.provideMerge(Storage),
-);
+const local = Protocol.bind(
+  Storage,
+  Streamsy.group(Commands, CommandChanges, CommandFrontier),
+).pipe(Layer.provideMerge(Storage));
 
 const host = Layer.mergeAll(
   Projection.attach(commandChanges, { durable: true }),
@@ -78,12 +79,12 @@ const flow = Effect.gen(function* () {
   yield* sql`CREATE TABLE results (request_key TEXT PRIMARY KEY, result TEXT NOT NULL)`;
   yield* (yield* Commands).create({});
   yield* (yield* CommandChanges).create({});
-  yield* (yield* Accepted).create({});
+  yield* (yield* CommandFrontier).create({});
   const first = yield* submit({ key: "caller-1/request-1", text: "hello" });
   const repeated = yield* submit({ key: "caller-1/request-1", text: "hello" });
   const results = yield* sql<{ request_key: string; result: string }>`SELECT * FROM results`;
   const requests = (yield* (yield* Commands).collect({})).items;
-  const receipts = (yield* (yield* Accepted).collect({})).items;
+  const receipts = (yield* (yield* CommandFrontier).collect({})).items;
 
   if (
     !first.appended ||

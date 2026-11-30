@@ -203,7 +203,7 @@ export const entriesLink = ObjectLink.make({
 
 Every internal link uses a `/__` prefix. The Worker rejects any public request to `/__*` with 404, so only Durable Object stubs can reach them.
 
-A commit in `DoomGames` cannot wake a projection in `DoomReplay` directly. Instead, `DoomGames` attaches `frameWake` (`Projection.wake` in `src/projection/frame-wake.ts`) with concurrency 8. Up to eight sibling forks in the same family can wake their replay objects in parallel.
+A commit in `DoomGames` cannot wake a projection in `DoomReplay` directly. Instead, `DoomGames` attaches `frameWake` (`Projection.frontier` in `src/projection/frame-wake.ts`) with concurrency 8. Up to eight sibling forks in the same family can wake their replay objects in parallel.
 
 ```ts title="apps/host-cloudflare/games-object.ts"
 export const gamesHost = (concurrency = SIBLING_REPLAYS_WOKEN_CONCURRENTLY) =>

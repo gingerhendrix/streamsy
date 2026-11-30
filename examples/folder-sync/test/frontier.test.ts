@@ -5,8 +5,8 @@ import { Effect, Layer, Record, Schedule, Schema } from "effect";
 import { FileIndexLive } from "../server/file-index.ts";
 import { FolderStore, FolderStoreLive, Initialise } from "../server/folder-store.ts";
 import { sqliteHost } from "../server/storage.ts";
-import { Files, FolderWake } from "../server/streams.ts";
-import { WakeLive } from "../server/wake.ts";
+import { Files, FolderFrontier } from "../server/streams.ts";
+import { FrontierLive } from "../server/frontier.ts";
 import { storedText } from "./content.ts";
 
 class NotReady extends Schema.TaggedError<NotReady, { readonly brand: unique symbol }>()(
@@ -23,19 +23,19 @@ const until = <A, E, R>(read: Effect.Effect<A, E, R>, ready: (value: A) => boole
     }),
   );
 
-const graph = Layer.mergeAll(Initialise, FolderStoreLive, FileIndexLive, WakeLive).pipe(
+const graph = Layer.mergeAll(Initialise, FolderStoreLive, FileIndexLive, FrontierLive).pipe(
   Layer.provideMerge(sqliteHost(":memory:")),
 );
 
-/** The wake rows by source stream id, as `stream -> offset`. */
+/** The frontier rows by source stream id, as `stream -> offset`. */
 const rows = Effect.gen(function* () {
-  const { items } = yield* (yield* FolderWake).collect({});
-  const state = DurableState.materialize(DurableState.materialized(FolderWake), items);
+  const { items } = yield* (yield* FolderFrontier).collect({});
+  const state = DurableState.materialize(DurableState.materialized(FolderFrontier), items);
 
   return Record.map(Record.fromEntries(state.rows.stream), (row) => row.offset);
 });
 
-const write = Effect.fn("WakeTest.write")(function* (folderId: string, path: string) {
+const write = Effect.fn("FrontierTest.write")(function* (folderId: string, path: string) {
   yield* (yield* FolderStore).commit(folderId, path, {
     ...(yield* storedText(`${folderId}/${path}`)),
     txid: `${folderId}/${path}`,
@@ -47,34 +47,36 @@ const write = Effect.fn("WakeTest.write")(function* (folderId: string, path: str
 });
 
 layer(graph, { excludeTestServices: true })((it) => {
-  it.effect("the host creates the empty wake stream at start, before any folder write", () =>
+  it.effect("the host creates the empty frontier stream at start, before any folder write", () =>
     Effect.gen(function* () {
       expect(yield* rows).toEqual({});
     }),
   );
 
-  it.effect("a file write gives a wake row with the new tail; a second folder a second row", () =>
-    Effect.gen(function* () {
-      const store = yield* FolderStore;
-      yield* store.create("wake/a", "A", "create-a");
-      const first = yield* write("wake/a", "one.md");
-      const a = Files.at({ folderId: "wake/a" }).id;
+  it.effect(
+    "a file write gives a frontier row with the new tail; a second folder a second row",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* FolderStore;
+        yield* store.create("wake/a", "A", "create-a");
+        const first = yield* write("wake/a", "one.md");
+        const a = Files.at({ folderId: "wake/a" }).id;
 
-      yield* until(rows, (current) => current[a] === first);
+        yield* until(rows, (current) => current[a] === first);
 
-      const second = yield* write("wake/a", "two.md");
-      yield* until(rows, (current) => current[a] === second);
+        const second = yield* write("wake/a", "two.md");
+        yield* until(rows, (current) => current[a] === second);
 
-      yield* store.create("wake/b", "B", "create-b");
-      const other = yield* write("wake/b", "one.md");
-      const b = Files.at({ folderId: "wake/b" }).id;
-      const both = yield* until(rows, (current) => current[b] === other);
+        yield* store.create("wake/b", "B", "create-b");
+        const other = yield* write("wake/b", "one.md");
+        const b = Files.at({ folderId: "wake/b" }).id;
+        const both = yield* until(rows, (current) => current[b] === other);
 
-      expect(both).toEqual({ [a]: second, [b]: other });
-    }),
+        expect(both).toEqual({ [a]: second, [b]: other });
+      }),
   );
 
-  it.effect("a folder id at the 249-byte limit gets its wake row", () =>
+  it.effect("a folder id at the 249-byte limit gets its frontier row", () =>
     Effect.gen(function* () {
       // 83 code units and 249 UTF-8 bytes: the wake producer id has 527 characters.
       const folderId = "雪".repeat(83);

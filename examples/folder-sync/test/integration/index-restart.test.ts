@@ -3,9 +3,9 @@ import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Array, Effect, Layer, Schedule, Schema } from "effect";
 import { CheckpointStore, Projection } from "@streamsy/projection";
-import { Files, FolderWake } from "../../server/streams.ts";
+import { Files, FolderFrontier } from "../../server/streams.ts";
 import { initialiseSearch, search } from "../../server/search-index.ts";
-import { filesWake } from "../../server/wake.ts";
+import { filesFrontier } from "../../server/frontier.ts";
 import { FileIndex, FileIndexLive } from "../../server/file-index.ts";
 import { FolderStore, FolderStoreLive, Initialise } from "../../server/folder-store.ts";
 import { sqliteHost } from "../../server/storage.ts";
@@ -30,7 +30,7 @@ const until = <A, E, R>(read: Effect.Effect<A, E, R>, ready: (value: A) => boole
 const graph = (filename: string) =>
   Layer.merge(FolderStoreLive, FileIndexLive).pipe(
     Layer.provideMerge(
-      Projection.attach(search, { durable: true, triggers: [FolderWake] }).pipe(
+      Projection.attach(search, { durable: true, triggers: [FolderFrontier] }).pipe(
         Layer.provide(Layer.effectDiscard(initialiseSearch)),
       ),
     ),
@@ -50,7 +50,7 @@ layer(BunServices.layer, { excludeTestServices: true })((it) => {
           );
 
           yield* Effect.gen(function* () {
-            // No search runner exists: only the wake row records the request.
+            // No search runner exists: only the frontier row records the request.
             const store = yield* FolderStore;
             yield* store.create("dirty", "Dirty", "create");
             yield* store.commit("dirty", "a", {
@@ -59,7 +59,7 @@ layer(BunServices.layer, { excludeTestServices: true })((it) => {
               author: "test",
               parent: null,
             });
-            yield* Projection.run(filesWake.at({ folderId: "dirty" }));
+            yield* Projection.run(filesFrontier.at({ folderId: "dirty" }));
           }).pipe(Effect.provideContext(context));
         }),
       );
@@ -81,7 +81,7 @@ layer(BunServices.layer, { excludeTestServices: true })((it) => {
           const context = yield* Layer.build(storage);
           yield* Effect.gen(function* () {
             yield* (yield* Files).remove({ folderId: "dirty" });
-            yield* Projection.run(filesWake.at({ folderId: "dirty" }));
+            yield* Projection.run(filesFrontier.at({ folderId: "dirty" }));
           }).pipe(Effect.provideContext(context));
         }),
       );

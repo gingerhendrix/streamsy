@@ -174,7 +174,7 @@ export const createOutput = (
 
 export interface BoundOutputs<R> extends GenerationOutputBindings, RoutedOutputBindings<R> {
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, R>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.WakeEvent, R>;
+  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, R>;
 }
 
 export const boundOutputs = <R>(bound: BoundOutputs<R>) =>

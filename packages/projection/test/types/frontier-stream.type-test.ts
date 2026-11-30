@@ -1,15 +1,19 @@
 import { Effect, Schema } from "effect";
 import { Streamsy } from "@streamsy/core";
-import { Commit, Projection, type AttachOptions, type WakeOutput } from "@streamsy/projection";
+import { Commit, Projection, type AttachOptions, type FrontierStream } from "@streamsy/projection";
 
 class Source extends Streamsy.json<Source>()("AcceptedTypes/Source", "source", {
   params: {},
   schema: Schema.Finite,
 }) {}
 
-class Accepted extends Streamsy.wake<Accepted>()("AcceptedTypes/Wake", "accepted/:id", {
-  params: { id: Schema.String },
-}) {}
+class Accepted extends Streamsy.frontierStream<Accepted>()(
+  "FrontierStreamTypes/Accepted",
+  "accepted/:id",
+  {
+    params: { id: Schema.String },
+  },
+) {}
 
 const bound = Projection.fold({
   id: "types",
@@ -35,7 +39,7 @@ Projection.process({
   params: { id: Schema.FiniteFromString },
   inputs: {},
   commit: Commit.transaction,
-  // @ts-expect-error accepted params retain their decoded type
+  // @ts-expect-error frontier stream params retain their decoded type
   frontier: Accepted,
   process: () => Effect.void,
 });
@@ -45,12 +49,12 @@ Projection.process({
   params: {},
   inputs: {},
   commit: Commit.transaction,
-  // @ts-expect-error accepted requires wake collections
+  // @ts-expect-error a frontier stream requires frontier stream collections
   frontier: Source,
   process: () => Effect.void,
 });
 
-// @ts-expect-error accepted requires an explicit supported commit strategy
+// @ts-expect-error a frontier stream requires an explicit supported commit strategy
 Projection.fold({
   id: "missing-commit",
   params: { id: Schema.String },
@@ -65,26 +69,30 @@ Projection.fold({
   params: { id: Schema.String },
   inputs: { source: Source },
   frontier: Accepted,
-  // @ts-expect-error checkpoint does not publish accepted rows
+  // @ts-expect-error checkpoint does not publish frontier rows
   commit: Commit.checkpoint,
   state: { schema: Schema.Finite, initial: 0 },
   fold: (state) => state,
 });
 
-class FixedWake extends Streamsy.wake<FixedWake>()("AcceptedTypes/FixedWake", "fixed-wake", {
-  params: {},
-}) {}
+class FixedFrontier extends Streamsy.frontierStream<FixedFrontier>()(
+  "AcceptedTypes/FixedFrontier",
+  "fixed-wake",
+  {
+    params: {},
+  },
+) {}
 
-export const fixedWake: WakeOutput<{}> = FixedWake;
+export const fixedFrontier: FrontierStream<{}> = FixedFrontier;
 
-export const parameterizedWake: WakeOutput<{ readonly id: string }> = Accepted;
+export const parameterizedFrontier: FrontierStream<{ readonly id: string }> = Accepted;
 
-export const triggers: AttachOptions = { triggers: [fixedWake] };
+export const triggers: AttachOptions = { triggers: [fixedFrontier] };
 
 export const invalidTriggers: AttachOptions = {
   // @ts-expect-error triggers must resolve without params
   triggers: [Accepted],
 };
 
-// @ts-expect-error JSON declarations are not wake outputs
-export const invalidWake: WakeOutput = Source;
+// @ts-expect-error JSON declarations are not frontier streams
+export const invalidFrontier: FrontierStream = Source;

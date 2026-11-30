@@ -20,7 +20,7 @@ class Notes extends Streamsy.json<Notes>()("ObjectLinks/Notes", "notes/:user", {
   schema: Schema.String,
 }) {}
 
-class Inbox extends Streamsy.wake<Inbox>()("ObjectLinks/Inbox", "inbox/:user", {
+class Inbox extends Streamsy.frontierStream<Inbox>()("ObjectLinks/Inbox", "inbox/:user", {
   params: { user: Schema.String },
 }) {}
 
@@ -237,53 +237,57 @@ baseIt("ObjectLink.make refuses a prefix outside the reserved /__ space", () => 
   ).toThrow(RangeError);
 });
 
-baseIt.live("link routes answer 405 for each method above the access, for wake streams too", () =>
-  Effect.gen(function* () {
-    const statuses = (access: "read" | "append" | "full") =>
-      Effect.gen(function* () {
-        const mount = ObjectLink.make({
-          group: Streamsy.group(Notes, Inbox),
-          prefix: "/__link",
-          placement,
-          access,
-        });
+baseIt.live(
+  "link routes answer 405 for each method above the access, for frontier streams too",
+  () =>
+    Effect.gen(function* () {
+      const statuses = (access: "read" | "append" | "full") =>
+        Effect.gen(function* () {
+          const mount = ObjectLink.make({
+            group: Streamsy.group(Notes, Inbox),
+            prefix: "/__link",
+            placement,
+            access,
+          });
 
-        const web = HttpRouter.toWebHandler(
-          mount.routes.pipe(Layer.provideMerge(MemoryStorage.layer(Streamsy.group(Notes, Inbox)))),
-          { disableLogger: true },
-        );
-
-        yield* Effect.addFinalizer(() => Effect.promise(() => web.dispose()));
-
-        const send = (method: string, path: string) =>
-          Effect.promise(() =>
-            web
-              .handler(new Request(`https://streamsy.internal/__link/${path}`, { method }))
-              .then((response) => response.status),
+          const web = HttpRouter.toWebHandler(
+            mount.routes.pipe(
+              Layer.provideMerge(MemoryStorage.layer(Streamsy.group(Notes, Inbox))),
+            ),
+            { disableLogger: true },
           );
 
-        return {
-          notesPost: yield* send("POST", "notes/ann"),
-          inboxPost: yield* send("POST", "inbox/ann"),
-          notesPut: yield* send("PUT", "notes/ann"),
-          inboxPut: yield* send("PUT", "inbox/ann"),
-        };
+          yield* Effect.addFinalizer(() => Effect.promise(() => web.dispose()));
+
+          const send = (method: string, path: string) =>
+            Effect.promise(() =>
+              web
+                .handler(new Request(`https://streamsy.internal/__link/${path}`, { method }))
+                .then((response) => response.status),
+            );
+
+          return {
+            notesPost: yield* send("POST", "notes/ann"),
+            inboxPost: yield* send("POST", "inbox/ann"),
+            notesPut: yield* send("PUT", "notes/ann"),
+            inboxPut: yield* send("PUT", "inbox/ann"),
+          };
+        });
+
+      expect(yield* statuses("read")).toEqual({
+        notesPost: 405,
+        inboxPost: 405,
+        notesPut: 405,
+        inboxPut: 405,
       });
 
-    expect(yield* statuses("read")).toEqual({
-      notesPost: 405,
-      inboxPost: 405,
-      notesPut: 405,
-      inboxPut: 405,
-    });
+      const append = yield* statuses("append");
+      expect([append.notesPut, append.inboxPut]).toEqual([405, 405]);
+      expect([append.notesPost, append.inboxPost]).not.toContain(405);
 
-    const append = yield* statuses("append");
-    expect([append.notesPut, append.inboxPut]).toEqual([405, 405]);
-    expect([append.notesPost, append.inboxPost]).not.toContain(405);
-
-    const full = yield* statuses("full");
-    expect([full.notesPost, full.inboxPost, full.notesPut, full.inboxPut]).not.toContain(405);
-  }),
+      const full = yield* statuses("full");
+      expect([full.notesPost, full.inboxPost, full.notesPut, full.inboxPut]).not.toContain(405);
+    }),
 );
 
 baseIt.live("an own layer uses a linked stream at start, and builds the link once", () =>

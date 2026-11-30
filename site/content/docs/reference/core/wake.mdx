@@ -11,11 +11,11 @@ import type { Context, Data, Schema, Stream } from "effect";
 
 A wake stream is a Durable State stream with one row for each source stream in a family. Each row holds the tail of its source after the last write, so a client follows one wake stream and reads only the sources that moved past its saved cursors. These members belong to the [`Streamsy`](/docs/reference/core/streamsy) namespace.
 
-A wake declaration names no sources. `Projection.wake` from `@streamsy/projection` writes the rows: it links one source stream to one wake stream. For a host that runs `Projection.wake`, see [Projections on Cloudflare](/docs/servers/cloudflare/alarms#projections).
+A wake declaration names no sources. `Projection.frontier` from `@streamsy/projection` writes the rows: it links one source stream to one wake stream. For a host that runs `Projection.frontier`, see [Projections on Cloudflare](/docs/servers/cloudflare/alarms#projections).
 
 ## Functions
 
-### `Streamsy.wake`
+### `Streamsy.frontierStream`
 
 ```ts
 // ---cut-start---
@@ -31,27 +31,31 @@ declare function wake<Self>(): <
   name: Name,
   template: Template,
   options: { readonly params: C & StreamRoute.ExactTemplateParams<Template, C> },
-) => Streamsy.StateClass<Self, Name, Template, C, Streamsy.WakeCollections>;
+) => Streamsy.StateClass<Self, Name, Template, C, Streamsy.FrontierStreamCollections>;
 // ---cut-after---
-same<typeof wake, typeof Streamsy.wake>(true);
+same<typeof wake, typeof Streamsy.frontierStream>(true);
 ```
 
-`wake` declares a wake stream class. It calls [`Streamsy.state`](/docs/reference/core/streamsy#streamsystate) with `wakeCollections` as the collections, so the class has the normal State service, including `create`, `append`, `remove`, `read`, `follow`, and `collect`.
+`wake` declares a wake stream class. It calls [`Streamsy.state`](/docs/reference/core/streamsy#streamsystate) with `frontierStreamCollections` as the collections, so the class has the normal State service, including `create`, `append`, `remove`, `read`, `follow`, and `collect`.
 
 ```ts
 import { Schema } from "effect";
 import { Streamsy } from "@streamsy/core";
 
-class UserWake extends Streamsy.wake<UserWake>()("App/UserWake", "users/:user/wake", {
-  params: { user: Schema.String },
-}) {}
+class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
+  "App/UserFrontier",
+  "users/:user/wake",
+  {
+    params: { user: Schema.String },
+  },
+) {}
 ```
 
 The rules for `name`, `template`, and `params` are the same as for [`Streamsy.json`](/docs/reference/core/streamsy#streamsyjson). A wake stream on another storage owner must exist before a projection appends to it, so that owner creates the wake stream when it starts.
 
-`wakeActions` compares each row offset with a saved cursor, so it assumes that the offsets of a source stream only grow. Do not create a stream again under the id of a removed or expired stream. The new stream starts at a lower offset, and a client with a saved cursor for the old stream skips its items.
+`frontierActions` compares each row offset with a saved cursor, so it assumes that the offsets of a source stream only grow. Do not create a stream again under the id of a removed or expired stream. The new stream starts at a lower offset, and a client with a saved cursor for the old stream skips its items.
 
-### `Streamsy.followWake`
+### `Streamsy.followFrontier`
 
 ```ts
 // ---cut-start---
@@ -59,36 +63,40 @@ import type { Context, Stream } from "effect";
 import { Streamsy, type FollowFailure } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare function followWake<Self, P>(
-  declaration: Context.Key<Self, Streamsy.Api<P, Streamsy.WakeEvent>>,
+declare function followFrontier<Self, P>(
+  declaration: Context.Key<Self, Streamsy.Api<P, Streamsy.FrontierEvent>>,
   params: P,
-  options: Streamsy.FollowWakeOptions,
-): Stream.Stream<Streamsy.WakeBatch, FollowFailure, Self>;
+  options: Streamsy.FollowFrontierOptions,
+): Stream.Stream<Streamsy.FrontierBatch, FollowFailure, Self>;
 // ---cut-after---
-same<typeof followWake, typeof Streamsy.followWake>(true);
+same<typeof followFrontier, typeof Streamsy.followFrontier>(true);
 ```
 
-`followWake` follows the wake stream `params` of `declaration` from `options.from`, and emits one `WakeBatch` for each batch that it reads. It calls [`wakeActions`](#streamsywakeactions) on each batch and carries an open snapshot from one batch to the next. It reads no source stream.
+`followFrontier` follows the wake stream `params` of `declaration` from `options.from`, and emits one `FrontierBatch` for each batch that it reads. It calls [`frontierActions`](#streamsyfrontieractions) on each batch and carries an open snapshot from one batch to the next. It reads no source stream.
 
-`followWake` reads `options.cursors` again for each batch, so you can update the map as you read the sources. Save each source cursor first and the wake cursor `offset` last. When the process stops between the two, the next run reads the same rows again, and `wakeActions` skips each source whose saved cursor already reaches the row offset.
+`followFrontier` reads `options.cursors` again for each batch, so you can update the map as you read the sources. Save each source cursor first and the wake cursor `offset` last. When the process stops between the two, the next run reads the same rows again, and `frontierActions` skips each source whose saved cursor already reaches the row offset.
 
 ```ts
 // @filename: wake.ts
 import { Schema } from "effect";
 import { Streamsy } from "@streamsy/core";
-export class UserWake extends Streamsy.wake<UserWake>()("App/UserWake", "users/:user/wake", {
-  params: { user: Schema.String },
-}) {}
+export class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
+  "App/UserFrontier",
+  "users/:user/wake",
+  {
+    params: { user: Schema.String },
+  },
+) {}
 // @filename: index.ts
 // ---cut---
 import { Streamsy, type StreamId } from "@streamsy/core";
-import { UserWake } from "./wake.ts";
+import { UserFrontier } from "./wake.ts";
 
 const cursors = new Map<StreamId, string>();
-const batches = Streamsy.followWake(UserWake, { user: "ann" }, { from: "-1", cursors });
+const batches = Streamsy.followFrontier(UserFrontier, { user: "ann" }, { from: "-1", cursors });
 ```
 
-### `Streamsy.awaitWake`
+### `Streamsy.awaitFrontier`
 
 ```ts
 // ---cut-start---
@@ -96,38 +104,38 @@ import type { Context, Effect } from "effect";
 import { Streamsy, type FollowFailure, type StreamAddress } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare function awaitWake<Self, P, C extends StreamAddress.Collections>(
+declare function awaitFrontier<Self, P, C extends StreamAddress.Collections>(
   declaration: Context.Key<Self, Streamsy.Api<P, StreamAddress.CollectionsEvent<C>>> & {
     readonly collections: C;
   },
   params: P,
   target: { readonly stream: string; readonly offset: string },
-  options?: Streamsy.AwaitWakeOptions,
+  options?: Streamsy.AwaitFrontierOptions,
 ): Effect.Effect<void, FollowFailure, Self>;
 // ---cut-after---
-same<typeof awaitWake, typeof Streamsy.awaitWake>(true);
+same<typeof awaitFrontier, typeof Streamsy.awaitFrontier>(true);
 ```
 
-Wait for the source row to reach the requested offset under core `compare`. `declaration` is a wake class or any State class with one `Streamsy.frontier` collection, found by schema identity; the other collections are read and skipped. Any other class throws a `RangeError`. The helper catches up before checking, respecting resets, removals and snapshot controls across history pages. It uses the wake service over local or remote storage. `AwaitWakeOptions` is `Omit<Streamsy.FollowWakeOptions, "cursors">`: pass `from` to resume after a saved wake cursor, plus any `Streams.FollowOptions` except `offset`. Without `from`, each call reads the wake stream from the start. A saved cursor skips earlier rows, so the target must be observed after that cursor. Callers choose their own `Effect.timeout`; a closed wake stream without a matching row leaves the wait pending. See [Accepted stream](/docs/projections/accepted).
+Wait for the source row to reach the requested offset under core `compare`. `declaration` is a wake class or any State class with one `Streamsy.frontier` collection, found by schema identity; the other collections are read and skipped. Any other class throws a `RangeError`. The helper catches up before checking, respecting resets, removals and snapshot controls across history pages. It uses the wake service over local or remote storage. `AwaitFrontierOptions` is `Omit<Streamsy.FollowFrontierOptions, "cursors">`: pass `from` to resume after a saved wake cursor, plus any `Streams.FollowOptions` except `offset`. Without `from`, each call reads the wake stream from the start. A saved cursor skips earlier rows, so the target must be observed after that cursor. Callers choose their own `Effect.timeout`; a closed wake stream without a matching row leaves the wait pending. See [Accepted stream](/docs/projections/accepted).
 
-### `Streamsy.wakeActions`
+### `Streamsy.frontierActions`
 
 ```ts
 // ---cut-start---
 import { Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare function wakeActions(
-  events: ReadonlyArray<Streamsy.WakeEvent>,
-  options: Streamsy.WakeActionsOptions,
-): Streamsy.WakeActions;
+declare function frontierActions(
+  events: ReadonlyArray<Streamsy.FrontierEvent>,
+  options: Streamsy.FrontierActionsOptions,
+): Streamsy.FrontierActions;
 // ---cut-after---
-same<typeof wakeActions, typeof Streamsy.wakeActions>(true);
+same<typeof frontierActions, typeof Streamsy.frontierActions>(true);
 ```
 
-`wakeActions` returns the actions for a batch of wake events. It reads no stream and changes none of its inputs. A client with its own HTTP reader decodes each page with [`WakeMessage`](#streamsywakemessage) and calls `wakeActions` directly. Pass the returned `snapshot` to the call for the next page.
+`frontierActions` returns the actions for a batch of wake events. It reads no stream and changes none of its inputs. A client with its own HTTP reader decodes each page with [`FrontierMessage`](#streamsyfrontiermessage) and calls `frontierActions` directly. Pass the returned `snapshot` to the call for the next page.
 
-`wakeActions` applies these rules, in event order:
+`frontierActions` applies these rules, in event order:
 
 - It collapses the rows of one stream in the batch to one item, at the position of the last row for that stream. The one exception is a delete and then an upsert, below.
 - An upsert gives `Dirty` when the row `offset` sorts after the saved cursor of the stream, or when the row has `closed`. The saved cursor is the entry in `cursors`, or `-1` when the map has none.
@@ -139,21 +147,21 @@ A `snapshot-end` with no open snapshot gives no item.
 
 ## Rows and messages
 
-### `Streamsy.wakeCollections`
+### `Streamsy.frontierStreamCollections`
 
 ```ts
 // ---cut-start---
 import { Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare const wakeCollections: {
+declare const frontierStreamCollections: {
   readonly stream: typeof Streamsy.frontier;
 };
 // ---cut-after---
-same<typeof wakeCollections, typeof Streamsy.wakeCollections>(true);
+same<typeof frontierStreamCollections, typeof Streamsy.frontierStreamCollections>(true);
 ```
 
-`wakeCollections` holds the only collection of every wake stream. Its State `type` is `stream`, and its key is the `stream` field of the row. A class from [`Streamsy.wake`](#streamsywake) has `wakeCollections` as its `collections`.
+`frontierStreamCollections` holds the only collection of every wake stream. Its State `type` is `stream`, and its key is the `stream` field of the row. A class from [`Streamsy.frontierStream`](#streamsyfrontierstream) has `frontierStreamCollections` as its `collections`.
 
 Each row is a [`Streamsy.Frontier`](/docs/reference/core/streamsy#streamsyfrontier-and-streamsyfrontier): the latest known state of a source stream.
 
@@ -165,35 +173,35 @@ Each row is a [`Streamsy.Frontier`](/docs/reference/core/streamsy#streamsyfronti
 
 A row lags its source by one projection pass, because only the projection writes the row. A write to the source alone writes no row.
 
-### `Streamsy.WakeCollections`
+### `Streamsy.FrontierStreamCollections`
 
 ```ts
 // ---cut-start---
 import { Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-type WakeCollections = typeof Streamsy.wakeCollections;
+type FrontierStreamCollections = typeof Streamsy.frontierStreamCollections;
 // ---cut-after---
-same<WakeCollections, Streamsy.WakeCollections>(true);
+same<FrontierStreamCollections, Streamsy.FrontierStreamCollections>(true);
 ```
 
-`WakeCollections` is the type of [`wakeCollections`](#streamsywakecollections).
+`FrontierStreamCollections` is the type of [`frontierStreamCollections`](#streamsyfrontierstreamcollections).
 
-### `Streamsy.WakeEvent`
+### `Streamsy.FrontierEvent`
 
 ```ts
 // ---cut-start---
 import { Streamsy, StreamAddress } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-type WakeEvent = StreamAddress.CollectionsEvent<Streamsy.WakeCollections>;
+type FrontierEvent = StreamAddress.CollectionsEvent<Streamsy.FrontierStreamCollections>;
 // ---cut-after---
-same<WakeEvent, Streamsy.WakeEvent>(true);
+same<FrontierEvent, Streamsy.FrontierEvent>(true);
 ```
 
-`WakeEvent` is an item of a wake stream: a change to a `Streamsy.Frontier` row, or a State control message. See [`StreamAddress.CollectionsEvent`](/docs/reference/core/stream-address#streamaddresscollectionsevent).
+`FrontierEvent` is an item of a wake stream: a change to a `Streamsy.Frontier` row, or a State control message. See [`StreamAddress.CollectionsEvent`](/docs/reference/core/stream-address#streamaddresscollectionsevent).
 
-### `Streamsy.WakeMessage`
+### `Streamsy.FrontierMessage`
 
 ```ts
 // ---cut-start---
@@ -201,26 +209,26 @@ import type { Schema } from "effect";
 import { Streamsy, StreamAddress } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare const WakeMessage: Schema.Codec<
-  Streamsy.WakeEvent,
-  StreamAddress.CollectionsEncodedEvent<Streamsy.WakeCollections>
+declare const FrontierMessage: Schema.Codec<
+  Streamsy.FrontierEvent,
+  StreamAddress.CollectionsEncodedEvent<Streamsy.FrontierStreamCollections>
 >;
 // ---cut-after---
-same<typeof WakeMessage, typeof Streamsy.WakeMessage>(true);
+same<typeof FrontierMessage, typeof Streamsy.FrontierMessage>(true);
 ```
 
-`WakeMessage` is the codec of a wake stream message: a `stream` change or a State control message. A client that reads raw JSON pages decodes each message with it, in place of a typed service.
+`FrontierMessage` is the codec of a wake stream message: a `stream` change or a State control message. A client that reads raw JSON pages decodes each message with it, in place of a typed service.
 
 ```ts
 import { Schema } from "effect";
 import { Streamsy } from "@streamsy/core";
 
-const decodePage = Schema.decodeUnknownEffect(Schema.Array(Streamsy.WakeMessage));
+const decodePage = Schema.decodeUnknownEffect(Schema.Array(Streamsy.FrontierMessage));
 ```
 
 ## Actions
 
-### `Streamsy.WakeItem`
+### `Streamsy.FrontierItem`
 
 ```ts
 // ---cut-start---
@@ -228,7 +236,7 @@ import type { Data } from "effect";
 import { Streamsy, type StreamId } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-type WakeItem = Data.TaggedEnum<{
+type FrontierItem = Data.TaggedEnum<{
   Dirty: {
     readonly stream: StreamId;
     readonly from: string;
@@ -240,13 +248,13 @@ type WakeItem = Data.TaggedEnum<{
   Snapshot: { readonly streams: ReadonlySet<StreamId> };
 }>;
 
-declare const WakeItem: Data.TaggedEnum.Constructor<Streamsy.WakeItem>;
+declare const FrontierItem: Data.TaggedEnum.Constructor<Streamsy.FrontierItem>;
 // ---cut-after---
-same<WakeItem, Streamsy.WakeItem>(true);
-same<typeof WakeItem, typeof Streamsy.WakeItem>(true);
+same<FrontierItem, Streamsy.FrontierItem>(true);
+same<typeof FrontierItem, typeof Streamsy.FrontierItem>(true);
 ```
 
-`WakeItem` is an action for the consumer of a wake stream. The value `Streamsy.WakeItem` holds a constructor for each tag, and `$is` and `$match`.
+`FrontierItem` is an action for the consumer of a wake stream. The value `Streamsy.FrontierItem` holds a constructor for each tag, and `$is` and `$match`.
 
 | Tag        | Action                                                                   |
 | ---------- | ------------------------------------------------------------------------ |
@@ -257,25 +265,25 @@ same<typeof WakeItem, typeof Streamsy.WakeItem>(true);
 
 `closed` on `Dirty` is `true` when the row says that the source stream is closed.
 
-### `Streamsy.WakeBatch`
+### `Streamsy.FrontierBatch`
 
 ```ts
 // ---cut-start---
 import { Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-interface WakeBatch {
-  readonly items: ReadonlyArray<Streamsy.WakeItem>;
+interface FrontierBatch {
+  readonly items: ReadonlyArray<Streamsy.FrontierItem>;
   readonly offset: string;
   readonly upToDate: boolean;
 }
 // ---cut-after---
-same<WakeBatch, Streamsy.WakeBatch>(true);
+same<FrontierBatch, Streamsy.FrontierBatch>(true);
 ```
 
-`WakeBatch` holds the actions of a batch of the wake stream. [`followWake`](#streamsyfollowwake) emits one for each batch that it reads. `offset` is the `nextOffset` of that batch. Save it as the wake cursor after you handle every item. `upToDate` is `true` when the batch reached the tail of the wake stream.
+`FrontierBatch` holds the actions of a batch of the wake stream. [`followFrontier`](#streamsyfollowfrontier) emits one for each batch that it reads. `offset` is the `nextOffset` of that batch. Save it as the wake cursor after you handle every item. `upToDate` is `true` when the batch reached the tail of the wake stream.
 
-### `Streamsy.FollowWakeOptions`
+### `Streamsy.FollowFrontierOptions`
 
 ```ts
 // ---cut-start---
@@ -283,56 +291,56 @@ import { Streamsy, type StreamId } from "@streamsy/core";
 import type { Streams } from "@streamsy/core/protocol";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-interface FollowWakeOptions extends Omit<Streams.FollowOptions, "offset"> {
+interface FollowFrontierOptions extends Omit<Streams.FollowOptions, "offset"> {
   readonly from?: string;
   readonly cursors: ReadonlyMap<StreamId, string>;
 }
 // ---cut-after---
-same<FollowWakeOptions, Streamsy.FollowWakeOptions>(true);
+same<FollowFrontierOptions, Streamsy.FollowFrontierOptions>(true);
 ```
 
-`FollowWakeOptions` holds the options of [`followWake`](#streamsyfollowwake). It takes the follow options of a stream, such as `retry`, with `from` in place of `offset`.
+`FollowFrontierOptions` holds the options of [`followFrontier`](#streamsyfollowfrontier). It takes the follow options of a stream, such as `retry`, with `from` in place of `offset`.
 
-| Field     | Meaning                                                                                 |
-| --------- | --------------------------------------------------------------------------------------- |
-| `from`    | The saved wake cursor. The default is `-1`, which reads the wake stream from the start  |
-| `cursors` | The saved source cursors, by stream id. `followWake` reads the map again for each batch |
+| Field     | Meaning                                                                                     |
+| --------- | ------------------------------------------------------------------------------------------- |
+| `from`    | The saved wake cursor. The default is `-1`, which reads the wake stream from the start      |
+| `cursors` | The saved source cursors, by stream id. `followFrontier` reads the map again for each batch |
 
-### `Streamsy.WakeActionsOptions`
+### `Streamsy.FrontierActionsOptions`
 
 ```ts
 // ---cut-start---
 import { Streamsy, type StreamId } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-interface WakeActionsOptions {
+interface FrontierActionsOptions {
   readonly cursors: ReadonlyMap<StreamId, string>;
   readonly snapshot?: ReadonlySet<StreamId> | undefined;
 }
 // ---cut-after---
-same<WakeActionsOptions, Streamsy.WakeActionsOptions>(true);
+same<FrontierActionsOptions, Streamsy.FrontierActionsOptions>(true);
 ```
 
-`WakeActionsOptions` holds the options of [`wakeActions`](#streamsywakeactions).
+`FrontierActionsOptions` holds the options of [`frontierActions`](#streamsyfrontieractions).
 
 | Field      | Meaning                                                                                      |
 | ---------- | -------------------------------------------------------------------------------------------- |
 | `cursors`  | The saved source cursors, by stream id. A stream with no entry starts from `-1`              |
 | `snapshot` | The `snapshot` that the call for the previous page returned. Leave it out for the first page |
 
-### `Streamsy.WakeActions`
+### `Streamsy.FrontierActions`
 
 ```ts
 // ---cut-start---
 import { Streamsy, type StreamId } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-interface WakeActions {
-  readonly items: ReadonlyArray<Streamsy.WakeItem>;
+interface FrontierActions {
+  readonly items: ReadonlyArray<Streamsy.FrontierItem>;
   readonly snapshot: ReadonlySet<StreamId> | undefined;
 }
 // ---cut-after---
-same<WakeActions, Streamsy.WakeActions>(true);
+same<FrontierActions, Streamsy.FrontierActions>(true);
 ```
 
-`WakeActions` is the result of [`wakeActions`](#streamsywakeactions). `items` holds the actions of the batch, in order. `snapshot` holds the streams of a snapshot that is still open at the end of the batch, or `undefined` when no snapshot is open. Pass `snapshot` to the call for the next batch.
+`FrontierActions` is the result of [`frontierActions`](#streamsyfrontieractions). `items` holds the actions of the batch, in order. `snapshot` holds the streams of a snapshot that is still open at the end of the batch, or `undefined` when no snapshot is open. Pass `snapshot` to the call for the next batch.

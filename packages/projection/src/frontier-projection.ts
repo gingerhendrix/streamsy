@@ -17,23 +17,23 @@ import {
 import { inputFrontier, rejectAccepted } from "./frontier.ts";
 import type { Range } from "./unit.ts";
 
-/** A Streamsy.wake class. Use WakeOutput<{}> for a fixed-address trigger with no params. */
-export type WakeOutput<P = any> = StreamDeclaration &
-  StreamRoute.StateRoute<P, Streamsy.WakeCollections> & {
+/** A Streamsy.frontierStream class. Use FrontierStream<{}> for a fixed-address trigger with no params. */
+export type FrontierStream<P = any> = StreamDeclaration &
+  StreamRoute.StateRoute<P, Streamsy.FrontierStreamCollections> & {
     readonly paramCodecs: StreamRoute.ParamCodecs;
   };
 
-export interface WakeDefinition<C extends StreamRoute.ParamCodecs, I extends Input, O> {
+export interface FrontierDefinition<C extends StreamRoute.ParamCodecs, I extends Input, O> {
   readonly id: string;
   readonly generation?: number;
   readonly params: C;
   /** The one source stream. Its params must be projection params. */
   readonly input: I & OneWithin<C, I>;
-  /** The State declaration with wake collections that gets the row. Its params must be projection params. */
+  /** The State declaration with frontier stream collections that gets the row. Its params must be projection params. */
   readonly output: O & OneWithin<C, O>;
 }
 
-export type WakeDeclaration<
+export type FrontierDeclaration<
   C extends StreamRoute.ParamCodecs,
   I extends Input,
   O extends Input,
@@ -48,14 +48,14 @@ export type WakeDeclaration<
   CheckpointStore
 >;
 
-type Change = DurableState.Change<Streamsy.WakeCollections>;
+type Change = DurableState.Change<Streamsy.FrontierStreamCollections>;
 
 /**
- * A wake projection: one source stream gives one keyed row in one wake stream.
+ * A frontier projection: one source stream gives one keyed row in one frontier stream.
  * Each unit appends one upsert `{ stream, offset, closed? }` with
  * `Commit.producer`, so several source writes in one unit fold into one row,
- * and a retry answers `Duplicate`. The producer creates a missing wake stream
- * on its own owner. A wake stream on another owner must exist before the first
+ * and a retry answers `Duplicate`. The producer creates a missing frontier stream
+ * on its own owner. A frontier stream on another owner must exist before the first
  * append: its owner creates it at start. When the source is removed or
  * expires, the binding appends a State delete for its row and forgets itself.
  *
@@ -64,19 +64,19 @@ type Change = DurableState.Change<Streamsy.WakeCollections>;
  * source carries are not forwarded.
  *
  * ```ts
- * const filesWake = Projection.wake({
+ * const filesFrontier = Projection.frontier({
  *   id: "files-wake",
  *   params: { user: UserKey, folderId: FolderKey },
  *   input: Files,
- *   output: UserWake,
+ *   output: UserFrontier,
  * });
  * ```
  */
-export function wake<
+export function frontier<
   C extends StreamRoute.ParamCodecs,
   const I extends Input,
-  const O extends WakeOutput,
->(definition: WakeDefinition<C, I, O>): WakeDeclaration<C, I, O> {
+  const O extends FrontierStream,
+>(definition: FrontierDefinition<C, I, O>): FrontierDeclaration<C, I, O> {
   rejectProjectionVersion(definition.id, definition);
   rejectAccepted(definition.id, definition);
   const input: Input = definition.input;
@@ -87,6 +87,7 @@ export function wake<
     params: definition.params,
     commit: Commit.producer as Commit.Commit<any, any, any>,
     inputs: { source: input },
+    // The output name stays `wake`: checkpoints keep producer positions by output name.
     outputs: { wake: definition.output },
     state: { schema: Schema.Null, initial: null },
     mapAccumBatch: (
@@ -113,5 +114,5 @@ export function wake<
 
       return [null, { wake: changes }] as const;
     },
-  }) as unknown as WakeDeclaration<C, I, O>;
+  }) as unknown as FrontierDeclaration<C, I, O>;
 }

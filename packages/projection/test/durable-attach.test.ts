@@ -18,13 +18,15 @@ class Files extends Streamsy.json<Files>()("Durable/Files", "folders/:folderId/f
   schema: Schema.String,
 }) {}
 
-class Wake extends Streamsy.wake<Wake>()("Durable/Wake", "wake", { params: {} }) {}
+class Frontier extends Streamsy.frontierStream<Frontier>()("Durable/Frontier", "wake", {
+  params: {},
+}) {}
 
-const filesWake = Projection.wake({
+const filesFrontier = Projection.frontier({
   id: "durable-files-wake",
   params: { folderId: Schema.String },
   input: Files,
-  output: Wake,
+  output: Frontier,
 });
 
 const docs = { folderId: "docs" };
@@ -36,7 +38,7 @@ const ParamsJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Str
 /** The canonical params of a one-param binding. */
 const keyOf = Schema.encodeSync(ParamsJson);
 
-const group = Streamsy.group(Files, Wake);
+const group = Streamsy.group(Files, Frontier);
 
 const memory = () => {
   const local = memoryHost({ readLimit: 1 });
@@ -54,9 +56,9 @@ const sqlite = (filename: string) => {
 
 const scratchFile = () => join(tmpdir(), `streamsy-durable-${crypto.randomUUID()}.sqlite`);
 
-/** The wake rows as `[operation, key]`, in order. */
+/** The frontier rows as `[operation, key]`, in order. */
 const rows = Effect.gen(function* () {
-  const { items } = yield* (yield* Wake).collect({});
+  const { items } = yield* (yield* Frontier).collect({});
 
   return Array.flatMap(items, (item) =>
     StreamAddress.isChange(item) ? [[item.headers.operation, item.key] as const] : [],
@@ -214,13 +216,13 @@ layer(memory())((it) => {
 layer(memory())((it) => {
   it.effect("a source removed before its first run deletes the mark", () =>
     Effect.gen(function* () {
-      const wakeup = yield* ProjectionWakeup.attach(filesWake);
+      const wakeup = yield* ProjectionWakeup.attach(filesFrontier);
       const files = yield* Files;
       yield* files.create(docs);
       yield* files.append(docs, ["a"]);
       yield* files.remove(docs);
       expect(yield* wakeup.run).toEqual({ more: false });
-      expect(yield* markOf(filesWake.id, docs)).toEqual(Option.none());
+      expect(yield* markOf(filesFrontier.id, docs)).toEqual(Option.none());
       expect(yield* wakeup.next).toEqual(Option.none());
       expect(yield* rows).toEqual([]);
     }),
@@ -231,8 +233,8 @@ layer(memory())((it) => {
   it.effect("a mark whose params no longer decode is removed", () =>
     Effect.gen(function* () {
       const marks = yield* ProjectionMarks;
-      yield* Effect.orDie(marks.mark(filesWake.id, ["not json", keyOf({ other: "x" })]));
-      const wakeup = yield* ProjectionWakeup.attach(filesWake);
+      yield* Effect.orDie(marks.mark(filesFrontier.id, ["not json", keyOf({ other: "x" })]));
+      const wakeup = yield* ProjectionWakeup.attach(filesFrontier);
       expect(yield* wakeup.next).toEqual(Option.some(0));
       expect(yield* wakeup.run).toEqual({ more: false });
       expect(yield* wakeup.next).toEqual(Option.none());
@@ -244,7 +246,7 @@ layer(memory())((it) => {
   it.effect("one pass reads at most `batch` due marks and reports more", () =>
     Effect.gen(function* () {
       const files = yield* Files;
-      const wakeup = yield* ProjectionWakeup.attach(filesWake, { batch: 1 });
+      const wakeup = yield* ProjectionWakeup.attach(filesFrontier, { batch: 1 });
 
       for (const folder of [docs, notes]) {
         yield* files.create(folder);
@@ -252,7 +254,7 @@ layer(memory())((it) => {
       }
 
       // A fresh runner sees only marks, as after a restart.
-      const restarted = yield* ProjectionWakeup.attach(filesWake, { batch: 1 });
+      const restarted = yield* ProjectionWakeup.attach(filesFrontier, { batch: 1 });
       expect(yield* restarted.run).toEqual({ more: true });
       expect(yield* restarted.run).toEqual({ more: false });
       expect(Array.map(yield* rows, ([operation]) => operation)).toEqual(["upsert", "upsert"]);
@@ -269,7 +271,7 @@ layer(memory())((it) => {
       // A new root fiber, so no service of the test layer leaks in.
       const attachWith = (durable: boolean) =>
         Effect.runSyncExit(
-          ProjectionWakeup.attach(filesWake, { durable }).pipe(
+          ProjectionWakeup.attach(filesFrontier, { durable }).pipe(
             Effect.provideContext(Context.make(Storage, storage)),
             Effect.scoped,
           ),
@@ -295,7 +297,7 @@ layer(Layer.empty)((it) => {
       const before = yield* Layer.build(sqlite(filename)).pipe(Scope.provide(first));
 
       yield* Effect.gen(function* () {
-        yield* ProjectionWakeup.attach(filesWake);
+        yield* ProjectionWakeup.attach(filesFrontier);
         const files = yield* Files;
         yield* files.create(docs);
         yield* files.append(docs, ["a"]);
@@ -306,7 +308,7 @@ layer(Layer.empty)((it) => {
       const after = yield* Layer.build(sqlite(filename));
 
       yield* Effect.gen(function* () {
-        const wakeup = yield* ProjectionWakeup.attach(filesWake);
+        const wakeup = yield* ProjectionWakeup.attach(filesFrontier);
         expect(yield* wakeup.next).toEqual(Option.some(0));
         expect(yield* wakeup.run).toEqual({ more: false });
         expect(yield* rows).toEqual([["upsert", Files.at(docs).id]]);
@@ -323,7 +325,7 @@ layer(Layer.empty)((it) => {
 
       yield* Effect.gen(function* () {
         // Marks need a durable runner, but this one never drains.
-        yield* ProjectionWakeup.attach(filesWake);
+        yield* ProjectionWakeup.attach(filesFrontier);
         const files = yield* Files;
         yield* files.create(notes);
         yield* files.append(notes, ["b"]);
@@ -331,7 +333,7 @@ layer(Layer.empty)((it) => {
       yield* Scope.close(first, Exit.void);
 
       const after = yield* Layer.build(
-        Layer.provideMerge(Projection.attach(filesWake, { durable: true }), sqlite(filename)),
+        Layer.provideMerge(Projection.attach(filesFrontier, { durable: true }), sqlite(filename)),
       );
 
       const found = yield* eventually(rows, (value) => value.length === 1).pipe(

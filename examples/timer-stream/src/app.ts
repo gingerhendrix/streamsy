@@ -4,7 +4,7 @@ import { SqlClient } from "effect/sql";
 import { DurableState, Streamsy } from "@streamsy/core";
 import { Protocol, Streams } from "@streamsy/core/protocol";
 import { Commit, Projection } from "@streamsy/projection";
-import { Accepted, Fired, Timers } from "./streams.ts";
+import { TimerFrontier, Fired, Timers } from "./streams.ts";
 import { Storage } from "./host.ts";
 
 export const fire = Projection.process({
@@ -12,7 +12,7 @@ export const fire = Projection.process({
   params: {},
   inputs: { timers: Timers },
   outputs: { fired: Fired },
-  frontier: Accepted,
+  frontier: TimerFrontier,
   commit: Commit.transaction,
   process: (batch, unit, { outputs }) =>
     Effect.gen(function* () {
@@ -61,7 +61,7 @@ export const fire = Projection.process({
     }),
 });
 
-const local = Protocol.bind(Storage, Streamsy.group(Timers, Fired, Accepted)).pipe(
+const local = Protocol.bind(Storage, Streamsy.group(Timers, Fired, TimerFrontier)).pipe(
   Layer.provideMerge(Storage),
 );
 
@@ -76,7 +76,7 @@ const flow = Effect.gen(function* () {
   const timers = yield* Timers;
   yield* timers.create({});
   yield* (yield* Fired).create({});
-  yield* (yield* Accepted).create({});
+  yield* (yield* TimerFrontier).create({});
   const now = yield* Clock.currentTimeMillis;
   const onceAt = now + 1_000;
   const expression = "* * * * * *";
@@ -95,7 +95,11 @@ const flow = Effect.gen(function* () {
     DurableState.changes(Timers.at({}), {}, [DurableState.remove("timer", "cancelled")]),
   );
 
-  yield* Streamsy.awaitWake(Accepted, {}, { stream: Timers.at({}).id, offset: cancelled.offset });
+  yield* Streamsy.awaitFrontier(
+    TimerFrontier,
+    {},
+    { stream: Timers.at({}).id, offset: cancelled.offset },
+  );
 
   const pending = yield* sql<{
     count: number;

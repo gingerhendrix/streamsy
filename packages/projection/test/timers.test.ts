@@ -21,7 +21,7 @@ class Input extends Streamsy.json<Input>()("timers/Input", "timers/input", {
   schema: Schema.Finite,
 }) {}
 
-class Accepted extends Streamsy.wake<Accepted>()("timers/Accepted", "timers/accepted", {
+class Accepted extends Streamsy.frontierStream<Accepted>()("timers/Accepted", "timers/accepted", {
   params: {},
 }) {}
 
@@ -325,28 +325,30 @@ layer(Protocol.bind(sqlite, Streamsy.group(Input, Accepted)).pipe(Layer.provideM
       }),
     );
 
-    it.effect("accepted writes no row for a due unit and retains a returned wake request", () =>
-      Effect.gen(function* () {
-        yield* seed;
-        const accepted = yield* Accepted;
-        yield* accepted.create({});
+    it.effect(
+      "a frontier stream gets no row for a due unit and retains a returned wake request",
+      () =>
+        Effect.gen(function* () {
+          yield* seed;
+          const accepted = yield* Accepted;
+          yield* accepted.create({});
 
-        const timer = Projection.process({
-          ...definition,
-          commit: Commit.transaction,
-          frontier: Accepted,
-          process: (_batch, unit) =>
-            Effect.succeed(Projection.wakeAt(Option.isNone(unit.due) ? 100 : 200)),
-        }).at({});
+          const timer = Projection.process({
+            ...definition,
+            commit: Commit.transaction,
+            frontier: Accepted,
+            process: (_batch, unit) =>
+              Effect.succeed(Projection.wakeAt(Option.isNone(unit.due) ? 100 : 200)),
+          }).at({});
 
-        expect((yield* Projection.run(timer)).wakeAt).toEqual(Option.some(100));
-        const before = yield* accepted.head({});
-        yield* TestClock.adjust(100);
-        const due = yield* Projection.run(timer);
-        expect(due).toMatchObject({ units: 1, items: 0 });
-        expect(due.wakeAt).toEqual(Option.some(200));
-        expect(yield* accepted.head({})).toEqual(before);
-      }),
+          expect((yield* Projection.run(timer)).wakeAt).toEqual(Option.some(100));
+          const before = yield* accepted.head({});
+          yield* TestClock.adjust(100);
+          const due = yield* Projection.run(timer);
+          expect(due).toMatchObject({ units: 1, items: 0 });
+          expect(due.wakeAt).toEqual(Option.some(200));
+          expect(yield* accepted.head({})).toEqual(before);
+        }),
     );
   },
 );

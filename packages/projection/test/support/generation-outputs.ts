@@ -22,7 +22,7 @@ export class Rows extends Streamsy.state<Rows>()("G1/Rows", "g1/rows/:workspace/
   collections: { sum: { schema: Row, key: "id" } },
 }) {}
 
-export class Accepted extends Streamsy.wake<Accepted>()(
+export class Accepted extends Streamsy.frontierStream<Accepted>()(
   "G1/Accepted",
   "g1/accepted/:workspace/g/:epoch",
   { params: { workspace: Schema.String, epoch: Schema.FiniteFromString } },

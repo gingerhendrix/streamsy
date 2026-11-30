@@ -7,7 +7,7 @@ import { runnerOf, type Attachable } from "./runner.ts";
 import { Registry, registerRunner, type RunnerStatus } from "./registry.ts";
 import { retryable } from "./failure.ts";
 import { ProjectionRetry } from "./retry.ts";
-import type { WakeOutput } from "./wake.ts";
+import type { FrontierStream } from "./frontier-projection.ts";
 
 export type { Attachable } from "./runner.ts";
 
@@ -19,13 +19,13 @@ export interface AttachOptions<Params = DecodedParams, E = never, R = never> {
    */
   readonly bindings?: Effect.Effect<ReadonlyArray<Params>, E, R>;
   /**
-   * Fixed-address wake classes whose source ids request binding runs. A provided
+   * Fixed-address frontier stream classes whose source ids request binding runs. A provided
    * stream service on another storage owner is remote; an absent service or a
    * matching owner is local. Provide the remote class through Protocol.bind.
    * Projection.attach follows remote triggers in scope; ProjectionWakeup.attach
    * accepts only triggers on its own owner. Cursors persist in both modes.
    */
-  readonly triggers?: ReadonlyArray<WakeOutput<{}>>;
+  readonly triggers?: ReadonlyArray<FrontierStream<{}>>;
   /** Units for each binding in one run. Default 100. */
   readonly limit?: number;
   /**
@@ -77,7 +77,7 @@ class PassDefect extends Schema.TaggedError<PassDefect, { readonly brand: unique
  * window, and the layer runs due marks when it starts. Recorded process timers
  * wake at their deadline; after host suspend, a capped wait rechecks within 30 s.
  * Return a time after unit.due to avoid repeatedly running a passed deadline.
- * Inputs on another owner can use local or remote wake streams in `triggers`.
+ * Inputs on another owner can use local or remote frontier streams in `triggers`.
  * A provided trigger service on another owner is read one page per pass outside
  * the local transaction; durable marks and the page cursor then commit together.
  * A scoped live-read follower signals new remote rows. Remote read failures use
@@ -86,7 +86,7 @@ class PassDefect extends Schema.TaggedError<PassDefect, { readonly brand: unique
  * an attached binding under `Projection.follow` too: use one writer per key.
  *
  * ```ts
- * const app = Layer.mergeAll(Api, Projection.attach(filesWake)).pipe(
+ * const app = Layer.mergeAll(Api, Projection.attach(filesFrontier)).pipe(
  *   Layer.provideMerge(BunStorage.layer(streams, { path })),
  * );
  * ```

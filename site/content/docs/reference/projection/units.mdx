@@ -356,7 +356,7 @@ import { same } from "./reference-check.ts";
 // ---cut-end---
 interface AttachOptions<Params = Readonly<Record<string, unknown>>, E = never, R = never> {
   readonly bindings?: Effect.Effect<ReadonlyArray<Params>, E, R>;
-  readonly triggers?: ReadonlyArray<Real.WakeOutput<{}>>;
+  readonly triggers?: ReadonlyArray<Real.FrontierStream<{}>>;
   readonly limit?: number;
   readonly passRetry?: Schedule.Schedule<unknown>;
   readonly durable?: boolean;

@@ -10,7 +10,7 @@ export class Commands extends Streamsy.json<Commands>()("Command/Requests", "com
   schema: Request,
 }) {}
 
-export class CommandChanges extends Streamsy.wake<CommandChanges>()(
+export class CommandChanges extends Streamsy.frontierStream<CommandChanges>()(
   "Command/Changes",
   "command-changes",
   {
@@ -18,6 +18,10 @@ export class CommandChanges extends Streamsy.wake<CommandChanges>()(
   },
 ) {}
 
-export class Accepted extends Streamsy.wake<Accepted>()("Command/Accepted", "command-accepted", {
-  params: {},
-}) {}
+export class CommandFrontier extends Streamsy.frontierStream<CommandFrontier>()(
+  "Command/CommandFrontier",
+  "command-accepted",
+  {
+    params: {},
+  },
+) {}

@@ -39,11 +39,11 @@ The app uses three streams, one attached `Projection.process` worker, and one SQ
 
 ### Streams
 
-| Stream     | Kind             | Address          | Role                                                                                 |
-| ---------- | ---------------- | ---------------- | ------------------------------------------------------------------------------------ |
-| `Timers`   | `Streamsy.state` | `timers`         | Durable State change feed of `{ id, dueAt, cron }` timer rows (upserts and deletes). |
-| `Fired`    | `Streamsy.json`  | `timer-fired`    | Append-only log of `{ id, dueAt, firedAt }` facts emitted whenever a timer fires.    |
-| `Accepted` | `Streamsy.wake`  | `timer-accepted` | Receipt stream recording the latest `Timers` offset committed into `due_timers`.     |
+| Stream          | Kind                      | Address          | Role                                                                                 |
+| --------------- | ------------------------- | ---------------- | ------------------------------------------------------------------------------------ |
+| `Timers`        | `Streamsy.state`          | `timers`         | Durable State change feed of `{ id, dueAt, cron }` timer rows (upserts and deletes). |
+| `Fired`         | `Streamsy.json`           | `timer-fired`    | Append-only log of `{ id, dueAt, firedAt }` facts emitted whenever a timer fires.    |
+| `TimerFrontier` | `Streamsy.frontierStream` | `timer-accepted` | Receipt stream recording the latest `Timers` offset committed into `due_timers`.     |
 
 `Timers` is strictly the schedule change feed, while `due_timers` owns active deadlines. Firing a timer appends a fact to `Fired` and updates `due_timers` without rewriting `Timers`. Upserting a completed one-shot's key in `Timers` schedules it again.
 
@@ -51,7 +51,7 @@ The app uses three streams, one attached `Projection.process` worker, and one SQ
 
 1. **Schedule, reschedule, or cancel through Durable State.** Callers append keyed changes to `Timers` with `DurableState.changes`. An upsert inserts or updates the timer's deadline and cron expression; a delete removes it. See [Durable State streams](/docs/streams/durable-state).
 2. **Sync the due table and arm the earliest wake.** `fire` is attached with `durable: true` via [`Projection.attach`](/docs/projections/run#attach). Whenever new schedule changes land in `Timers`, `fire` applies them to `due_timers` (including `reset` and snapshot control messages), queries `SELECT MIN(due_at) FROM due_timers`, and returns `Projection.wakeAt(min)`—or `undefined` when the table is empty to clear the wake. Every returned wake replaces the previous one, so cancelling or moving the earliest timer updates the wake immediately. See [Timers](/docs/projections/process#timers) and [Recorded wakes](/docs/projections/run#recorded-wakes).
-3. **Fire due rows inside one transaction.** When the recorded wake time arrives, Streamsy invokes `fire` with an empty input batch and `unit.due` set (`Option.some(deadline)`). The handler selects every row with `due_at <= unit.due.value`, appends a fact to `Fired`, deletes one-shot rows, and updates cron rows to their next deadline. Because `fire` uses [`Commit.transaction`](/docs/projections/commits#transaction), the `due_timers` mutations, `Fired` appends, `Accepted` receipt, checkpoint, and next wake all commit atomically.
+3. **Fire due rows inside one transaction.** When the recorded wake time arrives, Streamsy invokes `fire` with an empty input batch and `unit.due` set (`Option.some(deadline)`). The handler selects every row with `due_at <= unit.due.value`, appends a fact to `Fired`, deletes one-shot rows, and updates cron rows to their next deadline. Because `fire` uses [`Commit.transaction`](/docs/projections/commits#transaction), the `due_timers` mutations, `Fired` appends, `TimerFrontier` receipt, checkpoint, and next wake all commit atomically.
 4. **Catch up once after downtime.** If the host wakes up late past several cron ticks, `fire` emits **one** overdue fact (preserving the scheduled `dueAt` alongside the actual `firedAt`) and calls `Cron.next(cron, now)` to advance strictly past `now`. That avoids a burst of missed ticks after a long suspension and ensures the handler never re-arms an already-passed deadline.
 
 ## Inside the timer engine
@@ -60,7 +60,7 @@ Snippet paths below are relative to `examples/timer-stream`. `// ...` marks omit
 
 ### Streams
 
-A `Timer` row holds its `id`, its next epoch-millisecond deadline `dueAt`, and an optional UTC `cron` expression (`null` for a one-shot). `Timers` is a `Streamsy.state` stream with one `timer` collection keyed by `id`. `Fired` records fired facts, and `Accepted` publishes committed input progress so callers can wait until their schedule change has been applied.
+A `Timer` row holds its `id`, its next epoch-millisecond deadline `dueAt`, and an optional UTC `cron` expression (`null` for a one-shot). `Timers` is a `Streamsy.state` stream with one `timer` collection keyed by `id`. `Fired` records fired facts, and `TimerFrontier` publishes committed input progress so callers can wait until their schedule change has been applied.
 
 ```ts title="src/streams.ts"
 import { Schema } from "effect";
@@ -82,16 +82,20 @@ export class Fired extends Streamsy.json<Fired>()("Timers/Fired", "timer-fired",
   schema: Schema.Struct({ id: Schema.String, dueAt: Schema.Finite, firedAt: Schema.Finite }),
 }) {}
 
-export class Accepted extends Streamsy.wake<Accepted>()("Timers/Accepted", "timer-accepted", {
-  params: {},
-}) {}
+export class TimerFrontier extends Streamsy.frontierStream<TimerFrontier>()(
+  "Timers/TimerFrontier",
+  "timer-accepted",
+  {
+    params: {},
+  },
+) {}
 ```
 
 See [Declare streams](/docs/streams/declare) and [Accepted stream](/docs/projections/accepted).
 
 ### Fire projection
 
-`fire` is a `Projection.process` declaration with `inputs: { timers: Timers }`, `outputs: { fired: Fired }`, `frontier: Accepted`, and `commit: Commit.transaction`. Each pass does three things on the transaction's `SqlClient`:
+`fire` is a `Projection.process` declaration with `inputs: { timers: Timers }`, `outputs: { fired: Fired }`, `frontier: TimerFrontier`, and `commit: Commit.transaction`. Each pass does three things on the transaction's `SqlClient`:
 
 1. Applies incoming `Timers` events to `due_timers`, including Durable State control messages (`reset`, `snapshot-start`, and `snapshot-end` using the `seen` column to drop rows absent from a snapshot).
 2. If `unit.due` is `Option.some`, queries all rows due through `unit.due.value`, appends their fired facts to `outputs.fired`, deletes one-shots, and advances cron rows strictly past `now`.
@@ -103,7 +107,7 @@ export const fire = Projection.process({
   params: {},
   inputs: { timers: Timers },
   outputs: { fired: Fired },
-  frontier: Accepted,
+  frontier: TimerFrontier,
   commit: Commit.transaction,
   process: (batch, unit, { outputs }) =>
     Effect.gen(function* () {
@@ -180,19 +184,23 @@ const flow = Effect.gen(function* () {
     DurableState.changes(Timers.at({}), {}, [DurableState.remove("timer", "cancelled")]),
   );
 
-  yield* Streamsy.awaitWake(Accepted, {}, { stream: Timers.at({}).id, offset: cancelled.offset });
+  yield* Streamsy.awaitFrontier(
+    TimerFrontier,
+    {},
+    { stream: Timers.at({}).id, offset: cancelled.offset },
+  );
   // ...
 });
 ```
 
-Waiting on `Accepted` confirms that `fire` has processed both appends and updated `due_timers`. The flow then inspects `Projection.Registry` to verify that two active rows (`once` and `cron`) share `1` sleeping binding, waits for both facts to appear on `Fired`, and checks that neither fired early, `cancelled` emitted nothing, `once` was removed from `due_timers`, and `cron` advanced past `cronAt`.
+Waiting on `TimerFrontier` confirms that `fire` has processed both appends and updated `due_timers`. The flow then inspects `Projection.Registry` to verify that two active rows (`once` and `cron`) share `1` sleeping binding, waits for both facts to appear on `Fired`, and checks that neither fired early, `cancelled` emitted nothing, `once` was removed from `due_timers`, and `cron` advanced past `cronAt`.
 
 ### Wiring the host
 
 `src/host.ts` composes `CheckpointStore.layer` and `Transaction.layer` over one `BunStorage.layerProtocol` SQLite connection so streams, checkpoints, and `due_timers` share a single transaction boundary. `src/app.ts` binds the stream group and attaches `fire` with `durable: true`:
 
 ```ts title="src/app.ts"
-const local = Protocol.bind(Storage, Streamsy.group(Timers, Fired, Accepted)).pipe(
+const local = Protocol.bind(Storage, Streamsy.group(Timers, Fired, TimerFrontier)).pipe(
   Layer.provideMerge(Storage),
 );
 
@@ -210,12 +218,12 @@ const host = Projection.attach(fire, { durable: true }).pipe(
 - **Plan retention for `Timers` and `Fired`.** Both streams are append-only logs and grow with schedule changes and fired events; add a retention or compaction policy for a long-lived service.
 - **Avoid returning an already-passed deadline.** If a handler returns a `due_at` that is already in the past, the runtime wakes it again immediately. Always delete completed one-shots or advance cron rows strictly past `now` before computing `MIN(due_at)`.
 - **Pick the right cron catch-up policy.** Catching up _once_ prevents a storm of missed ticks after downtime. If your domain requires emitting every missed occurrence, loop over `Cron.next` with a per-pass work cap so each transaction stays bounded.
-- **Timing accuracy and Cloudflare hosting.** Recorded wakes are durable at-or-after deadlines, not hard real-time timers; process hosts recheck wall time at least every 30 seconds while a deadline is armed. The same `fire` declaration runs on Cloudflare Durable Objects via [`ProjectionWakeup.attach`](/docs/servers/cloudflare/alarms#projections) when `Timers`, `Fired`, `Accepted`, and SQLite share one object. See [Effects](/docs/projections/effects) for retry budgets and host recovery.
+- **Timing accuracy and Cloudflare hosting.** Recorded wakes are durable at-or-after deadlines, not hard real-time timers; process hosts recheck wall time at least every 30 seconds while a deadline is armed. The same `fire` declaration runs on Cloudflare Durable Objects via [`ProjectionWakeup.attach`](/docs/servers/cloudflare/alarms#projections) when `Timers`, `Fired`, `TimerFrontier`, and SQLite share one object. See [Effects](/docs/projections/effects) for retry budgets and host recovery.
 - **Keep persistent storage and initialize tables up front.** Replace the temporary directory in `src/host.ts` with a persistent SQLite file, and create `due_timers` and the streams before attaching the runner.
 
 ### Related examples
 
-- [Command stream](/docs/examples/command-stream) — another SQLite background worker using `Projection.process`, `Commit.transaction`, and an `Accepted` stream, adding caller-key idempotency with `Projection.decide`.
+- [Command stream](/docs/examples/command-stream) — another SQLite background worker using `Projection.process`, `Commit.transaction`, and an `TimerFrontier` stream, adding caller-key idempotency with `Projection.decide`.
 - [Bugsy](/docs/examples/bugsy) — scales transactional SQL tables and derived output streams across five input streams.
 - [Yjs editor](/docs/examples/yjs-editor) — runs a background projection on Cloudflare Durable Object alarms with `ProjectionWakeup.attach`.
 - [Process projections guide](/docs/projections/process#timers) — full API reference for `unit.due` and `Projection.wakeAt`.

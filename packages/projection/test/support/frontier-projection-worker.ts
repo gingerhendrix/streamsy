@@ -12,12 +12,12 @@ import { CheckpointStore, ProjectionWakeup } from "@streamsy/projection";
 import { Serve } from "@streamsy/serve";
 import { ObjectLink, Placement, rule, StreamsyObject } from "@streamsy/serve/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
-import { Files, filesWake, UserWake } from "./wake-streams.ts";
+import { Files, filesFrontier, UserFrontier } from "./frontier-streams.ts";
 
 /**
  * One folder object and one user object. A folder write reaches the user's wake
- * stream through `Projection.wake`, run by a `ProjectionWakeup`. The user
- * object creates its wake stream when the user is set up. The producer appends
+ * stream through `Projection.frontier`, run by a `ProjectionWakeup`. The user
+ * object creates its frontier stream when the user is set up. The producer appends
  * through an `ObjectLink` over the user object stub, to an internal mount that
  * the Worker does not route.
  */
@@ -34,7 +34,7 @@ class FolderAlarm extends Context.Service<
   {
     readonly alarm: Effect.Effect<number | null>;
   }
->()("WakePair/FolderAlarm") {}
+>()("FrontierPair/FolderAlarm") {}
 
 const folderAlarm = (state: DurableObjectState) =>
   Layer.succeed(
@@ -44,12 +44,12 @@ const folderAlarm = (state: DurableObjectState) =>
     }),
   );
 
-/** Folder objects append wake rows to the user object that owns each wake stream. */
-const wakeLink = ObjectLink.make({
-  group: Streamsy.group(UserWake),
+/** Folder objects append frontier rows to the user object that owns each frontier stream. */
+const frontierLink = ObjectLink.make({
+  group: Streamsy.group(UserFrontier),
   prefix: "/__wake",
-  placement: Placement.byRoute([rule({ stream: UserWake, owner: ({ user }) => user })]),
-  // The user object creates each wake stream; folder objects only append.
+  placement: Placement.byRoute([rule({ stream: UserFrontier, owner: ({ user }) => user })]),
+  // The user object creates each frontier stream; folder objects only append.
   access: "append",
 });
 
@@ -91,27 +91,27 @@ const FolderInternal = Layer.mergeAll(
 export class FolderObject extends StreamsyObject.make<
   Env,
   Layer.Success<ReturnType<typeof folderLayer>>,
-  UserWake
+  UserFrontier
 >({
   app: Layer.mergeAll(
     Http.routes(Streamsy.group(Files), { prefix: "/streams", access: "full" }),
     FolderInternal,
   ),
   layer: folderLayer,
-  links: (env) => [wakeLink.client(env.USERS)],
-  wakeups: [ProjectionWakeup.attach(filesWake)],
+  links: (env) => [frontierLink.client(env.USERS)],
+  wakeups: [ProjectionWakeup.attach(filesFrontier)],
 }) {}
 
 const userLayer = (state: DurableObjectState) =>
-  DurableObjectStorage.layer(Streamsy.group(UserWake), { client: { storage: state.storage } });
+  DurableObjectStorage.layer(Streamsy.group(UserFrontier), { client: { storage: state.storage } });
 
-/** Test-only user setup: the owner creates the wake stream before any folder writes. */
+/** Test-only user setup: the owner creates the frontier stream before any folder writes. */
 const createWake = HttpRouter.add(
   "GET",
   "/__create-wake/:user",
   Effect.gen(function* () {
     const route = yield* HttpRouter.params;
-    yield* (yield* UserWake).create({ user: route["user"] ?? "" });
+    yield* (yield* UserFrontier).create({ user: route["user"] ?? "" });
 
     return HttpServerResponse.empty({ status: 201 });
   }).pipe(Effect.orDie),
@@ -123,31 +123,31 @@ export class UserObject extends StreamsyObject.make<
 >({
   app: Layer.mergeAll(
     // Only object stubs reach this mount: the Worker below does not route `/__wake`.
-    wakeLink.routes,
-    Serve.mount(UserWake, "/users/:user/wake"),
+    frontierLink.routes,
+    Serve.mount(UserFrontier, "/users/:user/wake"),
     createWake,
   ),
   layer: userLayer,
 }) {}
 
 /**
- * A misconfigured caller: its storage group also holds the linked `UserWake`.
- * Its wake rows would go to a local stream that no client reads, so the host
+ * A misconfigured caller: its storage group also holds the linked `UserFrontier`.
+ * Its frontier rows would go to a local stream that no client reads, so the host
  * refuses to start it.
  */
 const clashLayer = (state: DurableObjectState) =>
-  DurableObjectStorage.layer(Streamsy.group(Files, UserWake), {
+  DurableObjectStorage.layer(Streamsy.group(Files, UserFrontier), {
     client: { storage: state.storage },
   });
 
 export class ClashObject extends StreamsyObject.make<
   Env,
   Layer.Success<ReturnType<typeof clashLayer>>,
-  UserWake
+  UserFrontier
 >({
   app: Http.routes(Streamsy.group(Files), { prefix: "/clash", access: "full" }),
   layer: clashLayer,
-  links: (env) => [wakeLink.client(env.USERS)],
+  links: (env) => [frontierLink.client(env.USERS)],
 }) {}
 
 export default {

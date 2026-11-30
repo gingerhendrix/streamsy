@@ -342,7 +342,7 @@ export interface CircuitBinding<
   >;
   /** The frontier stream of `frontier: X`. */
   readonly accepted?: Streamsy.Address<
-    Streamsy.WakeEvent,
+    Streamsy.FrontierEvent,
     StreamServices<CircuitStreams<V, O>> | FR
   >;
   readonly commit: Commit.TransactionCommit<

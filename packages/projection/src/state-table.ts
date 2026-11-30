@@ -1,5 +1,5 @@
 import { RawCollections, rejectAccepted, validateFrontier } from "./frontier.ts";
-import type { WakeOutput } from "./wake.ts";
+import type { FrontierStream } from "./frontier-projection.ts";
 import type { FrontierServices, OneWithin } from "./declaration.ts";
 import { Array, Effect, Option, Predicate, Schema } from "effect";
 import type { SqlClient, SqlError } from "effect/sql";
@@ -255,7 +255,7 @@ export interface Bound<C extends StreamAddress.Collections, R> {
   /** The State stream, read as stored JSON text. */
   readonly inputs: { readonly state: Streamsy.Address<string, R> };
   /** The frontier stream from `define`'s `frontier` option, if any. */
-  readonly accepted?: Streamsy.Address<Streamsy.WakeEvent, R>;
+  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, R>;
   readonly commit: typeof Commit.transaction;
   readonly process: (
     batch: Slices<{ readonly state: Streamsy.Address<string, R> }>,
@@ -431,7 +431,7 @@ export function define<
   Codecs extends StreamRoute.ParamCodecs,
   C extends StreamAddress.Collections,
   R,
-  W extends WakeOutput | undefined = undefined,
+  W extends FrontierStream | undefined = undefined,
 >(
   state: State<Codecs, C, R>,
   options: {

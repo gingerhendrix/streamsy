@@ -59,7 +59,7 @@ export {
 
 export { createOutputs } from "./outputs.ts";
 
-export { wake, type WakeOutput } from "./wake.ts";
+export { frontier, type FrontierStream } from "./frontier-projection.ts";
 
 export type { FrontierOutput } from "./frontier.ts";
 

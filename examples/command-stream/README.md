@@ -11,8 +11,8 @@ bun run --cwd examples/command-stream test:unit
 
 A client submits the same caller key twice through `Projection.decide`. An attached
 `Projection.process` writes one SQLite result row and publishes its accepted
-receipt through `frontier` in the checkpoint transaction. The client waits with `Streamsy.awaitWake`.
-A `Projection.wake` publishes changes consumed through the worker's `triggers`.
+receipt through `frontier` in the checkpoint transaction. The client waits with `Streamsy.awaitFrontier`.
+A `Projection.frontier` publishes changes consumed through the worker's `triggers`.
 The smoke asserts one request, one effect and one receipt.
 
 The request-key fold retains every key; use an application retention policy for a

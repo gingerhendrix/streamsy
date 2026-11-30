@@ -44,9 +44,13 @@ class Routed extends Streamsy.json<Routed>()("owner/Routed", "owner/routed/:buck
   schema: Schema.Finite,
 }) {}
 
-class Accepted extends Streamsy.wake<Accepted>()("owner/Accepted", "owner/accepted/:generation", {
-  params: { generation: Schema.FiniteFromString },
-}) {}
+class Accepted extends Streamsy.frontierStream<Accepted>()(
+  "owner/Accepted",
+  "owner/accepted/:generation",
+  {
+    params: { generation: Schema.FiniteFromString },
+  },
+) {}
 
 const services = Layer.mergeAll(CheckpointStore.layer, Transaction.layer);
 
@@ -269,7 +273,7 @@ for (const [name, host] of [
       }),
     );
 
-    it.effect("commits routed output, accepted rows and timers in the same unit", () =>
+    it.effect("commits routed output, frontier rows and timers in the same unit", () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(0);
         const tail = yield* seed;

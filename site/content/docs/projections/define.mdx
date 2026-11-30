@@ -42,7 +42,7 @@ A declaration is inert. It reads and writes nothing. `orderTotals.at({})` binds 
 | `prepare`    | Optional, for `process` with `Commit.transaction`. See [Tables and effects](/docs/projections/process)                                                                                                                   |
 | The handler  | A field named after the constructor, such as `emit` above. See [Handler](#handler)                                                                                                                                       |
 
-`Projection.wake` takes `input` and `output` in place of `inputs`, `outputs`, `commit`, and a handler. See [Wake streams](/docs/streams/wake#write-rows).
+`Projection.frontier` takes `input` and `output` in place of `inputs`, `outputs`, `commit`, and a handler. See [Wake streams](/docs/streams/wake#write-rows).
 
 A declaration that the compiler accepts can still throw a `RangeError`:
 

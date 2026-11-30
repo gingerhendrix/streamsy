@@ -30,11 +30,11 @@ import { ProjectionFault } from "./fault.ts";
 import { encodeKey } from "./unit.ts";
 import { storageFault } from "./storage-fault.ts";
 
-import type { WakeOutput } from "./wake.ts";
+import type { FrontierStream } from "./frontier-projection.ts";
 
 const DEFAULT_LIMIT = 1_000;
 
-const decodeWakeMessage = Schema.decodeEffect(Schema.fromJsonString(Streamsy.WakeMessage));
+const decodeFrontierMessage = Schema.decodeEffect(Schema.fromJsonString(Streamsy.FrontierMessage));
 
 const decoder = new TextDecoder();
 
@@ -56,7 +56,7 @@ const invalid = (id: StreamId, message: string, cause: unknown) =>
 export const triggersOf = <B>(
   projection: string,
   generation: number,
-  declarations: ReadonlyArray<WakeOutput<{}>>,
+  declarations: ReadonlyArray<FrontierStream<{}>>,
   match: (id: StreamId) => Option.Option<readonly [string, B]>,
   marks: ProjectionMarksApi,
   host: "process" | "wakeup" = "process",
@@ -200,7 +200,9 @@ export const triggersOf = <B>(
                       });
 
                       for (const message of messages) {
-                        const event = yield* decodeWakeMessage(decoder.decode(message.data)).pipe(
+                        const event = yield* decodeFrontierMessage(
+                          decoder.decode(message.data),
+                        ).pipe(
                           Effect.mapError(
                             (cause) =>
                               new ProjectionFault({
@@ -212,7 +214,7 @@ export const triggersOf = <B>(
                           ),
                         );
 
-                        // Deletes request cleanup too (Projection.wake emits them for removed sources).
+                        // Deletes request cleanup too (Projection.frontier emits them for removed sources).
                         if (!StreamAddress.isChange(event)) continue;
 
                         const binding = match(
@@ -330,7 +332,7 @@ export const triggersOf = <B>(
                     const found = new Set<string>();
 
                     for (const message of result.messages) {
-                      const event = yield* decodeWakeMessage(decoder.decode(message.data)).pipe(
+                      const event = yield* decodeFrontierMessage(decoder.decode(message.data)).pipe(
                         Effect.mapError((cause) =>
                           invalid(id, `Cannot decode trigger page after ${from}`, cause),
                         ),

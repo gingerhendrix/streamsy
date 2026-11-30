@@ -75,6 +75,6 @@ export {
   type RunnerFailure,
 } from "./registry.ts";
 
-export type { WakeOutput } from "./wake.ts";
+export type { FrontierStream } from "./frontier-projection.ts";
 
 export type { WakeAt } from "./wake-at.ts";

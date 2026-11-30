@@ -16,7 +16,7 @@ import {
 } from "@streamsy/projection";
 import { StreamsyObject } from "@streamsy/serve/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
-import { Accepted, Source, group } from "./accepted-streams.ts";
+import { Accepted, Source, group } from "./frontier-stream-fixtures.ts";
 
 const projection = Projection.fold({
   id: "accepted-worker",

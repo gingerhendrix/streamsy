@@ -24,7 +24,9 @@ class Files extends Streamsy.json<Files>()("TriggersWorker/Files", "files/:folde
   schema: Schema.String,
 }) {}
 
-class Wake extends Streamsy.wake<Wake>()("TriggersWorker/Wake", "wake", { params: {} }) {}
+class Frontier extends Streamsy.frontierStream<Frontier>()("TriggersWorker/Frontier", "wake", {
+  params: {},
+}) {}
 
 const projection = Projection.process({
   id: "trigger-index",
@@ -53,7 +55,7 @@ const initialise = Layer.effectDiscard(
       }
     }
 
-    yield* (yield* Wake).create({});
+    yield* (yield* Frontier).create({});
   }).pipe(Effect.orDie),
 );
 
@@ -65,7 +67,7 @@ const layer = (state: DurableObjectState) =>
     Projection.Registry.layer,
   ).pipe(
     Layer.provideMerge(
-      DurableObjectStorage.layer(Streamsy.group(Files, Wake), {
+      DurableObjectStorage.layer(Streamsy.group(Files, Frontier), {
         client: { storage: state.storage },
       }),
     ),
@@ -74,9 +76,9 @@ const layer = (state: DurableObjectState) =>
 const requestRun = Effect.gen(function* () {
   const { folderId = "" } = yield* HttpRouter.params;
   const stream = Files.at({ folderId }).id;
-  yield* (yield* Wake).append(
+  yield* (yield* Frontier).append(
     {},
-    DurableState.changes(Wake.address({}), {}, [
+    DurableState.changes(Frontier.address({}), {}, [
       DurableState.upsert("stream", { stream, offset: Offset.make(ZERO_OFFSET) }),
     ]),
   );
@@ -96,7 +98,7 @@ const app = Layer.mergeAll(
       const records = yield* OwnerRecords;
       let cursorKey = "";
 
-      const runner = yield* ProjectionWakeup.attach(projection, { triggers: [Wake] }).pipe(
+      const runner = yield* ProjectionWakeup.attach(projection, { triggers: [Frontier] }).pipe(
         // The fault-injection runner has its own registry; the host already attached this id.
         // oxlint-disable-next-line effecttsgo/strict-effect-provide -- This test-only HTTP handler owns the isolated runner scope.
         Effect.provide(Projection.Registry.layer),
@@ -157,7 +159,7 @@ export class TriggerObject extends StreamsyObject.make<
 >({
   app,
   layer,
-  wakeups: [ProjectionWakeup.attach(projection, { triggers: [Wake] })],
+  wakeups: [ProjectionWakeup.attach(projection, { triggers: [Frontier] })],
 }) {}
 
 export default {

@@ -13,25 +13,31 @@ class Files extends Streamsy.json<Files>()("Attach/Files", "folders/:folderId/fi
   schema: Schema.String,
 }) {}
 
-class Wake extends Streamsy.wake<Wake>()("Attach/Wake", "wake", { params: {} }) {}
-
-class UserWake extends Streamsy.wake<UserWake>()("Attach/UserWake", "users/:user/wake", {
-  params: { user: Schema.String },
+class Frontier extends Streamsy.frontierStream<Frontier>()("Attach/Frontier", "wake", {
+  params: {},
 }) {}
 
-const filesWake = Projection.wake({
+class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
+  "Attach/UserFrontier",
+  "users/:user/wake",
+  {
+    params: { user: Schema.String },
+  },
+) {}
+
+const filesFrontier = Projection.frontier({
   id: "files-wake",
   params: { folderId: Schema.String },
   input: Files,
-  output: Wake,
+  output: Frontier,
 });
 
 /** `Files` does not give `user`, so a write cannot pick one binding. */
-const userWake = Projection.wake({
+const userFrontier = Projection.frontier({
   id: "user-wake",
   params: { user: Schema.String, folderId: Schema.String },
   input: Files,
-  output: UserWake,
+  output: UserFrontier,
 });
 
 const docs = { folderId: "docs" };
@@ -42,14 +48,14 @@ const notes = { folderId: "notes" };
 const host = () => {
   const local = memoryHost({ readLimit: 1 });
 
-  return Protocol.bind(local, Streamsy.group(Files, Wake, UserWake)).pipe(
+  return Protocol.bind(local, Streamsy.group(Files, Frontier, UserFrontier)).pipe(
     Layer.provideMerge(local),
   );
 };
 
-/** The wake rows as `[operation, key]`, in order. */
+/** The frontier rows as `[operation, key]`, in order. */
 const rows = Effect.gen(function* () {
-  const { items } = yield* (yield* Wake).collect({});
+  const { items } = yield* (yield* Frontier).collect({});
 
   return Array.flatMap(items, (item) =>
     StreamAddress.isChange(item) ? [[item.headers.operation, item.key] as const] : [],
@@ -59,15 +65,15 @@ const rows = Effect.gen(function* () {
 layer(host())((it) => {
   it.effect("a projection whose input does not give every param cannot attach", () =>
     Effect.sync(() => {
-      expect(() => Projection.attach(userWake)).toThrow(
+      expect(() => Projection.attach(userFrontier)).toThrow(
         "Projection user-wake cannot attach: input source does not give param user",
       );
-      expect(() => ProjectionWakeup.attach(userWake)).toThrow(RangeError);
+      expect(() => ProjectionWakeup.attach(userFrontier)).toThrow(RangeError);
     }),
   );
 });
 
-layer(Layer.provideMerge(Projection.attach(filesWake), host()))((it) => {
+layer(Layer.provideMerge(Projection.attach(filesFrontier), host()))((it) => {
   it.effect("Projection.attach runs the binding of each written family member", () =>
     Effect.gen(function* () {
       const files = yield* Files;
@@ -95,7 +101,7 @@ layer(Layer.provideMerge(Projection.attach(filesWake), host()))((it) => {
 layer(host())((it) => {
   it.effect("an attach wakeup answers now after a commit and drains the set", () =>
     Effect.gen(function* () {
-      const wakeup = yield* ProjectionWakeup.attach(filesWake, { limit: 2 });
+      const wakeup = yield* ProjectionWakeup.attach(filesFrontier, { limit: 2 });
       expect(wakeup.name).toBe("streamsy/projection/files-wake");
 
       // Acquiring the wakeup subscribes before the first write.
@@ -239,12 +245,12 @@ layer(host())((it) => {
       yield* files.append(docs, ["a"]);
 
       // The projection attaches to data that exists, and the source goes before any run.
-      const wakeup = yield* ProjectionWakeup.attach(filesWake);
+      const wakeup = yield* ProjectionWakeup.attach(filesFrontier);
       yield* files.remove(docs);
       expect(Option.isSome(yield* wakeup.next)).toBe(true);
       expect(yield* wakeup.run).toEqual({ more: false });
       expect(Option.isNone(yield* wakeup.next)).toBe(true);
-      // The binding wrote no wake row, so it has no delete to write.
+      // The binding wrote no frontier row, so it has no delete to write.
       expect(yield* rows).toEqual([]);
     }),
   );
@@ -253,7 +259,7 @@ layer(host())((it) => {
 layer(host())((it) => {
   it.effect("a create, write and remove before the first drain drop the binding", () =>
     Effect.gen(function* () {
-      const wakeup = yield* ProjectionWakeup.attach(filesWake);
+      const wakeup = yield* ProjectionWakeup.attach(filesFrontier);
       const files = yield* Files;
       yield* files.create(docs);
       yield* files.append(docs, ["a"]);
@@ -268,7 +274,7 @@ layer(host())((it) => {
 layer(host())((it) => {
   it.effect("an empty source removed after a run with no checkpoint drops the binding", () =>
     Effect.gen(function* () {
-      const wakeup = yield* ProjectionWakeup.attach(filesWake);
+      const wakeup = yield* ProjectionWakeup.attach(filesFrontier);
       const files = yield* Files;
       yield* files.create(docs);
       // The first run reads nothing, so it saves no checkpoint.
@@ -285,7 +291,7 @@ layer(host())((it) => {
     Effect.gen(function* () {
       const files = yield* Files;
       yield* files.create(docs);
-      const wakeup = yield* ProjectionWakeup.attach(filesWake);
+      const wakeup = yield* ProjectionWakeup.attach(filesFrontier);
       yield* files.remove(docs);
       yield* files.create(notes);
       yield* files.append(notes, ["b"]);
@@ -296,7 +302,7 @@ layer(host())((it) => {
   );
 });
 
-layer(Layer.provideMerge(Projection.attach(filesWake), host()))((it) => {
+layer(Layer.provideMerge(Projection.attach(filesFrontier), host()))((it) => {
   it.effect("Projection.attach keeps serving a neighbour after a dropped binding", () =>
     Effect.gen(function* () {
       const files = yield* Files;

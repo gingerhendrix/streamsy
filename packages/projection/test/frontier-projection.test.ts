@@ -20,21 +20,25 @@ import { layerSqlite } from "./support/sqlite.ts";
 import { memoryHost } from "./support/memory-host.ts";
 import { producerId } from "../src/commit/producer.ts";
 
-class Files extends Streamsy.json<Files>()("WakeProjection/Files", "folders/:folderId/files", {
+class Files extends Streamsy.json<Files>()("FrontierProjection/Files", "folders/:folderId/files", {
   params: { folderId: Schema.String },
   schema: Schema.Struct({ path: Schema.String }),
 }) {}
 
-class UserWake extends Streamsy.state<UserWake>()("WakeProjection/UserWake", "users/:user/wake", {
-  params: { user: Schema.String },
-  collections: Streamsy.wakeCollections,
-}) {}
+class UserFrontier extends Streamsy.state<UserFrontier>()(
+  "FrontierProjection/UserFrontier",
+  "users/:user/wake",
+  {
+    params: { user: Schema.String },
+    collections: Streamsy.frontierStreamCollections,
+  },
+) {}
 
-const filesWake = Projection.wake({
+const filesFrontier = Projection.frontier({
   id: "files-wake",
   params: { user: Schema.String, folderId: Schema.String },
   input: Files,
-  output: UserWake,
+  output: UserFrontier,
 });
 
 const params = { user: "ann", folderId: "docs" };
@@ -44,31 +48,31 @@ const folder = { folderId: "docs" };
 const sourceId = Files.at(folder).id;
 
 /** The wake owner creates its stream at start, before any source write. */
-const wakeCreated = Layer.effectDiscard(
+const frontierCreated = Layer.effectDiscard(
   Effect.gen(function* () {
-    yield* (yield* UserWake).create({ user: "ann" });
+    yield* (yield* UserFrontier).create({ user: "ann" });
   }),
 );
 
-/** The source lives on one owner with the checkpoints; the wake stream on another. */
+/** The source lives on one owner with the checkpoints; the frontier stream on another. */
 const crossOwner = () => {
   const local = memoryHost();
   const foreign = memoryHost();
 
-  return wakeCreated.pipe(
+  return frontierCreated.pipe(
     Layer.provideMerge(
       Layer.merge(
         Protocol.bind(local, Streamsy.group(Files)),
-        Protocol.bind(foreign, Streamsy.group(UserWake)),
+        Protocol.bind(foreign, Streamsy.group(UserFrontier)),
       ),
     ),
     Layer.provideMerge(local),
   );
 };
 
-/** Every change of the wake stream, without headers. */
+/** Every change of the frontier stream, without headers. */
 const changes = Effect.gen(function* () {
-  const wake = yield* UserWake;
+  const wake = yield* UserFrontier;
   const { items } = yield* wake.collect({ user: "ann" });
 
   return Array.flatMap(items, (item) =>
@@ -83,8 +87,8 @@ const changes = Effect.gen(function* () {
 });
 
 const rows = Effect.gen(function* () {
-  const { items } = yield* (yield* UserWake).collect({ user: "ann" });
-  const state = DurableState.materialize(DurableState.materialized(UserWake), items);
+  const { items } = yield* (yield* UserFrontier).collect({ user: "ann" });
+  const state = DurableState.materialize(DurableState.materialized(UserFrontier), items);
 
   return Record.fromEntries(state.rows.stream);
 });
@@ -95,7 +99,7 @@ layer(crossOwner())((it) => {
       const files = yield* Files;
       yield* files.create(folder);
       const first = yield* files.append(folder, [{ path: "a" }]);
-      const bound = filesWake.at(params);
+      const bound = filesFrontier.at(params);
 
       expect((yield* Projection.pass(bound)).units).toBe(1);
       expect(yield* changes).toEqual([
@@ -120,7 +124,7 @@ layer(crossOwner())((it) => {
       const files = yield* Files;
       yield* files.create(folder);
       const tail = yield* files.append(folder, [{ path: "a" }]);
-      const bound = filesWake.at(params);
+      const bound = filesFrontier.at(params);
       yield* Projection.run(bound);
 
       const closed = yield* files.append(folder, [], { close: true });
@@ -146,7 +150,7 @@ layer(crossOwner())((it) => {
       const files = yield* Files;
       yield* files.create(folder);
       const tail = yield* files.append(folder, [{ path: "a" }], { close: true });
-      const bound = filesWake.at(params);
+      const bound = filesFrontier.at(params);
       yield* Projection.run(bound);
       yield* Projection.run(bound);
 
@@ -191,11 +195,11 @@ for (const [name, host] of [
       const sqlite = layerSqlite();
       const foreign = memoryHost();
 
-      return wakeCreated.pipe(
+      return frontierCreated.pipe(
         Layer.provideMerge(
           Layer.merge(
             Protocol.bind(sqlite, Streamsy.group(Files)),
-            Protocol.bind(foreign, Streamsy.group(UserWake)),
+            Protocol.bind(foreign, Streamsy.group(UserFrontier)),
           ),
         ),
         Layer.provideMerge(sqlite),
@@ -209,7 +213,7 @@ for (const [name, host] of [
         const files = yield* Files;
         yield* files.create(folder);
         const tail = yield* files.append(folder, [{ path: "a" }]);
-        const bound = filesWake.at(params);
+        const bound = filesFrontier.at(params);
 
         const failed = yield* failSettle(Projection.run(bound)).pipe(Effect.result);
         expect(failed._tag).toBe("Failure");
@@ -233,7 +237,7 @@ layer(crossOwner())((it) => {
       const files = yield* Files;
       yield* files.create(folder);
       yield* files.append(folder, [{ path: "a" }]);
-      const bound = filesWake.at(params);
+      const bound = filesFrontier.at(params);
       yield* Projection.run(bound);
       yield* files.remove(folder);
 
@@ -254,7 +258,7 @@ layer(crossOwner())((it) => {
 layer(crossOwner())((it) => {
   it.effect("a source that never existed for the binding keeps its read fault", () =>
     Effect.gen(function* () {
-      const result = yield* Projection.run(filesWake.at(params)).pipe(Effect.result);
+      const result = yield* Projection.run(filesFrontier.at(params)).pipe(Effect.result);
 
       expect(result._tag).toBe("Failure");
 
@@ -270,7 +274,7 @@ layer(crossOwner())((it) => {
       const files = yield* Files;
       yield* files.create(folder, { ttlSeconds: 1 });
       yield* files.append(folder, [{ path: "a" }]);
-      const bound = filesWake.at(params);
+      const bound = filesFrontier.at(params);
       yield* Projection.run(bound);
       yield* TestClock.adjust(Duration.seconds(5));
 
@@ -286,7 +290,7 @@ layer(crossOwner())((it) => {
       const files = yield* Files;
       yield* files.create(folder);
       yield* files.append(folder, [{ path: "a" }]);
-      const bound = filesWake.at(params);
+      const bound = filesFrontier.at(params);
       yield* Projection.run(bound);
       yield* files.append(folder, [], { close: true });
 
@@ -315,13 +319,13 @@ for (const appended of [false, true]) {
           const files = yield* Files;
           yield* files.create(folder);
           yield* files.append(folder, [{ path: "a" }]);
-          const bound = filesWake.at(params);
-          const wake = yield* UserWake;
+          const bound = filesFrontier.at(params);
+          const wake = yield* UserFrontier;
 
           const crash = appended
             ? failSettle(Projection.run(bound))
             : Projection.run(bound).pipe(
-                Effect.provideService(UserWake, {
+                Effect.provideService(UserFrontier, {
                   ...wake,
                   wire: {
                     ...wake.wire,
@@ -356,7 +360,7 @@ layer(crossOwner())((it) => {
       const files = yield* Files;
       yield* files.create(folder);
       yield* files.append(folder, [], { close: true });
-      const bound = filesWake.at(params);
+      const bound = filesFrontier.at(params);
       expect((yield* failSettle(Projection.run(bound)).pipe(Effect.result))._tag).toBe("Failure");
       expect((yield* Projection.run(bound)).status).toBe("source-closed");
       expect((yield* Projection.run(bound)).units).toBe(0);
@@ -371,7 +375,7 @@ layer(crossOwner())((it) => {
       const files = yield* Files;
       yield* files.create(folder);
       yield* files.append(folder, [{ path: "a" }]);
-      const bound = filesWake.at(params);
+      const bound = filesFrontier.at(params);
       expect((yield* failSettle(Projection.run(bound)).pipe(Effect.result))._tag).toBe("Failure");
       yield* files.append(folder, [], { close: true });
       expect((yield* Projection.run(bound)).status).toBe("source-closed");
@@ -392,7 +396,7 @@ layer(crossOwner())((it) => {
         Effect.provideService(StreamsWriter, yield* StreamsWriter),
       );
 
-      yield* Projection.run(filesWake.at(params));
+      yield* Projection.run(filesFrontier.at(params));
       expect((yield* rows)[sourceId]).toEqual({ stream: sourceId, offset: raw.offset });
     }),
   );
@@ -401,7 +405,9 @@ layer(crossOwner())((it) => {
 const sqliteSameOwner = () => {
   const sqlite = layerSqlite();
 
-  return Protocol.bind(sqlite, Streamsy.group(Files, UserWake)).pipe(Layer.provideMerge(sqlite));
+  return Protocol.bind(sqlite, Streamsy.group(Files, UserFrontier)).pipe(
+    Layer.provideMerge(sqlite),
+  );
 };
 
 // The live clock: the test checks that a commit, not a timer, wakes the follower.
@@ -413,11 +419,11 @@ layer(sqliteSameOwner(), { excludeTestServices: true })((it) => {
         yield* files.create(folder);
         yield* files.append(folder, [{ path: "a" }]);
 
-        const fiber = yield* Projection.follow(filesWake.at(params), {
+        const fiber = yield* Projection.follow(filesFrontier.at(params), {
           repairIntervalMs: 3_600_000,
         }).pipe(Stream.runDrain, Effect.forkScoped);
 
-        const wake = yield* UserWake;
+        const wake = yield* UserFrontier;
         yield* wake.create({ user: "ann" });
         const tail = yield* files.append(folder, [{ path: "b" }]);
 
@@ -459,7 +465,7 @@ layer(sqliteSameOwner())((it) => {
         const files = yield* Files;
         yield* files.create(longFolder);
         const tail = yield* files.append(longFolder, [{ path: "a" }]);
-        const bound = filesWake.at(longParams);
+        const bound = filesFrontier.at(longParams);
         const id = Files.at(longFolder).id;
 
         const failed = yield* failSettle(Projection.run(bound)).pipe(Effect.result);
@@ -472,10 +478,10 @@ layer(sqliteSameOwner())((it) => {
         const loaded = yield* (yield* CheckpointStore).load(bound);
         expect(Option.getOrThrow(loaded.record).pending).toBeUndefined();
 
-        const { items } = yield* (yield* UserWake).collect({ user: "ann" });
+        const { items } = yield* (yield* UserFrontier).collect({ user: "ann" });
         const row = Option.getOrThrow(Array.head(items));
 
-        const again = yield* Streams.append(UserWake.at({ user: "ann" }), [row], {
+        const again = yield* Streams.append(UserFrontier.at({ user: "ann" }), [row], {
           producer: {
             producerId: yield* producerId("files-wake", longParams),
             producerEpoch: 1,

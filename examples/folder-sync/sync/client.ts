@@ -90,9 +90,9 @@ const makeRemote = (server: string, token?: string) =>
     const page = (folderId: string, offset: string, live: boolean) =>
       pageAt(folderStreamUrl(folderId), FileMessage, offset, live);
 
-    /** One page of the wake stream: one row for each folder stream that moved. */
+    /** One page of the frontier stream: one row for each folder stream that moved. */
     const wake = (offset: string, live: boolean) =>
-      pageAt(WAKE_STREAM_URL, Streamsy.WakeMessage, offset, live);
+      pageAt(WAKE_STREAM_URL, Streamsy.FrontierMessage, offset, live);
 
     const tail = Effect.fn("SyncRemote.tail")(function* (folderId: string) {
       const response = yield* request(

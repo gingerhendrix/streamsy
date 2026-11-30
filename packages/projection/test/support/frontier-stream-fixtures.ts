@@ -6,8 +6,12 @@ export class Source extends Streamsy.json<Source>()("AcceptedWorker/Source", "so
   schema: Schema.Finite,
 }) {}
 
-export class Accepted extends Streamsy.wake<Accepted>()("AcceptedWorker/Accepted", "accepted/:id", {
-  params: { id: Schema.String },
-}) {}
+export class Accepted extends Streamsy.frontierStream<Accepted>()(
+  "AcceptedWorker/Accepted",
+  "accepted/:id",
+  {
+    params: { id: Schema.String },
+  },
+) {}
 
 export const group = Streamsy.group(Source, Accepted);

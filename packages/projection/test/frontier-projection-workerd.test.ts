@@ -8,11 +8,11 @@ import { FetchHttpClient } from "effect/http";
 import { DurableState, StreamId, Streamsy } from "@streamsy/core";
 import { RemoteStreams } from "@streamsy/core/remote";
 import { Miniflare } from "miniflare";
-import { Files, UserWake } from "./support/wake-streams.ts";
+import { Files, UserFrontier } from "./support/frontier-streams.ts";
 
 /**
  * One folder object and one user object in a local workerd. A folder write
- * reaches the user's wake stream through Projection.wake, run by a
+ * reaches the user's frontier stream through Projection.frontier, run by a
  * ProjectionWakeup on the folder object, over the user object stub.
  */
 
@@ -24,7 +24,7 @@ afterEach(async () => {
 
 const bundle = async (root: string) => {
   const built = await Bun.build({
-    entrypoints: [join(import.meta.dirname, "support/wake-worker.ts")],
+    entrypoints: [join(import.meta.dirname, "support/frontier-projection-worker.ts")],
     outdir: join(root, "bundle"),
     target: "browser",
     format: "esm",
@@ -86,7 +86,7 @@ const workspace = async () => {
 
 const json = { "content-type": "application/json" };
 
-/** Create the wake stream of `ann` on its owner, then the folder object and its `Files` stream. */
+/** Create the frontier stream of `ann` on its owner, then the folder object and its `Files` stream. */
 const setup = async (send: Awaited<ReturnType<typeof start>>["send"]) => {
   expect((await send("/__create-wake/ann")).status).toBe(201);
   expect(
@@ -94,18 +94,18 @@ const setup = async (send: Awaited<ReturnType<typeof start>>["send"]) => {
   ).toBe(201);
 };
 
-/** The wake rows of `ann`, read through the public mount. */
+/** The frontier rows of `ann`, read through the public mount. */
 const rowsOf = async (url: URL) =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const wake = yield* UserWake;
+      const wake = yield* UserFrontier;
       const { items } = yield* wake.collect({ user: "ann" });
-      const state = DurableState.materialize(DurableState.materialized(UserWake), items);
+      const state = DurableState.materialize(DurableState.materialized(UserFrontier), items);
 
       return state.rows.stream;
     }).pipe(
       Effect.provide(
-        RemoteStreams.layer(Streamsy.group(UserWake), { baseUrl: url.origin }).pipe(
+        RemoteStreams.layer(Streamsy.group(UserFrontier), { baseUrl: url.origin }).pipe(
           Layer.provide(FetchHttpClient.layer),
         ),
       ),
@@ -126,7 +126,7 @@ const until = async <A>(probe: () => Promise<A | undefined>, label: string): Pro
 
 const sourceId = Files.at({ user: "ann", folderId: "docs" }).id;
 
-test("a folder write reaches the user wake through the object stub", async () => {
+test("a folder write reaches the user frontier stream through the object stub", async () => {
   const { root, scriptPath } = await workspace();
   const { url, send } = await start(root, scriptPath);
   await setup(send);
@@ -139,18 +139,21 @@ test("a folder write reaches the user wake through the object stub", async () =>
 
   expect(appended.status).toBe(204);
 
-  const first = await until(async () => (await rowsOf(url)).get(sourceId), "the first wake row");
+  const first = await until(
+    async () => (await rowsOf(url)).get(sourceId),
+    "the first frontier row",
+  );
 
   expect(first.stream).toBe(sourceId);
 
   // A client follows the user wake and sees the folder row move, then go.
-  const layer = RemoteStreams.layer(Streamsy.group(UserWake), { baseUrl: url.origin }).pipe(
+  const layer = RemoteStreams.layer(Streamsy.group(UserFrontier), { baseUrl: url.origin }).pipe(
     Layer.provide(FetchHttpClient.layer),
   );
 
   const followed = Effect.runPromise(
-    Streamsy.followWake(
-      UserWake,
+    Streamsy.followFrontier(
+      UserFrontier,
       { user: "ann" },
       { cursors: new Map([[StreamId.make(sourceId), first.offset]]) },
     ).pipe(
@@ -177,7 +180,7 @@ test("a folder write reaches the user wake through the object stub", async () =>
     const row = (await rowsOf(url)).get(sourceId);
 
     return row !== undefined && row.offset !== first.offset ? row : undefined;
-  }, "the second wake row");
+  }, "the second frontier row");
   expect((await send("/streams/users/ann/folders/docs/files", { method: "DELETE" })).status).toBe(
     204,
   );
@@ -223,7 +226,7 @@ test("after a restart a durable mark runs an unarmed binding with no new write",
     const found = (await rowsOf(after.url)).get(sourceId);
 
     return found?.offset === quiet.body ? found : undefined;
-  }, "the wake row after the restart");
+  }, "the frontier row after the restart");
 
   expect(row).toMatchObject({ stream: sourceId, offset: quiet.body });
   await until(

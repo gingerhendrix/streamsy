@@ -28,9 +28,9 @@ class Result extends Streamsy.json<Result>()("ProjectionTypes/Result", "types/re
 
 const legacyParams = { id: Schema.String };
 
-class Wake extends Streamsy.state<Wake>()("ProjectionTypes/Wake", "types/wake/:id", {
+class Frontier extends Streamsy.state<Frontier>()("ProjectionTypes/Frontier", "types/wake/:id", {
   params: legacyParams,
-  collections: Streamsy.wakeCollections,
+  collections: Streamsy.frontierStreamCollections,
 }) {}
 
 const legacyBase = { id: "legacy", params: legacyParams, inputs: { input: Input } };
@@ -81,17 +81,17 @@ Projection.mapAccumBatch({
   version: 3,
 });
 
-Projection.wake({
+Projection.frontier({
   id: legacyBase.id,
   params: legacyBase.params,
   input: Input,
-  output: Wake,
+  output: Frontier,
   // @ts-expect-error version is no longer a projection option
   version: 3,
 });
 
 // @ts-expect-error version is not a StateTable option
-StateTable.define(Wake, { version: 3 });
+StateTable.define(Frontier, { version: 3 });
 
 const transactional = Projection.process({
   commit: Commit.transaction,

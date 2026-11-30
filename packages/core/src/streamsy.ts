@@ -19,20 +19,20 @@ export {
 } from "./toolkit/streamsy.ts";
 
 export {
-  wake,
-  followWake,
-  awaitWake,
-  wakeActions,
-  WakeMessage,
-  wakeCollections,
-  type WakeBatch,
-  type WakeCollections,
-  type WakeEvent,
-  WakeItem,
-  type FollowWakeOptions,
-  type AwaitWakeOptions,
-  type WakeActions,
-  type WakeActionsOptions,
-} from "./toolkit/wake.ts";
+  frontierStream,
+  followFrontier,
+  awaitFrontier,
+  frontierActions,
+  FrontierMessage,
+  frontierStreamCollections,
+  type FrontierBatch,
+  type FrontierStreamCollections,
+  type FrontierEvent,
+  FrontierItem,
+  type FollowFrontierOptions,
+  type AwaitFrontierOptions,
+  type FrontierActions,
+  type FrontierActionsOptions,
+} from "./toolkit/frontier-stream.ts";
 
 export { Frontier, frontier, Token, token } from "./toolkit/frontier.ts";

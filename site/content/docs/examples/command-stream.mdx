@@ -35,26 +35,26 @@ The app is built from three streams and three projections sharing one SQLite dat
 
 ### Streams
 
-| Stream           | Kind            | Address            | Role                                                                                |
-| ---------------- | --------------- | ------------------ | ----------------------------------------------------------------------------------- |
-| `Commands`       | `Streamsy.json` | `commands`         | Append-only log of `{ key, text }` requests submitted by callers.                   |
-| `CommandChanges` | `Streamsy.wake` | `command-changes`  | Wake stream recording the latest offset of `Commands` so workers can discover work. |
-| `Accepted`       | `Streamsy.wake` | `command-accepted` | Receipt stream recording the latest `Commands` offset the worker has committed.     |
+| Stream            | Kind                      | Address            | Role                                                                                |
+| ----------------- | ------------------------- | ------------------ | ----------------------------------------------------------------------------------- |
+| `Commands`        | `Streamsy.json`           | `commands`         | Append-only log of `{ key, text }` requests submitted by callers.                   |
+| `CommandChanges`  | `Streamsy.frontierStream` | `command-changes`  | Wake stream recording the latest offset of `Commands` so workers can discover work. |
+| `CommandFrontier` | `Streamsy.frontierStream` | `command-accepted` | Receipt stream recording the latest `Commands` offset the worker has committed.     |
 
 ### Projections
 
-| Projection       | Constructor          | How it runs                       | Role                                                                              |
-| ---------------- | -------------------- | --------------------------------- | --------------------------------------------------------------------------------- |
-| `requested`      | `Projection.fold`    | On demand via `Projection.decide` | Folds `Commands` into the list of caller keys already submitted.                  |
-| `commandChanges` | `Projection.wake`    | Background (`Projection.attach`)  | Publishes `Commands` progress into `CommandChanges`.                              |
-| `perform`        | `Projection.process` | Background (`Projection.attach`)  | Uppercases each request into SQLite `results` and commits its `Accepted` receipt. |
+| Projection       | Constructor           | How it runs                       | Role                                                                                     |
+| ---------------- | --------------------- | --------------------------------- | ---------------------------------------------------------------------------------------- |
+| `requested`      | `Projection.fold`     | On demand via `Projection.decide` | Folds `Commands` into the list of caller keys already submitted.                         |
+| `commandChanges` | `Projection.frontier` | Background (`Projection.attach`)  | Publishes `Commands` progress into `CommandChanges`.                                     |
+| `perform`        | `Projection.process`  | Background (`Projection.attach`)  | Uppercases each request into SQLite `results` and commits its `CommandFrontier` receipt. |
 
 ### How a command flows end to end
 
 1. **Deduplicate and append once.** Calling `submit(request)` runs [`Projection.decide`](/docs/projections/state#read-decide-append) over `requested`. Streamsy folds `Commands` up to its current tail, passes the seen keys to the decision function, and appends the new request using that tail as `expectedOffset`. If another caller appended first, Streamsy catches the `OffsetMismatch`, refolds, and decides again. If the key is already in `requested`, the decision returns no items—nothing is appended, and the caller gets back `appended: false` along with the stream's offset.
 2. **Wake the worker.** Both `commandChanges` and `perform` are attached to the host with `durable: true` via [`Projection.attach`](/docs/projections/run#attach). Local commits to `Commands` notify `perform` directly and also run `commandChanges`, which updates `CommandChanges`. Attaching `perform` with `triggers: [CommandChanges]` lets a newly started or restarted worker discover existing sources from wake history too. See [Wake streams](/docs/streams/wake) and [Trigger streams](/docs/projections/run#trigger-streams).
-3. **Commit effect, checkpoint, and receipt together.** `perform` uses [`Commit.transaction`](/docs/projections/commits#transaction). Because the `results` table, the projection checkpoint, and the `Accepted` stream all live in the same SQLite database, Streamsy commits all three in one SQLite transaction. If the handler fails, none of them commit and the worker retries cleanly.
-4. **Wait for the receipt.** After `Projection.decide`, `submit` calls `Streamsy.awaitWake` on `Accepted` to wait until the worker's accepted offset reaches or passes the command's offset. Because `Accepted` is an ordinary wake stream, waiting works the same way whether the caller and worker share a process or communicate over HTTP. See [Accepted stream](/docs/projections/accepted) and the [Command streams guide](/docs/projections/command-streams).
+3. **Commit effect, checkpoint, and receipt together.** `perform` uses [`Commit.transaction`](/docs/projections/commits#transaction). Because the `results` table, the projection checkpoint, and the `CommandFrontier` stream all live in the same SQLite database, Streamsy commits all three in one SQLite transaction. If the handler fails, none of them commit and the worker retries cleanly.
+4. **Wait for the receipt.** After `Projection.decide`, `submit` calls `Streamsy.awaitFrontier` on `CommandFrontier` to wait until the worker's accepted offset reaches or passes the command's offset. Because `CommandFrontier` is an ordinary wake stream, waiting works the same way whether the caller and worker share a process or communicate over HTTP. See [Accepted stream](/docs/projections/accepted) and the [Command streams guide](/docs/projections/command-streams).
 
 ## Inside the command worker
 
@@ -62,7 +62,7 @@ Snippet paths below are relative to `examples/command-stream`. `// ...` marks om
 
 ### Streams
 
-`Commands` holds typed `Request` items, while `CommandChanges` and `Accepted` are [wake streams](/docs/streams/wake) tracking source offsets. All three declarations use empty `params: {}` because this example runs a single command queue.
+`Commands` holds typed `Request` items, while `CommandChanges` and `CommandFrontier` are [wake streams](/docs/streams/wake) tracking source offsets. All three declarations use empty `params: {}` because this example runs a single command queue.
 
 ```ts title="src/streams.ts"
 import { Schema } from "effect";
@@ -77,7 +77,7 @@ export class Commands extends Streamsy.json<Commands>()("Command/Requests", "com
   schema: Request,
 }) {}
 
-export class CommandChanges extends Streamsy.wake<CommandChanges>()(
+export class CommandChanges extends Streamsy.frontierStream<CommandChanges>()(
   "Command/Changes",
   "command-changes",
   {
@@ -85,9 +85,13 @@ export class CommandChanges extends Streamsy.wake<CommandChanges>()(
   },
 ) {}
 
-export class Accepted extends Streamsy.wake<Accepted>()("Command/Accepted", "command-accepted", {
-  params: {},
-}) {}
+export class CommandFrontier extends Streamsy.frontierStream<CommandFrontier>()(
+  "Command/CommandFrontier",
+  "command-accepted",
+  {
+    params: {},
+  },
+) {}
 ```
 
 See [Declare streams](/docs/streams/declare) for stream types and parameterized templates.
@@ -120,8 +124,8 @@ export const submit = (request: Request) =>
         }),
     });
 
-    yield* Streamsy.awaitWake(
-      Accepted,
+    yield* Streamsy.awaitFrontier(
+      CommandFrontier,
       {},
       {
         stream: Commands.at({}).id,
@@ -135,19 +139,19 @@ export const submit = (request: Request) =>
 
 Two details matter here:
 
-- **Duplicates still wait for completion.** When a caller retries a key that is already in `Commands`, `Projection.decide` appends nothing (`appended: false`) and returns the stream's offset, so `awaitWake` still ensures the worker has committed the effect before `submit` resolves.
-- **Always bound the wait with a timeout.** If the worker is stopped or keeps failing, no accepted row is published. `Streamsy.awaitWake` waits until the accepted offset is greater than or equal to `receipt.offset`, so callers should apply an `Effect.timeout`.
+- **Duplicates still wait for completion.** When a caller retries a key that is already in `Commands`, `Projection.decide` appends nothing (`appended: false`) and returns the stream's offset, so `awaitFrontier` still ensures the worker has committed the effect before `submit` resolves.
+- **Always bound the wait with a timeout.** If the worker is stopped or keeps failing, no accepted row is published. `Streamsy.awaitFrontier` waits until the accepted offset is greater than or equal to `receipt.offset`, so callers should apply an `Effect.timeout`.
 
 ### Worker
 
-The worker is a `Projection.process` declaration with `frontier: Accepted` and `commit: Commit.transaction`. Inside `process`, yield `SqlClient.SqlClient` to read the storage owner’s client from context. Its statements use the same transaction as the checkpoint.
+The worker is a `Projection.process` declaration with `frontier: CommandFrontier` and `commit: Commit.transaction`. Inside `process`, yield `SqlClient.SqlClient` to read the storage owner’s client from context. Its statements use the same transaction as the checkpoint.
 
 ```ts title="src/app.ts"
 export const perform = Projection.process({
   id: "perform-commands",
   params: {},
   inputs: { commands: Commands },
-  frontier: Accepted,
+  frontier: CommandFrontier,
   commit: Commit.transaction,
   process: (batch) =>
     Effect.gen(function* () {
@@ -161,12 +165,12 @@ export const perform = Projection.process({
 });
 ```
 
-You never append to `Accepted` manually—setting `frontier: Accepted` tells the projection runtime to upsert `Commands`'s newly committed offset into `Accepted` inside the same transaction. The `PRIMARY KEY` / `ON CONFLICT DO NOTHING` constraint on `results` adds defense in depth so a replay can never insert a duplicate row even if a request were appended directly without going through `submit`.
+You never append to `CommandFrontier` manually—setting `frontier: CommandFrontier` tells the projection runtime to upsert `Commands`'s newly committed offset into `CommandFrontier` inside the same transaction. The `PRIMARY KEY` / `ON CONFLICT DO NOTHING` constraint on `results` adds defense in depth so a replay can never insert a duplicate row even if a request were appended directly without going through `submit`.
 
 Alongside `perform`, `commandChanges` publishes `Commands` progress to `CommandChanges`:
 
 ```ts title="src/app.ts"
-export const commandChanges = Projection.wake({
+export const commandChanges = Projection.frontier({
   id: "command-changes",
   params: {},
   input: Commands,
@@ -198,9 +202,10 @@ export const Storage = Layer.unwrap(
 `src/app.ts` binds the three stream classes to that storage layer, then merges both attached projections over a shared `Projection.Registry.layer`:
 
 ```ts title="src/app.ts"
-const local = Protocol.bind(Storage, Streamsy.group(Commands, CommandChanges, Accepted)).pipe(
-  Layer.provideMerge(Storage),
-);
+const local = Protocol.bind(
+  Storage,
+  Streamsy.group(Commands, CommandChanges, CommandFrontier),
+).pipe(Layer.provideMerge(Storage));
 
 const host = Layer.mergeAll(
   Projection.attach(commandChanges, { durable: true }),
@@ -216,12 +221,12 @@ const flow = Effect.gen(function* () {
   yield* sql`CREATE TABLE results (request_key TEXT PRIMARY KEY, result TEXT NOT NULL)`;
   yield* (yield* Commands).create({});
   yield* (yield* CommandChanges).create({});
-  yield* (yield* Accepted).create({});
+  yield* (yield* CommandFrontier).create({});
   const first = yield* submit({ key: "caller-1/request-1", text: "hello" });
   const repeated = yield* submit({ key: "caller-1/request-1", text: "hello" });
   const results = yield* sql<{ request_key: string; result: string }>`SELECT * FROM results`;
   const requests = (yield* (yield* Commands).collect({})).items;
-  const receipts = (yield* (yield* Accepted).collect({})).items;
+  const receipts = (yield* (yield* CommandFrontier).collect({})).items;
   // ...
 });
 ```
@@ -231,14 +236,14 @@ const flow = Effect.gen(function* () {
 ### Production notes
 
 - **Bound the deduplication state.** The `requested` fold stores every caller key in one JSON array. That is fine for a small demo, but a long-lived service needs a retention policy (or a lookup table) so the fold state does not grow unboundedly. Also note that caller keys identify the _original_ request: reusing a key with different `text` keeps the first request.
-- **Receipts track input progress, not business outcomes.** An `Accepted` row only confirms that the worker has processed `Commands` through a given offset. Several commands processed in one batch produce a single accepted row, and a command that the worker explicitly rejected still advances the accepted offset. Store per-command business results in a result table or a dedicated output stream.
+- **Receipts track input progress, not business outcomes.** An `CommandFrontier` row only confirms that the worker has processed `Commands` through a given offset. Several commands processed in one batch produce a single accepted row, and a command that the worker explicitly rejected still advances the accepted offset. Store per-command business results in a result table or a dedicated output stream.
 - **External side effects need destination idempotency.** `Commit.transaction` makes local SQL writes atomic with the checkpoint and accepted receipt, in this worker. The supported commits for a frontier stream are `Commit.transaction` and `Commit.producer`. If your worker calls an external API, pass the caller key as an idempotency key to the destination and record an explicit result fact. See the [Effects guide](/docs/projections/effects).
-- **Avoid re-scanning old receipts on long-lived callers.** By default, `Streamsy.awaitWake` reads `Accepted` from the beginning of the stream (`-1`). In a busy system, pass a saved wake cursor as the fourth argument (`{ from: savedCursor }`) so callers only inspect newly arrived receipts.
+- **Avoid re-scanning old receipts on long-lived callers.** By default, `Streamsy.awaitFrontier` reads `CommandFrontier` from the beginning of the stream (`-1`). In a busy system, pass a saved wake cursor as the fourth argument (`{ from: savedCursor }`) so callers only inspect newly arrived receipts.
 - **Keep persistent storage and initialize tables up front.** Replace the temporary directory in `src/host.ts` with a persistent SQLite path, and create your application tables and streams before attaching background runners.
 
 ### Related examples
 
-- [Timer stream](/docs/examples/timer-stream) — another SQLite background worker using `Projection.process`, `Commit.transaction`, and an `Accepted` stream, adding `Projection.wakeAt` for scheduled one-shot and cron work.
+- [Timer stream](/docs/examples/timer-stream) — another SQLite background worker using `Projection.process`, `Commit.transaction`, and an `CommandFrontier` stream, adding `Projection.wakeAt` for scheduled one-shot and cron work.
 - [Todo](/docs/examples/todo) — pairs `Projection.decide` and `Projection.attach` with an HTTP JSON API.
 - [Bugsy](/docs/examples/bugsy) — scales transactional `Projection.process` up to five input streams, multiple SQL tables, and derived output streams.
 - [Command streams guide](/docs/projections/command-streams) — the full delivery rules and design tradeoffs behind this pattern.

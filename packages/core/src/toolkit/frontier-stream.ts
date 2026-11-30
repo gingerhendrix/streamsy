@@ -1,12 +1,12 @@
 /**
- * Wake streams: one Durable State stream that indexes the writes of a family of
+ * Frontier streams: one Durable State stream that indexes the writes of a family of
  * source streams.
  *
- * A wake declaration is a State stream with one `stream` collection. Each row
+ * A frontier stream declaration is a State stream with one `stream` collection. Each row
  * is the latest known state of one source stream. A projection writes the rows:
- * `Projection.wake` in `@streamsy/projection` reads one source stream and
+ * `Projection.frontier` in `@streamsy/projection` reads one source stream and
  * appends its row with a producer tuple, on the same owner or another one. A
- * wake stream on another owner must exist first: its owner creates it at start.
+ * frontier stream on another owner must exist first: its owner creates it at start.
  * The typed service is the normal State service.
  */
 import { Array, Data, Effect, Option, Record, Schema, Stream, type Context } from "effect";
@@ -19,56 +19,56 @@ import type * as Streams from "./streams.ts";
 import { state, type Api } from "./streamsy.ts";
 
 /**
- * The one collection of every wake stream. Its State `type` is `stream`, and each row is a
+ * The one collection of every frontier stream. Its State `type` is `stream`, and each row is a
  * `Frontier`: the source stream id, a position in the source that the row's writer vouches
  * for, and `closed` when the source is closed. The stream holding the row says what is
- * vouched: written in a source wake stream, or accepted in a projection's frontier stream.
+ * vouched: written in a source frontier stream, or accepted in a projection's frontier stream.
  */
-export const wakeCollections = { stream: frontier } as const;
+export const frontierStreamCollections = { stream: frontier } as const;
 
-export type WakeCollections = typeof wakeCollections;
+export type FrontierStreamCollections = typeof frontierStreamCollections;
 
-/** One item of a wake stream. */
-export type WakeEvent = StreamAddress.CollectionsEvent<WakeCollections>;
+/** One item of a frontier stream. */
+export type FrontierEvent = StreamAddress.CollectionsEvent<FrontierStreamCollections>;
 
 /**
- * The codec of one wake stream message: a `stream` change or a State control.
+ * The codec of one frontier stream message: a `stream` change or a State control.
  * A client that decodes raw JSON pages uses it in place of a typed service.
  */
-export const WakeMessage: Schema.Codec<
-  WakeEvent,
-  StreamAddress.CollectionsEncodedEvent<WakeCollections>
+export const FrontierMessage: Schema.Codec<
+  FrontierEvent,
+  StreamAddress.CollectionsEncodedEvent<FrontierStreamCollections>
 > = Schema.Union([
   StreamAddress.stateChange({ type: "stream", schema: Frontier }),
   StreamAddress.stateControl,
 ]);
 
 /**
- * Declare a wake stream: a State stream of `Frontier` rows at a template.
+ * Declare a frontier stream: a State stream of `Frontier` rows at a template.
  *
  * ```ts
- * class UserWake extends Streamsy.wake<UserWake>()("App/UserWake", "users/:user/wake", {
+ * class UserFrontier extends Streamsy.frontierStream<UserFrontier>()("App/UserFrontier", "users/:user/frontier", {
  *   params: { user: UserKey },
  * }) {}
  * ```
  *
- * The declaration names no sources. A `Projection.wake` binding links one
- * source stream to one wake stream, with params of its own.
+ * The declaration names no sources. A `Projection.frontier` binding links one
+ * source stream to one frontier stream, with params of its own.
  */
-export const wake =
+export const frontierStream =
   <Self>() =>
   <const Name extends string, const Template extends string, C extends Route.ParamCodecs>(
     name: Name,
     template: Template,
     options: { readonly params: C & Route.ExactTemplateParams<Template, C> },
   ) =>
-    state<Self>()<Name, Template, C, WakeCollections>(name, template, {
+    state<Self>()<Name, Template, C, FrontierStreamCollections>(name, template, {
       params: options.params,
-      collections: wakeCollections,
+      collections: frontierStreamCollections,
     });
 
-/** One action for a consumer of a wake stream. */
-export type WakeItem = Data.TaggedEnum<{
+/** One action for a consumer of a frontier stream. */
+export type FrontierItem = Data.TaggedEnum<{
   /** Read `stream` from `from` up to at least `offset`, then save its cursor. */
   Dirty: {
     readonly stream: StreamId;
@@ -84,36 +84,36 @@ export type WakeItem = Data.TaggedEnum<{
   Snapshot: { readonly streams: ReadonlySet<StreamId> };
 }>;
 
-/** Constructors and matchers for `WakeItem`. */
-export const WakeItem = Data.taggedEnum<WakeItem>();
+/** Constructors and matchers for `FrontierItem`. */
+export const FrontierItem = Data.taggedEnum<FrontierItem>();
 
-/** One batch of wake actions. Save `offset` as the wake cursor after every item is handled. */
-export interface WakeBatch {
-  readonly items: ReadonlyArray<WakeItem>;
+/** One batch of frontier actions. Save `offset` as the frontier cursor after every item is handled. */
+export interface FrontierBatch {
+  readonly items: ReadonlyArray<FrontierItem>;
   readonly offset: string;
   readonly upToDate: boolean;
 }
 
-export interface FollowWakeOptions extends Omit<Streams.FollowOptions, "offset"> {
-  /** The saved wake cursor. Default: `-1`, a cold start. */
+export interface FollowFrontierOptions extends Omit<Streams.FollowOptions, "offset"> {
+  /** The saved frontier stream cursor. Default: `-1`, a cold start. */
   readonly from?: string;
   /** Saved source cursors. Read again for each batch, so the consumer may update the map. */
   readonly cursors: ReadonlyMap<StreamId, string>;
 }
 
-/** Follow options for a wait, including a saved wake cursor. */
-export type AwaitWakeOptions = Omit<FollowWakeOptions, "cursors">;
+/** Follow options for a wait, including a saved frontier stream cursor. */
+export type AwaitFrontierOptions = Omit<FollowFrontierOptions, "cursors">;
 
-export interface WakeActionsOptions {
+export interface FrontierActionsOptions {
   /** Saved source cursors. A missing entry starts from `-1`. */
   readonly cursors: ReadonlyMap<StreamId, string>;
   /** The streams of a snapshot that an earlier batch left open. */
   readonly snapshot?: ReadonlySet<StreamId> | undefined;
 }
 
-/** The actions of one wake batch, and the snapshot state for the next batch. */
-export interface WakeActions {
-  readonly items: ReadonlyArray<WakeItem>;
+/** The actions of one frontier batch, and the snapshot state for the next batch. */
+export interface FrontierActions {
+  readonly items: ReadonlyArray<FrontierItem>;
   /** The streams of a snapshot that is still open. Pass it to the next call. */
   readonly snapshot: ReadonlySet<StreamId> | undefined;
 }
@@ -128,29 +128,30 @@ interface Pending {
 }
 
 /**
- * The actions for one batch of wake messages. The function is pure: it reads
+ * The actions for one batch of frontier stream messages. The function is pure: it reads
  * no stream and changes none of its inputs. Rows for one stream collapse to one
  * item; a delete then an upsert of one stream gives `Removed`, then `Dirty` from
  * `-1`. Pass the returned `snapshot` to the call for the next batch.
  *
- * `followWake` uses it over a typed service. A client with its own HTTP reader
- * decodes each page with `WakeMessage` and calls it directly.
+ * `followFrontier` uses it over a typed service. A client with its own HTTP reader
+ * decodes each page with `FrontierMessage` and calls it directly.
  */
-export function wakeActions(
-  events: ReadonlyArray<WakeEvent>,
-  options: WakeActionsOptions,
-): WakeActions {
+export function frontierActions(
+  events: ReadonlyArray<FrontierEvent>,
+  options: FrontierActionsOptions,
+): FrontierActions {
   const { cursors } = options;
-  const items: Array<WakeItem> = [];
+  const items: Array<FrontierItem> = [];
   let pending = new Map<StreamId, Pending>();
   let reset = false;
   let open = options.snapshot === undefined ? undefined : new Set(options.snapshot);
 
   const flush = () => {
     for (const [stream, entry] of pending) {
-      if (entry.removed) items.push(WakeItem.Removed({ stream }));
+      if (entry.removed) items.push(FrontierItem.Removed({ stream }));
 
-      if (Option.isSome(entry.dirty)) items.push(WakeItem.Dirty({ stream, ...entry.dirty.value }));
+      if (Option.isSome(entry.dirty))
+        items.push(FrontierItem.Dirty({ stream, ...entry.dirty.value }));
     }
 
     pending = new Map();
@@ -163,13 +164,13 @@ export function wakeActions(
       if (control === "reset") {
         pending = new Map();
         items.length = 0;
-        items.push(WakeItem.Reset());
+        items.push(FrontierItem.Reset());
         reset = true;
         open = undefined;
       } else if (control === "snapshot-start") open = new Set();
       else if (open !== undefined) {
         flush();
-        items.push(WakeItem.Snapshot({ streams: open }));
+        items.push(FrontierItem.Snapshot({ streams: open }));
         open = undefined;
       }
 
@@ -207,17 +208,17 @@ export function wakeActions(
 }
 
 /**
- * Follow one wake stream and give the actions for each batch: which source
+ * Follow one frontier stream and give the actions for each batch: which source
  * streams to read, from which cursor, and which to drop. The helper reads no
- * source stream. Save each source cursor first and the wake cursor (`offset`)
+ * source stream. Save each source cursor first and the frontier cursor (`offset`)
  * last; a stop between the two reads the same rows again, and the offset check
  * skips the streams that were already read.
  */
-export function followWake<Self, P>(
-  declaration: Context.Key<Self, Api<P, WakeEvent>>,
+export function followFrontier<Self, P>(
+  declaration: Context.Key<Self, Api<P, FrontierEvent>>,
   params: P,
-  options: FollowWakeOptions,
-): Stream.Stream<WakeBatch, Streams.FollowFailure, Self> {
+  options: FollowFrontierOptions,
+): Stream.Stream<FrontierBatch, Streams.FollowFailure, Self> {
   const { from, cursors, ...follow } = options;
 
   return Stream.unwrap(
@@ -226,9 +227,9 @@ export function followWake<Self, P>(
         Stream.mapAccum(
           (): ReadonlySet<StreamId> | undefined => undefined,
           (snapshot, batch) => {
-            const next = wakeActions(batch.items, { cursors, snapshot });
+            const next = frontierActions(batch.items, { cursors, snapshot });
 
-            const out: WakeBatch = {
+            const out: FrontierBatch = {
               items: next.items,
               offset: batch.nextOffset,
               upToDate: batch.upToDate,
@@ -258,24 +259,26 @@ const frontierCollection = (collections: StreamAddress.Collections): string => {
   const [name] = names;
 
   if (name === undefined || names.length > 1)
-    throw new RangeError("awaitWake requires a State class with one Streamsy.frontier collection");
+    throw new RangeError(
+      "awaitFrontier requires a State class with one Streamsy.frontier collection",
+    );
 
   return name;
 };
 
 /**
  * Wait until the frontier row for `stream` reaches `offset`. `declaration` is a
- * wake stream or any State class with one `Streamsy.frontier` collection; the
+ * frontier stream or any State class with one `Streamsy.frontier` collection; the
  * other collections are read and skipped. Works with local and remote
  * services. Callers choose their own timeout. Removed source ids must not be
  * reused; a new generation needs a new stream or a State reset. Without
  * `options.from`, each call reads the history from the start.
  */
-export const awaitWake = <Self, P, C extends StreamAddress.Collections>(
+export const awaitFrontier = <Self, P, C extends StreamAddress.Collections>(
   declaration: FrontierSource<Self, P, C>,
   params: P,
   target: { readonly stream: string; readonly offset: string },
-  options: AwaitWakeOptions = {},
+  options: AwaitFrontierOptions = {},
 ): Effect.Effect<void, Streams.FollowFailure, Self> => {
   const type = frontierCollection(declaration.collections);
   const stream = StreamId.make(target.stream);
@@ -287,13 +290,14 @@ export const awaitWake = <Self, P, C extends StreamAddress.Collections>(
         Stream.mapAccum(
           (): ReadonlySet<StreamId> | undefined => undefined,
           (snapshot, batch) => {
-            // Controls apply to the whole State stream; only frontier rows are wake rows.
+            // Controls apply to the whole State stream; other collections are skipped.
             const events = Array.filter(
               batch.items,
-              (event): event is WakeEvent => StreamAddress.isControl(event) || event.type === type,
+              (event): event is FrontierEvent =>
+                StreamAddress.isControl(event) || event.type === type,
             );
 
-            const next = wakeActions(events, { cursors: new Map(), snapshot });
+            const next = frontierActions(events, { cursors: new Map(), snapshot });
 
             return [next.snapshot, [{ items: next.items, upToDate: batch.upToDate }]] as const;
           },
@@ -308,12 +312,12 @@ export const awaitWake = <Self, P, C extends StreamAddress.Collections>(
 
         for (const item of batch.items) {
           if (
-            WakeItem.$is("Reset")(item) ||
-            (WakeItem.$is("Removed")(item) && item.stream === stream) ||
-            (WakeItem.$is("Snapshot")(item) && !item.streams.has(stream))
+            FrontierItem.$is("Reset")(item) ||
+            (FrontierItem.$is("Removed")(item) && item.stream === stream) ||
+            (FrontierItem.$is("Snapshot")(item) && !item.streams.has(stream))
           )
             current = Option.none();
-          else if (WakeItem.$is("Dirty")(item) && item.stream === stream)
+          else if (FrontierItem.$is("Dirty")(item) && item.stream === stream)
             current = Option.some(item.offset);
         }
 

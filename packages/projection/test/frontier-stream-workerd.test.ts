@@ -10,19 +10,19 @@ import { CheckpointStore, Commit, Projection } from "@streamsy/projection";
 import { readSlice } from "../src/read.ts";
 import { RemoteStreams } from "@streamsy/core/remote";
 import { Miniflare } from "miniflare";
-import { Accepted, Source, group } from "./support/accepted-streams.ts";
+import { Accepted, Source, group } from "./support/frontier-stream-fixtures.ts";
 
 const scratch = Effect.runSync(
   Config.String("STREAMSY_PROJECTION_SCRATCH").pipe(Config.withDefault(tmpdir())),
 );
 
 test("ProjectionWakeup commits accepted rows which a remote writer can await", async () => {
-  const root = mkdtempSync(join(scratch, "accepted-workerd-"));
+  const root = mkdtempSync(join(scratch, "frontier-stream-workerd-"));
   let mf: Miniflare | undefined;
 
   try {
     const built = await Bun.build({
-      entrypoints: [join(import.meta.dirname, "support/accepted-worker.ts")],
+      entrypoints: [join(import.meta.dirname, "support/frontier-stream-worker.ts")],
       outdir: join(root, "bundle"),
       target: "browser",
       format: "esm",
@@ -50,7 +50,7 @@ test("ProjectionWakeup commits accepted rows which a remote writer can await", a
         yield* source.create({ id: "one" });
         yield* (yield* Accepted).create({ id: "one" });
         const receipt = yield* source.append({ id: "one" }, [5]);
-        yield* Streamsy.awaitWake(
+        yield* Streamsy.awaitFrontier(
           Accepted,
           { id: "one" },
           { stream: Source.at({ id: "one" }).id, offset: receipt.offset },

@@ -26,13 +26,17 @@ class Source extends Streamsy.json<Source>()("RegistryAlarm/Source", "source/:id
   schema: Schema.String,
 }) {}
 
-class FamilyWake extends Streamsy.wake<FamilyWake>()("RegistryAlarm/FamilyWake", "family-wake", {
-  params: {},
-}) {}
+class FamilyFrontier extends Streamsy.frontierStream<FamilyFrontier>()(
+  "RegistryAlarm/FamilyFrontier",
+  "family-wake",
+  {
+    params: {},
+  },
+) {}
 
 const local = memoryHost({ readLimit: 1 });
 
-const host = Protocol.bind(local, Streamsy.group(Source, FamilyWake)).pipe(
+const host = Protocol.bind(local, Streamsy.group(Source, FamilyFrontier)).pipe(
   Layer.provideMerge(local),
 );
 
@@ -47,7 +51,7 @@ for (const durable of [false, true]) {
           yield* source.append({ id }, ["one"]);
         }
 
-        const wake = yield* FamilyWake;
+        const wake = yield* FamilyFrontier;
         yield* wake.create({});
         const seen: Array<string> = [];
 
@@ -76,7 +80,7 @@ for (const durable of [false, true]) {
               armed = Option.none();
             }),
           }),
-          [ProjectionWakeup.attach(projection, { durable, triggers: [FamilyWake] })],
+          [ProjectionWakeup.attach(projection, { durable, triggers: [FamilyFrontier] })],
         );
 
         const registry = yield* Projection.Registry;
@@ -91,7 +95,7 @@ for (const durable of [false, true]) {
         yield* wake.append(
           {},
           DurableState.changes(
-            FamilyWake.address({}),
+            FamilyFrontier.address({}),
             {},
             Array.map(["family-a", "family-b"] as const, (id) =>
               DurableState.upsert("stream", {
@@ -104,7 +108,7 @@ for (const durable of [false, true]) {
         yield* scheduler.alarm; // Ingest and save the original cursor.
         expect(armed).toEqual(Option.none());
         const pull = yield* Stream.toPull(registry.events);
-        yield* registry.rescan(projection, FamilyWake);
+        yield* registry.rescan(projection, FamilyFrontier);
         expect(armed).toEqual(Option.some(1));
         yield* scheduler.alarm;
 

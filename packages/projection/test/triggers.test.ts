@@ -26,21 +26,27 @@ class Files extends Streamsy.json<Files>()("Triggers/Files", "folders/:folderId/
   schema: Schema.String,
 }) {}
 
-class Wake extends Streamsy.wake<Wake>()("Triggers/Wake", "wake", { params: {} }) {}
-
-class OtherWake extends Streamsy.wake<OtherWake>()("Triggers/OtherWake", "other-wake", {
+class Frontier extends Streamsy.frontierStream<Frontier>()("Triggers/Frontier", "wake", {
   params: {},
 }) {}
 
-const group = Streamsy.group(Files, Wake, OtherWake);
+class OtherFrontier extends Streamsy.frontierStream<OtherFrontier>()(
+  "Triggers/OtherFrontier",
+  "other-wake",
+  {
+    params: {},
+  },
+) {}
 
-const options = { triggers: [Wake, OtherWake] };
+const group = Streamsy.group(Files, Frontier, OtherFrontier);
+
+const options = { triggers: [Frontier, OtherFrontier] };
 
 const key = (folderId: string) => JSON.stringify({ folderId });
 
-const request = (folderId: string, wake: typeof Wake | typeof OtherWake = Wake) =>
+const request = (folderId: string, wake: typeof Frontier | typeof OtherFrontier = Frontier) =>
   Effect.flatMap(
-    Effect.service<Wake | OtherWake, Streamsy.Api<{}, Streamsy.WakeEvent>>(wake),
+    Effect.service<Frontier | OtherFrontier, Streamsy.Api<{}, Streamsy.FrontierEvent>>(wake),
     (service) =>
       service.append(
         {},
@@ -98,14 +104,14 @@ for (const [name, host] of [
         () =>
           Effect.gen(function* () {
             const projectionId = "generation-cursor";
-            const stream = Wake.address({}).id;
+            const stream = Frontier.address({}).id;
             const prefix = "streamsy.projection.trigger.v1";
             const legacyKey = encodeKey([prefix, projectionId, stream]);
             const priorKey = encodeKey([prefix, projectionId, "1", stream]);
             const currentKey = encodeKey([prefix, projectionId, "2", stream]);
 
             yield* source("docs");
-            yield* (yield* Wake).create({});
+            yield* (yield* Frontier).create({});
             const { offset } = yield* request("docs");
             const records = yield* OwnerRecords;
 
@@ -129,7 +135,7 @@ for (const [name, host] of [
             const storage = yield* Storage;
             const reads: Array<string | undefined> = [];
             const registry = yield* Projection.Registry;
-            const attachOptions = { triggers: [Wake], durable: true };
+            const attachOptions = { triggers: [Frontier], durable: true };
 
             const attach = (
               alarm
@@ -182,7 +188,7 @@ for (const [name, host] of [
             expect(runs).toEqual(["docs"]);
 
             reads.length = 0;
-            yield* registry.rescan(projection, Wake);
+            yield* registry.rescan(projection, Frontier);
 
             if (restarted !== undefined) yield* restarted.run;
 
@@ -202,8 +208,8 @@ for (const [name, host] of [
       `${name}: trigger cursors are cached after reading and committing, then reload on restart`,
       () =>
         Effect.gen(function* () {
-          yield* (yield* Wake).create({});
-          yield* (yield* OtherWake).create({});
+          yield* (yield* Frontier).create({});
+          yield* (yield* OtherFrontier).create({});
           const records = yield* OwnerRecords;
           const reads = new Map<string, number>();
           const marks = yield* ProjectionMarks;
@@ -211,7 +217,7 @@ for (const [name, host] of [
           const attach = triggersOf(
             "cached-cursors",
             1,
-            [Wake, OtherWake],
+            [Frontier, OtherFrontier],
             (id) => Option.some([id, id] as const),
             marks,
           ).pipe(
@@ -230,7 +236,7 @@ for (const [name, host] of [
           expect(yield* triggers.next).toBe(false);
           expect(yield* triggers.next).toBe(false);
           yield* request("docs");
-          yield* request("later", OtherWake);
+          yield* request("later", OtherFrontier);
           expect(yield* triggers.next).toBe(true);
           yield* triggers.read;
           expect((yield* marks.summary("cached-cursors", 0)).fresh).toBe(2);
@@ -249,7 +255,7 @@ for (const [name, host] of [
   layer(bound)((it) =>
     it.effect(`${name}: interruption after trigger commit reloads the committed cursor`, () =>
       Effect.gen(function* () {
-        yield* (yield* Wake).create({});
+        yield* (yield* Frontier).create({});
         yield* request("docs");
         const boundary = yield* CommitBoundary;
         const marks = yield* ProjectionMarks;
@@ -257,7 +263,7 @@ for (const [name, host] of [
         const triggers = yield* triggersOf(
           "interrupted-cursor",
           1,
-          [Wake],
+          [Frontier],
           (id) => Option.some([id, id] as const),
           marks,
         ).pipe(
@@ -281,8 +287,8 @@ for (const [name, host] of [
       Effect.gen(function* () {
         const { projection, runs } = counting("partial-trigger-read");
         yield* source("docs");
-        yield* (yield* Wake).create({});
-        yield* (yield* OtherWake).create({});
+        yield* (yield* Frontier).create({});
+        yield* (yield* OtherFrontier).create({});
         yield* request("docs");
         const storage = yield* Storage;
         let broken = true;
@@ -295,7 +301,7 @@ for (const [name, host] of [
             ...storage,
             record: (id) =>
               Effect.suspend(() => {
-                if (id !== OtherWake.address({}).id || !broken) return storage.record(id);
+                if (id !== OtherFrontier.address({}).id || !broken) return storage.record(id);
                 broken = false;
 
                 return Effect.fail(
@@ -323,9 +329,9 @@ for (const [name, host] of [
         Effect.gen(function* () {
           const { projection, runs } = counting("bun");
           yield* source("docs");
-          yield* (yield* Wake).create({});
+          yield* (yield* Frontier).create({});
           yield* Layer.build(Projection.attach(projection, { ...options, durable }));
-          // The runner is already waiting. Only the wake row commits after attachment.
+          // The runner is already waiting. Only the frontier row commits after attachment.
           yield* request("docs");
           expect(
             yield* eventually(
@@ -354,7 +360,7 @@ for (const [name, host] of [
 
             yield* source("docs");
             yield* source("later");
-            yield* (yield* Wake).create({});
+            yield* (yield* Frontier).create({});
             yield* request("docs");
             const scope = yield* Scope.fork(yield* Scope.Scope);
 
@@ -391,12 +397,12 @@ for (const [name, host] of [
         Effect.gen(function* () {
           const { projection, runs } = counting("matching");
           yield* source("docs");
-          yield* (yield* Wake).create({});
-          yield* (yield* OtherWake).create({});
+          yield* (yield* Frontier).create({});
+          yield* (yield* OtherFrontier).create({});
           const runner = yield* ProjectionWakeup.attach(projection, options);
-          yield* (yield* Wake).append(
+          yield* (yield* Frontier).append(
             {},
-            DurableState.changes(Wake.address({}), {}, [
+            DurableState.changes(Frontier.address({}), {}, [
               DurableState.upsert("stream", {
                 stream: StreamId.make("unmatched"),
                 offset: Offset.make(ZERO_OFFSET),
@@ -408,7 +414,7 @@ for (const [name, host] of [
           expect(runs).toEqual([]);
           expect(yield* runner.next).toEqual(Option.none());
           yield* request("docs");
-          yield* request("docs", OtherWake);
+          yield* request("docs", OtherFrontier);
           yield* runner.run;
           expect(runs).toEqual(["docs"]);
           expect(yield* runner.next).toEqual(Option.none());
@@ -424,7 +430,7 @@ for (const [name, host] of [
         );
 
         for (const folder of ["broken", "healthy", "later"]) yield* source(folder);
-        yield* (yield* Wake).create({});
+        yield* (yield* Frontier).create({});
         const runner = yield* ProjectionWakeup.attach(projection, options);
         yield* request("broken");
         yield* request("healthy");
@@ -467,7 +473,7 @@ for (const [name, host] of [
 
         yield* source("broken");
         yield* source("healthy");
-        yield* (yield* Wake).create({});
+        yield* (yield* Frontier).create({});
         const runner = yield* ProjectionWakeup.attach(projection, options);
         const pull = yield* Stream.toPull(registry.events);
 
@@ -498,7 +504,7 @@ for (const [name, host] of [
             Effect.gen(function* () {
               const { projection, runs } = counting("atomic");
               yield* source("docs");
-              yield* (yield* Wake).create({});
+              yield* (yield* Frontier).create({});
               yield* request("docs");
               const records = yield* OwnerRecords;
               let failedKey = "";

@@ -13,9 +13,9 @@ import { createFailures, FolderCreateFailed, folderRoutes } from "../server/fold
 import { WriterTokenLive } from "../server/http.ts";
 import { IndexRequestLive } from "../server/index-api.ts";
 import { initialiseSearch, search } from "../server/search-index.ts";
-import { Files, Folders, FolderWake } from "../server/streams.ts";
+import { Files, Folders, FolderFrontier } from "../server/streams.ts";
 import type { Env } from "./env.ts";
-import { filesLink, wakeLink } from "./links.ts";
+import { filesLink, frontierLink } from "./links.ts";
 import { folderObject } from "./placement.ts";
 import { objectStorage } from "./storage.ts";
 
@@ -80,15 +80,15 @@ const indexInitialise = Layer.effectDiscard(
   Effect.gen(function* () {
     yield* initialiseSearch;
     yield* (yield* Folders).create({});
-    // Create the empty wake stream, so that a reader gets an empty stream and not 404.
-    yield* (yield* FolderWake).create({});
+    // Create the empty frontier stream, so that a reader gets an empty stream and not 404.
+    yield* (yield* FolderFrontier).create({});
   }),
 );
 
 const indexLayer = (state: DurableObjectState, env: Env) =>
   Layer.mergeAll(FileIndexLive, folderStreams(env), WriterTokenLive).pipe(
     Layer.provideMerge(indexInitialise),
-    Layer.provideMerge(objectStorage(state, env, Streamsy.group(Folders, FolderWake))),
+    Layer.provideMerge(objectStorage(state, env, Streamsy.group(Folders, FolderFrontier))),
     Layer.provideMerge(
       ConfigProvider.layer(
         ConfigProvider.fromUnknown({ FOLDER_SYNC_WRITER_TOKEN: env.WRITER_TOKEN }),
@@ -112,10 +112,10 @@ const IndexApp = Layer.mergeAll(
   HealthLive,
   IndexInternal,
   Serve.mount(Folders, "/streams/folders"),
-  Serve.mount(FolderWake, "/streams/wake"),
-  // Folder objects append wake rows here through the object stub. The Worker
+  Serve.mount(FolderFrontier, "/streams/wake"),
+  // Folder objects append frontier rows here through the object stub. The Worker
   // edge answers 404 for every `/__` path, so no client reaches this mount.
-  wakeLink.routes,
+  frontierLink.routes,
 );
 
 export class IndexObject extends StreamsyObject.make<
@@ -126,5 +126,5 @@ export class IndexObject extends StreamsyObject.make<
   app: IndexApp,
   layer: indexLayer,
   links: (env) => [filesLink.client(env.FOLDERS)],
-  wakeups: [ProjectionWakeup.attach(search, { triggers: [FolderWake] })],
+  wakeups: [ProjectionWakeup.attach(search, { triggers: [FolderFrontier] })],
 }) {}

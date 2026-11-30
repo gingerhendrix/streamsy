@@ -21,13 +21,13 @@ import {
   type PerGeneration,
 } from "./per-generation.ts";
 import type { Range, Unit } from "./unit.ts";
-import type { WakeOutput } from "./wake.ts";
+import type { FrontierStream } from "./frontier-projection.ts";
 
 /** Private output name of a frontier stream. Stable across producer retries, so keep the old name. */
 export const acceptedKey = "@streamsy/accepted";
 
-/** A frontier stream: a `Streamsy.wake` class, or `Projection.perGeneration` of one. */
-export type FrontierOutput = WakeOutput | PerGeneration<WakeOutput, string>;
+/** A frontier stream: a `Streamsy.frontierStream` class, or `Projection.perGeneration` of one. */
+export type FrontierOutput = FrontierStream | PerGeneration<FrontierStream, string>;
 
 export const FrontierOutputs = Symbol.for("@streamsy/projection/internal/FrontierOutputs");
 
@@ -107,7 +107,7 @@ const validateStream = (
 
   // Any State declaration whose `stream` collection is a frontier collection is a frontier stream.
   if (!isFrontierCollection(stream.collections.stream))
-    throw new RangeError("frontier requires a wake stream declaration");
+    throw new RangeError("frontier requires a frontier stream declaration");
 
   for (const name of Record.keys(stream.paramCodecs)) {
     if (name !== param && !Record.has(params, name))
@@ -292,10 +292,10 @@ export const frontierResult = (
 /** `frontier: X`: one more output batch for the frontier stream, added to every handler kind. */
 export const frontierStreamResult = <R>(
   result: Result,
-  address: Streamsy.Address<Streamsy.WakeEvent, R>,
+  address: Streamsy.Address<Streamsy.FrontierEvent, R>,
   rows: ReadonlyArray<Streamsy.Frontier>,
 ) => {
-  const items: Streamsy.WakeEvent[] = Array.map(rows, (value) => ({
+  const items: Streamsy.FrontierEvent[] = Array.map(rows, (value) => ({
     type: "stream" as const,
     key: value.stream,
     value,

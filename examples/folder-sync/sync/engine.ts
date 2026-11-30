@@ -25,7 +25,7 @@ import { puller } from "./pull.ts";
 import { pusher } from "./push.ts";
 import { scanner } from "./scan.ts";
 import { stateLayer } from "./state.ts";
-import { waker } from "./wake.ts";
+import { waker } from "./frontier.ts";
 
 /** Retry a remote read or write while it fails with a retryable status or a transport error. */
 const retryRemote = <A, E, R>(work: Effect.Effect<A, E, R>) =>
@@ -111,7 +111,7 @@ const folderDiscovery = (context: SyncContext, pull: ReturnType<typeof puller>) 
 
 /**
  * Run one mirror: resume, discover, catch up, then follow the registry and the
- * wake stream, watch, scan and deliver. There is no live read for each folder.
+ * frontier stream, watch, scan and deliver. There is no live read for each folder.
  */
 export const runSync = Effect.fn("FolderSync.run")(function* (options: SyncOptions) {
   const context = yield* openContext(options);

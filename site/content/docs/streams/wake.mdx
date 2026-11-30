@@ -7,7 +7,7 @@ A client that mirrors many source streams, such as one stream for each folder, n
 
 ## Declare
 
-`Streamsy.wake<Self>()(name, template, { params })`
+`Streamsy.frontierStream<Self>()(name, template, { params })`
 
 ```ts include wake-streams
 // @filename: wake.ts
@@ -21,18 +21,22 @@ export class Files extends Streamsy.json<Files>()(
   { params: { user: Schema.String, folderId: Schema.String }, schema: Schema.String },
 ) {}
 
-export class UserWake extends Streamsy.wake<UserWake>()("Docs/UserWake", "users/:user/wake", {
-  params: { user: Schema.String },
-}) {}
+export class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
+  "Docs/UserFrontier",
+  "users/:user/wake",
+  {
+    params: { user: Schema.String },
+  },
+) {}
 ```
 
-`Streamsy.wake` calls `Streamsy.state` with `Streamsy.wakeCollections`, so a wake class has the normal State service and the item format of a [Durable State stream](/docs/streams/durable-state#items). The declaration takes no `collections` and names no sources. The service name, template, and params work as for every stream class. See [Declare streams](/docs/streams/declare).
+`Streamsy.frontierStream` calls `Streamsy.state` with `Streamsy.frontierStreamCollections`, so a wake class has the normal State service and the item format of a [Durable State stream](/docs/streams/durable-state#items). The declaration takes no `collections` and names no sources. The service name, template, and params work as for every stream class. See [Declare streams](/docs/streams/declare).
 
 The only collection has the State `type` `stream`. Each row is a `Streamsy.Frontier`, `{ stream, offset, closed? }`. `stream` is the id of the source stream and is also the State key of the row. `offset` is a position in the source that the row's writer vouches for. The stream holding the row says what is vouched: written, for a source wake stream, or accepted, for a projection's [accepted stream](/docs/projections/accepted). `closed` is `true` when the source is closed, and a row for an open source leaves it out.
 
 ## Write rows
 
-`Projection.wake({ id, params, input, output })` from `@streamsy/projection` links one source stream to one wake stream. `input` is the source stream class, and `output` is the wake class. The params of `input` and of `output` must be projection params.
+`Projection.frontier({ id, params, input, output })` from `@streamsy/projection` links one source stream to one wake stream. `input` is the source stream class, and `output` is the wake class. The params of `input` and of `output` must be projection params.
 
 ```ts
 // @include: wake-streams
@@ -40,13 +44,13 @@ The only collection has the State `type` `stream`. Each row is a `Streamsy.Front
 // ---cut---
 import { Schema } from "effect";
 import { Projection } from "@streamsy/projection";
-import { Files, UserWake } from "./wake.ts";
+import { Files, UserFrontier } from "./wake.ts";
 
-export const filesWake = Projection.wake({
+export const filesFrontier = Projection.frontier({
   id: "files-wake",
   params: { user: Schema.String, folderId: Schema.String },
   input: Files,
-  output: UserWake,
+  output: UserFrontier,
 });
 ```
 
@@ -54,26 +58,26 @@ Each unit of the binding appends one upsert of the row for its source, with the 
 
 The binding creates a missing wake stream when the wake stream is on the same storage owner as its checkpoints. A wake stream on another owner must exist before the first append, so that owner creates it when it starts. Otherwise the pass fails with a `ProjectionFault` in phase `pin` with reason `invalid-output`.
 
-To run the binding after each local commit to a source, use `Projection.attach(filesWake)` on Bun or Node. See [Attach](/docs/projections/run#attach). On a Cloudflare Durable Object, use `ProjectionWakeup.attach(filesWake)`. See [Projections on Cloudflare](/docs/servers/cloudflare/alarms#projections).
+To run the binding after each local commit to a source, use `Projection.attach(filesFrontier)` on Bun or Node. See [Attach](/docs/projections/run#attach). On a Cloudflare Durable Object, use `ProjectionWakeup.attach(filesFrontier)`. See [Projections on Cloudflare](/docs/servers/cloudflare/alarms#projections).
 
 ## Consume
 
-`Streamsy.followWake(Wake, params, { from, cursors })` follows the wake stream at `params` and gives one `WakeBatch` for each batch that it reads. It reads no source stream. You read the sources.
+`Streamsy.followFrontier(Wake, params, { from, cursors })` follows the wake stream at `params` and gives one `FrontierBatch` for each batch that it reads. It reads no source stream. You read the sources.
 
-| Option    | Meaning                                                                                 |
-| --------- | --------------------------------------------------------------------------------------- |
-| `from`    | The saved wake cursor. The default is `-1`, which reads the wake stream from the start  |
-| `cursors` | The saved source cursors, by stream id. `followWake` reads the map again for each batch |
-| `retry`   | The `Schedule` for retries, as for [`follow`](/docs/streams/read#follow)                |
+| Option    | Meaning                                                                                     |
+| --------- | ------------------------------------------------------------------------------------------- |
+| `from`    | The saved wake cursor. The default is `-1`, which reads the wake stream from the start      |
+| `cursors` | The saved source cursors, by stream id. `followFrontier` reads the map again for each batch |
+| `retry`   | The `Schedule` for retries, as for [`follow`](/docs/streams/read#follow)                    |
 
-A `WakeBatch` has three fields. `items` holds the `Streamsy.WakeItem` actions of the batch, in write order. `offset` is the wake cursor after the batch. `upToDate` is `true` when the batch reached the tail of the wake stream. `followWake` collapses the rows of one source in a batch into one item. The exception is a delete and then an upsert of the same source, which give `Removed`, then `Dirty` from `-1`.
+A `FrontierBatch` has three fields. `items` holds the `Streamsy.FrontierItem` actions of the batch, in write order. `offset` is the wake cursor after the batch. `upToDate` is `true` when the batch reached the tail of the wake stream. `followFrontier` collapses the rows of one source in a batch into one item. The exception is a delete and then an upsert of the same source, which give `Removed`, then `Dirty` from `-1`.
 
-| `WakeItem` | Do this                                                                                                               |
-| ---------- | --------------------------------------------------------------------------------------------------------------------- |
-| `Dirty`    | Read `stream` from `from` up to at least `offset`, then save its cursor. `closed` is `true` when the source is closed |
-| `Removed`  | Drop the cursor and the local data of `stream`                                                                        |
-| `Reset`    | Drop every cursor. Each `Dirty` after it in the batch starts from `-1`                                                |
-| `Snapshot` | Drop each stream that `streams` does not hold                                                                         |
+| `FrontierItem` | Do this                                                                                                               |
+| -------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `Dirty`        | Read `stream` from `from` up to at least `offset`, then save its cursor. `closed` is `true` when the source is closed |
+| `Removed`      | Drop the cursor and the local data of `stream`                                                                        |
+| `Reset`        | Drop every cursor. Each `Dirty` after it in the batch starts from `-1`                                                |
+| `Snapshot`     | Drop each stream that `streams` does not hold                                                                         |
 
 An upsert gives `Dirty` only when its `offset` sorts after the saved cursor of the source, or when the source is closed. A source with no entry in `cursors` starts from `-1`.
 
@@ -88,12 +92,12 @@ export declare const readSource: (stream: StreamId, from: string) => Effect.Effe
 import { Effect, Stream } from "effect";
 import { Streamsy, type StreamId } from "@streamsy/core";
 import { readSource } from "./source.ts"; // Reads one source stream, returns the tail it reached
-import { UserWake } from "./wake.ts";
+import { UserFrontier } from "./wake.ts";
 
 const cursors = new Map<StreamId, string>();
 let wakeCursor = "-1";
 
-const handle = Streamsy.WakeItem.$match({
+const handle = Streamsy.FrontierItem.$match({
   Dirty: ({ stream, from }) =>
     Effect.map(readSource(stream, from), (tail) => {
       cursors.set(stream, tail);
@@ -109,7 +113,11 @@ const handle = Streamsy.WakeItem.$match({
     }),
 });
 
-const sync = Streamsy.followWake(UserWake, { user: "ann" }, { from: wakeCursor, cursors }).pipe(
+const sync = Streamsy.followFrontier(
+  UserFrontier,
+  { user: "ann" },
+  { from: wakeCursor, cursors },
+).pipe(
   Stream.runForEach((batch) =>
     Effect.forEach(batch.items, handle, { discard: true }).pipe(
       Effect.andThen(
@@ -122,31 +130,32 @@ const sync = Streamsy.followWake(UserWake, { user: "ann" }, { from: wakeCursor, 
 );
 ```
 
-Save each source cursor first and the wake cursor last. When the process stops between the two, the next run reads the same rows again, and `followWake` skips each source whose saved cursor already reaches the row offset.
+Save each source cursor first and the wake cursor last. When the process stops between the two, the next run reads the same rows again, and `followFrontier` skips each source whose saved cursor already reaches the row offset.
 
-`followWake` fails with the errors of `follow`. See [Errors](/docs/streams/read#errors).
+`followFrontier` fails with the errors of `follow`. See [Errors](/docs/streams/read#errors).
 
-`followWake` compares each row offset with a saved cursor, so it assumes that the offsets of a source only grow. Do not create a source stream again under the id of a removed or expired stream. The new stream starts at a lower offset, and a client with a saved cursor for the old stream skips its items.
+`followFrontier` compares each row offset with a saved cursor, so it assumes that the offsets of a source only grow. Do not create a source stream again under the id of a removed or expired stream. The new stream starts at a lower offset, and a client with a saved cursor for the old stream skips its items.
 
 ## Raw clients
 
-A client with its own HTTP reader decodes each page with `Streamsy.WakeMessage`, then calls `Streamsy.wakeActions(events, { cursors, snapshot })`. `wakeActions` reads no stream and gives the same items as `followWake`. It returns `{ items, snapshot }`. Pass `snapshot` to the call for the next page, because a snapshot can span pages.
+A client with its own HTTP reader decodes each page with `Streamsy.FrontierMessage`, then calls `Streamsy.frontierActions(events, { cursors, snapshot })`. `frontierActions` reads no stream and gives the same items as `followFrontier`. It returns `{ items, snapshot }`. Pass `snapshot` to the call for the next page, because a snapshot can span pages.
 
 ```ts
 import { Effect, Schema } from "effect";
 import { Streamsy, type StreamId } from "@streamsy/core";
 
-const decodePage = Schema.decodeUnknownEffect(Schema.Array(Streamsy.WakeMessage));
+const decodePage = Schema.decodeUnknownEffect(Schema.Array(Streamsy.FrontierMessage));
 
 const actionsOf = (
   body: unknown,
   cursors: ReadonlyMap<StreamId, string>,
   snapshot: ReadonlySet<StreamId> | undefined,
-) => Effect.map(decodePage(body), (events) => Streamsy.wakeActions(events, { cursors, snapshot }));
+) =>
+  Effect.map(decodePage(body), (events) => Streamsy.frontierActions(events, { cursors, snapshot }));
 ```
 
 The cursor rule is the same. Save the `stream-next-offset` of a page as the wake cursor after you handle its items. Serve a wake stream as any State stream. See [State routes](/docs/servers/serve#state-routes). The sync CLI of the [folder sync example](/docs/examples/folder-sync#browser-and-sync-cli) follows one wake stream this way.
 
-For every signature and the full rules of `wakeActions`, see [Wake streams](/docs/reference/core/wake) in the reference.
+For every signature and the full rules of `frontierActions`, see [Wake streams](/docs/reference/core/wake) in the reference.
 
-For a single source offset, `Streamsy.awaitWake(Wake, params, { stream, offset }, options?)` waits for an equal or later row. Without `options.from`, each call reads the wake stream from the start. Pass a saved wake cursor and follow options to start after that cursor; only later rows can satisfy that wait. See [Accepted stream](/docs/projections/accepted).
+For a single source offset, `Streamsy.awaitFrontier(Wake, params, { stream, offset }, options?)` waits for an equal or later row. Without `options.from`, each call reads the wake stream from the start. Pass a saved wake cursor and follow options to start after that cursor; only later rows can satisfy that wait. See [Accepted stream](/docs/projections/accepted).

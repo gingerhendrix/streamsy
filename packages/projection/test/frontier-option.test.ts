@@ -14,9 +14,13 @@ import * as Family from "./support/families.ts";
 
 const row = { schema: Schema.Struct({ id: Schema.String }), key: "id" } as const;
 
-class Progress extends Streamsy.wake<Progress>()("FrontierOption/Progress", "option/progress", {
-  params: {},
-}) {}
+class Progress extends Streamsy.frontierStream<Progress>()(
+  "FrontierOption/Progress",
+  "option/progress",
+  {
+    params: {},
+  },
+) {}
 
 class Rows extends Streamsy.state<Rows>()("FrontierOption/Rows", "option/rows", {
   params: {},
@@ -231,7 +235,7 @@ layer(host)((it) => {
         frontierRow("stream", upstream),
         frontierRow("stream", { stream: Table.at({}).id, offset: tail.offset }),
       ]);
-      yield* Streamsy.awaitWake(Progress, {}, upstream);
+      yield* Streamsy.awaitFrontier(Progress, {}, upstream);
     }),
   );
 });

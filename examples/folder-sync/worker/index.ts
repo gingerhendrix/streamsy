@@ -108,7 +108,7 @@ export default {
 
     if (url.pathname.startsWith("/api/blobs/")) return handleBlobRequest(request, env);
 
-    // The index object owns the registry, the wake stream and search.
+    // The index object owns the registry, the frontier stream and search.
     if (
       ["/api/ls", "/api/search", "/streams/folders", "/streams/wake", "/health"].includes(
         url.pathname,

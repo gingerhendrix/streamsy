@@ -108,7 +108,7 @@ type Addresses<I extends RoutedMap> = { readonly [K in keyof I]: AddressOf<I[K]>
 
 // The fields that every constructor takes. `Within` makes an input `never` when
 // its params are not projection params of the same type.
-type FrontierOutput = WakeOutput | Projection.PerGeneration<WakeOutput, string>;
+type FrontierOutput = FrontierStream | Projection.PerGeneration<FrontierStream, string>;
 type FrontierServices<W> = W extends FrontierOutput ? Services<{ frontier: W }> : never;
 type FrontierResult<Result, W> = W extends FrontierOutput
   ? Result extends Folded<infer A>
@@ -254,7 +254,7 @@ interface Executable<
   readonly inputs: I;
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.WakeEvent, OR>;
+  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
   readonly commit: Commit.Commit<Result, P, Q>;
   readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
   readonly process: (
@@ -270,19 +270,19 @@ interface BoundState<A> {
   readonly initial: () => A;
 }
 
-// The definition and result of `Projection.wake`.
-type WakeOutput<P = any> = StreamDeclaration &
-  StreamRoute.StateRoute<P, Streamsy.WakeCollections> & {
+// The definition and result of `Projection.frontier`.
+type FrontierStream<P = any> = StreamDeclaration &
+  StreamRoute.StateRoute<P, Streamsy.FrontierStreamCollections> & {
     readonly paramCodecs: StreamRoute.ParamCodecs;
   };
-interface WakeDefinition<C extends StreamRoute.ParamCodecs, I extends Input, O> {
+interface FrontierDefinition<C extends StreamRoute.ParamCodecs, I extends Input, O> {
   readonly id: string;
   readonly generation?: number;
   readonly params: C;
   readonly input: I & OneWithin<C, I>;
   readonly output: O & OneWithin<C, O>;
 }
-type WakeDeclaration<
+type FrontierDeclaration<
   C extends StreamRoute.ParamCodecs,
   I extends Input,
   O extends Input,
@@ -302,9 +302,13 @@ type C0 = { readonly draftId: typeof Schema.String; readonly workspaceId: typeof
 type I0 = { readonly drafts: typeof Drafts; readonly notes: ReturnType<(typeof Notes)["at"]> };
 type O0 = { readonly workspace: typeof Workspace; readonly copies: typeof Notes };
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
-class UserWake extends Streamsy.wake<UserWake>()("Check/UserWake", "users/:workspaceId/wake", {
-  params: { workspaceId: Schema.String },
-}) {}
+class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
+  "Check/UserFrontier",
+  "users/:workspaceId/wake",
+  {
+    params: { workspaceId: Schema.String },
+  },
+) {}
 // ---cut-end---
 declare function fold<
   C extends StreamRoute.ParamCodecs,
@@ -403,7 +407,7 @@ type Addresses<I extends RoutedMap> = { readonly [K in keyof I]: AddressOf<I[K]>
 
 // The fields that every constructor takes. `Within` makes an input `never` when
 // its params are not projection params of the same type.
-type FrontierOutput = WakeOutput | Projection.PerGeneration<WakeOutput, string>;
+type FrontierOutput = FrontierStream | Projection.PerGeneration<FrontierStream, string>;
 type FrontierServices<W> = W extends FrontierOutput ? Services<{ frontier: W }> : never;
 type FrontierResult<Result, W> = W extends FrontierOutput
   ? Result extends Folded<infer A>
@@ -549,7 +553,7 @@ interface Executable<
   readonly inputs: I;
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.WakeEvent, OR>;
+  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
   readonly commit: Commit.Commit<Result, P, Q>;
   readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
   readonly process: (
@@ -565,19 +569,19 @@ interface BoundState<A> {
   readonly initial: () => A;
 }
 
-// The definition and result of `Projection.wake`.
-type WakeOutput<P = any> = StreamDeclaration &
-  StreamRoute.StateRoute<P, Streamsy.WakeCollections> & {
+// The definition and result of `Projection.frontier`.
+type FrontierStream<P = any> = StreamDeclaration &
+  StreamRoute.StateRoute<P, Streamsy.FrontierStreamCollections> & {
     readonly paramCodecs: StreamRoute.ParamCodecs;
   };
-interface WakeDefinition<C extends StreamRoute.ParamCodecs, I extends Input, O> {
+interface FrontierDefinition<C extends StreamRoute.ParamCodecs, I extends Input, O> {
   readonly id: string;
   readonly generation?: number;
   readonly params: C;
   readonly input: I & OneWithin<C, I>;
   readonly output: O & OneWithin<C, O>;
 }
-type WakeDeclaration<
+type FrontierDeclaration<
   C extends StreamRoute.ParamCodecs,
   I extends Input,
   O extends Input,
@@ -597,9 +601,13 @@ type C0 = { readonly draftId: typeof Schema.String; readonly workspaceId: typeof
 type I0 = { readonly drafts: typeof Drafts; readonly notes: ReturnType<(typeof Notes)["at"]> };
 type O0 = { readonly workspace: typeof Workspace; readonly copies: typeof Notes };
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
-class UserWake extends Streamsy.wake<UserWake>()("Check/UserWake", "users/:workspaceId/wake", {
-  params: { workspaceId: Schema.String },
-}) {}
+class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
+  "Check/UserFrontier",
+  "users/:workspaceId/wake",
+  {
+    params: { workspaceId: Schema.String },
+  },
+) {}
 // ---cut-end---
 // The third argument of `process`, and the declared outputs of `prepare` and `process`.
 interface ProcessContext<Prepared = void> {
@@ -814,7 +822,7 @@ type Addresses<I extends RoutedMap> = { readonly [K in keyof I]: AddressOf<I[K]>
 
 // The fields that every constructor takes. `Within` makes an input `never` when
 // its params are not projection params of the same type.
-type FrontierOutput = WakeOutput | Projection.PerGeneration<WakeOutput, string>;
+type FrontierOutput = FrontierStream | Projection.PerGeneration<FrontierStream, string>;
 type FrontierServices<W> = W extends FrontierOutput ? Services<{ frontier: W }> : never;
 type FrontierResult<Result, W> = W extends FrontierOutput
   ? Result extends Folded<infer A>
@@ -960,7 +968,7 @@ interface Executable<
   readonly inputs: I;
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.WakeEvent, OR>;
+  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
   readonly commit: Commit.Commit<Result, P, Q>;
   readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
   readonly process: (
@@ -976,19 +984,19 @@ interface BoundState<A> {
   readonly initial: () => A;
 }
 
-// The definition and result of `Projection.wake`.
-type WakeOutput<P = any> = StreamDeclaration &
-  StreamRoute.StateRoute<P, Streamsy.WakeCollections> & {
+// The definition and result of `Projection.frontier`.
+type FrontierStream<P = any> = StreamDeclaration &
+  StreamRoute.StateRoute<P, Streamsy.FrontierStreamCollections> & {
     readonly paramCodecs: StreamRoute.ParamCodecs;
   };
-interface WakeDefinition<C extends StreamRoute.ParamCodecs, I extends Input, O> {
+interface FrontierDefinition<C extends StreamRoute.ParamCodecs, I extends Input, O> {
   readonly id: string;
   readonly generation?: number;
   readonly params: C;
   readonly input: I & OneWithin<C, I>;
   readonly output: O & OneWithin<C, O>;
 }
-type WakeDeclaration<
+type FrontierDeclaration<
   C extends StreamRoute.ParamCodecs,
   I extends Input,
   O extends Input,
@@ -1008,9 +1016,13 @@ type C0 = { readonly draftId: typeof Schema.String; readonly workspaceId: typeof
 type I0 = { readonly drafts: typeof Drafts; readonly notes: ReturnType<(typeof Notes)["at"]> };
 type O0 = { readonly workspace: typeof Workspace; readonly copies: typeof Notes };
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
-class UserWake extends Streamsy.wake<UserWake>()("Check/UserWake", "users/:workspaceId/wake", {
-  params: { workspaceId: Schema.String },
-}) {}
+class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
+  "Check/UserFrontier",
+  "users/:workspaceId/wake",
+  {
+    params: { workspaceId: Schema.String },
+  },
+) {}
 // ---cut-end---
 declare function emit<
   C extends StreamRoute.ParamCodecs,
@@ -1108,7 +1120,7 @@ type Addresses<I extends RoutedMap> = { readonly [K in keyof I]: AddressOf<I[K]>
 
 // The fields that every constructor takes. `Within` makes an input `never` when
 // its params are not projection params of the same type.
-type FrontierOutput = WakeOutput | Projection.PerGeneration<WakeOutput, string>;
+type FrontierOutput = FrontierStream | Projection.PerGeneration<FrontierStream, string>;
 type FrontierServices<W> = W extends FrontierOutput ? Services<{ frontier: W }> : never;
 type FrontierResult<Result, W> = W extends FrontierOutput
   ? Result extends Folded<infer A>
@@ -1254,7 +1266,7 @@ interface Executable<
   readonly inputs: I;
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.WakeEvent, OR>;
+  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
   readonly commit: Commit.Commit<Result, P, Q>;
   readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
   readonly process: (
@@ -1270,19 +1282,19 @@ interface BoundState<A> {
   readonly initial: () => A;
 }
 
-// The definition and result of `Projection.wake`.
-type WakeOutput<P = any> = StreamDeclaration &
-  StreamRoute.StateRoute<P, Streamsy.WakeCollections> & {
+// The definition and result of `Projection.frontier`.
+type FrontierStream<P = any> = StreamDeclaration &
+  StreamRoute.StateRoute<P, Streamsy.FrontierStreamCollections> & {
     readonly paramCodecs: StreamRoute.ParamCodecs;
   };
-interface WakeDefinition<C extends StreamRoute.ParamCodecs, I extends Input, O> {
+interface FrontierDefinition<C extends StreamRoute.ParamCodecs, I extends Input, O> {
   readonly id: string;
   readonly generation?: number;
   readonly params: C;
   readonly input: I & OneWithin<C, I>;
   readonly output: O & OneWithin<C, O>;
 }
-type WakeDeclaration<
+type FrontierDeclaration<
   C extends StreamRoute.ParamCodecs,
   I extends Input,
   O extends Input,
@@ -1302,9 +1314,13 @@ type C0 = { readonly draftId: typeof Schema.String; readonly workspaceId: typeof
 type I0 = { readonly drafts: typeof Drafts; readonly notes: ReturnType<(typeof Notes)["at"]> };
 type O0 = { readonly workspace: typeof Workspace; readonly copies: typeof Notes };
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
-class UserWake extends Streamsy.wake<UserWake>()("Check/UserWake", "users/:workspaceId/wake", {
-  params: { workspaceId: Schema.String },
-}) {}
+class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
+  "Check/UserFrontier",
+  "users/:workspaceId/wake",
+  {
+    params: { workspaceId: Schema.String },
+  },
+) {}
 // ---cut-end---
 declare function mapAccum<
   C extends StreamRoute.ParamCodecs,
@@ -1422,7 +1438,7 @@ type Addresses<I extends RoutedMap> = { readonly [K in keyof I]: AddressOf<I[K]>
 
 // The fields that every constructor takes. `Within` makes an input `never` when
 // its params are not projection params of the same type.
-type FrontierOutput = WakeOutput | Projection.PerGeneration<WakeOutput, string>;
+type FrontierOutput = FrontierStream | Projection.PerGeneration<FrontierStream, string>;
 type FrontierServices<W> = W extends FrontierOutput ? Services<{ frontier: W }> : never;
 type FrontierResult<Result, W> = W extends FrontierOutput
   ? Result extends Folded<infer A>
@@ -1568,7 +1584,7 @@ interface Executable<
   readonly inputs: I;
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.WakeEvent, OR>;
+  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
   readonly commit: Commit.Commit<Result, P, Q>;
   readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
   readonly process: (
@@ -1584,19 +1600,19 @@ interface BoundState<A> {
   readonly initial: () => A;
 }
 
-// The definition and result of `Projection.wake`.
-type WakeOutput<P = any> = StreamDeclaration &
-  StreamRoute.StateRoute<P, Streamsy.WakeCollections> & {
+// The definition and result of `Projection.frontier`.
+type FrontierStream<P = any> = StreamDeclaration &
+  StreamRoute.StateRoute<P, Streamsy.FrontierStreamCollections> & {
     readonly paramCodecs: StreamRoute.ParamCodecs;
   };
-interface WakeDefinition<C extends StreamRoute.ParamCodecs, I extends Input, O> {
+interface FrontierDefinition<C extends StreamRoute.ParamCodecs, I extends Input, O> {
   readonly id: string;
   readonly generation?: number;
   readonly params: C;
   readonly input: I & OneWithin<C, I>;
   readonly output: O & OneWithin<C, O>;
 }
-type WakeDeclaration<
+type FrontierDeclaration<
   C extends StreamRoute.ParamCodecs,
   I extends Input,
   O extends Input,
@@ -1616,9 +1632,13 @@ type C0 = { readonly draftId: typeof Schema.String; readonly workspaceId: typeof
 type I0 = { readonly drafts: typeof Drafts; readonly notes: ReturnType<(typeof Notes)["at"]> };
 type O0 = { readonly workspace: typeof Workspace; readonly copies: typeof Notes };
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
-class UserWake extends Streamsy.wake<UserWake>()("Check/UserWake", "users/:workspaceId/wake", {
-  params: { workspaceId: Schema.String },
-}) {}
+class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
+  "Check/UserFrontier",
+  "users/:workspaceId/wake",
+  {
+    params: { workspaceId: Schema.String },
+  },
+) {}
 // ---cut-end---
 declare function mapAccumBatch<
   C extends StreamRoute.ParamCodecs,
@@ -1683,7 +1703,7 @@ same<Flat<ReturnType<Shown>>, Flat<ReturnType<Real>>>(true);
 
 The rules of [`Projection.mapAccum`](#projectionmapaccum) apply. A unit can hold any number of entries, so the handler must give the same final rows for any split of the input into units. The emitted items can differ.
 
-### `Projection.wake`
+### `Projection.frontier`
 
 ```ts
 // ---cut-start---
@@ -1736,7 +1756,7 @@ type Addresses<I extends RoutedMap> = { readonly [K in keyof I]: AddressOf<I[K]>
 
 // The fields that every constructor takes. `Within` makes an input `never` when
 // its params are not projection params of the same type.
-type FrontierOutput = WakeOutput | Projection.PerGeneration<WakeOutput, string>;
+type FrontierOutput = FrontierStream | Projection.PerGeneration<FrontierStream, string>;
 type FrontierServices<W> = W extends FrontierOutput ? Services<{ frontier: W }> : never;
 type FrontierResult<Result, W> = W extends FrontierOutput
   ? Result extends Folded<infer A>
@@ -1882,7 +1902,7 @@ interface Executable<
   readonly inputs: I;
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.WakeEvent, OR>;
+  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
   readonly commit: Commit.Commit<Result, P, Q>;
   readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
   readonly process: (
@@ -1898,19 +1918,19 @@ interface BoundState<A> {
   readonly initial: () => A;
 }
 
-// The definition and result of `Projection.wake`.
-type WakeOutput<P = any> = StreamDeclaration &
-  StreamRoute.StateRoute<P, Streamsy.WakeCollections> & {
+// The definition and result of `Projection.frontier`.
+type FrontierStream<P = any> = StreamDeclaration &
+  StreamRoute.StateRoute<P, Streamsy.FrontierStreamCollections> & {
     readonly paramCodecs: StreamRoute.ParamCodecs;
   };
-interface WakeDefinition<C extends StreamRoute.ParamCodecs, I extends Input, O> {
+interface FrontierDefinition<C extends StreamRoute.ParamCodecs, I extends Input, O> {
   readonly id: string;
   readonly generation?: number;
   readonly params: C;
   readonly input: I & OneWithin<C, I>;
   readonly output: O & OneWithin<C, O>;
 }
-type WakeDeclaration<
+type FrontierDeclaration<
   C extends StreamRoute.ParamCodecs,
   I extends Input,
   O extends Input,
@@ -1930,23 +1950,27 @@ type C0 = { readonly draftId: typeof Schema.String; readonly workspaceId: typeof
 type I0 = { readonly drafts: typeof Drafts; readonly notes: ReturnType<(typeof Notes)["at"]> };
 type O0 = { readonly workspace: typeof Workspace; readonly copies: typeof Notes };
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
-class UserWake extends Streamsy.wake<UserWake>()("Check/UserWake", "users/:workspaceId/wake", {
-  params: { workspaceId: Schema.String },
-}) {}
+class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
+  "Check/UserFrontier",
+  "users/:workspaceId/wake",
+  {
+    params: { workspaceId: Schema.String },
+  },
+) {}
 // ---cut-end---
 declare function wake<
   C extends StreamRoute.ParamCodecs,
   const I extends Input,
-  const O extends WakeOutput,
->(definition: WakeDefinition<C, I, O>): WakeDeclaration<C, I, O>;
+  const O extends FrontierStream,
+>(definition: FrontierDefinition<C, I, O>): FrontierDeclaration<C, I, O>;
 // ---cut-after---
-type Shown = typeof wake<C0, typeof Drafts, typeof UserWake>;
-type Real = typeof Projection.wake<C0, typeof Drafts, typeof UserWake>;
+type Shown = typeof wake<C0, typeof Drafts, typeof UserFrontier>;
+type Real = typeof Projection.frontier<C0, typeof Drafts, typeof UserFrontier>;
 same<Flat<Parameters<Shown>[0]>, Flat<Parameters<Real>[0]>>(true);
 same<Flat<ReturnType<Shown>>, Flat<ReturnType<Real>>>(true);
 ```
 
-`wake` declares a wake projection, which writes one row to a wake stream for each unit of a source stream. `input` is the source, and `output` is a stream class from [`Streamsy.wake`](/docs/reference/core/wake#streamsywake). Both must declare a subset of `params`.
+`wake` declares a wake projection, which writes one row to a wake stream for each unit of a source stream. `input` is the source, and `output` is a stream class from [`Streamsy.frontierStream`](/docs/reference/core/wake#streamsyfrontierstream). Both must declare a subset of `params`.
 
 - Each unit appends one upsert `{ stream, offset, closed? }` with `Commit.producer`. Several source writes in one unit give one row, and the server answers a retry of the append with `Duplicate`.
 - `offset` is the `nextOffset` of the source slice. `closed` is `true` when the source is closed.
@@ -1962,26 +1986,30 @@ export class Files extends Streamsy.json<Files>()("Docs/Files", "users/:user/fil
   params: { user: Schema.String },
   schema: Schema.String,
 }) {}
-export class UserWake extends Streamsy.wake<UserWake>()("Docs/UserWake", "users/:user/wake", {
-  params: { user: Schema.String },
-}) {}
+export class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
+  "Docs/UserFrontier",
+  "users/:user/wake",
+  {
+    params: { user: Schema.String },
+  },
+) {}
 // @filename: index.ts
 // ---cut---
 import { Schema } from "effect";
 import { Projection } from "@streamsy/projection";
-import { Files, UserWake } from "./streams.ts";
+import { Files, UserFrontier } from "./streams.ts";
 
-const filesWake = Projection.wake({
+const filesFrontier = Projection.frontier({
   id: "files-wake",
   params: { user: Schema.String },
   input: Files,
-  output: UserWake,
+  output: UserFrontier,
 });
 ```
 
 ## Types with no exported name
 
-The constructor signatures use these types. Apart from `WakeOutput`, the package does not export them. This section shows them so that you can read the signatures.
+The constructor signatures use these types. Apart from `FrontierStream`, the package does not export them. This section shows them so that you can read the signatures.
 
 ```ts
 // ---cut-start---
@@ -2035,7 +2063,7 @@ type Addresses<I extends RoutedMap> = { readonly [K in keyof I]: AddressOf<I[K]>
 
 // The fields that every constructor takes. `Within` makes an input `never` when
 // its params are not projection params of the same type.
-type FrontierOutput = WakeOutput | Projection.PerGeneration<WakeOutput, string>;
+type FrontierOutput = FrontierStream | Projection.PerGeneration<FrontierStream, string>;
 type FrontierServices<W> = W extends FrontierOutput ? Services<{ frontier: W }> : never;
 type FrontierResult<Result, W> = W extends FrontierOutput
   ? Result extends Folded<infer A>
@@ -2181,7 +2209,7 @@ interface Executable<
   readonly inputs: I;
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.WakeEvent, OR>;
+  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
   readonly commit: Commit.Commit<Result, P, Q>;
   readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
   readonly process: (
@@ -2197,19 +2225,19 @@ interface BoundState<A> {
   readonly initial: () => A;
 }
 
-// The definition and result of `Projection.wake`.
-type WakeOutput<P = any> = StreamDeclaration &
-  StreamRoute.StateRoute<P, Streamsy.WakeCollections> & {
+// The definition and result of `Projection.frontier`.
+type FrontierStream<P = any> = StreamDeclaration &
+  StreamRoute.StateRoute<P, Streamsy.FrontierStreamCollections> & {
     readonly paramCodecs: StreamRoute.ParamCodecs;
   };
-interface WakeDefinition<C extends StreamRoute.ParamCodecs, I extends Input, O> {
+interface FrontierDefinition<C extends StreamRoute.ParamCodecs, I extends Input, O> {
   readonly id: string;
   readonly generation?: number;
   readonly params: C;
   readonly input: I & OneWithin<C, I>;
   readonly output: O & OneWithin<C, O>;
 }
-type WakeDeclaration<
+type FrontierDeclaration<
   C extends StreamRoute.ParamCodecs,
   I extends Input,
   O extends Input,
@@ -2230,9 +2258,13 @@ type C0 = { readonly draftId: typeof Schema.String; readonly workspaceId: typeof
 type I0 = { readonly drafts: typeof Drafts; readonly notes: ReturnType<(typeof Notes)["at"]> };
 type O0 = { readonly workspace: typeof Workspace; readonly copies: typeof Notes };
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
-class UserWake extends Streamsy.wake<UserWake>()("Check/UserWake", "users/:workspaceId/wake", {
-  params: { workspaceId: Schema.String },
-}) {}
+class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
+  "Check/UserFrontier",
+  "users/:workspaceId/wake",
+  {
+    params: { workspaceId: Schema.String },
+  },
+) {}
 same<
   typeof fold<C0, I0, number, string, Oops, Notes, Drafts, CheckpointStore>,
   typeof Projection.fold<C0, I0, number, string, Oops, Notes, Drafts, CheckpointStore>
@@ -2265,29 +2297,29 @@ declare function fold<
 same<Flat<Item<typeof Workspace>>, Flat<NonNullable<Emits<O0>["workspace"]>[number]>>(true);
 same<Item<typeof Notes>, NonNullable<Emits<O0>["copies"]>[number]>(true);
 same<
-  Flat<ReturnType<typeof wake<C0, typeof Drafts, typeof UserWake>>>,
-  Flat<ReturnType<typeof Projection.wake<C0, typeof Drafts, typeof UserWake>>>
+  Flat<ReturnType<typeof wake<C0, typeof Drafts, typeof UserFrontier>>>,
+  Flat<ReturnType<typeof Projection.frontier<C0, typeof Drafts, typeof UserFrontier>>>
 >(true);
 declare function wake<
   C extends StreamRoute.ParamCodecs,
   const I extends Input,
-  const O extends WakeOutput,
->(definition: WakeDefinition<C, I, O>): WakeDeclaration<C, I, O>;
+  const O extends FrontierStream,
+>(definition: FrontierDefinition<C, I, O>): FrontierDeclaration<C, I, O>;
 ```
 
-| Type                                              | Meaning                                                                                                     |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `Input`, `Inputs`                                 | A stream declaration or a fixed address, and a record of them by name                                       |
-| `RoutedOutput`, `RoutedMap`                       | A stream declaration, fixed address, or `Projection.PerGeneration` wrapper, and a record of them by name    |
-| `AddressOf`, `Addresses`                          | The addresses of inputs or outputs after `at` binds the params                                              |
-| `Common`                                          | The fields that every constructor takes                                                                     |
-| `Within`, `OneWithin`                             | Check that each input route param is a projection param of the same type                                    |
-| `OutputsWithin`, `OneOutputWithin`                | Apply the param check to output routes, accounting for the parameter supplied by `Projection.perGeneration` |
-| `FrontierOutput`                                  | A wake class or a wake class wrapped with `Projection.perGeneration`                                        |
-| `Item`, `Services`                                | The item type of one output, and the stream services of all outputs                                         |
-| `RunningDeclaration`                              | The declaration that `fold` and `process` return                                                            |
-| `OutputDeclaration`, `AccumulatingDeclaration`    | The declarations with outputs. Their bound projection also has `streams`                                    |
-| `Executable`, `BoundState`                        | The bound projection that the runners take, and its state with `initial` bound to the params                |
-| `WakeOutput`, `WakeDefinition`, `WakeDeclaration` | The output, definition, and result of `Projection.wake`                                                     |
+| Type                                                          | Meaning                                                                                                     |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `Input`, `Inputs`                                             | A stream declaration or a fixed address, and a record of them by name                                       |
+| `RoutedOutput`, `RoutedMap`                                   | A stream declaration, fixed address, or `Projection.PerGeneration` wrapper, and a record of them by name    |
+| `AddressOf`, `Addresses`                                      | The addresses of inputs or outputs after `at` binds the params                                              |
+| `Common`                                                      | The fields that every constructor takes                                                                     |
+| `Within`, `OneWithin`                                         | Check that each input route param is a projection param of the same type                                    |
+| `OutputsWithin`, `OneOutputWithin`                            | Apply the param check to output routes, accounting for the parameter supplied by `Projection.perGeneration` |
+| `FrontierOutput`                                              | A wake class or a wake class wrapped with `Projection.perGeneration`                                        |
+| `Item`, `Services`                                            | The item type of one output, and the stream services of all outputs                                         |
+| `RunningDeclaration`                                          | The declaration that `fold` and `process` return                                                            |
+| `OutputDeclaration`, `AccumulatingDeclaration`                | The declarations with outputs. Their bound projection also has `streams`                                    |
+| `Executable`, `BoundState`                                    | The bound projection that the runners take, and its state with `initial` bound to the params                |
+| `FrontierStream`, `FrontierDefinition`, `FrontierDeclaration` | The output, definition, and result of `Projection.frontier`                                                 |
 
-`WakeOutput<P>` is the exported type for a `Streamsy.wake` class. Its type parameter is the decoded params; omitting it accepts any wake class. `WakeOutput<{}>` is the fixed-address variant used by `AttachOptions.triggers`.
+`FrontierStream<P>` is the exported type for a `Streamsy.frontierStream` class. Its type parameter is the decoded params; omitting it accepts any wake class. `FrontierStream<{}>` is the fixed-address variant used by `AttachOptions.triggers`.

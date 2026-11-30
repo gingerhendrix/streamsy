@@ -349,7 +349,7 @@ it.live("keeps ordinary circuit output and the relation plan hash when the optio
   }).pipe(Effect.provide(host)),
 );
 
-class Progress extends Streamsy.wake<Progress>()(
+class Progress extends Streamsy.frontierStream<Progress>()(
   "Views/FrontierProgress",
   "views/frontier/progress",
   {

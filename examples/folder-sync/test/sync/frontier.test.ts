@@ -9,15 +9,15 @@ import { RemoteFailure, SyncRemote } from "../../sync/client.ts";
 import { openContext } from "../../sync/context.ts";
 import { cursorKey } from "../../sync/pull.ts";
 import { SyncState, stateLayer } from "../../sync/state.ts";
-import { waker } from "../../sync/wake.ts";
+import { waker } from "../../sync/frontier.ts";
 
 const offset = (n: number) =>
   Schema.decodeSync(Offset)(`${String(n).padStart(16, "0")}_${"0".repeat(16)}`);
 
 /** One wake page: a row for each folder at its tail. */
-const wakePage = (rows: ReadonlyArray<readonly [string, string]>, cursor: string) =>
+const frontierPage = (rows: ReadonlyArray<readonly [string, string]>, cursor: string) =>
   Effect.gen(function* () {
-    const messages = yield* Schema.decodeUnknownEffect(Schema.Array(Streamsy.WakeMessage))(
+    const messages = yield* Schema.decodeUnknownEffect(Schema.Array(Streamsy.FrontierMessage))(
       Array.map(rows, ([folderId, tail]) => {
         const stream = Files.at({ folderId }).id;
 
@@ -38,8 +38,8 @@ const wakePage = (rows: ReadonlyArray<readonly [string, string]>, cursor: string
     };
   });
 
-/** A remote whose wake stream always answers `page`. Nothing else is read. */
-const remoteOf = (page: ReturnType<typeof wakePage>) =>
+/** A remote whose frontier stream always answers `page`. Nothing else is read. */
+const remoteOf = (page: ReturnType<typeof frontierPage>) =>
   SyncRemote.of({
     folders: () => Effect.die("unused"),
     page: () => Effect.die("unused"),
@@ -64,7 +64,7 @@ layer(Layer.mergeAll(BunServices.layer, BunCrypto.layer), { excludeTestServices:
           Effect.flatMap((context) => SyncState.pipe(Effect.provideContext(context))),
         );
 
-        const page = wakePage(
+        const page = frontierPage(
           [
             ["a", offset(2)],
             ["b", offset(3)],

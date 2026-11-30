@@ -5,7 +5,7 @@ import { Http, type Streamsy } from "@streamsy/core";
 import { ObjectStreams, type ObjectFetch } from "./object-streams.ts";
 import type { Placement } from "./placement.ts";
 
-/** What callers may do on a link mount. It applies to wake streams too. */
+/** What callers may do on a link mount. It applies to frontier streams too. */
 export type LinkAccess = "read" | "append" | "full";
 
 export interface ObjectLinkOptions<Keys extends ReadonlyArray<Streamsy.Any>> {

@@ -17,9 +17,9 @@ import {
 import type { FileMessage } from "../server/messages.ts";
 import { BlobStore } from "../server/blob-store.ts";
 import { prepareContent } from "../server/domain.ts";
-import { Files, FolderWake } from "../server/streams.ts";
+import { Files, FolderFrontier } from "../server/streams.ts";
 import { sqliteHost } from "../server/storage.ts";
-import { filesWake, WakeLive } from "../server/wake.ts";
+import { filesFrontier, FrontierLive } from "../server/frontier.ts";
 import { storedText } from "./content.ts";
 
 class NotReady extends Schema.TaggedError<NotReady, { readonly brand: unique symbol }>()(
@@ -88,7 +88,7 @@ layer(graph, { excludeTestServices: true })((it) => {
       const store = yield* FolderStore;
       const files = yield* Files;
       const index = yield* FileIndex;
-      yield* Layer.build(WakeLive);
+      yield* Layer.build(FrontierLive);
       yield* store.create("deleted-index", "Deleted", "create");
       yield* store.commit("deleted-index", "a", {
         ...(yield* storedText("needle")),
@@ -97,15 +97,16 @@ layer(graph, { excludeTestServices: true })((it) => {
         parent: null,
       });
       yield* until(index.list({ folder: "deleted-index" }), (rows) => rows.length === 1);
-      const wake = yield* FolderWake;
+      const wake = yield* FolderFrontier;
 
       const present = wake
         .collect({})
         .pipe(
           Effect.map(({ items }) =>
-            DurableState.materialize(DurableState.materialized(FolderWake), items).rows.stream.has(
-              Files.at({ folderId: "deleted-index" }).id,
-            ),
+            DurableState.materialize(
+              DurableState.materialized(FolderFrontier),
+              items,
+            ).rows.stream.has(Files.at({ folderId: "deleted-index" }).id),
           ),
         );
 
@@ -114,7 +115,7 @@ layer(graph, { excludeTestServices: true })((it) => {
       yield* until(index.list({ folder: "deleted-index" }), (rows) => rows.length === 0);
       yield* until(present, (value) => !value);
       yield* until(
-        (yield* CheckpointStore).load(filesWake.at({ folderId: "deleted-index" })),
+        (yield* CheckpointStore).load(filesFrontier.at({ folderId: "deleted-index" })),
         (loaded) => loaded.token === "0",
       );
       expect(

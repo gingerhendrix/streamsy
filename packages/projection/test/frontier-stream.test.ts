@@ -18,9 +18,13 @@ class Input extends Streamsy.json<Input>()("Accepted/Input", "accepted/input/:id
   schema: Schema.Finite,
 }) {}
 
-class Accepted extends Streamsy.wake<Accepted>()("Accepted/Wake", "accepted/wake/:id", {
-  params: { id: Schema.String },
-}) {}
+class Accepted extends Streamsy.frontierStream<Accepted>()(
+  "FrontierStream/Accepted",
+  "accepted/wake/:id",
+  {
+    params: { id: Schema.String },
+  },
+) {}
 
 class Rows extends Streamsy.state<Rows>()("Accepted/Rows", "accepted/rows/:id", {
   params: { id: Schema.String },
@@ -67,7 +71,7 @@ const failure = new ProjectionFault({
 });
 
 layer(host)((it) => {
-  it.effect("fold run commits one accepted row per unit and rolls back on failed settle", () =>
+  it.effect("fold run commits one frontier row per unit and rolls back on failed settle", () =>
     Effect.gen(function* () {
       const params = { id: "case-1" };
       const tail = yield* seed(params);
@@ -95,7 +99,7 @@ layer(host)((it) => {
       expect(yield* changes(params)).toHaveLength(2);
     }),
   );
-  it.effect("producer fold retries its pinned accepted output exactly once", () =>
+  it.effect("producer fold retries its pinned frontier stream output exactly once", () =>
     Effect.gen(function* () {
       const params = { id: "case-2" };
       yield* seed(params);
@@ -125,7 +129,7 @@ layer(host)((it) => {
       const params = { id: "case-3" };
       const tail = yield* seed(params);
       yield* Projection.follow(folded.at(params)).pipe(Stream.take(1), Stream.runDrain);
-      yield* Streamsy.awaitWake(Accepted, params, {
+      yield* Streamsy.awaitFrontier(Accepted, params, {
         stream: Input.at(params).id,
         offset: tail.offset,
       });
@@ -139,13 +143,13 @@ layer(host)((it) => {
       const input = yield* Input;
       yield* input.create(params);
       const tail = yield* input.append(params, [3]);
-      yield* Streamsy.awaitWake(Accepted, params, {
+      yield* Streamsy.awaitFrontier(Accepted, params, {
         stream: Input.at(params).id,
         offset: tail.offset,
       }).pipe(Effect.timeout("2 seconds"));
     }),
   );
-  it.effect("a transaction process emits accepted rows after its handler succeeds", () =>
+  it.effect("a transaction process emits frontier rows after its handler succeeds", () =>
     Effect.gen(function* () {
       const params = { id: "case-5" };
       const tail = yield* seed(params);
@@ -165,13 +169,13 @@ layer(host)((it) => {
 
       yield* Projection.run(process.at(params));
       expect(count).toBe(2);
-      yield* Streamsy.awaitWake(Accepted, params, {
+      yield* Streamsy.awaitFrontier(Accepted, params, {
         stream: Input.at(params).id,
         offset: tail.offset,
       });
     }),
   );
-  it.effect("StateTable writes accepted rows in the table transaction", () =>
+  it.effect("StateTable writes frontier rows in the table transaction", () =>
     Effect.gen(function* () {
       const params = { id: "case-6" };
       const table = StateTable.define(Rows, { frontier: Accepted }).at(params);
@@ -187,7 +191,7 @@ layer(host)((it) => {
 
       yield* Projection.run(table);
       expect((yield* table.get("row", "a")).value).toEqual({ id: "a" });
-      yield* Streamsy.awaitWake(Accepted, params, {
+      yield* Streamsy.awaitFrontier(Accepted, params, {
         stream: Rows.at(params).id,
         offset: tail.offset,
       });
@@ -238,7 +242,7 @@ layer(host)((it) => {
       });
     }),
   );
-  it.effect("a failed transaction handler writes no accepted row", () =>
+  it.effect("a failed transaction handler writes no frontier row", () =>
     Effect.gen(function* () {
       const params = { id: "failed-handler" };
       yield* seed(params);
@@ -258,7 +262,7 @@ layer(host)((it) => {
   );
 });
 
-describe("accepted declaration validation", () => {
+describe("frontier stream validation", () => {
   const message = "frontier requires Commit.transaction or Commit.producer";
   test("rejects the fold default, checkpoint, atLeastOnce, custom and unsupported compensation", () => {
     // @ts-expect-error JavaScript callers still get the runtime validation backstop
@@ -286,7 +290,7 @@ describe("accepted declaration validation", () => {
       }),
     ).not.toThrow();
   });
-  test("rejects accepted as an input when the declaration is built", () => {
+  test("rejects a frontier stream as an input when the declaration is built", () => {
     expect(() =>
       Projection.process({
         id: "cycle",
@@ -298,7 +302,7 @@ describe("accepted declaration validation", () => {
       }),
     ).toThrow("A frontier stream may not name an input stream");
   });
-  test("checks fixed input aliases against the resolved accepted address at bind time", () => {
+  test("checks fixed input aliases against the resolved frontier stream address at bind time", () => {
     const projection = Projection.process({
       id: "fixed-cycle",
       params: { id: Schema.String },
@@ -311,7 +315,7 @@ describe("accepted declaration validation", () => {
     expect(() => projection.at(fixedParams)).toThrow("An output may not name an input stream");
     expect(() => projection.at({ id: "other" })).not.toThrow();
   });
-  test("rejects the reserved accepted output name at declaration build", () => {
+  test("rejects the reserved frontier stream output name at declaration build", () => {
     expect(() =>
       Projection.emit({
         id: "reserved-output",
@@ -324,13 +328,13 @@ describe("accepted declaration validation", () => {
       }),
     ).toThrow("Output name @streamsy/accepted is reserved for the frontier stream");
   });
-  test("rejects accepted params absent from the projection", () => {
+  test("rejects frontier stream params absent from the projection", () => {
     expect(() =>
       Projection.process({
         id: "bad-params",
         params: {},
         inputs: {},
-        // @ts-expect-error accepted params must be projection params
+        // @ts-expect-error frontier stream params must be projection params
         frontier: Accepted,
         commit: Commit.transaction,
         process: () => Effect.void,

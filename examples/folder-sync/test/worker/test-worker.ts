@@ -3,7 +3,7 @@ import { Effect, Layer, Schema } from "effect";
 import { Http, Streamsy } from "@streamsy/core";
 import { StreamsyObject } from "@streamsy/serve/cloudflare";
 import { fileResponse, folderConfiguration } from "../../worker/objects.ts";
-import { Files, FolderKey, FolderWake } from "../../server/streams.ts";
+import { Files, FolderKey, FolderFrontier } from "../../server/streams.ts";
 import { bearerMatches } from "../../server/auth.ts";
 import worker, { IndexObject as ProductionIndexObject } from "../../worker/index.ts";
 import type { Env } from "../../worker/env.ts";
@@ -13,13 +13,13 @@ import { folderObject, indexObject } from "../../worker/placement.ts";
  * The production folder object plus test switches. While `createDelay` is set,
  * the internal create waits that many milliseconds before it creates the stream.
  * Tests use it to widen the gap between the two steps of a Worker folder create.
- * While `pauseWake` is set, alarms do nothing, so a write leaves its wake row
+ * While `pauseWake` is set, alarms do nothing, so a write leaves its frontier row
  * unproduced until a restart.
  */
 export class FolderObject extends StreamsyObject.make<
   Env,
   Layer.Success<ReturnType<typeof folderConfiguration.layer>>,
-  FolderWake
+  FolderFrontier
 >({
   ...folderConfiguration,
   app: Layer.merge(
@@ -59,7 +59,7 @@ export class FolderObject extends StreamsyObject.make<
   }
 }
 
-/** Suppress index alarms to leave durable wake rows unprocessed until restart. */
+/** Suppress index alarms to leave durable frontier rows unprocessed until restart. */
 export class IndexObject extends ProductionIndexObject {
   override async fetch(request: Request): Promise<Response> {
     if (new URL(request.url).pathname === "/__test/index") {

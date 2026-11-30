@@ -7,9 +7,13 @@ class Input extends Streamsy.json<Input>()("TimerTypes/Input", "timer-types", {
   schema: Schema.Finite,
 }) {}
 
-class Accepted extends Streamsy.wake<Accepted>()("TimerTypes/Accepted", "timer-accepted", {
-  params: {},
-}) {}
+class Accepted extends Streamsy.frontierStream<Accepted>()(
+  "TimerTypes/Accepted",
+  "timer-accepted",
+  {
+    params: {},
+  },
+) {}
 
 const definition = {
   id: "timer",

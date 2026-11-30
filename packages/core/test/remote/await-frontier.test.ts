@@ -4,13 +4,13 @@ import { FetchHttpClient, HttpRouter } from "effect/http";
 import { DurableState, Http, MemoryStorage, Offset, StreamId, Streamsy } from "@streamsy/core";
 import { RemoteStreams } from "@streamsy/core/remote";
 
-class Accepted extends Streamsy.wake<Accepted>()("RemoteAwait/Accepted", "accepted/:id", {
+class Accepted extends Streamsy.frontierStream<Accepted>()("RemoteAwait/Accepted", "accepted/:id", {
   params: { id: Schema.String },
 }) {}
 
 const group = Streamsy.group(Accepted);
 
-it.live("awaitWake follows an accepted row over the remote layer", () =>
+it.live("awaitFrontier follows a frontier row over the remote layer", () =>
   Effect.gen(function* () {
     const edge = yield* Effect.acquireRelease(
       Effect.sync(() =>
@@ -40,7 +40,7 @@ it.live("awaitWake follows an accepted row over the remote layer", () =>
       const offset = Offset.make("0000000000000001_0000000000000000");
       yield* accepted.create(params);
 
-      const waiting = yield* Streamsy.awaitWake(Accepted, params, { stream, offset }).pipe(
+      const waiting = yield* Streamsy.awaitFrontier(Accepted, params, { stream, offset }).pipe(
         Effect.forkScoped,
       );
 

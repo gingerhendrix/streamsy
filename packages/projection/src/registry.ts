@@ -18,7 +18,7 @@ import { read, type Readable } from "./snapshot.ts";
 import type { InputMap } from "./batch.ts";
 import { InvalidBinding, NotAttached, ProjectionFault } from "./fault.ts";
 import type { Identity } from "./checkpoint-store.ts";
-import type { WakeOutput } from "./wake.ts";
+import type { FrontierStream } from "./frontier-projection.ts";
 import type { Attachable } from "./runner.ts";
 import type { Progress } from "./run.ts";
 
@@ -107,7 +107,7 @@ export interface RegistryApi {
    */
   readonly rescan: (
     target: string | Declaration,
-    trigger: WakeOutput<{}> | string,
+    trigger: FrontierStream<{}> | string,
   ) => Effect.Effect<void, NotAttached | StorageFault>;
   /**
    * Wait for the attached identity's checkpoint, subscribing before the first read.
@@ -278,7 +278,7 @@ export class Registry extends Context.Service<Registry, RegistryApi>()(
         }),
         rescan: Effect.fn("Projection.Registry.rescan")(function* (
           target: string | Declaration,
-          trigger: WakeOutput<{}> | string,
+          trigger: FrontierStream<{}> | string,
         ) {
           const runner = yield* find(target);
           yield* runner.rescan(Predicate.isString(trigger) ? trigger : trigger.address({}).id);

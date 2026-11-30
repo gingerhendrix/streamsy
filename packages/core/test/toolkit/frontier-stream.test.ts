@@ -16,32 +16,40 @@ import { Streams, StreamsReader, StreamsWriter } from "../../src/protocol/index.
 
 const FolderKey = Schema.String;
 
-class Files extends Streamsy.json<Files>()("Wake/Files", "users/:user/folders/:folder/files", {
-  params: { user: Schema.String, folder: FolderKey },
-  schema: Schema.Struct({ path: Schema.String }),
-}) {}
+class Files extends Streamsy.json<Files>()(
+  "FrontierStream/Files",
+  "users/:user/folders/:folder/files",
+  {
+    params: { user: Schema.String, folder: FolderKey },
+    schema: Schema.Struct({ path: Schema.String }),
+  },
+) {}
 
-class UserWake extends Streamsy.wake<UserWake>()("Wake/UserWake", "users/:user/wake", {
-  params: { user: Schema.String },
-}) {}
+class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
+  "FrontierStream/UserFrontier",
+  "users/:user/wake",
+  {
+    params: { user: Schema.String },
+  },
+) {}
 
-const streams = Streamsy.group(Files, UserWake);
+const streams = Streamsy.group(Files, UserFrontier);
 
 const ann = { user: "ann", folder: "docs" };
 
 const annId = Files.at(ann).id;
 
 /**
- * Write wake changes through the wake service's wire, as `Projection.wake`
- * does with its producer append. The wake stream is created on first use.
+ * Write wake changes through the wake service's wire, as `Projection.frontier`
+ * does with its producer append. The frontier stream is created on first use.
  */
 const writeWake = (
   user: string,
-  changes: Array.NonEmptyReadonlyArray<DurableState.Entry<Streamsy.WakeCollections>>,
+  changes: Array.NonEmptyReadonlyArray<DurableState.Entry<Streamsy.FrontierStreamCollections>>,
 ) =>
   Effect.gen(function* () {
-    const wake = yield* UserWake;
-    const address = UserWake.at({ user });
+    const wake = yield* UserFrontier;
+    const address = UserFrontier.at({ user });
 
     const context = Context.make(StreamsReader, wake.wire).pipe(
       Context.add(StreamsWriter, wake.wire),
@@ -57,13 +65,13 @@ const upsert = (stream: string, offset: string) =>
   DurableState.upsert("stream", { stream: StreamId.make(stream), offset: Offset.make(offset) });
 
 layer(MemoryStorage.layer(streams))((it) => {
-  it.effect("a wake declaration has the normal State service", () =>
+  it.effect("a frontier stream declaration has the normal State service", () =>
     Effect.gen(function* () {
-      const wake = yield* UserWake;
+      const wake = yield* UserFrontier;
       expect(wake).toHaveProperty("append");
       expect(wake).toHaveProperty("remove");
-      expect(UserWake.collections).toBe(Streamsy.wakeCollections);
-      expect(wake.route.template).toBe(UserWake.template);
+      expect(UserFrontier.collections).toBe(Streamsy.frontierStreamCollections);
+      expect(wake.route.template).toBe(UserFrontier.template);
 
       const files = yield* Files;
       yield* files.create(ann);
@@ -71,11 +79,11 @@ layer(MemoryStorage.layer(streams))((it) => {
       yield* wake.create({ user: "ann" });
       yield* wake.append(
         { user: "ann" },
-        DurableState.changes(UserWake.at({ user: "ann" }), {}, [upsert(annId, tail.offset)]),
+        DurableState.changes(UserFrontier.at({ user: "ann" }), {}, [upsert(annId, tail.offset)]),
       );
 
       const { items } = yield* wake.collect({ user: "ann" });
-      const state = DurableState.materialize(DurableState.materialized(UserWake), items);
+      const state = DurableState.materialize(DurableState.materialized(UserFrontier), items);
       expect(Record.fromEntries(state.rows.stream)).toEqual({
         [annId]: { stream: annId, offset: tail.offset },
       });
@@ -83,7 +91,7 @@ layer(MemoryStorage.layer(streams))((it) => {
       yield* files.append(ann, [{ path: "b.txt" }]);
       expect(
         DurableState.materialize(
-          DurableState.materialized(UserWake),
+          DurableState.materialized(UserFrontier),
           (yield* wake.collect({ user: "ann" })).items,
         ).rows.stream.get(annId),
       ).toEqual({
@@ -97,33 +105,35 @@ layer(MemoryStorage.layer(streams))((it) => {
 });
 
 layer(MemoryStorage.layer(streams))((it) => {
-  it.effect("the typed wake API creates an empty stream; a repeated create answers Exists", () =>
-    Effect.gen(function* () {
-      const wake = yield* UserWake;
-      const before = yield* Effect.flip(wake.head({ user: "cy" }));
+  it.effect(
+    "the typed frontier stream API creates an empty stream; a repeated create answers Exists",
+    () =>
+      Effect.gen(function* () {
+        const wake = yield* UserFrontier;
+        const before = yield* Effect.flip(wake.head({ user: "cy" }));
 
-      expect(before._tag).toBe("StreamNotFound");
+        expect(before._tag).toBe("StreamNotFound");
 
-      expect((yield* wake.create({ user: "cy" }))._tag).toBe("Created");
-      expect((yield* wake.create({ user: "cy" }))._tag).toBe("Exists");
+        expect((yield* wake.create({ user: "cy" }))._tag).toBe("Created");
+        expect((yield* wake.create({ user: "cy" }))._tag).toBe("Exists");
 
-      const { items, offset } = yield* wake.collect({ user: "cy" });
-      const state = DurableState.materialize(DurableState.materialized(UserWake), items);
-      expect(state.rows.stream.size).toBe(0);
-      expect(offset).toBe((yield* wake.head({ user: "cy" })).nextOffset);
+        const { items, offset } = yield* wake.collect({ user: "cy" });
+        const state = DurableState.materialize(DurableState.materialized(UserFrontier), items);
+        expect(state.rows.stream.size).toBe(0);
+        expect(offset).toBe((yield* wake.head({ user: "cy" })).nextOffset);
 
-      // A projection's create on the same stream later also answers Exists.
-      const created = yield* Streams.create(UserWake.at({ user: "cy" })).pipe(
-        Effect.provideService(StreamsWriter, wake.wire),
-      );
+        // A projection's create on the same stream later also answers Exists.
+        const created = yield* Streams.create(UserFrontier.at({ user: "cy" })).pipe(
+          Effect.provideService(StreamsWriter, wake.wire),
+        );
 
-      expect(created._tag).toBe("Exists");
-    }),
+        expect(created._tag).toBe("Exists");
+      }),
   );
 });
 
 layer(MemoryStorage.layer(streams))((it) => {
-  it.effect("followWake collapses rows, skips saved cursors, and reports removals", () =>
+  it.effect("followFrontier collapses rows, skips saved cursors, and reports removals", () =>
     Effect.gen(function* () {
       const files = yield* Files;
       const a = { user: "ann", folder: "a" };
@@ -143,31 +153,31 @@ layer(MemoryStorage.layer(streams))((it) => {
 
       const saved = new Map([[Files.at(b).id, bTail.offset]]);
 
-      const [batch] = yield* Streamsy.followWake(
-        UserWake,
+      const [batch] = yield* Streamsy.followFrontier(
+        UserFrontier,
         { user: "ann" },
         { cursors: saved },
       ).pipe(Stream.take(1), Stream.runCollect);
 
-      expect(batch?.items).toEqual([Streamsy.WakeItem.Removed({ stream: Files.at(a).id })]);
+      expect(batch?.items).toEqual([Streamsy.FrontierItem.Removed({ stream: Files.at(a).id })]);
       expect(aTail._tag).toBe("Appended");
 
-      const [cold] = yield* Streamsy.followWake(
-        UserWake,
+      const [cold] = yield* Streamsy.followFrontier(
+        UserFrontier,
         { user: "ann" },
         { cursors: new Map() },
       ).pipe(Stream.take(1), Stream.runCollect);
 
       expect(cold?.items).toEqual([
-        Streamsy.WakeItem.Dirty({
+        Streamsy.FrontierItem.Dirty({
           stream: Files.at(b).id,
           from: "-1",
           offset: bTail.offset,
           closed: false,
         }),
-        Streamsy.WakeItem.Removed({ stream: Files.at(a).id }),
+        Streamsy.FrontierItem.Removed({ stream: Files.at(a).id }),
       ]);
-      expect(cold?.offset).toBe((yield* (yield* UserWake).head({ user: "ann" })).nextOffset);
+      expect(cold?.offset).toBe((yield* (yield* UserFrontier).head({ user: "ann" })).nextOffset);
     }),
   );
 });
@@ -175,21 +185,21 @@ layer(MemoryStorage.layer(streams))((it) => {
 const protocol = MemoryStorage.layerProtocol();
 
 layer(Protocol.bind(protocol, streams).pipe(Layer.provideMerge(protocol)))((it) => {
-  it.effect("followWake applies reset and snapshot controls from the wake stream", () =>
+  it.effect("followFrontier applies reset and snapshot controls from the frontier stream", () =>
     Effect.gen(function* () {
       const files = yield* Files;
       yield* files.create(ann);
       const tail = yield* files.append(ann, [{ path: "1" }]);
-      const wakeAddress = UserWake.at({ user: "ann" });
+      const frontierAddress = UserFrontier.at({ user: "ann" });
       // A future compactor writes controls with the raw protocol writer of the host.
       const writer = yield* StreamsWriter;
       const kept = Files.at({ user: "ann", folder: "kept" }).id;
-      yield* writer.create(wakeAddress.id, { contentType: wakeAddress.contentType });
+      yield* writer.create(frontierAddress.id, { contentType: frontierAddress.contentType });
 
       const write = (events: ReadonlyArray<unknown>) =>
         Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(events).pipe(
           Effect.flatMap((text) =>
-            writer.append(wakeAddress.id, {
+            writer.append(frontierAddress.id, {
               data: new TextEncoder().encode(text),
               contentType: "application/json",
             }),
@@ -208,8 +218,8 @@ layer(Protocol.bind(protocol, streams).pipe(Layer.provideMerge(protocol)))((it) 
         StreamAddress.snapshotEnd(),
       ]);
 
-      const batches = yield* Streamsy.followWake(
-        UserWake,
+      const batches = yield* Streamsy.followFrontier(
+        UserFrontier,
         { user: "ann" },
         { cursors: new Map([[kept, tail.offset]]) },
       ).pipe(Stream.take(1), Stream.runCollect);
@@ -217,9 +227,14 @@ layer(Protocol.bind(protocol, streams).pipe(Layer.provideMerge(protocol)))((it) 
       const items = Array.flatMap(batches, (batch) => batch.items);
 
       expect(items).toEqual([
-        Streamsy.WakeItem.Reset(),
-        Streamsy.WakeItem.Dirty({ stream: kept, from: "-1", offset: tail.offset, closed: false }),
-        Streamsy.WakeItem.Snapshot({ streams: new Set([kept]) }),
+        Streamsy.FrontierItem.Reset(),
+        Streamsy.FrontierItem.Dirty({
+          stream: kept,
+          from: "-1",
+          offset: tail.offset,
+          closed: false,
+        }),
+        Streamsy.FrontierItem.Snapshot({ streams: new Set([kept]) }),
       ]);
     }),
   );
@@ -227,7 +242,7 @@ layer(Protocol.bind(protocol, streams).pipe(Layer.provideMerge(protocol)))((it) 
 
 const offsetAt = (n: number) => `000000000000000${n}_0000000000000000`;
 
-/** One raw JSON wake row, as a client gets it in an HTTP page. */
+/** One raw JSON frontier row, as a client gets it in an HTTP page. */
 const rawRow = (key: string, at: number, closed?: true) => ({
   type: "stream",
   key,
@@ -237,9 +252,9 @@ const rawRow = (key: string, at: number, closed?: true) => ({
   headers: { operation: "upsert" },
 });
 
-const decodePage = Schema.decodeUnknownEffect(Schema.Array(Streamsy.WakeMessage));
+const decodePage = Schema.decodeUnknownEffect(Schema.Array(Streamsy.FrontierMessage));
 
-baseIt.effect("wakeActions turns decoded wake pages into actions and carries a snapshot", () =>
+baseIt.effect("frontierActions turns decoded wake pages into actions and carries a snapshot", () =>
   Effect.gen(function* () {
     const first = yield* decodePage([
       rawRow("a", 1),
@@ -250,16 +265,16 @@ baseIt.effect("wakeActions turns decoded wake pages into actions and carries a s
     ]);
 
     const saved = new Map([[StreamId.make("b"), offsetAt(2)]]);
-    const one = Streamsy.wakeActions(first, { cursors: saved });
+    const one = Streamsy.frontierActions(first, { cursors: saved });
 
     expect(one.items).toEqual([
-      Streamsy.WakeItem.Dirty({
+      Streamsy.FrontierItem.Dirty({
         stream: StreamId.make("a"),
         from: "-1",
         offset: offsetAt(3),
         closed: false,
       }),
-      Streamsy.WakeItem.Dirty({
+      Streamsy.FrontierItem.Dirty({
         stream: StreamId.make("c"),
         from: "-1",
         offset: offsetAt(1),
@@ -270,19 +285,21 @@ baseIt.effect("wakeActions turns decoded wake pages into actions and carries a s
 
     const second = yield* decodePage([rawRow("b", 2, true), StreamAddress.snapshotEnd()]);
 
-    const two = Streamsy.wakeActions(second, {
+    const two = Streamsy.frontierActions(second, {
       cursors: saved,
       snapshot: one.snapshot,
     });
 
     expect(two.items).toEqual([
-      Streamsy.WakeItem.Dirty({
+      Streamsy.FrontierItem.Dirty({
         stream: StreamId.make("b"),
         from: offsetAt(2),
         offset: offsetAt(2),
         closed: true,
       }),
-      Streamsy.WakeItem.Snapshot({ streams: new Set([StreamId.make("c"), StreamId.make("b")]) }),
+      Streamsy.FrontierItem.Snapshot({
+        streams: new Set([StreamId.make("c"), StreamId.make("b")]),
+      }),
     ]);
     expect(two.snapshot).toBeUndefined();
     // The input snapshot is not changed.
@@ -297,22 +314,26 @@ baseIt.effect("wakeActions turns decoded wake pages into actions and carries a s
 
 baseIt.effect("a wake declares its own params and names no sources", () =>
   Effect.sync(() => {
-    expect(UserWake.at({ user: "ann" }).id).toBe("users/ann/wake");
-    expect(UserWake.parse("users/bob/wake")).toEqual(Option.some({ user: "bob" }));
+    expect(UserFrontier.at({ user: "ann" }).id).toBe("users/ann/wake");
+    expect(UserFrontier.parse("users/bob/wake")).toEqual(Option.some({ user: "bob" }));
 
     expect(() =>
-      Streamsy.wake()("Wake/Bad", "teams/:team/wake", {
+      Streamsy.frontierStream()("FrontierStream/Bad", "teams/:team/wake", {
         // @ts-expect-error -- `:team` needs a codec.
         params: {},
       }),
     ).toThrow();
 
-    class Overlapping extends Streamsy.json<Overlapping>()("Wake/Over", "users/:user/:any", {
-      params: { user: Schema.String, any: Schema.String },
-      schema: Schema.String,
-    }) {}
+    class Overlapping extends Streamsy.json<Overlapping>()(
+      "FrontierStream/Over",
+      "users/:user/:any",
+      {
+        params: { user: Schema.String, any: Schema.String },
+        schema: Schema.String,
+      },
+    ) {}
 
-    expect(() => Streamsy.group(Overlapping, UserWake)).toThrow(/overlap/);
+    expect(() => Streamsy.group(Overlapping, UserFrontier)).toThrow(/overlap/);
   }),
 );
 
@@ -360,7 +381,7 @@ baseIt.live("an internal mount opens wake writes; the public mount still refuses
       Http.routes(streams, { prefix: "/streams", access: "read" }),
       Http.routes(streams, {
         prefix: "/__wake",
-        access: (stream) => (stream === UserWake ? "full" : "read"),
+        access: (stream) => (stream === UserFrontier ? "full" : "read"),
       }),
     );
 
@@ -430,7 +451,7 @@ const drop = (key: string) => ({
 
 baseIt.effect("materialize folds upserts, deletes, reset and a snapshot over two calls", () =>
   Effect.sync(() => {
-    const empty = DurableState.materialized(UserWake.at({ user: "ann" }));
+    const empty = DurableState.materialized(UserFrontier.at({ user: "ann" }));
 
     const one = DurableState.materialize(empty, [row("a"), row("b"), drop("a")]);
     expect([...one.rows.stream.keys()]).toEqual(["b"]);
@@ -450,13 +471,13 @@ baseIt.effect("materialize folds upserts, deletes, reset and a snapshot over two
   }),
 );
 
-baseIt.live("awaitWake waits for the requested source and accepts equal or later offsets", () =>
+baseIt.live("awaitFrontier waits for the requested source and accepts equal or later offsets", () =>
   Effect.gen(function* () {
-    const wake = yield* UserWake;
+    const wake = yield* UserFrontier;
     yield* wake.create({ user: "ann" });
     const target = { stream: annId, offset: offsetAt(2) };
 
-    const waiting = yield* Streamsy.awaitWake(UserWake, { user: "ann" }, target).pipe(
+    const waiting = yield* Streamsy.awaitFrontier(UserFrontier, { user: "ann" }, target).pipe(
       Effect.forkScoped,
     );
 
@@ -464,10 +485,14 @@ baseIt.live("awaitWake waits for the requested source and accepts equal or later
     expect(waiting.pollUnsafe()).toBeUndefined();
     yield* writeWake("ann", [upsert(annId, offsetAt(2))]);
     yield* Fiber.join(waiting).pipe(Effect.timeout("2 seconds"));
-    yield* Streamsy.awaitWake(UserWake, { user: "ann" }, { ...target, offset: offsetAt(1) });
+    yield* Streamsy.awaitFrontier(
+      UserFrontier,
+      { user: "ann" },
+      { ...target, offset: offsetAt(1) },
+    );
 
-    const absent = yield* Streamsy.awaitWake(
-      UserWake,
+    const absent = yield* Streamsy.awaitFrontier(
+      UserFrontier,
       { user: "ann" },
       { ...target, stream: StreamId.make("absent") },
     ).pipe(Effect.timeoutOption("10 millis"));
@@ -476,38 +501,42 @@ baseIt.live("awaitWake waits for the requested source and accepts equal or later
   }).pipe(Effect.provide(MemoryStorage.layer(streams))),
 );
 
-baseIt.live("awaitWake respects a reset on a later history page", () =>
+baseIt.live("awaitFrontier respects a reset on a later history page", () =>
   Effect.gen(function* () {
     yield* writeWake("ann", [upsert(annId, offsetAt(3))]);
     yield* writeWake("ann", [StreamAddress.reset(), upsert("other", offsetAt(3))]);
 
-    const absent = yield* Streamsy.awaitWake(
-      UserWake,
+    const absent = yield* Streamsy.awaitFrontier(
+      UserFrontier,
       { user: "ann" },
       { stream: annId, offset: offsetAt(3) },
     ).pipe(Effect.timeoutOption("10 millis"));
 
     expect(Option.isNone(absent)).toBe(true);
     yield* writeWake("ann", [upsert(annId, offsetAt(3))]);
-    yield* Streamsy.awaitWake(UserWake, { user: "ann" }, { stream: annId, offset: offsetAt(3) });
+    yield* Streamsy.awaitFrontier(
+      UserFrontier,
+      { user: "ann" },
+      { stream: annId, offset: offsetAt(3) },
+    );
   }).pipe(Effect.provide(MemoryStorage.layer(streams, { readLimit: 1 }))),
 );
 
-baseIt.live("awaitWake forwards a saved wake cursor and follow options", () =>
+baseIt.live("awaitFrontier forwards a saved wake cursor and follow options", () =>
   Effect.gen(function* () {
-    const wake = yield* UserWake;
+    const wake = yield* UserFrontier;
     yield* wake.create({ user: "ann" });
     const saved = (yield* wake.collect({ user: "ann" })).offset;
     const options = { from: saved, live: "long-poll" as const };
     let observed: Parameters<typeof wake.follow>[1];
 
-    const waiting = yield* Streamsy.awaitWake(
-      UserWake,
+    const waiting = yield* Streamsy.awaitFrontier(
+      UserFrontier,
       { user: "ann" },
       { stream: annId, offset: offsetAt(2) },
       options,
     ).pipe(
-      Effect.provideService(UserWake, {
+      Effect.provideService(UserFrontier, {
         ...wake,
         follow: (params, follow) => {
           observed = follow;
@@ -525,22 +554,26 @@ baseIt.live("awaitWake forwards a saved wake cursor and follow options", () =>
   }).pipe(Effect.provide(MemoryStorage.layer(streams))),
 );
 
-class Reflected extends Streamsy.state<Reflected>()("Wake/Reflected", "users/:user/reflected", {
-  params: { user: Schema.String },
-  collections: {
-    row: { schema: Schema.Struct({ id: Schema.String }), key: "id" },
-    position: Streamsy.frontier,
+class Reflected extends Streamsy.state<Reflected>()(
+  "FrontierStream/Reflected",
+  "users/:user/reflected",
+  {
+    params: { user: Schema.String },
+    collections: {
+      row: { schema: Schema.Struct({ id: Schema.String }), key: "id" },
+      position: Streamsy.frontier,
+    },
   },
-}) {}
+) {}
 
-baseIt.live("awaitWake waits on the frontier collection of any State class", () =>
+baseIt.live("awaitFrontier waits on the frontier collection of any State class", () =>
   Effect.gen(function* () {
     const reflected = yield* Reflected;
     const params = { user: "ann" };
     const lsn = "00000000016B6C50";
     yield* reflected.create(params);
 
-    const waiting = yield* Streamsy.awaitWake(Reflected, params, {
+    const waiting = yield* Streamsy.awaitFrontier(Reflected, params, {
       stream: "slot",
       offset: lsn,
     }).pipe(Effect.forkScoped);
@@ -561,13 +594,13 @@ baseIt.live("awaitWake waits on the frontier collection of any State class", () 
   }).pipe(Effect.provide(MemoryStorage.layer(Streamsy.group(Reflected)))),
 );
 
-baseIt("awaitWake requires a State class with one frontier collection", () => {
-  class Plain extends Streamsy.state<Plain>()("Wake/Plain", "plain", {
+baseIt("awaitFrontier requires a State class with one frontier collection", () => {
+  class Plain extends Streamsy.state<Plain>()("FrontierStream/Plain", "plain", {
     params: {},
     collections: { row: { schema: Schema.Struct({ id: Schema.String }), key: "id" } },
   }) {}
 
-  expect(() => Streamsy.awaitWake(Plain, {}, { stream: "slot", offset: "1" })).toThrow(
-    new RangeError("awaitWake requires a State class with one Streamsy.frontier collection"),
+  expect(() => Streamsy.awaitFrontier(Plain, {}, { stream: "slot", offset: "1" })).toThrow(
+    new RangeError("awaitFrontier requires a State class with one Streamsy.frontier collection"),
   );
 });

@@ -20,14 +20,18 @@ export class Files extends Streamsy.json<Files>()(
     schema: Schema.String,
   },
 ) {}
-export class UserWake extends Streamsy.wake<UserWake>()("Docs/UserWake", "users/:user/wake", {
-  params: { user: Schema.String },
-}) {}
-export const filesWake = Projection.wake({
+export class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
+  "Docs/UserFrontier",
+  "users/:user/wake",
+  {
+    params: { user: Schema.String },
+  },
+) {}
+export const filesFrontier = Projection.frontier({
   id: "files-wake",
   params: { user: Schema.String, folderId: Schema.String },
   input: Files,
-  output: UserWake,
+  output: UserFrontier,
 });
 // @filename: links.ts
 import { Layer } from "effect";
@@ -36,12 +40,12 @@ import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import { CheckpointStore, ProjectionWakeup } from "@streamsy/projection";
 import { Streamsy } from "@streamsy/core";
 import { Serve } from "@streamsy/serve";
-import { Files, UserWake, filesWake } from "./wake-streams.ts";
+import { Files, UserFrontier, filesFrontier } from "./wake-streams.ts";
 interface Env {
   readonly USERS: DurableObjectNamespace;
 }
 const userLayer = (state: DurableObjectState) =>
-  DurableObjectStorage.layer(Streamsy.group(UserWake), { client: { storage: state.storage } });
+  DurableObjectStorage.layer(Streamsy.group(UserFrontier), { client: { storage: state.storage } });
 const folderLayer = (state: DurableObjectState) =>
   CheckpointStore.layer.pipe(
     Layer.provideMerge(
@@ -55,28 +59,28 @@ const app = Layer.empty;
 import { ObjectLink, Placement, rule, StreamsyObject } from "@streamsy/serve/cloudflare";
 
 const wakeLink = ObjectLink.make({
-  group: Streamsy.group(UserWake),
+  group: Streamsy.group(UserFrontier),
   prefix: "/__wake",
-  placement: Placement.byRoute([rule({ stream: UserWake, owner: ({ user }) => user })]),
+  placement: Placement.byRoute([rule({ stream: UserFrontier, owner: ({ user }) => user })]),
   access: "full",
 });
 
 // The owner serves the mount.
-export class UserObject extends StreamsyObject.make<Env, UserWake>({
-  app: Layer.mergeAll(wakeLink.routes, Serve.mount(UserWake, "/users/:user/wake")),
+export class UserObject extends StreamsyObject.make<Env, UserFrontier>({
+  app: Layer.mergeAll(wakeLink.routes, Serve.mount(UserFrontier, "/users/:user/wake")),
   layer: userLayer,
 }) {}
 
-// The caller gets `UserWake` from the link.
-export class FolderObject extends StreamsyObject.make<Env, Files | CheckpointStore, UserWake>({
+// The caller gets `UserFrontier` from the link.
+export class FolderObject extends StreamsyObject.make<Env, Files | CheckpointStore, UserFrontier>({
   app,
   layer: folderLayer,
   links: (env) => [wakeLink.client(env.USERS)],
-  wakeups: [ProjectionWakeup.attach(filesWake)],
+  wakeups: [ProjectionWakeup.attach(filesFrontier)],
 }) {}
 ```
 
-`userLayer` stores `UserWake` on the user object. `folderLayer` stores `Files` and the checkpoints on the folder object. Neither storage group holds the other object's stream.
+`userLayer` stores `UserFrontier` on the user object. `folderLayer` stores `Files` and the checkpoints on the folder object. Neither storage group holds the other object's stream.
 
 ## Owner and caller
 
@@ -167,14 +171,18 @@ export class Files extends Streamsy.json<Files>()(
     schema: Schema.String,
   },
 ) {}
-export class UserWake extends Streamsy.wake<UserWake>()("Docs/UserWake", "users/:user/wake", {
-  params: { user: Schema.String },
-}) {}
-export const filesWake = Projection.wake({
+export class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
+  "Docs/UserFrontier",
+  "users/:user/wake",
+  {
+    params: { user: Schema.String },
+  },
+) {}
+export const filesFrontier = Projection.frontier({
   id: "files-wake",
   params: { user: Schema.String, folderId: Schema.String },
   input: Files,
-  output: UserWake,
+  output: UserFrontier,
 });
 // @filename: index.ts
 import type * as Cloudflare from "@alchemy.run/cloudflare";
@@ -184,13 +192,15 @@ import { Streamsy } from "@streamsy/core";
 import { CheckpointStore, ProjectionWakeup } from "@streamsy/projection";
 import * as Host from "@streamsy/serve/alchemy";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
-import { Files, UserWake, filesWake } from "./wake-streams.ts";
+import { Files, UserFrontier, filesFrontier } from "./wake-streams.ts";
 declare const users: Pick<Cloudflare.DurableObject, "getByName">;
 declare const storage: WorkersStorage;
 const wakeLink = Host.ObjectLink.make({
-  group: Streamsy.group(UserWake),
+  group: Streamsy.group(UserFrontier),
   prefix: "/__wake",
-  placement: Host.Placement.byRoute([Host.rule({ stream: UserWake, owner: ({ user }) => user })]),
+  placement: Host.Placement.byRoute([
+    Host.rule({ stream: UserFrontier, owner: ({ user }) => user }),
+  ]),
   access: "full",
 });
 // ---cut---
@@ -200,7 +210,7 @@ const handlers = Host.objectHandlers({
     Layer.provideMerge(DurableObjectStorage.layer(Streamsy.group(Files), { client: { storage } })),
   ),
   links: [wakeLink.client(Host.objectFetch(users))],
-  wakeups: [ProjectionWakeup.attach(filesWake)],
+  wakeups: [ProjectionWakeup.attach(filesFrontier)],
 });
 ```
 

@@ -26,13 +26,19 @@ class Files extends Streamsy.json<Files>()("Stops/Files", "files/:id", {
   schema: Schema.String,
 }) {}
 
-class Wake extends Streamsy.wake<Wake>()("Stops/Wake", "wake", { params: {} }) {}
-
-class OtherWake extends Streamsy.wake<OtherWake>()("Stops/OtherWake", "other-wake", {
+class Frontier extends Streamsy.frontierStream<Frontier>()("Stops/Frontier", "wake", {
   params: {},
 }) {}
 
-const group = Streamsy.group(Files, Wake, OtherWake);
+class OtherFrontier extends Streamsy.frontierStream<OtherFrontier>()(
+  "Stops/OtherFrontier",
+  "other-wake",
+  {
+    params: {},
+  },
+) {}
+
+const group = Streamsy.group(Files, Frontier, OtherFrontier);
 
 for (const [storageName, local] of [
   ["memory", memoryHost()],
@@ -206,17 +212,22 @@ for (const [storageName, local] of [
                 yield* files.append({ id }, ["one"]);
               }
 
-              yield* (yield* Wake).create({});
-              yield* (yield* OtherWake).create({});
-              const { tick } = yield* launch(declaration, { durable, triggers: [Wake, OtherWake] });
+              yield* (yield* Frontier).create({});
+              yield* (yield* OtherFrontier).create({});
+
+              const { tick } = yield* launch(declaration, {
+                durable,
+                triggers: [Frontier, OtherFrontier],
+              });
+
               const writer = yield* StreamsWriter;
-              yield* writer.append(Wake.address({}).id, {
+              yield* writer.append(Frontier.address({}).id, {
                 data: new TextEncoder().encode('[{"hello":"world"}]'),
                 contentType: "application/json",
               });
-              yield* (yield* OtherWake).append(
+              yield* (yield* OtherFrontier).append(
                 {},
-                DurableState.changes(OtherWake.address({}), {}, [
+                DurableState.changes(OtherFrontier.address({}), {}, [
                   DurableState.upsert("stream", {
                     stream: Files.at({ id: "triggered" }).id,
                     offset: Offset.make(ZERO_OFFSET),
@@ -235,7 +246,7 @@ for (const [storageName, local] of [
                 failures: 0,
                 triggers: [
                   {
-                    stream: Wake.address({}).id,
+                    stream: Frontier.address({}).id,
                     failure: Option.some({
                       at: 0,
                       retryable: false,
@@ -243,7 +254,7 @@ for (const [storageName, local] of [
                       message: expect.stringContaining("at offset 000"),
                     }),
                   },
-                  { stream: OtherWake.address({}).id, failure: Option.none() },
+                  { stream: OtherFrontier.address({}).id, failure: Option.none() },
                 ],
               });
               yield* files.append({ id: "local" }, ["two"]);
@@ -262,7 +273,7 @@ for (const [storageName, local] of [
                   "streamsy.projection.trigger.v1",
                   declaration.id,
                   String(declaration.generation),
-                  Wake.address({}).id,
+                  Frontier.address({}).id,
                 ]),
               );
 

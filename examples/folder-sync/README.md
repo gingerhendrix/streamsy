@@ -81,10 +81,10 @@ Each folder object owns its file stream and the checkpoint of its folder view.
 The index object owns the folder registry, wake stream and search index. The
 Worker checks the writer token at its edge, and each object checks it again.
 
-`ProjectionWakeup.attach(filesWake)` runs from a folder object's
+`ProjectionWakeup.attach(filesFrontier)` runs from a folder object's
 alarm after each local `Files` commit. It appends the folder's current tail to
-`FolderWake` through `wakeLink` in `worker/links.ts`. The index object's own
-wake rows trigger `search` with `triggers: [FolderWake]`. Each row's source id
+`FolderFrontier` through `wakeLink` in `worker/links.ts`. The index object's own
+wake rows trigger `search` with `triggers: [FolderFrontier]`. Each row's source id
 selects its `folderId` binding, which reads through the read-only `filesLink`.
 Both links use internal `/__` mounts that the Worker edge never forwards.
 Public streams stay read-only. Search rows and each folder's source checkpoint
@@ -93,7 +93,7 @@ and forgets its binding. A failing folder backs off alone while other folders ru
 
 Both wakeups are durable. A `Files` commit marks the folder object's wake
 production in its transaction, so an eviction or a deploy before the alarm still
-produces the wake row. The index object reads new `FolderWake` rows and commits
+produces the wake row. The index object reads new `FolderFrontier` rows and commits
 its trigger cursor with the pending marks for the matched search bindings.
 At startup, unread rows or unfinished marks arm the alarm without another write.
 Bun uses `Projection.attach(..., { durable: true })` for local search and wake
@@ -445,7 +445,7 @@ at a time, so a page does not hold every blob's text in memory.
 
 Both hosts use the search projection in `server/search-index.ts`, committing SQL
 rows with its source checkpoint. Bun attaches it directly to local `Files`
-commits. The Worker attaches that same projection with `triggers: [FolderWake]`
+commits. The Worker attaches that same projection with `triggers: [FolderFrontier]`
 on the index object, then reads each folder's `Files` through `filesLink`.
 At start, unread trigger rows and pending folder marks arm the index alarm;
 requests can be answered while the folders catch up. Bun runs pending search

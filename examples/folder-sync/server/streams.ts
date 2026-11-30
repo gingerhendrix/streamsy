@@ -20,12 +20,16 @@ export class Files extends Streamsy.state<Files>()("FolderSync/Files", "folders/
 }) {}
 
 /** One row for each folder `Files` stream: its id and tail. Projections write it; clients read. */
-export class FolderWake extends Streamsy.wake<FolderWake>()("FolderSync/FolderWake", "wake", {
-  params: {},
-}) {}
+export class FolderFrontier extends Streamsy.frontierStream<FolderFrontier>()(
+  "FolderSync/FolderFrontier",
+  "wake",
+  {
+    params: {},
+  },
+) {}
 
 export type FileChange = StreamAddress.CollectionsChange<typeof Files.collections>;
 
 export type FolderChange = StreamAddress.CollectionsChange<typeof Folders.collections>;
 
-export const streams = Streamsy.group(Folders, Files, FolderWake);
+export const streams = Streamsy.group(Folders, Files, FolderFrontier);

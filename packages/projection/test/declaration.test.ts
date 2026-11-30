@@ -25,9 +25,9 @@ class output extends Streamsy.json<output>()("declaration.test/output", "boards/
   schema: Schema.Finite,
 }) {}
 
-class Wake extends Streamsy.state<Wake>()("declaration.test/wake", "wake", {
+class Frontier extends Streamsy.state<Frontier>()("declaration.test/wake", "wake", {
   params: {},
-  collections: Streamsy.wakeCollections,
+  collections: Streamsy.frontierStreamCollections,
 }) {}
 
 const common = (name: string, version: number | null | undefined) => ({
@@ -96,10 +96,10 @@ const constructors = [
         params: {},
         version,
         input: config,
-        output: Wake,
+        output: Frontier,
       };
 
-      return Projection.wake(legacy);
+      return Projection.frontier(legacy);
     },
   ],
 ] as const;
@@ -119,9 +119,9 @@ for (const [name, construct] of constructors) {
 test("StateTable.define rejects a legacy version in its options", () => {
   const options = { frontier: undefined, version: 3 };
   const allowed = { ...options, version: undefined };
-  const table = StateTable.define(Wake, allowed);
+  const table = StateTable.define(Frontier, allowed);
 
-  expect(() => StateTable.define(Wake, options)).toThrow(
+  expect(() => StateTable.define(Frontier, options)).toThrow(
     new RangeError(
       `Projection ${table.id}: version was removed. Raise generation above every generation the projection has used.`,
     ),
@@ -291,11 +291,11 @@ Projection.process({
 });
 
 test("StateTable.define rejects the removed accepted option", () => {
-  const options = { accepted: Wake };
-  const table = StateTable.define(Wake);
+  const options = { accepted: Frontier };
+  const table = StateTable.define(Frontier);
 
   // @ts-expect-error accepted was removed; use frontier.
-  expect(() => StateTable.define(Wake, options)).toThrow(
+  expect(() => StateTable.define(Frontier, options)).toThrow(
     new RangeError(`Projection ${table.id}: accepted was removed. Use frontier: in its place.`),
   );
 });

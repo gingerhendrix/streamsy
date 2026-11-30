@@ -1,14 +1,14 @@
 import { Streamsy } from "@streamsy/core";
 import { ObjectLink, Placement } from "@streamsy/serve/cloudflare";
-import { Files, FolderWake } from "../server/streams.ts";
+import { Files, FolderFrontier } from "../server/streams.ts";
 import { placement } from "./placement.ts";
 
-/** Folder objects append wake rows to the index object, which owns the wake stream. */
-export const wakeLink = ObjectLink.make({
-  group: Streamsy.group(FolderWake),
+/** Folder objects append frontier rows to the index object, which owns the frontier stream. */
+export const frontierLink = ObjectLink.make({
+  group: Streamsy.group(FolderFrontier),
   prefix: "/__wake",
   placement: Placement.byKey(() => "index"),
-  // The index object creates the one wake stream at start.
+  // The index object creates the one frontier stream at start.
   access: "append",
 });
 

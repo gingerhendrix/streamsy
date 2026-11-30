@@ -112,7 +112,7 @@ for (const commit of [Commit.transaction, Commit.producer]) {
       }),
     );
 
-    it.effect(`${commit.name}: accepted rows and waits are generation-specific`, () =>
+    it.effect(`${commit.name}: frontier stream rows and waits are generation-specific`, () =>
       Effect.gen(function* () {
         const params = { workspace: "accepted" };
         const facts = yield* Facts;
@@ -128,7 +128,7 @@ for (const commit of [Commit.transaction, Commit.producer]) {
         yield* Projection.run(one);
         yield* Projection.createOutputs(two);
 
-        const waiting = yield* Streamsy.awaitWake(Accepted, next, {
+        const waiting = yield* Streamsy.awaitFrontier(Accepted, next, {
           stream,
           offset: firstWrite.offset,
         }).pipe(Effect.forkChild({ startImmediately: true }));
@@ -246,14 +246,14 @@ for (const commit of [Commit.transaction, Commit.producer]) {
         }).at(params);
 
         const address = { ...params, rev: 1 };
-        const wakeParams = { ...params, epoch: 1 };
+        const frontierParams = { ...params, epoch: 1 };
         yield* facts.create(params);
         expect((yield* Projection.run(bound)).units).toBe(0);
         expect((yield* commit.load(bound)).record).toEqual(Option.none());
         expect(yield* target.head(address).pipe(Effect.flip)).toMatchObject({
           _tag: "StreamNotFound",
         });
-        expect(yield* wake.head(wakeParams).pipe(Effect.flip)).toMatchObject({
+        expect(yield* wake.head(frontierParams).pipe(Effect.flip)).toMatchObject({
           _tag: "StreamNotFound",
         });
 
@@ -269,7 +269,7 @@ for (const commit of [Commit.transaction, Commit.producer]) {
         yield* Projection.createOutputs(bound);
         yield* Projection.createOutputs(bound);
         expect((yield* target.head(address)).nextOffset).toBe(ZERO_OFFSET);
-        expect((yield* wake.collect(wakeParams)).items).toHaveLength(1);
+        expect((yield* wake.collect(frontierParams)).items).toHaveLength(1);
         expect(yield* target.head({ ...params, rev: 9 }).pipe(Effect.flip)).toMatchObject({
           _tag: "StreamNotFound",
         });
@@ -341,7 +341,7 @@ layer(host)((it) => {
       const transaction = Commit.transaction;
       const bound = numbers(transaction, 2, true).at(params);
       const address = { ...params, rev: 2 };
-      const wakeParams = { ...params, epoch: 2 };
+      const frontierParams = { ...params, epoch: 2 };
       const target = yield* Numbers;
       const wake = yield* Accepted;
       let inside = false;
@@ -356,7 +356,7 @@ layer(host)((it) => {
         process: () =>
           Effect.gen(function* () {
             expect((yield* target.head(address)).nextOffset).toBe(ZERO_OFFSET);
-            expect((yield* wake.head(wakeParams)).nextOffset).toBe(ZERO_OFFSET);
+            expect((yield* wake.head(frontierParams)).nextOffset).toBe(ZERO_OFFSET);
             inside = true;
 
             return yield* Effect.fail(failedHandler);
@@ -368,7 +368,7 @@ layer(host)((it) => {
       expect(yield* target.head(address).pipe(Effect.flip)).toMatchObject({
         _tag: "StreamNotFound",
       });
-      expect(yield* wake.head(wakeParams).pipe(Effect.flip)).toMatchObject({
+      expect(yield* wake.head(frontierParams).pipe(Effect.flip)).toMatchObject({
         _tag: "StreamNotFound",
       });
       expect((yield* transaction.load(bound)).record).toEqual(Option.none());
@@ -576,7 +576,7 @@ test("runtime callers cannot bind a parameter from two sources", () => {
     Projection.emit({
       ...config,
       outputs: {},
-      // @ts-expect-error the overlap check applies to the accepted route too
+      // @ts-expect-error the overlap check applies to the frontier stream route too
       frontier: accepted,
     }),
   ).toThrow("Generation-bound parameter epoch must not be a projection parameter");

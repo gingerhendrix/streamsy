@@ -104,37 +104,41 @@ Projection.process({
 Projection.process({
   ...declaration,
   id: "generation-accepted-json",
-  // @ts-expect-error a frontier stream still requires a wake class
+  // @ts-expect-error a frontier stream still requires a frontier stream class
   frontier: output,
   commit: Commit.transaction,
   process: () => Effect.void,
 });
 
-Projection.wake({
+Projection.frontier({
   id: "generation-wake-output",
   params: declaration.params,
   input: Facts,
-  // @ts-expect-error the wake output does not accept a generation wrapper
+  // @ts-expect-error the frontier stream output does not accept a generation wrapper
   output: accepted,
 });
 
-class Wake extends Streamsy.wake<Wake>()("G1Types/Wake", "g1/wake/:workspace", {
-  params: declaration.params,
-}) {}
+class Frontier extends Streamsy.frontierStream<Frontier>()(
+  "G1Types/Frontier",
+  "g1/wake/:workspace",
+  {
+    params: declaration.params,
+  },
+) {}
 
-export const wake = Projection.wake({
+export const wake = Projection.frontier({
   id: "generation-wake",
   params: declaration.params,
   input: Facts,
-  output: Wake,
+  output: Frontier,
 });
 
-Projection.wake({
+Projection.frontier({
   id: "generation-wake-accepted",
   params: declaration.params,
   input: Facts,
-  output: Wake,
-  // @ts-expect-error Projection.wake has no second frontier stream
+  output: Frontier,
+  // @ts-expect-error Projection.frontier has no second frontier stream
   accepted,
 });
 
