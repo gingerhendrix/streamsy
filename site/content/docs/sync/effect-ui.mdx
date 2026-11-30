@@ -3,7 +3,13 @@ title: Effect UI (experimental)
 description: Render live synced queries and reconcile optimistic mutations in Effect UI with @streamsy/sync/effect-ui.
 ---
 
-> **Experimental — not yet published to npm.** `@streamsy/sync` is held back from npm publishing until `@effect/ui` has an npm release (currently built against `@effect/ui` commit `ce02e79` in the Streamsy repository workspace).
+> **Experimental.** `@effect/ui` is an optional peer dependency of `@streamsy/sync`, so install it yourself. Effect UI is not on npm yet. Install the pkg.pr.new snapshot at commit `ce02e79`, which the adapter is tested against.
+
+```sh
+bun add @streamsy/sync @streamsy/core @streamsy/views effect
+# Only for @streamsy/sync/effect-ui. Effect UI is not on npm yet.
+bun add https://pkg.pr.new/Effect-TS/ui/@effect/ui@ce02e79
+```
 
 `@streamsy/sync/effect-ui` is the primary way to use `@streamsy/sync`. It exposes `Live.Query`, `Live.Mutation`, `Live.Status`, and `Live.layer` so Effect UI components stay in sync with [Durable State streams](/docs/streams/durable-state), apply optimistic writes instantly, and reconcile them automatically when the server confirms.
 

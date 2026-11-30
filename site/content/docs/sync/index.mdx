@@ -17,6 +17,8 @@ Because Streamsy speaks the open Durable Streams protocol, you can choose the cl
 
 You can also use the low-level Durable Streams [TypeScript client](https://durablestreams.com/typescript-client) directly or pair `RemoteStreams.layer` with [`DurableState.materialize`](/docs/streams/durable-state#read-and-fold-rows) if you don't need reactive queries.
 
+Install the experimental engine with `bun add @streamsy/sync @streamsy/core @streamsy/views effect`. The engine and `@streamsy/sync/testing` do not need `@effect/ui`. The [Effect UI adapter](/docs/sync/effect-ui) needs `@effect/ui`, an optional peer dependency that you install yourself.
+
 ## How browser sync fits together
 
 Every browser sync setup shares the same three server-side pieces:
