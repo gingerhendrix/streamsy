@@ -3,24 +3,23 @@ title: Lifecycle and rebuilds
 description: Rebuild a circuit with generations, run old and new circuits side by side, roll back, forget or retire old generations, and cascade to downstream circuits.
 ---
 
-Views builds its lifecycle directly on `@streamsy/projection` generations and retirement. Because every circuit output must use `Projection.perGeneration`, each generation owns its own operator-state namespace and its own output stream addresses.
+Because every circuit output must use `Projection.perGeneration`, each generation of a `View.circuit` owns its own operator-state namespace and its own output stream addresses. Upgrading a view plan never mutates an older generation's stream in place.
 
-Retain your input State stream history so circuits can rebuild from the start when plans change.
+Keep your input State stream history retained so new generations can replay from the beginning whenever plans change.
 
 ## Plan identity and namespaces
 
-The circuit id, generation, and encoded binding params identify the operator namespace. The first unit in a namespace stores the circuit's canonical plan hash. SQLite, Postgres, and MySQL store the hash in `streamsy_view_circuits`. A memory backend keeps it in the heap with the namespace's other state.
+Each binding's operator state lives in a namespace identified by its circuit `id`, `generation`, and encoded binding `params`. The first unit in a namespace stores the circuit's canonical plan hash (in `streamsy_view_circuits` on SQL hosts, or in the heap on memory hosts).
 
-On every subsequent unit in that namespace, the circuit compares the declared plan hash with the stored hash:
+On every subsequent unit in that namespace, the circuit verifies that the declared plan hash matches the stored hash:
 
-- If they differ, the unit fails before committing with `PlanChanged` (`_tag: "ViewPlanChanged"`). Operator state, output streams, and checkpoint offsets stay at their last committed values.
-- Attached runners treat `PlanChanged` as non-retryable and stop only the affected binding.
-- Reordering view keys or object properties preserves the hash. Changing `maxAffectedKeys` also preserves the hash.
-- Collection codec changes are not reflected in the plan hash; raise `generation` when a codec changes.
+- **Mismatch stops safely:** If the hashes differ, the unit fails before committing with a non-retryable `PlanChanged` (`_tag: "ViewPlanChanged"`). Operator state, output streams, and checkpoints stay untouched, and attached runners stop only the affected binding.
+- **What keeps the hash stable:** Reordering view keys or object properties, or changing `maxAffectedKeys`, preserves the plan hash.
+- **What requires a new generation:** Any change to operators, expressions, `View.fn` version, or parameter names changes the hash. Collection codec changes are _not_ part of the plan hash—raise `generation` manually whenever a codec changes.
 
-## Scenario 1: edit in place with a raised generation
+## Option 1: Upgrade in place with a raised generation
 
-To replace a circuit plan in one deploy, edit the views and raise `generation` on the same declaration. [Migrate a declaration that set `version`](/docs/projections/checkpoints#migrate-a-declaration-that-set-version)
+For straightforward deploys where readers can wait for the new generation to catch up (or switch once ready), edit your views and increment `generation` on the same circuit declaration. (If upgrading an older declaration that used `version`, see [Migrate a declaration that set `version`](/docs/projections/checkpoints#migrate-a-declaration-that-set-version).)
 
 ```ts title="examples/views-shop/src/app.ts"
 export const smoke = Effect.gen(function* () {
@@ -32,17 +31,17 @@ export const smoke = Effect.gen(function* () {
 }).pipe(Effect.provide(host));
 ```
 
-Because the output is wrapped with `Projection.perGeneration`, generation 2 writes to a new stream address (for example `shop/main/views/g/2`) while generation 1's stream (`shop/main/views/g/1`) stays untouched. Keys dropped by the new filter simply never appear in generation 2's stream.
+Because `ShopViews` is wrapped with `Projection.perGeneration`, generation `2` writes to `shop/main/views/g/2` while generation `1` (`shop/main/views/g/1`) stays untouched. Rows filtered out by the new plan simply never appear in generation `2`.
 
-On startup, `Projection.attach` and `ProjectionWakeup.attach` use the checkpoint inventory for the circuit id, when available. They queue bindings with a live checkpoint at another generation and no checkpoint at the attached generation. They also consider `{}` for a circuit with no params. Pass a `bindings` Effect to supply the inventory yourself. The runner replays queued bindings in the background. [Choose the binding inventory](/docs/projections/rebuild#choose-the-binding-inventory)
+On startup, `Projection.attach` and `ProjectionWakeup.attach` inspect the checkpoint inventory for the circuit `id` (or use a custom `bindings` Effect you supply) and automatically queue bindings that have a live checkpoint at an older generation but none at the new generation—plus `{}` for parameterless circuits. See [Choose the binding inventory](/docs/projections/rebuild#choose-the-binding-inventory).
 
-For startup replay, the runner creates fixed wrapped streams before it queues the binding. Routed streams open on demand in a unit. Readers can see `StreamNotFound` before streams are created and partial results until replay catches up. Keep readers and State tables pinned to generation 1 until generation 2 is ready. [Check replay progress](/docs/projections/rebuild#check-replay-progress)
+Before queuing startup replay, the runner creates fixed wrapped output streams; routed streams are created on demand during units. Keep readers and output `StateTable` bindings pinned to generation `1` until replay finishes—see [Check replay progress](/docs/projections/rebuild#check-replay-progress).
 
-## Scenario 2: run old and new side by side
+## Option 2: Zero-downtime side-by-side cutover
 
-When readers must stay on a live, complete stream while the new plan rebuilds and is verified, run both generations side by side across three deploys.
+When readers must stay on a live, complete stream while you build and verify a new plan, run old and new circuits side by side across three deploys.
 
-Use **two distinct circuit ids and two distinct generation numbers**:
+Give the new circuit **both a distinct `id` and a distinct `generation`**:
 
 ```ts
 // @filename: streams.ts
@@ -93,48 +92,46 @@ export const overlap = Layer.mergeAll(
 );
 ```
 
-Why both the `id` and `generation` must differ:
+Why both `id` and `generation` must differ:
 
-- **Distinct `id`**: `Projection.Registry` rejects two attachments with the same id, and pending marks and backoff are keyed by id and params. Separate ids prevent a bug or backoff in the new circuit from stalling the serving circuit.
-- **Distinct `generation`**: the generation number selects the `Projection.perGeneration` output stream address. Two ids with the same generation target the same stream, and the second writer fails with non-retryable `invalid-output`.
+- **Distinct `id`:** `Projection.Registry` rejects two attachments with the same `id`, and pending marks and retry backoff are keyed by `(id, params)`. Separate IDs prevent a fault in the new circuit from stalling the serving circuit.
+- **Distinct `generation`:** `generation` determines the `Projection.perGeneration` output stream address. Two IDs targeting the same generation collide on the same output stream and fail the second writer with non-retryable `invalid-output`.
 
-Run the cutover in three deploys:
+### Three-deploy cutover
 
-1. **Deploy 1 (build side by side).** Add `shopViewsV2` beside `shopViewsV1` and attach both. Schedule or run `shopViewsV2` bindings so they catch up from input history. Keep readers pinned to generation 1.
-2. **Deploy 2 (switch readers).** Point readers and any output `StateTable` bindings to generation 2. Stop attaching `shopViewsV1`, but keep its declaration in code until retirement finishes.
-3. **Retire and Deploy 3 (clean up).** After old runners have stopped and drained, retire each binding of `shopViewsV1` with `Projection.retire` (and clear any old `StateTable` cache). Then deploy the code change that removes `shopViewsV1`.
+1. **Deploy 1 (build side by side):** Add `shopViewsV2` alongside `shopViewsV1` and attach both. Schedule or run `shopViewsV2` bindings so they catch up from input history while readers remain on generation `1`.
+2. **Deploy 2 (switch readers):** Point readers and output `StateTable` bindings to generation `2`. Stop attaching `shopViewsV1`, but keep its declaration in code until retirement finishes.
+3. **Retire and Deploy 3 (clean up):** After old runners have stopped and drained, call `Projection.retire` on each `shopViewsV1` binding (and clear any old `StateTable` cache). Then remove `shopViewsV1` from code.
 
-Remote and browser readers that stay open on generation 1 keep reading a consistent, stale stream until you retire it. Retiring with `streams: "close"` lets open readers reach the stream end and observe the close; retiring with `streams: "remove"` causes subsequent reads to fail with a missing stream.
+Open readers on generation `1` keep seeing a consistent snapshot until retirement. Retiring with `streams: "close"` lets open readers observe a clean stream close; retiring with `streams: "remove"` (the default) deletes the stream so subsequent reads fail with `StreamNotFound`.
 
 ## Roll back before retirement
 
-Keep the old generation’s checkpoint record, operator state, and output streams until you finish the cutover.
+Keep the old generation's checkpoint, operator state, and output streams intact until you are confident in the new generation.
 
 To roll back:
 
 1. Stop runners for the new generation.
 2. Resume runners for the older generation.
 
-The older generation continues from its saved checkpoint and writes to its own stream address without touching the newer generation's stream.
-
-Because old and new operator state and output streams coexist until retirement, storage roughly doubles while two generations remain active. Retire superseded generations once you no longer need rollback.
+The older generation picks up from its saved checkpoint and continues writing to its own output stream without touching the newer generation's stream. Because two active generations roughly double operator-state and output storage, retire superseded generations once rollback is no longer needed.
 
 ## Forget versus retire
 
-Stop and drain all runners for a binding before calling either `Projection.forget` or `Projection.retire`. A runner that was already running or pinned before retirement can still append to an open stream.
+Always **stop and drain all runners** for a binding before calling `Projection.forget` or `Projection.retire`—an active or pinned runner can still append to an open stream.
 
-| Operation                                            | Checkpoint                                                      | Operator state                   | Owned output streams | Route records                                                         | Later run of same generation                                                    |
-| ---------------------------------------------------- | --------------------------------------------------------------- | -------------------------------- | -------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `Projection.forget(bound)`                           | Deleted. A tombstone stays.                                     | Cleared in the owner transaction | Kept                 | Marked forgotten. Tombstoned bindings keep their records as they are. | An exclusive output that fails the empty-and-open check gives `invalid-output`. |
-| `Projection.retire(circuit, params, { generation })` | Fenced by a tombstone, even if the checkpoint cannot be decoded | Cleared in the owner transaction | Removed or closed    | Cleared on removal and kept on close                                  | Fails at `load` with `retired-generation`.                                      |
+| Operation                                            | Checkpoint                                                   | Operator state                   | Owned output streams | Route records                                      | Later run of same generation                                   |
+| ---------------------------------------------------- | ------------------------------------------------------------ | -------------------------------- | -------------------- | -------------------------------------------------- | -------------------------------------------------------------- |
+| `Projection.forget(bound)`                           | Deleted (tombstone stays if already retired)                 | Cleared in the owner transaction | Kept                 | Marked forgotten (tombstoned bindings keep theirs) | Exclusive output fails empty-and-open check (`invalid-output`) |
+| `Projection.retire(circuit, params, { generation })` | Fenced by a tombstone (even if checkpoint cannot be decoded) | Cleared in the owner transaction | Removed or closed    | Cleared on removal, kept on close                  | Fails at `load` with `retired-generation`                      |
 
 ### Forget
 
-Pass the bound declaration from `circuit.at(params)` so `forget` can mark its route records. Retirement can still find those streams. If cleanup fails, the owner transaction rolls back. Raise `generation` to replay into fresh streams. [Forget](/docs/projections/checkpoints#forget)
+Pass the bound declaration (`circuit.at(params)`) to `Projection.forget` so route records are marked and a later `retire` can still locate those streams. If cleanup fails, the owner transaction rolls back. Raise `generation` to replay into fresh streams. See [Forget](/docs/projections/checkpoints#forget).
 
 ### Retire
 
-`Projection.retire(declaration, params, { generation })` retires one binding of an older generation in a single transaction on the checkpoint owner.
+`Projection.retire(declaration, params, { generation })` retires one binding of an older generation atomically in the checkpoint owner's transaction:
 
 ```ts title="examples/views-shop/src/app.ts"
 export const smoke = Effect.gen(function* () {
@@ -151,29 +148,28 @@ export const smoke = Effect.gen(function* () {
 }).pipe(Effect.provide(host));
 ```
 
-The transaction writes the checkpoint tombstone, clears the binding’s operator state, and removes every exclusively owned wrapped output stream. Pass `streams: "close"` to close the streams and keep their data. If the owner transaction aborts, the tombstone, operator cleanup, and output changes roll back together.
+In one transaction, `retire` writes the checkpoint tombstone, clears the binding's operator state, and removes (or closes with `streams: "close"`) every exclusively owned wrapped output stream. If the transaction aborts, everything rolls back together.
 
-- A successful repeat of `Projection.retire` reports `record: "already-retired"`.
-- `streams` reports `{ output, id, result }` for the wrapped streams, sorted by output name and then stream id in code-unit order.
-- In scenario 2, pass the old declaration (`shopViewsV1`) so retirement targets the old circuit's id and route templates.
-- Retirement operates on one binding at a time, so callers supply the binding `params`.
-- If a `StateTable` indexed the retired stream, stop its runner and clear its cached rows separately with `StateTable.clear(table)`. See [Clear a retired stream's rows](/docs/projections/state-table-operations#clear-a-retired-streams-rows) and [Retire a generation](/docs/projections/checkpoints#retire-a-generation).
+- Repeating `Projection.retire` is idempotent and returns `record: "already-retired"`.
+- The returned `streams` array lists `{ output, id, result }` for each wrapped stream, sorted by output name and stream ID.
+- In a side-by-side cutover, pass the **old** declaration (`shopViewsV1`) so retirement targets the old circuit's ID and route templates.
+- If a `StateTable` indexed the retired stream, stop its runner and clear its cached rows separately with `StateTable.clear(table)` ([Clear a retired stream's rows](/docs/projections/state-table-operations#clear-a-retired-streams-rows)).
 
 ### Operator state cleanup by backend
 
-Both operations clear the same state for the binding. The backend decides how to clear it.
+Both `forget` and `retire` clear the binding's operator state using the active backend:
 
-| Backend            | Cleanup                                                                                                                                        |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| SQLite             | Deletes the binding’s rows from the five Views tables by namespace. The tables stay in place.                                                  |
-| Postgres and MySQL | Deletes the binding’s rows from the five state tables by namespace digest. The `streamsy_view_layout` table and its version row stay in place. |
-| Memory             | Removes the namespace and its state from the heap. A retirement tombstone also lives in memory and disappears when the host is discarded.      |
+| Backend                  | What gets cleared                                                                                                                    |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| SQLite / Durable Objects | Deletes the binding's rows from the five Views tables by namespace; tables stay in place                                             |
+| Postgres and MySQL       | Deletes the binding's rows from the five operator tables by namespace digest; `streamsy_view_layout` and its version row stay intact |
+| Memory                   | Removes the namespace from the heap; tombstones live in memory until the host scope closes                                           |
 
 ## Cascade to downstream circuits
 
-When a downstream circuit reads an upstream circuit's generation-addressed output stream, pin the upstream generation in the input State route used by the downstream circuit.
+When a downstream circuit reads an upstream circuit's generation-addressed output stream, pin the upstream generation in a dedicated input State class for the downstream circuit.
 
-Because a projection checkpoint records each input's stream id, repinning a downstream circuit to upstream generation 2 while keeping the downstream circuit at generation 1 fails at `load` with `identity-mismatch`. Raise the downstream circuit's `generation` at the same time so it replays from the start of the new upstream stream into its own new output stream:
+Because checkpoints record each input's stream ID, repinning a downstream circuit to upstream generation `2` without raising the downstream circuit's own `generation` fails at `load` with `identity-mismatch`. Raise the downstream `generation` at the same time so it replays from the start of the new upstream stream into its own new output:
 
 ```ts
 // @filename: streams.ts
@@ -187,7 +183,7 @@ import { View } from "@streamsy/views";
 import { Orders, ShopViews } from "./streams.ts";
 
 const pinnedShopViews = (generation: number) =>
-  Streamsy.state<ShopViews>()("ViewsShop/Views", `shop/:shopId/views/g/${generation}`, {
+  Streamsy.state<ShopViews>()("ViewsShop/ViewsUpstream", `shop/:shopId/views/g/${generation}`, {
     params: Orders.paramCodecs,
     collections: ShopViews.collections,
   });
@@ -215,4 +211,9 @@ export const downstreamCircuit = (upstreamGeneration: number, generation: number
   });
 ```
 
-When upstream moves from generation 1 to generation 2, move downstream from `downstreamCircuit(1, 1)` to `downstreamCircuit(2, 2)`.
+When the upstream circuit moves from generation `1` to generation `2`, move the downstream circuit from `downstreamCircuit(1, 1)` to `downstreamCircuit(2, 2)`.
+
+## Next steps
+
+- [Rebuild a projection](/docs/projections/rebuild) — binding inventory selection and replay progress checks
+- [Ordering and limits](/docs/views/ordering-and-limits) — pre-1.0 layout upgrade rules, `maxAffectedKeys`, and faults

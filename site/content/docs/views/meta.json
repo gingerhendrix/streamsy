@@ -1,4 +1,14 @@
 {
   "title": "Views",
-  "pages": ["index", "relations", "declare-and-run", "local", "lifecycle", "ordering-and-limits"]
+  "pages": [
+    "index",
+    "declare-and-run",
+    "relations",
+    "expressions",
+    "routing-and-frontiers",
+    "lifecycle",
+    "ordering-and-limits",
+    "---Without streams---",
+    "local"
+  ]
 }

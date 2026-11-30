@@ -1,0 +1,151 @@
+---
+title: Expressions and View.fn
+description: Build typed expressions, handle optional fields, register pure View.fn helpers, and use binding parameters in Views.
+---
+
+Every Views operator callback (`where`, `select`, `selectRow`, `join`, `groupBy`, `aggregate`, `top`, `closure`, and `View.routed`) works with `TypedExpression<T>` references instead of raw JavaScript values. Views compiles those expressions into a canonical, hashable plan that runs incrementally across restarts and backends.
+
+## Expression operations
+
+The methods available on a `TypedExpression<T>` follow the TypeScript type `T`:
+
+| Value type                   | Available methods                                                                              |
+| ---------------------------- | ---------------------------------------------------------------------------------------------- |
+| All types                    | `eq(other)`, `ne(other)`, `in(values)`                                                         |
+| Ordered (`number \| string`) | `gt(other)`, `gte(other)`, `lt(other)`, `lte(other)`, plus `asc()` and `desc()` for sort terms |
+| `boolean`                    | `and(other)`, `or(other)`, `not()`                                                             |
+| `number`                     | `add(other)`                                                                                   |
+| Optional (`T \| undefined`)  | `isPresent()`, `orElse(fallback)`, `unwrap()`                                                  |
+
+Top-level helpers on `View`:
+
+- **`View.literal(value)`:** Lifts a constant JSON value into an expression when you need to call expression methods on a literal.
+- **`View.field(expr, "name")`:** Accesses a property whose name collides with an expression method or internal property (such as `in`, `eq`, `or`, `path`, or `kind`). For example, use `View.field(row, "path")` to read the `path` array emitted by `closure`.
+- **`View.key` / `View.key.asc()`:** References the encoded relation key (for example as the final tie-breaker in `top`).
+
+See [`TypedExpression` operations](/docs/reference/views#typedexpression-operations) for full signatures.
+
+## Optional values
+
+Optional fields—from `Schema.optionalKey` on an input schema or from a `leftJoin` alias—stay optional through nested property access (for example `row.customer.name`):
+
+- **`select` omits absent fields** from the emitted JSON object automatically.
+- **`isPresent()`** returns a boolean expression testing whether the value is present (`!== undefined`).
+- **`orElse(fallback)`** substitutes a fallback value or expression when absent.
+- **`unwrap()`** asserts the value is present; if a row actually arrives with an absent value at runtime, the unit rolls back and fails with a non-retryable `ViewDataFault`.
+
+## Pure functions with `View.fn`
+
+When you need custom synchronous logic in `where`, `select`, or `selectRow`—such as string formatting, computed keys, or mapping shapes—register a named function with `View.fn(name, version, implementation)`:
+
+```ts
+// @filename: streams.ts
+import { Schema } from "effect";
+import { Streamsy } from "@streamsy/core";
+
+export class Orders extends Streamsy.state<Orders>()("Shop/Orders", "shop/:shopId/orders", {
+  params: { shopId: Schema.String },
+  collections: {
+    order: {
+      schema: Schema.Struct({
+        orderId: Schema.String,
+        customerId: Schema.String,
+        total: Schema.Finite,
+      }),
+      key: "orderId",
+    },
+  },
+}) {}
+
+export class Customers extends Streamsy.state<Customers>()("Shop/Customers", "customers", {
+  params: {},
+  collections: {
+    customer: {
+      schema: Schema.Struct({ customerId: Schema.String, name: Schema.String }),
+      key: "customerId",
+    },
+  },
+}) {}
+// @filename: index.ts
+// ---cut---
+import { View } from "@streamsy/views";
+import { Customers, Orders } from "./streams.ts";
+
+const displayName = View.fn(
+  "customer-display-name",
+  1,
+  (name: string | undefined) => name ?? "Guest",
+);
+
+const toSummary = View.fn("order-summary", 1, (orderId: string, label: string) => ({
+  orderId,
+  label,
+}));
+
+const joined = View.from(Orders, "order").leftJoin(View.from(Customers, "customer"), {
+  as: "customer",
+  on: (order, customer) => order.customerId.eq(customer.customerId),
+});
+
+const summaries = joined.selectRow((row) => toSummary(row.orderId, displayName(row.customer.name)));
+```
+
+Rules for `View.fn`:
+
+- **Pure and deterministic:** The implementation must be synchronous, deterministic, and must never mutate its arguments.
+- **Versioned in the plan hash:** Both `name` (non-blank string) and `version` (positive integer) are hashed into the circuit plan. Bump `version` whenever the implementation changes, and raise the circuit's `generation` so existing bindings rebuild ([Lifecycle and rebuilds](/docs/views/lifecycle)).
+- **Optional arguments:** Absent optional expressions arrive as `undefined`; present values keep their exact value (including `null`). TypeScript requires the parameter to accept `undefined` unless you resolve it first with `orElse` or `unwrap`.
+- **Return values:** Returning `undefined` inside `select` omits that field from the output row. A `View.fn` used in `where` must return a `boolean`.
+
+## Binding parameter expressions
+
+In `View.circuit`, `View.live`, and `View.local`, you can pass a callback `views: (params) => ({ ... })` so expressions can reference decoded JSON-valued binding parameters:
+
+```ts
+// @filename: notes.ts
+import { Schema } from "effect";
+import { Streamsy } from "@streamsy/core";
+
+const Note = Schema.Struct({
+  noteId: Schema.String,
+  workspace: Schema.String,
+  title: Schema.String,
+});
+
+export class AllNotes extends Streamsy.state<AllNotes>()("App/AllNotes", "notes", {
+  params: {},
+  collections: { note: { schema: Note, key: "noteId" } },
+}) {}
+
+export class WorkspaceNotes extends Streamsy.state<WorkspaceNotes>()(
+  "App/WorkspaceNotes",
+  "workspaces/:workspace/notes/g/:generation",
+  {
+    params: { workspace: Schema.String, generation: Schema.FiniteFromString },
+    collections: { note: { schema: Note, key: "noteId" } },
+  },
+) {}
+// @filename: index.ts
+// ---cut---
+import { Schema } from "effect";
+import { Projection } from "@streamsy/projection";
+import { View } from "@streamsy/views";
+import { AllNotes, WorkspaceNotes } from "./notes.ts";
+
+export const workspaceNotes = View.circuit({
+  id: "workspace-notes",
+  params: { workspace: Schema.String },
+  output: Projection.perGeneration(WorkspaceNotes, "generation"),
+  views: (params) => ({
+    note: View.from(AllNotes, "note").where((row) => row.workspace.eq(params.workspace)),
+  }),
+});
+```
+
+Parameter names are part of the circuit's plan hash, and each binding evaluates with its own decoded parameter values inside its own operator-state namespace. Remember that if a binding parameter is not present on an input stream's route template (like `workspace` above over global `AllNotes`), run the binding with `Projection.run` or `Projection.follow` rather than `Projection.attach`—see [Parameter rule for `Projection.attach`](/docs/views/declare-and-run#parameter-rule-for-projectionattach).
+
+## Next steps
+
+- [Build relations](/docs/views/relations) — relational operators that consume these expressions
+- [Routing and frontiers](/docs/views/routing-and-frontiers) — use expressions to route output rows with `View.routed`
+- [`@streamsy/views` reference](/docs/reference/views#typedexpression-operations) — full `TypedExpression` method signatures

@@ -1,71 +1,71 @@
 ---
 title: Ordering and limits
-description: Unit ordering, UTF-16 string comparisons, maxAffectedKeys, permanent faults, pre-release storage rules, and current scope limits.
+description: Unit ordering, UTF-16 string comparisons, maxAffectedKeys fan-out guards, fault classes, and current scope limits in Views.
 ---
 
-This page describes the ordering guarantees, safety limits, fault classes, and current boundaries of `@streamsy/views`.
+This page covers the ordering guarantees, fan-out limits, fault classes, and current scope boundaries of `@streamsy/views`. For SQL dialect limits (Postgres NUL rules, MySQL key lengths, and 1,024-byte ordered lookup prefixes), see the [Storage](/docs/storage) guides.
 
 ## Unit ordering and State semantics
 
 Each circuit unit reads one page per input stream after its checkpoint offset, in input declaration order:
 
-- Within a single input stream, items apply in stream order. Append order across distinct input streams is not preserved.
-- Multiple changes to the same input key within one unit coalesce against the circuit's stored source integral.
-- Deletes do not require `old_value`.
-- A `reset` control retracts every stored row of that source.
-- A `snapshot-start` control preserves previously visible rows until `snapshot-end`, then retracts unseen keys. Snapshot bookkeeping persists across units. Both `reset` and snapshot controls can visit an entire relation.
-- Numeric State keys use their string wire representation, while numeric row fields keep their numeric type.
-- Views strips `undefined` members from decoded input objects at every depth and rejects `undefined` array elements with `ViewDataFault`.
-- Output messages are absolute upserts and deletes without `old_value`. Every change emitted by a unit carries `headers: { txid: unit.key }`. Each unit appends at most one change per output collection and key pair; unchanged rows emit nothing.
-
-A source consumed only by direct `where` filters keeps rows that match at least one of those filters. If any consumer reads the unfiltered source, the circuit keeps its full integral.
+- **Per-stream ordering:** Changes within one input stream apply in stream order. Append order across _distinct_ input streams is not preserved.
+- **Coalescing:** Multiple changes to the same input key within a single unit coalesce against the circuit's stored source integral.
+- **Deletes and controls:** Deletes do not require `old_value`. A `reset` retracts every stored row of that source. A `snapshot-start` keeps existing rows visible until `snapshot-end`, then retracts unseen keys (snapshot state persists across units). Both `reset` and snapshot completion can visit an entire relation.
+- **Keys and `undefined`:** Numeric State keys use their string wire form while numeric row fields keep their numeric type. Views strips `undefined` object properties at every depth and rejects `undefined` array elements with `ViewDataFault`.
+- **Emitted changes:** Output messages are absolute upserts and deletes without `old_value`, stamped with `headers: { txid: unit.key }`. Each unit appends at most one change per `(collection, key)`; unchanged rows emit nothing.
+- **Filter pushdown:** A source read only through direct `where` filters stores only rows matching at least one filter. If any view reads the source unfiltered, the circuit stores its full integral.
 
 ## String, extrema, and top ordering
 
-String comparisons (`eq`, `ne`, `in`, `gt`, `gte`, `lt`, `lte`), `View.min`, `View.max`, `View.list`, and `top` orderings use **lexicographic UTF-16 code-unit ordering**. Views performs no locale collation, case folding, or Unicode normalization. Equal encoded sort keys are ordered by encoded row key in UTF-8 byte order.
+String comparisons (`eq`, `ne`, `in`, `gt`, `gte`, `lt`, `lte`), `View.min`, `View.max`, `View.list`, and `top` orderings use **lexicographic UTF-16 code-unit order** with no locale collation, case folding, or Unicode normalization. Tied sort keys break by encoded row key in UTF-8 byte order.
 
 Rules for `top`:
 
 - `limit` must be a finite positive integer.
-- `by` must end with a final ascending stable key term. Static plan validation accepts either `View.key.asc()` (which sorts by the encoded relation key) or an ascending reference to a field whose name ends in `id` (case-insensitive, such as `row.orderId.asc()`). If your key field has another name (such as `slug` or `code`), use `View.key.asc()`, or declaration throws `PlanCheckFailed` with code `unstable-top-order`.
-- `top` produces a keyed State collection, not an ordered result list. `StateTable.list` returns rows ordered by their wire keys, not by the `top` sort order.
+- `by` must end with an ascending stable key term: either `View.key.asc()` (the encoded relation key) or an ascending field whose name ends in `id` (case-insensitive, like `row.orderId.asc()`). If your key field is named something else (such as `slug` or `code`), use `View.key.asc()` or declaration throws `PlanCheckFailed` (`code: "unstable-top-order"`).
+- `top` emits a keyed State collection, not a ranked array—`StateTable.list` returns rows in wire-key order rather than `top` sort order.
 
-## Bounding fan-out with maxAffectedKeys
+## Bounding fan-out with `maxAffectedKeys`
 
-Set the optional `maxAffectedKeys` option on `View.circuit` (or `View.live`) to a positive safe integer to cap the distinct affected relation keys processed in one unit, including intermediate relation keys. Joins also check candidate key counts before building large joined results.
+Set `maxAffectedKeys` on `View.circuit` or `View.live` to a positive safe integer to cap the number of distinct changed relation keys processed in a single unit (including intermediate relation keys). Joins also check candidate match counts before materializing large outputs.
 
-For [`closure`](/docs/views/relations#ancestor-hierarchies-with-closure), Views checks candidate nodes within `maxDepth - 1` edges below each changed edge in both graph images. Reparenting a subtree of `s` nodes between chains of heights `h1` and `h2` can change up to `s * (min(h1, maxDepth) + min(h2, maxDepth))` closure rows. These changes count toward the unit limit. Each stored path has one part per edge, so a single descendant's paths grow quadratically with its depth up to `maxDepth`. Summed over all descendants, an untruncated chain's path storage grows cubically in its height.
-
-- Passing a value that is not a positive safe integer throws `RangeError` at declaration time.
-- When a unit exceeds the limit, the unit rolls back. Operator state, output streams, and the checkpoint keep their pre-unit state.
-- The unit fails with a permanent `ViewDataFault` identifying the offending key.
-- `maxAffectedKeys` is not part of the plan hash. You can raise or adjust it and retry without raising `generation`.
-- The limit bounds changed keys rather than unchanged rows read by an operator (for example, recomputing a fractional sum still reads the group's rows, and `View.list` does not bound group size).
+- **Validation:** Non-positive or non-integer values throw `RangeError` at declaration time.
+- **Rollback on breach:** Exceeding `maxAffectedKeys` rolls back the entire unit (leaving operator state, output streams, and checkpoint unchanged) and fails with a non-retryable `ViewDataFault` naming the offending key.
+- **Safe to tune:** `maxAffectedKeys` is excluded from the plan hash—you can raise it and retry without raising `generation`.
+- **What it bounds:** It bounds _changed_ keys, not unchanged rows scanned by an operator (for example recomputing a fractional sum still reads the group's rows, and `View.list` does not cap group size).
+- **`closure` fan-out:** For [`closure`](/docs/views/relations#ancestor-hierarchies-with-closure), Views inspects candidate nodes within `maxDepth - 1` edges below each changed edge in both graph images. Reparenting a subtree of `s` nodes between chains of heights `h1` and `h2` can touch up to `s * (min(h1, maxDepth) + min(h2, maxDepth))` closure rows, all counting toward `maxAffectedKeys`. When `part` is used, each descendant's stored paths grow quadratically up to `maxDepth`, and an untruncated chain's total path storage grows cubically with height.
 
 ## Permanent faults and error handling
 
-A circuit unit can fail with a `CircuitError` (`PlanChanged | ViewFault | ViewDataFault | ProjectionFault`), and declaration time can throw `ViewFault`, `PlanCheckFailed`, or `RangeError`.
+Declaration time can throw `ViewFault`, `PlanCheckFailed`, or `RangeError`. Running a unit can fail with `CircuitError` (`PlanChanged | ViewFault | ViewDataFault | ProjectionFault`):
 
-| Fault             | `_tag`              | Retryable                                                        | When it happens                                                                                                                                                                                                                                                                                                                            |
-| ----------------- | ------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `PlanChanged`     | `"ViewPlanChanged"` | No (`[NonRetryable] = true`)                                     | The declared plan hash differs from the hash stored for the binding’s namespace. Exposes `namespace`, `stored`, and `requested`. Commits nothing                                                                                                                                                                                           |
-| `ViewDataFault`   | `"ViewDataFault"`   | No (`[NonRetryable] = true`)                                     | Row-boundary or limit error during evaluation, such as exceeding `maxAffectedKeys`, an input key disagreeing with its key expression, `unwrap()` on an absent value, an unencodable route value, or an invalid predicate value. Exposes `view`, `node`, `key`, and `reason`. Rolls back the unit                                           |
-| `ViewFault`       | `"ViewFault"`       | Non-retryable for transaction/layout faults; retryable otherwise | Setup or operational failure: missing owner transaction context or unsupported Postgres/MySQL layout version (marked `[NonRetryable] = true`), `View.migrate` on an unsupported SQL dialect, an unwrapped output passed to `View.circuit`, schema encode/decode error, or an internal engine error. Exposes `message` and optional `cause` |
-| `PlanCheckFailed` | `"PlanCheckFailed"` | No (compile time)                                                | Invalid compiled plan IR during declaration. Exposes `issues`, each with `code`, `view`, optional `nodeId`, `path`, and `message`                                                                                                                                                                                                          |
-| `ProjectionFault` | `"ProjectionFault"` | By reason                                                        | Storage, checkpoint, output, identity, or retirement faults from `@streamsy/projection`. See [`ProjectionFault`](/docs/reference/projection/faults)                                                                                                                                                                                        |
+| Fault             | `_tag`              | Retryable                                                        | When it happens                                                                                                                                                                                                                                    |
+| ----------------- | ------------------- | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PlanChanged`     | `"ViewPlanChanged"` | No (`[NonRetryable] = true`)                                     | Declared plan hash differs from the stored hash for the binding's namespace (`namespace`, `stored`, `requested`). Commits nothing                                                                                                                  |
+| `ViewDataFault`   | `"ViewDataFault"`   | No (`[NonRetryable] = true`)                                     | Runtime data or limit error: `maxAffectedKeys` exceeded, input key disagrees with key expression, `unwrap()` on absent value, unencodable route value, or invalid predicate value (`view`, `node`, `key`, `reason`). Rolls back the unit           |
+| `ViewFault`       | `"ViewFault"`       | Non-retryable for transaction/layout faults; retryable otherwise | Missing owner transaction context, unsupported Postgres/MySQL layout version, `View.migrate` on unsupported dialect, unwrapped output passed to `View.circuit`, schema encode/decode error, or internal engine error (`message`, optional `cause`) |
+| `PlanCheckFailed` | `"PlanCheckFailed"` | No (declaration time)                                            | Invalid compiled plan IR (`issues` with `code`, `view`, optional `nodeId`, `path`, `message`)                                                                                                                                                      |
+| `ProjectionFault` | `"ProjectionFault"` | By reason                                                        | Storage, checkpoint, output, identity, or retirement faults from `@streamsy/projection`. See [`ProjectionFault`](/docs/reference/projection/faults)                                                                                                |
 
-Under `Projection.attach` and `ProjectionWakeup.attach`, non-retryable faults (`PlanChanged`, `ViewDataFault`, non-retryable `ViewFault`, and non-retryable `ProjectionFault` reasons such as `identity-mismatch`, `invalid-output`, or `retired-generation`) stop only the affected binding and record the failure in `Projection.Registry`. Other bindings continue running.
+Under `Projection.attach` and `ProjectionWakeup.attach`, non-retryable faults (`PlanChanged`, `ViewDataFault`, non-retryable `ViewFault`, and non-retryable `ProjectionFault` reasons such as `identity-mismatch`, `invalid-output`, or `retired-generation`) stop only the affected binding and record the failure in `Projection.Registry`; other bindings keep running.
 
-## Storage layout and generation rule
+## Pre-1.0 storage layout rule
 
-`@streamsy/views` is pre-1.0. A change to the SQL operator-state layout or to internal plan naming requires raising `generation`, so affected bindings rebuild into fresh namespaces and output streams. A release that changes the layout or plan naming says so in the changelog with a **Breaking change:** marker. Raise `generation` on every affected circuit when you upgrade to that release. See [Lifecycle and rebuilds](/docs/views/lifecycle).
+`@streamsy/views` is pre-1.0. Any release that changes SQL operator-state layout or internal plan naming marks it with a **Breaking change:** note in the changelog and requires raising `generation` on affected circuits so bindings rebuild into fresh namespaces and output streams. See [Lifecycle and rebuilds](/docs/views/lifecycle).
 
-## Current limits
+## Current scope limits
 
-- **SQL backends.** Views supports [SQLite](/docs/storage/sqlite), [Postgres](/docs/storage/postgres), and [MySQL](/docs/storage/mysql). See [Postgres key and identifier limits](/docs/storage/postgres#views-key-and-identifier-limits) and [MySQL key and identifier limits](/docs/storage/mysql#views-key-and-identifier-limits).
-- **SQLite bind limit.** The SQLite store computes index keys in JavaScript and binds at most 100 parameters per statement, fitting Cloudflare Durable Object SQLite limits.
-- **JSON object rows.** Input collection values must be JSON objects, and collection codecs must require no Effect services.
-- **Equi-joins only.** Join conditions must test equality between a left-only expression and a right-only expression.
-- **Closure string keys.** `closure` requires string relation keys and string `parent` expressions.
-- **Separate binding namespaces.** Circuit parameters bind separate namespaces with independent operator state. Dynamic parameters-as-data across bindings are not supported.
-- **Unsupported features.** `avg`, `distinct`, fact folds, and `old_value` on emitted upserts are not supported.
+- **SQL backends:** Views supports [SQLite](/docs/storage/sqlite), [Durable Objects](/docs/storage/durable-objects), [Postgres](/docs/storage/postgres), and [MySQL](/docs/storage/mysql). See [Postgres key and identifier limits](/docs/storage/postgres#views-key-and-identifier-limits) and [MySQL key and identifier limits](/docs/storage/mysql#views-key-and-identifier-limits).
+- **SQLite bind limit:** The SQLite backend computes index keys in JavaScript and binds at most 100 parameters per statement, fitting Cloudflare Durable Object limits.
+- **JSON object rows:** Input collection values must be JSON objects, and collection codecs must require no Effect services.
+- **Equi-joins only:** Join conditions must compare equality (`eq`) between a left-only expression and a right-only expression.
+- **Closure string keys:** `closure` requires string relation keys and string `parent` expressions.
+- **Separate binding namespaces:** Each binding parameter tuple runs in its own isolated operator-state namespace; dynamic parameters-as-data across bindings are not supported.
+- **Unsupported features:** `avg`, `distinct`, fact-stream folds, and `old_value` on emitted upserts are not supported.
+
+## Next steps
+
+- [Lifecycle and rebuilds](/docs/views/lifecycle) — recovering from `PlanChanged` and rolling out new generations
+- [Storage](/docs/storage) — backend-specific transaction, migration, and key limits
+- [`@streamsy/views` reference](/docs/reference/views) — full fault and option types

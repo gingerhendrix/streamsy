@@ -1,0 +1,132 @@
+---
+title: Routing and frontiers
+description: Fan circuit output rows out to multiple streams with View.routed, and publish Streamsy.frontier progress rows for write confirmation.
+---
+
+By default, a `View.circuit` writes every derived row for a binding into one fixed output stream per declared output. Two circuit features extend that behavior: **routed outputs** fan rows out across multiple streams based on row values, and **frontier rows** publish source stream progress alongside derived rows so downstream readers can confirm writes.
+
+## Route output rows
+
+When one circuit binding needs to partition output rows across many streams (for example one stream per workspace and date, or per tenant), declare `routeBy` on `Projection.perGeneration` and wrap each view for that output in `View.routed`:
+
+```ts
+// @filename: streams.ts
+import { Schema } from "effect";
+import { Streamsy } from "@streamsy/core";
+
+const Event = Schema.Struct({
+  eventId: Schema.String,
+  workspace: Schema.String,
+  date: Schema.String,
+  total: Schema.Finite,
+});
+
+export class Events extends Streamsy.state<Events>()("App/Events", "events", {
+  params: {},
+  collections: { event: { schema: Event, key: "eventId" } },
+}) {}
+
+export class DayRows extends Streamsy.state<DayRows>()(
+  "App/DayRows",
+  "workspaces/:workspace/days/:date/g/:generation",
+  {
+    params: {
+      workspace: Schema.String,
+      date: Schema.String,
+      generation: Schema.FiniteFromString,
+    },
+    collections: { event: { schema: Event, key: "eventId" } },
+  },
+) {}
+// @filename: index.ts
+// ---cut---
+import { Projection } from "@streamsy/projection";
+import { View } from "@streamsy/views";
+import { DayRows, Events } from "./streams.ts";
+
+const events = View.from(Events, "event");
+
+export const byDay = View.circuit({
+  id: "events-by-day",
+  params: {},
+  output: Projection.perGeneration(DayRows, "generation", { routeBy: ["workspace", "date"] }),
+  views: {
+    event: View.routed(events, {
+      by: (row) => ({ workspace: row.workspace, date: row.date }),
+    }),
+  },
+});
+```
+
+### Rules for routed outputs
+
+- **Matching `routeBy` parameters:** The `by` callback must return expressions matching the exact `routeBy` parameter names and decoded types (`string`, finite `number`, or `boolean`).
+- **Nested emitted rows:** Pass `row: (row) => row.value` when the emitted row is nested inside the relation's row shape rather than being the entire row.
+- **Per-stream key uniqueness and moves:** The collection key is unique within each routed stream, so two different routed streams can hold the same collection key. When a row's route parameters change, Views deletes the key from the old stream and upserts it into the new stream in the same transaction (with the same `txid`). Readers following individual streams receive separate notifications.
+- **Lazy stream creation:** Routed streams are created on demand in the transaction that emits their first row. Reading a routed stream that has never received a row fails with `StreamNotFound`. Once created, a stream remains readable even after all of its rows are deleted.
+- **Encoding failures:** If a route parameter value fails to encode, the unit rolls back and fails with a non-retryable `ViewDataFault` naming the offending row.
+- **Rebuilds:** Because routed streams appear only when rows land in them, check `Projection.caughtUp` on the binding before switching readers to a new generation. See [Lifecycle and rebuilds](/docs/views/lifecycle).
+- **Where `View.routed` works:** Passing a `View.routed` view to a non-routed circuit output, `View.live`, or `View.local` throws `RangeError`.
+
+## Publish frontier rows
+
+Downstream readers—such as browser clients waiting for their own writes to appear in a derived view—need to know when a circuit has processed up to a given source stream offset, even if that write produced no row changes in the view.
+
+To publish progress, add a `Streamsy.frontier` collection to a fixed output State class, leave that collection out of `views`, and set `frontier: true` on `View.circuit`:
+
+```ts
+// @filename: streams.ts
+export * from "./views-shop-streams.ts";
+// @filename: index.ts
+// ---cut---
+import { Schema } from "effect";
+import { Streamsy } from "@streamsy/core";
+import { Projection } from "@streamsy/projection";
+import { View } from "@streamsy/views";
+import { Orders } from "./streams.ts";
+
+const CustomerTotal = Schema.Struct({
+  customerId: Schema.String,
+  orders: Schema.Finite,
+  revenue: Schema.Finite,
+});
+
+class ShopSummary extends Streamsy.state<ShopSummary>()(
+  "Shop/Summary",
+  "shop/:shopId/summary/g/:generation",
+  {
+    params: { shopId: Schema.String, generation: Schema.FiniteFromString },
+    collections: {
+      customerTotals: { schema: CustomerTotal, key: "customerId" },
+      progress: Streamsy.frontier,
+    },
+  },
+) {}
+
+export const summaryCircuit = View.circuit({
+  id: "shop-summary",
+  params: Orders.paramCodecs,
+  frontier: true,
+  output: Projection.perGeneration(ShopSummary, "generation"),
+  views: {
+    customerTotals: View.from(Orders, "order")
+      .groupBy((row) => ({ customerId: row.customerId }))
+      .aggregate((row) => ({ orders: View.count(), revenue: View.sum(row.total) })),
+  },
+});
+```
+
+### How frontier publishing works
+
+- **Appended after derived rows:** At the end of each unit, the circuit appends each source's highest reflected offset in the same append and transaction ID as the unit's derived rows. Even when a unit advances an input without changing any view row, it still appends updated frontier rows.
+- **Confirm by token, not `txid`:** Derived rows carry the circuit's `unit.key` as `headers.txid`, not the `txid` of the upstream write that produced the input. Use confirmation tokens (`Streamsy.token` / `Sync.token`) instead of `txid` matching when confirming writes through a Views circuit.
+- **Automatic forwarding:** When an input State class itself declares a `Streamsy.frontier` collection (for example from [Postgres CDC](/docs/postgres-cdc/frontiers-and-writes) or an upstream projection), the circuit forwards those upstream frontier positions automatically and keeps frontier rows out of the relational view engine.
+- **Constraints:** `frontier: true` requires at least one fixed output with a `Streamsy.frontier` collection, allows at most one frontier collection per output, and cannot be combined with routed outputs.
+
+See [Frontier rows](/docs/streams/durable-state#frontier-rows) for the wire format and [Browser sync](/docs/sync) for how browser clients wait on frontier tokens.
+
+## Next steps
+
+- [Declare and run a circuit](/docs/views/declare-and-run) — State classes, `View.circuit`, and running/attaching
+- [Lifecycle and rebuilds](/docs/views/lifecycle) — rebuilding fixed and routed outputs with generations
+- [Frontiers and write confirmation (Postgres CDC)](/docs/postgres-cdc/frontiers-and-writes) — end-to-end frontier forwarding from Postgres

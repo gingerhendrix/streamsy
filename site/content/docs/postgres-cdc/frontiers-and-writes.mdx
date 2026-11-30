@@ -18,7 +18,7 @@ COMMIT;
 
 Keep two caveats in mind when confirming by `txid`:
 
-- **Read the CDC stream directly.** A [`View.circuit`](/docs/views/declare-and-run#publish-frontier-rows) stamps derived rows with its unit key as `txid`, not the originating Postgres `txid`, so `txid` confirmation only matches changes read directly from the connector's output. (The experimental, not-yet-published [`@streamsy/sync`](/docs/sync/engine#confirm-a-write) engine accepts `Sync.Txid.make({ txid })` on a direct reader of the connector's output.)
+- **Read the CDC stream directly.** A [`View.circuit`](/docs/views/routing-and-frontiers#publish-frontier-rows) stamps derived rows with its unit key as `txid`, not the originating Postgres `txid`, so `txid` confirmation only matches changes read directly from the connector's output. (The experimental, not-yet-published [`@streamsy/sync`](/docs/sync/engine#confirm-a-write) engine accepts `Sync.Txid.make({ txid })` on a direct reader of the connector's output.)
 - **Empty writes do not confirm.** A transaction that changes no published rows emits no row changes and cannot be confirmed by `txid`.
 
 ### Why LSN tokens are not prompt
@@ -42,7 +42,7 @@ Declare a collection with `Streamsy.frontier` on your output `Streamsy.state` cl
 
 ### Forwarding frontiers to derived streams
 
-A downstream [projection](/docs/projections/outputs#frontier-rows) or [`View.circuit`](/docs/views/declare-and-run#publish-frontier-rows) configured with `frontier: true` automatically forwards the connector's frontier rows to its own State output (with the same `stream` and `offset`), as long as its input declaration includes the frontier collection.
+A downstream [projection](/docs/projections/outputs#frontier-rows) or [`View.circuit`](/docs/views/routing-and-frontiers#publish-frontier-rows) configured with `frontier: true` automatically forwards the connector's frontier rows to its own State output (with the same `stream` and `offset`), as long as its input declaration includes the frontier collection.
 
 `View.live` does not write an output stream, so its in-memory snapshots expose view rows and input offsets rather than frontier rows.
 

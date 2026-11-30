@@ -94,6 +94,17 @@ export const movedSections = new Map([
     "storage/durable-objects#projections-state-tables-and-views",
   ],
   ["views/declare-and-run#upgrade-an-existing-circuit-host", "storage/sqlite#transaction-context"],
+  [
+    "views/declare-and-run#publish-frontier-rows",
+    "views/routing-and-frontiers#publish-frontier-rows",
+  ],
+  ["views/declare-and-run#route-output-rows", "views/routing-and-frontiers#route-output-rows"],
+  ["views/relations#pure-functions-with-viewfn", "views/expressions#pure-functions-with-viewfn"],
+  [
+    "views/relations#binding-parameter-expressions",
+    "views/expressions#binding-parameter-expressions",
+  ],
+  ["views/relations#typed-expressions", "views/expressions#expression-operations"],
   ["storage/sqlite#durable-objects", "storage/durable-objects#connect-with-durableobjectstorage"],
   ["storage/sqlite#migrate-tables", "storage/sqlite#migrations"],
   ["storage/postgres#migration-and-stored-state", "storage/postgres#migrations-and-stored-state"],

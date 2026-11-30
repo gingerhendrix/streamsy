@@ -1,15 +1,13 @@
 ---
 title: Declare and run a circuit
-description: Wire input and output State classes into View.circuit, route output rows across streams, and choose a host to run or attach the circuit.
+description: Wire input and output Durable State classes into View.circuit, understand parameter and attach rules, and run circuits on a storage host.
 ---
 
-A Views circuit reads one or more `Streamsy.state` collections, maintains relational views incrementally, and writes generation-addressed `Streamsy.state` outputs. Install it with `bun add @streamsy/views @streamsy/projection @streamsy/core effect`.
-
-To learn the relational operators (`where`, `select`, `selectRow`, `join`, `leftJoin`, `groupBy`, `top`, `concat`, `closure`, and `View.fn`), see [Build relations](/docs/views/relations).
+A Views circuit reads one or more `Streamsy.state` streams, maintains derived collections incrementally, and appends changes to generation-addressed `Streamsy.state` outputs.
 
 ## Declare input and output State classes
 
-Declare your input and output streams with `Streamsy.state`. Every output State route used by a circuit needs a numeric generation parameter in its path so each generation writes to its own stream address.
+Declare your input and output streams with `Streamsy.state`. Every output stream written by a circuit must include a numeric generation parameter in its route template so each rebuild writes to a fresh stream address.
 
 ```ts title="examples/views-shop/src/streams.ts"
 import { Schema } from "effect";
@@ -48,11 +46,18 @@ export class ShopViews extends Streamsy.state<ShopViews>()(
 ) {}
 ```
 
-`View.from` derives the row type, schema, and key directly from the input State class, and `View.circuit` checks each view's row type against its output collection at compile time and validates rows when encoding at runtime.
+### One State class per distinct stream
+
+`View.from(StateClass, "collection")` identifies inputs by the State class's Effect service key (`StateClass.key`) and collection name:
+
+- **Multiple collections on one stream:** Declare them on a single `Streamsy.state` class and call `View.from` for each collection name (for example `View.from(Workspace, "issue")` and `View.from(Workspace, "project")`).
+- **Multiple distinct streams:** Declare a separate `Streamsy.state` class with its own unique service key for each stream. Do not reuse the same service key across two different input classes in one circuit, and do not list the same output State class twice (duplicate outputs throw `RangeError`).
+
+`View.from` derives each row's type, schema, and key from the input State class, and `View.circuit` verifies every view's row type against its target output collection at compile time and validates rows when encoding at runtime.
 
 ## Declare a circuit
 
-Pass your views and generation-wrapped output(s) to `View.circuit`:
+Pass your views and generation-wrapped output (or `outputs` record) to `View.circuit`:
 
 ```ts title="examples/views-shop/src/streams.ts"
 export const shopCircuit = (generation: number, minimumTotal?: number) => {
@@ -80,141 +85,45 @@ export const shopCircuit = (generation: number, minimumTotal?: number) => {
 };
 ```
 
-`View.circuit` accepts either a single wrapped output under `output` or a record of wrapped outputs under `outputs`:
+Key declaration options and rules:
 
-- **Generation-wrapped outputs:** Every output route must be wrapped with `Projection.perGeneration(StateClass, param)`. Passing an unwrapped output throws `ViewFault` at declaration time.
-- **Exact collection coverage:** Give each output collection exactly one view, except the reserved collection when you [publish frontier rows](#publish-frontier-rows). Missing collections, unknown collection names, and duplicate output State classes throw `RangeError`. With `outputs`, group `views` under the same route names as `outputs`.
-- **Parameters and discovered inputs:** `View.circuit` automatically discovers every input `Streamsy.state` stream referenced via `View.from`, whether views pull from one stream or join across several distinct streams. Each input stream's route parameters (and any output route parameters not supplied by `generation` or `routeBy`) must be a subset of the circuit's `params` with identical decoded types. Projection supplies the wrapped generation parameter from the circuit's `generation`. Pass `views: (params) => ({ ... })` to use decoded JSON-valued binding parameters in expressions; see [Binding parameter expressions](/docs/views/relations#binding-parameter-expressions).
-- **Generation:** `generation` defaults to `1`. Raise it whenever a plan or collection codec changes; see [Lifecycle and rebuilds](/docs/views/lifecycle).
-- **Retry policy:** Optional `retry` accepts the standard projection [binding retry policy](/docs/reference/projection/runners#binding-retry).
-- **Fan-out limit:** Optional `maxAffectedKeys` caps distinct changed relation keys per unit. See [Bounding fan-out with `maxAffectedKeys`](/docs/views/ordering-and-limits#bounding-fan-out-with-maxaffectedkeys).
-- **Wake deadlines:** Optional `wakeAt: (unit) => Projection.wakeAt(deadline)` records a wake deadline with the unit; returning `void` clears it.
+- **Single or multiple outputs:** Pass `output: Projection.perGeneration(StateClass, "generation")` for one output stream, or `outputs: { summary: ..., feed: ... }` with matching grouped `views: { summary: { ... }, feed: { ... } }` for several. Passing an unwrapped output throws `ViewFault` at declaration time.
+- **Exact collection coverage:** Supply one view for every collection on each output State class, except a reserved `Streamsy.frontier` collection when `frontier: true` is set. Missing collections, unknown collection names, or duplicate output State classes throw `RangeError`.
+- **Automatic input discovery:** `View.circuit` discovers every input stream referenced via `View.from`. Each input stream's route parameters (and any output parameters not supplied by `generation` or `routeBy`) must be a subset of the circuit's `params` with matching decoded types.
+- **Generation:** Defaults to `1`. Raise `generation` whenever the view plan or a collection codec changes—see [Lifecycle and rebuilds](/docs/views/lifecycle).
+- **Binding parameters in expressions:** Pass `views: (params) => ({ ... })` to reference decoded JSON-valued binding parameters inside expressions—see [Binding parameter expressions](/docs/views/expressions#binding-parameter-expressions).
+- **Operational options:** Optional `retry` configures the [binding retry policy](/docs/reference/projection/runners#binding-retry), `maxAffectedKeys` bounds per-unit fan-out ([Ordering and limits](/docs/views/ordering-and-limits#bounding-fan-out-with-maxaffectedkeys)), and `wakeAt: (unit) => Projection.wakeAt(deadline)` records or clears a wake deadline.
+- **Advanced outputs:** To fan rows out to multiple streams by row value or publish source progress rows, see [Routing and frontiers](/docs/views/routing-and-frontiers).
 
-`View.circuit` returns a projection declaration with `.at(params)` and `.parse(id)`, like other [projection declarations](/docs/projections/define).
+`View.circuit` returns a standard `@streamsy/projection` declaration with `.at(params)` and `.parse(id)`.
 
-## Publish frontier rows
+## Run or attach a circuit
 
-Add a `Streamsy.frontier` collection to a fixed output State class and set `frontier: true` on `View.circuit`. Leave that collection out of `views`. The option requires at least one such output, allows one frontier collection per output, and disallows routed outputs.
+Run a circuit using the standard `@streamsy/projection` runners:
 
-```ts
-// @filename: streams.ts
-export * from "./views-shop-streams.ts";
-// @filename: index.ts
-// ---cut---
-import { Schema } from "effect";
-import { Streamsy } from "@streamsy/core";
-import { Projection } from "@streamsy/projection";
-import { View } from "@streamsy/views";
-import { Orders } from "./streams.ts";
+- **One-shot catch-up:** `Projection.run(circuit.at(params))` processes pending units until caught up.
+- **Continuous follower:** `Projection.follow(circuit.at(params))` follows one binding continuously.
+- **Long-lived process host:** `Projection.attach(circuit, { durable: true })` automatically triggers bindings when local input streams commit.
+- **Cloudflare Durable Object:** `ProjectionWakeup.attach(circuit)` drives bindings inside Durable Object alarm turns.
 
-const CustomerTotal = Schema.Struct({
-  customerId: Schema.String,
-  orders: Schema.Finite,
-  revenue: Schema.Finite,
-});
+Follow the [one-writer rule](/docs/projections/checkpoints#one-writer): never call `Projection.run` or `Projection.follow` on a binding that is already attached. For read-your-writes against an attached circuit, wait with `registry.awaitOffset` ([Observe attached runners](/docs/projections/run#observe-attached-runners)).
 
-class ShopSummary extends Streamsy.state<ShopSummary>()(
-  "Shop/Summary",
-  "shop/:shopId/summary/g/:generation",
-  {
-    params: { shopId: Schema.String, generation: Schema.FiniteFromString },
-    collections: {
-      customerTotals: { schema: CustomerTotal, key: "customerId" },
-      progress: Streamsy.frontier,
-    },
-  },
-) {}
+In the first unit of a binding, the circuit uses `Commit.transaction` to create each non-routed generation output and verify that it starts empty and open. Every declared output must live on the same storage owner as the checkpoint and `Transaction`. Input streams do not need an input `StateTable`.
 
-export const summaryCircuit = View.circuit({
-  id: "shop-summary",
-  params: Orders.paramCodecs,
-  frontier: true,
-  output: Projection.perGeneration(ShopSummary, "generation"),
-  views: {
-    customerTotals: View.from(Orders, "order")
-      .groupBy((row) => ({ customerId: row.customerId }))
-      .aggregate((row) => ({ orders: View.count(), revenue: View.sum(row.total) })),
-  },
-});
-```
+### Parameter rule for `Projection.attach`
 
-The circuit appends each source's highest reflected offset after the unit's derived rows in the same append, using the same transaction ID. That ID is the unit key, not the txid of the write that produced the input, so `txid`-based confirmation (such as `Sync.Txid` in the experimental [`@streamsy/sync`](/docs/sync/engine#confirm-a-write) engine) cannot match these rows—confirm by token instead. A unit can publish frontier rows on its own when it advances an input without changing a view. The circuit forwards frontier positions from State inputs and keeps those rows out of the view engine. See [Frontier rows](/docs/streams/durable-state#frontier-rows) for the row format.
+`View.circuit` itself only requires each input stream's route parameters to be a **subset** of the circuit's `params`. For example, a per-shop circuit (`params: { shopId }`) can join per-shop `Orders` (`shop/:shopId/orders`) with a global `Customers` stream (`customers`, `params: {}`), or filter a global `AllNotes` stream by a `workspace` binding parameter.
 
-## Route output rows
+However, **`Projection.attach` and `ProjectionWakeup.attach` require every input stream to supply every circuit parameter**, because an attached runner maps each committed stream ID to a single binding. Attaching a circuit whose input omits a circuit parameter throws a `RangeError` at attach time (naming the missing parameter).
 
-One circuit binding can fan output rows out to multiple streams based on row values. Declare `routeBy` on `Projection.perGeneration` and wrap each view for that output in `View.routed`:
+When a circuit joins a shared/global stream or adds a binding-only parameter:
 
-```ts
-// @filename: streams.ts
-import { Schema } from "effect";
-import { Streamsy } from "@streamsy/core";
+- Run or follow known bindings explicitly with `Projection.run(circuit.at(params))` or `Projection.follow(circuit.at(params))`, or schedule them via `Projection.Registry` / wake triggers.
+- Or, if you want automatic commit-driven attachment, colocate the inputs under streams that share the same route parameters.
 
-const Event = Schema.Struct({
-  eventId: Schema.String,
-  workspace: Schema.String,
-  date: Schema.String,
-  total: Schema.Finite,
-});
+## Choose a storage host
 
-export class Events extends Streamsy.state<Events>()("App/Events", "events", {
-  params: {},
-  collections: { event: { schema: Event, key: "eventId" } },
-}) {}
-
-export class DayRows extends Streamsy.state<DayRows>()(
-  "App/DayRows",
-  "workspaces/:workspace/days/:date/g/:generation",
-  {
-    params: {
-      workspace: Schema.String,
-      date: Schema.String,
-      generation: Schema.FiniteFromString,
-    },
-    collections: { event: { schema: Event, key: "eventId" } },
-  },
-) {}
-// @filename: index.ts
-// ---cut---
-import { Projection } from "@streamsy/projection";
-import { View } from "@streamsy/views";
-import { DayRows, Events } from "./streams.ts";
-
-const events = View.from(Events, "event");
-
-export const byDay = View.circuit({
-  id: "events-by-day",
-  params: {},
-  output: Projection.perGeneration(DayRows, "generation", { routeBy: ["workspace", "date"] }),
-  views: {
-    event: View.routed(events, {
-      by: (row) => ({ workspace: row.workspace, date: row.date }),
-    }),
-  },
-});
-```
-
-Rules for routed outputs:
-
-- The `by` expressions must supply exactly the declared `routeBy` parameter names with matching decoded types (`string`, finite `number`, or `boolean`).
-- Add `row: (row) => row.value` when the emitted row is nested inside the relation row.
-- The collection key is unique within each routed stream, so different streams can hold the same collection key. A route change deletes the key in the old stream and upserts it in the new stream in the same transaction with the same `txid`. Readers following individual streams observe separate notifications.
-- A route that has never received an emitted row returns `StreamNotFound`. The first emitted row creates the stream in the checkpoint transaction, and streams that have held rows remain readable after those rows are deleted.
-- If a route value fails to encode, the unit fails with a `ViewDataFault` identifying the row.
-- When rebuilding, use `Projection.caughtUp` on the binding to check whether it has caught up to its inputs before switching readers.
-
-## Run and attach
-
-A circuit is a standard `@streamsy/projection` declaration:
-
-- Run a single binding to catch up once with `Projection.run(circuit.at(params))`.
-- Attach a declaration to a long-lived process with `Projection.attach(circuit, { durable: true })`, or to a Cloudflare Durable Object with `ProjectionWakeup.attach(circuit)`.
-- Follow the [one-writer rule](/docs/projections/checkpoints#one-writer): do not call `Projection.run` or `Projection.follow` on a binding that is already attached. Use `registry.awaitOffset` for read-your-writes; see [Observe attached runners](/docs/projections/run#observe-attached-runners).
-
-In the first unit, the circuit uses `Commit.transaction` to create each non-routed generation output and check that it starts empty and open. Every declared output must share the storage owner of the checkpoint and `Transaction`. Input streams use normal projection stream services and do not need an input `StateTable`.
-
-### Choose a host
-
-Every host provides `CheckpointStore.layer`, `Transaction.layer`, and a `ViewBackend` layer over the storage owner. SQL hosts also call `View.migrate(sql)` at startup and support `StateTable` with `StateTableBackend.layerSql` (and `StateTable.migrate(sql)`).
+Every circuit host provides `CheckpointStore.layer`, `Transaction.layer`, and a `ViewBackend` layer over the storage owner. SQL hosts also call `View.migrate(sql)` at startup and can index circuit outputs with `StateTable` (`StateTableBackend.layerSql` + `StateTable.migrate(sql)`).
 
 | Host                                             | Storage layer                            | Views backend             | Notes                                                                                                |
 | ------------------------------------------------ | ---------------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------- |
@@ -224,3 +133,10 @@ Every host provides `CheckpointStore.layer`, `Transaction.layer`, and a `ViewBac
 | [MySQL](/docs/storage/mysql)                     | `SqlStorage` with `@effect/sql-mysql2`   | `ViewBackend.layerSql`    | Requires MySQL 8.0.17+ and `READ COMMITTED`; supports `StateTable` with `StateTableBackend.layerSql` |
 | [Memory](/docs/storage/memory)                   | `MemoryStorage`                          | `ViewBackend.layerMemory` | Heap-only, no migration; supports `StateTable` with `StateTableBackend.layerMemory`                  |
 | [Live snapshots](/docs/sync/live)                | Private heap host created by `View.live` | Managed internally        | Reads committed snapshots directly without output streams                                            |
+
+## Next steps
+
+- [Build relations](/docs/views/relations) — compose joins, filters, aggregates, top-N, unions, and closures
+- [Expressions and `View.fn`](/docs/views/expressions) — typed expressions, optionality helpers, pure functions, and binding parameters
+- [Routing and frontiers](/docs/views/routing-and-frontiers) — multi-stream `View.routed` outputs and `Streamsy.frontier` rows
+- [Lifecycle and rebuilds](/docs/views/lifecycle) — upgrade plans with generations and retire old streams

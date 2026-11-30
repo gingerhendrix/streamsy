@@ -131,7 +131,7 @@ export function useProjectIssues(db: ReturnType<typeof createWorkspaceDb>, proje
 
 ## Important notes
 
-- **Use `txid` on direct State streams or CDC outputs.** `awaitTxId` matches `headers.txid` on incoming changes. If your browser reads a derived stream written by a [`View.circuit`](/docs/views/declare-and-run#publish-frontier-rows), its rows carry the circuit's unit key rather than the caller's `txid`—for derived streams, confirm via stream/frontier offsets instead.
+- **Use `txid` on direct State streams or CDC outputs.** `awaitTxId` matches `headers.txid` on incoming changes. If your browser reads a derived stream written by a [`View.circuit`](/docs/views/routing-and-frontiers#publish-frontier-rows), its rows carry the circuit's unit key rather than the caller's `txid`—for derived streams, confirm via stream/frontier offsets instead.
 - **No-op writes will not trigger `awaitTxId`.** Only call `awaitTxId` when the server actually appended a change carrying that `txid`.
 - **Clean up on unmount.** Close or dispose the `StreamDB` instance when switching workspaces so the browser cancels its active long-poll or SSE connection.
 

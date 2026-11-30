@@ -1,50 +1,46 @@
 ---
 title: Views
-description: Incrementally maintain derived Durable State collections with declarative circuits that run as projections.
+description: Incrementally maintain joins, aggregates, top-N, and hierarchies over Durable State streams with declarative circuits.
 ---
 
-`@streamsy/views` maintains derived [Durable State](/docs/streams/durable-state) collections incrementally. A circuit consumes input State pages, updates indexed operator state, appends changed output rows, and saves its checkpoint in one owner transaction.
-
-Views supports [SQLite](/docs/storage/sqlite), [Durable Objects](/docs/storage/durable-objects), [Postgres](/docs/storage/postgres), and [MySQL](/docs/storage/mysql) for SQL operator state, plus a [memory host](/docs/storage/memory) that keeps operator state in the heap. Use [`View.live`](/docs/sync/live) to read committed snapshots in a browser or any Effect client without output streams. Use [`View.local`](/docs/views/local) to update views directly from rows your application holds.
+`@streamsy/views` maintains derived [Durable State](/docs/streams/durable-state) collections incrementally. Instead of recomputing an entire query when a row changes, a Views circuit updates only the affected keys, appends the changed output rows, and commits its operator state alongside its projection checkpoint in one storage transaction.
 
 ## Install
 
-`@streamsy/views` runs circuits with `@streamsy/projection` and declares streams with `@streamsy/core`. Install it with Effect 4:
+Views builds on `@streamsy/projection` and `@streamsy/core`:
 
 ```sh
 bun add @streamsy/views @streamsy/projection @streamsy/core effect
 ```
 
-Circuits store operator state on the same storage owner as their checkpoints.
+## Choose the right derivation tool
 
-## What a circuit does
+Streamsy gives you four ways to derive or index data from streams. Pick the simplest one that fits:
 
-A circuit compiles one or more relational views into a single transactional `Projection.process` declaration. Within each unit:
+| Tool                    | API                                              | Best for                                                                                                                             |
+| ----------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Hand-written projection | `Projection.fold`, `emit`, `mapAccum`, `process` | Custom logic over JSON or State streams, checkpointed values, or custom SQL tables. [Projections](/docs/projections)                 |
+| Keyed fold              | `FoldByKey.process`                              | Event-to-row state machines that read each key's previous row from its `StateTable`. [Keyed folds](/docs/projections/fold-by-key)    |
+| State table             | `StateTable.define`                              | Indexing an existing State stream for `get`, `getMany`, and paged `list` reads by key. [State tables](/docs/projections/state-table) |
+| **View circuit**        | **`View.circuit`**                               | **Incremental filters, joins, grouped aggregates, top-N, unions, and ancestor closures writing derived State streams**               |
 
-1. The runner reads new pages from the input State streams discovered from `View.from`.
-2. The circuit checks its stored plan hash for the binding's namespace.
-3. The Views engine updates shared integrals, arrangements, and accumulators for the affected keys only.
-4. The circuit coalesces the resulting row changes and appends at most one change per collection and key pair to each generation-addressed output stream, carrying `txid: unit.key`.
+Output streams written by a Views circuit are ordinary Durable State streams—readers can materialize them directly, sync them to browsers, index them with `StateTable.define`, or feed them into downstream circuits.
+
+## How a circuit runs
+
+A `View.circuit` compiles one or more relational views into a single transactional `Projection.process` declaration. On each unit:
+
+1. The projection runner reads the next page of changes from every input State stream discovered through `View.from`.
+2. The circuit checks that its declared plan hash matches the hash stored for the binding's namespace.
+3. The Views engine updates its internal indexes and accumulators for the affected keys only.
+4. Changed rows are coalesced into at most one upsert or delete per `(collection, key)` and appended to each generation-addressed output stream with `headers: { txid: unit.key }`.
 5. Operator state, plan metadata, output appends, and the input checkpoint commit together in the storage owner's transaction.
 
-When a unit produces no net output changes, the circuit appends no output messages and still advances its checkpoint (unless `frontier: true` publishes frontier rows for advanced inputs).
+If a unit produces no net row changes, nothing is appended to the output stream and the checkpoint still advances (unless `frontier: true` is enabled to publish [frontier rows](/docs/views/routing-and-frontiers#publish-frontier-rows)).
 
-## Where Views sits among projections
+## Quick example
 
-Streamsy offers four layers for deriving and indexing data. Choose the smallest one that fits your workload.
-
-| Layer                   | Constructor or API                                                | What it does                                                                                                                                                                                                                                            |
-| ----------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Hand-written projection | `Projection.fold`, `emit`, `mapAccum`, `mapAccumBatch`, `process` | Runs custom entry or batch handlers over JSON or State streams, keeping a checkpoint value or writing custom SQL tables. See [Projections](/docs/projections)                                                                                           |
-| Keyed fold              | `FoldByKey.process`                                               | Folds input records into one State collection, loading previous rows from the output's `StateTable`. Good for event-to-row state machines. See [Keyed folds](/docs/projections/fold-by-key)                                                             |
-| State table             | `StateTable.define`                                               | Indexes an existing State stream in SQL tables or on a memory host (`StateTableBackend`) for `get`, `getMany`, and `list` reads by key. Does not join, filter, aggregate, or rank across collections. See [State tables](/docs/projections/state-table) |
-| View circuit            | `View.circuit`                                                    | Maintains joins, filters, projections, grouped aggregates, bounded top-N, unions, and ancestor closures over State collections incrementally, writing derived State streams                                                                             |
-
-Output streams written by a circuit are normal State streams. Readers can materialize them directly or index them with `StateTable.define`.
-
-## Example
-
-The private `examples/views-shop` workspace package defines an `Orders` input stream, a generation-addressed `ShopViews` output stream, and a circuit that maintains `customerTotals` and each customer's highest-value `topOrder`.
+This circuit from `examples/views-shop` reads an `Orders` input stream and maintains two derived collections on a generation-addressed `ShopViews` output stream: per-customer totals and each customer's highest-value order.
 
 ```ts title="examples/views-shop/src/streams.ts"
 export const shopCircuit = (generation: number, minimumTotal?: number) => {
@@ -72,37 +68,40 @@ export const shopCircuit = (generation: number, minimumTotal?: number) => {
 };
 ```
 
-Run the example smoke script from the repository root:
+Run the runnable smoke script from the repository root:
 
-```bash
+```sh
 bun run build
 bun run smoke:views-shop
 ```
 
-## Supported operators and current scope
+## Three ways to run Views
 
-Supported relational operators and features:
+Views shares the same relation and expression API across three runtimes:
 
-- `where`, `select`, and `selectRow`, with typed expressions and pure `View.fn` helpers
-- equality `join` and `leftJoin` with optional-preserving nested references
-- `groupBy` with `View.count`, `View.sum`, `View.min`, `View.max`, and `View.list`
-- bounded `top` with optional `partitionBy`
-- `concat` to combine two relations into one
-- `closure` to compute bounded ancestor hierarchies with optional path values
-- `View.routed` to route one circuit binding's output rows across multiple streams
-- binding parameter expressions via `views: (params) => ({ ... })`
+- **`View.circuit` (server projections):** Persists operator state and derived output streams on [SQLite](/docs/storage/sqlite), [Durable Objects](/docs/storage/durable-objects), [Postgres](/docs/storage/postgres), [MySQL](/docs/storage/mysql), or [Memory](/docs/storage/memory).
+- **[`View.live`](/docs/sync/live) (browser & Effect clients):** Follows input State streams directly in memory and exposes consistent snapshots without writing output streams.
+- **[`View.local`](/docs/views/local) (in-process without streams):** Feeds keyed upserts and deletes directly from rows your application already holds inside transactional in-memory circuits.
 
-Fixed circuit outputs can publish [frontier rows](/docs/views/declare-and-run#publish-frontier-rows) alongside derived State rows.
+## Supported operators and scope
 
-Features outside the current scope include `avg`, `distinct`, fact folds, dynamic parameters-as-data, and `old_value` on emitted upserts.
+Supported today:
 
-## Next
+- Filtering and shaping: `where`, `select`, `selectRow`, typed expressions, and pure `View.fn` helpers
+- Combining collections: equality `join`, `leftJoin`, and `concat`
+- Aggregating and ranking: `groupBy` (`View.count`, `View.sum`, `View.min`, `View.max`, `View.list`) and bounded `top`
+- Hierarchies: bounded ancestor `closure` with optional path values
+- Outputs and parameters: `View.routed` multi-stream fan-out, `frontier: true` progress rows, and `views: (params) => ({ ... })`
 
-- [Build relations](/docs/views/relations) — operators, expressions, and `View.fn`
-- [Declare and run a circuit](/docs/views/declare-and-run) — State classes, `View.circuit`, and routed outputs
-- [Live Views snapshots](/docs/sync/live) — scoped in-memory reads with `View.live`
-- [Maintain local views](/docs/views/local) — transactional updates with `View.local`
-- [Lifecycle and rebuilds](/docs/views/lifecycle) — generations, side-by-side cutovers, and retirement
-- [Ordering and limits](/docs/views/ordering-and-limits) — UTF-16 order, `maxAffectedKeys`, faults, and scope
-- Storage hosts: [SQLite](/docs/storage/sqlite), [Durable Objects](/docs/storage/durable-objects), [Postgres](/docs/storage/postgres), [MySQL](/docs/storage/mysql), and [Memory](/docs/storage/memory)
-- [Reference](/docs/reference/views) — full `@streamsy/views` API reference
+Outside the current scope: `avg`, `distinct`, fact-stream folds (use `FoldByKey` first), dynamic parameters-as-data across bindings, and `old_value` on emitted upserts.
+
+## Next steps
+
+- [Declare and run a circuit](/docs/views/declare-and-run) — State classes, `View.circuit`, running/attaching, and storage hosts
+- [Build relations](/docs/views/relations) — `where`, `select`, `join`, `groupBy`, `top`, `concat`, and `closure`
+- [Expressions and `View.fn`](/docs/views/expressions) — typed expressions, optionality, pure functions, and binding parameters
+- [Routing and frontiers](/docs/views/routing-and-frontiers) — fan out rows with `View.routed` and publish `Streamsy.frontier` rows
+- [Lifecycle and rebuilds](/docs/views/lifecycle) — generations, side-by-side cutovers, rollback, and retirement
+- [Ordering and limits](/docs/views/ordering-and-limits) — UTF-16 ordering, `maxAffectedKeys`, faults, and scope limits
+- [Maintain local views](/docs/views/local) — run Views without streams using `View.local`
+- [`@streamsy/views` reference](/docs/reference/views) — complete API reference

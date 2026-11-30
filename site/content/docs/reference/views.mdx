@@ -141,7 +141,7 @@ declare function routed<
 
 Wraps a `Relation` for an output declared with `Projection.perGeneration(StateClass, param, { routeBy: [...] })`. `by` must return an expression (`string`, finite `number`, or `boolean`) for every parameter listed in `routeBy` with matching decoded types. Pass `row` when the emitted JSON object row is nested inside the relation row.
 
-Passing a `RoutedView` to a non-routed circuit output, to `View.live`, or to `View.local` throws `RangeError`. See [Route output rows](/docs/views/declare-and-run#route-output-rows).
+Passing a `RoutedView` to a non-routed circuit output, to `View.live`, or to `View.local` throws `RangeError`. See [Route output rows](/docs/views/routing-and-frontiers#route-output-rows).
 
 ### `View.circuit`
 
@@ -187,7 +187,7 @@ declare function circuit<
 
 Compiles the declared views and returns a [`Declaration`](/docs/reference/projection/declarations#declaration) backed by `Projection.process` and a transactional cleanup commit.
 
-`frontier: true` [publishes reflected input offsets](/docs/views/declare-and-run#publish-frontier-rows) after view rows in the same append.
+`frontier: true` [publishes reflected input offsets](/docs/views/routing-and-frontiers#publish-frontier-rows) after view rows in the same append.
 
 Declaration-time checks:
 
