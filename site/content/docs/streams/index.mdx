@@ -7,7 +7,7 @@ A Durable Stream is an ordered, append-only log identified by a string path and 
 
 ## How streams work
 
-1. **Declare stream classes** with `Streamsy.json`, `Streamsy.bytes`, `Streamsy.state`, `Streamsy.wake`, or `Streamsy.custom`. Each class defines its route parameters (such as `shop/:shopId/orders`) and item codec.
+1. **Declare stream classes** with `Streamsy.json`, `Streamsy.bytes`, `Streamsy.state`, `Streamsy.frontierStream`, or `Streamsy.custom`. Each class defines its route parameters (such as `shop/:shopId/orders`) and item codec.
 2. **Collect them into a group** with `Streamsy.group(...)`. The group validates that no two route templates overlap and lets a single storage or remote Layer provide every stream service together.
 3. **Use the service** to create, fork, remove, read, follow live updates, fold, or conditionally append items with typed Effect errors.
 
@@ -15,13 +15,13 @@ A Durable Stream is an ordered, append-only log identified by a string path and 
 
 Choose the stream factory that matches what you are storing:
 
-| Factory           | Payload                                  | Use for                                                           | Guide                                                |
-| ----------------- | ---------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------- |
-| `Streamsy.json`   | Schema-validated JSON items              | Domain events, audit logs, command streams, AI token streams      | [Declare streams](/docs/streams/declare)             |
-| `Streamsy.bytes`  | Raw `Uint8Array` chunks                  | Binary formats such as Yjs updates, media chunks, or game replays | [Declare streams](/docs/streams/declare)             |
-| `Streamsy.state`  | Keyed row upserts, deletes, and controls | Replicated tables, materialized state, Views, and browser sync    | [Durable State streams](/docs/streams/durable-state) |
-| `Streamsy.wake`   | Tail offsets of a family of streams      | Watching many streams at once without polling every stream        | [Wake streams](/docs/streams/wake)                   |
-| `Streamsy.custom` | Custom ID parser and `StreamAddress`     | Regex or non-template ID grammars, or wildcard HTTP proxies       | [Custom streams](/docs/streams/custom)               |
+| Factory                   | Payload                                  | Use for                                                           | Guide                                                |
+| ------------------------- | ---------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------- |
+| `Streamsy.json`           | Schema-validated JSON items              | Domain events, audit logs, command streams, AI token streams      | [Declare streams](/docs/streams/declare)             |
+| `Streamsy.bytes`          | Raw `Uint8Array` chunks                  | Binary formats such as Yjs updates, media chunks, or game replays | [Declare streams](/docs/streams/declare)             |
+| `Streamsy.state`          | Keyed row upserts, deletes, and controls | Replicated tables, materialized state, Views, and browser sync    | [Durable State streams](/docs/streams/durable-state) |
+| `Streamsy.frontierStream` | Frontier rows for a family of streams    | Watching many streams at once without polling every stream        | [Frontier streams](/docs/streams/frontier)           |
+| `Streamsy.custom`         | Custom ID parser and `StreamAddress`     | Regex or non-template ID grammars, or wildcard HTTP proxies       | [Custom streams](/docs/streams/custom)               |
 
 ## Pick a guide
 
@@ -30,5 +30,5 @@ Choose the stream factory that matches what you are storing:
 - [Read](/docs/streams/read) — catch up in pages, follow live changes, and fold items into values
 - [Write](/docs/streams/write) — atomic appends, closing streams, producer retries, and `expectedOffset` fencing
 - [Durable State streams](/docs/streams/durable-state) — keyed collections, change events, snapshots, and frontier rows
-- [Wake streams](/docs/streams/wake) — index and follow moving tails across a family of streams
+- [Frontier streams](/docs/streams/frontier) — index and follow moving tails across a family of streams
 - [Custom streams](/docs/streams/custom) — custom ID grammars and `Streamsy.Wildcard`
