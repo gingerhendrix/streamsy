@@ -34,6 +34,8 @@ convert to a non-negative safe integer; fractional, negative or unsafe times thr
 `RangeError`. Returning nothing clears the timer. Ordinary return values are
 discarded as before.
 
+A timer is a wake: in Streamsy, wake always means that a host runs code at a deadline. On a Durable Object, the deadline arms the object's alarm through a [`Wakeup`](/docs/servers/cloudflare/alarms).
+
 Timers support `Commit.atLeastOnce` and `Commit.transaction`, including compensation wrappers. The compiler rejects a typed wake request
 paired with a custom `Commit<void>`. Custom timer Commits are not supported in this
 release. The context has no timer member.

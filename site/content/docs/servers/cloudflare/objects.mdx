@@ -5,10 +5,10 @@ description: Let one Durable Object use streams that another object owns, throug
 
 An object can use a stream that another object owns. The caller sends the request through the owner's object stub, so it never goes to the network. The owner serves the stream on a mount, and the caller gets the stream's service as if it were local.
 
-`ObjectLink.make` declares both sides of an internal mount with one value. In this example, each user has a `UserObject` that owns the user's wake stream. Each folder has a `FolderObject` that owns its files, and its attached projection writes to the user's wake stream:
+`ObjectLink.make` declares both sides of an internal mount with one value. In this example, each user has a `UserObject` that owns the user's frontier stream. Each folder has a `FolderObject` that owns its files, and its attached projection writes to the user's frontier stream:
 
 ```ts
-// @filename: wake-streams.ts
+// @filename: frontier-streams.ts
 import { Streamsy } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
 import { Schema } from "effect";
@@ -22,13 +22,13 @@ export class Files extends Streamsy.json<Files>()(
 ) {}
 export class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
   "Docs/UserFrontier",
-  "users/:user/wake",
+  "users/:user/frontier",
   {
     params: { user: Schema.String },
   },
 ) {}
 export const filesFrontier = Projection.frontier({
-  id: "files-wake",
+  id: "files-frontier",
   params: { user: Schema.String, folderId: Schema.String },
   input: Files,
   output: UserFrontier,
@@ -40,7 +40,7 @@ import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import { CheckpointStore, ProjectionWakeup } from "@streamsy/projection";
 import { Streamsy } from "@streamsy/core";
 import { Serve } from "@streamsy/serve";
-import { Files, UserFrontier, filesFrontier } from "./wake-streams.ts";
+import { Files, UserFrontier, filesFrontier } from "./frontier-streams.ts";
 interface Env {
   readonly USERS: DurableObjectNamespace;
 }
@@ -58,16 +58,16 @@ const app = Layer.empty;
 // ---cut---
 import { ObjectLink, Placement, rule, StreamsyObject } from "@streamsy/serve/cloudflare";
 
-const wakeLink = ObjectLink.make({
+const frontierLink = ObjectLink.make({
   group: Streamsy.group(UserFrontier),
-  prefix: "/__wake",
+  prefix: "/__frontier",
   placement: Placement.byRoute([rule({ stream: UserFrontier, owner: ({ user }) => user })]),
   access: "full",
 });
 
 // The owner serves the mount.
 export class UserObject extends StreamsyObject.make<Env, UserFrontier>({
-  app: Layer.mergeAll(wakeLink.routes, Serve.mount(UserFrontier, "/users/:user/wake")),
+  app: Layer.mergeAll(frontierLink.routes, Serve.mount(UserFrontier, "/users/:user/frontier")),
   layer: userLayer,
 }) {}
 
@@ -75,7 +75,7 @@ export class UserObject extends StreamsyObject.make<Env, UserFrontier>({
 export class FolderObject extends StreamsyObject.make<Env, Files | CheckpointStore, UserFrontier>({
   app,
   layer: folderLayer,
-  links: (env) => [wakeLink.client(env.USERS)],
+  links: (env) => [frontierLink.client(env.USERS)],
   wakeups: [ProjectionWakeup.attach(filesFrontier)],
 }) {}
 ```
@@ -89,7 +89,7 @@ export class FolderObject extends StreamsyObject.make<Env, Files | CheckpointSto
 | `group`           | The streams that the owner serves to other objects                                                         |
 | `prefix`          | The mount path on the owner. It must start with `/__`. Otherwise `ObjectLink.make` throws a `RangeError`   |
 | `placement`       | Names the owner object of each stream id. Use the same rules as the public router                          |
-| `access`          | `read`, `append`, or `full`, for every stream of the link, including wake streams                          |
+| `access`          | `read`, `append`, or `full`, for every stream of the link, including frontier streams                      |
 | `routes`          | The owner side, an `Http.routes` mount. Add it to the owner's `app`                                        |
 | `client(objects)` | The caller side. `objects` is the owner namespace or an `ObjectFetch`. Return it from the caller's `links` |
 
@@ -97,7 +97,7 @@ The third type parameter of `StreamsyObject.make` is the services that the links
 
 The caller client sends a request only for a stream in the group, under the prefix. It answers other paths with 404 and calls no object. It declares producer and expected-offset support, because the owner is always a Streamsy mount.
 
-The owner creates each remote wake stream before the producer's first append. Use `append` when callers only append, or `full` when trusted callers also need to create or remove streams.
+The owner creates each remote frontier stream before the producer's first append. Use `append` when callers only append, or `full` when trusted callers also need to create or remove streams.
 
 ## Trust
 
@@ -114,7 +114,7 @@ A linked stream must come from the link only. When the caller's `layer` also pro
 A link is a protocol client. A write through it is a separate request to the owner, so it does not join the caller's transaction:
 
 - `CommitBoundary.withTransaction` and `Commit.transaction` cover the caller's own storage only.
-- A projection that writes to a linked output uses `Commit.producer`. A retry sends the same producer positions, and the owner answers `Duplicate` for an append that it already has. The output must exist before the first append, including wake streams; producer auto-creation covers outputs on its checkpoint owner only. See [Commits](/docs/projections/commits#producer).
+- A projection that writes to a linked output uses `Commit.producer`. A retry sends the same producer positions, and the owner answers `Duplicate` for an append that it already has. The output must exist before the first append, including frontier streams; producer auto-creation covers outputs on its checkpoint owner only. See [Commits](/docs/projections/commits#producer).
 - A fork source and its child must be on the same object.
 - Commits on the owner do not choose bindings of a wakeup on the caller. See [Projections](/docs/servers/cloudflare/alarms#projections).
 
@@ -123,7 +123,7 @@ A link is a protocol client. A write through it is a separate request to the own
 To read a stream that another object already serves on a public mount, use `ObjectStreams.layer` without a link:
 
 ```ts
-// @filename: wake-streams.ts
+// @filename: frontier-streams.ts
 import { Streamsy } from "@streamsy/core";
 import { Schema } from "effect";
 export class Files extends Streamsy.json<Files>()(
@@ -138,7 +138,7 @@ export class Files extends Streamsy.json<Files>()(
 import type { DurableObjectNamespace } from "@cloudflare/workers-types";
 import { Streamsy } from "@streamsy/core";
 import { ObjectStreams, Placement, rule } from "@streamsy/serve/cloudflare";
-import { Files } from "./wake-streams.ts";
+import { Files } from "./frontier-streams.ts";
 interface Env {
   readonly FOLDERS: DurableObjectNamespace;
 }
@@ -159,7 +159,7 @@ Use the same `placement` and `prefix` that the public router uses for these stre
 On Alchemy, a Durable Object binding answers with an `Effect`, not a `Promise`. Wrap the binding with `Host.objectFetch(objects)` from `@streamsy/serve/alchemy` before you pass it to `link.client` or `ObjectStreams.layer`. `objectHandlers` takes `links` as a plain array:
 
 ```ts
-// @filename: wake-streams.ts
+// @filename: frontier-streams.ts
 import { Streamsy } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
 import { Schema } from "effect";
@@ -173,13 +173,13 @@ export class Files extends Streamsy.json<Files>()(
 ) {}
 export class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
   "Docs/UserFrontier",
-  "users/:user/wake",
+  "users/:user/frontier",
   {
     params: { user: Schema.String },
   },
 ) {}
 export const filesFrontier = Projection.frontier({
-  id: "files-wake",
+  id: "files-frontier",
   params: { user: Schema.String, folderId: Schema.String },
   input: Files,
   output: UserFrontier,
@@ -192,12 +192,12 @@ import { Streamsy } from "@streamsy/core";
 import { CheckpointStore, ProjectionWakeup } from "@streamsy/projection";
 import * as Host from "@streamsy/serve/alchemy";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
-import { Files, UserFrontier, filesFrontier } from "./wake-streams.ts";
+import { Files, UserFrontier, filesFrontier } from "./frontier-streams.ts";
 declare const users: Pick<Cloudflare.DurableObject, "getByName">;
 declare const storage: WorkersStorage;
-const wakeLink = Host.ObjectLink.make({
+const frontierLink = Host.ObjectLink.make({
   group: Streamsy.group(UserFrontier),
-  prefix: "/__wake",
+  prefix: "/__frontier",
   placement: Host.Placement.byRoute([
     Host.rule({ stream: UserFrontier, owner: ({ user }) => user }),
   ]),
@@ -209,7 +209,7 @@ const handlers = Host.objectHandlers({
   layer: Layer.mergeAll(CheckpointStore.layer, Host.alarmSlotLayer(storage)).pipe(
     Layer.provideMerge(DurableObjectStorage.layer(Streamsy.group(Files), { client: { storage } })),
   ),
-  links: [wakeLink.client(Host.objectFetch(users))],
+  links: [frontierLink.client(Host.objectFetch(users))],
   wakeups: [ProjectionWakeup.attach(filesFrontier)],
 });
 ```

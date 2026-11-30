@@ -189,7 +189,7 @@ declare function circuit<
 
 Compiles the declared views and returns a [`Declaration`](/docs/reference/projection/declarations#declaration) backed by `Projection.process` and a transactional cleanup commit.
 
-`frontier: true` [publishes reflected input offsets](/docs/views/routing-and-frontiers#publish-frontier-rows) after view rows in the same append. A wake class in `frontier` gets the same rows as an [accepted stream](/docs/projections/accepted), written by `Projection.process`.
+`frontier: true` [publishes reflected input offsets](/docs/views/routing-and-frontiers#publish-frontier-rows) after view rows in the same append. A frontier stream class in `frontier` gets the same rows as a [frontier stream](/docs/projections/frontier), written by `Projection.process`.
 
 Declaration-time checks:
 

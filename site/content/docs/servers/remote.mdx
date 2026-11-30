@@ -79,13 +79,13 @@ A method that the server does not allow answers 405, and the operation fails. Th
 
 A projection can read its inputs over the remote Layer.
 
-| Feature             | Over the remote Layer                                                                                                |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `Projection.run`    | Works. It reads pages only                                                                                           |
-| `Projection.follow` | Works. It uses the selected live mode and restarts a parked read every `repairIntervalMs` (default 30 s)             |
-| `Projection.attach` | Needs local `Storage`; process hosts can follow a remote wake stream in `triggers` when its stream class is provided |
-| Outputs             | Existing remote outputs work with `Commit.producer`. `Commit.transaction` requires outputs on its transaction owner  |
-| Checkpoints         | The remote Layer has no `CommitBoundary`. Provide a standalone store, such as `CheckpointStore.layerMemory`          |
+| Feature             | Over the remote Layer                                                                                                    |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `Projection.run`    | Works. It reads pages only                                                                                               |
+| `Projection.follow` | Works. It uses the selected live mode and restarts a parked read every `repairIntervalMs` (default 30 s)                 |
+| `Projection.attach` | Needs local `Storage`; process hosts can follow a remote frontier stream in `triggers` when its stream class is provided |
+| Outputs             | Existing remote outputs work with `Commit.producer`. `Commit.transaction` requires outputs on its transaction owner      |
+| Checkpoints         | The remote Layer has no `CommitBoundary`. Provide a standalone store, such as `CheckpointStore.layerMemory`              |
 
 See [Trigger streams](/docs/projections/run#trigger-streams) and [Several backends](/docs/projections/checkpoints#several-backends).
 

@@ -5,7 +5,7 @@ description: Submit commands to a durable stream, run them once in a background 
 
 When a caller hands work to a background worker—charging a card, sending a webhook, or updating a table—two problems show up quickly. First, retries are unavoidable: timeouts, crashes, and double-clicks mean the same request can arrive more than once. Second, the caller often needs to know _when_ its request has been handled without coupling the request path directly to the worker.
 
-This example solves both with a [command stream](/docs/projections/command-streams). Callers append typed requests to a JSON stream, an attached [projection](/docs/projections) performs the work in the background, and an [accepted stream](/docs/projections/accepted) publishes receipts so callers can wait for their request to commit.
+This example solves both with a [command stream](/docs/projections/command-streams). Callers append typed requests to a JSON stream, an attached [projection](/docs/projections) performs the work in the background, and an [frontier stream](/docs/projections/frontier) publishes receipts so callers can wait for their request to commit.
 
 To keep everything self-contained, the example runs as a single Bun process backed by SQLite, with a local `results` table standing in for the worker's side effect. It submits the same caller key (`caller-1/request-1`) twice and verifies that only **one** command is logged, **one** result row (`HELLO`) is written, and **one** receipt is published.
 
@@ -35,11 +35,11 @@ The app is built from three streams and three projections sharing one SQLite dat
 
 ### Streams
 
-| Stream            | Kind                      | Address            | Role                                                                                |
-| ----------------- | ------------------------- | ------------------ | ----------------------------------------------------------------------------------- |
-| `Commands`        | `Streamsy.json`           | `commands`         | Append-only log of `{ key, text }` requests submitted by callers.                   |
-| `CommandChanges`  | `Streamsy.frontierStream` | `command-changes`  | Wake stream recording the latest offset of `Commands` so workers can discover work. |
-| `CommandFrontier` | `Streamsy.frontierStream` | `command-accepted` | Receipt stream recording the latest `Commands` offset the worker has committed.     |
+| Stream            | Kind                      | Address            | Role                                                                                    |
+| ----------------- | ------------------------- | ------------------ | --------------------------------------------------------------------------------------- |
+| `Commands`        | `Streamsy.json`           | `commands`         | Append-only log of `{ key, text }` requests submitted by callers.                       |
+| `CommandChanges`  | `Streamsy.frontierStream` | `command-changes`  | Frontier stream recording the latest offset of `Commands` so workers can discover work. |
+| `CommandFrontier` | `Streamsy.frontierStream` | `command-accepted` | Receipt stream recording the latest `Commands` offset the worker has committed.         |
 
 ### Projections
 
@@ -52,9 +52,9 @@ The app is built from three streams and three projections sharing one SQLite dat
 ### How a command flows end to end
 
 1. **Deduplicate and append once.** Calling `submit(request)` runs [`Projection.decide`](/docs/projections/state#read-decide-append) over `requested`. Streamsy folds `Commands` up to its current tail, passes the seen keys to the decision function, and appends the new request using that tail as `expectedOffset`. If another caller appended first, Streamsy catches the `OffsetMismatch`, refolds, and decides again. If the key is already in `requested`, the decision returns no items—nothing is appended, and the caller gets back `appended: false` along with the stream's offset.
-2. **Wake the worker.** Both `commandChanges` and `perform` are attached to the host with `durable: true` via [`Projection.attach`](/docs/projections/run#attach). Local commits to `Commands` notify `perform` directly and also run `commandChanges`, which updates `CommandChanges`. Attaching `perform` with `triggers: [CommandChanges]` lets a newly started or restarted worker discover existing sources from wake history too. See [Wake streams](/docs/streams/wake) and [Trigger streams](/docs/projections/run#trigger-streams).
+2. **Wake the worker.** Both `commandChanges` and `perform` are attached to the host with `durable: true` via [`Projection.attach`](/docs/projections/run#attach). Local commits to `Commands` notify `perform` directly and also run `commandChanges`, which updates `CommandChanges`. Attaching `perform` with `triggers: [CommandChanges]` lets a newly started or restarted worker discover existing sources from wake history too. See [Frontier streams](/docs/streams/frontier) and [Trigger streams](/docs/projections/run#trigger-streams).
 3. **Commit effect, checkpoint, and receipt together.** `perform` uses [`Commit.transaction`](/docs/projections/commits#transaction). Because the `results` table, the projection checkpoint, and the `CommandFrontier` stream all live in the same SQLite database, Streamsy commits all three in one SQLite transaction. If the handler fails, none of them commit and the worker retries cleanly.
-4. **Wait for the receipt.** After `Projection.decide`, `submit` calls `Streamsy.awaitFrontier` on `CommandFrontier` to wait until the worker's accepted offset reaches or passes the command's offset. Because `CommandFrontier` is an ordinary wake stream, waiting works the same way whether the caller and worker share a process or communicate over HTTP. See [Accepted stream](/docs/projections/accepted) and the [Command streams guide](/docs/projections/command-streams).
+4. **Wait for the receipt.** After `Projection.decide`, `submit` calls `Streamsy.awaitFrontier` on `CommandFrontier` to wait until the worker's accepted offset reaches or passes the command's offset. Because `CommandFrontier` is an ordinary frontier stream, waiting works the same way whether the caller and worker share a process or communicate over HTTP. See [Publish a frontier](/docs/projections/frontier) and the [Command streams guide](/docs/projections/command-streams).
 
 ## Inside the command worker
 
@@ -62,7 +62,7 @@ Snippet paths below are relative to `examples/command-stream`. `// ...` marks om
 
 ### Streams
 
-`Commands` holds typed `Request` items, while `CommandChanges` and `CommandFrontier` are [wake streams](/docs/streams/wake) tracking source offsets. All three declarations use empty `params: {}` because this example runs a single command queue.
+`Commands` holds typed `Request` items, while `CommandChanges` and `CommandFrontier` are [frontier streams](/docs/streams/frontier) tracking source offsets. All three declarations use empty `params: {}` because this example runs a single command queue.
 
 ```ts title="src/streams.ts"
 import { Schema } from "effect";
@@ -236,9 +236,9 @@ const flow = Effect.gen(function* () {
 ### Production notes
 
 - **Bound the deduplication state.** The `requested` fold stores every caller key in one JSON array. That is fine for a small demo, but a long-lived service needs a retention policy (or a lookup table) so the fold state does not grow unboundedly. Also note that caller keys identify the _original_ request: reusing a key with different `text` keeps the first request.
-- **Receipts track input progress, not business outcomes.** An `CommandFrontier` row only confirms that the worker has processed `Commands` through a given offset. Several commands processed in one batch produce a single accepted row, and a command that the worker explicitly rejected still advances the accepted offset. Store per-command business results in a result table or a dedicated output stream.
+- **Receipts track input progress, not business outcomes.** A `CommandFrontier` row only confirms that the worker has processed `Commands` through a given offset. Several commands processed in one batch produce a single accepted row, and a command that the worker explicitly rejected still advances the accepted offset. Store per-command business results in a result table or a dedicated output stream.
 - **External side effects need destination idempotency.** `Commit.transaction` makes local SQL writes atomic with the checkpoint and accepted receipt, in this worker. The supported commits for a frontier stream are `Commit.transaction` and `Commit.producer`. If your worker calls an external API, pass the caller key as an idempotency key to the destination and record an explicit result fact. See the [Effects guide](/docs/projections/effects).
-- **Avoid re-scanning old receipts on long-lived callers.** By default, `Streamsy.awaitFrontier` reads `CommandFrontier` from the beginning of the stream (`-1`). In a busy system, pass a saved wake cursor as the fourth argument (`{ from: savedCursor }`) so callers only inspect newly arrived receipts.
+- **Avoid re-scanning old receipts on long-lived callers.** By default, `Streamsy.awaitFrontier` reads `CommandFrontier` from the beginning of the stream (`-1`). In a busy system, pass a saved frontier stream cursor as the fourth argument (`{ from: savedCursor }`) so callers only inspect newly arrived receipts.
 - **Keep persistent storage and initialize tables up front.** Replace the temporary directory in `src/host.ts` with a persistent SQLite path, and create your application tables and streams before attaching background runners.
 
 ### Related examples

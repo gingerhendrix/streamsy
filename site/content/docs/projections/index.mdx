@@ -24,7 +24,7 @@ The constructor sets what the projection writes and the shape of its handler.
 | New stream items for each input entry         | `emit`                      | [Output streams](/docs/projections/outputs)                                    |
 | A value and output items                      | `mapAccum`, `mapAccumBatch` | [Values](/docs/projections/state), [Output streams](/docs/projections/outputs) |
 | Rows in your own SQL tables, or other effects | `process`                   | [Tables and effects](/docs/projections/process)                                |
-| A wake row for each source stream             | `wake`                      | [Wake streams](/docs/streams/wake#write-rows)                                  |
+| A frontier row for each source stream         | `frontier`                  | [Frontier streams](/docs/streams/frontier#write-rows)                          |
 
 For the full signatures, see [Constructors](/docs/reference/projection/constructors).
 
@@ -41,7 +41,7 @@ The Commit sets the delivery guarantee of a unit.
 | `Commit.producer`    | Saves the input ranges and the output positions, then appends the outputs at those positions. A retry answers `Duplicate` and writes nothing twice |
 | `Commit.atLeastOnce` | Saves the input ranges before the handler runs, and the offsets after it. After a crash, the handler runs again on the same ranges                 |
 
-`fold` uses `Commit.checkpoint` when the declaration has no `commit`. `wake` always uses `Commit.producer`. The other constructors require `commit`, and the compiler rejects a Commit that does not fit the constructor. See [Commits](/docs/projections/commits) for which Commit fits which constructor, and for custom Commits.
+`fold` uses `Commit.checkpoint` when the declaration has no `commit`. `frontier` always uses `Commit.producer`. The other constructors require `commit`, and the compiler rejects a Commit that does not fit the constructor. See [Commits](/docs/projections/commits) for which Commit fits which constructor, and for custom Commits.
 
 ## Example
 

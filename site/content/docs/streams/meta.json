@@ -8,7 +8,7 @@
     "write",
     "---Kinds of stream---",
     "durable-state",
-    "wake",
+    "frontier",
     "custom"
   ]
 }

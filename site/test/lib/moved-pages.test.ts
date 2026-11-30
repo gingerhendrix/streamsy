@@ -25,6 +25,10 @@ describe("forwardedSection", () => {
       slug: "servers/remote",
       hash: "projections",
     });
+    expect(forwardedSection("reference/core/frontier", "#streamsyawaitwake")).toEqual({
+      slug: "reference/core/frontier",
+      hash: "streamsyawaitfrontier",
+    });
   });
 
   test("a percent-encoded fragment is decoded before lookup", () => {

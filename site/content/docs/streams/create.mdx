@@ -129,7 +129,7 @@ A stream that forks still use stays in storage after `remove`, so the forks keep
 | `StreamGone`     | The stream was removed, and forks still use it                       |
 | `StreamBusy`     | Over the remote Layer only. The server answered 503. Try again later |
 
-Do not reuse a stream id. Readers, projections, and wake streams keep an offset as a cursor into one stream. After `remove` or expiry, `create` on the same id makes a new stream that starts again at `ZERO_OFFSET`, and Streamsy does not detect the reuse. A reader with a saved offset skips the messages of the new stream up to that offset. A projection stops with `history-unavailable` while the tail of the new stream is below its saved offset. Give each new stream a new id.
+Do not reuse a stream id. Readers, projections, and frontier streams keep an offset as a cursor into one stream. After `remove` or expiry, `create` on the same id makes a new stream that starts again at `ZERO_OFFSET`, and Streamsy does not detect the reuse. A reader with a saved offset skips the messages of the new stream up to that offset. A projection stops with `history-unavailable` while the tail of the new stream is below its saved offset. Give each new stream a new id.
 
 ## Over HTTP
 

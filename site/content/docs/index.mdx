@@ -5,7 +5,7 @@ description: Streamsy is an Effect 4 toolkit and server for Durable Streams—ty
 
 Streamsy is an Effect 4 implementation of the [Durable Streams](https://durablestreams.com/) protocol. Write application logic against typed stream services, then choose where streams live and how they are served by swapping Effect Layers:
 
-- Declare typed byte, JSON, [Durable State](/docs/streams/durable-state), or [wake](/docs/streams/wake) streams with Effect `Schema`.
+- Declare typed byte, JSON, [Durable State](/docs/streams/durable-state), or [frontier](/docs/streams/frontier) streams with Effect `Schema`.
 - Create, read, follow, fork, and conditionally append with typed Effect errors.
 - Back streams with swappable storage Layers—in memory, SQLite (Bun, Node, Deno, or Cloudflare Durable Objects), Postgres, or MySQL.
 - Derive state, tables, and output streams with checkpointed [Projections](/docs/projections) and incremental relational [Views](/docs/views).
@@ -81,7 +81,7 @@ Browse [all 13 examples](/docs/examples)—including AI agents ([Fold agent](/do
 
 | Section                              | Contents                                                                                           |
 | ------------------------------------ | -------------------------------------------------------------------------------------------------- |
-| [Streams](/docs/streams)             | Declare, create, read, write, and fork byte, JSON, Durable State, and wake streams                 |
+| [Streams](/docs/streams)             | Declare, create, read, write, and fork byte, JSON, Durable State, and frontier streams             |
 | [Storage](/docs/storage)             | Choose SQLite, Postgres, MySQL, or Memory storage, or write a custom adapter                       |
 | [Servers and clients](/docs/servers) | Expose the protocol, serve read routes, connect clients, and run on Bun, Node, Deno, or Cloudflare |
 | [Projections](/docs/projections)     | Derive values, SQL tables, State tables, and output streams with checkpointed units and commits    |

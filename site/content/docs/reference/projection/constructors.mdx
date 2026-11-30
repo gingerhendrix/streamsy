@@ -29,13 +29,13 @@ The signatures use types that have no exported name, such as `Common`, `Addresse
 
 Every constructor takes the fields of `Common`:
 
-| Field        | Meaning                                                                                                                                                                                                                                                                                   |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`         | The projection name. It is part of the checkpoint key                                                                                                                                                                                                                                     |
-| `generation` | The checkpoint generation. The default is `1`. A new generation has no checkpoint, so it reads each input from the start                                                                                                                                                                  |
-| `params`     | The param codecs, by name. Use `{}` for a projection with no params                                                                                                                                                                                                                       |
-| `inputs`     | The input streams, by name: stream declarations, fixed addresses, or both                                                                                                                                                                                                                 |
-| `frontier`   | Optional. A wake class, with or without `Projection.perGeneration`, gets the accepted input offsets as frontier rows. `true` on the emit kinds appends them to the outputs instead. Requires `Commit.transaction` or `Commit.producer`. See [Accepted stream](/docs/projections/accepted) |
+| Field        | Meaning                                                                                                                                                                                                                                                                                                 |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`         | The projection name. It is part of the checkpoint key                                                                                                                                                                                                                                                   |
+| `generation` | The checkpoint generation. The default is `1`. A new generation has no checkpoint, so it reads each input from the start                                                                                                                                                                                |
+| `params`     | The param codecs, by name. Use `{}` for a projection with no params                                                                                                                                                                                                                                     |
+| `inputs`     | The input streams, by name: stream declarations, fixed addresses, or both                                                                                                                                                                                                                               |
+| `frontier`   | Optional. A frontier stream class, with or without `Projection.perGeneration`, gets the accepted input offsets as frontier rows. `true` on the emit kinds appends them to the outputs instead. Requires `Commit.transaction` or `Commit.producer`. See [Publish a frontier](/docs/projections/frontier) |
 
 A defined `version` option throws `RangeError` at declaration time. [Migrate a declaration that set `version`](/docs/projections/checkpoints#migrate-a-declaration-that-set-version)
 
@@ -304,7 +304,7 @@ type O0 = { readonly workspace: typeof Workspace; readonly copies: typeof Notes 
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
 class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
   "Check/UserFrontier",
-  "users/:workspaceId/wake",
+  "users/:workspaceId/frontier",
   {
     params: { workspaceId: Schema.String },
   },
@@ -603,7 +603,7 @@ type O0 = { readonly workspace: typeof Workspace; readonly copies: typeof Notes 
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
 class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
   "Check/UserFrontier",
-  "users/:workspaceId/wake",
+  "users/:workspaceId/frontier",
   {
     params: { workspaceId: Schema.String },
   },
@@ -1018,7 +1018,7 @@ type O0 = { readonly workspace: typeof Workspace; readonly copies: typeof Notes 
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
 class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
   "Check/UserFrontier",
-  "users/:workspaceId/wake",
+  "users/:workspaceId/frontier",
   {
     params: { workspaceId: Schema.String },
   },
@@ -1316,7 +1316,7 @@ type O0 = { readonly workspace: typeof Workspace; readonly copies: typeof Notes 
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
 class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
   "Check/UserFrontier",
-  "users/:workspaceId/wake",
+  "users/:workspaceId/frontier",
   {
     params: { workspaceId: Schema.String },
   },
@@ -1634,7 +1634,7 @@ type O0 = { readonly workspace: typeof Workspace; readonly copies: typeof Notes 
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
 class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
   "Check/UserFrontier",
-  "users/:workspaceId/wake",
+  "users/:workspaceId/frontier",
   {
     params: { workspaceId: Schema.String },
   },
@@ -1952,30 +1952,30 @@ type O0 = { readonly workspace: typeof Workspace; readonly copies: typeof Notes 
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
 class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
   "Check/UserFrontier",
-  "users/:workspaceId/wake",
+  "users/:workspaceId/frontier",
   {
     params: { workspaceId: Schema.String },
   },
 ) {}
 // ---cut-end---
-declare function wake<
+declare function frontier<
   C extends StreamRoute.ParamCodecs,
   const I extends Input,
   const O extends FrontierStream,
 >(definition: FrontierDefinition<C, I, O>): FrontierDeclaration<C, I, O>;
 // ---cut-after---
-type Shown = typeof wake<C0, typeof Drafts, typeof UserFrontier>;
+type Shown = typeof frontier<C0, typeof Drafts, typeof UserFrontier>;
 type Real = typeof Projection.frontier<C0, typeof Drafts, typeof UserFrontier>;
 same<Flat<Parameters<Shown>[0]>, Flat<Parameters<Real>[0]>>(true);
 same<Flat<ReturnType<Shown>>, Flat<ReturnType<Real>>>(true);
 ```
 
-`wake` declares a wake projection, which writes one row to a wake stream for each unit of a source stream. `input` is the source, and `output` is a stream class from [`Streamsy.frontierStream`](/docs/reference/core/wake#streamsyfrontierstream). Both must declare a subset of `params`.
+`frontier` declares a frontier projection, which writes one row to a frontier stream for each unit of a source stream. It is shorthand for the [`frontier` option](/docs/projections/frontier#projectionfrontier) on a projection with no handler, except that it deletes the row of a removed source and does not forward the frontier rows of a State source. `input` is the source, and `output` is a stream class from [`Streamsy.frontierStream`](/docs/reference/core/frontier#streamsyfrontierstream). Both must declare a subset of `params`.
 
 - Each unit appends one upsert `{ stream, offset, closed? }` with `Commit.producer`. Several source writes in one unit give one row, and the server answers a retry of the append with `Duplicate`.
 - `offset` is the `nextOffset` of the source slice. `closed` is `true` when the source is closed.
 - When the source is removed or expires, the projection appends a delete of its row, and the runner then forgets the binding.
-- `Commit.producer` creates a missing wake stream on its own storage owner. A wake stream on another owner must exist before the first append.
+- `Commit.producer` creates a missing frontier stream on its own storage owner. A frontier stream on another owner must exist before the first append.
 - The definition has no `commit` field. The declaration needs `CheckpointStore`, and its state is always `null`.
 
 ```ts
@@ -1988,7 +1988,7 @@ export class Files extends Streamsy.json<Files>()("Docs/Files", "users/:user/fil
 }) {}
 export class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
   "Docs/UserFrontier",
-  "users/:user/wake",
+  "users/:user/frontier",
   {
     params: { user: Schema.String },
   },
@@ -2000,7 +2000,7 @@ import { Projection } from "@streamsy/projection";
 import { Files, UserFrontier } from "./streams.ts";
 
 const filesFrontier = Projection.frontier({
-  id: "files-wake",
+  id: "files-frontier",
   params: { user: Schema.String },
   input: Files,
   output: UserFrontier,
@@ -2260,7 +2260,7 @@ type O0 = { readonly workspace: typeof Workspace; readonly copies: typeof Notes 
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
 class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
   "Check/UserFrontier",
-  "users/:workspaceId/wake",
+  "users/:workspaceId/frontier",
   {
     params: { workspaceId: Schema.String },
   },
@@ -2297,10 +2297,10 @@ declare function fold<
 same<Flat<Item<typeof Workspace>>, Flat<NonNullable<Emits<O0>["workspace"]>[number]>>(true);
 same<Item<typeof Notes>, NonNullable<Emits<O0>["copies"]>[number]>(true);
 same<
-  Flat<ReturnType<typeof wake<C0, typeof Drafts, typeof UserFrontier>>>,
+  Flat<ReturnType<typeof frontier<C0, typeof Drafts, typeof UserFrontier>>>,
   Flat<ReturnType<typeof Projection.frontier<C0, typeof Drafts, typeof UserFrontier>>>
 >(true);
-declare function wake<
+declare function frontier<
   C extends StreamRoute.ParamCodecs,
   const I extends Input,
   const O extends FrontierStream,
@@ -2315,11 +2315,11 @@ declare function wake<
 | `Common`                                                      | The fields that every constructor takes                                                                     |
 | `Within`, `OneWithin`                                         | Check that each input route param is a projection param of the same type                                    |
 | `OutputsWithin`, `OneOutputWithin`                            | Apply the param check to output routes, accounting for the parameter supplied by `Projection.perGeneration` |
-| `FrontierOutput`                                              | A wake class or a wake class wrapped with `Projection.perGeneration`                                        |
+| `FrontierOutput`                                              | A frontier stream class or a frontier stream class wrapped with `Projection.perGeneration`                  |
 | `Item`, `Services`                                            | The item type of one output, and the stream services of all outputs                                         |
 | `RunningDeclaration`                                          | The declaration that `fold` and `process` return                                                            |
 | `OutputDeclaration`, `AccumulatingDeclaration`                | The declarations with outputs. Their bound projection also has `streams`                                    |
 | `Executable`, `BoundState`                                    | The bound projection that the runners take, and its state with `initial` bound to the params                |
 | `FrontierStream`, `FrontierDefinition`, `FrontierDeclaration` | The output, definition, and result of `Projection.frontier`                                                 |
 
-`FrontierStream<P>` is the exported type for a `Streamsy.frontierStream` class. Its type parameter is the decoded params; omitting it accepts any wake class. `FrontierStream<{}>` is the fixed-address variant used by `AttachOptions.triggers`.
+`FrontierStream<P>` is the exported type for a `Streamsy.frontierStream` class. Its type parameter is the decoded params; omitting it accepts any frontier stream class. `FrontierStream<{}>` is the fixed-address variant used by `AttachOptions.triggers`.

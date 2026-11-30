@@ -48,6 +48,10 @@ export const movedPages = new Map([
   ["views/postgres", "storage/postgres"],
   ["views/mysql", "storage/mysql"],
   ["views/memory", "storage/memory"],
+  // Wake streams became frontier streams in 0.16.0.
+  ["streams/wake", "streams/frontier"],
+  ["reference/core/wake", "reference/core/frontier"],
+  ["projections/accepted", "projections/frontier"],
 ]);
 
 /**
@@ -111,6 +115,56 @@ export const movedSections = new Map([
   ["storage/postgres#keys-and-identifiers", "storage/postgres#views-key-and-identifier-limits"],
   ["storage/mysql#migration-and-stored-state", "storage/mysql#migrations-and-stored-state"],
   ["storage/mysql#keys-and-identifiers", "storage/mysql#views-key-and-identifier-limits"],
+  // reference/core/wake
+  ["reference/core/frontier#streamsywake", "reference/core/frontier#streamsyfrontierstream"],
+  ["reference/core/frontier#streamsyfollowwake", "reference/core/frontier#streamsyfollowfrontier"],
+  ["reference/core/frontier#streamsyawaitwake", "reference/core/frontier#streamsyawaitfrontier"],
+  [
+    "reference/core/frontier#streamsywakeactions",
+    "reference/core/frontier#streamsyfrontieractions",
+  ],
+  [
+    "reference/core/frontier#streamsywakecollections",
+    "reference/core/frontier#streamsyfrontierstreamcollections",
+  ],
+  [
+    "reference/core/frontier#streamsywakecollections-1",
+    "reference/core/frontier#streamsyfrontierstreamcollections-1",
+  ],
+  ["reference/core/frontier#streamsywakeevent", "reference/core/frontier#streamsyfrontierevent"],
+  [
+    "reference/core/frontier#streamsywakemessage",
+    "reference/core/frontier#streamsyfrontiermessage",
+  ],
+  ["reference/core/frontier#streamsywakeitem", "reference/core/frontier#streamsyfrontieritem"],
+  ["reference/core/frontier#streamsywakebatch", "reference/core/frontier#streamsyfrontierbatch"],
+  [
+    "reference/core/frontier#streamsyfollowwakeoptions",
+    "reference/core/frontier#streamsyfollowfrontieroptions",
+  ],
+  [
+    "reference/core/frontier#streamsywakeactionsoptions",
+    "reference/core/frontier#streamsyfrontieractionsoptions",
+  ],
+  [
+    "reference/core/frontier#streamsywakeactions-1",
+    "reference/core/frontier#streamsyfrontieractions-1",
+  ],
+  // Headings that named wake streams
+  [
+    "examples/folder-sync#streams-and-wake-projection",
+    "examples/folder-sync#streams-and-frontier-projection",
+  ],
+  [
+    "servers/cloudflare/alarms#wake-streams-and-alarms",
+    "servers/cloudflare/alarms#frontier-streams-and-alarms",
+  ],
+  ["streams/declare#wake-streams", "streams/declare#frontier-streams"],
+  // Projection.wake became Projection.frontier
+  [
+    "reference/projection/constructors#projectionwake",
+    "reference/projection/constructors#projectionfrontier",
+  ],
 ]);
 
 /** The section that replaced `fragment` on the page at `slug`, as a slug path and a fragment. */

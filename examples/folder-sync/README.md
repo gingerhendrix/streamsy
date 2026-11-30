@@ -78,25 +78,25 @@ Durable Objects and R2 use local disk state under `.scratch/worker/`.
 Use the same seed, browser token and mirror commands above.
 
 Each folder object owns its file stream and the checkpoint of its folder view.
-The index object owns the folder registry, wake stream and search index. The
+The index object owns the folder registry, frontier stream and search index. The
 Worker checks the writer token at its edge, and each object checks it again.
 
 `ProjectionWakeup.attach(filesFrontier)` runs from a folder object's
 alarm after each local `Files` commit. It appends the folder's current tail to
-`FolderFrontier` through `wakeLink` in `worker/links.ts`. The index object's own
-wake rows trigger `search` with `triggers: [FolderFrontier]`. Each row's source id
+`FolderFrontier` through `frontierLink` in `worker/links.ts`. The index object's own
+frontier rows trigger `search` with `triggers: [FolderFrontier]`. Each row's source id
 selects its `folderId` binding, which reads through the read-only `filesLink`.
 Both links use internal `/__` mounts that the Worker edge never forwards.
 Public streams stay read-only. Search rows and each folder's source checkpoint
-commit together. A removed folder produces a wake delete, clears its index rows
+commit together. A removed folder produces a frontier row delete, clears its index rows
 and forgets its binding. A failing folder backs off alone while other folders run.
 
-Both wakeups are durable. A `Files` commit marks the folder object's wake
+Both wakeups are durable. A `Files` commit marks the folder object's frontier
 production in its transaction, so an eviction or a deploy before the alarm still
-produces the wake row. The index object reads new `FolderFrontier` rows and commits
+produces the frontier row. The index object reads new `FolderFrontier` rows and commits
 its trigger cursor with the pending marks for the matched search bindings.
 At startup, unread rows or unfinished marks arm the alarm without another write.
-Bun uses `Projection.attach(..., { durable: true })` for local search and wake
+Bun uses `Projection.attach(..., { durable: true })` for local search and frontier
 production, so a restart runs the folders that a stop left behind.
 
 `build:worker` writes two bundles. `public/worker/index.js` is the deploy
@@ -148,7 +148,7 @@ length. The 400 applies only on local workerd.
 All three use the stock read-only State server. PUT, POST and DELETE get 405.
 Folder values contain `{ folderId, title }`.
 
-The wake stream has one row for each folder `Files` stream. The row holds the
+The frontier stream has one row for each folder `Files` stream. The row holds the
 stream id and its tail after its last write:
 
 ```json
@@ -160,11 +160,11 @@ stream id and its tail after its last write:
 }
 ```
 
-The `files-wake` projection writes the rows (`server/wake.ts`). A row lags its
+The `files-wake` projection writes the rows (`server/frontier.ts`). A row lags its
 folder write by one projection pass. A reader that saved a folder cursor
 compares it with `offset` and reads the folder only when the row is past it.
 Offsets are fixed-width strings, so a string compare orders them. The host
-creates the empty wake stream at start, so a reader never gets 404.
+creates the empty frontier stream at start, so a reader never gets 404.
 
 File upserts have this shape:
 
@@ -341,20 +341,20 @@ the server history or use a fresh mirror after resolving the restore. No file
 version is compared numerically to detect a rewind.
 
 Each folder bootstraps by replay and catches up once. The CLI then holds two
-live reads, whatever the number of folders: the registry and the wake stream.
+live reads, whatever the number of folders: the registry and the frontier stream.
 It holds no live read for each folder. A new registry entry starts the folder:
-map, initialise and catch up. A wake row for a started, selected folder that is
+map, initialise and catch up. A frontier row for a started, selected folder that is
 past its saved cursor catches that folder up from the cursor to its tail. Rows
 for folders that are not selected are skipped. A row for a selected folder that
 has not started yet waits for the registry, whose start reads to the tail. A
-wake delete logs a warning and keeps the mirror. A stored reset in the wake
+frontier row delete logs a warning and keeps the mirror. A stored reset in the frontier
 stream catches up every started folder.
 
-The CLI saves each folder cursor with the changes that it covers, and the wake
-cursor (`wakeCursor`) only after every row of the page is handled. A stop
+The CLI saves each folder cursor with the changes that it covers, and the frontier
+stream cursor (stored as `wakeCursor`) only after every row of the page is handled. A stop
 between the two reads the same rows again; the offset check skips the folders
-that were already read. A wake 410 catches up every started folder and reads the
-wake stream again from `-1`. The wake read uses the same retry as other remote
+that were already read. A frontier stream 410 catches up every started folder and reads the
+frontier stream again from `-1`. The frontier stream read uses the same retry as other remote
 reads. A server without `/streams/wake` answers 404, which stops the CLI.
 
 Unchanged local files take remote content. A local edit names the version that

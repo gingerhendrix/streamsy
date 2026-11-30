@@ -85,7 +85,7 @@ Browsers talk only to the Cloudflare Worker in front. The Worker uses a shared p
 
 Durable Objects do not call each other's TypeScript methods directly here. They talk through streams and internal links:
 
-1. When a player appends frames to `DoomGames`, a small wake projection appends a signal to that game's `ReplayWake` stream in `DoomReplay`.
+1. When a player appends frames to `DoomGames`, a small frontier projection appends a signal to that game's `ReplayWake` stream in `DoomReplay`.
 2. That wake triggers an alarm in `DoomReplay`. The replay projection reads the new frames from `DoomGames`, steps its headless engine, updates the local `Game` State stream, and writes a memory snapshot to its own SQLite database every ten minutes of play.
 3. A second projection in `DoomReplay` reads `Game` and sends compact summaries to `Entries` in `DoomLobby`.
 4. `DoomLobby` folds `Entries` into the public `Leaderboard` stream, which browsers follow over hibernatable WebSockets.

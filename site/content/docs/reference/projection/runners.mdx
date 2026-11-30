@@ -1048,7 +1048,7 @@ same<typeof forget, typeof Projection.forget>(true);
 
 `Projection.Retired` contains `record` and `streams`. `record` is `"retired"` or `"already-retired"`. The built-in store can write a tombstone over an undecodable checkpoint, including a live checkpoint written by a newer release.
 
-Each `Projection.RetiredStream` in `streams` has `output`, `id`, and `result`. The array includes fixed, routed, and shared wrapped outputs, with `"@streamsy/accepted"` as the name of a wrapped accepted stream. Entries sort by output name and then stream id in code-unit order. `result` is `"removed"`, `"closed"`, `"absent"`, or `"shared"`.
+Each `Projection.RetiredStream` in `streams` has `output`, `id`, and `result`. The array includes fixed, routed, and shared wrapped outputs, with `"@streamsy/accepted"` as the name of a wrapped frontier stream. Entries sort by output name and then stream id in code-unit order. `result` is `"removed"`, `"closed"`, `"absent"`, or `"shared"`.
 
 A declaration, Commit, or checkpoint store without retirement support fails with phase `checkpoint` and reason `unsupported-composition`. See [Retire a generation](/docs/projections/checkpoints#retire-a-generation).
 
@@ -1478,7 +1478,7 @@ declare function rescan(
 same<typeof rescan, RegistryApi["rescan"]>(true);
 ```
 
-`registry.rescan(target, trigger)` takes a projection id or declaration and a wake class from its `triggers` option or the stream id shown in `RunnerStatus.triggers`. It resets that stream's owner-record cursor to `ZERO_OFFSET` in a transaction, clears only that stream's stop, and wakes the runner. An unattached projection fails with `NotAttached`; a trigger not attached to that projection dies with `RangeError` naming both ids. A concurrent trigger read finishes before the reset, so the next pass rereads from zero. The cursor lives in storage and the reset survives restart in both durability modes; ingested binding marks survive restart only with `durable: true`. Use rescan after a fold fix with a fresh generation. Rescan leaves binding checkpoints, backoff, and stops in place. A first attach with no saved cursor already reads from the start, so a new family needs no rescan. A still-invalid trigger row stops the stream again. See [Trigger streams](/docs/projections/run#trigger-streams).
+`registry.rescan(target, trigger)` takes a projection id or declaration and a frontier stream class from its `triggers` option or the stream id shown in `RunnerStatus.triggers`. It resets that stream's owner-record cursor to `ZERO_OFFSET` in a transaction, clears only that stream's stop, and wakes the runner. An unattached projection fails with `NotAttached`; a trigger not attached to that projection dies with `RangeError` naming both ids. A concurrent trigger read finishes before the reset, so the next pass rereads from zero. The cursor lives in storage and the reset survives restart in both durability modes; ingested binding marks survive restart only with `durable: true`. Use rescan after a fold fix with a fresh generation. Rescan leaves binding checkpoints, backoff, and stops in place. A first attach with no saved cursor already reads from the start, so a new family needs no rescan. A still-invalid trigger row stops the stream again. See [Trigger streams](/docs/projections/run#trigger-streams).
 
 For example, reset a trigger by the stream id reported in `RunnerStatus.triggers`:
 
@@ -1488,7 +1488,7 @@ import { Projection } from "@streamsy/projection";
 
 export const rescanMembers = Effect.gen(function* () {
   const registry = yield* Projection.Registry;
-  yield* registry.rescan("member-totals", "member-wake");
+  yield* registry.rescan("member-totals", "member-frontier");
 });
 ```
 

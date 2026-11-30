@@ -2,7 +2,7 @@
   "title": "@streamsy/core",
   "pages": [
     "streamsy",
-    "wake",
+    "frontier",
     "stream-address",
     "producer",
     "durable-state",

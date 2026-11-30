@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 558" width="920" height="558" role="img" aria-labelledby="title desc">
   <title id="title">Streamsy architecture</title>
-  <desc id="desc">Application programs, HTTP and Serve routes, Projections, and Views all depend on typed stream services from @streamsy/core (Streamsy.json, Streamsy.state, Streamsy.bytes, and Streamsy.wake). Those stream services are provided either by a local storage Layer (Memory from @streamsy/core, or SQLite, Postgres, MySQL, and Cloudflare Durable Objects from @streamsy/storage) or by RemoteStreams.layer over HTTP to a remote Streamsy server. Runtime hosts from @streamsy/serve run the stack on Bun, Node, Deno, or Cloudflare Workers and Durable Objects.</desc>
+  <desc id="desc">Application programs, HTTP and Serve routes, Projections, and Views all depend on typed stream services from @streamsy/core (Streamsy.json, Streamsy.state, Streamsy.bytes, and Streamsy.frontierStream). Those stream services are provided either by a local storage Layer (Memory from @streamsy/core, or SQLite, Postgres, MySQL, and Cloudflare Durable Objects from @streamsy/storage) or by RemoteStreams.layer over HTTP to a remote Streamsy server. Runtime hosts from @streamsy/serve run the stack on Bun, Node, Deno, or Cloudflare Workers and Durable Objects.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/>
@@ -49,7 +49,7 @@
   <!-- Row 2: Typed stream services -->
   <rect class="stream" x="24" y="214" width="872" height="80" rx="16"/>
   <text class="node-title" x="460" y="248" text-anchor="middle">Typed stream services (@streamsy/core)</text>
-  <text class="node-subtitle" x="460" y="271" text-anchor="middle">Streamsy.json · Streamsy.state · Streamsy.bytes · Streamsy.wake</text>
+  <text class="node-subtitle" x="460" y="271" text-anchor="middle">Streamsy.json · Streamsy.state · Streamsy.bytes · Streamsy.frontierStream</text>
 
   <!-- Split arrows to local storage vs remote transport -->
   <path class="flow" d="M 460 296 V 318 H 250 V 342"/>

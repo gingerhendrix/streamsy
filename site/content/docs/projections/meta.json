@@ -18,7 +18,7 @@
     "state-table-operations",
     "---Patterns---",
     "effects",
-    "accepted",
+    "frontier",
     "command-streams"
   ]
 }

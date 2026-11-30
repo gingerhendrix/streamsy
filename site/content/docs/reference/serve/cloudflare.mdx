@@ -615,7 +615,7 @@ same<typeof ObjectLink, typeof Cloudflare.ObjectLink>(true);
 
 `make` throws a `RangeError` unless the prefix starts with `/__` followed by a character other than `/`. The usual protocol prefix checks also apply. The public routers of the package reject a reserved path before they call an object.
 
-`access` applies to every stream of the link, Durable State wake streams included. Use `full` when the producer must create a missing wake stream with PUT. A link trusts any caller that holds a stub of the object. See [Connect Durable Objects](/docs/servers/cloudflare/objects).
+`access` applies to every stream of the link, Durable State frontier streams included. Use `full` when the producer must create a missing frontier stream with PUT. A link trusts any caller that holds a stub of the object. See [Connect Durable Objects](/docs/servers/cloudflare/objects).
 
 ### `Cloudflare.ObjectFetch`
 

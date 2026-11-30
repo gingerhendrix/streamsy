@@ -172,13 +172,13 @@ Build the Layer before the application writes. A commit before the subscription 
 
 Each input must give every projection parameter, so that one stream id picks one binding. `attach` throws a `RangeError` when an input template lacks a parameter, or when `limit` or `batch` is not a positive safe integer.
 
-| Option      | Default           | Effect                                                                                        |
-| ----------- | ----------------- | --------------------------------------------------------------------------------------------- |
-| `limit`     | `100`             | The most units for each binding in a run. A binding that reaches it runs again next           |
-| `passRetry` | `ProjectionRetry` | Timing only. Called once per retryable failed pass with no input                              |
-| `durable`   | `false`           | Keep a pending mark for each binding with work in storage                                     |
-| `triggers`  | `[]`              | Fixed-address wake declarations whose rows request binding runs; remote on process hosts only |
-| `batch`     | `25`              | The most due marks that a pass reads                                                          |
+| Option      | Default           | Effect                                                                                                   |
+| ----------- | ----------------- | -------------------------------------------------------------------------------------------------------- |
+| `limit`     | `100`             | The most units for each binding in a run. A binding that reaches it runs again next                      |
+| `passRetry` | `ProjectionRetry` | Timing only. Called once per retryable failed pass with no input                                         |
+| `durable`   | `false`           | Keep a pending mark for each binding with work in storage                                                |
+| `triggers`  | `[]`              | Fixed-address frontier stream declarations whose rows request binding runs; remote on process hosts only |
+| `batch`     | `25`              | The most due marks that a pass reads                                                                     |
 
 A retry schedule that dies is logged and treated as exhausted. A registry request still permits another pass.
 
@@ -188,7 +188,7 @@ With `durable: true`, each commit that writes an input also writes a pending mar
 
 The runner retries a failure that can succeed without a change. It stops the unit that hit any other failure, reports the cause, and waits for `registry.retry`. A stop lasts until that call or until the runner next starts. `registry.schedule(binding)` also overrides that binding's backoff or stop.
 
-The runner drops a binding whose source was removed before its first run, and logs a warning. To write wake rows for each source stream, see [Wake streams](/docs/streams/wake).
+The runner drops a binding whose source was removed before its first run, and logs a warning. To write frontier rows for each source stream, see [Frontier streams](/docs/streams/frontier).
 
 On a Cloudflare Durable Object, use [`ProjectionWakeup.attach`](/docs/servers/cloudflare/alarms#projections) in place of `Projection.attach`. It runs the same runner in an alarm turn, and it is durable by default.
 
@@ -208,7 +208,7 @@ time leaves the mark due immediately and can run the handler at pass speed.
 
 ### Trigger streams
 
-Pass `triggers: [FolderFrontier]` to request work for inputs on another owner. `Projection.attach` accepts local and remote wake streams. `ProjectionWakeup.attach` accepts only triggers on its own storage owner; a remote trigger dies at attach with a `RangeError` naming the stream. Each trigger is a fixed-address `Streamsy.frontierStream` class with `params: {}`, typed as `FrontierStream<{}>`. `FrontierStream` is the exported type for wake classes; its type parameter describes the decoded params. Its owner must create the stream before writers append to it. The input services can use local storage, a remote layer, or an ObjectLink.
+Pass `triggers: [FolderFrontier]` to request work for inputs on another owner. `Projection.attach` accepts local and remote frontier streams. `ProjectionWakeup.attach` accepts only triggers on its own storage owner; a remote trigger dies at attach with a `RangeError` naming the stream. Each trigger is a fixed-address `Streamsy.frontierStream` class with `params: {}`, typed as `FrontierStream<{}>`. `FrontierStream` is the exported type for frontier stream classes; its type parameter describes the decoded params. Its owner must create the stream before writers append to it. The input services can use local storage, a remote layer, or an ObjectLink.
 
 ```ts
 import { Schema } from "effect";
@@ -219,9 +219,13 @@ class Files extends Streamsy.json<Files>()("TriggerDemo/Files", "folders/:folder
   params: { folderId: Schema.String },
   schema: Schema.String,
 }) {}
-class FolderFrontier extends Streamsy.frontierStream<FolderFrontier>()("TriggerDemo/Wake", "wake", {
-  params: {},
-}) {}
+class FolderFrontier extends Streamsy.frontierStream<FolderFrontier>()(
+  "TriggerDemo/Frontier",
+  "frontier",
+  {
+    params: {},
+  },
+) {}
 
 const index = Projection.fold({
   id: "trigger-demo-index",
@@ -239,7 +243,7 @@ At layer build, the runner resolves each trigger's stream service if provided. A
 
 For each remote trigger, a scoped fiber waits with `wire.readNext` from the locally committed cursor and signals new data without an input commit on the runner's owner. Closing the attachment scope stops the follower. Only a drain pass ingests rows: it reads one remote page outside the local transaction, then commits marks and the page's `nextOffset` together locally. Remote messages have no per-message offsets. A page with `upToDate: false` keeps the trigger ahead so the next pass reads another page; `next` itself makes no network request. The follower retries read failures with its own steps of `passRetry` and never signals a failure.
 
-A missing or deleted remote wake stream (`StreamNotFound` or `StreamGone`) leaves the cursor unchanged without failing the pass. `InvalidReadRequest`, invalid wake data or an invalid page cursor stops only that trigger with `invalid-source`. Remote `TransportFault` and `StorageFault` failures become retryable pass failures. The pass drains local bindings first and attempts every remote trigger before returning the first failure. Local commits during pass backoff wait for it to end, up to 30 seconds under the default `passRetry`; they do not shorten that wait. A failing remote owner does not make `next` report immediate work.
+A missing or deleted remote frontier stream (`StreamNotFound` or `StreamGone`) leaves the cursor unchanged without failing the pass. `InvalidReadRequest`, invalid frontier row data or an invalid page cursor stops only that trigger with `invalid-source`. Remote `TransportFault` and `StorageFault` failures become retryable pass failures. The pass drains local bindings first and attempts every remote trigger before returning the first failure. Local commits during pass backoff wait for it to end, up to 30 seconds under the default `passRetry`; they do not shorten that wait. A failing remote owner does not make `next` report immediate work.
 
 Each drain reads local trigger messages before running bindings and one page per remote trigger after running bindings, from the saved cursor. With no saved cursor, the first attach reads from the start, so a new family needs no rescan. Each upsert's `row.stream` is parsed by the projection's inputs to choose one binding, just as a local input commit does. A State delete requests a run for its key, so removed sources can clear their outputs. State controls advance the cursor without requesting a binding. Several requests for one binding coalesce. An unmatched source id is skipped and logged, and the cursor still advances past it. The row's `offset` is never compared: even a repeated or smaller offset requests work. Triggered bindings share the ordinary queue, registry events, and failure and retry paths. A failed binding keeps its own backoff or stop when another trigger row or a local input commit requests it. Use `registry.retry` or `registry.schedule` to run it sooner.
 
@@ -255,7 +259,7 @@ With `durable: false`, the saved cursor still advances at ingestion, but the req
 
 A hand-written request must include an `offset`:
 
-- If the wake stream is also a served index, read the source head and write its real tail. This keeps the row truthful for other readers, as in folder-sync's `FolderFrontier`.
+- If the frontier stream is also a served index, read the source head and write its real tail. This keeps the row truthful for other readers, as in folder-sync's `FolderFrontier`.
 - For a stream used only to trigger, use the zero offset `0000000000000000_0000000000000000`. It requests a run, but a `followFrontier` reader comparing saved source offsets may report no `Dirty` item for it. A row without an offset does not decode as `Streamsy.Frontier`.
 
 `Projection.frontier` already publishes real source tails across owners with producer deduplication. The [folder-sync example](/docs/examples/folder-sync) uses it to trigger one search binding per folder on the index object, so a failing folder backs off alone.
@@ -354,7 +358,7 @@ Each status includes the projection id, `active` bindings executing now, `queued
 
 `registry.schedule(binding)` or `registry.schedule(bindings)` queues work and wakes its attached runner once, without another source write. Every binding in an array must have the same projection id; mixed ids die with `RangeError` before writing. Empty arrays do nothing, and duplicate encoded params coalesce. All bindings are decoded before any mark is written: the first invalid binding fails with `InvalidBinding { projection, params }`. A durable runner records marks in chunks of 100 before returning; a non-durable runner keeps marks in memory. A storage fault in a later chunk can leave earlier marks written; repeating the request is safe. Schedule returns before processing finishes. Each runner uses the storage it acquired, even when the registry holds runners from different storage layers.
 
-`registry.rescan(target, trigger)` resets one trigger cursor to `ZERO_OFFSET`, clears that stream's stop, and wakes the runner. `target` is a projection id or declaration; `trigger` is its wake class or the stream id shown in `status.triggers`. Use it after a fold fix; [Trigger streams](#trigger-streams) explains checkpoint identity and restart behavior. An unattached projection fails with `NotAttached`; an unknown trigger dies with `RangeError` naming the projection and stream. The reset is stored in both durability modes. A first attach already reads a trigger stream from its start.
+`registry.rescan(target, trigger)` resets one trigger cursor to `ZERO_OFFSET`, clears that stream's stop, and wakes the runner. `target` is a projection id or declaration; `trigger` is its frontier stream class or the stream id shown in `status.triggers`. Use it after a fold fix; [Trigger streams](#trigger-streams) explains checkpoint identity and restart behavior. An unattached projection fails with `NotAttached`; an unknown trigger dies with `RangeError` naming the projection and stream. The reset is stored in both durability modes. A first attach already reads a trigger stream from its start.
 
 `registry.schedule(binding)` overrides that binding's backoff or stop for the next pass. `registry.retry(target)` makes failed and stopped bindings due and returns how many marks it changed; resuming trigger streams or a failed pass does not add to the count. Schedule, retry and rescan end the runner's current wait and start one pass, whatever caused the wait. If a binding fails again, it backs off or stops according to its failure. A retryable failure in the runner's storage operations uses the pass policy. Requests preserve that policy: after exhaustion each request permits one pass, and another failure returns straight to `failed` with no automatic delay. A non-retryable pass fault stops again without stepping the policy.
 

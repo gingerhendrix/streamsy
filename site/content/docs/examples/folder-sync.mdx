@@ -48,11 +48,11 @@ Edit `docs/root/tutorial.mdx` in the browser or either mirror to watch all clien
 
 ### Streams
 
-| Stream           | Kind                      | Public URL                           | Collection / Key            | Role                                                         |
-| ---------------- | ------------------------- | ------------------------------------ | --------------------------- | ------------------------------------------------------------ |
-| `Folders`        | `Streamsy.state`          | `/streams/folders`                   | `folder` / `folderId`       | Registry of folder IDs and titles                            |
-| `Files`          | `Streamsy.state`          | `/streams/folders/<folderKey>/files` | `file` / `path`             | Per-folder versioned file metadata and delete tombstones     |
-| `FolderFrontier` | `Streamsy.frontierStream` | `/streams/wake`                      | `stream` / source stream ID | Single wake stream indexing the tail of every `Files` stream |
+| Stream           | Kind                      | Public URL                           | Collection / Key            | Role                                                             |
+| ---------------- | ------------------------- | ------------------------------------ | --------------------------- | ---------------------------------------------------------------- |
+| `Folders`        | `Streamsy.state`          | `/streams/folders`                   | `folder` / `folderId`       | Registry of folder IDs and titles                                |
+| `Files`          | `Streamsy.state`          | `/streams/folders/<folderKey>/files` | `file` / `path`             | Per-folder versioned file metadata and delete tombstones         |
+| `FolderFrontier` | `Streamsy.frontierStream` | `/streams/wake`                      | `stream` / source stream ID | Single frontier stream indexing the tail of every `Files` stream |
 
 Folder IDs can contain slashes (like `docs/root`), so `Files` encodes `:folderId` as hex UTF-8 (`FolderKey`) in stream URLs while API paths percent-encode the ID as one segment. All three stream routes are served read-only (`405` on direct writes).
 
@@ -68,15 +68,15 @@ File bytes stay out of the stream logs so replays stay light:
 Search (`/api/search` and `/api/ls`) is powered by a single `Projection.process` (`search`) backed by SQLite FTS5:
 
 - **Two-phase indexing (`prepare` + `process`).** `prepare` streams at most 1 MiB of text per changed blob into a staging table _outside_ the checkpoint transaction so large blobs never bloat transaction hold times or JS memory. `process` then moves the staged text into FTS5 and updates the manifest table atomically under [`Commit.transaction`](/docs/projections/commits#transaction).
-- **Bun vs. Cloudflare wiring.** On Bun, `search` and `filesFrontier` attach directly to local `Files` commits (`Projection.attach(..., { durable: true })`). On Cloudflare, each folder lives in its own Durable Object (`FOLDERS`) while the registry, `FolderFrontier`, and FTS5 index live in one `IndexObject` (`INDEX`). Folder objects push wake rows to `IndexObject` over an internal `ObjectLink` (`/__wake`), and `IndexObject` attaches `search` with `triggers: [FolderFrontier]`—reading `Files` back through a read-only `/__files` link so each failing folder backs off independently. See [Trigger streams](/docs/projections/run#trigger-streams) and [Durable Objects](/docs/servers/cloudflare/objects).
+- **Bun vs. Cloudflare wiring.** On Bun, `search` and `filesFrontier` attach directly to local `Files` commits (`Projection.attach(..., { durable: true })`). On Cloudflare, each folder lives in its own Durable Object (`FOLDERS`) while the registry, `FolderFrontier`, and FTS5 index live in one `IndexObject` (`INDEX`). Folder objects push frontier rows to `IndexObject` over an internal `ObjectLink` (`/__wake`), and `IndexObject` attaches `search` with `triggers: [FolderFrontier]`—reading `Files` back through a read-only `/__files` link so each failing folder backs off independently. See [Trigger streams](/docs/projections/run#trigger-streams) and [Durable Objects](/docs/servers/cloudflare/objects).
 
 ## Inside the workspace
 
 Snippet paths below are relative to `examples/folder-sync`. `// ...` marks omitted lines.
 
-### Streams and wake projection
+### Streams and frontier projection
 
-`server/streams.ts` declares the registry, hex-keyed per-folder file streams, and shared wake stream. `server/wake.ts` publishes every folder commit into `FolderFrontier`:
+`server/streams.ts` declares the registry, hex-keyed per-folder file streams, and shared frontier stream. `server/frontier.ts` publishes every folder commit into `FolderFrontier`:
 
 ```ts title="server/streams.ts"
 /** Hex UTF-8 is an injective, canonical stream-id segment for opaque folder ids. */
@@ -214,7 +214,7 @@ mutationFn: async ({ file, base, txid, bytes, onAccepted }: EditFile) => {
 
 File history simply replays the folder's stream filtered by `path` and fetches earlier blobs by hash.
 
-The **sync CLI** bootstraps each selected folder, then holds a single live connection to `/streams/wake` instead of one connection per folder. Whenever `FolderFrontier` marks a folder dirty, the CLI pulls that folder's changes and persists the folder cursor _before_ advancing its wake cursor—so restarts safely replay any unfinished work. Local SQLite tables track remote/local hashes and pending uploads under `.folder-sync/content/<hash>`, resuming interrupted writes on restart and stopping with `HistoryRewound` if a server tail ever moves backward.
+The **sync CLI** bootstraps each selected folder, then holds a single live connection to `/streams/wake` instead of one connection per folder. Whenever `FolderFrontier` marks a folder dirty, the CLI pulls that folder's changes and persists the folder cursor _before_ advancing its frontier stream cursor—so restarts safely replay any unfinished work. Local SQLite tables track remote/local hashes and pending uploads under `.folder-sync/content/<hash>`, resuming interrupted writes on restart and stopping with `HistoryRewound` if a server tail ever moves backward.
 
 The **agent filesystem** (`createAgentFileSystem` in `agent/index.ts`) builds on the same stream readers to mount `/<folderId>/<path>` for `just-bash` and Better FS Tools, adding FTS5-backed `grep --search`.
 
@@ -230,6 +230,6 @@ The **agent filesystem** (`createAgentFileSystem` in `agent/index.ts`) builds on
 ### Related examples
 
 - [Yjs editor](/docs/examples/yjs-editor) — another Cloudflare Durable Object app using `Placement.byRoute`, `StreamsyObject.make`, and `ProjectionWakeup.attach`.
-- [Doom](/docs/examples/doom) — connects three Durable Object classes with `ObjectLink` and wake projections.
+- [Doom](/docs/examples/doom) — connects three Durable Object classes with `ObjectLink` and frontier projections.
 - [Issue tracker](/docs/examples/issue-tracker) — a smaller Durable State + TanStack DB browser app.
-- [Wake streams guide](/docs/streams/wake) — how `Streamsy.frontierStream`, `Projection.frontier`, and `followFrontier` work.
+- [Frontier streams guide](/docs/streams/frontier) — how `Streamsy.frontierStream`, `Projection.frontier`, and `followFrontier` work.

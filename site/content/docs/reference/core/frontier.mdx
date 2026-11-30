@@ -1,6 +1,6 @@
 ---
-title: Wake streams
-description: Reference for the wake stream members of the Streamsy namespace in @streamsy/core. A wake stream tells a client which source streams moved.
+title: Frontier streams
+description: Reference for the frontier stream members of the Streamsy namespace in @streamsy/core. A frontier stream tells a client which source streams moved, and how far a projection has read them.
 ---
 
 ```ts
@@ -9,9 +9,11 @@ import type { StreamRoute, Streams } from "@streamsy/core/protocol";
 import type { Context, Data, Schema, Stream } from "effect";
 ```
 
-A wake stream is a Durable State stream with one row for each source stream in a family. Each row holds the tail of its source after the last write, so a client follows one wake stream and reads only the sources that moved past its saved cursors. These members belong to the [`Streamsy`](/docs/reference/core/streamsy) namespace.
+A frontier row says how far a stream reflects a source. It lives in a frontier collection beside data rows, or in a frontier stream that holds nothing else. These members of the [`Streamsy`](/docs/reference/core/streamsy) namespace declare and read frontier streams.
 
-A wake declaration names no sources. `Projection.frontier` from `@streamsy/projection` writes the rows: it links one source stream to one wake stream. For a host that runs `Projection.frontier`, see [Projections on Cloudflare](/docs/servers/cloudflare/alarms#projections).
+A frontier stream is a Durable State stream with one [`Streamsy.Frontier`](/docs/reference/core/streamsy#streamsyfrontier-and-streamsyfrontier) row for each source stream in a family. A client follows one frontier stream and reads only the sources that moved past its saved cursors.
+
+A frontier stream declaration names no sources. `Projection.frontier` from `@streamsy/projection` writes the written tail of each source. The `frontier` option of a projection writes the offsets it accepted. See [Publish a frontier](/docs/projections/frontier). For a host that runs `Projection.frontier`, see [Projections on Cloudflare](/docs/servers/cloudflare/alarms#projections).
 
 ## Functions
 
@@ -23,7 +25,7 @@ import { Streamsy } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare function wake<Self>(): <
+declare function frontierStream<Self>(): <
   const Name extends string,
   const Template extends string,
   C extends StreamRoute.ParamCodecs,
@@ -33,10 +35,10 @@ declare function wake<Self>(): <
   options: { readonly params: C & StreamRoute.ExactTemplateParams<Template, C> },
 ) => Streamsy.StateClass<Self, Name, Template, C, Streamsy.FrontierStreamCollections>;
 // ---cut-after---
-same<typeof wake, typeof Streamsy.frontierStream>(true);
+same<typeof frontierStream, typeof Streamsy.frontierStream>(true);
 ```
 
-`wake` declares a wake stream class. It calls [`Streamsy.state`](/docs/reference/core/streamsy#streamsystate) with `frontierStreamCollections` as the collections, so the class has the normal State service, including `create`, `append`, `remove`, `read`, `follow`, and `collect`.
+`frontierStream` declares a frontier stream class. It calls [`Streamsy.state`](/docs/reference/core/streamsy#streamsystate) with `frontierStreamCollections` as the collections, so the class has the normal State service, including `create`, `append`, `remove`, `read`, `follow`, and `collect`.
 
 ```ts
 import { Schema } from "effect";
@@ -44,14 +46,14 @@ import { Streamsy } from "@streamsy/core";
 
 class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
   "App/UserFrontier",
-  "users/:user/wake",
+  "users/:user/frontier",
   {
     params: { user: Schema.String },
   },
 ) {}
 ```
 
-The rules for `name`, `template`, and `params` are the same as for [`Streamsy.json`](/docs/reference/core/streamsy#streamsyjson). A wake stream on another storage owner must exist before a projection appends to it, so that owner creates the wake stream when it starts.
+The rules for `name`, `template`, and `params` are the same as for [`Streamsy.json`](/docs/reference/core/streamsy#streamsyjson). A frontier stream on another storage owner must exist before a projection appends to it, so that owner creates the frontier stream when it starts.
 
 `frontierActions` compares each row offset with a saved cursor, so it assumes that the offsets of a source stream only grow. Do not create a stream again under the id of a removed or expired stream. The new stream starts at a lower offset, and a client with a saved cursor for the old stream skips its items.
 
@@ -72,17 +74,19 @@ declare function followFrontier<Self, P>(
 same<typeof followFrontier, typeof Streamsy.followFrontier>(true);
 ```
 
-`followFrontier` follows the wake stream `params` of `declaration` from `options.from`, and emits one `FrontierBatch` for each batch that it reads. It calls [`frontierActions`](#streamsyfrontieractions) on each batch and carries an open snapshot from one batch to the next. It reads no source stream.
+`followFrontier` follows the frontier stream `params` of `declaration` from `options.from`, and emits one `FrontierBatch` for each batch that it reads. It calls [`frontierActions`](#streamsyfrontieractions) on each batch and carries an open snapshot from one batch to the next. It reads no source stream.
 
-`followFrontier` reads `options.cursors` again for each batch, so you can update the map as you read the sources. Save each source cursor first and the wake cursor `offset` last. When the process stops between the two, the next run reads the same rows again, and `frontierActions` skips each source whose saved cursor already reaches the row offset.
+`followFrontier` reads `options.cursors` again for each batch, so you can update the map as you read the sources. Save each source cursor first and the frontier stream cursor `offset` last. When the process stops between the two, the next run reads the same rows again, and `frontierActions` skips each source whose saved cursor already reaches the row offset.
+
+`followFrontier` is for frontiers of Streamsy streams. Each `Dirty` item names a stream to read, so a frontier of another source, such as the replication slot that Postgres CDC records, has no stream behind it. Use `awaitFrontier` for such a frontier.
 
 ```ts
-// @filename: wake.ts
+// @filename: frontier.ts
 import { Schema } from "effect";
 import { Streamsy } from "@streamsy/core";
 export class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
   "App/UserFrontier",
-  "users/:user/wake",
+  "users/:user/frontier",
   {
     params: { user: Schema.String },
   },
@@ -90,7 +94,7 @@ export class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
 // @filename: index.ts
 // ---cut---
 import { Streamsy, type StreamId } from "@streamsy/core";
-import { UserFrontier } from "./wake.ts";
+import { UserFrontier } from "./frontier.ts";
 
 const cursors = new Map<StreamId, string>();
 const batches = Streamsy.followFrontier(UserFrontier, { user: "ann" }, { from: "-1", cursors });
@@ -116,7 +120,7 @@ declare function awaitFrontier<Self, P, C extends StreamAddress.Collections>(
 same<typeof awaitFrontier, typeof Streamsy.awaitFrontier>(true);
 ```
 
-Wait for the source row to reach the requested offset under core `compare`. `declaration` is a wake class or any State class with one `Streamsy.frontier` collection, found by schema identity; the other collections are read and skipped. Any other class throws a `RangeError`. The helper catches up before checking, respecting resets, removals and snapshot controls across history pages. It uses the wake service over local or remote storage. `AwaitFrontierOptions` is `Omit<Streamsy.FollowFrontierOptions, "cursors">`: pass `from` to resume after a saved wake cursor, plus any `Streams.FollowOptions` except `offset`. Without `from`, each call reads the wake stream from the start. A saved cursor skips earlier rows, so the target must be observed after that cursor. Callers choose their own `Effect.timeout`; a closed wake stream without a matching row leaves the wait pending. See [Accepted stream](/docs/projections/accepted).
+Wait for the source row to reach the requested offset under core `compare`. `declaration` is a frontier stream class or any State class with one `Streamsy.frontier` collection, found by schema identity; the other collections are read and skipped. Any other class throws a `RangeError`. The helper catches up before checking, respecting resets, removals and snapshot controls across history pages. It uses the stream service of `declaration` over local or remote storage. `AwaitFrontierOptions` is `Omit<Streamsy.FollowFrontierOptions, "cursors">`: pass `from` to resume after a saved cursor, plus any `Streams.FollowOptions` except `offset`. Without `from`, each call reads the stream from the start. A saved cursor skips earlier rows, so the target must be observed after that cursor. Callers choose their own `Effect.timeout`; a closed stream without a matching row leaves the wait pending. See [Publish a frontier](/docs/projections/frontier#wait-across-owners).
 
 ### `Streamsy.frontierActions`
 
@@ -133,7 +137,7 @@ declare function frontierActions(
 same<typeof frontierActions, typeof Streamsy.frontierActions>(true);
 ```
 
-`frontierActions` returns the actions for a batch of wake events. It reads no stream and changes none of its inputs. A client with its own HTTP reader decodes each page with [`FrontierMessage`](#streamsyfrontiermessage) and calls `frontierActions` directly. Pass the returned `snapshot` to the call for the next page.
+`frontierActions` returns the actions for a batch of frontier stream events. It reads no stream and changes none of its inputs. A client with its own HTTP reader decodes each page with [`FrontierMessage`](#streamsyfrontiermessage) and calls `frontierActions` directly. Pass the returned `snapshot` to the call for the next page.
 
 `frontierActions` applies these rules, in event order:
 
@@ -161,15 +165,15 @@ declare const frontierStreamCollections: {
 same<typeof frontierStreamCollections, typeof Streamsy.frontierStreamCollections>(true);
 ```
 
-`frontierStreamCollections` holds the only collection of every wake stream. Its State `type` is `stream`, and its key is the `stream` field of the row. A class from [`Streamsy.frontierStream`](#streamsyfrontierstream) has `frontierStreamCollections` as its `collections`.
+`frontierStreamCollections` holds the only collection of every frontier stream. Its State `type` is `stream`, and its key is the `stream` field of the row. A class from [`Streamsy.frontierStream`](#streamsyfrontierstream) has `frontierStreamCollections` as its `collections`.
 
 Each row is a [`Streamsy.Frontier`](/docs/reference/core/streamsy#streamsyfrontier-and-streamsyfrontier): the latest known state of a source stream.
 
-| Field    | Meaning                                                                                                   |
-| -------- | --------------------------------------------------------------------------------------------------------- |
-| `stream` | The id of the source stream. It is also the State key of the row                                          |
-| `offset` | A source position the writer vouches for: written in a source wake stream, accepted in an accepted stream |
-| `closed` | `true` when the source stream is closed. A row for an open stream leaves it out                           |
+| Field    | Meaning                                                                                                                                                      |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `stream` | The id of the source stream. It is also the State key of the row                                                                                             |
+| `offset` | A source position the writer vouches for: the written tail in a source frontier stream, or the accepted offset in a stream that the `frontier` option writes |
+| `closed` | `true` when the source stream is closed. A row for an open stream leaves it out                                                                              |
 
 A row lags its source by one projection pass, because only the projection writes the row. A write to the source alone writes no row.
 
@@ -199,7 +203,7 @@ type FrontierEvent = StreamAddress.CollectionsEvent<Streamsy.FrontierStreamColle
 same<FrontierEvent, Streamsy.FrontierEvent>(true);
 ```
 
-`FrontierEvent` is an item of a wake stream: a change to a `Streamsy.Frontier` row, or a State control message. See [`StreamAddress.CollectionsEvent`](/docs/reference/core/stream-address#streamaddresscollectionsevent).
+`FrontierEvent` is an item of a frontier stream: a change to a `Streamsy.Frontier` row, or a State control message. See [`StreamAddress.CollectionsEvent`](/docs/reference/core/stream-address#streamaddresscollectionsevent).
 
 ### `Streamsy.FrontierMessage`
 
@@ -217,7 +221,7 @@ declare const FrontierMessage: Schema.Codec<
 same<typeof FrontierMessage, typeof Streamsy.FrontierMessage>(true);
 ```
 
-`FrontierMessage` is the codec of a wake stream message: a `stream` change or a State control message. A client that reads raw JSON pages decodes each message with it, in place of a typed service.
+`FrontierMessage` is the codec of a frontier stream message: a `stream` change or a State control message. A client that reads raw JSON pages decodes each message with it, in place of a typed service.
 
 ```ts
 import { Schema } from "effect";
@@ -254,7 +258,7 @@ same<FrontierItem, Streamsy.FrontierItem>(true);
 same<typeof FrontierItem, typeof Streamsy.FrontierItem>(true);
 ```
 
-`FrontierItem` is an action for the consumer of a wake stream. The value `Streamsy.FrontierItem` holds a constructor for each tag, and `$is` and `$match`.
+`FrontierItem` is an action for the consumer of a frontier stream. The value `Streamsy.FrontierItem` holds a constructor for each tag, and `$is` and `$match`.
 
 | Tag        | Action                                                                   |
 | ---------- | ------------------------------------------------------------------------ |
@@ -281,7 +285,7 @@ interface FrontierBatch {
 same<FrontierBatch, Streamsy.FrontierBatch>(true);
 ```
 
-`FrontierBatch` holds the actions of a batch of the wake stream. [`followFrontier`](#streamsyfollowfrontier) emits one for each batch that it reads. `offset` is the `nextOffset` of that batch. Save it as the wake cursor after you handle every item. `upToDate` is `true` when the batch reached the tail of the wake stream.
+`FrontierBatch` holds the actions of a batch of the frontier stream. [`followFrontier`](#streamsyfollowfrontier) emits one for each batch that it reads. `offset` is the `nextOffset` of that batch. Save it as the frontier stream cursor after you handle every item. `upToDate` is `true` when the batch reached the tail of the frontier stream.
 
 ### `Streamsy.FollowFrontierOptions`
 
@@ -301,10 +305,10 @@ same<FollowFrontierOptions, Streamsy.FollowFrontierOptions>(true);
 
 `FollowFrontierOptions` holds the options of [`followFrontier`](#streamsyfollowfrontier). It takes the follow options of a stream, such as `retry`, with `from` in place of `offset`.
 
-| Field     | Meaning                                                                                     |
-| --------- | ------------------------------------------------------------------------------------------- |
-| `from`    | The saved wake cursor. The default is `-1`, which reads the wake stream from the start      |
-| `cursors` | The saved source cursors, by stream id. `followFrontier` reads the map again for each batch |
+| Field     | Meaning                                                                                      |
+| --------- | -------------------------------------------------------------------------------------------- |
+| `from`    | The saved frontier stream cursor. The default is `-1`, which reads the stream from the start |
+| `cursors` | The saved source cursors, by stream id. `followFrontier` reads the map again for each batch  |
 
 ### `Streamsy.FrontierActionsOptions`
 

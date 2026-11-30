@@ -113,7 +113,7 @@ declare const transactionWithCleanup: <R>(
 same<typeof transactionWithCleanup, typeof Commit.transactionWithCleanup>(true);
 ```
 
-`transactionWithCleanup` returns a [`transaction`](#committransaction) Commit that also runs `cleanup` during `Projection.forget` and `Projection.retire`. The callback receives the binding's checkpoint key and reads additional services from context. On a SQL host, use the storage owner's `SqlClient` for SQL that must join the transaction. The Commit supports `prepare` and accepted streams.
+`transactionWithCleanup` returns a [`transaction`](#committransaction) Commit that also runs `cleanup` during `Projection.forget` and `Projection.retire`. The callback receives the binding's checkpoint key and reads additional services from context. On a SQL host, use the storage owner's `SqlClient` for SQL that must join the transaction. The Commit supports `prepare` and frontier streams.
 
 - `Projection.forget` removes the checkpoint before it runs `cleanup`. For a routed binding, it also marks its route records forgotten when called with the bound declaration. An existing retirement tombstone stays in place. If a checkpoint for the binding exists after `cleanup`, including one that `cleanup` wrote, the transaction rolls back with a retryable `token-conflict`.
 - `Projection.retire` writes the tombstone and removes or closes the owned generation outputs before it runs `cleanup`. If the checkpoint already has a tombstone, it skips the tombstone write and runs output cleanup and `cleanup` again.
@@ -342,7 +342,7 @@ same<Pending<void>, Real.Pending<void>>(true);
 | `loaded`            | The record and the token that the runner loaded before it read the unit                                              |
 | `next`              | The record to save after the unit: the new offsets, and the state from before the unit                               |
 | `run`               | The Effect that runs the handler. It fails with `HandlerFailed`, and the runner unwraps the handler error from it    |
-| `generationOutputs` | Resolved generation-addressed outputs by name, including the accepted stream when it uses `Projection.perGeneration` |
+| `generationOutputs` | Resolved generation-addressed outputs by name, including the frontier stream when it uses `Projection.perGeneration` |
 
 To save the state, put the `encoded` field of a `Folded` or `Accumulated` result into `next` as `state`.
 

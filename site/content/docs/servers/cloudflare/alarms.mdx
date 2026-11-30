@@ -5,6 +5,8 @@ description: Run bounded work on a Durable Object when no request is in flight, 
 
 A Durable Object has one alarm slot. Streamsy shares it among wakeups. A wakeup reads its next deadline from committed state, and runs bounded, idempotent work when that deadline is due. The object runs due wakeups in an alarm turn.
 
+In Streamsy, wake always means that a host runs code at a deadline. A `Wakeup` and a [`Projection.wakeAt`](/docs/projections/process#timers) timer both wake. A stream of `{ stream, offset }` rows is a [frontier stream](/docs/streams/frontier), not a wake.
+
 ```ts
 import { Effect, Option } from "effect";
 import type { StorageFault } from "@streamsy/core";
@@ -85,8 +87,8 @@ The reconcile at acquisition closes the gap. It reads the deadlines from committ
 
 `ProjectionWakeup.attach(projection)` from `@streamsy/projection` returns the wakeup of an attached projection. It runs the same runner as `Projection.attach` on a process host. The object's own commits choose the bindings, and each alarm turn runs `Projection.run(binding, { limit })` for each binding with work:
 
-```ts include cloudflare-wake
-// @filename: wake-streams.ts
+```ts include cloudflare-frontier
+// @filename: frontier-streams.ts
 import { Streamsy } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
 import { Schema } from "effect";
@@ -100,13 +102,13 @@ export class Files extends Streamsy.json<Files>()(
 ) {}
 export class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
   "Docs/UserFrontier",
-  "users/:user/wake",
+  "users/:user/frontier",
   {
     params: { user: Schema.String },
   },
 ) {}
 export const filesFrontier = Projection.frontier({
-  id: "files-wake",
+  id: "files-frontier",
   params: { user: Schema.String, folderId: Schema.String },
   input: Files,
   output: UserFrontier,
@@ -118,7 +120,7 @@ import { Streamsy } from "@streamsy/core";
 import { CheckpointStore, Projection, ProjectionWakeup } from "@streamsy/projection";
 import { StreamsyObject } from "@streamsy/serve/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
-import { Files, UserFrontier, filesFrontier } from "./wake-streams.ts";
+import { Files, UserFrontier, filesFrontier } from "./frontier-streams.ts";
 
 export class FilesObject extends StreamsyObject.make({
   app: Layer.empty,
@@ -155,7 +157,7 @@ With `Projection.Registry.layer` in the object's `layer`, request handlers can c
 
 - `registry.schedule(bindingOrBindings)` — schedules one binding or an array of bindings for a single projection, arming the alarm once for the call.
 - `registry.retry(declarationOrBinding)` — makes failed or stopped marks due now and reconciles the alarm before returning.
-- `registry.rescan(projectionOrId, WakeClassOrStreamId)` — resets a trigger's stored cursor to `ZERO_OFFSET` and clears its stop (for use after a fold fix). The cursor reset survives eviction in both durability modes; ingested marks survive only with durable marks. A first attach already reads from the start, so a new family needs no rescan.
+- `registry.rescan(projectionOrId, FrontierClassOrStreamId)` — resets a trigger's stored cursor to `ZERO_OFFSET` and clears its stop (for use after a fold fix). The cursor reset survives eviction in both durability modes; ingested marks survive only with durable marks. A first attach already reads from the start, so a new family needs no rescan.
 
 See [Observe attached runners](/docs/projections/run#observe-attached-runners) and [Registry on a Durable Object](/docs/projections/run#registry-on-a-durable-object) for retry counts, status, and wait lifetimes.
 
@@ -163,10 +165,10 @@ See [Observe attached runners](/docs/projections/run#observe-attached-runners) a
 
 Pass `durable: false` to keep pending marks, binding backoff, and stops in private memory (with the same retry timing and isolation). They reset on eviction: timers lose their wake until the binding's next input, and a binding whose run had not finished before eviction stays late until its source receives another write.
 
-Only commits through this object's storage choose bindings. A projection with inputs on another object does not see their writes. To write a wake stream on another object, link that stream. See [Connect Durable Objects](/docs/servers/cloudflare/objects). For the projection itself, see [Attach](/docs/projections/run#attach) and [Commits](/docs/projections/commits).
+Only commits through this object's storage choose bindings. A projection with inputs on another object does not see their writes. To write a frontier stream on another object, link that stream. See [Connect Durable Objects](/docs/servers/cloudflare/objects). For the projection itself, see [Attach](/docs/projections/run#attach) and [Commits](/docs/projections/commits).
 
-## Wake streams and alarms
+## Frontier streams and alarms
 
-A wake stream and the alarm are different mechanisms. A [wake stream](/docs/streams/wake) is a Durable State stream that tells readers which source streams changed. The alarm is the host's scheduler for this object. Under `ProjectionWakeup.attach`, a `Projection.frontier` binding writes its wake rows in an alarm turn. A reader of the wake stream reads it as any State stream, on any host.
+A frontier stream and the alarm are different mechanisms. A [frontier stream](/docs/streams/frontier) is a Durable State stream that tells readers which source streams changed. The alarm is the host's scheduler for this object. Under `ProjectionWakeup.attach`, a `Projection.frontier` binding writes its frontier rows in an alarm turn. A reader of the frontier stream reads it as any State stream, on any host.
 
-Pass `triggers: [LocalFrontier]` to `ProjectionWakeup.attach` to request bindings from wake rows on this object. At acquisition, a provided trigger service whose owner differs from this object's storage owner dies with a `RangeError` naming the trigger: `ProjectionWakeup.attach` accepts only triggers on its own storage owner. An absent service or a matching owner keeps the local path. Use the process host, `Projection.attach`, for remote trigger followers. The normal append path reconciles the alarm, and unread trigger rows arm it on acquisition after an eviction. With durability enabled, ingestion commits the trigger cursor and pending marks together. See [Trigger streams](/docs/projections/run#trigger-streams) for request offsets and non-durable loss on eviction.
+Pass `triggers: [LocalFrontier]` to `ProjectionWakeup.attach` to request bindings from frontier rows on this object. At acquisition, a provided trigger service whose owner differs from this object's storage owner dies with a `RangeError` naming the trigger: `ProjectionWakeup.attach` accepts only triggers on its own storage owner. An absent service or a matching owner keeps the local path. Use the process host, `Projection.attach`, for remote trigger followers. The normal append path reconciles the alarm, and unread trigger rows arm it on acquisition after an eviction. With durability enabled, ingestion commits the trigger cursor and pending marks together. See [Trigger streams](/docs/projections/run#trigger-streams) for request offsets and non-durable loss on eviction.
