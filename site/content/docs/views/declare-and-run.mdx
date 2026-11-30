@@ -118,7 +118,7 @@ However, **`Projection.attach` and `ProjectionWakeup.attach` require every input
 
 When a circuit joins a shared/global stream or adds a binding-only parameter:
 
-- Run or follow known bindings explicitly with `Projection.run(circuit.at(params))` or `Projection.follow(circuit.at(params))`, or schedule them via `Projection.Registry` / wake triggers.
+- Run or follow known bindings explicitly with `Projection.run(circuit.at(params))` or `Projection.follow(circuit.at(params))`, or schedule them via `Projection.Registry` / frontier triggers.
 - Or, if you want automatic commit-driven attachment, colocate the inputs under streams that share the same route parameters.
 
 ## Choose a storage host

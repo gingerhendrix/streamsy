@@ -9,6 +9,9 @@ Use `View.local` to seed (with optional pre-engine seed filtering) and increment
 
 ## Publish frontier rows from `View.circuit`
 
-Add `Streamsy.frontier` to a fixed State output and set `frontier: true` on `View.circuit`. The circuit excludes input frontier collections from view relations and appends direct and forwarded source offsets after its derived rows in the same transaction and append, including units that only advance source offsets. An input that closes gets a row with `closed: true`, and a removed or expired input gets none. Set `frontier` to a frontier stream class in place of `true` to write the rows to that stream as part of the unit. (`View.live` does not emit frontier rows.) See [Publish frontier rows](https://streamsy.dev/docs/views/declare-and-run#publish-frontier-rows) and [Publish a frontier](https://streamsy.dev/docs/projections/frontier).
+`View.circuit` now supports the unified `frontier` option:
 
-With `frontier: true`, the row of a closed input that did not move is written again, with the same value, in each later unit. The row is an upsert, so readers see no change.
+- **`frontier: true`:** Add a `Streamsy.frontier` collection to a fixed State output. The circuit excludes input frontier collections from view relations and appends direct and forwarded source offsets after its derived rows in the same transaction and append, including units that only advance input offsets.
+- **`frontier: FrontierStream`:** Pass a frontier stream class (or `Projection.perGeneration` of it) in place of `true` to write frontier rows to a separate frontier stream as part of the unit.
+
+An input that closes emits a row with `closed: true` (under `frontier: true`, a closed input's row is upserted again on later units with the same value); a removed or expired input emits no row. (`View.live` does not emit frontier rows.) See [Publish frontier rows](https://streamsy.dev/docs/views/routing-and-frontiers#publish-frontier-rows) and [Publish a frontier](https://streamsy.dev/docs/projections/frontier).

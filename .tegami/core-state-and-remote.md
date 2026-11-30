@@ -9,16 +9,13 @@ packages:
 
 Set `strict: true` in `Streamsy.state` or `StreamAddress.state` options to keep failing undeclared collection changes with `DecodeFault`. See [Read and fold rows](https://streamsy.dev/docs/streams/durable-state#read-and-fold-rows).
 
-## Record source positions with `Streamsy.Frontier` and `Streamsy.Token`
+## Unified frontiers, confirmation tokens, and wake-to-frontier rename
 
-- **`Streamsy.Frontier` and `Streamsy.frontier`:** A frontier row, `{ stream, offset, closed? }`, says how far a stream reflects a source. Add `Streamsy.frontier` (`{ schema: Streamsy.Frontier, key: "stream" }`) to a State declaration's collections under any name to keep frontier rows beside data rows. `closed: true` marks a closed source, and a row for an open source leaves it out. `@streamsy/postgres-cdc`, projections with a `frontier` option, and `View.circuit` with a `frontier` option write these rows automatically.
+**Breaking change:** `Streamsy.WakeRow` is removed and wake streams are renamed to **frontier streams**—a State stream whose single `stream` collection is `Streamsy.frontier`. In Streamsy, "wake" now refers strictly to host deadline scheduling (`Wakeup`, `Projection.wakeAt`).
+
+- **`Streamsy.Frontier` and `Streamsy.frontier`:** A frontier row (`{ stream, offset, closed? }`) records how far a stream reflects an upstream source (`closed: true` marks a closed source). Add `Streamsy.frontier` (`{ schema: Streamsy.Frontier, key: "stream" }`) to any State declaration under any collection name to keep frontier rows beside data rows—`@streamsy/postgres-cdc`, projections with a `frontier` option, and `View.circuit` with a `frontier` option write them automatically.
 - **`Streamsy.Token` and `Streamsy.token`:** Use `Streamsy.token(address, appendResult)` after an append to return a `{ stream, offset }` confirmation token, and `Streamsy.Token` to declare it in a response schema.
-
-See [Frontier rows](https://streamsy.dev/docs/streams/durable-state#frontier-rows), [`Streamsy.Frontier`](https://streamsy.dev/docs/reference/core/streamsy#streamsyfrontier-and-streamsyfrontier), and [`Streamsy.Token`](https://streamsy.dev/docs/reference/core/streamsy#streamsytoken-and-streamsytoken).
-
-## Rename wake streams to frontier streams
-
-**Breaking change:** A wake stream holds frontier rows, so it is now a frontier stream: a State stream whose one `stream` collection is `Streamsy.frontier`. `Streamsy.WakeRow` is removed, and every wake stream export takes a frontier name. In Streamsy, wake now only means that a host runs code at a deadline, as in `Wakeup` and `Projection.wakeAt`.
+- **Renamed wake exports:**
 
 | Before (0.15)                                                | After (0.16)                                                                 |
 | ------------------------------------------------------------ | ---------------------------------------------------------------------------- |
@@ -48,11 +45,11 @@ class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
 yield * Streamsy.awaitFrontier(UserFrontier, params, { stream, offset });
 ```
 
-- **Stored streams:** The State `type` stays `stream`, so existing wake streams decode unchanged and no data migrates.
-- **Plain strings:** The `stream` and `offset` of a row decode as plain strings, not as the `StreamId` and `Offset` brands of `WakeRow`. A row with an offset that is not a Streamsy offset, such as a Postgres LSN, now decodes. `FrontierItem` still gives a branded `StreamId`.
-- **`awaitFrontier` on any State class:** `awaitFrontier` also accepts a State class with one `Streamsy.frontier` collection, found by schema identity, and skips the other collections. It throws a `RangeError` for any other class. `followFrontier` is for frontiers of Streamsy streams, because each `Dirty` item names a stream to read.
+- **Wire compatibility:** Stored State `type` remains `"stream"`, so existing wake streams decode unchanged with no data migration.
+- **Plain string fields:** `stream` and `offset` decode as plain strings rather than branded `StreamId`/`Offset`, so non-Streamsy offsets such as Postgres LSNs decode cleanly (`FrontierItem` still exposes a branded `StreamId`).
+- **`awaitFrontier` on any State class:** `awaitFrontier` accepts either a frontier stream or any State class with one `Streamsy.frontier` collection (skipping other collections), and throws `RangeError` otherwise. `followFrontier` remains for frontiers of Streamsy streams because each `Dirty` item names a stream to read.
 
-See [Frontier streams](https://streamsy.dev/docs/streams/frontier) and the [reference](https://streamsy.dev/docs/reference/core/frontier). `/docs/streams/wake` and `/docs/reference/core/wake` redirect there.
+See [Frontier rows](https://streamsy.dev/docs/streams/durable-state#frontier-rows), [Frontier streams](https://streamsy.dev/docs/streams/frontier), [`Streamsy.Frontier`](https://streamsy.dev/docs/reference/core/streamsy#streamsyfrontier-and-streamsyfrontier), [`Streamsy.Token`](https://streamsy.dev/docs/reference/core/streamsy#streamsytoken-and-streamsytoken), and the [frontier reference](https://streamsy.dev/docs/reference/core/frontier). `/docs/streams/wake` and `/docs/reference/core/wake` redirect there.
 
 ## Follow remote streams over SSE
 

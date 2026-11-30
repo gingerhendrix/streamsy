@@ -36,7 +36,7 @@ A `View.circuit` compiles one or more relational views into a single transaction
 4. Changed rows are coalesced into at most one upsert or delete per `(collection, key)` and appended to each generation-addressed output stream with `headers: { txid: unit.key }`.
 5. Operator state, plan metadata, output appends, and the input checkpoint commit together in the storage owner's transaction.
 
-If a unit produces no net row changes, nothing is appended to the output stream and the checkpoint still advances (unless `frontier: true` is enabled to publish [frontier rows](/docs/views/routing-and-frontiers#publish-frontier-rows)).
+If a unit produces no net row changes, nothing is appended to the output stream and the checkpoint still advances (unless a `frontier` option is configured to publish [frontier rows](/docs/views/routing-and-frontiers#publish-frontier-rows)).
 
 ## Quick example
 
@@ -91,7 +91,7 @@ Supported today:
 - Combining collections: equality `join`, `leftJoin`, and `concat`
 - Aggregating and ranking: `groupBy` (`View.count`, `View.sum`, `View.min`, `View.max`, `View.list`) and bounded `top`
 - Hierarchies: bounded ancestor `closure` with optional path values
-- Outputs and parameters: `View.routed` multi-stream fan-out, `frontier: true` progress rows, and `views: (params) => ({ ... })`
+- Outputs and parameters: `View.routed` multi-stream fan-out, `frontier` progress publishing, and `views: (params) => ({ ... })`
 
 Outside the current scope: `avg`, `distinct`, fact-stream folds (use `FoldByKey` first), dynamic parameters-as-data across bindings, and `old_value` on emitted upserts.
 

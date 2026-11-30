@@ -31,7 +31,7 @@ Limits in this first release:
 
 - One State stream for the whole publication.
 - Confirm a write by its `txid`. An LSN read after `COMMIT` confirms immediately on a quiet database, or waits for the next decoded commit when other WAL was written in between.
-- Frontier rows reach a derived stream only through a projection or a `View.circuit` with `frontier: true` (`View.live` has no frontier rows).
+- Frontier rows reach a derived stream only through a projection or `View.circuit` with a `frontier` option (`frontier: true` or a frontier stream class); `View.live` has no frontier rows.
 - Requires Postgres 15 or later (`failover: true` requires Postgres 17 or later); tested on Postgres 17 and Bun.
 
 See [Postgres CDC](https://streamsy.dev/docs/postgres-cdc) and [Postgres CDC reference](https://streamsy.dev/docs/reference/postgres-cdc).

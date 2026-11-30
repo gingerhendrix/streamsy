@@ -21,8 +21,8 @@ const host = Layer.mergeAll(
 ).pipe(Layer.provideMerge(BunStorage.layer(group, { client })));
 ```
 
-- **Postgres and MySQL:** `StateTable.migrate` now creates its tables on SQLite, Postgres, and MySQL (the SQLite DDL is unchanged). Key columns compare in byte order on every dialect so `list` pages match SQLite, and units lock the head row on Postgres and MySQL so concurrent syncs of one stream apply in turn. Postgres rejects NUL (`\u0000`) in collection names and keys; MySQL limits collection names to 64 code points and keys to 192 code points. Upserts past a dialect limit fail before writing with a non-retryable `ProjectionFault` (`invalid-record`), and `FoldByKey` checks rows before appending (`invalid-output`). See [Postgres and MySQL](https://streamsy.dev/docs/projections/state-table#postgres-and-mysql).
-- **Memory hosts:** Provide `StateTableBackend.layerMemory` over `MemoryStorage` (requires `CommitBoundary`, no `migrate` needed). Writes stay private to the owner's transaction until commit, rollback drops them, and `list` matches SQLite byte order. Reads and writes inside a unit must run on the unit's fiber. See [Memory hosts](https://streamsy.dev/docs/projections/state-table#memory-hosts).
+- **Postgres and MySQL:** `StateTable.migrate` now creates its tables on SQLite, Postgres, and MySQL (the SQLite DDL is unchanged). Key columns compare in byte order on every dialect so `list` pages match SQLite, and units lock the head row on Postgres and MySQL so concurrent syncs of one stream apply in turn. Postgres rejects NUL (`\u0000`) in collection names and keys; MySQL limits collection names to 64 code points and keys to 192 code points. Upserts past a dialect limit fail before writing with a non-retryable `ProjectionFault` (`invalid-record`), and `FoldByKey` checks rows before appending (`invalid-output`). See [Postgres](https://streamsy.dev/docs/storage/postgres#state-table-key-limits) and [MySQL](https://streamsy.dev/docs/storage/mysql#state-table-key-limits).
+- **Memory hosts:** Provide `StateTableBackend.layerMemory` over `MemoryStorage` (requires `CommitBoundary`, no `migrate` needed). Writes stay private to the owner's transaction until commit, rollback drops them, and `list` matches SQLite byte order. Reads and writes inside a unit must run on the unit's fiber. See [Memory storage](https://streamsy.dev/docs/storage/memory#projections-state-tables-and-views).
 
 See [`StateTableBackend`](https://streamsy.dev/docs/reference/projection/state-table#statetablebackend).
 
@@ -30,21 +30,18 @@ See [`StateTableBackend`](https://streamsy.dev/docs/reference/projection/state-t
 
 Call `StateTable.unit(table)` inside a `Projection.mapAccumBatch` handler under `Commit.transaction` (with or without `frontier: true`). It creates a missing unwrapped output, syncs the table, and returns `UnitRows`: `load` and `get` read the unit's own writes before stored rows, `upsert` and `remove` record one change per call with headers while skipping unchanged rows, and returning `changes()` lets the kernel append them with frontier rows in one append. See [Publish frontier rows from a fold](https://streamsy.dev/docs/projections/fold-by-key#publish-frontier-rows-from-a-fold) and [`StateTable.unit`](https://streamsy.dev/docs/reference/projection/state-table#statetableunit).
 
-## Publish frontier rows with one `frontier` option
+## Unified `frontier` option and `Projection.frontier`
 
-A projection publishes how far it has read each input with its `frontier` option. Each unit writes one `Streamsy.Frontier` row for each input that it moved, holding the offset the unit accepted. The value says where the rows go:
+Projections now publish how far they have read each input through one unified `frontier` option, replacing `accepted` and renaming `Projection.wake`.
 
-- **`frontier: true`** on `Projection.emit`, `Projection.mapAccum`, `Projection.mapAccumBatch` and `View.circuit` appends the rows to each fixed State output that declares a `Streamsy.frontier` collection, after the unit's rows in the same append. Units that emit no rows of their own still publish.
-- **`frontier: X`** on every projection kind and on `StateTable.define` writes the rows to the frontier stream `X`, or `Projection.perGeneration` of it, as part of the unit. A server can wait on it with `Streamsy.awaitFrontier`.
-- **Both:** on the emit kinds, a frontier stream can also be an ordinary output under `frontier: true`, as in `outputs: { rows: Doubled, progress: DoubledFrontier }, frontier: true`.
+Each unit writes one `Streamsy.Frontier` row for every input it advanced (with `closed: true` when an input closes, even if its offset did not move; removed or expired inputs emit no row) and forwards frontier rows from any State input that declares a `Streamsy.frontier` collection (keeping the greatest offset per source). Both modes require `Commit.transaction` or `Commit.producer`:
 
-Both forms write the same rows. An input that closes gets one row with `closed: true`, even when its offset did not move. A removed or expired input gets no row. A State input that declares a frontier collection has its frontier rows forwarded, before the rows of the direct inputs, keeping the greatest offset for each source in a unit. `StateTable.define(State, { frontier })` forwards the frontier rows of `State`. Both forms need `Commit.transaction` or `Commit.producer`. The compiler rejects `frontier: true` on `fold` and `process`, and a `RangeError` covers JavaScript callers.
+- **`frontier: true`** on `Projection.emit`, `Projection.mapAccum`, `Projection.mapAccumBatch`, and `View.circuit` appends frontier rows to every fixed State output declaring a `Streamsy.frontier` collection (including units with no data rows). Passing `frontier: true` to `fold` or `process` is rejected at compile time and throws `RangeError` at runtime.
+- **`frontier: FrontierStream`** on any projection kind and `StateTable.define` writes frontier rows to that frontier stream (or `Projection.perGeneration` of it) as part of the unit, ready to await with `Streamsy.awaitFrontier`. Emit kinds can also include a frontier stream in `outputs` under `frontier: true`.
 
-See [Publish a frontier](https://streamsy.dev/docs/projections/frontier) and [Frontier rows](https://streamsy.dev/docs/projections/outputs#frontier-rows). `/docs/projections/accepted` redirects to the new page.
+### Breaking changes
 
-## Replace `accepted` with `frontier`
-
-**Breaking change:** The `accepted` option is removed from every projection kind, `Projection.wake` and `StateTable.define`. Write `frontier: X` in its place. Passing `accepted` throws `RangeError("Projection <id>: accepted was removed. Use frontier: in its place.")`, and error messages say `frontier requires ...` in place of `accepted requires ...`.
+1. **`accepted` removed:** Replace `accepted: X` with `frontier: X` on every projection declaration and `StateTable.define`. Passing `accepted` throws `RangeError`, and validation errors now say `frontier requires ...`. Frontier streams also now receive forwarded frontier rows from State inputs (previously `accepted` held only direct input offsets). The private output name remains `@streamsy/accepted` so in-flight producer retries stay idempotent across upgrades.
 
 ```ts
 // Before
@@ -56,12 +53,7 @@ Projection.fold({ inputs, frontier: TotalsFrontier, commit: Commit.transaction, 
 StateTable.define(Synced, { frontier: SyncedFrontier });
 ```
 
-- **Forwarded rows:** A frontier stream now also gets the frontier rows of a State input that declares a frontier collection. Before, an accepted stream held only the rows of the direct inputs.
-- **Producer retries:** The private output name of the frontier stream stays `@streamsy/accepted`, so a unit that retries across the upgrade does not append its row twice.
-
-## Rename `Projection.wake` to `Projection.frontier`
-
-**Breaking change:** `Projection.wake` is now `Projection.frontier`, and `Projection.WakeOutput` is now `Projection.FrontierStream`, the type of a frontier stream class. `triggers` takes `FrontierStream<{}>` classes.
+2. **`Projection.wake` renamed to `Projection.frontier`:** `Projection.WakeOutput` is now `Projection.FrontierStream`, and `triggers` accepts `FrontierStream<{}>` classes. `Projection.frontier` keeps its existing checkpoints, producer positions, and stored rows, still deletes rows for removed/expired sources, does not forward State input frontiers, and no longer accepts an `accepted` option.
 
 ```ts
 // Before
@@ -76,4 +68,4 @@ const filesFrontier = Projection.frontier({
 });
 ```
 
-`Projection.frontier` is shorthand for the `frontier` option on a projection with no handler, with two differences. It still deletes the row of a removed or expired source, so triggers clear their outputs, and it does not forward the frontier rows of a State source. It no longer takes an `accepted` option, so it cannot publish its row to a second stream. Its checkpoints, producer positions and stored rows are unchanged. See [Write rows](https://streamsy.dev/docs/streams/frontier#write-rows).
+See [Publish a frontier](https://streamsy.dev/docs/projections/frontier), [Frontier rows](https://streamsy.dev/docs/projections/outputs#frontier-rows), and [Write rows](https://streamsy.dev/docs/streams/frontier#write-rows). `/docs/projections/accepted` redirects to `/docs/projections/frontier`.
