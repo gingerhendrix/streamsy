@@ -348,3 +348,49 @@ it.live("keeps ordinary circuit output and the relation plan hash when the optio
     ]);
   }).pipe(Effect.provide(host)),
 );
+
+class Progress extends Streamsy.wake<Progress>()(
+  "Views/FrontierProgress",
+  "views/frontier/progress",
+  {
+    params: {},
+  },
+) {}
+
+const value = (stream: string, at: string) => ({
+  type: "stream",
+  key: stream,
+  value: { stream, offset: at },
+  headers: { operation: "upsert" },
+});
+
+it.live("writes forwarded and direct frontier rows to a frontier stream", () =>
+  Effect.gen(function* () {
+    yield* create;
+    yield* (yield* Progress).create({});
+    const { offset } = yield* (yield* Events).append({}, [{ action: "set", id: "a", score: 3 }]);
+    yield* Projection.run(first);
+    const head = yield* (yield* Rows).head({});
+
+    const bound = View.circuit({
+      ...definition,
+      id: "circuit-frontier-stream",
+      output: Projection.perGeneration(Plain, "generation"),
+      frontier: Progress,
+    }).at({});
+
+    yield* (yield* Plain).create({ generation: 1 });
+    yield* Projection.run(bound);
+
+    expect((yield* (yield* Progress).collect({})).items).toEqual([
+      value(events.id, offset),
+      value(rows.id, head.nextOffset),
+    ]);
+    expect(
+      Array.filter(
+        (yield* (yield* Plain).collect({ generation: 1 })).items,
+        StreamAddress.isUpsert,
+      ),
+    ).toEqual([expect.objectContaining({ type: "row", value: { id: "a", score: 6 } })]);
+  }).pipe(Effect.provide(memoryHost(Streamsy.group(Events, Rows, Results, Plain, Progress)))),
+);

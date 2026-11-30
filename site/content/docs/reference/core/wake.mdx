@@ -93,20 +93,22 @@ const batches = Streamsy.followWake(UserWake, { user: "ann" }, { from: "-1", cur
 ```ts
 // ---cut-start---
 import type { Context, Effect } from "effect";
-import { Streamsy, type FollowFailure, type StreamId } from "@streamsy/core";
+import { Streamsy, type FollowFailure, type StreamAddress } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare function awaitWake<Self, P>(
-  declaration: Context.Key<Self, Streamsy.Api<P, Streamsy.WakeEvent>>,
+declare function awaitWake<Self, P, C extends StreamAddress.Collections>(
+  declaration: Context.Key<Self, Streamsy.Api<P, StreamAddress.CollectionsEvent<C>>> & {
+    readonly collections: C;
+  },
   params: P,
-  target: { readonly stream: StreamId; readonly offset: string },
+  target: { readonly stream: string; readonly offset: string },
   options?: Streamsy.AwaitWakeOptions,
 ): Effect.Effect<void, FollowFailure, Self>;
 // ---cut-after---
 same<typeof awaitWake, typeof Streamsy.awaitWake>(true);
 ```
 
-Wait for the source row to reach the requested offset under core `compare`. The helper catches up before checking, respecting resets, removals and snapshot controls across history pages. It uses the wake service over local or remote storage. `AwaitWakeOptions` is `Omit<Streamsy.FollowWakeOptions, "cursors">`: pass `from` to resume after a saved wake cursor, plus any `Streams.FollowOptions` except `offset`. Without `from`, each call reads the wake stream from the start. A saved cursor skips earlier rows, so the target must be observed after that cursor. Callers choose their own `Effect.timeout`; a closed wake stream without a matching row leaves the wait pending. See [Accepted stream](/docs/projections/accepted).
+Wait for the source row to reach the requested offset under core `compare`. `declaration` is a wake class or any State class with one `Streamsy.frontier` collection, found by schema identity; the other collections are read and skipped. Any other class throws a `RangeError`. The helper catches up before checking, respecting resets, removals and snapshot controls across history pages. It uses the wake service over local or remote storage. `AwaitWakeOptions` is `Omit<Streamsy.FollowWakeOptions, "cursors">`: pass `from` to resume after a saved wake cursor, plus any `Streams.FollowOptions` except `offset`. Without `from`, each call reads the wake stream from the start. A saved cursor skips earlier rows, so the target must be observed after that cursor. Callers choose their own `Effect.timeout`; a closed wake stream without a matching row leaves the wait pending. See [Accepted stream](/docs/projections/accepted).
 
 ### `Streamsy.wakeActions`
 

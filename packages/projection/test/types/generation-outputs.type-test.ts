@@ -28,7 +28,7 @@ const process = Projection.process({
   ...declaration,
   id: "typed-generation-process",
   outputs: { numbers: output, state },
-  accepted,
+  frontier: accepted,
   commit: Commit.transaction,
   process: (batch, unit, { outputs }) => {
     const checks: [
@@ -95,8 +95,8 @@ Projection.process({
   ...declaration,
   id: "generation-accepted-overlap",
   params: { ...declaration.params, epoch: Schema.FiniteFromString },
-  // @ts-expect-error an accepted generation param cannot also come from projection params
-  accepted,
+  // @ts-expect-error a frontier stream generation param cannot also come from projection params
+  frontier: accepted,
   commit: Commit.transaction,
   process: () => Effect.void,
 });
@@ -104,8 +104,8 @@ Projection.process({
 Projection.process({
   ...declaration,
   id: "generation-accepted-json",
-  // @ts-expect-error accepted still requires a wake class
-  accepted: output,
+  // @ts-expect-error a frontier stream still requires a wake class
+  frontier: output,
   commit: Commit.transaction,
   process: () => Effect.void,
 });
@@ -123,10 +123,18 @@ class Wake extends Streamsy.wake<Wake>()("G1Types/Wake", "g1/wake/:workspace", {
 }) {}
 
 export const wake = Projection.wake({
+  id: "generation-wake",
+  params: declaration.params,
+  input: Facts,
+  output: Wake,
+});
+
+Projection.wake({
   id: "generation-wake-accepted",
   params: declaration.params,
   input: Facts,
   output: Wake,
+  // @ts-expect-error Projection.wake has no second frontier stream
   accepted,
 });
 

@@ -24,7 +24,7 @@ Projection.process({ ...definition, commit: Commit.transaction });
 
 Projection.process({ ...definition, outputs: {}, commit: Commit.transaction });
 
-Projection.process({ ...definition, accepted: Accepted, commit: Commit.transaction });
+Projection.process({ ...definition, frontier: Accepted, commit: Commit.transaction });
 
 Projection.process({
   ...definition,

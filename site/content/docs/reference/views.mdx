@@ -153,17 +153,18 @@ declare function circuit<
   O extends Projection.PerGeneration<Input, string, string>,
   HE = never,
   HR = never,
+  W extends Projection.FrontierOutput | true | undefined = undefined,
 >(definition: {
   readonly id: string;
   readonly generation?: number;
   readonly params: C;
   readonly retry?: CircuitDeclaration<C, { output: V }, { output: O }, HE, HR>["retry"];
-  readonly frontier?: true;
+  readonly frontier?: W;
   readonly maxAffectedKeys?: number;
   readonly wakeAt?: (unit: Unit<StreamRoute.Params<NoInfer<C>>>) => void | WakeAt;
   readonly output: O;
   readonly views: V | ((params: ParameterExpressions<NoInfer<C>>) => V);
-}): CircuitDeclaration<C, { output: V }, { output: O }, HE, HR>;
+}): CircuitDeclaration<C, { output: V }, { output: O }, HE, HR, Projection.FrontierServices<W>>;
 
 // Multiple outputs form
 declare function circuit<
@@ -172,22 +173,23 @@ declare function circuit<
   const O extends Readonly<Record<string, Projection.PerGeneration<Input, string, string>>>,
   HE = never,
   HR = never,
+  W extends Projection.FrontierOutput | true | undefined = undefined,
 >(definition: {
   readonly id: string;
   readonly generation?: number;
   readonly params: C;
   readonly retry?: CircuitDeclaration<C, V, O, HE, HR>["retry"];
-  readonly frontier?: true;
+  readonly frontier?: W;
   readonly maxAffectedKeys?: number;
   readonly wakeAt?: (unit: Unit<StreamRoute.Params<NoInfer<C>>>) => void | WakeAt;
   readonly outputs: O;
   readonly views: V | ((params: ParameterExpressions<NoInfer<C>>) => V);
-}): CircuitDeclaration<C, V, O, HE, HR>;
+}): CircuitDeclaration<C, V, O, HE, HR, Projection.FrontierServices<W>>;
 ```
 
 Compiles the declared views and returns a [`Declaration`](/docs/reference/projection/declarations#declaration) backed by `Projection.process` and a transactional cleanup commit.
 
-`frontier: true` [publishes reflected input offsets](/docs/views/routing-and-frontiers#publish-frontier-rows) after view rows in the same append.
+`frontier: true` [publishes reflected input offsets](/docs/views/routing-and-frontiers#publish-frontier-rows) after view rows in the same append. A wake class in `frontier` gets the same rows as an [accepted stream](/docs/projections/accepted), written by `Projection.process`.
 
 Declaration-time checks:
 

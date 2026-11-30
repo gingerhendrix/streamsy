@@ -3,7 +3,7 @@ title: Command streams
 description: Append requests to a stream, perform them in a process projection and wait for an accepted receipt.
 ---
 
-A command stream records requests as ordinary stream items. A process projection performs each request. Its `accepted` stream publishes the input offset it has committed, and the client waits for that receipt with `Streamsy.awaitWake`.
+A command stream records requests as ordinary stream items. A process projection performs each request. Its accepted stream, set with `frontier`, publishes the input offset it has committed, and the client waits for that receipt with `Streamsy.awaitWake`.
 
 Use this pattern when the caller and the worker run independently. The [runnable command stream example](/docs/examples/command-stream) uses a local SQLite result row as the effect. It needs no server or network service.
 
@@ -11,11 +11,11 @@ Use this pattern when the caller and the worker run independently. The [runnable
 
 Give each request a caller key. The example uses `Projection.decide` over a fold of requested keys to append a key only once. A repeated key returns the existing input offset and waits for its receipt. Keys identify the original request: reusing a key with different content does not replace the request. Choose a key retention policy before using this small fold state for a large ledger.
 
-The worker is a `Projection.process` declaration with `commit: Commit.transaction` and `accepted: Accepted`. It inserts the result under a unique request key. The result row, checkpoint and accepted row commit together on the same SQL owner. A failed transaction leaves none of those writes committed.
+The worker is a `Projection.process` declaration with `commit: Commit.transaction` and `frontier: Accepted`. It inserts the result under a unique request key. The result row, checkpoint and accepted row commit together on the same SQL owner. A failed transaction leaves none of those writes committed.
 
 An accepted row is a receipt for **input progress**. It is keyed by source stream id and holds the accepted offset; it is not a separate business result for every command. One unit can accept several commands with one row. Put business outcomes in a result table or result stream. A worker that records a rejection and returns successfully has also accepted that request.
 
-`accepted` requires `Commit.transaction` or `Commit.producer`. For an external effect, use the [effects pattern](/docs/projections/effects) with destination idempotency, then record an explicit result fact. An input receipt alone cannot make an external call atomic with a checkpoint.
+A frontier stream requires `Commit.transaction` or `Commit.producer`. For an external effect, use the [effects pattern](/docs/projections/effects) with destination idempotency, then record an explicit result fact. An input receipt alone cannot make an external call atomic with a checkpoint.
 
 ## Wake the worker
 

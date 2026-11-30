@@ -16,7 +16,7 @@ import { createOutput } from "../outputs.ts";
 import { TransactionGenerationOutputs } from "../per-generation.ts";
 import { detailsOf, load, retire, settle, type Result as TransactionResult } from "./internal.ts";
 
-import { inherit, withPrepare, withAccepted } from "./range.ts";
+import { inherit, withPrepare, withFrontier } from "./range.ts";
 import {
   requireRouteRecords,
   RoutedOutputs,
@@ -268,7 +268,7 @@ export const transaction: TransactionCommit<TransactionResult, CheckpointStore |
             return yield* Effect.void;
           }),
       }),
-    ).pipe(withAccepted),
+    ).pipe(withFrontier),
     { [TransactionCommitTypeId]: true as const },
   );
 

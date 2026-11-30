@@ -117,7 +117,7 @@ for (const [name, construct] of constructors) {
 }
 
 test("StateTable.define rejects a legacy version in its options", () => {
-  const options = { accepted: undefined, version: 3 };
+  const options = { frontier: undefined, version: 3 };
   const allowed = { ...options, version: undefined };
   const table = StateTable.define(Wake, allowed);
 
@@ -288,4 +288,14 @@ Projection.process({
   // @ts-expect-error a stream cannot require a parameter absent from the projection
   inputs: { wrong },
   process: () => Effect.void,
+});
+
+test("StateTable.define rejects the removed accepted option", () => {
+  const options = { accepted: Wake };
+  const table = StateTable.define(Wake);
+
+  // @ts-expect-error accepted was removed; use frontier.
+  expect(() => StateTable.define(Wake, options)).toThrow(
+    new RangeError(`Projection ${table.id}: accepted was removed. Use frontier: in its place.`),
+  );
 });

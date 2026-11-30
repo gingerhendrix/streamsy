@@ -33,7 +33,7 @@ const definition = {
   id: "accepted-fold",
   params: { id: Schema.String },
   inputs: { input: Input },
-  accepted: Accepted,
+  frontier: Accepted,
   state: { schema: Schema.Finite, initial: 0 },
   fold: (state: number, { item }: { item: number }) => state + item,
 };
@@ -155,7 +155,7 @@ layer(host)((it) => {
         id: "accepted-process",
         params: { id: Schema.String },
         inputs: { input: Input },
-        accepted: Accepted,
+        frontier: Accepted,
         commit: Commit.transaction,
         process: (batch) =>
           Effect.sync(() => {
@@ -174,7 +174,7 @@ layer(host)((it) => {
   it.effect("StateTable writes accepted rows in the table transaction", () =>
     Effect.gen(function* () {
       const params = { id: "case-6" };
-      const table = StateTable.define(Rows, { accepted: Accepted }).at(params);
+      const table = StateTable.define(Rows, { frontier: Accepted }).at(params);
       yield* StateTable.migrate(yield* SqlClient.SqlClient);
       const rows = yield* Rows;
       yield* rows.create(params);
@@ -207,7 +207,7 @@ layer(host)((it) => {
         id: "accepted-batch",
         params: { id: Schema.String },
         inputs: { a: Input.at(a), b: Input.at(b) },
-        accepted: Accepted,
+        frontier: Accepted,
         outputs: { rows: Rows },
         commit: Commit.transaction,
         state: { schema: Schema.Finite, initial: 0 },
@@ -247,7 +247,7 @@ layer(host)((it) => {
         id: "failed-handler",
         params: { id: Schema.String },
         inputs: { input: Input },
-        accepted: Accepted,
+        frontier: Accepted,
         commit: Commit.transaction,
         process: () => Effect.fail("handler failed"),
       }).at(params);
@@ -259,7 +259,7 @@ layer(host)((it) => {
 });
 
 describe("accepted declaration validation", () => {
-  const message = "accepted requires Commit.transaction or Commit.producer";
+  const message = "frontier requires Commit.transaction or Commit.producer";
   test("rejects the fold default, checkpoint, atLeastOnce, custom and unsupported compensation", () => {
     // @ts-expect-error JavaScript callers still get the runtime validation backstop
     expect(() => Projection.fold(definition)).toThrow(message);
@@ -292,18 +292,18 @@ describe("accepted declaration validation", () => {
         id: "cycle",
         params: { id: Schema.String },
         inputs: { wake: Accepted },
-        accepted: Accepted,
+        frontier: Accepted,
         commit: Commit.transaction,
         process: () => Effect.void,
       }),
-    ).toThrow("An accepted stream may not name an input stream");
+    ).toThrow("A frontier stream may not name an input stream");
   });
   test("checks fixed input aliases against the resolved accepted address at bind time", () => {
     const projection = Projection.process({
       id: "fixed-cycle",
       params: { id: Schema.String },
       inputs: { wake: Accepted.at(fixedParams) },
-      accepted: Accepted,
+      frontier: Accepted,
       commit: Commit.transaction,
       process: () => Effect.void,
     });
@@ -318,11 +318,11 @@ describe("accepted declaration validation", () => {
         params: { id: Schema.String },
         inputs: { input: Input },
         outputs: { "@streamsy/accepted": Rows },
-        accepted: Accepted,
+        frontier: Accepted,
         commit: Commit.transaction,
         emit: () => ({}),
       }),
-    ).toThrow("Output name @streamsy/accepted is reserved for accepted");
+    ).toThrow("Output name @streamsy/accepted is reserved for the frontier stream");
   });
   test("rejects accepted params absent from the projection", () => {
     expect(() =>
@@ -331,10 +331,10 @@ describe("accepted declaration validation", () => {
         params: {},
         inputs: {},
         // @ts-expect-error accepted params must be projection params
-        accepted: Accepted,
+        frontier: Accepted,
         commit: Commit.transaction,
         process: () => Effect.void,
       }),
-    ).toThrow("accepted parameter id must be a projection parameter");
+    ).toThrow("frontier parameter id must be a projection parameter");
   });
 });

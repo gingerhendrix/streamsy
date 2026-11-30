@@ -9,7 +9,7 @@
  * wake stream on another owner must exist first: its owner creates it at start.
  * The typed service is the normal State service.
  */
-import { Data, Effect, Option, Schema, Stream, type Context } from "effect";
+import { Array, Data, Effect, Option, Record, Schema, Stream, type Context } from "effect";
 import { compare } from "../offset/index.ts";
 import { StreamId } from "../schema/index.ts";
 import { Frontier, frontier } from "./frontier.ts";
@@ -242,19 +242,65 @@ export function followWake<Self, P>(
   );
 }
 
+/** A State class: a service key that also lists its collections. */
+export type FrontierSource<Self, P, C extends StreamAddress.Collections> = Context.Key<
+  Self,
+  Api<P, StreamAddress.CollectionsEvent<C>>
+> & { readonly collections: C };
+
+/** The name of the collection declared with `Streamsy.frontier`, found by schema identity. */
+const frontierCollection = (collections: StreamAddress.Collections): string => {
+  const names = Array.filter(
+    Record.keys(collections),
+    (name) => collections[name]?.schema === Frontier && collections[name]?.key === "stream",
+  );
+
+  const [name] = names;
+
+  if (name === undefined || names.length > 1)
+    throw new RangeError("awaitWake requires a State class with one Streamsy.frontier collection");
+
+  return name;
+};
+
 /**
- * Wait until a wake row for `stream` reaches `offset`. Works with local and
- * remote services. Callers choose their own timeout. Removed source ids must
- * not be reused; a new generation needs a new wake stream or a State reset.
- * Without `options.from`, each call reads the wake history from the start.
+ * Wait until the frontier row for `stream` reaches `offset`. `declaration` is a
+ * wake stream or any State class with one `Streamsy.frontier` collection; the
+ * other collections are read and skipped. Works with local and remote
+ * services. Callers choose their own timeout. Removed source ids must not be
+ * reused; a new generation needs a new stream or a State reset. Without
+ * `options.from`, each call reads the history from the start.
  */
-export const awaitWake = <Self, P>(
-  declaration: Context.Key<Self, Api<P, WakeEvent>>,
+export const awaitWake = <Self, P, C extends StreamAddress.Collections>(
+  declaration: FrontierSource<Self, P, C>,
   params: P,
-  target: { readonly stream: StreamId; readonly offset: string },
+  target: { readonly stream: string; readonly offset: string },
   options: AwaitWakeOptions = {},
-): Effect.Effect<void, Streams.FollowFailure, Self> =>
-  followWake(declaration, params, { ...options, cursors: new Map() }).pipe(
+): Effect.Effect<void, Streams.FollowFailure, Self> => {
+  const type = frontierCollection(declaration.collections);
+  const stream = StreamId.make(target.stream);
+  const { from, ...follow } = options;
+
+  return Stream.unwrap(
+    Effect.map(Effect.service(declaration), (service) =>
+      service.follow(params, { ...follow, offset: from }).pipe(
+        Stream.mapAccum(
+          (): ReadonlySet<StreamId> | undefined => undefined,
+          (snapshot, batch) => {
+            // Controls apply to the whole State stream; only frontier rows are wake rows.
+            const events = Array.filter(
+              batch.items,
+              (event): event is WakeEvent => StreamAddress.isControl(event) || event.type === type,
+            );
+
+            const next = wakeActions(events, { cursors: new Map(), snapshot });
+
+            return [next.snapshot, [{ items: next.items, upToDate: batch.upToDate }]] as const;
+          },
+        ),
+      ),
+    ),
+  ).pipe(
     Stream.mapAccum(
       () => Option.none<string>(),
       (observed, batch) => {
@@ -263,11 +309,11 @@ export const awaitWake = <Self, P>(
         for (const item of batch.items) {
           if (
             WakeItem.$is("Reset")(item) ||
-            (WakeItem.$is("Removed")(item) && item.stream === target.stream) ||
-            (WakeItem.$is("Snapshot")(item) && !item.streams.has(target.stream))
+            (WakeItem.$is("Removed")(item) && item.stream === stream) ||
+            (WakeItem.$is("Snapshot")(item) && !item.streams.has(stream))
           )
             current = Option.none();
-          else if (WakeItem.$is("Dirty")(item) && item.stream === target.stream)
+          else if (WakeItem.$is("Dirty")(item) && item.stream === stream)
             current = Option.some(item.offset);
         }
 
@@ -283,3 +329,4 @@ export const awaitWake = <Self, P>(
     Stream.runHead,
     Effect.flatMap((found) => (Option.isSome(found) ? Effect.void : Effect.never)),
   );
+};

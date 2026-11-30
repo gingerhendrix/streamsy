@@ -524,3 +524,50 @@ baseIt.live("awaitWake forwards a saved wake cursor and follow options", () =>
     expect(observed).not.toHaveProperty("from");
   }).pipe(Effect.provide(MemoryStorage.layer(streams))),
 );
+
+class Reflected extends Streamsy.state<Reflected>()("Wake/Reflected", "users/:user/reflected", {
+  params: { user: Schema.String },
+  collections: {
+    row: { schema: Schema.Struct({ id: Schema.String }), key: "id" },
+    position: Streamsy.frontier,
+  },
+}) {}
+
+baseIt.live("awaitWake waits on the frontier collection of any State class", () =>
+  Effect.gen(function* () {
+    const reflected = yield* Reflected;
+    const params = { user: "ann" };
+    const lsn = "00000000016B6C50";
+    yield* reflected.create(params);
+
+    const waiting = yield* Streamsy.awaitWake(Reflected, params, {
+      stream: "slot",
+      offset: lsn,
+    }).pipe(Effect.forkScoped);
+
+    // A data row keyed like the source is not a frontier row.
+    yield* reflected.append(
+      params,
+      DurableState.changes(Reflected.at(params), {}, [DurableState.upsert("row", { id: "slot" })]),
+    );
+    expect(waiting.pollUnsafe()).toBeUndefined();
+    yield* reflected.append(
+      params,
+      DurableState.changes(Reflected.at(params), {}, [
+        DurableState.upsert("position", { stream: "slot", offset: lsn }),
+      ]),
+    );
+    yield* Fiber.join(waiting).pipe(Effect.timeout("2 seconds"));
+  }).pipe(Effect.provide(MemoryStorage.layer(Streamsy.group(Reflected)))),
+);
+
+baseIt("awaitWake requires a State class with one frontier collection", () => {
+  class Plain extends Streamsy.state<Plain>()("Wake/Plain", "plain", {
+    params: {},
+    collections: { row: { schema: Schema.Struct({ id: Schema.String }), key: "id" } },
+  }) {}
+
+  expect(() => Streamsy.awaitWake(Plain, {}, { stream: "slot", offset: "1" })).toThrow(
+    new RangeError("awaitWake requires a State class with one Streamsy.frontier collection"),
+  );
+});

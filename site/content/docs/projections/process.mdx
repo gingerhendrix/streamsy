@@ -69,7 +69,7 @@ A due unit has `unit.due: Some(recordedTime)`. With no new input, every slice is
 empty and `unit.ranges` is `{}`. If input arrives after the deadline, one unit
 contains both the items and `unit.due`. Input before the deadline runs normally,
 with `unit.due: None`, and its result replaces or clears the timer. A deadline can
-still run after every input has closed. A due unit contributes no `accepted` row.
+still run after every input has closed. A due unit contributes no frontier row.
 
 Use the recorded `unit.due` to decide what is due. Reading `Clock` is useful for a
 late policy, but must not change which effects a pinned retry repeats. The unit

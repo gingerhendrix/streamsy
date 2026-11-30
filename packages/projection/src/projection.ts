@@ -61,6 +61,10 @@ export { createOutputs } from "./outputs.ts";
 
 export { wake, type WakeOutput } from "./wake.ts";
 
+export type { FrontierOutput } from "./frontier.ts";
+
+export type { FrontierServices } from "./declaration.ts";
+
 export {
   Registry,
   type RegistryApi,

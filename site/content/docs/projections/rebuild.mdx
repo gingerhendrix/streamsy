@@ -7,7 +7,7 @@ Choose an in-place rebuild if readers can use a partial stream during replay or 
 
 ## Prepare the inputs and outputs
 
-Keep the input history needed for a full replay. Retain the old outputs and checkpoints through your rollback window. Use `Projection.perGeneration` on every derived output, including `accepted` if you publish it. Pick a fresh generation number so the new addresses start empty and open. If you add the wrappers to an existing projection, raise `generation` in the same deployment. [Generation-addressed outputs](/docs/projections/outputs#generation-addressed-outputs).
+Keep the input history needed for a full replay. Retain the old outputs and checkpoints through your rollback window. Use `Projection.perGeneration` on every derived output, including a `frontier` stream if you publish one. Pick a fresh generation number so the new addresses start empty and open. If you add the wrappers to an existing projection, raise `generation` in the same deployment. [Generation-addressed outputs](/docs/projections/outputs#generation-addressed-outputs).
 
 Prepare new output addresses before you start the upgraded process. An attachment can begin replay at startup. If the old declaration used a `version` other than `1`, follow the [version migration](/docs/projections/checkpoints#migrate-a-declaration-that-set-version) to keep the old streams serving through cutover.
 

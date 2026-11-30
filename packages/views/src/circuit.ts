@@ -1,5 +1,5 @@
 import { Array, Effect, Order, Predicate, Record, Schema } from "effect";
-import { DurableState, isStreamsFault } from "@streamsy/core";
+import { DurableState, isStreamsFault, type Streamsy } from "@streamsy/core";
 import { Streams, StreamsWriter, type StreamRoute } from "@streamsy/core/protocol";
 import {
   CheckpointStore,
@@ -150,13 +150,26 @@ type WithParameters<C extends StreamRoute.ParamCodecs, V> =
   | V
   | ((params: ParameterExpressions<NoInfer<C>>) => V);
 
-type Common<C extends StreamRoute.ParamCodecs, V extends ViewMap, O extends OutputMap, HE, HR> = {
+/** `true`, a frontier stream, or no frontier. */
+type FrontierOption = Projection.FrontierOutput | true | undefined;
+
+type Common<
+  C extends StreamRoute.ParamCodecs,
+  V extends ViewMap,
+  O extends OutputMap,
+  HE,
+  HR,
+  W extends FrontierOption = undefined,
+> = {
   readonly id: string;
   readonly generation?: number;
   readonly params: C;
   readonly retry?: CircuitDeclaration<C, V, O, HE, HR>["retry"];
-  /** Publish reflected input offsets on fixed State outputs with a frontier collection. */
-  readonly frontier?: true;
+  /**
+   * Publish reflected input offsets as frontier rows. `true` appends them to each fixed State
+   * output with a frontier collection; a frontier stream gets them as part of the unit.
+   */
+  readonly frontier?: W;
   /** Maximum distinct affected relation keys per unit, including intermediate changes. */
   readonly maxAffectedKeys?: number;
   /** Return a wake request after the unit, or void to clear the deadline. */
@@ -169,7 +182,8 @@ type SingleDefinition<
   O extends Output,
   HE,
   HR,
-> = Common<C, { output: V }, { output: O }, HE, HR> & {
+  W extends FrontierOption = undefined,
+> = Common<C, { output: V }, { output: O }, HE, HR, W> & {
   readonly output: O & (InvalidParams<NoInfer<C>, O> extends never ? unknown : never);
   readonly outputs?: never;
   readonly views: WithParameters<C, V & Fits<V, NoInfer<O>> & ValidInputs<NoInfer<C>, V>>;
@@ -181,7 +195,8 @@ type MultiDefinition<
   O extends OutputMap,
   HE,
   HR,
-> = Common<C, V, O, HE, HR> & {
+  W extends FrontierOption = undefined,
+> = Common<C, V, O, HE, HR, W> & {
   readonly output?: never;
   readonly outputs: O & {
     readonly [K in keyof O]: InvalidParams<NoInfer<C>, O[K]> extends never ? O[K] : never;
@@ -307,12 +322,29 @@ const commit = Commit.transactionWithCleanup((key) =>
   ),
 );
 
-export interface CircuitBinding<V extends ViewMap, O extends OutputMap> extends ProjectionKey {
+type CircuitStreams<V extends ViewMap, O extends OutputMap> = ReturnType<
+  ReturnType<typeof Projection.process<StreamRoute.ParamCodecs, InputsOf<V>, O>>["at"]
+>["streams"];
+
+type StreamServices<S> =
+  S extends Readonly<Record<string, Streamsy.Address<unknown, infer R>>> ? R : never;
+
+export interface CircuitBinding<
+  V extends ViewMap,
+  O extends OutputMap,
+  FR = never,
+> extends ProjectionKey {
   readonly inputs: { readonly [name: string]: ReturnType<InputsOf<V>[string]["at"]> };
   readonly state: undefined;
-  readonly streams: ReturnType<
-    ReturnType<typeof Projection.process<StreamRoute.ParamCodecs, InputsOf<V>, O>>["at"]
-  >["streams"];
+  // Both carry the same services, so a runner infers the outputs and the frontier stream.
+  readonly streams: Readonly<
+    Record<string, Streamsy.Address<unknown, StreamServices<CircuitStreams<V, O>> | FR>>
+  >;
+  /** The frontier stream of `frontier: X`. */
+  readonly accepted?: Streamsy.Address<
+    Streamsy.WakeEvent,
+    StreamServices<CircuitStreams<V, O>> | FR
+  >;
   readonly commit: Commit.TransactionCommit<
     void | WakeAt,
     CheckpointStore | Transaction | ViewBackend
@@ -334,7 +366,8 @@ export interface CircuitDeclaration<
   O extends OutputMap,
   HE = never,
   HR = never,
-> extends Declaration<C, CircuitBinding<V, O>, HE, HR> {}
+  FR = never,
+> extends Declaration<C, CircuitBinding<V, O, FR>, HE, HR> {}
 
 /** A group of views is one transactional Projection.process declaration. */
 export function circuit<
@@ -343,9 +376,10 @@ export function circuit<
   O extends Output,
   HE = never,
   HR = never,
+  W extends FrontierOption = undefined,
 >(
-  definition: SingleDefinition<C, V, O, HE, HR>,
-): CircuitDeclaration<C, { output: V }, { output: O }, HE, HR>;
+  definition: SingleDefinition<C, V, O, HE, HR, W>,
+): CircuitDeclaration<C, { output: V }, { output: O }, HE, HR, Projection.FrontierServices<W>>;
 
 export function circuit<
   C extends StreamRoute.ParamCodecs,
@@ -353,10 +387,13 @@ export function circuit<
   const O extends OutputMap,
   HE = never,
   HR = never,
->(definition: MultiDefinition<C, V, O, HE, HR>): CircuitDeclaration<C, V, O, HE, HR>;
+  W extends FrontierOption = undefined,
+>(
+  definition: MultiDefinition<C, V, O, HE, HR, W>,
+): CircuitDeclaration<C, V, O, HE, HR, Projection.FrontierServices<W>>;
 
 export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
-  definition: Common<C, ViewMap, OutputMap, HE, HR> &
+  definition: Common<C, ViewMap, OutputMap, HE, HR, FrontierOption> &
     (
       | {
           readonly output: Output;
@@ -369,7 +406,7 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
           readonly outputs: OutputMap;
         }
     ),
-): CircuitDeclaration<C, ViewMap, OutputMap, HE, HR> {
+): CircuitDeclaration<C, ViewMap, OutputMap, HE, HR, unknown> {
   const parameterized = Predicate.isFunction(definition.views);
 
   const refs = Record.map(definition.params, (_codec, name) => parameterReference(name));
@@ -382,7 +419,14 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
   const { frontier, ...processDefinition } = definition;
   const { output: singleOutput } = definition;
   const routedOutputs = singleOutput === undefined ? definition.outputs : { output: singleOutput };
-  const frontiers = frontier === true ? validateFrontier(routedOutputs, commit) : undefined;
+
+  // `true` is written by the circuit's own appends. Projection.process writes a frontier stream.
+  const frontiers =
+    frontier === true
+      ? validateFrontier(true, { commit, params: definition.params, outputs: routedOutputs })
+      : undefined;
+
+  const frontierStream = frontier === true ? undefined : frontier;
 
   const resolveViews = <V extends Views | ViewMap>(value: WithParameters<C, V>): V =>
     Predicate.isFunction(value) ? value(params) : value;
@@ -495,6 +539,10 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
   // SAFETY: route parameters were checked by the public overloads and the runtime walk.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Restore the checked output map at the Projection boundary.
   const checkedOutputs = routedOutputs as ProjectionRoutes["outputs"];
+  // SAFETY: the public overloads checked the frontier stream's params and add its services to
+  // the binding; Projection.process validates the stream at build and writes it in each unit.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The inner declaration does not carry the stream's services; CircuitBinding does.
+  const checkedFrontier = frontierStream as undefined;
 
   return Projection.process<
     C,
@@ -512,6 +560,7 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
     void | WakeAt
   >({
     ...processDefinition,
+    frontier: checkedFrontier,
     inputs: checkedInputs,
     outputs: checkedOutputs,
     commit,

@@ -1,13 +1,13 @@
 /* oxlint-disable anti-slop/no-unknown-returns -- Only the implementation signature is erased; callers see the checked generic overload above it. */
 import type { Effect } from "effect";
-import type { AcceptedOutput } from "./accepted.ts";
+import type { FrontierOutput } from "./frontier.ts";
 import type { Commit, TransactionCommit } from "./commit.ts";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import type { Slices } from "./batch.ts";
 import {
   build,
-  type AcceptedServices,
-  type AcceptedResult,
+  type FrontierServices,
+  type FrontierResult,
   type Common,
   type Inputs,
   type Addresses,
@@ -64,13 +64,13 @@ export function process<
   Prepared = void,
   PE = never,
   PR = never,
-  W extends AcceptedOutput | undefined = undefined,
+  W extends FrontierOutput | undefined = undefined,
   HE = never,
   HR = never,
   A = void,
 >(
   definition: Common<C, I, W, HE, HR> &
-    Committing<AcceptedResult<TimerResult<A>, W>, P, Q> & {
+    Committing<FrontierResult<TimerResult<A>, W>, P, Q> & {
       readonly outputs?: never;
       readonly prepare?: (
         batch: Slices<Addresses<I>>,
@@ -91,7 +91,7 @@ export function process<
   P,
   Q | PR,
   never,
-  AcceptedServices<W>,
+  FrontierServices<W>,
   HE,
   HR
 >;
@@ -105,13 +105,13 @@ export function process<
   Prepared = void,
   PE = never,
   PR = never,
-  W extends AcceptedOutput | undefined = undefined,
+  W extends FrontierOutput | undefined = undefined,
   HE = never,
   HR = never,
   A = void,
 >(
   definition: Common<C, I, W, HE, HR> &
-    Committing<AcceptedResult<TimerResult<A>, W>, never, Q> & {
+    Committing<FrontierResult<TimerResult<A>, W>, never, Q> & {
       readonly commit: TransactionBrand;
       readonly outputs: O & OutputsWithin<C, O>;
       readonly prepare?: (
@@ -136,7 +136,7 @@ export function process<
     never,
     Q | PR,
     never,
-    AcceptedServices<W>,
+    FrontierServices<W>,
     HE,
     HR
   >

@@ -22,7 +22,7 @@ const projection = Projection.fold({
   id: "accepted-worker",
   params: { id: Schema.String },
   inputs: { source: Source },
-  accepted: Accepted,
+  frontier: Accepted,
   commit: Commit.transaction,
   state: { schema: Schema.Finite, initial: 0 },
   fold: (sum, entry) => sum + entry.item,

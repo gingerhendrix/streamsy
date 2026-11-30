@@ -15,7 +15,7 @@ const bound = Projection.fold({
   id: "types",
   params: { id: Schema.String },
   inputs: { source: Source },
-  accepted: Accepted,
+  frontier: Accepted,
   commit: Commit.transaction,
   state: { schema: Schema.Finite, initial: 0 },
   fold: (state, entry) => state + entry.item,
@@ -36,7 +36,7 @@ Projection.process({
   inputs: {},
   commit: Commit.transaction,
   // @ts-expect-error accepted params retain their decoded type
-  accepted: Accepted,
+  frontier: Accepted,
   process: () => Effect.void,
 });
 
@@ -46,7 +46,7 @@ Projection.process({
   inputs: {},
   commit: Commit.transaction,
   // @ts-expect-error accepted requires wake collections
-  accepted: Source,
+  frontier: Source,
   process: () => Effect.void,
 });
 
@@ -55,7 +55,7 @@ Projection.fold({
   id: "missing-commit",
   params: { id: Schema.String },
   inputs: { source: Source },
-  accepted: Accepted,
+  frontier: Accepted,
   state: { schema: Schema.Finite, initial: 0 },
   fold: (state) => state,
 });
@@ -64,7 +64,7 @@ Projection.fold({
   id: "wrong-commit",
   params: { id: Schema.String },
   inputs: { source: Source },
-  accepted: Accepted,
+  frontier: Accepted,
   // @ts-expect-error checkpoint does not publish accepted rows
   commit: Commit.checkpoint,
   state: { schema: Schema.Finite, initial: 0 },

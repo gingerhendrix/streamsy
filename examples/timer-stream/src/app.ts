@@ -12,7 +12,7 @@ export const fire = Projection.process({
   params: {},
   inputs: { timers: Timers },
   outputs: { fired: Fired },
-  accepted: Accepted,
+  frontier: Accepted,
   commit: Commit.transaction,
   process: (batch, unit, { outputs }) =>
     Effect.gen(function* () {

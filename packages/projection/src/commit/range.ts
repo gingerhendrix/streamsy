@@ -13,7 +13,7 @@ export const isPinned = (commit: object): boolean =>
 export const inherit = <A extends object>(source: object, target: A): A => {
   if (supportsPrepare(source)) withPrepare(target);
 
-  if (supportsAccepted(source)) withAccepted(target);
+  if (supportsFrontier(source)) withFrontier(target);
 
   return isPinned(source) ? pin(target) : extend(target);
 };
@@ -26,10 +26,11 @@ export const withPrepare = <A extends object>(commit: A): A =>
 export const supportsPrepare = (commit: object): boolean =>
   PrepareKey in commit && commit[PrepareKey] === true;
 
-const AcceptedKey = Symbol.for("@streamsy/projection/internal/Accepted");
+/** Marks a Commit that writes output batches, which both frontier destinations need. */
+const FrontierKey = Symbol.for("@streamsy/projection/internal/Frontier");
 
-export const withAccepted = <A extends object>(commit: A): A =>
-  Object.defineProperty(commit, AcceptedKey, { value: true });
+export const withFrontier = <A extends object>(commit: A): A =>
+  Object.defineProperty(commit, FrontierKey, { value: true });
 
-export const supportsAccepted = (commit: object): boolean =>
-  AcceptedKey in commit && commit[AcceptedKey] === true;
+export const supportsFrontier = (commit: object): boolean =>
+  FrontierKey in commit && commit[FrontierKey] === true;

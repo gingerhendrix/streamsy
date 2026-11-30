@@ -240,7 +240,7 @@ for (const commit of [Commit.transaction, Commit.producer]) {
           ...declaration,
           id: "g1-empty",
           outputs: { numbers: output, legacy: Numbers.at({ ...params, rev: 9 }) },
-          accepted,
+          frontier: accepted,
           commit,
           emit: () => ({}),
         }).at(params);
@@ -352,7 +352,7 @@ layer(host)((it) => {
         generation: bound.generation,
         commit: transaction,
         outputs: { numbers: output },
-        accepted,
+        frontier: accepted,
         process: () =>
           Effect.gen(function* () {
             expect((yield* target.head(address)).nextOffset).toBe(ZERO_OFFSET);
@@ -540,7 +540,7 @@ test("generation bindings preserve output collision checks and propagate codec f
     Projection.emit({
       ...config,
       outputs: { output: accepted },
-      accepted,
+      frontier: accepted,
     }).at(params),
   ).toThrow("Two outputs may not name the same stream");
 
@@ -577,7 +577,7 @@ test("runtime callers cannot bind a parameter from two sources", () => {
       ...config,
       outputs: {},
       // @ts-expect-error the overlap check applies to the accepted route too
-      accepted,
+      frontier: accepted,
     }),
   ).toThrow("Generation-bound parameter epoch must not be a projection parameter");
 });

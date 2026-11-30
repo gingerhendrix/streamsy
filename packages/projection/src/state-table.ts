@@ -1,6 +1,6 @@
-import { validateAccepted } from "./accepted.ts";
+import { RawCollections, rejectAccepted, validateFrontier } from "./frontier.ts";
 import type { WakeOutput } from "./wake.ts";
-import type { AcceptedServices, OneWithin } from "./declaration.ts";
+import type { FrontierServices, OneWithin } from "./declaration.ts";
 import { Array, Effect, Option, Predicate, Schema } from "effect";
 import type { SqlClient, SqlError } from "effect/sql";
 import {
@@ -254,6 +254,7 @@ export interface Bound<C extends StreamAddress.Collections, R> {
   readonly params: Record<string, string>;
   /** The State stream, read as stored JSON text. */
   readonly inputs: { readonly state: Streamsy.Address<string, R> };
+  /** The frontier stream from `define`'s `frontier` option, if any. */
   readonly accepted?: Streamsy.Address<Streamsy.WakeEvent, R>;
   readonly commit: typeof Commit.transaction;
   readonly process: (
@@ -433,17 +434,29 @@ export function define<
   W extends WakeOutput | undefined = undefined,
 >(
   state: State<Codecs, C, R>,
-  options: { readonly accepted?: W & OneWithin<Codecs, W> } = {},
-): Declaration<Codecs, C, R | AcceptedServices<W>> {
+  options: {
+    /**
+     * A frontier stream that gets one row for the State stream at each applied offset, and the
+     * frontier rows that the State stream carries.
+     */
+    readonly frontier?: W & OneWithin<Codecs, W>;
+  } = {},
+): Declaration<Codecs, C, R | FrontierServices<W>> {
   const id = `state-table/${state.key}`;
   rejectProjectionVersion(id, options);
-  validateAccepted(options.accepted, state.paramCodecs, [state.template], Commit.transaction);
+  rejectAccepted(id, options);
+
+  validateFrontier(options.frontier, {
+    commit: Commit.transaction,
+    params: state.paramCodecs,
+    inputTemplates: [state.template],
+  });
 
   // `declare` gives the identity and the param encoding. The input and `parse` are set
   // below, because `declare` types its inputs without their schema services.
   const declaration = declare(
     { id, params: state.paramCodecs, inputs: {} },
-    ({ decoded, ...key }): Bound<C, R | AcceptedServices<W>> => {
+    ({ decoded, ...key }): Bound<C, R | FrontierServices<W>> => {
       const address = state.at(decoded);
 
       // Keep the same State stream and service, but retain raw JSON for schema-independent apply.
@@ -452,12 +465,15 @@ export function define<
         codec: Schema.String,
       });
 
-      const accepted = options.accepted?.at(decoded);
+      // Hidden, so that a frontier stream forwards the frontier rows of the raw State stream.
+      Object.defineProperty(raw, RawCollections, { value: state.collections });
+
+      const accepted = options.frontier?.at(decoded);
 
       if (accepted?.id === address.id)
-        throw new RangeError("An accepted stream may not name an input stream");
+        throw new RangeError("A frontier stream may not name an input stream");
 
-      const bound: Bound<C, R | AcceptedServices<W>> = {
+      const bound: Bound<C, R | FrontierServices<W>> = {
         ...key,
         accepted,
         inputs: { state: raw },

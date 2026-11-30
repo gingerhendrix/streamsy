@@ -240,6 +240,7 @@ test("frontier rejects a Commit that does not write outputs", () => {
 
 test("frontier rejects routed outputs at build", () => {
   expect(() =>
+    // @ts-expect-error Projection.process cannot set frontier: true.
     Projection.process({
       ...common,
       id: "routed-frontier",

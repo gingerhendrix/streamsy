@@ -1,5 +1,9 @@
-import { acceptedOutput, acceptedResult } from "./accepted.ts";
-import { frontierOutputs, frontierResult } from "./frontier.ts";
+import {
+  frontierOutputs,
+  frontierResult,
+  frontierStreamResult,
+  unitFrontiers,
+} from "./frontier.ts";
 /* oxlint-disable typescript/no-misused-spread -- CheckpointRecord and Range are Schema.Struct plain data records. */
 import { Array, Clock, Effect, Option, Record } from "effect";
 import {
@@ -249,18 +253,16 @@ const step = Effect.fn("Projection.pass")(function* <
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The kernel adds outputs while retaining the handler's encoded state.
       const handled = value as Settled;
 
+      // One set of rows for either destination: `frontier: true` or a frontier stream.
+      const rows = unitFrontiers(projection.inputs, unit, batch, before.record.closed);
+
       const withFrontier =
-        frontier === undefined
-          ? handled
-          : frontierResult(handled, frontier, projection.inputs, unit, batch);
+        frontier === undefined ? handled : frontierResult(handled, frontier, rows);
 
       const enriched =
         projection.accepted === undefined
           ? withFrontier
-          : acceptedResult(
-              withFrontier,
-              acceptedOutput(projection.accepted, projection.inputs, unit, before.record.closed),
-            );
+          : frontierStreamResult(withFrontier, projection.accepted, rows);
 
       // SAFETY: only the two built-in output Commit strategies consume this enriched result.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The encoded state and original output batches are retained by the adapter.

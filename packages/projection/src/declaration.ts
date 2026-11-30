@@ -4,8 +4,12 @@ import { Array, Option, Record, Schema, type Effect, type Schedule } from "effec
 import { type Streamsy } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import { resolveOutputs, type RoutedMap, type Services } from "./outputs.ts";
-import { validateAccepted, type AcceptedOutput } from "./accepted.ts";
-import { FrontierOutputs, validateFrontier } from "./frontier.ts";
+import {
+  FrontierOutputs,
+  rejectAccepted,
+  validateFrontier,
+  type FrontierOutput,
+} from "./frontier.ts";
 import type { WakeAt } from "./wake-at.ts";
 import { supportsPrepare } from "./commit/range.ts";
 import * as Commit from "./commit.ts";
@@ -130,9 +134,11 @@ export const bindAtGeneration = <C extends StreamRoute.ParamCodecs, Bound>(
   generation: number,
 ): Bound | undefined => declaration[BindGeneration]?.(params, generation);
 
-export type AcceptedServices<W> = W extends AcceptedOutput ? Services<{ accepted: W }> : never;
+/** The services of a frontier stream. `frontier: true` and no frontier need none. */
+export type FrontierServices<W> = W extends FrontierOutput ? Services<{ frontier: W }> : never;
 
-export type AcceptedResult<Result, W> = W extends AcceptedOutput
+/** A frontier stream adds an output batch, so the Commit sees an output-writing result. */
+export type FrontierResult<Result, W> = W extends FrontierOutput
   ? Result extends Commit.Folded<infer A>
     ? Commit.Accumulated<A, {}>
     : Result extends WakeAt
@@ -170,8 +176,12 @@ export interface Common<
   readonly generation?: number;
   readonly params: C;
   readonly inputs: I & Within<C, I>;
-  /** Publish accepted input offsets in this wake stream as part of each unit. */
-  readonly accepted?: W & OneOutputWithin<C, W>;
+  /**
+   * Publish the input offsets each unit accepted as frontier rows. `true` appends them to each
+   * fixed State output with a frontier collection; a frontier stream gets them as part of the
+   * unit. `true` is only allowed on the emit kinds.
+   */
+  readonly frontier?: W & OneOutputWithin<C, W>;
 }
 
 /** Decoded params, keyed by name. */
@@ -356,11 +366,10 @@ export const rejectProjectionVersion = (id: string, definition: object): void =>
 
 /** Public constructors check all mapped types before this shared binding boundary. */
 export interface BuildDefinition extends Omit<
-  Common<StreamRoute.ParamCodecs, Inputs, AcceptedOutput | undefined, any, any>,
-  "accepted"
+  Common<StreamRoute.ParamCodecs, Inputs, FrontierOutput | true | undefined, any, any>,
+  "frontier"
 > {
-  readonly accepted?: AcceptedOutput | undefined;
-  readonly frontier?: true;
+  readonly frontier?: true | FrontierOutput | undefined;
   readonly commit?: Commit.Commit<any, never, any>;
   readonly state?: StateDefinition<any, any, any>;
   readonly outputs?: RoutedMap;
@@ -398,9 +407,20 @@ export const build = (
   definition: BuildDefinition,
 ): Declaration<StreamRoute.ParamCodecs, Built, any, any> => {
   rejectProjectionVersion(definition.id, definition);
+  rejectAccepted(definition.id, definition);
   const commit = definition.commit ?? Commit.checkpoint;
   const outputs = definition.outputs ?? {};
-  const frontier = definition.frontier === true ? validateFrontier(outputs, commit) : undefined;
+  const stream = definition.frontier === true ? undefined : definition.frontier;
+
+  const frontier = validateFrontier(definition.frontier, {
+    commit,
+    params: definition.params,
+    outputs,
+    inputTemplates: Array.map(
+      Array.filter(Record.values(definition.inputs), isDeclaration),
+      (input) => input.template,
+    ),
+  });
 
   if (frontier !== undefined && (kind === "fold" || kind === "process"))
     throw new RangeError(
@@ -418,17 +438,6 @@ export const build = (
     }
   }
 
-  validateAccepted(
-    definition.accepted,
-    definition.params,
-    Array.map(
-      Array.filter(Record.values(definition.inputs), isDeclaration),
-      (input) => input.template,
-    ),
-    commit,
-    Record.keys(outputs),
-  );
-
   if (definition.prepare !== undefined && !supportsPrepare(commit))
     throw new RangeError("prepare requires Commit.transaction");
 
@@ -438,7 +447,7 @@ export const build = (
 
     const { streams, accepted, generationOutputs, routed, handlerOutputs } = resolveOutputs(
       outputs,
-      definition.accepted,
+      stream,
       decoded,
       key,
       inputs,

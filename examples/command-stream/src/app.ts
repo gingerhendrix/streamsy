@@ -27,7 +27,7 @@ export const perform = Projection.process({
   id: "perform-commands",
   params: {},
   inputs: { commands: Commands },
-  accepted: Accepted,
+  frontier: Accepted,
   commit: Commit.transaction,
   process: (batch) =>
     Effect.gen(function* () {

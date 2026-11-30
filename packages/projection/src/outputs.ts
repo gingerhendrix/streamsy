@@ -18,7 +18,7 @@ import { Streams, StreamsWriter } from "@streamsy/core/protocol";
 import type { ResolvedOutput } from "./commit/internal.ts";
 import type { InputMap } from "./batch.ts";
 import { ProjectionFault } from "./fault.ts";
-import { acceptedKey, type AcceptedOutput } from "./accepted.ts";
+import { acceptedKey, type FrontierOutput } from "./frontier.ts";
 import {
   GenerationOutputs,
   generationBinding,
@@ -53,11 +53,12 @@ export type Services<O extends RoutedMap> = {
   [K in keyof O]: AddressOf<O[K]> extends Streamsy.Address<any, infer R> ? R : never;
 }[keyof O];
 
-/** Resolve ordinary and accepted outputs with the same parameter sources. */
+/** Resolve ordinary outputs and the frontier stream with the same parameter sources. */
 type Address = Streamsy.Address<any, any>;
 
 interface ResolvedBindings {
   readonly streams: Record<string, Address>;
+  /** The frontier stream, written under the private output name `acceptedKey`. */
   readonly accepted: Address | undefined;
   readonly generationOutputs: ReadonlyMap<string, { readonly shared: boolean }>;
   readonly routed: ReadonlyMap<string, RoutedDefinition<Streamsy.Any["Identifier"]>>;
@@ -69,7 +70,7 @@ interface ResolvedBindings {
 
 export const resolveOutputs = (
   outputs: RoutedMap,
-  acceptedOutput: AcceptedOutput | undefined,
+  frontierStream: FrontierOutput | undefined,
   params: DecodedParams,
   key: ProjectionKey,
   inputs: InputMap,
@@ -102,7 +103,7 @@ export const resolveOutputs = (
     }),
   );
 
-  const accepted = acceptedOutput === undefined ? undefined : resolve(acceptedKey, acceptedOutput);
+  const accepted = frontierStream === undefined ? undefined : resolve(acceptedKey, frontierStream);
 
   const addresses =
     accepted === undefined ? Record.values(streams) : [...Record.values(streams), accepted];

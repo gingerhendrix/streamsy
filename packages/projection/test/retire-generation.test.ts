@@ -446,7 +446,7 @@ layer(host)((it) => {
             numbers: output,
             plain: Numbers.at({ workspace: "plain", rev: 1 }),
           },
-          accepted: Projection.perGeneration(Accepted, "epoch", { shared: true }),
+          frontier: Projection.perGeneration(Accepted, "epoch", { shared: true }),
           commit: Commit.transaction,
           emit: ({ item }) => ({ numbers: [item.n] }),
         });

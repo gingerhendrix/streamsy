@@ -91,7 +91,7 @@ See [Declare streams](/docs/streams/declare) and [Accepted stream](/docs/project
 
 ### Fire projection
 
-`fire` is a `Projection.process` declaration with `inputs: { timers: Timers }`, `outputs: { fired: Fired }`, `accepted: Accepted`, and `commit: Commit.transaction`. Each pass does three things on the transaction's `SqlClient`:
+`fire` is a `Projection.process` declaration with `inputs: { timers: Timers }`, `outputs: { fired: Fired }`, `frontier: Accepted`, and `commit: Commit.transaction`. Each pass does three things on the transaction's `SqlClient`:
 
 1. Applies incoming `Timers` events to `due_timers`, including Durable State control messages (`reset`, `snapshot-start`, and `snapshot-end` using the `seen` column to drop rows absent from a snapshot).
 2. If `unit.due` is `Option.some`, queries all rows due through `unit.due.value`, appends their fired facts to `outputs.fired`, deletes one-shots, and advances cron rows strictly past `now`.
@@ -103,7 +103,7 @@ export const fire = Projection.process({
   params: {},
   inputs: { timers: Timers },
   outputs: { fired: Fired },
-  accepted: Accepted,
+  frontier: Accepted,
   commit: Commit.transaction,
   process: (batch, unit, { outputs }) =>
     Effect.gen(function* () {

@@ -19,7 +19,7 @@ A table indexes a State stream whoever writes it: a plain append, an HTTP client
 | `inputs`     | One input, `state`, which is the State stream            |
 | Commit       | `Commit.transaction`                                     |
 
-`define` accepts an optional `{ accepted: AcceptedClass }` to publish accepted offsets and adds no collection. See [Accepted stream](/docs/projections/accepted). `table.at(params)` gives the bound table. A runner takes it as a bound projection, and it also has the reads and `sync`.
+`define` accepts an optional `{ frontier: AcceptedClass }` to publish accepted offsets and adds no collection. See [Accepted stream](/docs/projections/accepted). `table.at(params)` gives the bound table. A runner takes it as a bound projection, and it also has the reads and `sync`.
 
 ```ts
 // @filename: streams.ts

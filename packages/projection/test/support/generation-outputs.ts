@@ -53,7 +53,7 @@ export const numbers = <R>(
     id: "g1-numbers",
     generation,
     outputs: { numbers: output },
-    accepted,
+    frontier: accepted,
     commit,
     emit: ({ item }) => (fail ? Effect.fail(failedHandler) : { numbers: [item.n] }),
   });

@@ -334,7 +334,7 @@ layer(Protocol.bind(sqlite, Streamsy.group(Input, Accepted)).pipe(Layer.provideM
         const timer = Projection.process({
           ...definition,
           commit: Commit.transaction,
-          accepted: Accepted,
+          frontier: Accepted,
           process: (_batch, unit) =>
             Effect.succeed(Projection.wakeAt(Option.isNone(unit.due) ? 100 : 200)),
         }).at({});

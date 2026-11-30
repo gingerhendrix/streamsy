@@ -731,7 +731,7 @@ it.live("sorts a mixed retirement by output and id and cleans routes in that ord
         ARoute: outputs.out,
         plain: Numbers.at(plainParams),
       },
-      accepted,
+      frontier: accepted,
       process: (batch, _unit, { outputs: handles }) =>
         Effect.gen(function* () {
           for (const { date } of batch.source.items) {

@@ -3,7 +3,7 @@ title: Accepted stream
 description: Publish the input offsets a projection has accepted, and wait for them across storage owners with an ordinary wake stream.
 ---
 
-An accepted stream is a normal `Streamsy.wake` stream whose rows describe the input offsets a projection has accepted. Set `accepted` on the declaration. The kernel adds one `Streamsy.Frontier` upsert for each input that moved in a unit, using that unit's accepted offset. A terminal close can also publish the final offset with `closed: true`. The State key is the source stream id.
+An accepted stream is a normal `Streamsy.wake` stream whose rows describe the input offsets a projection has accepted. Set `frontier` to the wake class on the declaration. The kernel adds one `Streamsy.Frontier` upsert for each input that moved in a unit, using that unit's accepted offset, after the frontier rows that its State inputs carry. A terminal close also publishes the final offset once with `closed: true`. A removed or expired input gets no row. The State key is the source stream id.
 
 Use an accepted stream for server-side waits on a separate stream. Use [frontier rows](/docs/projections/outputs#frontier-rows) when readers of a State output need to know how far its rows reflect the inputs.
 
@@ -31,22 +31,22 @@ export const totals = Projection.fold({
   id: "totals",
   params: { id: Schema.String },
   inputs: { events: Events },
-  accepted: TotalsAccepted,
+  frontier: TotalsAccepted,
   commit: Commit.transaction,
   state: { schema: Schema.Finite, initial: 0 },
   fold: (sum, { item }) => sum + item,
 });
 ```
 
-`accepted` supports `Commit.transaction` and `Commit.producer`, including compensation wrappers. The declaration still throws `accepted requires Commit.transaction or Commit.producer` for an unsupported commit. A fold that publishes accepted offsets must set a supported commit explicitly. Adding `accepted` leaves the default commit in place.
+A frontier stream supports `Commit.transaction` and `Commit.producer`, including compensation wrappers. The declaration still throws `frontier requires Commit.transaction or Commit.producer` for an unsupported commit. A fold that publishes accepted offsets must set a supported commit explicitly. Adding `frontier` leaves the default commit in place.
 
 With `Commit.transaction`, the row, checkpoint, and transactional state commit together on one owner. Create the accepted stream before running the projection. With `Commit.producer`, the append is effectively once: it can precede checkpoint settlement, and retrying a failed settlement does not duplicate the row. A missing accepted stream on the checkpoint's owner is created by the producer; an accepted stream on another owner must already exist.
 
-This works through `Projection.run`, `Projection.follow`, `Projection.attach`, and `ProjectionWakeup.attach`. Process and output declarations use the same option. State tables use `StateTable.define(StateClass, { accepted: AcceptedClass })`; their ordinary runner commits the row in the table transaction. Calling a table's `sync` directly does not run a projection unit or publish accepted offsets.
+This works through `Projection.run`, `Projection.follow`, `Projection.attach`, and `ProjectionWakeup.attach`. Process and output declarations use the same option. State tables use `StateTable.define(StateClass, { frontier: AcceptedClass })`; their ordinary runner commits the row in the table transaction. Calling a table's `sync` directly does not run a projection unit or publish accepted offsets.
 
 The accepted stream cannot be an input of the same projection or duplicate a declared output. Its parameter names and decoded types must be projection parameters, as for `Projection.wake` outputs. Give each projection its own accepted stream. When bindings share a source, include the parameters that distinguish those bindings in the accepted stream template so their rows cannot overwrite each other.
 
-A fold with `accepted` requires an explicit `commit` at compile time. An omitted commit or unsupported strategy still throws a `RangeError` at runtime for JavaScript callers.
+A fold with a frontier stream requires an explicit `commit` at compile time. An omitted commit or unsupported strategy still throws a `RangeError` at runtime for JavaScript callers.
 
 ## Wait across owners
 

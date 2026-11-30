@@ -54,3 +54,24 @@ Projection.emit({
   frontier: false,
   emit: () => ({}),
 });
+
+Projection.fold({
+  id: "frontier-fold",
+  params: {},
+  inputs: { source: Source },
+  state,
+  commit: Commit.transaction,
+  // @ts-expect-error frontier: true needs output batches, so fold takes only a frontier stream.
+  frontier: true,
+  fold: (count) => count + 1,
+});
+
+Projection.process({
+  id: "frontier-process",
+  params: {},
+  inputs: { source: Source },
+  commit: Commit.transaction,
+  // @ts-expect-error frontier: true needs output batches, so process takes only a frontier stream.
+  frontier: true,
+  process: () => Effect.void,
+});

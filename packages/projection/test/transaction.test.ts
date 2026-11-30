@@ -285,7 +285,7 @@ for (const [name, host] of [
           outputs: {
             routed: Projection.perGeneration(Routed, "generation", { routeBy: ["bucket"] }),
           },
-          accepted,
+          frontier: accepted,
           prepare: () => Effect.succeed("day"),
           process: (batch, unit, { prepared, outputs: { routed: out } }) =>
             Effect.gen(function* () {

@@ -38,7 +38,7 @@ const numbers = (
     id,
     generation,
     outputs: { numbers: output },
-    accepted,
+    frontier: accepted,
     commit,
     emit: ({ item }) => ({ numbers: [item.n] }),
   });
@@ -79,7 +79,7 @@ layer(host)((it) => {
           id: old.id,
           generation: 2,
           outputs: { numbers: output },
-          accepted,
+          frontier: accepted,
           commit: Commit.producer,
           emit: ({ item }) =>
             Deferred.succeed(entered, undefined).pipe(
@@ -126,7 +126,7 @@ layer(host)((it) => {
           id: "new-numbers",
           generation: 2,
           outputs: { numbers: output, untouched: Numbers.at({ workspace: "unwrapped", rev: 2 }) },
-          accepted,
+          frontier: accepted,
           commit: Commit.transaction,
           emit: ({ item }) => ({ numbers: [item.n * 2] }),
         });
@@ -161,7 +161,7 @@ layer(host)((it) => {
         id: old.id,
         generation: 2,
         outputs: { numbers: output },
-        accepted,
+        frontier: accepted,
         commit: Commit.producer,
         emit: ({ item }) =>
           item.id === "b"
