@@ -46,12 +46,13 @@ const holdVersions = (names: ReadonlyArray<string>): TegamiPlugin => ({
   name: "streamsy-hold-versions",
 });
 
-// Hold @streamsy/sync back until @effect/ui has an npm release: its dev
-// dependency is a pkg.pr.new URL. Its pending notes are in
-// packages/sync/.tegami-pending/. To release it, empty this list, move those
-// notes back to .tegami/ and set its version to the group's current version
-// (see "New packages" in docs/releasing.md). Its `packages` entry stays.
-const held = ["@streamsy/sync"];
+// Packages in the `streamsy` group to keep out of a release. Tegami deletes the
+// notes of an ignored package unreleased, so keep a held package's notes
+// outside .tegami/ until it is released. To release it, remove it from this
+// list, move its notes back to .tegami/ and set its version to the group's
+// current version (see "New packages" in docs/releasing.md). Empty: nothing is
+// held. @streamsy/sync was held here until 0.16.0.
+const held: ReadonlyArray<string> = [];
 
 // Tegami matches each pattern against the package name and its internal id
 // (`npm:<name>`). Use a list of names: a negative regex removes every package.
