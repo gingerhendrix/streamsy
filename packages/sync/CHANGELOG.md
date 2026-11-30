@@ -1,9 +1,6 @@
----
-packages:
-  "@streamsy/sync": minor
----
+## @streamsy/sync@0.16.0
 
-## Experimental optimistic sync engine and Effect UI adapter
+### Experimental optimistic sync engine and Effect UI adapter
 
 `@streamsy/sync` joins the published Streamsy packages as an experimental optimistic sync engine over Durable State streams and local views:
 
