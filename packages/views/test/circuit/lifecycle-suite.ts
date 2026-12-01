@@ -46,22 +46,22 @@ const seed = Effect.gen(function* () {
   yield* migrateViews;
   yield* migrateReader;
   const input = yield* Shop;
-  yield* input.create(params);
-  yield* input.append(
-    params,
-    DurableState.changes(Shop, [
-      DurableState.upsert("order", order),
-      DurableState.upsert("customer", customer),
-    ]),
-  );
+  yield* input.at(params).create();
+  yield* input
+    .at(params)
+    .append(
+      DurableState.changes(Shop, [
+        DurableState.upsert("order", order),
+        DurableState.upsert("customer", customer),
+      ]),
+    );
   yield* Projection.run(circuit().at(params));
 });
 
 const update = Effect.gen(function* () {
-  yield* (yield* Shop).append(
-    params,
-    DurableState.changes(Shop, [DurableState.upsert("order", { ...order, total: 20 })]),
-  );
+  yield* (yield* Shop)
+    .at(params)
+    .append(DurableState.changes(Shop, [DurableState.upsert("order", { ...order, total: 20 })]));
 });
 
 const failCleanup = (sql: SqlClient.SqlClient, name: string) =>
@@ -200,7 +200,7 @@ const checkRecompute = (
 
     const result = DurableState.materialize(
       DurableState.materialized(Results),
-      (yield* output.collect(address)).items,
+      (yield* output.at(address).collect()).items,
     );
 
     const sources = {
@@ -237,7 +237,6 @@ const downstream = (sourceGeneration: number, generation: number) =>
 const NumericRow = Schema.Struct({ id: Schema.Finite, n: Schema.Finite });
 
 class Numeric extends Streamsy.state<Numeric>()("ViewsTest/Numeric", "numeric", {
-  params: {},
   collections: { row: { schema: NumericRow, key: "id" } },
 }) {}
 
@@ -252,7 +251,6 @@ class NumericResult extends Streamsy.state<NumericResult>()(
 
 const numericCircuit = View.circuit({
   id: "numeric",
-  params: {},
   output: Projection.perGeneration(NumericResult, "generation"),
   views: { row: View.from(Numeric, "row") },
 });
@@ -271,7 +269,6 @@ const numericUpsert = (id: number, n: number) => DurableState.upsert("row", { id
 const WireKey = Schema.Union([Schema.String, Schema.Finite]);
 
 class WireInput extends Streamsy.state<WireInput>()("ViewsTest/WireInput", "wire/input", {
-  params: {},
   collections: {
     row: { schema: Schema.Struct({ id: Schema.String, target: WireKey }), key: "id" },
   },
@@ -297,13 +294,13 @@ export function registerLifecycle(fixture: Fixture) {
       yield* seed;
       const before = yield* state;
       const checkpoint = yield* Projection.read(circuit().at(params));
-      const head = yield* (yield* Results).head(first);
+      const head = yield* (yield* Results).at(first).head();
       yield* update;
       const fault = yield* Projection.run(circuit(1, true).at(params)).pipe(Effect.flip);
       expect(fault).toBeInstanceOf(PlanChanged);
       expect(yield* state).toEqual(before);
       expect(yield* Projection.read(circuit().at(params))).toEqual(checkpoint);
-      expect((yield* (yield* Results).head(first)).nextOffset).toBe(head.nextOffset);
+      expect((yield* (yield* Results).at(first).head()).nextOffset).toBe(head.nextOffset);
       yield* Projection.run(circuit().at(params));
       expect((yield* resultRows(first, "customerTotals")).get("c1")?.revenue).toBe(20);
     }).pipe(Effect.provide(host));
@@ -315,26 +312,28 @@ export function registerLifecycle(fixture: Fixture) {
       Effect.gen(function* () {
         yield* seed;
         const input = yield* Shop;
-        yield* input.append(
-          params,
-          DurableState.changes(Shop, [
-            DurableState.upsert("order", { ...order, orderId: "o2" }),
-            DurableState.upsert("order", { ...order, orderId: "o3" }),
-            DurableState.upsert("order", { ...order, orderId: "o4" }),
-          ]),
-        );
+        yield* input
+          .at(params)
+          .append(
+            DurableState.changes(Shop, [
+              DurableState.upsert("order", { ...order, orderId: "o2" }),
+              DurableState.upsert("order", { ...order, orderId: "o3" }),
+              DurableState.upsert("order", { ...order, orderId: "o4" }),
+            ]),
+          );
         yield* Projection.run(circuit().at(params));
         const limited = circuit(1, false, 3).at(params);
         const before = yield* state;
         const checkpoint = yield* Projection.read(limited);
         const output = yield* Results;
-        const head = yield* output.head(first);
-        yield* input.append(
-          params,
-          DurableState.changes(Shop, [
-            DurableState.upsert("customer", { customerId: "c1", name: "Renamed", tier: "gold" }),
-          ]),
-        );
+        const head = yield* output.at(first).head();
+        yield* input
+          .at(params)
+          .append(
+            DurableState.changes(Shop, [
+              DurableState.upsert("customer", { customerId: "c1", name: "Renamed", tier: "gold" }),
+            ]),
+          );
 
         const fault = yield* Projection.run(limited).pipe(Effect.flip);
         expect(fault).toMatchObject({
@@ -345,7 +344,7 @@ export function registerLifecycle(fixture: Fixture) {
         });
         expect(yield* state).toEqual(before);
         expect(yield* Projection.read(limited)).toEqual(checkpoint);
-        expect((yield* output.head(first)).nextOffset).toBe(head.nextOffset);
+        expect((yield* output.at(first).head()).nextOffset).toBe(head.nextOffset);
 
         expect((yield* Projection.run(circuit(1, false, 100).at(params))).units).toBe(1);
         expect((yield* resultRows(first, "goldOrder")).get("o1")?.customerName).toBe("Renamed");
@@ -359,22 +358,21 @@ export function registerLifecycle(fixture: Fixture) {
       const output = yield* Results;
       const small = { ...order, orderId: "o2", total: 1 };
 
-      yield* input.append(
-        params,
-        DurableState.changes(Shop, [DurableState.upsert("order", small)]),
-      );
+      yield* input
+        .at(params)
+        .append(DurableState.changes(Shop, [DurableState.upsert("order", small)]));
       yield* Projection.run(circuit().at(params));
       const before = yield* resultRows(first, "goldOrder");
       expect([...before.keys()]).toEqual(["o1", "o2"]);
-      const oldStream = yield* output.collect(first);
-      expect(yield* output.head(second).pipe(Effect.flip)).toMatchObject({
+      const oldStream = yield* output.at(first).collect();
+      expect(yield* output.at(second).head().pipe(Effect.flip)).toMatchObject({
         _tag: "StreamNotFound",
       });
 
       yield* Projection.run(circuit(2, true).at(params));
       const recomputed = yield* checkRecompute(second, [order, small], changedViews);
       expect([...recomputed.goldOrder.keys()]).toEqual(["o1"]);
-      expect(yield* output.collect(first)).toEqual(oldStream);
+      expect(yield* output.at(first).collect()).toEqual(oldStream);
       expect((yield* Projection.run(Table.at(first))).units).toBe(0);
       expect(yield* resultRows(first, "goldOrder")).toEqual(before);
 
@@ -392,17 +390,17 @@ export function registerLifecycle(fixture: Fixture) {
       const checkpoint = yield* Projection.read(old);
 
       yield* Projection.run(serving);
-      const current = yield* output.collect(second);
+      const current = yield* output.at(second).collect();
       expect(yield* Projection.read(old)).toEqual(checkpoint);
       expect((yield* state).circuits).toHaveLength(2);
       yield* update;
 
       expect(yield* Projection.run(old)).toMatchObject({ units: 1, items: 1 });
       expect((yield* Projection.read(old)).offsets[Shop.key]).toBe(
-        (yield* (yield* Shop).head(params)).nextOffset,
+        (yield* (yield* Shop).at(params).head()).nextOffset,
       );
       yield* checkRecompute(first, [{ ...order, total: 20 }], views);
-      expect(yield* output.collect(second)).toEqual(current);
+      expect(yield* output.at(second).collect()).toEqual(current);
     }).pipe(Effect.provide(host)),
   );
 
@@ -428,7 +426,7 @@ export function registerLifecycle(fixture: Fixture) {
 
       const result = DurableState.materialize(
         DurableState.materialized(DownstreamRows),
-        (yield* output.collect(second)).items,
+        (yield* output.at(second).collect()).items,
       );
 
       expect(result.rows.goldOrder).toEqual(
@@ -448,9 +446,9 @@ export function registerLifecycle(fixture: Fixture) {
 
       const before = yield* state;
       const output = yield* Results;
-      const oldStream = yield* output.collect(first);
+      const oldStream = yield* output.at(first).collect();
       const oldCheckpoint = yield* Projection.read(old);
-      const currentStream = yield* output.collect(second);
+      const currentStream = yield* output.at(second).collect();
       const currentCheckpoint = yield* Projection.read(serving);
       const retire = Projection.retire(declaration, params, { generation: 1 });
       expect(yield* withCleanupFailure("fail_retire", retire.pipe(Effect.flip))).toMatchObject({
@@ -459,7 +457,7 @@ export function registerLifecycle(fixture: Fixture) {
       });
       expect(yield* state).toEqual(before);
       expect(yield* Projection.read(old)).toEqual(oldCheckpoint);
-      expect(yield* output.collect(first)).toEqual(oldStream);
+      expect(yield* output.at(first).collect()).toEqual(oldStream);
 
       expect(yield* retire).toEqual({
         record: "retired",
@@ -474,7 +472,7 @@ export function registerLifecycle(fixture: Fixture) {
         );
       }
 
-      expect(yield* output.head(first).pipe(Effect.flip)).toMatchObject({
+      expect(yield* output.at(first).head().pipe(Effect.flip)).toMatchObject({
         _tag: "StreamNotFound",
       });
       expect(yield* Projection.run(old).pipe(Effect.flip)).toMatchObject({
@@ -487,7 +485,7 @@ export function registerLifecycle(fixture: Fixture) {
         streams: [{ output: "output", id: Results.at(first).id, result: "absent" }],
       });
       expect(yield* state).toEqual(after);
-      expect(yield* output.collect(second)).toEqual(currentStream);
+      expect(yield* output.at(second).collect()).toEqual(currentStream);
       expect(yield* Projection.read(serving)).toEqual(currentCheckpoint);
     }).pipe(Effect.provide(host)),
   );
@@ -500,12 +498,12 @@ export function registerLifecycle(fixture: Fixture) {
         const binding = circuit().at(params);
         const neighbor = circuit(2).at(params);
         const output = yield* Results;
-        const before = yield* output.collect(first);
+        const before = yield* output.at(first).collect();
         const forgotten = (yield* state).circuits[0]!.namespace_id;
         yield* Projection.run(neighbor);
 
         const neighborOffset = yield* Projection.read(neighbor);
-        const neighborOutput = yield* output.collect(second);
+        const neighborOutput = yield* output.at(second).collect();
         const both = yield* state;
 
         const keepNeighbor = Effect.gen(function* () {
@@ -519,13 +517,13 @@ export function registerLifecycle(fixture: Fixture) {
           }
 
           expect(yield* Projection.read(neighbor)).toEqual(neighborOffset);
-          expect(yield* output.collect(second)).toEqual(neighborOutput);
+          expect(yield* output.at(second).collect()).toEqual(neighborOutput);
         });
 
         yield* Projection.forget(binding);
         yield* keepNeighbor;
         expect((yield* Projection.read(binding)).offsets).toEqual({ [Shop.key]: ZERO_OFFSET });
-        expect(yield* output.collect(first)).toEqual(before);
+        expect(yield* output.at(first).collect()).toEqual(before);
         expect(yield* Projection.run(binding).pipe(Effect.flip)).toMatchObject({
           phase: "process",
           reason: { _tag: "OutputRejected" },
@@ -558,7 +556,7 @@ export function registerLifecycle(fixture: Fixture) {
       yield* seed;
       const before = yield* state;
       const checkpoint = yield* Projection.read(circuit().at(params));
-      yield* (yield* Results).append(first, [], { close: true });
+      yield* (yield* Results).at(first).append([], { close: true });
       yield* update;
       yield* Projection.run(circuit().at(params)).pipe(Effect.flip);
       expect(yield* state).toEqual(before);
@@ -571,11 +569,12 @@ export function registerLifecycle(fixture: Fixture) {
       yield* seed;
       const input = yield* Shop;
       const other = { shop: "b" };
-      yield* input.create(other);
-      yield* input.append(
-        other,
-        DurableState.changes(Shop, [DurableState.upsert("order", { ...order, total: 99 })]),
-      );
+      yield* input.at(other).create();
+      yield* input
+        .at(other)
+        .append(
+          DurableState.changes(Shop, [DurableState.upsert("order", { ...order, total: 99 })]),
+        );
       yield* Projection.run(circuit().at(other));
       expect((yield* resultRows(first, "customerTotals")).get("c1")?.revenue).toBe(10);
       expect(
@@ -612,14 +611,14 @@ export function registerLifecycle(fixture: Fixture) {
       yield* migrateViews;
       yield* migrateReader;
       const input = yield* Numeric;
-      yield* input.create({});
+      yield* input.create();
 
       const append = (
         entries: Array.NonEmptyReadonlyArray<DurableState.Entry<typeof Numeric.collections>>,
       ) =>
         Effect.gen(function* () {
-          yield* input.append({}, DurableState.changes(Numeric, entries));
-          yield* Projection.run(numericCircuit.at({}));
+          yield* input.append(DurableState.changes(Numeric, entries));
+          yield* Projection.run(numericCircuit.singleton);
 
           return yield* numericIds;
         });
@@ -658,20 +657,19 @@ export function registerLifecycle(fixture: Fixture) {
       yield* migrateViews;
       yield* migrateReader;
       const input = yield* Numeric;
-      yield* input.create({});
+      yield* input.create();
 
       const binding = View.circuit({
         id: "filtered-numeric",
-        params: {},
         output: Projection.perGeneration(NumericResult, "generation"),
         views: { row: View.from(Numeric, "row").where((row) => row.n.gt(10)) },
-      }).at({});
+      }).singleton;
 
       const append = (
         entries: Array.NonEmptyReadonlyArray<DurableState.Entry<typeof Numeric.collections>>,
       ) =>
         Effect.gen(function* () {
-          yield* input.append({}, DurableState.changes(Numeric, entries));
+          yield* input.append(DurableState.changes(Numeric, entries));
           yield* Projection.run(binding);
 
           return yield* numericIds;
@@ -721,12 +719,11 @@ export function registerLifecycle(fixture: Fixture) {
     return Effect.gen(function* () {
       const registry = yield* Projection.Registry;
       const input = yield* Shop;
-      yield* input.create(params);
+      yield* input.at(params).create();
 
-      const receipt = yield* input.append(
-        params,
-        DurableState.changes(Shop, [DurableState.upsert("order", order)]),
-      );
+      const receipt = yield* input
+        .at(params)
+        .append(DurableState.changes(Shop, [DurableState.upsert("order", order)]));
 
       yield* registry
         .awaitOffset(circuit().at(params), Shop.key, receipt.offset)
@@ -740,27 +737,24 @@ export function registerLifecycle(fixture: Fixture) {
     () => {
       const declaration = View.circuit({
         id: "wire-key",
-        params: {},
         output: Projection.perGeneration(WireOutput, "generation"),
         views: { row: View.from(WireInput, "row") },
-      }).at({});
+      }).singleton;
 
       const local = circuitHost(fixture, Streamsy.group(WireInput, WireOutput));
 
       return Effect.gen(function* () {
         yield* migrateViews;
         const input = yield* WireInput;
-        yield* input.create({});
+        yield* input.create();
         yield* input.append(
-          {},
           DurableState.changes(WireInput, [DurableState.upsert("row", { id: "one", target: 1 })]),
         );
         yield* Projection.run(declaration);
         const before = yield* Projection.read(declaration);
         const stream = yield* WireOutput;
-        const head = yield* stream.head({ generation: 1 });
+        const head = yield* stream.at({ generation: 1 }).head();
         yield* input.append(
-          {},
           DurableState.changes(WireInput, [DurableState.upsert("row", { id: "two", target: "1" })]),
         );
         const fault = yield* Projection.run(declaration).pipe(Effect.flip);
@@ -772,7 +766,7 @@ export function registerLifecycle(fixture: Fixture) {
           reason: "duplicate output key",
         });
         expect(yield* Projection.read(declaration)).toEqual(before);
-        expect((yield* stream.head({ generation: 1 })).nextOffset).toBe(head.nextOffset);
+        expect((yield* stream.at({ generation: 1 }).head()).nextOffset).toBe(head.nextOffset);
       }).pipe(Effect.provide(local));
     },
   );

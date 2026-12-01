@@ -23,15 +23,17 @@ layer(MemoryStorage.layer(Streamsy.group(Notes)))((it) => {
       const notes = yield* Notes;
 
       for (const fixture of expiryValidationCases) {
-        expect(yield* Effect.flip(notes.create({ user: "ann" }, fixture.options))).toMatchObject({
-          _tag: "InvalidCreateRequest",
-          id: "notes/ann",
-          message: fixture.message,
-        });
+        expect(yield* Effect.flip(notes.at({ user: "ann" }).create(fixture.options))).toMatchObject(
+          {
+            _tag: "InvalidCreateRequest",
+            id: "notes/ann",
+            message: fixture.message,
+          },
+        );
       }
 
       expect(
-        yield* Effect.flip(notes.create({ user: "ann" }, { initialData: invalidJson })),
+        yield* Effect.flip(notes.at({ user: "ann" }).create({ initialData: invalidJson })),
       ).toMatchObject({
         _tag: "InvalidCreateRequest",
         id: "notes/ann",
@@ -64,18 +66,25 @@ layer(Protocol.bind(MemoryStorage.layerProtocol(), Streamsy.group(Notes, Counts)
       expect(Option.getOrThrow(Counts.parse("counts/4"))).toEqual({ id: 4 });
 
       const notes = yield* Notes;
-      yield* notes.create({ user: "ann" });
-      yield* notes.append({ user: "ann" }, [{ text: "hello" }]);
-      yield* notes.fork({ user: "copy" }, { user: "ann" });
-      const batches = yield* Stream.runCollect(notes.read({ user: "copy" }));
+      yield* notes.at({ user: "ann" }).create();
+      yield* notes.at({ user: "ann" }).append([{ text: "hello" }]);
+      yield* notes.at({ user: "copy" }).fork({ user: "ann" });
+      const batches = yield* Stream.runCollect(notes.at({ user: "copy" }).read());
       expect(Array.flatMap(batches, (batch) => batch.items)).toEqual([{ text: "hello" }]);
-      expect((yield* notes.head({ user: "ann" })).contentType).toBe("application/json");
+      expect((yield* notes.at({ user: "ann" }).head()).contentType).toBe("application/json");
       const counts = yield* Counts;
-      yield* counts.create({ id: 4 });
-      yield* counts.append({ id: 4 }, [
-        { type: "count", key: "a", value: { id: "a", count: 3 }, headers: { operation: "upsert" } },
-      ]);
-      expect((yield* Stream.runCollect(counts.read({ id: 4 })))[0]?.items[0]).toMatchObject({
+      yield* counts.at({ id: 4 }).create();
+      yield* counts
+        .at({ id: 4 })
+        .append([
+          {
+            type: "count",
+            key: "a",
+            value: { id: "a", count: 3 },
+            headers: { operation: "upsert" },
+          },
+        ]);
+      expect((yield* Stream.runCollect(counts.at({ id: 4 }).read()))[0]?.items[0]).toMatchObject({
         value: { count: 3 },
       });
     }),
@@ -226,7 +235,7 @@ const protocol = Layer.effectContext(
 layer(Protocol.bind(protocol, Streamsy.group(Notes)))((it) => {
   it.effect("binds streams when the graph hides the StorageOwner", () =>
     Effect.gen(function* () {
-      yield* (yield* Notes).create({ user: "ann" });
+      yield* (yield* Notes).at({ user: "ann" }).create();
     }),
   );
 });
@@ -248,26 +257,25 @@ layer(MemoryStorage.layer(Streamsy.group(Notes)))((it) => {
       // Building each call must not throw; every failure is in the Effect or Stream.
       const calls: ReadonlyArray<Effect.Effect<void, { readonly _tag: string }>> = Array.map(
         [
-          notes.create(bad),
-          notes.append(bad, [{ text: "x" }]),
-          Stream.runDrain(notes.read(bad)),
-          notes.fold(
-            bad,
+          notes.at(bad).create(),
+          notes.at(bad).append([{ text: "x" }]),
+          Stream.runDrain(notes.at(bad).read()),
+          notes.at(bad).fold(
             () => 0,
             (count) => count + 1,
           ),
-          notes.collect(bad),
-          notes.decide(bad, {
+          notes.at(bad).collect(),
+          notes.at(bad).decide({
             initial: () => 0,
             fold: (count) => count,
             decide: () => Effect.succeed({ items: [], value: undefined }),
           }),
-          Stream.runDrain(notes.follow(bad)),
-          notes.readNext(bad, { offset: "-1" }),
-          notes.head(bad),
-          notes.remove(bad),
-          notes.fork(bad, { user: "ann" }),
-          notes.fork({ user: "ann" }, bad),
+          Stream.runDrain(notes.at(bad).follow()),
+          notes.at(bad).readNext({ offset: "-1" }),
+          notes.at(bad).head(),
+          notes.at(bad).remove(),
+          notes.at(bad).fork({ user: "ann" }),
+          notes.at({ user: "ann" }).fork(bad),
         ],
         (call: Effect.Effect<unknown, { readonly _tag: string }>) => Effect.asVoid(call),
       );
@@ -283,7 +291,8 @@ layer(MemoryStorage.layer(Streamsy.group(Notes)))((it) => {
       }
 
       const caught = yield* notes
-        .append(bad, [{ text: "x" }])
+        .at(bad)
+        .append([{ text: "x" }])
         .pipe(Effect.catchTag("InvalidStreamParams", (error) => Effect.succeed(error.parameter)));
 
       expect(caught).toBe("user");

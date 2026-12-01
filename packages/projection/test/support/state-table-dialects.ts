@@ -137,10 +137,10 @@ const append = (id: string, entries: ReadonlyArray<Entry>) =>
 
     if (!Array.isReadonlyArrayNonEmpty(changes)) throw new Error("Expected changes");
 
-    return yield* stream.append({ id }, changes);
+    return yield* stream.at({ id }).append(changes);
   });
 
-const create = (id: string) => Effect.flatMap(Board, (stream) => stream.create({ id }));
+const create = (id: string) => Effect.flatMap(Board, (stream) => stream.at({ id }).create());
 
 const MemoryRows = Symbol.for("@streamsy/projection/internal/StateTableMemoryRows");
 
@@ -557,9 +557,8 @@ export const registerStateTableDialects = () => {
                 }),
               }).at(params);
 
-              yield* facts.create(params);
-              yield* facts.append(
-                params,
+              yield* facts.at(params).create();
+              yield* facts.at(params).append(
                 Array.flatMap(SHUFFLED, (id, i) => [
                   { id, n: i },
                   { id, n: 1 },
@@ -580,8 +579,8 @@ export const registerStateTableDialects = () => {
               if (target.name === "sqlite" || target.name === "memory") return;
               const bad = unstorable[target.name];
               const workspace = yield* Workspace;
-              const tail = yield* workspace.head({ workspace: "fold" });
-              yield* facts.append(params, [{ id: bad.key, n: 1 }]);
+              const tail = yield* workspace.at({ workspace: "fold" }).head();
+              yield* facts.at(params).append([{ id: bad.key, n: 1 }]);
               const failed = yield* Projection.run(sums).pipe(Effect.flip);
               expect(failed).toMatchObject({
                 phase: "process",
@@ -589,7 +588,7 @@ export const registerStateTableDialects = () => {
               });
               expect(failed.message).toContain(bad.message);
               // The fault comes before the append, so the State stream is unchanged.
-              expect((yield* workspace.head({ workspace: "fold" })).nextOffset).toBe(
+              expect((yield* workspace.at({ workspace: "fold" }).head()).nextOffset).toBe(
                 tail.nextOffset,
               );
             }),
@@ -693,7 +692,7 @@ export const registerStateTableDialects = () => {
                   ["c", 1],
                   ["😀", 2],
                 ]);
-                const tail = yield* (yield* Board).head({ id });
+                const tail = yield* (yield* Board).at({ id }).head();
                 expect(stored.heads[0]?.applied_offset).toBe(tail.nextOffset);
               }).pipe(Effect.provide(first));
             }).pipe(Effect.scoped),

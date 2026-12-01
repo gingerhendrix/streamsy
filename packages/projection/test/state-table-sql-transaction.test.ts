@@ -37,11 +37,10 @@ const rows = Effect.gen(function* () {
 
 const seedRow = Effect.gen(function* () {
   const state = yield* Workspace;
-  yield* state.create(workspace);
-  yield* state.append(
-    workspace,
-    DurableState.changes(Workspace, [DurableState.upsert("sum", { id: "a", count: 5 })]),
-  );
+  yield* state.at(workspace).create();
+  yield* state
+    .at(workspace)
+    .append(DurableState.changes(Workspace, [DurableState.upsert("sum", { id: "a", count: 5 })]));
 });
 
 layer(host, { buildPerTest: true })((it) => {
@@ -62,10 +61,11 @@ layer(host, { buildPerTest: true })((it) => {
       const before = yield* rows;
       expect(before.rows).toHaveLength(1);
 
-      yield* (yield* Workspace).append(
-        workspace,
-        DurableState.changes(Workspace, [DurableState.upsert("sum", { id: "b", count: 1 })]),
-      );
+      yield* (yield* Workspace)
+        .at(workspace)
+        .append(
+          DurableState.changes(Workspace, [DurableState.upsert("sum", { id: "b", count: 1 })]),
+        );
       expect(yield* table.sync().pipe(Effect.flip)).toMatchObject(rejected);
       expect(yield* rows).toEqual(before);
 

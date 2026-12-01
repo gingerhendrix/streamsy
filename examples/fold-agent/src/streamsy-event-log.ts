@@ -93,7 +93,7 @@ export const makeEventLog = (options: StreamsyEventLogOptions) =>
     const ids = Context.get(yield* Layer.build(layerLiveIdFactory), Ids);
 
     if (options.mode === "create") {
-      const result = yield* sessions.create(params);
+      const result = yield* sessions.at(params).create();
 
       if (CreateResult.$is("Exists")(result))
         return yield* unavailable(`Stream ${Sessions.address(params).id} already exists`);
@@ -124,7 +124,8 @@ export const makeEventLog = (options: StreamsyEventLogOptions) =>
           fenced = true;
 
           const result = yield* sessions
-            .append(params, [json], { expectedOffset: tail })
+            .at(params)
+            .append([json], { expectedOffset: tail })
             .pipe(
               Effect.catchTag("OffsetMismatch", () =>
                 unavailable("Fenced: another writer advanced the log"),
@@ -158,25 +159,28 @@ export const makeEventLog = (options: StreamsyEventLogOptions) =>
           let seq = 0;
 
           // `follow` catches up, then long-polls, and retries storage faults from the same offset.
-          return sessions.follow(params).pipe(
-            Stream.flatMap((batch) => Stream.fromIterable(batch.items)),
-            Stream.mapEffect((value) =>
-              Effect.gen(function* () {
-                const entry = yield* decodeStoredLogEntry(value);
+          return sessions
+            .at(params)
+            .follow()
+            .pipe(
+              Stream.flatMap((batch) => Stream.fromIterable(batch.items)),
+              Stream.mapEffect((value) =>
+                Effect.gen(function* () {
+                  const entry = yield* decodeStoredLogEntry(value);
 
-                if (
-                  entry.seq !== seq ||
-                  (seq === 0 ? !isSessionStart(entry) : isSessionStart(entry))
-                )
-                  return yield* corrupt(`Invalid subscribed Fold sequence at ${seq}`);
-                seq++;
+                  if (
+                    entry.seq !== seq ||
+                    (seq === 0 ? !isSessionStart(entry) : isSessionStart(entry))
+                  )
+                    return yield* corrupt(`Invalid subscribed Fold sequence at ${seq}`);
+                  seq++;
 
-                return entry;
-              }),
-            ),
-            Stream.filter((entry) => entry.seq >= fromSeq),
-            Stream.mapError(toFoldError),
-          );
+                  return entry;
+                }),
+              ),
+              Stream.filter((entry) => entry.seq >= fromSeq),
+              Stream.mapError(toFoldError),
+            );
         }),
       );
 

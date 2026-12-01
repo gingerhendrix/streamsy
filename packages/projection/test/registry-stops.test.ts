@@ -28,16 +28,12 @@ class Files extends Streamsy.json<Files>()("Stops/Files", "files/:id", {
   schema: Schema.String,
 }) {}
 
-class Frontier extends Streamsy.frontierStream<Frontier>()("Stops/Frontier", "wake", {
-  params: {},
-}) {}
+class Frontier extends Streamsy.frontierStream<Frontier>()("Stops/Frontier", "wake", {}) {}
 
 class OtherFrontier extends Streamsy.frontierStream<OtherFrontier>()(
   "Stops/OtherFrontier",
   "other-wake",
-  {
-    params: {},
-  },
+  {},
 ) {}
 
 const group = Streamsy.group(Files, Frontier, OtherFrontier);
@@ -125,8 +121,8 @@ for (const [storageName, local] of [
               const files = yield* Files;
 
               for (const id of ["bad", "good"]) {
-                yield* files.create({ id });
-                yield* files.append({ id }, ["one"]);
+                yield* files.at({ id }).create();
+                yield* files.at({ id }).append(["one"]);
               }
 
               const registry = yield* Projection.Registry;
@@ -166,8 +162,8 @@ for (const [storageName, local] of [
                 }),
               });
               expect(yield* registry.failed(declaration.at({ id: "good" }))).toEqual([]);
-              yield* files.append({ id: "bad" }, ["two"]);
-              yield* files.append({ id: "good" }, ["two"]);
+              yield* files.at({ id: "bad" }).append(["two"]);
+              yield* files.at({ id: "good" }).append(["two"]);
               yield* tick;
               yield* eventually(
                 Effect.sync(() => runs.length),
@@ -211,12 +207,12 @@ for (const [storageName, local] of [
               const files = yield* Files;
 
               for (const id of ["local", "scheduled", "triggered"]) {
-                yield* files.create({ id });
-                yield* files.append({ id }, ["one"]);
+                yield* files.at({ id }).create();
+                yield* files.at({ id }).append(["one"]);
               }
 
-              yield* (yield* Frontier).create({});
-              yield* (yield* OtherFrontier).create({});
+              yield* (yield* Frontier).create();
+              yield* (yield* OtherFrontier).create();
 
               const { tick } = yield* launch(declaration, {
                 durable,
@@ -229,7 +225,6 @@ for (const [storageName, local] of [
                 contentType: "application/json",
               });
               yield* (yield* OtherFrontier).append(
-                {},
                 DurableState.changes(OtherFrontier.address({}), [
                   DurableState.upsert("stream", {
                     stream: Files.at({ id: "triggered" }).id,
@@ -260,7 +255,7 @@ for (const [storageName, local] of [
                   { stream: OtherFrontier.address({}).id, failure: Option.none() },
                 ],
               });
-              yield* files.append({ id: "local" }, ["two"]);
+              yield* files.at({ id: "local" }).append(["two"]);
               yield* tick;
               yield* registry.schedule(declaration.at({ id: "scheduled" }));
               yield* tick;
@@ -406,8 +401,8 @@ for (const [storageName, local] of [
             });
 
             const files = yield* Files;
-            yield* files.create({ id: "a" });
-            yield* files.append({ id: "a" }, ["one"]);
+            yield* files.at({ id: "a" }).create();
+            yield* files.at({ id: "a" }).append(["one"]);
             const registry = yield* Projection.Registry;
             const first = yield* Scope.make();
 

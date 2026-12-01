@@ -8,7 +8,6 @@ import { Streamsy } from "@streamsy/core";
 export const Note = Schema.Struct({ id: Schema.String, text: Schema.String });
 
 export class Notes extends Streamsy.json<Notes>()("Notes/Notes", "notes", {
-  params: {},
   schema: Note,
 }) {}
 

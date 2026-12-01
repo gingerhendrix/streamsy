@@ -74,7 +74,6 @@ Projection.emit({
 
 Projection.emit({
   id: "generation-missing-workspace",
-  params: {},
   inputs: {},
   // @ts-expect-error unbound params must still come from the projection
   outputs: { numbers: output },

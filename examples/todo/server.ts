@@ -145,7 +145,7 @@ const now = Effect.map(DateTime.now, DateTime.formatIso);
 
 /** A list that was never added to has no stream, so `head` fails with `StreamNotFound`. */
 const requireList = (listId: string) =>
-  Effect.flatMap(TodoEvents, (events) => events.head({ listId }));
+  Effect.flatMap(TodoEvents, (events) => events.at({ listId }).head());
 
 const addTodo = Effect.fn("Todo.add")(function* (listId: string, title: string) {
   const events = yield* TodoEvents;
@@ -154,7 +154,7 @@ const addTodo = Effect.fn("Todo.add")(function* (listId: string, title: string) 
   const at = yield* now;
 
   // The first add creates the list's stream. A second create of the same stream succeeds.
-  yield* events.create({ listId });
+  yield* events.at({ listId }).create();
 
   const added = TodoAdded.make({ todoId, title, at });
 

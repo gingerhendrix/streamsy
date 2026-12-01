@@ -28,8 +28,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
     it.effect(`schedule runs pre-existing work without another commit (durable: ${durable})`, () =>
       Effect.gen(function* () {
         const source = yield* Source;
-        yield* source.create({ id: "scheduled" });
-        yield* source.append({ id: "scheduled" }, ["hello"]);
+        yield* source.at({ id: "scheduled" }).create();
+        yield* source.at({ id: "scheduled" }).append(["hello"]);
         const ran = yield* Deferred.make<void>();
 
         const declaration = projection(
@@ -54,8 +54,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
   it.effect("schedule decodes plain encoded binding params with the registered declaration", () =>
     Effect.gen(function* () {
       const source = yield* NumericSource;
-      yield* source.create({ id: 42 });
-      yield* source.append({ id: 42 }, ["one"]);
+      yield* source.at({ id: 42 }).create();
+      yield* source.at({ id: 42 }).append(["one"]);
       const seen: Array<number> = [];
 
       const declaration = Projection.process({
@@ -198,8 +198,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         const source = yield* Source;
 
         for (const id of ["a", "b"]) {
-          yield* source.create({ id });
-          yield* source.append({ id }, ["hello"]);
+          yield* source.at({ id }).create();
+          yield* source.at({ id }).append(["hello"]);
         }
 
         const entered = yield* Deferred.make<void>();
@@ -245,9 +245,9 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         const source = yield* Source;
 
         for (const id of ["a", "b", "limit"]) {
-          yield* source.create({ id });
-          yield* source.append({ id }, ["one"]);
-          yield* source.append({ id }, ["two"]);
+          yield* source.at({ id }).create();
+          yield* source.at({ id }).append(["one"]);
+          yield* source.at({ id }).append(["two"]);
         }
 
         let broken = true;
@@ -303,8 +303,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
     () =>
       Effect.gen(function* () {
         const source = yield* Source;
-        yield* source.create({ id: "a" });
-        yield* source.append({ id: "a" }, ["one"]);
+        yield* source.at({ id: "a" }).create();
+        yield* source.at({ id: "a" }).append(["one"]);
         let broken = true;
 
         const declaration = Projection.process({

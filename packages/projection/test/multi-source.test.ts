@@ -41,7 +41,7 @@ const recorder = (inputs: Inputs, id = "multi") => {
         seen.push({ entry, unit });
       }),
     ),
-  }).at({});
+  }).singleton;
 
   return { projection, seen };
 };
@@ -98,7 +98,6 @@ layer(FamilyFixture.withFamilies(memoryHost({ readLimit: 1000 })))((it) => {
       const projection = Projection.process({
         commit: Commit.atLeastOnce,
         id: "closing",
-        params: {},
         inputs: { a, b },
         process: (batch) =>
           Effect.sync(() => {
@@ -110,7 +109,7 @@ layer(FamilyFixture.withFamilies(memoryHost({ readLimit: 1000 })))((it) => {
               b: { closed: batch.b.closed, items: batch.b.items.length },
             });
           }),
-      }).at({});
+      }).singleton;
 
       const first = yield* Projection.run(projection);
       expect(first.status).toBe("caught-up");
@@ -165,7 +164,6 @@ layer(FamilyFixture.withFamilies(memoryHost({ readLimit: 1000 })))((it) => {
       const projection = Projection.process({
         commit: Commit.atLeastOnce,
         id: "sequenced",
-        params: {},
         inputs: { b, a },
         process: (batch, unit) =>
           Effect.gen(function* () {
@@ -186,7 +184,7 @@ layer(FamilyFixture.withFamilies(memoryHost({ readLimit: 1000 })))((it) => {
               }),
             )(batch, unit);
           }),
-      }).at({});
+      }).singleton;
 
       yield* Projection.run(projection);
       expect(order).toEqual(["b:x", "a:1", "a:2", "a:3"]);

@@ -184,9 +184,9 @@ export const reconcilePlayerActions = Effect.fn("HexDomination.reconcilePlayerAc
 ) {
   const stream = yield* PlayerActions;
   const params = { gameId, playerId };
-  yield* stream.create(params);
+  yield* stream.at(params).create();
   for (let attempt = 0; attempt < 8; attempt += 1) {
-    const { items, offset } = yield* stream.collect(params);
+    const { items, offset } = yield* stream.at(params).collect();
     for (const [seq, item] of items.entries()) {
       const expected = desired[seq];
       if (expected === undefined) return false;
@@ -204,7 +204,8 @@ export const reconcilePlayerActions = Effect.fn("HexDomination.reconcilePlayerAc
       const item = desired[seq];
       if (item === undefined) return yield* Effect.die(new Error("Missing derived player action"));
       const result = yield* stream
-        .append(params, [item], {
+        .at(params)
+        .append([item], {
           producer: { producerId: "risk-actions", producerEpoch: 1, producerSeq: seq },
           expectedOffset: head,
         })
@@ -267,14 +268,15 @@ export function readActions(
           ? ZERO_OFFSET
           : yield* Schema.decodeEffect(Offset)(options.cursor);
       const stream = yield* PlayerActions;
-      yield* stream.create(params);
-      const immediate = yield* stream.read(params, { offset }).pipe(Stream.runHead);
+      yield* stream.at(params).create();
+      const immediate = yield* stream.at(params).read({ offset }).pipe(Stream.runHead);
       if (Option.isSome(immediate) && (immediate.value.items.length > 0 || !options.waitMs)) {
         return actionPage(immediate.value);
       }
       if (options.waitMs && options.waitMs > 0) {
         const next = yield* stream
-          .follow(params, { offset })
+          .at(params)
+          .follow({ offset })
           .pipe(Stream.runHead, Effect.timeoutOption(options.waitMs));
         if (Option.isSome(next) && Option.isSome(next.value)) return actionPage(next.value.value);
       }

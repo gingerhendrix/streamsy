@@ -95,10 +95,9 @@ StateTable.define(Frontier, { version: 3 });
 const transactional = Projection.process({
   commit: Commit.transaction,
   id: "types/transactional",
-  params: {},
   inputs: { input: Input.at({ id: "a" }) },
   process: () => Effect.void,
-}).at({});
+}).singleton;
 
 const declared = Projection.emit({
   commit: Commit.producer,
@@ -213,7 +212,7 @@ Projection.process({
   // @ts-expect-error plain refs do not carry a stream key
   inputs: { input: StreamAddress.json("plain", { schema: Schema.Finite }) },
   process: () => Effect.void,
-}).at({});
+}).singleton;
 
 // Widening loses the exact keys, but must not erase the unresolved requirement.
 // oxlint-disable effecttsgo/any-unknown-in-error-context, effecttsgo/missing-effect-context -- These negative tests deliberately widen declarations.
@@ -223,10 +222,9 @@ const widened = Projection.run(
   Projection.process({
     commit: Commit.transaction,
     id: "widened",
-    params: {},
     inputs: widenedInputs,
     process: () => Effect.void,
-  }).at({}),
+  }).singleton,
 );
 
 const widenedOutput: Streamsy.Address<number, unknown> = Result.at({ id: "a" });
@@ -235,11 +233,10 @@ const widenedNamed = Projection.run(
   Projection.emit({
     commit: Commit.producer,
     id: "widened-output",
-    params: {},
     inputs: { input: Input.at({ id: "a" }) },
     outputs: { result: widenedOutput },
     emit: () => Effect.succeed({ result: [1] }),
-  }).at({}),
+  }).singleton,
 );
 
 export type WidenedChecks = [
@@ -265,7 +262,7 @@ Projection.process({
   // @ts-expect-error A projection requires an inputs map.
   input: Input.at({ id: "a" }),
   process: () => Effect.void,
-}).at({});
+}).singleton;
 
 Projection.emit({
   commit: Commit.producer,
@@ -275,7 +272,7 @@ Projection.emit({
   input: Input.at({ id: "a" }),
   outputs: { output: Other.at({ id: "a" }) },
   emit: () => Effect.succeed({ output: [] }),
-}).at({});
+}).singleton;
 
 // @ts-expect-error every projection declares its params, even when there are none.
 Projection.process({
@@ -299,14 +296,12 @@ Projection.run(declared);
 // @ts-expect-error fold needs a state: field
 Projection.fold({
   id: "fold-without-state",
-  params: {},
   inputs: { input: Input.at({ id: "a" }) },
   fold: () => 0,
 });
 
 Projection.fold({
   id: "state-without-fold",
-  params: {},
   inputs: { input: Input.at({ id: "a" }) },
   state: { schema: Schema.Finite, initial: 0 },
   // @ts-expect-error fold takes fold, not process
@@ -315,7 +310,6 @@ Projection.fold({
 
 Projection.fold({
   id: "fold-returns-wrong-state",
-  params: {},
   inputs: { input: Input.at({ id: "a" }) },
   state: { schema: Schema.Finite, initial: 0 },
   // @ts-expect-error the step returns the declared state type
@@ -325,7 +319,6 @@ Projection.fold({
 Projection.emit({
   commit: Commit.producer,
   id: "state-arg-without-state",
-  params: {},
   inputs: { input: Input.at({ id: "a" }) },
   outputs: {},
   // @ts-expect-error without state: the handler gets no state argument

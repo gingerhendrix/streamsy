@@ -53,7 +53,6 @@ class Orders extends Streamsy.state<Orders>()("Conformance/Orders", "orders/:see
 }) {}
 
 class Customers extends Streamsy.state<Customers>()("Conformance/Customers", "customers", {
-  params: {},
   collections: { row: { schema: Customer, key: "id" } },
 }) {}
 
@@ -292,7 +291,6 @@ const GraphNode = Schema.Struct({
 const Member = Schema.Struct({ id: Schema.String, group: Schema.String, ref: Schema.String });
 
 class Graph extends Streamsy.state<Graph>()("Conformance/Graph", "graph", {
-  params: {},
   collections: { node: { schema: GraphNode, key: "id" }, member: { schema: Member, key: "id" } },
 }) {}
 
@@ -419,7 +417,7 @@ export function registerViewConformance(fixture: Fixture) {
 
           const appendOrders = (
             entries: Arr.NonEmptyReadonlyArray<DurableState.Entry<typeof Orders.collections>>,
-          ) => inputStream.append(params, DurableState.changes(Orders, entries));
+          ) => inputStream.at(params).append(DurableState.changes(Orders, entries));
 
           const lifecycleRandom = seeded(seed + 48);
           let generation = 1;
@@ -445,7 +443,7 @@ export function registerViewConformance(fixture: Fixture) {
           };
 
           let serving = build();
-          yield* inputStream.create(params);
+          yield* inputStream.at(params).create();
           yield* appendOrders([DurableState.reset()]);
 
           for (let unit = 0; unit < 30; unit++) {
@@ -542,7 +540,7 @@ export function registerViewConformance(fixture: Fixture) {
 
             const materialized = DurableState.materialize(
               DurableState.materialized(TopOrders),
-              (yield* outputStream.collect({ ...params, generation })).items,
+              (yield* outputStream.at({ ...params, generation }).collect()).items,
             );
 
             const recomputed = fullRecompute({ plan: serving.plan, sources });

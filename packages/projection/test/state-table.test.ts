@@ -19,14 +19,12 @@ class Workspace extends Streamsy.state<Workspace>()("StateTable/Workspace", "sta
 }) {}
 
 class Dates extends Streamsy.state<Dates>()("StateTable/Dates", "state-table-dates", {
-  params: {},
   collections: {
     date: { schema: Schema.Struct({ id: Schema.String, date: Schema.Date }), key: "id" },
   },
 }) {}
 
 class Facts extends Streamsy.json<Facts>()("StateTable/Facts", "state-table-facts", {
-  params: {},
   schema: Row,
 }) {}
 
@@ -133,7 +131,7 @@ for (const mode of ["run", "durable", "memory"] as const) {
             const params = { id: `${mode}-${seed}` };
             const table = WorkspaceTable.at(params);
             const address = Workspace.at(params);
-            yield* stream.create(params);
+            yield* stream.at(params).create();
             let expected = DurableState.materialized(address);
 
             for (const entries of history(seed)) {
@@ -141,7 +139,7 @@ for (const mode of ["run", "durable", "memory"] as const) {
               expected = DurableState.materialize(expected, changes);
 
               if (!Array.isReadonlyArrayNonEmpty(changes)) continue;
-              const written = yield* stream.append(params, changes);
+              const written = yield* stream.at(params).append(changes);
 
               if (mode === "run") yield* Projection.run(table);
               else
@@ -177,12 +175,13 @@ layer(host())((it) => {
         expect(Option.isNone(bindingOf(declaration, '{"id":"bad"}'))).toBe(true);
         yield* Layer.build(Projection.attach(declaration, { durable: true }));
         const stream = yield* Numbered;
-        yield* stream.create({ id: 42 });
+        yield* stream.at({ id: 42 }).create();
 
-        const result = yield* stream.append(
-          { id: 42 },
-          DurableState.changes(Numbered, [DurableState.upsert("issue", { id: "a", count: 42 })]),
-        );
+        const result = yield* stream
+          .at({ id: 42 })
+          .append(
+            DurableState.changes(Numbered, [DurableState.upsert("issue", { id: "a", count: 42 })]),
+          );
 
         expect(yield* eventually(table.offset(), (offset) => offset === result.offset)).toBe(
           result.offset,
@@ -199,7 +198,7 @@ layer(host())((it) => {
         const stream = yield* Workspace;
         const table = WorkspaceTable.at(params);
         const address = Workspace.at(params);
-        yield* stream.create(params);
+        yield* stream.at(params).create();
         let expected = DurableState.materialized(address);
 
         const groups = [
@@ -220,7 +219,7 @@ layer(host())((it) => {
         for (const entries of groups) {
           const events = DurableState.changes(address, entries);
           expected = DurableState.materialize(expected, events);
-          yield* stream.append(params, events);
+          yield* stream.at(params).append(events);
           yield* Projection.run(table);
           const state = yield* database(address.id);
           expect(state.heads[0]).toMatchObject({
@@ -245,7 +244,7 @@ layer(host())((it) => {
         const stream = yield* Workspace;
         const table = WorkspaceTable.at(params);
         const sql = yield* SqlClient.SqlClient;
-        yield* stream.create(params);
+        yield* stream.at(params).create();
 
         const values = [
           '{ "id":"a", "count":1e2, "nested": [true, null, {"value":"}\\\""}] }',
@@ -295,8 +294,8 @@ layer(host())((it) => {
       const table = WorkspaceTable.at(params);
       const stream = yield* Workspace;
       const sql = yield* SqlClient.SqlClient;
-      yield* stream.create(params);
-      yield* stream.append(params, DurableState.changes(Workspace, [upsert("before", 1)]));
+      yield* stream.at(params).create();
+      yield* stream.at(params).append(DurableState.changes(Workspace, [upsert("before", 1)]));
       yield* Projection.run(table);
       const before = yield* database(table.inputs.state.id);
       const store = yield* CheckpointStore;
@@ -342,7 +341,7 @@ layer(host())((it) => {
       const params = { id: "sync" };
       const stream = yield* Workspace;
       const table = WorkspaceTable.at(params);
-      yield* stream.create(params);
+      yield* stream.at(params).create();
 
       for (let i = 0; i < 3; i += 1) {
         const events = DurableState.changes(
@@ -351,7 +350,7 @@ layer(host())((it) => {
         );
 
         if (!Array.isReadonlyArrayNonEmpty(events)) throw new Error("Expected changes");
-        const tail = yield* stream.append(params, events);
+        const tail = yield* stream.at(params).append(events);
         yield* transaction(table.sync());
         expect(yield* table.offset()).toBe(tail.offset);
         expect((yield* table.get("issue", "0")).value?.count).toBe(i);
@@ -385,15 +384,16 @@ layer(host())((it) => {
       const params = { id: "recreated" };
       const stream = yield* Workspace;
       const table = WorkspaceTable.at(params);
-      yield* stream.create(params);
-      yield* stream.append(
-        params,
-        DurableState.changes(Workspace, [upsert("old", 1), upsert("old", 2), upsert("old", 3)]),
-      );
+      yield* stream.at(params).create();
+      yield* stream
+        .at(params)
+        .append(
+          DurableState.changes(Workspace, [upsert("old", 1), upsert("old", 2), upsert("old", 3)]),
+        );
       yield* transaction(table.sync());
-      yield* stream.remove(params);
-      yield* stream.create(params);
-      yield* stream.append(params, DurableState.changes(Workspace, [upsert("new", 4)]));
+      yield* stream.at(params).remove();
+      yield* stream.at(params).create();
+      yield* stream.at(params).append(DurableState.changes(Workspace, [upsert("new", 4)]));
       yield* transaction(table.sync());
       expect((yield* table.list("issue")).rows).toEqual([
         { key: "new", value: { id: "new", count: 4 } },
@@ -417,8 +417,8 @@ layer(host())((it) => {
         ] as const) {
           const params = { id: scenario };
           const table = WorkspaceTable.at(params);
-          yield* stream.create(params);
-          yield* stream.append(params, DurableState.changes(Workspace, [upsert("a", 1)]));
+          yield* stream.at(params).create();
+          yield* stream.at(params).append(DurableState.changes(Workspace, [upsert("a", 1)]));
 
           if (scenario === "equal" || scenario === "missing-nonzero") yield* Projection.run(table);
 
@@ -429,10 +429,11 @@ layer(host())((it) => {
             yield* sql`DELETE FROM streamsy_state_heads WHERE stream_id = ${table.inputs.state.id}`;
           }
 
-          yield* stream.append(
-            params,
-            DurableState.changes(Workspace, [upsert("b", 2), upsert("c", 3), upsert("d", 4)]),
-          );
+          yield* stream
+            .at(params)
+            .append(
+              DurableState.changes(Workspace, [upsert("b", 2), upsert("c", 3), upsert("d", 4)]),
+            );
 
           if (scenario === "past") yield* transaction(table.sync());
           let reads = 0;
@@ -470,19 +471,20 @@ layer(host())((it) => {
       const table = WorkspaceTable.at(params);
       const sql = yield* SqlClient.SqlClient;
       const store = yield* CheckpointStore;
-      yield* stream.create(params);
-      yield* stream.append(params, DurableState.changes(Workspace, [upsert("a", 1)]));
+      yield* stream.at(params).create();
+      yield* stream.at(params).append(DurableState.changes(Workspace, [upsert("a", 1)]));
       yield* Projection.run(table);
       const before = yield* database(table.inputs.state.id);
       const checkpoint = yield* store.load(table);
-      yield* stream.append(
-        params,
-        DurableState.changes(Workspace, [
-          DurableState.snapshotStart(),
-          upsert("b", 2),
-          upsert("c", 3),
-        ]),
-      );
+      yield* stream
+        .at(params)
+        .append(
+          DurableState.changes(Workspace, [
+            DurableState.snapshotStart(),
+            upsert("b", 2),
+            upsert("c", 3),
+          ]),
+        );
       yield* sql.unsafe(
         "CREATE TRIGGER fail_state_row BEFORE INSERT ON streamsy_state_rows WHEN NEW.row_key = 'c' BEGIN SELECT RAISE(ABORT, 'test failure'); END",
       );
@@ -514,7 +516,7 @@ layer(host())((it) => {
         const stream = yield* Workspace;
         const table = WorkspaceTable.at(params);
         const store = yield* CheckpointStore;
-        yield* stream.create(params);
+        yield* stream.at(params).create();
 
         const entries = [
           upsert("a", 1),
@@ -527,7 +529,7 @@ layer(host())((it) => {
           DurableState.snapshotEnd(),
         ] as const;
 
-        yield* stream.append(params, DurableState.changes(Workspace, entries));
+        yield* stream.at(params).append(DurableState.changes(Workspace, entries));
         yield* Projection.run(table, { limit: 1 });
         const checkpoint = yield* store.load(table);
         yield* StateTable.rebuild(table);
@@ -553,9 +555,9 @@ layer(host())((it) => {
       const stream = yield* Workspace;
       const table = WorkspaceTable.at(params);
       const address = Workspace.at(params);
-      yield* stream.create(params);
+      yield* stream.at(params).create();
       const entries = Array.makeBy(113, (i) => upsert(String(i).padStart(3, "0"), i));
-      yield* stream.append(params, DurableState.changes(address, entries));
+      yield* stream.at(params).append(DurableState.changes(address, entries));
       yield* Projection.run(table);
       const keys: string[] = [];
       let after: string | undefined;
@@ -578,7 +580,7 @@ layer(host())((it) => {
         upsert("200", 200),
       ]);
 
-      yield* stream.append(params, changes);
+      yield* stream.at(params).append(changes);
       yield* Projection.run(table);
       const second = yield* table.list("issue", { after: first.next });
       const initial = DurableState.materialized(address);
@@ -591,7 +593,8 @@ layer(host())((it) => {
       }));
 
       const since = yield* stream
-        .follow(params, { offset: Offset.make(first.offset) })
+        .at(params)
+        .follow({ offset: Offset.make(first.offset) })
         .pipe(Batch.items, Stream.take(changes.length), Stream.runCollect);
 
       const caughtUp = DurableState.materialize(DurableState.materialize(initial, rows), since);
@@ -605,11 +608,10 @@ layer(host())((it) => {
   it.effect("Date values remain stored JSON and invalid current rows fail only when read", () =>
     Effect.gen(function* () {
       const stream = yield* Dates;
-      const table = DateTable.at({});
-      yield* stream.create({});
+      const table = DateTable.singleton;
+      yield* stream.create();
       const date = yield* Schema.decodeEffect(Schema.DateFromString)("2026-11-09T00:00:00.000Z");
       yield* stream.append(
-        {},
         DurableState.changes(Dates, [DurableState.upsert("date", { id: "date", date })]),
       );
       yield* Projection.run(table);
@@ -622,7 +624,7 @@ layer(host())((it) => {
           ?.value,
       ).toBe('{"id":"date","date":"2026-11-09T00:00:00.000Z"}');
       const invalid = '{ "id": "bad", "date": 42, "nested": [1e2, {"value":"\\\"}"}] }';
-      yield* stream.wire.append(Dates.at({}).id, {
+      yield* stream.wire.append(Dates.singleton.id, {
         contentType: "application/json",
         data: new TextEncoder().encode(
           `{"type":"date","key":"bad","value":${invalid},"headers":{"operation":"update"}}`,
@@ -663,29 +665,25 @@ layer(host())((it) => {
       const params = { id: "producer" };
       const table = WorkspaceTable.at(params);
       const output = Workspace.at(params);
-      yield* (yield* Workspace).create(params);
+      yield* (yield* Workspace).at(params).create();
 
       const emitted = Projection.emit({
         id: "state-table-producer",
-        params: {},
         inputs: { facts: Facts },
         outputs: { workspace: output },
         commit: Commit.producer,
         emit: ({ item }) => ({ workspace: [DurableState.upsert("issue", item)] }),
-      }).at({});
+      }).singleton;
 
-      yield* facts.create({});
-      yield* facts.append(
-        {},
-        Array.makeBy(40, (i) => ({ id: String(i % 7), count: i })),
-      );
+      yield* facts.create();
+      yield* facts.append(Array.makeBy(40, (i) => ({ id: String(i % 7), count: i })));
       yield* Projection.run(emitted);
       const stream = yield* Workspace;
-      const tail = yield* stream.head(params);
+      const tail = yield* stream.at(params).head();
       expect(yield* eventually(table.offset(), (offset) => offset === tail.nextOffset)).toBe(
         tail.nextOffset,
       );
-      const events = yield* stream.collect(params);
+      const events = yield* stream.at(params).collect();
       const expected = DurableState.materialize(DurableState.materialized(output), events.items);
       expect(
         new Map(Array.map((yield* table.list("issue")).rows, ({ key, value }) => [key, value])),

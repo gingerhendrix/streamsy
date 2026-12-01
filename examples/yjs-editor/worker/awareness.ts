@@ -12,13 +12,15 @@ export const createAwareness = Effect.fn("Yjs.createAwareness")(function* (
   name: string,
 ) {
   const awareness = yield* Awareness;
-  const result = yield* awareness.create({ document, name }, { ttlSeconds: awarenessTtlSeconds });
+  const result = yield* awareness
+    .at({ document, name })
+    .create({ ttlSeconds: awarenessTtlSeconds });
   const created = CreateResult.$is("Created")(result);
 
   if (created && name !== "default") {
     const index = yield* AwarenessIndex;
-    yield* index.create({ document });
-    yield* index.append({ document }, [{ name, createdAt: yield* Clock.currentTimeMillis }]);
+    yield* index.at({ document }).create();
+    yield* index.at({ document }).append([{ name, createdAt: yield* Clock.currentTimeMillis }]);
   }
 
   return HttpServerResponse.empty({ status: created ? 201 : 200 });
@@ -30,17 +32,20 @@ const removeAwareness = Effect.fn("Yjs.removeAwareness")(function* (
 ) {
   const awareness = yield* Awareness;
 
-  yield* awareness.remove({ document, name }).pipe(
-    Effect.catchTag("StreamNotFound", () =>
-      Effect.fail(
-        new YjsProtocolError({
-          code: "STREAM_NOT_FOUND",
-          message: "Awareness stream not found",
-          status: 404,
-        }),
+  yield* awareness
+    .at({ document, name })
+    .remove()
+    .pipe(
+      Effect.catchTag("StreamNotFound", () =>
+        Effect.fail(
+          new YjsProtocolError({
+            code: "STREAM_NOT_FOUND",
+            message: "Awareness stream not found",
+            status: 404,
+          }),
+        ),
       ),
-    ),
-  );
+    );
 
   return HttpServerResponse.empty({ status: 204 });
 });

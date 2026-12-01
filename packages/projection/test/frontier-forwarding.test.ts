@@ -26,7 +26,6 @@ const view = Family.state("forward/view", {
 
 const first = Projection.emit({
   id: "forward-first",
-  params: {},
   inputs: { events },
   outputs: { rows },
   commit: Commit.producer,
@@ -42,11 +41,10 @@ const first = Projection.emit({
       ],
     };
   },
-}).at({});
+}).singleton;
 
 const second = Projection.emit({
   id: "forward-second",
-  params: {},
   inputs: { rows },
   outputs: { view },
   commit: Commit.producer,
@@ -62,7 +60,7 @@ const second = Projection.emit({
       ],
     };
   },
-}).at({});
+}).singleton;
 
 layer(Family.withFamilies(memoryHost()))((it) => {
   it.effect("every forwarded frontier in a two-step chain follows the state it covers", () =>

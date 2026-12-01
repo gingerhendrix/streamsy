@@ -24,7 +24,6 @@ export const entryOffsets = Effect.gen(function* () {
 
   const projection = Projection.process({
     id: "entry-offsets",
-    params: {},
     inputs: { input, idle },
     commit: Commit.atLeastOnce,
     process: (batch, unit) =>
@@ -38,7 +37,7 @@ export const entryOffsets = Effect.gen(function* () {
 
         return undefined;
       }),
-  }).at({});
+  }).singleton;
 
   const first = yield* Projection.pass(projection).pipe(Effect.result);
   fail = false;

@@ -96,19 +96,21 @@ const second = [
 const seed = (shop: string) =>
   Shop.use((input) =>
     input
-      .create({ shop })
+      .at({ shop })
+      .create()
       .pipe(
         Effect.andThen(
-          input.append(
-            { shop },
-            DurableState.changes(Shop, [
-              DurableState.upsert("customer", customerRows[0]),
-              DurableState.upsert("customer", customerRows[1]),
-              DurableState.upsert("order", first[0]),
-              DurableState.upsert("order", first[1]),
-              DurableState.upsert("order", first[2]),
-            ]),
-          ),
+          input
+            .at({ shop })
+            .append(
+              DurableState.changes(Shop, [
+                DurableState.upsert("customer", customerRows[0]),
+                DurableState.upsert("customer", customerRows[1]),
+                DurableState.upsert("order", first[0]),
+                DurableState.upsert("order", first[1]),
+                DurableState.upsert("order", first[2]),
+              ]),
+            ),
         ),
       ),
   );
@@ -116,15 +118,16 @@ const seed = (shop: string) =>
 /** Update, insert and delete, so lost operator rows change the output. */
 const change = (shop: string) =>
   Shop.use((input) =>
-    input.append(
-      { shop },
-      DurableState.changes(Shop, [
-        DurableState.upsert("order", order("a", 5)),
-        DurableState.upsert("order", child("e", 7, "b")),
-        DurableState.remove("order", "other"),
-        DurableState.upsert("order", order("moved", 3, "d")),
-      ]),
-    ),
+    input
+      .at({ shop })
+      .append(
+        DurableState.changes(Shop, [
+          DurableState.upsert("order", order("a", 5)),
+          DurableState.upsert("order", child("e", 7, "b")),
+          DurableState.remove("order", "other"),
+          DurableState.upsert("order", order("moved", 3, "d")),
+        ]),
+      ),
   );
 
 const sorted = (rows: Iterable<unknown>) =>
@@ -164,7 +167,7 @@ const recompute = (
 
 const checkGenerated = (shop: string, rows: ReadonlyArray<OrderRow>) =>
   Effect.gen(function* () {
-    const { items } = yield* (yield* Results).collect({ shop, generation: 1 });
+    const { items } = yield* (yield* Results).at({ shop, generation: 1 }).collect();
     const actual = DurableState.materialize(DurableState.materialized(Results), items).rows;
 
     for (const [name, relation] of Record.toEntries(views))
@@ -179,7 +182,8 @@ const checkRouted = (shop: string, rows: ReadonlyArray<OrderRow>) =>
 
     const actual = yield* Effect.forEach(customerRows, ({ customerId }) =>
       output
-        .collect({ shop, customerId, generation: 1 })
+        .at({ shop, customerId, generation: 1 })
+        .collect()
         .pipe(
           Effect.map(
             ({ items }) => DurableState.materialize(DurableState.materialized(Routed), items).rows,

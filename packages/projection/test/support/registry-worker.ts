@@ -107,8 +107,8 @@ const app = Layer.mergeAll(
     "/setup",
     Effect.gen(function* () {
       const source = yield* Source;
-      yield* source.create({ id: "a" });
-      yield* source.append({ id: "a" }, ["hello"]);
+      yield* source.at({ id: "a" }).create();
+      yield* source.at({ id: "a" }).append(["hello"]);
 
       return HttpServerResponse.text("ready");
     }).pipe(Effect.orDie),
@@ -129,8 +129,8 @@ const app = Layer.mergeAll(
     "/schedule-good",
     Effect.gen(function* () {
       const source = yield* Source;
-      yield* source.create({ id: "good" });
-      yield* source.append({ id: "good" }, ["hello"]);
+      yield* source.at({ id: "good" }).create();
+      yield* source.at({ id: "good" }).append(["hello"]);
       yield* (yield* Projection.Registry).schedule(declaration.at({ id: "good" }));
 
       const status = (yield* (yield* Projection.Registry).status)[0]!;

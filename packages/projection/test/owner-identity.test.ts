@@ -19,8 +19,8 @@ const buildHost = () =>
         const sql = Context.get(context, SqlClient.SqlClient);
         const facts = Context.get(context, Facts);
         yield* sql`CREATE TABLE app_rows (id INTEGER PRIMARY KEY)`;
-        yield* facts.create(params);
-        yield* facts.append(params, [{ id: "a", n: 1 }]);
+        yield* facts.at(params).create();
+        yield* facts.at(params).append([{ id: "a", n: 1 }]);
       }),
     ),
   );
@@ -140,7 +140,7 @@ it.effect(
       const facts = Context.get(right, Facts);
       const store = Context.get(right, CheckpointStore);
       const output = { workspace: "non-transactional-output" };
-      yield* facts.create(output);
+      yield* facts.at(output).create();
       let append = false;
 
       const projection = Projection.process({
@@ -150,7 +150,10 @@ it.effect(
         process: () =>
           Effect.gen(function* () {
             if (!append) return yield* Effect.fail("before append");
-            yield* facts.append(output, [{ id: "b", n: 2 }]).pipe(Effect.orDie);
+            yield* facts
+              .at(output)
+              .append([{ id: "b", n: 2 }])
+              .pipe(Effect.orDie);
 
             return yield* Effect.void;
           }),

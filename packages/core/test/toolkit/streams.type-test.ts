@@ -102,13 +102,12 @@ export const appends = [
 
 // The stream service has the same rules.
 class Events extends Streamsy.json<Events>()("StreamsTypes/Events", "events", {
-  params: {},
   schema: Schema.Struct({ n: Schema.Finite }),
 }) {}
 
 export const service = Effect.gen(function* () {
   const events = yield* Events;
-  const serviceCreated = events.create({});
+  const serviceCreated = events.create();
 
   const validationError: Equal<
     Extract<ErrorOf<typeof serviceCreated>, InvalidCreateRequest>,
@@ -116,7 +115,7 @@ export const service = Effect.gen(function* () {
   > = true;
 
   void validationError;
-  const appended = events.append({}, [item], { expectedOffset: Offset.make("0") });
+  const appended = events.append([item], { expectedOffset: Offset.make("0") });
 
   const conditionalService: Equal<
     ErrorOf<typeof appended>,
@@ -127,13 +126,12 @@ export const service = Effect.gen(function* () {
   const empty = events.append({}, []);
 
   const folded = yield* events.fold(
-    {},
     () => 0,
     (sum, event) => sum + event.n,
   );
 
   const foldResult: Equal<typeof folded, Streams.Folded<number>> = true;
-  const collected = yield* events.collect({});
+  const collected = yield* events.collect();
   const collectResult: Equal<typeof collected, Streams.Collected<{ readonly n: number }>> = true;
 
   return [empty, conditionalService, foldResult, collectResult];
@@ -185,14 +183,11 @@ export const wrongDecision = Streams.decide(address, {
 export const serviceDecide = Effect.gen(function* () {
   const events = yield* Events;
 
-  const result = events.decide(
-    {},
-    {
-      initial: () => 0,
-      fold: (sum, event) => sum + event.n,
-      decide: (sum) => Effect.succeed({ value: sum, items: [] }),
-    },
-  );
+  const result = events.decide({
+    initial: () => 0,
+    fold: (sum, event) => sum + event.n,
+    decide: (sum) => Effect.succeed({ value: sum, items: [] }),
+  });
 
   const serviceDecided: Equal<
     typeof result,

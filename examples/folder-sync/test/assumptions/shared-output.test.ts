@@ -17,11 +17,11 @@ layer(BunServices.layer)((it) => {
           yield* Effect.gen(function* () {
             const files = yield* Files;
             const shared = yield* Shared;
-            yield* shared.create({});
+            yield* shared.create();
 
             for (const folderId of ["a", "b"]) {
-              yield* files.create({ folderId });
-              yield* files.append({ folderId }, [folderId]);
+              yield* files.at({ folderId }).create();
+              yield* files.at({ folderId }).append([folderId]);
             }
 
             const store = yield* CheckpointStore;
@@ -49,7 +49,7 @@ layer(BunServices.layer)((it) => {
 
             expect(Result.isFailure(failed)).toBe(true);
             yield* Projection.run(emitted.at({ folderId: "b" }));
-            expect((yield* shared.collect({})).items).toHaveLength(2);
+            expect((yield* shared.collect()).items).toHaveLength(2);
           }).pipe(Effect.provideContext(context));
         }),
       );
@@ -60,14 +60,14 @@ layer(BunServices.layer)((it) => {
             yield* Projection.run(emitted.at({ folderId: "a" }));
             yield* Projection.run(emitted.at({ folderId: "b" }));
             const shared = yield* Shared;
-            expect((yield* shared.collect({})).items).toEqual([
+            expect((yield* shared.collect()).items).toEqual([
               { folderId: "a", text: "a" },
               { folderId: "b", text: "b" },
             ]);
             const files = yield* Files;
-            yield* files.append({ folderId: "a" }, ["after restart"]);
+            yield* files.at({ folderId: "a" }).append(["after restart"]);
             yield* Projection.run(emitted.at({ folderId: "a" }));
-            expect((yield* shared.collect({})).items).toHaveLength(3);
+            expect((yield* shared.collect()).items).toHaveLength(3);
           }).pipe(Effect.provideContext(context));
         }),
       );

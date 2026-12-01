@@ -14,7 +14,6 @@ export const output = FamilyFixture.json("projection-output", { schema: Schema.F
 export const positives = Projection.process({
   commit: Commit.transaction,
   id: "positives",
-  params: {},
   inputs: { input },
   process: (batch) =>
     Effect.gen(function* () {
@@ -22,7 +21,7 @@ export const positives = Projection.process({
 
       if (Array.isReadonlyArrayNonEmpty(kept)) yield* Streams.append(output, kept);
     }),
-}).at({});
+}).singleton;
 
 export type Services =
   | CheckpointStore

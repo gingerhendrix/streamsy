@@ -14,11 +14,10 @@ const output = Families.json("current-output", { schema: Schema.Finite });
 
 const total = Projection.fold({
   id: "current-total",
-  params: {},
   inputs: { input },
   state: { schema: Schema.Finite, initial: 0 },
   fold: (sum, { item }) => sum + item,
-}).at({});
+}).singleton;
 
 const hosts = [
   ["memory", memoryHost({ readLimit: 1 })],
@@ -63,13 +62,12 @@ for (const [name, host] of hosts) {
 
         const accum = Projection.mapAccum({
           id: "current-accum",
-          params: {},
           inputs: { input },
           outputs: { output },
           commit: Commit.producer,
           state: { schema: Schema.Finite, initial: 0 },
           mapAccum: (sum, { item }) => [sum + item, { output: [item] }] as const,
-        }).at({});
+        }).singleton;
 
         // A failed output append leaves a pinned unit with committed offsets at zero.
         const store = yield* CheckpointStore;
@@ -98,14 +96,13 @@ for (const [name, host] of hosts) {
 
         const batch = Projection.mapAccumBatch({
           id: "current-batch",
-          params: {},
           inputs: { input },
           outputs: { output },
           commit: Commit.producer,
           state: { schema: Schema.Finite, initial: 0 },
           mapAccumBatch: (sum, slices) =>
             [sum + Array.reduce(slices.input.items, 0, (a, b) => a + b), { output: [99] }] as const,
-        }).at({});
+        }).singleton;
 
         expect((yield* Projection.current(batch)).state).toBe(5);
         expect((yield* Streams.collect(output)).items).toEqual([]);

@@ -52,12 +52,12 @@ it.live("follows and catches up with a State stream on a real HTTP server", () =
     yield* Effect.gen(function* () {
       const params = { shop: "remote" };
       const shop = yield* Shop;
-      yield* shop.create(params);
+      yield* shop.at(params).create();
       const order = { orderId: "o1", customerId: "c1", total: 10 };
 
       const change = DurableState.changes(Shop, [DurableState.upsert("order", order)]);
 
-      const initial = yield* shop.append(params, change);
+      const initial = yield* shop.at(params).append(change);
 
       const live = yield* View.live({
         id: "remote-state-probe",
@@ -74,10 +74,9 @@ it.live("follows and catches up with a State stream on a real HTTP server", () =
 
       const nextOrder = { ...order, total: 11 };
 
-      const next = yield* shop.append(
-        params,
-        DurableState.changes(Shop, [DurableState.upsert("order", nextOrder)]),
-      );
+      const next = yield* shop
+        .at(params)
+        .append(DurableState.changes(Shop, [DurableState.upsert("order", nextOrder)]));
 
       const snapshots = yield* live.snapshots.pipe(
         Stream.filter(({ offsets }) => offsets[Shop.key] === next.offset),
@@ -99,9 +98,9 @@ for (const closed of [false, true])
       yield* Effect.gen(function* () {
         const params = { shop: "empty" };
         const shop = yield* Shop;
-        yield* shop.create(params);
+        yield* shop.at(params).create();
 
-        if (closed) yield* shop.append(params, [], { close: true });
+        if (closed) yield* shop.at(params).append([], { close: true });
 
         const live = yield* View.live({
           id: "remote-empty",
@@ -129,13 +128,12 @@ it.live("replays and follows the same remote State from two independent page lay
 
     const append = (total: number) =>
       Shop.use((shop) =>
-        shop.append(
-          params,
-          DurableState.changes(Shop, [DurableState.upsert("order", { ...order, total })]),
-        ),
+        shop
+          .at(params)
+          .append(DurableState.changes(Shop, [DurableState.upsert("order", { ...order, total })])),
       ).pipe(Effect.provideContext(firstPage));
 
-    yield* Shop.use((shop) => shop.create(params)).pipe(Effect.provideContext(firstPage));
+    yield* Shop.use((shop) => shop.at(params).create()).pipe(Effect.provideContext(firstPage));
     yield* append(3);
 
     const declaration = View.live({
@@ -203,12 +201,11 @@ it.live("recovers from refused HTTP heads and reads, and signals caughtUp once",
       const shop = yield* Shop;
       const order = { orderId: "o1", customerId: "c1", total: 10 };
 
-      yield* shop.create(params);
+      yield* shop.at(params).create();
 
-      const { offset } = yield* shop.append(
-        params,
-        DurableState.changes(Shop, [DurableState.upsert("order", order)]),
-      );
+      const { offset } = yield* shop
+        .at(params)
+        .append(DurableState.changes(Shop, [DurableState.upsert("order", order)]));
 
       const retryHead = yield* Deferred.make<void>();
       const retryRead = yield* Deferred.make<void>();

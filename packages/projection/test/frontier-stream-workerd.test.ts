@@ -47,22 +47,20 @@ test("ProjectionWakeup commits accepted rows which a remote writer can await", a
     await Effect.runPromise(
       Effect.gen(function* () {
         const source = yield* Source;
-        yield* source.create({ id: "one" });
-        yield* (yield* Accepted).create({ id: "one" });
-        const receipt = yield* source.append({ id: "one" }, [5]);
-        yield* Streamsy.awaitFrontier(
-          Accepted,
-          { id: "one" },
-          { stream: Source.at({ id: "one" }).id, offset: receipt.offset },
-        ).pipe(Effect.timeout("10 seconds"));
-        expect((yield* (yield* Accepted).collect({ id: "one" })).items).toMatchObject([
+        yield* source.at({ id: "one" }).create();
+        yield* (yield* Accepted).at({ id: "one" }).create();
+        const receipt = yield* source.at({ id: "one" }).append([5]);
+        yield* Streamsy.awaitFrontier((yield* Accepted).at({ id: "one" }), {
+          stream: Source.at({ id: "one" }).id,
+          offset: receipt.offset,
+        }).pipe(Effect.timeout("10 seconds"));
+        expect((yield* (yield* Accepted).at({ id: "one" }).collect()).items).toMatchObject([
           { value: { offset: receipt.offset } },
         ]);
         const input = Source.at({ id: "one" });
 
         const projection = Projection.process({
           id: "http-entry-offsets",
-          params: {},
           inputs: { input },
           commit: Commit.atLeastOnce,
           process: (batch) =>
@@ -73,7 +71,7 @@ test("ProjectionWakeup commits accepted rows which a remote writer can await", a
               expect(Projection.items(batch)).toEqual([{ input: "input", item: 5, index: 0 }]);
               expect(Projection.items(batch)[0]).not.toHaveProperty("offset");
             }),
-        }).at({});
+        }).singleton;
 
         expect(
           (yield* Projection.run(projection).pipe(Effect.provide(CheckpointStore.layerMemory)))

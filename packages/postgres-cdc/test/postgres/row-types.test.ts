@@ -27,7 +27,6 @@ const table = "row_types";
 const integration = describe.skipIf(!url);
 
 class RowTypes extends Streamsy.state<RowTypes>()("PostgresCdcTest/RowTypes", "pg/row-types", {
-  params: {},
   collections: { row_types: { schema: Schema.Struct({ id: Schema.String }), key: "id" } },
 }) {}
 
@@ -96,7 +95,7 @@ integration("row types through the snapshot and the live path", () => {
     url: Redacted.make(url ?? ""),
     publication,
     slot,
-    output: RowTypes.at({}),
+    output: RowTypes.singleton,
   });
 
   beforeAll(async () => {

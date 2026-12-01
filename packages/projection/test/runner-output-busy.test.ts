@@ -12,12 +12,10 @@ import { memoryHost } from "./support/memory-host.ts";
 import { eventually } from "./support/eventually.ts";
 
 class Input extends Streamsy.json<Input>()("Busy/Input", "input", {
-  params: {},
   schema: Schema.String,
 }) {}
 
 class Output extends Streamsy.json<Output>()("Busy/Output", "output", {
-  params: {},
   schema: Schema.String,
 }) {}
 
@@ -38,13 +36,12 @@ layer(host)((it) => {
           let appends = 0;
           const output = yield* Output;
           const source = yield* Input;
-          yield* source.create({});
-          yield* source.append({}, ["one"]);
-          yield* output.create({});
+          yield* source.create();
+          yield* source.append(["one"]);
+          yield* output.create();
 
           const declaration = Projection.emit({
             id: `busy-${alarm}-${durable}`,
-            params: {},
             inputs: { input: Input },
             outputs: { output: Output },
             commit: Commit.producer,
@@ -91,7 +88,7 @@ layer(host)((it) => {
 
           const { tick } = yield* adapter.pipe(Effect.provideService(Output, patched));
           const registry = yield* Projection.Registry;
-          yield* registry.schedule(declaration.at({}));
+          yield* registry.schedule(declaration.singleton);
           yield* tick;
           yield* eventually(registry.status, (s) => s[0]!.marks.backingOff === 1);
           expect((yield* registry.failed(declaration))[0]).toMatchObject({

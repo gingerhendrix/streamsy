@@ -106,7 +106,7 @@ baseIt.live("append access allows POST but refuses creation and deletion", () =>
     const streams = MemoryStorage.layer(Streamsy.group(Inputs));
 
     const seeded = Layer.effectDiscard(
-      Effect.flatMap(Inputs, (inputs) => inputs.create({ id: "a" })),
+      Effect.flatMap(Inputs, (inputs) => inputs.at({ id: "a" }).create()),
     ).pipe(Layer.provideMerge(streams));
 
     const edge = yield* Effect.acquireRelease(

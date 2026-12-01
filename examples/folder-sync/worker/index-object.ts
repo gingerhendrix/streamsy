@@ -79,9 +79,9 @@ const IndexInternal =
 const indexInitialise = Layer.effectDiscard(
   Effect.gen(function* () {
     yield* initialiseSearch;
-    yield* (yield* Folders).create({});
+    yield* (yield* Folders).create();
     // Create the empty frontier stream, so that a reader gets an empty stream and not 404.
-    yield* (yield* FolderFrontier).create({});
+    yield* (yield* FolderFrontier).create();
   }),
 );
 

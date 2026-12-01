@@ -4,7 +4,6 @@ import { Streamsy, type StorageOwner } from "@streamsy/core";
 import { Commit, Projection } from "@streamsy/projection";
 
 class Input extends Streamsy.json<Input>()("transaction-types/Input", "transaction-types/input", {
-  params: {},
   schema: Schema.Finite,
 }) {}
 
@@ -49,9 +48,9 @@ const transactionCommitWithSql = Projection.process({
   process: sql,
 });
 
-const transactionRun = Projection.run(transactionCommit.at({}));
+const transactionRun = Projection.run(transactionCommit.singleton);
 
-const transactionRunWithSql = Projection.run(transactionCommitWithSql.at({}));
+const transactionRunWithSql = Projection.run(transactionCommitWithSql.singleton);
 
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 

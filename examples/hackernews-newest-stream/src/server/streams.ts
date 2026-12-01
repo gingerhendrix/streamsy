@@ -9,7 +9,7 @@ const streams = Streamsy.group(HackerNewsStories);
 
 /** Create before HTTP starts, so a fresh State replay is 200 and empty. */
 export const createStoriesLayer = Layer.effectDiscard(
-  Effect.flatMap(HackerNewsStories, (stories) => stories.create({})),
+  Effect.flatMap(HackerNewsStories, (stories) => stories.create()),
 );
 
 const storage = (databasePath: string, options: { readonly readLimit?: number } = {}) =>

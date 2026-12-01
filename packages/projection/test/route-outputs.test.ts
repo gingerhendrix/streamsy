@@ -37,9 +37,9 @@ for (const commit of commits) {
         const params = { id: "one" };
         const input = yield* Input;
         const board = yield* Board;
-        yield* input.create(params);
-        yield* board.create(params);
-        yield* input.append(params, [2]);
+        yield* input.at(params).create();
+        yield* board.at(params).create();
+        yield* input.at(params).append([2]);
 
         const declaration = Projection.emit({
           id: "multi",
@@ -61,7 +61,7 @@ for (const commit of commits) {
         expect("outputs" in declaration.at(params)).toBe(false);
         yield* Projection.run(declaration.at(params));
         yield* Projection.run(declaration.at(params));
-        const batches = yield* Stream.runCollect(board.read(params));
+        const batches = yield* Stream.runCollect(board.at(params).read());
         expect(Array.flatMap(batches, (batch) => batch.items)).toEqual([
           {
             type: "card",
@@ -86,9 +86,9 @@ for (const commit of commits) {
         const params = { id: "controls" };
         const input = yield* Input;
         const board = yield* Board;
-        yield* input.create(params);
-        yield* board.create(params);
-        yield* input.append(params, [3]);
+        yield* input.at(params).create();
+        yield* board.at(params).create();
+        yield* input.at(params).append([3]);
 
         const declaration = Projection.emit({
           id: "controls",
@@ -107,7 +107,7 @@ for (const commit of commits) {
         });
 
         yield* Projection.run(declaration.at(params));
-        const batches = yield* Stream.runCollect(board.read(params));
+        const batches = yield* Stream.runCollect(board.at(params).read());
         expect(Array.flatMap(batches, (batch) => batch.items)).toEqual([
           { headers: { control: "reset" } },
           { headers: { control: "snapshot-start" } },
@@ -129,18 +129,17 @@ layer(Families.withFamilies(memoryHost(), Input, Board))((it) => {
     Effect.gen(function* () {
       const params = { id: "bad" };
       const input = yield* Input;
-      yield* input.create(params);
-      yield* input.append(params, [1]);
+      yield* input.at(params).create();
+      yield* input.at(params).append([1]);
 
       const projection = Projection.emit({
         id: "invalid-collection",
-        params: {},
         inputs: { input: Input.at(params) },
         outputs: { board: Board.at(params) },
         commit: Commit.producer,
         // @ts-expect-error runtime callers can bypass the declared collection names
         emit: () => ({ board: [DurableState.remove("missing", "a")] }),
-      }).at({});
+      }).singleton;
 
       // The handler type allows only declared collections, so this is a defect.
       const exit = yield* Projection.run(projection).pipe(Effect.exit);

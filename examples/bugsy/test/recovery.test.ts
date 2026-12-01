@@ -21,8 +21,7 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
 
     const seed = Effect.gen(function* () {
       yield* createInputs("live");
-      yield* (yield* Labels).append(
-        { workspaceId: "live" },
+      yield* (yield* Labels).at({ workspaceId: "live" }).append(
         DurableState.changes(
           Labels,
           [
@@ -37,7 +36,7 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
           { offset: ZERO_OFFSET },
         ),
       );
-      yield* (yield* Events).append({ workspaceId: "live" }, [
+      yield* (yield* Events).at({ workspaceId: "live" }).append([
         {
           type: "IssueCreated",
           eventId: "e1",
@@ -50,7 +49,7 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
           occurredAt: at,
         },
       ]);
-      yield* (yield* LabelEvents).append({ workspaceId: "live" }, [
+      yield* (yield* LabelEvents).at({ workspaceId: "live" }).append([
         {
           type: "LabelAttached",
           eventId: "a1",
@@ -65,7 +64,7 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
     });
 
     const more = Effect.flatMap(Events, (events) =>
-      events.append({ workspaceId: "live" }, [
+      events.at({ workspaceId: "live" }).append([
         {
           type: "IssueStatusChanged",
           eventId: "e2",

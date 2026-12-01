@@ -31,13 +31,13 @@ const append = (entries: ReadonlyArray<DurableState.Entry<typeof Board.collectio
 
     if (!Array.isReadonlyArrayNonEmpty(changes)) throw new Error("Expected changes");
 
-    return yield* stream.append(params, changes);
+    return yield* stream.at(params).append(changes);
   });
 
 const keys = Effect.map(table.list("issue"), (page) => Array.map(page.rows, (row) => row.key));
 
 const seed = Effect.gen(function* () {
-  yield* Effect.flatMap(Board, (stream) => stream.create(params));
+  yield* Effect.flatMap(Board, (stream) => stream.at(params).create());
   const seeded = yield* append([upsert("a", 1)]);
   yield* Projection.run(table);
   expect(yield* table.offset()).toBe(seeded.offset);

@@ -28,12 +28,13 @@ it.each([false, true])(
           append: (params, items, options) =>
             Effect.gen(function* () {
               // Let another writer win this exact producer tuple before the caller receives its result.
-              yield* stream.append(
-                params,
-                [matching ? wanted : { ...wanted, winner: { id: "p2", name: "Bob" } }],
-                options,
-              );
-              const duplicate = yield* stream.append(params, items, options);
+              yield* stream
+                .at(params)
+                .append(
+                  [matching ? wanted : { ...wanted, winner: { id: "p2", name: "Bob" } }],
+                  options,
+                );
+              const duplicate = yield* stream.at(params).append(items, options);
               sawDuplicate = AppendResult.$is("Duplicate")(duplicate);
               return duplicate;
             }),

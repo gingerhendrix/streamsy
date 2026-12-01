@@ -18,12 +18,13 @@ const params = { shop: "race" };
 
 const append = (orderId: string, total: number) =>
   Shop.use((input) =>
-    input.append(
-      params,
-      DurableState.changes(Shop, [
-        DurableState.upsert("order", { orderId, customerId: "c", total }),
-      ]),
-    ),
+    input
+      .at(params)
+      .append(
+        DurableState.changes(Shop, [
+          DurableState.upsert("order", { orderId, customerId: "c", total }),
+        ]),
+      ),
   );
 
 const isCheckpointLock = (query: string) =>
@@ -49,7 +50,7 @@ for (const { name, dialect, repeatableRead } of levels)
           const sql = Context.get(reader, SqlClient.SqlClient);
           yield* migrateBackend(sql);
 
-          yield* Context.get(writer, Shop).create(params);
+          yield* Context.get(writer, Shop).at(params).create();
           const run = Projection.run(circuit().at(params), { limit: 1 });
           yield* append("first", 1).pipe(Effect.provide(writer));
           yield* run.pipe(Effect.provide(writer));
@@ -97,10 +98,12 @@ for (const { name, dialect, repeatableRead } of levels)
           expect(order[0]).toSatisfy(isCheckpointLock);
           expect(order[1]).toSatisfy(isOperatorStatement);
 
-          const { items } = yield* Context.get(writer, Results).collect({
-            ...params,
-            generation: 1,
-          });
+          const { items } = yield* Context.get(writer, Results)
+            .at({
+              ...params,
+              generation: 1,
+            })
+            .collect();
 
           expect(
             DurableState.materialize(DurableState.materialized(Results), items).rows.customerTotals,

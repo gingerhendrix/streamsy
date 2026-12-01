@@ -60,9 +60,9 @@ const drop = (txid: string, id: string): Op => ({ txid, op: "drop", id, n: 0 });
 const append = (workspace: string, ops: Array.NonEmptyReadonlyArray<Op>) =>
   Effect.gen(function* () {
     const stream = yield* Ops;
-    yield* stream.create({ workspace });
+    yield* stream.at({ workspace }).create();
 
-    return yield* stream.append({ workspace }, ops);
+    return yield* stream.at({ workspace }).append(ops);
   });
 
 const progress = (workspace: string, offset: string) => {
@@ -78,7 +78,7 @@ const progress = (workspace: string, offset: string) => {
 
 const items = (workspace: string) =>
   Effect.gen(function* () {
-    return (yield* (yield* Notes).collect({ workspace })).items;
+    return (yield* (yield* Notes).at({ workspace }).collect()).items;
   });
 
 const rowsOf = (
@@ -111,7 +111,7 @@ layer(host())((it) => {
         }),
       ).at({ workspace });
 
-      const last = yield* (yield* Ops).append({ workspace }, [set("t2", "z", 0)]);
+      const last = yield* (yield* Ops).at({ workspace }).append([set("t2", "z", 0)]);
       yield* Projection.run(binding);
       expect(seen).toEqual([
         note("a", 1),
@@ -164,7 +164,7 @@ layer(host())((it) => {
         }),
       ).at({ workspace });
 
-      const last = yield* (yield* Ops).append({ workspace }, [set("t2", "a", 1)]);
+      const last = yield* (yield* Ops).at({ workspace }).append([set("t2", "a", 1)]);
       yield* Projection.run(binding);
       expect(results).toEqual([false, false, false]);
       // A unit with no changes still publishes its frontier row.
@@ -228,7 +228,7 @@ layer(host())((it) => {
         const workspace = "rollback";
         yield* append(workspace, [set("t1", "a", 1)]);
         yield* Projection.run(notes("unit-rollback").at({ workspace }));
-        yield* (yield* Ops).append({ workspace }, [add("t2", "a", 1)]);
+        yield* (yield* Ops).at({ workspace }).append([add("t2", "a", 1)]);
         const sql = yield* SqlClient.SqlClient;
         const store = yield* CheckpointStore;
         const id = Notes.at({ workspace }).id;
@@ -274,7 +274,7 @@ layer(host())((it) => {
       const workspace = "create";
       const stream = yield* Notes;
       yield* append(workspace, [set("t1", "a", 1)]);
-      expect(yield* stream.head({ workspace }).pipe(Effect.flip)).toMatchObject({
+      expect(yield* stream.at({ workspace }).head().pipe(Effect.flip)).toMatchObject({
         _tag: "StreamNotFound",
       });
       yield* Projection.run(notes().at({ workspace }));
@@ -314,7 +314,7 @@ layer(host())((it) => {
 
         yield* append(workspace, [add("t1", "a", 1)]);
         yield* Projection.run(counts(1));
-        yield* (yield* Ops).append({ workspace }, [add("t2", "a", 1)]);
+        yield* (yield* Ops).at({ workspace }).append([add("t2", "a", 1)]);
         yield* Projection.run(counts(1));
         yield* Projection.run(counts(2));
         const one = GeneratedTable.at({ workspace, rev: 1 });
@@ -325,13 +325,13 @@ layer(host())((it) => {
         expect((yield* two.get("note", "a")).value).toEqual(note("a", 2));
 
         const stream = yield* Generated;
-        yield* stream.remove({ workspace, rev: 2 });
-        yield* (yield* Ops).append({ workspace }, [add("t3", "a", 1)]);
+        yield* stream.at({ workspace, rev: 2 }).remove();
+        yield* (yield* Ops).at({ workspace }).append([add("t3", "a", 1)]);
         expect(yield* Projection.run(counts(2)).pipe(Effect.flip)).toMatchObject({
           phase: "process",
           reason: { _tag: "OutputRejected" },
         });
-        expect(yield* stream.head({ workspace, rev: 2 }).pipe(Effect.flip)).toMatchObject({
+        expect(yield* stream.at({ workspace, rev: 2 }).head().pipe(Effect.flip)).toMatchObject({
           _tag: "StreamNotFound",
         });
       }),
@@ -366,7 +366,7 @@ layer(host())((it) => {
           _tag: "ProjectionFault",
           reason: { _tag: "UnsupportedComposition" },
         });
-      expect(yield* (yield* Notes).head({ workspace }).pipe(Effect.flip)).toMatchObject({
+      expect(yield* (yield* Notes).at({ workspace }).head().pipe(Effect.flip)).toMatchObject({
         _tag: "StreamNotFound",
       });
     }),

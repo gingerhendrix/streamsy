@@ -36,7 +36,7 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
 
             yield* Effect.gen(function* () {
               yield* createInputs("acme");
-              yield* (yield* Users).append({ workspaceId: "acme" }, [
+              yield* (yield* Users).at({ workspaceId: "acme" }).append([
                 {
                   type: "user",
                   key: "ada",

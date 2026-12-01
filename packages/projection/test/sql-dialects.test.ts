@@ -102,7 +102,6 @@ const host = (dialect: SqlDialect, url: string, options?: ClientOptions) =>
 const routed = (id: string) =>
   Projection.process({
     id,
-    params: {},
     inputs: { input },
     outputs: {
       result: Projection.perGeneration(RoutedResult, "generation", { routeBy: ["shard"] }),
@@ -133,7 +132,7 @@ for (const dialect of dialects) {
 
             yield* Effect.gen(function* () {
               const spec = routed("lifecycle");
-              const binding = spec.at({});
+              const binding = spec.singleton;
               const store = yield* CheckpointStore;
               const target = yield* RoutedResult;
               const params = { shard: spec.id, generation: 1 };
@@ -154,12 +153,12 @@ for (const dialect of dialects) {
                 record: "retired",
                 streams: [{ output: "result", id, result: "closed" }],
               });
-              expect((yield* target.head(params)).closed).toBe(true);
+              expect((yield* target.at(params).head()).closed).toBe(true);
               expect(yield* Projection.retire(spec, {}, { generation: 1 })).toEqual({
                 record: "already-retired",
                 streams: [{ output: "result", id, result: "removed" }],
               });
-              expect(yield* target.head(params).pipe(Effect.flip)).toMatchObject({
+              expect(yield* target.at(params).head().pipe(Effect.flip)).toMatchObject({
                 _tag: "StreamNotFound",
               });
               expect(yield* store.routes!.list(binding)).toEqual([]);
@@ -397,7 +396,6 @@ for (const dialect of dialects) {
               const projection = Projection.process({
                 commit: Commit.transaction,
                 id: "fused",
-                params: {},
                 inputs: { input },
                 process: (batch) =>
                   Effect.gen(function* () {
@@ -407,7 +405,7 @@ for (const dialect of dialects) {
 
                     if (Array.isReadonlyArrayNonEmpty(kept)) yield* Streams.append(output, kept);
                   }),
-              }).at({});
+              }).singleton;
 
               const owner = yield* CheckpointStore;
 
@@ -473,7 +471,6 @@ for (const dialect of dialects) {
               const projection = Projection.process({
                 commit: Commit.transaction,
                 id: "fused-race",
-                params: {},
                 inputs: { input },
                 process: (batch) =>
                   Effect.gen(function* () {
@@ -492,7 +489,7 @@ for (const dialect of dialects) {
 
                     if (Array.isReadonlyArrayNonEmpty(kept)) yield* Streams.append(output, kept);
                   }),
-              }).at({});
+              }).singleton;
 
               const fused = Projection.run(projection);
 
@@ -551,7 +548,7 @@ test.skipIf(sqlDialects.pg.url === undefined)(
         const other = yield* host(dialect, fresh);
         const store = Context.get(context, CheckpointStore);
         const routes = store.routes!;
-        const binding = routed("forget-race").at({});
+        const binding = routed("forget-race").singleton;
 
         const commitFromOtherPool = Projection.run(binding).pipe(
           Effect.provide(other),
@@ -647,8 +644,8 @@ const concurrentUnits = (overlap: boolean) =>
     const source = yield* ConcurrentSource;
 
     for (const id of ["1", "2"]) {
-      yield* source.create({ id });
-      yield* source.append({ id }, [1]);
+      yield* source.at({ id }).create();
+      yield* source.at({ id }).append([1]);
     }
 
     expect(yield* wakeup.run).toEqual({ more: false });
@@ -755,8 +752,8 @@ for (const dialect of dialects) {
             const source = yield* ConcurrentSource;
 
             for (const id of ["1", "2"]) {
-              yield* source.create({ id });
-              yield* source.append({ id }, [1]);
+              yield* source.at({ id }).create();
+              yield* source.at({ id }).append([1]);
             }
 
             yield* wakeup.run;

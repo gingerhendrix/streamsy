@@ -161,12 +161,13 @@ const App = Html.component({
 const add = HtmlLocator.role("button", { name: "Add" });
 
 const append = (state: Items["Service"], id: string, txid = id) =>
-  state.append(
-    params,
-    DurableState.changes(address, [
-      DurableState.upsert("item", { id, board: props.board }, { headers: { txid } }),
-    ]),
-  );
+  state
+    .at(params)
+    .append(
+      DurableState.changes(address, [
+        DurableState.upsert("item", { id, board: props.board }, { headers: { txid } }),
+      ]),
+    );
 
 const options = { streams, queries: [Board, Counts], linger: 50 } as const;
 
@@ -183,7 +184,7 @@ const mount = (transport?: "refuse" | "retry" | "offline") =>
       Effect.gen(function* () {
         const state = yield* Items;
         const engine = yield* Sync.Engine;
-        yield* state.create(params);
+        yield* state.at(params).create();
         yield* append(state, "confirmed");
         services = { engine, state };
       }).pipe(Effect.orDie),
@@ -320,7 +321,7 @@ test("a lost replica fails Live.Query with its typed error and the next ask open
 
     yield* Effect.gen(function* () {
       const state = yield* Items;
-      yield* state.create(params);
+      yield* state.at(params).create();
       yield* append(state, "confirmed");
       const engine = yield* Sync.Engine;
 

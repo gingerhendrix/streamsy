@@ -16,7 +16,6 @@ class facts extends Streamsy.json<facts>()("declaration.test/facts", "facts/:wor
 }) {}
 
 class config extends Streamsy.json<config>()("declaration.test/config", "config", {
-  params: {},
   schema: Schema.String,
 }) {}
 
@@ -26,7 +25,6 @@ class output extends Streamsy.json<output>()("declaration.test/output", "boards/
 }) {}
 
 class Frontier extends Streamsy.state<Frontier>()("declaration.test/wake", "wake", {
-  params: {},
   collections: Streamsy.frontierStreamCollections,
 }) {}
 
@@ -134,7 +132,7 @@ test("a declaration binds declared inputs and keeps fixed addresses", () => {
     commit: Commit.producer,
     id: "board",
     params: { workspaceId: Schema.String },
-    inputs: { facts, config: config.at({}) },
+    inputs: { facts, config: config.singleton },
     outputs: { output: output },
     emit: (entry) => Effect.succeed({ output: entry.input === "facts" ? [entry.item] : [] }),
   });
@@ -145,7 +143,7 @@ test("a declaration binds declared inputs and keeps fixed addresses", () => {
   expect(bound.params).toEqual({ workspaceId: "ws-42" });
   expect(bound.inputs.facts.id).toBe(facts.at({ workspaceId: "ws-42" }).id);
   expect(bound.inputs.facts.stream.key).toBe(facts.key);
-  expect(bound.inputs.config.id).toBe(config.at({}).id);
+  expect(bound.inputs.config.id).toBe(config.singleton.id);
   expect(bound.streams.output?.id).toBe(output.at({ workspaceId: "ws-42" }).id);
   expect(board.at({ workspaceId: "ws-7" }).inputs.config).toBe(bound.inputs.config);
   expect(Option.getOrThrow(board.parse("facts/ws-42"))).toEqual({
@@ -161,10 +159,9 @@ test("record keys and producer ids match the values before declarations", () => 
   const fixed = Projection.process({
     commit: Commit.transaction,
     id: "hex-board",
-    params: {},
     inputs: { config },
     process: () => Effect.void,
-  }).at({});
+  }).singleton;
 
   const coded = Projection.process({
     commit: Commit.transaction,

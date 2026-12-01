@@ -3,12 +3,10 @@ import { DurableState, Streamsy } from "@streamsy/core";
 import { Commit, Projection } from "@streamsy/projection";
 
 class Source extends Streamsy.json<Source>()("FrontierTypes/Source", "source", {
-  params: {},
   schema: Schema.String,
 }) {}
 
 class Rows extends Streamsy.state<Rows>()("FrontierTypes/Rows", "rows", {
-  params: {},
   collections: {
     row: { schema: Schema.Struct({ id: Schema.String }), key: "id" },
     progress: Streamsy.frontier,
@@ -42,7 +40,7 @@ Projection.mapAccumBatch({
   mapAccumBatch: (count, batch) => [count + batch.source.items.length, {}],
 });
 
-const run = Projection.run(emit.at({}));
+const run = Projection.run(emit.singleton);
 
 type Assert<T extends true> = T;
 
@@ -57,7 +55,6 @@ Projection.emit({
 
 Projection.fold({
   id: "frontier-fold",
-  params: {},
   inputs: { source: Source },
   state,
   commit: Commit.transaction,
@@ -68,7 +65,6 @@ Projection.fold({
 
 Projection.process({
   id: "frontier-process",
-  params: {},
   inputs: { source: Source },
   commit: Commit.transaction,
   // @ts-expect-error frontier: true needs output batches, so process takes only a frontier stream.

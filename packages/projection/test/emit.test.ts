@@ -51,7 +51,6 @@ const Card = Schema.Struct({ issueId: Schema.String, total: Schema.Finite });
 const tracker = Projection.mapAccumBatch({
   commit: Commit.producer,
   id: "tracker",
-  params: {},
   inputs: { numbers },
   outputs: {
     board: FamilyFixture.state("board", {
@@ -75,7 +74,7 @@ const tracker = Projection.mapAccumBatch({
         },
       ] as const;
     }),
-}).at({});
+}).singleton;
 
 for (const [name, host] of hosts) {
   test(`${name}: replay rejects items for an output that was empty at pin`, () =>
@@ -88,11 +87,10 @@ for (const [name, host] of hosts) {
         const projection = Projection.emit({
           commit: Commit.producer,
           id: "changed-replay",
-          params: {},
           inputs: { input },
           outputs: declarations,
           emit: () => Effect.succeed({ a: [1], b: replay ? [1] : [] }),
-        }).at({});
+        }).singleton;
 
         const writer = yield* StreamsWriter;
 
@@ -163,11 +161,10 @@ for (const [name, host] of hosts) {
         const projection = Projection.emit({
           commit: Commit.producer,
           id: "named",
-          params: {},
           inputs: { input },
           outputs: declarations,
           emit: ({ item }) => Effect.succeed({ a: [item * 10], b: item % 2 === 0 ? [item] : [] }),
-        }).at({});
+        }).singleton;
 
         const saved: import("@streamsy/projection/checkpoint").CheckpointRecord[] = [];
         const owner = yield* CheckpointStore;
@@ -207,7 +204,6 @@ for (const [name, host] of hosts) {
         const projection = Projection.mapAccumBatch({
           commit: Commit.producer,
           id: "recover",
-          params: {},
           inputs: { input },
           outputs: declarations,
           state: { schema: Schema.Finite, initial: 0 },
@@ -218,7 +214,7 @@ for (const [name, host] of hosts) {
 
               return [next, { a: [next], b: [next] }] as const;
             }),
-        }).at({});
+        }).singleton;
 
         const writer = yield* StreamsWriter;
 
@@ -304,13 +300,12 @@ for (const [name, host] of hosts) {
         const projection = Projection.mapAccumBatch({
           commit: Commit.producer,
           id: "transactional-state",
-          params: {},
           inputs: { input },
           outputs: {},
           state: { schema: Schema.Finite, initial: 0 },
           mapAccumBatch: (state, batch) =>
             Effect.succeed([state + batch.input.items[0]!, {}] as const),
-        }).at({});
+        }).singleton;
 
         const store = yield* CheckpointStore;
 
@@ -352,21 +347,20 @@ for (const [name, host] of hosts) {
 }
 
 test("state is an ordinary output name; duplicate streams fail at at", () => {
-  expect(() =>
-    Projection.emit({
-      commit: Commit.producer,
-      id: "bad",
-      params: {},
-      inputs: { input },
-      outputs: { a: declarations.a, b: declarations.a },
-      emit: () => Effect.succeed({ a: [], b: [] }),
-    }).at({}),
+  expect(
+    () =>
+      Projection.emit({
+        commit: Commit.producer,
+        id: "bad",
+        inputs: { input },
+        outputs: { a: declarations.a, b: declarations.a },
+        emit: () => Effect.succeed({ a: [], b: [] }),
+      }).singleton,
   ).toThrow("same stream");
   expect(() =>
     Projection.emit({
       commit: Commit.producer,
       id: "bad",
-      params: {},
       inputs: { input },
       outputs: { state: declarations.a },
       emit: () => Effect.succeed({ state: [] }),
@@ -379,67 +373,60 @@ const checkTypes = () => {
   Projection.emit({
     commit: Commit.producer,
     id: "type",
-    params: {},
     inputs: { input },
     outputs: declarations,
     emit: () => Effect.succeed({ a: [1] }),
-  }).at({});
+  }).singleton;
   Projection.emit({
     commit: Commit.producer,
     id: "type",
-    params: {},
     inputs: { input },
     outputs: declarations,
     // @ts-expect-error undeclared c
     emit: () => Effect.succeed({ a: [1], b: [], c: [] }),
-  }).at({});
+  }).singleton;
   Projection.emit({
     commit: Commit.producer,
     id: "type",
-    params: {},
     inputs: { input },
     outputs: declarations,
     // @ts-expect-error wrong a item type
     emit: () => Effect.succeed({ a: ["bad"], b: [] }),
-  }).at({});
+  }).singleton;
   Projection.emit({
     commit: Commit.producer,
     id: "type",
-    params: {},
     inputs: { input },
     outputs: declarations,
     // @ts-expect-error each may return only declared output keys
     emit: () => Effect.succeed({ a: [1], b: [], wrong: [] }),
-  }).at({});
+  }).singleton;
   Projection.mapAccumBatch({
     commit: Commit.producer,
     id: "type",
-    params: {},
     inputs: { input },
     outputs: declarations,
     state: { schema: Schema.Finite, initial: 0 },
     // @ts-expect-error output keys are checked with state too
     mapAccumBatch: (state) => Effect.succeed([state, { a: [], b: [], wrong: [] }] as const),
-  }).at({});
+  }).singleton;
   Projection.mapAccumBatch({
     commit: Commit.producer,
     id: "type",
-    params: {},
     inputs: { input },
     outputs: {},
     state: { schema: Schema.Finite, initial: 0 },
     // @ts-expect-error the returned state must match the declared state schema
     mapAccumBatch: () => Effect.succeed(["bad", {}] as const),
-  }).at({});
+  }).singleton;
   Projection.emit({
     commit: Commit.producer,
     id: "type",
-    params: {},
     inputs: { input },
     outputs: declarations,
     // @ts-expect-error each cannot return a state key
     emit: () => Effect.succeed({ a: [], b: [], state: [] }),
-  }).at({});
+  }).singleton;
 };
 
 void checkTypes;
@@ -449,15 +436,15 @@ test("named outputs reject an output that names one of their inputs", () => {
     input,
     FamilyFixture.state(input.id, { collections: { board: { schema: Card, key: "issueId" } } }),
   ]) {
-    expect(() =>
-      Projection.emit({
-        commit: Commit.producer,
-        id: "feedback",
-        params: {},
-        inputs: { input },
-        outputs: { feedback: declaration },
-        emit: () => Effect.succeed({ feedback: [] }),
-      }).at({}),
+    expect(
+      () =>
+        Projection.emit({
+          commit: Commit.producer,
+          id: "feedback",
+          inputs: { input },
+          outputs: { feedback: declaration },
+          emit: () => Effect.succeed({ feedback: [] }),
+        }).singleton,
     ).toThrow("An output may not name an input stream");
   }
 });

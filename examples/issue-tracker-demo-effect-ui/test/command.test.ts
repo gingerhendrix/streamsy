@@ -26,11 +26,10 @@ const send = (status: number, body: string) => {
 
   return Effect.gen(function* () {
     const state = yield* Workspaces;
-    yield* state.create(props);
-    yield* state.append(
-      props,
-      DurableState.changes(Workspaces, [DurableState.upsert("project", project)]),
-    );
+    yield* state.at(props).create();
+    yield* state
+      .at(props)
+      .append(DurableState.changes(Workspaces, [DurableState.upsert("project", project)]));
     const play = yield* HtmlPlay.make(Page, props);
     const intent = Intent.CreateIssue({ projectId: project.id, title: "Ship" });
     play.root.send(Message.CompletedGenerateStamp({ intent, stamp: stamp() }));

@@ -38,27 +38,26 @@ layer(host)((it) => {
         const source = yield* Source;
         const output = yield* Output;
         const params = { name: "orders" };
-        yield* source.create(params);
-        yield* output.create(params);
-        yield* source.append(params, [1, 2, 3]);
+        yield* source.at(params).create();
+        yield* output.at(params).create();
+        yield* source.at(params).append([1, 2, 3]);
 
         const projection = Projection.process({
           commit: Commit.transaction,
           id: "mixed-double",
-          params: {},
           inputs: { input: Source.at(params) },
           process: (batch) =>
             Effect.gen(function* () {
               const doubled = Array.map(batch.input.items, (n) => n * 2);
 
-              if (Array.isReadonlyArrayNonEmpty(doubled)) yield* output.append(params, doubled);
+              if (Array.isReadonlyArrayNonEmpty(doubled)) yield* output.at(params).append(doubled);
             }),
-        }).at({});
+        }).singleton;
 
         const first = yield* Projection.run(projection);
         expect(first.items).toBe(3);
         expect(
-          Array.flatMap(yield* Stream.runCollect(output.read(params)), (batch) => batch.items),
+          Array.flatMap(yield* Stream.runCollect(output.at(params).read()), (batch) => batch.items),
         ).toEqual([2, 4, 6]);
         expect((yield* Projection.run(projection)).items).toBe(0);
       }),
@@ -70,15 +69,14 @@ layer(host)((it) => {
     Effect.gen(function* () {
       const source = yield* Source;
       const params = { name: "follow" };
-      yield* source.create(params);
+      yield* source.at(params).create();
 
       const projection = Projection.process({
         commit: Commit.transaction,
         id: "mixed-follow",
-        params: {},
         inputs: { input: Source.at(params) },
         process: () => Effect.void,
-      }).at({});
+      }).singleton;
 
       const parked = yield* Deferred.make<void>();
 
@@ -97,7 +95,7 @@ layer(host)((it) => {
       );
 
       yield* Deferred.await(parked);
-      yield* source.append(params, [1], { close: true });
+      yield* source.at(params).append([1], { close: true });
       expect(Option.getOrThrow(yield* Fiber.join(fiber)).status).toBe("source-closed");
     }),
   );
@@ -127,17 +125,16 @@ baseIt.effect("a custom stream wire cannot establish the owner of an transaction
       const source = yield* Source;
       const output = yield* Output;
       const params = { name: "orders" };
-      yield* source.create(params);
-      yield* source.append(params, [1]);
-      yield* output.create(params);
+      yield* source.at(params).create();
+      yield* source.at(params).append([1]);
+      yield* output.at(params).create();
 
       const projection = Projection.process({
         commit: Commit.transaction,
         id: "unowned-write",
-        params: {},
         inputs: { input: Source.at(params) },
-        process: () => output.append(params, [2]),
-      }).at({});
+        process: () => output.at(params).append([2]),
+      }).singleton;
 
       const result = yield* Projection.run(projection).pipe(Effect.result);
       expect(result._tag).toBe("Failure");
@@ -148,7 +145,7 @@ baseIt.effect("a custom stream wire cannot establish the owner of an transaction
       }
 
       expect(
-        Array.flatMap(yield* Stream.runCollect(output.read(params)), (batch) => batch.items),
+        Array.flatMap(yield* Stream.runCollect(output.at(params).read()), (batch) => batch.items),
       ).toEqual([]);
       expect((yield* (yield* CheckpointStore).load(projection)).token).toBe("0");
     }).pipe(Effect.provideContext(yield* Layer.build(unownedHost)));

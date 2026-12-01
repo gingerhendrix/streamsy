@@ -10,7 +10,6 @@ import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import { currentStorage } from "./support/owner-parts.ts";
 
 class Notes extends Streamsy.json<Notes>()("StorageFamilies/Notes", "notes", {
-  params: {},
   schema: Schema.String,
 }) {}
 
@@ -38,11 +37,13 @@ for (const [index, host] of [
           expect(Option.isNone(Context.getOption(context, StreamsReader))).toBe(true);
           expect(Option.isNone(Context.getOption(context, StreamsWriter))).toBe(true);
           const notes = yield* Notes;
-          yield* notes.create({});
-          yield* notes.append({}, ["hello"]);
+          yield* notes.create();
+          yield* notes.append(["hello"]);
 
-          expect(Option.isSome(yield* (yield* currentStorage).record(Notes.at({}).id))).toBe(true);
-          expect((yield* Stream.runCollect(notes.read({})))[0]?.items).toEqual(["hello"]);
+          expect(Option.isSome(yield* (yield* currentStorage).record(Notes.singleton.id))).toBe(
+            true,
+          );
+          expect((yield* Stream.runCollect(notes.read()))[0]?.items).toEqual(["hello"]);
         }),
     );
   });

@@ -51,7 +51,6 @@ type Item = typeof Item.Type;
 const item = { schema: Item, key: "id" } as const;
 
 class Slice2 extends Streamsy.state<Slice2>()("PostgresCdcTest/Slice2", "pg/slice2", {
-  params: {},
   collections: { slice2_projects: item, slice2_labels: item },
 }) {}
 
@@ -60,7 +59,6 @@ class Slice2Added extends Streamsy.state<Slice2Added>()(
   "PostgresCdcTest/Slice2Added",
   "pg/slice2",
   {
-    params: {},
     collections: { slice2_projects: item, slice2_labels: item, slice2_added: item },
   },
 ) {}
@@ -194,8 +192,8 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
       );
 
     const runtime: Runtime = settings.added
-      ? ManagedRuntime.make(host(Slice2Added.at({}), Streamsy.group(Slice2Added, Slots)))
-      : ManagedRuntime.make(host(Slice2.at({}), Streamsy.group(Slice2, Slots)));
+      ? ManagedRuntime.make(host(Slice2Added.singleton, Streamsy.group(Slice2Added, Slots)))
+      : ManagedRuntime.make(host(Slice2.singleton, Streamsy.group(Slice2, Slots)));
 
     return runtime;
   };
@@ -230,7 +228,7 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
   /** The output's items, read with the declaration that knows every collection. */
   const events = (runtime: Runtime) =>
     runtime.runPromise(
-      Streams.collect(Slice2Added.at({})).pipe(
+      Streams.collect(Slice2Added.singleton).pipe(
         Effect.map((result) => result.items),
         Effect.provide(reader),
       ),
@@ -238,7 +236,7 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
 
   const rawItems = (runtime: Runtime) =>
     runtime.runPromise(
-      Streams.collect(StreamAddress.json(Slice2.at({}).id, { schema: Schema.Json })).pipe(
+      Streams.collect(StreamAddress.json(Slice2.singleton.id, { schema: Schema.Json })).pipe(
         Effect.map((result) => result.items),
         Effect.provide(reader),
       ),
@@ -248,7 +246,7 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
     runtime.runPromise(
       Effect.gen(function* () {
         const slots = yield* Slots;
-        const items = (yield* slots.collect({ slot })).items;
+        const items = (yield* slots.at({ slot }).collect()).items;
 
         return Option.getOrThrow(Array.findLast(items, DurableState.isUpsert)).value;
       }),
@@ -258,7 +256,7 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
     const items = await events(runtime);
 
     const materialized = DurableState.materialize(
-      DurableState.materialized(Slice2Added.at({})),
+      DurableState.materialized(Slice2Added.singleton),
       items,
     );
 

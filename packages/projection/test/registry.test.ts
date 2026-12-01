@@ -109,8 +109,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
 
         yield* Deferred.await(started);
         const source = yield* Source;
-        yield* source.create({ id: "a" });
-        yield* source.append({ id: "a" }, ["hello"]);
+        yield* source.at({ id: "a" }).create();
+        yield* source.at({ id: "a" }).append(["hello"]);
         const statuses = Option.getOrThrow(yield* Fiber.join(change));
         expect(statuses).toHaveLength(2);
 
@@ -147,8 +147,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
           ),
         );
         const source = yield* Source;
-        yield* source.create({ id: "a" });
-        yield* source.append({ id: "a" }, ["hello"]);
+        yield* source.at({ id: "a" }).create();
+        yield* source.at({ id: "a" }).append(["hello"]);
         yield* Deferred.await(entered);
         const marks = yield* currentMarks;
         yield* Effect.orDie(marks.mark("counts", ["fresh"]));
@@ -182,8 +182,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
       const source = yield* Source;
 
       for (const id of ["a", "b"]) {
-        yield* source.create({ id });
-        yield* source.append({ id }, ["hello"]);
+        yield* source.at({ id }).create();
+        yield* source.at({ id }).append(["hello"]);
       }
 
       const marks = yield* currentMarks;
@@ -216,8 +216,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         ),
       );
       const source = yield* Source;
-      yield* source.create({ id: "a" });
-      yield* source.append({ id: "a" }, ["hello"]);
+      yield* source.at({ id: "a" }).create();
+      yield* source.at({ id: "a" }).append(["hello"]);
       yield* Deferred.await(entered);
       expect(only(yield* registry.status)).toMatchObject({
         active: 1,
@@ -249,8 +249,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
 
       yield* Layer.build(Projection.attach(failing, { passRetry: Schedule.spaced("1 second") }));
       const source = yield* Source;
-      yield* source.create({ id: "a" });
-      yield* source.append({ id: "a" }, ["hello"]);
+      yield* source.at({ id: "a" }).create();
+      yield* source.at({ id: "a" }).append(["hello"]);
 
       const retrying = yield* eventually(
         registry.status,
@@ -309,8 +309,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
 
       yield* Layer.build(Projection.attach(failing, { passRetry: Schedule.recurs(0) }));
       const source = yield* Source;
-      yield* source.create({ id: "a" });
-      yield* source.append({ id: "a" }, ["hello"]);
+      yield* source.at({ id: "a" }).create();
+      yield* source.at({ id: "a" }).append(["hello"]);
       expect(
         only(
           yield* eventually(registry.status, (statuses) => only(statuses).marks.backingOff === 1),
@@ -340,7 +340,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
   it.effect("ten durable runners perform no summary reads without changes subscribers", () =>
     Effect.gen(function* () {
       const source = yield* Source;
-      yield* source.create({ id: "summary-cost" });
+      yield* source.at({ id: "summary-cost" }).create();
       const marks = yield* currentMarks;
       let summaries = 0;
       const nextReads = new Map<string, number>();
@@ -380,7 +380,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         (size) => size === 10,
       );
       nextReads.clear();
-      yield* source.append({ id: "summary-cost" }, ["one"]);
+      yield* source.at({ id: "summary-cost" }).append(["one"]);
 
       // Every runner reads nextDue after its drain and again when it waits.
       const completed = yield* eventually(
@@ -468,8 +468,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
           });
 
           const source = yield* Source;
-          yield* source.create({ id: "a" });
-          yield* source.append({ id: "a" }, ["hello"]);
+          yield* source.at({ id: "a" }).create();
+          yield* source.at({ id: "a" }).append(["hello"]);
           const declaration = projection("read-fault");
 
           const wakeup = yield* ProjectionWakeup.attach(declaration).pipe(

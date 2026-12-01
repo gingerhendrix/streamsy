@@ -72,7 +72,7 @@ async function verifyOutput(
   const actual = await streams.runPromise(
     Effect.gen(function* () {
       const stream = yield* BoardStream;
-      return yield* stream.collect(params);
+      return yield* stream.at(params).collect();
     }),
   );
   const rows = new Map<string, string>();
@@ -158,7 +158,7 @@ export async function rebuildBoardGeneration(
   let failure: string | undefined;
   try {
     const created = await streams.runPromise(
-      Effect.flatMap(BoardStream, (board) => board.create(params)),
+      Effect.flatMap(BoardStream, (board) => board.at(params).create()),
     );
     if (!CreateResult.$is("Created")(created))
       throw new Error(`Output for "${generation}" is not fresh`);

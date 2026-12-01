@@ -282,10 +282,10 @@ export const startReadModelServer = Effect.fn("SyncBench.startServer")(function*
 
   const create = (workspaceId: string) =>
     Effect.gen(function* () {
-      yield* events.create({ workspaceId });
+      yield* events.at({ workspaceId }).create();
 
       if (model === "projection") {
-        yield* workspaces.create({ workspaceId });
+        yield* workspaces.at({ workspaceId }).create();
         yield* run(
           Projection.follow(checkpointProjection.at({ workspaceId })).pipe(
             Stream.provideService(Workspaces, timedAppend(workspaces, probe.appends)),
@@ -296,7 +296,7 @@ export const startReadModelServer = Effect.fn("SyncBench.startServer")(function*
       }
 
       if (model === "table") {
-        yield* workspaces.create({ workspaceId });
+        yield* workspaces.at({ workspaceId }).create();
         yield* run(
           Projection.follow(workspaceProjection.at({ workspaceId })).pipe(
             Stream.provideService(Workspaces, timedAppend(workspaces, probe.appends)),
@@ -309,7 +309,7 @@ export const startReadModelServer = Effect.fn("SyncBench.startServer")(function*
       const generation = Number(workspaceId);
 
       if (!Number.isInteger(generation)) throw new Error("circuit read model needs a numeric id");
-      yield* rows.create({ workspaceId });
+      yield* rows.at({ workspaceId }).create();
       yield* run(
         Projection.follow(rowsEmit.at({ workspaceId })).pipe(
           Stream.provideService(Rows, timedAppend(rows, probe.rowsAppends)),
@@ -324,10 +324,13 @@ export const startReadModelServer = Effect.fn("SyncBench.startServer")(function*
     }).pipe(Effect.orDie);
 
   const write = (workspaceId: string, event: WorkspaceEvent) =>
-    events.append({ workspaceId }, [event]).pipe(
-      Effect.map((appended) => ({ token: Sync.token(Events.at({ workspaceId }), appended) })),
-      Effect.orDie,
-    );
+    events
+      .at({ workspaceId })
+      .append([event])
+      .pipe(
+        Effect.map((appended) => ({ token: Sync.token(Events.at({ workspaceId }), appended) })),
+        Effect.orDie,
+      );
 
   const append = (workspaceId: string, entries: Array.NonEmptyReadonlyArray<Entry>) =>
     write(workspaceId, {

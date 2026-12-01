@@ -79,5 +79,5 @@ export const createInputs = (workspaceId: string) =>
   Effect.gen(function* () {
     const inputs = yield* Effect.all(Record.values(routes));
 
-    for (const stream of inputs) yield* stream.create({ workspaceId });
+    for (const stream of inputs) yield* stream.at({ workspaceId }).create();
   });

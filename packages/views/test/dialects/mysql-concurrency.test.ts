@@ -87,7 +87,7 @@ const plans = Array.map(
 const checkCircuit = (params: typeof raceParams, rows: ReadonlyArray<typeof Order.Type>) =>
   Results.use((output) =>
     Effect.gen(function* () {
-      const { items } = yield* output.collect({ ...params, generation: 1 });
+      const { items } = yield* output.at({ ...params, generation: 1 }).collect();
       const actual = DurableState.materialize(DurableState.materialized(Results), items);
 
       const sources = {
@@ -114,7 +114,7 @@ const checkCircuit = (params: typeof raceParams, rows: ReadonlyArray<typeof Orde
 
 const append = (row: typeof Order.Type) =>
   Shop.use((input) =>
-    input.append(raceParams, DurableState.changes(Shop, [DurableState.upsert("order", row)])),
+    input.at(raceParams).append(DurableState.changes(Shop, [DurableState.upsert("order", row)])),
   );
 
 const twoHosts = <const Keys extends readonly Streamsy.Any[]>(
@@ -146,7 +146,7 @@ describe.skipIf(mysql.url === undefined)("MySQL Views concurrency", () => {
       Effect.gen(function* () {
         const [left, right] = yield* twoHosts(routedGroup, 200);
         const input = Context.get(left, Shop);
-        yield* input.create(raceParams);
+        yield* input.at(raceParams).create();
         const row = order("a", 1);
         yield* append(row).pipe(Effect.provide(left));
         const both = yield* Deferred.make<void>();
@@ -191,11 +191,13 @@ describe.skipIf(mysql.url === undefined)("MySQL Views concurrency", () => {
           expect((yield* run.pipe(Effect.provide(index === 0 ? left : right))).units).toBe(0);
         }
 
-        const { items } = yield* Context.get(left, Routed).collect({
-          ...raceParams,
-          customerId: row.customerId,
-          generation: 1,
-        });
+        const { items } = yield* Context.get(left, Routed)
+          .at({
+            ...raceParams,
+            customerId: row.customerId,
+            generation: 1,
+          })
+          .collect();
 
         expect(
           DurableState.materialize(DurableState.materialized(Routed), items).rows.order,
@@ -210,7 +212,7 @@ describe.skipIf(mysql.url === undefined)("MySQL Views concurrency", () => {
       Effect.gen(function* () {
         const [writer, reader] = yield* twoHosts(group, 1);
         const input = Context.get(writer, Shop);
-        yield* input.create(raceParams);
+        yield* input.at(raceParams).create();
         const binding = circuit().at(raceParams);
         const run = Projection.run(binding, { limit: 1 });
 
@@ -251,10 +253,12 @@ describe.skipIf(mysql.url === undefined)("MySQL Views concurrency", () => {
         });
         expect((yield* run.pipe(Effect.provide(reader))).units).toBe(1);
 
-        const { items } = yield* Context.get(writer, Results).collect({
-          ...raceParams,
-          generation: 1,
-        });
+        const { items } = yield* Context.get(writer, Results)
+          .at({
+            ...raceParams,
+            generation: 1,
+          })
+          .collect();
 
         expect(
           DurableState.materialize(DurableState.materialized(Results), items).rows.customerTotals,
@@ -283,18 +287,20 @@ describe.skipIf(mysql.url === undefined)("MySQL Views concurrency", () => {
 
           const seed = (params: typeof raceParams) =>
             input
-              .create(params)
+              .at(params)
+              .create()
               .pipe(
                 Effect.andThen(
-                  input.append(
-                    params,
-                    DurableState.changes(Shop, [
-                      DurableState.upsert("order", first),
-                      DurableState.upsert("order", other),
-                      DurableState.upsert("customer", firstCustomer),
-                      DurableState.upsert("customer", secondCustomer),
-                    ]),
-                  ),
+                  input
+                    .at(params)
+                    .append(
+                      DurableState.changes(Shop, [
+                        DurableState.upsert("order", first),
+                        DurableState.upsert("order", other),
+                        DurableState.upsert("customer", firstCustomer),
+                        DurableState.upsert("customer", secondCustomer),
+                      ]),
+                    ),
                 ),
               );
 
@@ -373,14 +379,15 @@ describe.skipIf(mysql.url === undefined)("MySQL Views concurrency", () => {
         const bindings = Array.makeBy(8, (index) => ({ shop: `snapshot-${index}` }));
 
         const snapshot = (params: (typeof bindings)[number], row: ReturnType<typeof order>) =>
-          input.append(
-            params,
-            DurableState.changes(Shop, [
-              DurableState.snapshotStart(),
-              DurableState.upsert("order", row),
-              DurableState.snapshotEnd(),
-            ]),
-          );
+          input
+            .at(params)
+            .append(
+              DurableState.changes(Shop, [
+                DurableState.snapshotStart(),
+                DurableState.upsert("order", row),
+                DurableState.snapshotEnd(),
+              ]),
+            );
 
         const run = (params: (typeof bindings)[number], host: typeof left) =>
           Projection.run(routedView.at(params), { limit: 1 }).pipe(
@@ -390,18 +397,20 @@ describe.skipIf(mysql.url === undefined)("MySQL Views concurrency", () => {
 
         const check = (params: (typeof bindings)[number], row: ReturnType<typeof order>) =>
           Effect.gen(function* () {
-            const { items } = yield* output.collect({
-              ...params,
-              customerId: row.customerId,
-              generation: 1,
-            });
+            const { items } = yield* output
+              .at({
+                ...params,
+                customerId: row.customerId,
+                generation: 1,
+              })
+              .collect();
 
             expect(
               DurableState.materialize(DurableState.materialized(Routed), items).rows.order,
             ).toEqual(new Map([[row.orderId, row]]));
           });
 
-        for (const params of bindings) yield* input.create(params);
+        for (const params of bindings) yield* input.at(params).create();
 
         for (const row of [order("before", 1), order("after", 2)]) {
           for (const params of bindings) yield* snapshot(params, row);
@@ -431,7 +440,10 @@ describe.skipIf(mysql.url === undefined)("MySQL Views concurrency", () => {
           { concurrency: 2 },
         );
         expect(
-          yield* output.head({ ...retired, customerId: "c", generation: 1 }).pipe(Effect.flip),
+          yield* output
+            .at({ ...retired, customerId: "c", generation: 1 })
+            .head()
+            .pipe(Effect.flip),
         ).toMatchObject({ _tag: "StreamNotFound" });
         yield* check(neighbour!, latest);
 

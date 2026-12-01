@@ -22,7 +22,6 @@ import {
 } from "./support/fixtures.ts";
 
 class FrontierDb extends Streamsy.state<FrontierDb>()("PostgresCdcTest/FrontierDb", "pg/frontier", {
-  params: {},
   collections: {
     projects: { schema: Row, key: "id" },
     labels: { schema: Row, key: "id" },
@@ -30,7 +29,7 @@ class FrontierDb extends Streamsy.state<FrontierDb>()("PostgresCdcTest/FrontierD
   },
 }) {}
 
-const resolved = resolve({ ...options, output: FrontierDb.at({}), source: "app-db" });
+const resolved = resolve({ ...options, output: FrontierDb.singleton, source: "app-db" });
 
 const target = { collection: "progress", source: "app-db" };
 
@@ -47,7 +46,7 @@ const frontierWire = Effect.gen(function* () {
   const db = yield* FrontierDb;
 
   return (yield* Streams.collect(
-    StreamAddress.json(FrontierDb.at({}).id, { schema: Schema.Json }),
+    StreamAddress.json(FrontierDb.singleton.id, { schema: Schema.Json }),
   ).pipe(Effect.provideService(StreamsReader, db.wire))).items;
 });
 

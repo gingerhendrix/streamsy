@@ -129,8 +129,8 @@ export const IssueTrackerLive = Layer.effect(
 
     /** The event stream and the State stream of a workspace, and its projection watcher. */
     const open = Effect.fn("IssueTracker.open")(function* (workspaceId: string) {
-      yield* events.create({ workspaceId });
-      yield* rows.create({ workspaceId });
+      yield* events.at({ workspaceId }).create();
+      yield* rows.at({ workspaceId }).create();
       yield* watchers.start(workspaceId);
     });
 
@@ -138,15 +138,18 @@ export const IssueTrackerLive = Layer.effect(
       workspaceId: string,
       decision: (view: CommandView) => Effect.Effect<Decision<A>, E>,
     ) =>
-      events.head({ workspaceId }).pipe(
-        Effect.catchTag(
-          ["StreamNotFound", "StreamGone", "InvalidStreamParams"],
-          () => new WorkspaceNotFound({ workspaceId }),
-        ),
-        Effect.andThen(decideAt(workspaceId, decision)),
-        Effect.provide(context),
-        Effect.withSpan("IssueTracker.mutate"),
-      );
+      events
+        .at({ workspaceId })
+        .head()
+        .pipe(
+          Effect.catchTag(
+            ["StreamNotFound", "StreamGone", "InvalidStreamParams"],
+            () => new WorkspaceNotFound({ workspaceId }),
+          ),
+          Effect.andThen(decideAt(workspaceId, decision)),
+          Effect.provide(context),
+          Effect.withSpan("IssueTracker.mutate"),
+        );
 
     const create = Effect.gen(function* () {
       const bytes = yield* crypto.randomBytes(10);
@@ -158,7 +161,7 @@ export const IssueTrackerLive = Layer.effect(
 
       yield* open(workspaceId);
       const starter = yield* stamp("proj");
-      yield* registry.append({}, [{ workspaceId, createdAt: starter.now }]);
+      yield* registry.append([{ workspaceId, createdAt: starter.now }]);
       yield* mutate(workspaceId, createProject(starterProject(starter), starter));
 
       return workspaceId;
@@ -177,10 +180,10 @@ export const IssueTrackerLive = Layer.effect(
     });
 
     const boot = Effect.gen(function* () {
-      yield* registry.create({});
+      yield* registry.create();
       yield* open(mainWorkspaceId);
       yield* seed;
-      const registered = yield* registry.collect({});
+      const registered = yield* registry.collect();
 
       for (const { workspaceId } of registered.items) yield* watchers.start(workspaceId);
     }).pipe(Effect.withSpan("IssueTracker.boot"));

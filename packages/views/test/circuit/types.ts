@@ -118,7 +118,6 @@ View.circuit(inputsRequireShop);
 const unboundOrders = View.from(
   // A parameterless State class makes the routed output's param checks independent of input params.
   class AllOrders extends Streamsy.state<AllOrders>()("ViewTypes/AllOrders", "all-orders", {
-    params: {},
     collections: Shop.collections,
   }) {},
   "order",

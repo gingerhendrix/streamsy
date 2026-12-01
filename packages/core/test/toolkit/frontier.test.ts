@@ -16,7 +16,6 @@ const offset = Offset.make("0000000000000001_0000000000000000");
 const lsn = "00000000016B6C50";
 
 class Rows extends Streamsy.state<Rows>()("Frontier/Rows", "frontier/rows", {
-  params: {},
   collections: { reflected: { ...Streamsy.frontier } },
 }) {}
 
@@ -51,7 +50,7 @@ baseIt("decodes a frontier stream message written in the old encoded row shape",
 baseIt("builds the token of an append from its address and result", () => {
   const appended = AppendResult.Appended({ offset, closed: false });
 
-  expect(Streamsy.token(Rows.at({}), appended)).toEqual({ stream: Rows.at({}).id, offset });
+  expect(Streamsy.token(Rows.singleton, appended)).toEqual({ stream: Rows.singleton.id, offset });
   expect(Schema.decodeSync(Streamsy.Token)({ stream, offset: lsn })).toEqual({
     stream,
     offset: lsn,
@@ -68,9 +67,9 @@ layer(MemoryStorage.layer(Streamsy.group(Rows)))((it) => {
       const change = DurableState.changes(Rows, [DurableState.upsert("reflected", value)]);
 
       expect(Rows.collections.reflected.schema).toBe(Streamsy.Frontier);
-      yield* rows.create({});
-      yield* rows.append({}, change);
-      expect((yield* rows.collect({})).items).toEqual([
+      yield* rows.create();
+      yield* rows.append(change);
+      expect((yield* rows.collect()).items).toEqual([
         { type: "reflected", key: stream, value, headers: { operation: "upsert" } },
       ]);
     }),

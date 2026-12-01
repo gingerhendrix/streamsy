@@ -24,11 +24,10 @@ layer(Family.withFamilies(memoryHost({ readLimit: 3 })))((it) => {
 
       const fold = Projection.fold({
         id: "state-subset-current",
-        params: {},
         inputs: { input },
         state: { schema: Schema.Finite, initial: 0 },
         fold: (count) => count + 1,
-      }).at({});
+      }).singleton;
 
       expect(yield* Projection.current(fold)).toEqual({
         state: 0,
@@ -40,7 +39,6 @@ layer(Family.withFamilies(memoryHost({ readLimit: 3 })))((it) => {
 
       const projection = Projection.process({
         id: "state-subset-replay",
-        params: {},
         inputs: { input },
         commit: Commit.atLeastOnce,
         process: ({ input: slice }) => {
@@ -48,7 +46,7 @@ layer(Family.withFamilies(memoryHost({ readLimit: 3 })))((it) => {
 
           return fail ? Effect.fail("retry the pin") : Effect.void;
         },
-      }).at({});
+      }).singleton;
 
       expect(yield* Projection.run(projection).pipe(Effect.flip)).toBe("retry the pin");
 

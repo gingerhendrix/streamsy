@@ -26,8 +26,8 @@ layer(host(":memory:"))((it) => {
       const sql = yield* SqlClient.SqlClient;
       yield* sql.unsafe("CREATE VIRTUAL TABLE search USING fts5(text)");
       const files = yield* Files;
-      yield* files.create({ folderId: "a" });
-      yield* files.append({ folderId: "a" }, ["durable filesystem", "folder history"]);
+      yield* files.at({ folderId: "a" }).create();
+      yield* files.at({ folderId: "a" }).append(["durable filesystem", "folder history"]);
       const store = yield* CheckpointStore;
 
       const failed = yield* Projection.run(search).pipe(
@@ -43,7 +43,7 @@ layer(host(":memory:"))((it) => {
         { text: "durable filesystem" },
       ]);
       expect((yield* Projection.read(search)).offsets.input).toBe(
-        (yield* files.head({ folderId: "a" })).nextOffset,
+        (yield* files.at({ folderId: "a" }).head()).nextOffset,
       );
       yield* Projection.run(search);
       expect(yield* sql`SELECT count(*) AS n FROM search`).toEqual([{ n: 2 }]);

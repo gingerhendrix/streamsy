@@ -29,7 +29,7 @@ const graph = Layer.mergeAll(Initialise, FolderStoreLive, FileIndexLive, Frontie
 
 /** The frontier rows by source stream id, as `stream -> offset`. */
 const rows = Effect.gen(function* () {
-  const { items } = yield* (yield* FolderFrontier).collect({});
+  const { items } = yield* (yield* FolderFrontier).collect();
   const state = DurableState.materialize(DurableState.materialized(FolderFrontier), items);
 
   return Record.map(Record.fromEntries(state.rows.stream), (row) => row.offset);
@@ -43,7 +43,7 @@ const write = Effect.fn("FrontierTest.write")(function* (folderId: string, path:
     parent: null,
   });
 
-  return (yield* (yield* Files).head({ folderId })).nextOffset;
+  return (yield* (yield* Files).at({ folderId }).head()).nextOffset;
 });
 
 layer(graph, { excludeTestServices: true })((it) => {

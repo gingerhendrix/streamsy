@@ -69,8 +69,8 @@ const declaration = (generation = 1, commit = Commit.transaction) =>
 const seed = (items: Array.NonEmptyReadonlyArray<{ readonly date: string; readonly n: number }>) =>
   Effect.gen(function* () {
     const source = yield* Source;
-    yield* source.create(params);
-    yield* source.append(params, items);
+    yield* source.at(params).create();
+    yield* source.at(params).append(items);
   });
 
 const retiredRoutes = (result: "closed" | "removed") =>
@@ -177,10 +177,10 @@ it.live("opens two routes lazily, reuses them, and preserves older generations",
 
     yield* Projection.createOutputs(binding);
     expect(binding.streams).toEqual({});
-    expect(yield* target.head(at("one")).pipe(Effect.result)).toMatchObject({
+    expect(yield* target.at(at("one")).head().pipe(Effect.result)).toMatchObject({
       failure: { _tag: "StreamNotFound" },
     });
-    yield* target.create(at("one"));
+    yield* target.at(at("one")).create();
     yield* seed([
       { date: "one", n: 1 },
       { date: "two", n: 2 },
@@ -193,8 +193,8 @@ it.live("opens two routes lazily, reuses them, and preserves older generations",
       { output: "out", streamId: Output.at(at("two")).id },
     ]);
     expect(yield* store.list!("routed")).toEqual([{ generation: 1, params }]);
-    expect((yield* target.collect(at("one"))).items).toEqual([1]);
-    expect((yield* target.collect(at("two"))).items).toEqual([2, 3]);
+    expect((yield* target.at(at("one")).collect()).items).toEqual([1]);
+    expect((yield* target.at(at("two")).collect()).items).toEqual([2, 3]);
 
     yield* seed([{ date: "one", n: 4 }]);
 
@@ -210,7 +210,7 @@ it.live("opens two routes lazily, reuses them, and preserves older generations",
     yield* Projection.run(binding).pipe(Effect.provideService(Output, noStreamRead));
     const before = yield* target.wire.read(Output.at(at("one")).id, { offset: ZERO_OFFSET });
     yield* Projection.run(newer);
-    expect((yield* target.collect(at("one", 2))).items).toEqual([1, 4]);
+    expect((yield* target.at(at("one", 2)).collect()).items).toEqual([1, 4]);
     expect(yield* target.wire.read(Output.at(at("one")).id, { offset: ZERO_OFFSET })).toEqual(
       before,
     );
@@ -238,8 +238,8 @@ it.live("rolls back a new route, its append and checkpoint when another route is
     const binding = declaration().at(params);
     const target = yield* Output;
     const store = yield* CheckpointStore;
-    yield* target.create(at("populated"));
-    yield* target.append(at("populated"), [9]);
+    yield* target.at(at("populated")).create();
+    yield* target.at(at("populated")).append([9]);
     yield* seed([
       { date: "new", n: 1 },
       { date: "populated", n: 2 },
@@ -253,10 +253,10 @@ it.live("rolls back a new route, its append and checkpoint when another route is
     });
     expect((yield* store.load(binding)).record).toEqual(Option.none());
     expect(yield* store.routes!.list(binding)).toEqual([]);
-    expect(yield* target.head(at("new")).pipe(Effect.result)).toMatchObject({
+    expect(yield* target.at(at("new")).head().pipe(Effect.result)).toMatchObject({
       failure: { _tag: "StreamNotFound" },
     });
-    expect((yield* target.collect(at("populated"))).items).toEqual([9]);
+    expect((yield* target.at(at("populated")).collect()).items).toEqual([9]);
   }).pipe(Effect.provide(host)),
 );
 
@@ -314,7 +314,7 @@ it.live("case A: explicit forget preserves all routes for retirement", () =>
     });
 
     for (const date of ["one", "two"]) {
-      expect(yield* target.head(at(date)).pipe(Effect.flip)).toMatchObject({
+      expect(yield* target.at(at(date)).head().pipe(Effect.flip)).toMatchObject({
         _tag: "StreamNotFound",
       });
     }
@@ -343,7 +343,7 @@ it.live("case B: a gone input preserves all routes for retirement", () =>
     });
 
     for (const date of ["one", "two"]) {
-      expect(yield* target.head(at(date)).pipe(Effect.flip)).toMatchObject({
+      expect(yield* target.at(at(date)).head().pipe(Effect.flip)).toMatchObject({
         _tag: "StreamNotFound",
       });
     }
@@ -371,12 +371,12 @@ it.live("replay after forget reclaims a route only if its stream starts empty an
     });
     expect((yield* store.load(binding)).token).toBe("0");
     expect(yield* routes.state(binding, "out", id)).toBe("forgotten");
-    expect((yield* target.collect(at("one"))).items).toEqual([1]);
+    expect((yield* target.at(at("one")).collect()).items).toEqual([1]);
 
     yield* target.wire.remove(id);
     yield* Projection.run(binding);
     expect(yield* routes.state(binding, "out", id)).toBe("live");
-    expect((yield* target.collect(at("one"))).items).toEqual([1]);
+    expect((yield* target.at(at("one")).collect()).items).toEqual([1]);
   }).pipe(Effect.provide(host)),
 );
 
@@ -404,7 +404,7 @@ it.live("after forget, reopening one route leaves the other forgotten", () =>
       reason: { _tag: "OutputRejected" },
     });
     expect(yield* store.load(binding)).toEqual(before);
-    expect((yield* target.collect(at("two"))).items).toEqual([2]);
+    expect((yield* target.at(at("two")).collect()).items).toEqual([2]);
 
     yield* Projection.retire(spec, params, { generation: 1, streams: "close" });
     expect(yield* routes.state(binding, "out", one)).toBe("live");
@@ -442,7 +442,7 @@ it.live("a failed unit rolls back a successful reclaim of a forgotten route", ()
     expect(yield* Projection.run(failing).pipe(Effect.flip)).toBe("rollback");
     expect(yield* routes.state(binding, "out", id)).toBe("forgotten");
     expect((yield* store.load(binding)).token).toBe("0");
-    expect(yield* target.head(at("one")).pipe(Effect.flip)).toMatchObject({
+    expect(yield* target.at(at("one")).head().pipe(Effect.flip)).toMatchObject({
       _tag: "StreamNotFound",
     });
   }).pipe(Effect.provide(host)),
@@ -504,7 +504,7 @@ it.live("a forgotten route still prevents another output from claiming its strea
     expect((yield* store.load(binding)).token).toBe("0");
     expect(yield* routes.state(binding, "out", id)).toBe("forgotten");
     expect(yield* routes.state(binding, "alias", id)).toBe("absent");
-    expect(yield* target.head(at("one")).pipe(Effect.flip)).toMatchObject({
+    expect(yield* target.at(at("one")).head().pipe(Effect.flip)).toMatchObject({
       _tag: "StreamNotFound",
     });
   }).pipe(Effect.provide(host)),
@@ -615,7 +615,7 @@ it.live("forget and retire keep route records of a and ab separate", () =>
     yield* Projection.retire(a, params, { generation: 1 });
     expect(yield* routes!.list(shorter)).toEqual([]);
     expect(yield* routes!.list(longer)).toEqual([{ output: "out", streamId }]);
-    expect((yield* (yield* Output).head(at("two"))).nextOffset).toBe(ZERO_OFFSET);
+    expect((yield* (yield* Output).at(at("two")).head()).nextOffset).toBe(ZERO_OFFSET);
   }).pipe(Effect.provide(host)),
 );
 
@@ -637,11 +637,11 @@ it.live("a malformed route value fails open and leaves the stream discoverable f
       reason: { _tag: "InvalidRecord" },
     });
     expect(yield* store.load(binding)).toEqual(before);
-    expect((yield* target.collect(at("one"))).items).toEqual([1]);
+    expect((yield* target.at(at("one")).collect()).items).toEqual([1]);
     expect(yield* Projection.retire(spec, params, { generation: 1 })).toMatchObject({
       streams: [{ output: "out", id: Output.at(at("one")).id, result: "removed" }],
     });
-    expect(yield* target.head(at("one")).pipe(Effect.flip)).toMatchObject({
+    expect(yield* target.at(at("one")).head().pipe(Effect.flip)).toMatchObject({
       _tag: "StreamNotFound",
     });
   }).pipe(Effect.provide(host)),
@@ -674,7 +674,7 @@ it.live("retires an undecodable checkpoint and removes its routed streams direct
     expect(yield* store.routes!.list(binding)).toEqual([]);
 
     for (const date of ["one", "two"]) {
-      expect(yield* target.head(at(date)).pipe(Effect.flip)).toMatchObject({
+      expect(yield* target.at(at(date)).head().pipe(Effect.flip)).toMatchObject({
         _tag: "StreamNotFound",
       });
     }
@@ -708,7 +708,7 @@ it.live("retire propagates a storage failure when replacing an undecodable check
     });
     expect(yield* records.read(slot)).toEqual(Option.some("{}"));
     expect(yield* store.routes!.state(binding, "out", Output.at(at("one")).id)).toBe("live");
-    expect((yield* target.collect(at("one"))).items).toEqual([1]);
+    expect((yield* target.at(at("one")).collect()).items).toEqual([1]);
   }).pipe(Effect.provide(host)),
 );
 
@@ -758,7 +758,7 @@ it.live("sorts a mixed retirement by output and id and cleans routes in that ord
 
     const nums = yield* Numbers;
     const target = yield* Output;
-    yield* nums.create(plainParams);
+    yield* nums.at(plainParams).create();
     yield* seed([
       { date: "first", n: 1 },
       { date: "zeta", n: 2 },
@@ -805,8 +805,8 @@ it.live("sorts a mixed retirement by output and id and cleans routes in that ord
       ],
     });
     expect(removed).toEqual([mid, alpha, zeta, first]);
-    expect((yield* nums.head(plainParams)).nextOffset).toBe(ZERO_OFFSET);
-    expect((yield* (yield* Rows).head({ ...params, rev: 1 })).closed).toBe(false);
+    expect((yield* nums.at(plainParams).head()).nextOffset).toBe(ZERO_OFFSET);
+    expect((yield* (yield* Rows).at({ ...params, rev: 1 }).head()).closed).toBe(false);
   }).pipe(Effect.provide(withFamilies(layerSqlite(), Source, Output, Numbers, Rows, Accepted))),
 );
 
@@ -871,7 +871,7 @@ it.live("fails retirement without listing support and rolls back its tombstone",
       reason: { _tag: "UnsupportedComposition", message: "Owner cannot list records" },
     });
     expect(yield* store.load(binding)).toEqual(before);
-    expect((yield* (yield* Output).collect(at("one"))).items).toEqual([1]);
+    expect((yield* (yield* Output).at(at("one")).collect()).items).toEqual([1]);
   }).pipe(Effect.provide(host)),
 );
 

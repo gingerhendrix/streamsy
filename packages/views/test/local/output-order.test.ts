@@ -14,7 +14,6 @@ const Item = Schema.Struct({
 });
 
 class Catalog extends Streamsy.state<Catalog>()("ViewsTest/KeyOrder", "key-order", {
-  params: {},
   collections: { item: { schema: Item, key: "id" } },
 }) {}
 

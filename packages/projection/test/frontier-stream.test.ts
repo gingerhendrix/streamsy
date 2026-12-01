@@ -52,16 +52,16 @@ const host = Protocol.bind(graph, Streamsy.group(Input, Accepted, Rows)).pipe(
 
 const changes = (params: { id: string }) =>
   Effect.gen(function* () {
-    return (yield* (yield* Accepted).collect(params)).items;
+    return (yield* (yield* Accepted).at(params).collect()).items;
   });
 
 const seed = (params: { id: string }) =>
   Effect.gen(function* () {
     const input = yield* Input;
-    yield* input.create(params);
-    yield* (yield* Accepted).create(params);
+    yield* input.at(params).create();
+    yield* (yield* Accepted).at(params).create();
 
-    return yield* input.append(params, [1, 2]);
+    return yield* input.at(params).append([1, 2]);
   });
 
 const failure = new ProjectionFault({
@@ -124,7 +124,7 @@ layer(host)((it) => {
       const params = { id: "case-3" };
       const tail = yield* seed(params);
       yield* Projection.follow(folded.at(params)).pipe(Stream.take(1), Stream.runDrain);
-      yield* Streamsy.awaitFrontier(Accepted, params, {
+      yield* Streamsy.awaitFrontier((yield* Accepted).at(params), {
         stream: Input.at(params).id,
         offset: tail.offset,
       });
@@ -133,12 +133,12 @@ layer(host)((it) => {
   it.effect("attach publishes accepted offsets with no runner-specific output path", () =>
     Effect.gen(function* () {
       const params = { id: "case-4" };
-      yield* (yield* Accepted).create(params);
+      yield* (yield* Accepted).at(params).create();
       yield* Layer.build(Projection.attach(folded));
       const input = yield* Input;
-      yield* input.create(params);
-      const tail = yield* input.append(params, [3]);
-      yield* Streamsy.awaitFrontier(Accepted, params, {
+      yield* input.at(params).create();
+      const tail = yield* input.at(params).append([3]);
+      yield* Streamsy.awaitFrontier((yield* Accepted).at(params), {
         stream: Input.at(params).id,
         offset: tail.offset,
       }).pipe(Effect.timeout("2 seconds"));
@@ -164,7 +164,7 @@ layer(host)((it) => {
 
       yield* Projection.run(process.at(params));
       expect(count).toBe(2);
-      yield* Streamsy.awaitFrontier(Accepted, params, {
+      yield* Streamsy.awaitFrontier((yield* Accepted).at(params), {
         stream: Input.at(params).id,
         offset: tail.offset,
       });
@@ -176,17 +176,16 @@ layer(host)((it) => {
       const table = StateTable.define(Rows, { frontier: Accepted }).at(params);
       yield* StateTable.migrate;
       const rows = yield* Rows;
-      yield* rows.create(params);
-      yield* (yield* Accepted).create(params);
+      yield* rows.at(params).create();
+      yield* (yield* Accepted).at(params).create();
 
-      const tail = yield* rows.append(
-        params,
-        DurableState.changes(Rows, [DurableState.upsert("row", { id: "a" })]),
-      );
+      const tail = yield* rows
+        .at(params)
+        .append(DurableState.changes(Rows, [DurableState.upsert("row", { id: "a" })]));
 
       yield* Projection.run(table);
       expect((yield* table.get("row", "a")).value).toEqual({ id: "a" });
-      yield* Streamsy.awaitFrontier(Accepted, params, {
+      yield* Streamsy.awaitFrontier((yield* Accepted).at(params), {
         stream: Rows.at(params).id,
         offset: tail.offset,
       });
@@ -198,9 +197,9 @@ layer(host)((it) => {
       const a = { id: "a" };
       const b = { id: "b" };
       const input = yield* Input;
-      yield* input.create(a);
-      yield* input.create(b);
-      yield* (yield* Accepted).create(params);
+      yield* input.at(a).create();
+      yield* input.at(b).create();
+      yield* (yield* Accepted).at(params).create();
 
       const projection = Projection.mapAccumBatch({
         id: "accepted-batch",
@@ -217,17 +216,17 @@ layer(host)((it) => {
           ] as const,
       }).at(params);
 
-      yield* (yield* Rows).create(params);
-      const tail = yield* input.append(a, [1]);
+      yield* (yield* Rows).at(params).create();
+      const tail = yield* input.at(a).append([1]);
       yield* Projection.run(projection);
       expect(yield* changes(params)).toMatchObject([
         { value: { stream: Input.at(a).id, offset: tail.offset } },
       ]);
-      expect((yield* (yield* Rows).collect(params)).items).toHaveLength(1);
-      yield* input.append(a, [], { close: true });
+      expect((yield* (yield* Rows).at(params).collect()).items).toHaveLength(1);
+      yield* input.at(a).append([], { close: true });
       yield* Projection.run(projection);
       expect(yield* changes(params)).toHaveLength(2);
-      const bTail = yield* input.append(b, [2]);
+      const bTail = yield* input.at(b).append([2]);
       yield* Projection.run(projection);
       const accepted = yield* changes(params);
       expect(accepted).toHaveLength(3);
@@ -327,7 +326,6 @@ describe("frontier stream validation", () => {
     expect(() =>
       Projection.process({
         id: "bad-params",
-        params: {},
         inputs: {},
         // @ts-expect-error frontier stream params must be projection params
         frontier: Accepted,

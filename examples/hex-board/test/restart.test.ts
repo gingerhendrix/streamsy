@@ -68,8 +68,8 @@ const nonEmpty = <A>(events: ReadonlyArray<A>): Array.NonEmptyReadonlyArray<A> =
 
 const seed = (events: readonly GameEvent[] = fullGame, cut = split) =>
   Effect.gen(function* () {
-    yield* (yield* GameEvents).create(params);
-    yield* (yield* GameEvents).append(params, nonEmpty(events.slice(0, cut)));
+    yield* (yield* GameEvents).at(params).create();
+    yield* (yield* GameEvents).at(params).append(nonEmpty(events.slice(0, cut)));
     expect((yield* Projection.run(board)).items).toBe(cut);
   });
 
@@ -87,7 +87,7 @@ const snapshot = Effect.gen(function* () {
 
 const read = Effect.gen(function* () {
   const { state, offsets, checkpoint, encoded } = yield* snapshot;
-  const tail = (yield* (yield* GameEvents).head(params)).nextOffset;
+  const tail = (yield* (yield* GameEvents).at(params).head()).nextOffset;
   expect(offsets.input).toBe(tail);
   expect(Option.getOrThrow(checkpoint.record).inputs.input).toBe(tail);
   expect(state.board.sourceThroughOffset).toBe(tail);
@@ -101,7 +101,7 @@ const advance = (
   cut = split,
 ) =>
   Effect.gen(function* () {
-    yield* (yield* GameEvents).append(params, nonEmpty(events.slice(cut)));
+    yield* (yield* GameEvents).at(params).append(nonEmpty(events.slice(cut)));
     expect((yield* Projection.run(board)).items).toBe(events.length - cut);
     const after = yield* read;
 
@@ -158,7 +158,7 @@ baseIt.effect(
       yield* Effect.gen(function* () {
         yield* seed();
         const before = yield* snapshot;
-        yield* (yield* GameEvents).append(params, [{ ...resolution, attackerRolls: [1, 1, 1] }]);
+        yield* (yield* GameEvents).at(params).append([{ ...resolution, attackerRolls: [1, 1, 1] }]);
         const error = yield* Effect.flip(Projection.run(board));
         expect(error).toBeInstanceOf(ProjectionIntegrityError);
         expect(yield* snapshot).toEqual(before);

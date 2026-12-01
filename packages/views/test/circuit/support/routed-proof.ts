@@ -17,7 +17,6 @@ const Fact = Schema.Struct({
 });
 
 class RoutedFacts extends Streamsy.state<RoutedFacts>()("Views/RoutedFacts", "views/routed/facts", {
-  params: {},
   collections: { fact: { key: "id", schema: Fact } },
 }) {}
 
@@ -46,7 +45,6 @@ const declaration = (generation = 1) =>
   View.circuit({
     id: "routed-proof",
     generation,
-    params: {},
     output: Projection.perGeneration(RoutedRows, "generation", { routeBy: ["workspace", "date"] }),
     views: {
       row: View.routed(view, {
@@ -67,7 +65,7 @@ export const routedProof = Effect.fn("ViewsTest.routedProof")(function* (wakeup:
   const input = yield* RoutedFacts;
   const output = yield* RoutedRows;
   const spec = declaration();
-  const binding = spec.at({});
+  const binding = spec.singleton;
 
   const runner = wakeup
     ? yield* ProjectionWakeup.attach(spec, { bindings: Effect.succeed([{}]) })
@@ -84,10 +82,13 @@ export const routedProof = Effect.fn("ViewsTest.routedProof")(function* (wakeup:
 
   const histories = (generation: number) =>
     Effect.forEach(scopes, (scope) =>
-      output.collect({ ...scope, generation }).pipe(
-        Effect.map(({ items }) => items),
-        Effect.catchTag("StreamNotFound", () => Effect.succeed([])),
-      ),
+      output
+        .at({ ...scope, generation })
+        .collect()
+        .pipe(
+          Effect.map(({ items }) => items),
+          Effect.catchTag("StreamNotFound", () => Effect.succeed([])),
+        ),
     );
 
   const check = Effect.fn("ViewsTest.routedOracle")(function* (generation: number) {
@@ -119,13 +120,14 @@ export const routedProof = Effect.fn("ViewsTest.routedProof")(function* (wakeup:
 
   const append = (
     facts: Array.NonEmptyReadonlyArray<DurableState.Entry<typeof RoutedFacts.collections>>,
-  ) => input.append({}, DurableState.changes(RoutedFacts, facts));
+  ) => input.append(DurableState.changes(RoutedFacts, facts));
 
-  yield* input.create({});
+  yield* input.create();
   yield* Projection.createOutputs(binding);
 
   const missing = yield* output
-    .head({ workspace: "home", date: "absent", generation: 1 })
+    .at({ workspace: "home", date: "absent", generation: 1 })
+    .head()
     .pipe(Effect.result);
 
   if (!Result.isFailure(missing) || missing.failure._tag !== "StreamNotFound")
@@ -173,7 +175,7 @@ export const routedProof = Effect.fn("ViewsTest.routedProof")(function* (wakeup:
   )
     throw new Error("A route move did not delete and upsert under one transaction id");
 
-  yield* Projection.run(declaration(2).at({}));
+  yield* Projection.run(declaration(2).singleton);
   yield* check(2);
   compare(yield* histories(1), updated, "Rebuild touched an older generation");
 
@@ -215,7 +217,8 @@ export const routedProof = Effect.fn("ViewsTest.routedProof")(function* (wakeup:
   compare(yield* check(1), updated, "Invalid route changed the routed streams");
 
   const rolledBack = yield* output
-    .head({ workspace: valid.workspace, date: valid.date, generation: 1 })
+    .at({ workspace: valid.workspace, date: valid.date, generation: 1 })
+    .head()
     .pipe(Effect.result);
 
   if (!Result.isFailure(rolledBack) || rolledBack.failure._tag !== "StreamNotFound")
@@ -237,7 +240,7 @@ export const routedProof = Effect.fn("ViewsTest.routedProof")(function* (wakeup:
   compare(yield* histories(1), [[], [], []], "Retired streams still have data");
   yield* check(2);
 
-  const expectedNamespace = namespaceOf(declaration(2).at({}));
+  const expectedNamespace = namespaceOf(declaration(2).singleton);
 
   if (Option.isSome(sql)) {
     const client = sql.value;
@@ -259,7 +262,7 @@ export const routedProof = Effect.fn("ViewsTest.routedProof")(function* (wakeup:
   }
 
   const retained = yield* histories(2);
-  yield* Projection.forget(declaration(2).at({}));
+  yield* Projection.forget(declaration(2).singleton);
   compare(yield* histories(2), retained, "Forget changed the routed streams");
   compare(yield* Projection.bindings(spec, { generation: 2 }), [], "Forgotten binding still lists");
 

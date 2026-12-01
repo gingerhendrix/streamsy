@@ -15,8 +15,8 @@ const seed = (id: string, keys = ids) =>
     const source = yield* Source;
 
     for (const key of keys) {
-      yield* source.create({ id: key });
-      yield* source.append({ id: key }, [key]);
+      yield* source.at({ id: key }).create();
+      yield* source.at({ id: key }).append([key]);
     }
 
     const marks = yield* currentMarks;

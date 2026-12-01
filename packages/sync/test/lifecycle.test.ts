@@ -88,16 +88,17 @@ const put = Effect.fn("SyncTest.put")(function* (total: number, txid?: string) {
   const address = Items.at(params);
   const options = txid === undefined ? {} : { headers: { txid } };
 
-  return yield* state.append(
-    params,
-    DurableState.changes(address, [DurableState.upsert("item", { id: "i1", total }, options)]),
-  );
+  return yield* state
+    .at(params)
+    .append(
+      DurableState.changes(address, [DurableState.upsert("item", { id: "i1", total }, options)]),
+    );
 });
 
 test("layerMemory shares the append service and marks an empty stream caught up", () =>
   withMemory(
     Effect.gen(function* () {
-      yield* (yield* Items).create(params);
+      yield* (yield* Items).at(params).create();
       const engine = yield* Sync.Engine;
       const id = Items.at(params).id;
       const entry = yield* engine.entry(all, params);
@@ -131,7 +132,7 @@ test("layerMemory shares the append service and marks an empty stream caught up"
 test("retries transport faults with one txid and leaves the optimistic row visible while unknown", () =>
   withMemory(
     Effect.gen(function* () {
-      yield* (yield* Items).create(params);
+      yield* (yield* Items).at(params).create();
       const engine = yield* Sync.Engine;
       const entry = yield* engine.entry(all, params);
       yield* first(entry);
@@ -168,7 +169,7 @@ test("retries transport faults with one txid and leaves the optimistic row visib
 test("exhaustion rolls back the unknown outcome and records a Failure", () =>
   withMemory(
     Effect.gen(function* () {
-      yield* (yield* Items).create(params);
+      yield* (yield* Items).at(params).create();
       const engine = yield* Sync.Engine;
       const entry = yield* engine.entry(all, params);
       yield* first(entry);
@@ -206,7 +207,7 @@ test("exhaustion rolls back the unknown outcome and records a Failure", () =>
 test("optimistic can open a replica and replay after its first catch-up", () =>
   withMemory(
     Effect.gen(function* () {
-      yield* (yield* Items).create(params);
+      yield* (yield* Items).at(params).create();
       yield* put(1);
       const engine = yield* Sync.Engine;
       const gate = yield* Deferred.make<void>();
@@ -244,7 +245,7 @@ test("optimistic can open a replica and replay after its first catch-up", () =>
 test("entry release is idempotent and reacquiring within linger reuses the circuit", () =>
   withMemory(
     Effect.gen(function* () {
-      yield* (yield* Items).create(params);
+      yield* (yield* Items).at(params).create();
       const engine = yield* Sync.Engine;
       const firstHandle = yield* engine.entry(all, params);
       const initial = yield* first(firstHandle);
@@ -289,7 +290,7 @@ test("engine scope close interrupts lingering workers before the Views host is d
 
       const state = yield* Effect.provideContext(Items, context);
       const engine = yield* Effect.provideContext(Sync.Engine, context);
-      yield* state.create(params);
+      yield* state.at(params).create();
 
       let circuitCloses = 0;
 
@@ -326,7 +327,7 @@ test("engine scope close interrupts lingering workers before the Views host is d
 test("one circuit's apply or seed fault leaves a neighboring circuit live", () =>
   withMemory(
     Effect.gen(function* () {
-      yield* (yield* Items).create(params);
+      yield* (yield* Items).at(params).create();
       yield* put(1);
       const engine = yield* Sync.Engine;
 
@@ -413,7 +414,7 @@ test("reports offline during retries and confirms a pending write on recovery", 
     }));
 
     yield* Effect.gen(function* () {
-      yield* (yield* Items).create(params);
+      yield* (yield* Items).at(params).create();
       const initial = yield* put(1);
       const engine = yield* Sync.Engine;
       const entry = yield* engine.entry(all, params);
@@ -478,7 +479,7 @@ test("a retryable head fault ends the follower when its schedule is exhausted", 
     }));
 
     yield* Effect.gen(function* () {
-      yield* (yield* Items).create(params);
+      yield* (yield* Items).at(params).create();
       const engine = yield* Sync.Engine;
       const entry = yield* engine.entry(all, params);
       expect(yield* Queue.take(commits)).toMatchObject({ cause: "offline", changed: [] });
@@ -520,7 +521,7 @@ test("a lost follower fails its pending writes and the next acquire opens a new 
     }));
 
     yield* Effect.gen(function* () {
-      yield* (yield* Items).create(params);
+      yield* (yield* Items).at(params).create();
       yield* put(1);
       const engine = yield* Sync.Engine;
       const id = Items.at(params).id;
@@ -570,7 +571,7 @@ test("a lost follower fails its pending writes and the next acquire opens a new 
 test("a refresh reuses unchanged rows and publishes new rows after a row change", () =>
   withMemory(
     Effect.gen(function* () {
-      yield* (yield* Items).create(params);
+      yield* (yield* Items).at(params).create();
       const id = Items.at(params).id;
       yield* put(1);
       const engine = yield* Sync.Engine;
@@ -614,7 +615,7 @@ test("strict decode failure ends its follower and entries and is reported in sta
   withMemory(
     Effect.gen(function* () {
       const state = yield* Items;
-      yield* state.create(params);
+      yield* state.at(params).create();
       const engine = yield* Sync.Engine;
       const entry = yield* engine.entry(all, params);
       yield* first(entry);
@@ -636,7 +637,7 @@ for (const responseFirst of [false, true]) {
   test(`Txid matches input headers with the ${responseFirst ? "answer" : "row"} first`, () =>
     withMemory(
       Effect.gen(function* () {
-        yield* (yield* Items).create(params);
+        yield* (yield* Items).at(params).create();
         const engine = yield* Sync.Engine;
         const entry = yield* engine.entry(all, params);
         yield* first(entry);
@@ -680,7 +681,7 @@ for (const responseFirst of [false, true]) {
 test("defects and interrupted sends settle with Failure", () =>
   withMemory(
     Effect.gen(function* () {
-      yield* (yield* Items).create(params);
+      yield* (yield* Items).at(params).create();
       const engine = yield* Sync.Engine;
       const entry = yield* engine.entry(all, params);
       yield* first(entry);
@@ -710,7 +711,7 @@ test("defects and interrupted sends settle with Failure", () =>
 test("a token that a written replica can never know fails the mutation and reverts its rows", () =>
   withMemory(
     Effect.gen(function* () {
-      yield* (yield* Items).create(params);
+      yield* (yield* Items).at(params).create();
       const engine = yield* Sync.Engine;
       const entry = yield* engine.entry(all, params);
       yield* first(entry);
@@ -773,8 +774,8 @@ test("a query joins two State streams and separates routing and view arguments",
       const engine = yield* Sync.Engine;
       const library = { library: "main" };
       const labelAddress = Labels.at(library);
-      yield* labels.create(library);
-      yield* itemState.create(params);
+      yield* labels.at(library).create();
+      yield* itemState.at(params).create();
       const added = yield* put(4);
 
       const joined = Sync.query({
@@ -796,12 +797,13 @@ test("a query joins two State streams and separates routing and view arguments",
         offsets: { [Items.at(params).id]: added.offset, [labelAddress.id]: ZERO_OFFSET },
       });
 
-      const labeled = yield* labels.append(
-        library,
-        DurableState.changes(labelAddress, [
-          DurableState.upsert("label", { id: "i1", title: "Inventory" }),
-        ]),
-      );
+      const labeled = yield* labels
+        .at(library)
+        .append(
+          DurableState.changes(labelAddress, [
+            DurableState.upsert("label", { id: "i1", title: "Inventory" }),
+          ]),
+        );
 
       const result = yield* first(
         entry,
@@ -821,7 +823,7 @@ test("a throwing optimistic contributes no writes and reports what it threw", ()
     const commits: Array<{ readonly skipped: ReadonlyArray<string> }> = [];
 
     yield* Effect.gen(function* () {
-      yield* (yield* Items).create(params);
+      yield* (yield* Items).at(params).create();
       yield* put(1);
 
       const { service: engine, start } = yield* makeEngine(

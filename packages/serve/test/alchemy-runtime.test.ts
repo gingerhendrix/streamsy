@@ -30,7 +30,6 @@ import { ObjectLink, Placement, objectFetch, objectHandlers } from "../src/alche
 const caller = Context.Reference("AlchemyTest/Caller", { defaultValue: () => "missing" });
 
 class LinkedNotes extends Streamsy.json<LinkedNotes>()("AlchemyTest/Notes", "notes", {
-  params: {},
   schema: Schema.String,
 }) {}
 
@@ -71,7 +70,7 @@ baseIt.effect("Alchemy links retain the caller context and trace through ObjectS
       app: HttpRouter.add(
         "POST",
         "/probe",
-        Effect.flatMap(LinkedNotes, (notes) => notes.create({})).pipe(
+        Effect.flatMap(LinkedNotes, (notes) => notes.create()).pipe(
           Effect.as(HttpServerResponse.empty({ status: 204 })),
           Effect.orDie,
         ),

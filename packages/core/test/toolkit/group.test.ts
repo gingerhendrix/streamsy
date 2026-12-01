@@ -14,9 +14,7 @@ class Counts extends Streamsy.bytes<Counts>()("Group/Counts", "counts/:user", {
   params: { user: Schema.String },
 }) {}
 
-class DuplicateName extends Streamsy.bytes<DuplicateName>()("Group/Notes", "other", {
-  params: {},
-}) {}
+class DuplicateName extends Streamsy.bytes<DuplicateName>()("Group/Notes", "other", {}) {}
 
 class DuplicateTemplate extends Streamsy.bytes<DuplicateTemplate>()(
   "Group/Duplicate",
@@ -54,7 +52,7 @@ it("memory streams expose storage but no generic protocol keys", async () => {
           expect(Option.isNone(Context.getOption(context, StreamsWriter))).toBe(true);
           const notes = Context.get(context, Notes);
           expect(Context.get(context, Counts).owner).toBe(notes.owner);
-          yield* notes.create({ user: "ann" });
+          yield* notes.at({ user: "ann" }).create();
 
           const record = yield* ownerParts(Context.get(context, StorageOwner)).storage.record(
             Notes.at({ user: "ann" }).id,

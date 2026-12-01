@@ -65,13 +65,14 @@ const installGate = Effect.fnUntraced(function* (sql: SqlClient.SqlClient, table
 const seed = (shop: string) =>
   Effect.gen(function* () {
     const input = yield* Shop;
-    yield* input.create({ shop });
-    yield* input.append(
-      { shop },
-      DurableState.changes(Shop, [
-        DurableState.upsert("order", { orderId: "o", customerId: "c", total: 1 }),
-      ]),
-    );
+    yield* input.at({ shop }).create();
+    yield* input
+      .at({ shop })
+      .append(
+        DurableState.changes(Shop, [
+          DurableState.upsert("order", { orderId: "o", customerId: "c", total: 1 }),
+        ]),
+      );
   });
 
 const twoHosts = Effect.gen(function* () {
@@ -194,7 +195,7 @@ describe.skipIf(pg.url === undefined)("Postgres Views concurrency", () => {
         yield* migrateBackend(sql);
         yield* seed("a").pipe(Effect.provide(left));
         // Empty before either runner so output creation does not serialize the race.
-        yield* Results.use((output) => output.create({ shop: "a", generation: 1 })).pipe(
+        yield* Results.use((output) => output.at({ shop: "a", generation: 1 }).create()).pipe(
           Effect.provide(left),
         );
         yield* installGate(sql, "streamsy_view_circuits");
@@ -252,12 +253,13 @@ describe.skipIf(pg.url === undefined)("Postgres Views concurrency", () => {
           yield* Projection.run(neighbour);
           const input = yield* Shop;
           const params = { shop: "b" };
-          yield* input.append(
-            params,
-            DurableState.changes(Shop, [
-              DurableState.upsert("order", { orderId: "o", customerId: "c", total: 2 }),
-            ]),
-          );
+          yield* input
+            .at(params)
+            .append(
+              DurableState.changes(Shop, [
+                DurableState.upsert("order", { orderId: "o", customerId: "c", total: 2 }),
+              ]),
+            );
         }).pipe(Effect.provide(left));
 
         yield* installGate(sql, "streamsy_view_integrals");

@@ -30,7 +30,6 @@ import {
 const TIMEOUT_MS = 30_000;
 
 class Source extends Streamsy.json<Source>()("FirstUnit/Source", "first-unit/source", {
-  params: {},
   schema: Schema.Finite,
 }) {}
 
@@ -155,8 +154,8 @@ const fixture = (level: (typeof levels)[number], baseUrl: string) =>
     const sql = Context.get(left, SqlClient.SqlClient);
     yield* sql`CREATE TABLE unit_rows (id INTEGER NOT NULL PRIMARY KEY)`;
     const source = Context.get(left, Source);
-    yield* source.create({});
-    yield* source.append({}, [1]);
+    yield* source.create();
+    yield* source.append([1]);
 
     // Hosts share no fiber context, so each transaction belongs to one host.
     const on =
@@ -456,7 +455,7 @@ export const registerFirstUnitRaces = () => {
             run((f) =>
               Effect.gen(function* () {
                 yield* Projection.run(binding).pipe(f.on(f.left));
-                yield* f.source.remove({});
+                yield* f.source.remove();
                 const gate = yield* holdStatements(afterSettle(), isCleanup);
 
                 const runner = yield* Projection.run(binding).pipe(
@@ -473,10 +472,10 @@ export const registerFirstUnitRaces = () => {
                 yield* Projection.forget(binding).pipe(f.on(f.left));
                 yield* gate.release(0);
                 yield* gate.reached(1);
-                yield* f.source.create({});
-                yield* f.source.append({}, [2]);
+                yield* f.source.create();
+                yield* f.source.append([2]);
 
-                if (kind === "routed") yield* f.output.remove(route);
+                if (kind === "routed") yield* f.output.at(route).remove();
 
                 const unit = yield* Projection.run(binding, { limit: 1 }).pipe(
                   f.on(f.left),
@@ -509,7 +508,7 @@ export const registerFirstUnitRaces = () => {
 
                 if (kind === "routed") {
                   expect(yield* f.routeState).toBe("live");
-                  expect((yield* f.output.collect(route)).items).toEqual([2]);
+                  expect((yield* f.output.at(route).collect()).items).toEqual([2]);
                 }
               }),
             ),
@@ -540,10 +539,10 @@ export const registerFirstUnitRaces = () => {
               expect(yield* f.routeState).toBe("live");
               expect(yield* f.rows).toBe(1);
 
-              yield* f.source.append({}, [2]);
+              yield* f.source.append([2]);
               yield* f.sql`DELETE FROM unit_rows`;
               yield* Projection.run(binding).pipe(f.on(f.left));
-              expect((yield* f.output.collect(route)).items).toEqual([1, 2]);
+              expect((yield* f.output.at(route).collect()).items).toEqual([1, 2]);
             }),
           ),
         TIMEOUT_MS,

@@ -48,23 +48,23 @@ export class FoldObject {
             yield* StateTable.migrate;
             const values = { workspace: "workerd", source: "source" };
             const facts = yield* Facts;
-            yield* facts.create(values);
+            yield* facts.at(values).create();
 
             const records = Array.makeBy(113, (index) => ({
               id: String(index).padStart(3, "0"),
               n: 1,
             }));
 
-            yield* facts.append(values, records);
+            yield* facts.at(values).append(records);
             const binding = sums().at(values);
             yield* Projection.run(binding);
             const lagging = (yield* Table.at(values).list("sum")).rows.length;
             // A second unit reads previous values in three chunks: 50, 50 and 13 keys.
-            yield* facts.append(values, records);
+            yield* facts.at(values).append(records);
             yield* Projection.run(binding);
             yield* Projection.run(Table.at(values));
             const rows = (yield* Table.at(values).list("sum")).rows;
-            const output = yield* (yield* Workspace).read(values).pipe(Stream.runCollect);
+            const output = yield* (yield* Workspace).at(values).read().pipe(Stream.runCollect);
 
             return Response.json({
               lagging,

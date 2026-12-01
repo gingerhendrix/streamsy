@@ -108,7 +108,7 @@ for (const [name, storage] of [
           expect(
             yield* Effect.flip(store.commit(folder, "a", { ...one, txid: "future", parent: 9 })),
           ).toBeInstanceOf(InvalidFile);
-          const changes = (yield* files.collect({ folderId: folder })).items;
+          const changes = (yield* files.at({ folderId: folder }).collect()).items;
           expect(
             Array.map(changes, (change) => ("value" in change ? change.value.version : null)),
           ).toEqual([1, 2, 3, 4]);
@@ -117,20 +117,21 @@ for (const [name, storage] of [
             value: { path: "a", version: 3, parent: 1, author: "test", deleted: true },
           });
           // Replaying one event per append into another owner changes storage positions, never versions.
-          yield* files.create({ folderId: "copy" });
+          yield* files.at({ folderId: "copy" }).create();
 
-          for (const change of changes) yield* files.append({ folderId: "copy" }, [change]);
-          expect((yield* files.collect({ folderId: "copy" })).items).toEqual(changes);
+          for (const change of changes) yield* files.at({ folderId: "copy" }).append([change]);
+          expect((yield* files.at({ folderId: "copy" }).collect()).items).toEqual(changes);
 
           // A fresh storage owner has no source offsets or owner records to consult.
           // Replay the wire changes, including their value versions, unchanged.
           const fresh = yield* Layer.build(Layer.fresh(storage));
           yield* Effect.gen(function* () {
             const destination = yield* Files;
-            yield* destination.create({ folderId: folder });
+            yield* destination.at({ folderId: folder }).create();
 
-            for (const change of changes) yield* destination.append({ folderId: folder }, [change]);
-            const replayed = (yield* destination.collect({ folderId: folder })).items;
+            for (const change of changes)
+              yield* destination.at({ folderId: folder }).append([change]);
+            const replayed = (yield* destination.at({ folderId: folder }).collect()).items;
             expect(replayed).toEqual(changes);
             expect(
               Array.map(replayed, (change) => ("value" in change ? change.value.version : null)),
@@ -147,7 +148,7 @@ for (const [name, storage] of [
           yield* store.create("retry", "Retry", "create-retry");
 
           const tail = () =>
-            Effect.map(files.head({ folderId: "retry" }), (head) => head.nextOffset);
+            Effect.map(files.at({ folderId: "retry" }).head(), (head) => head.nextOffset);
 
           const one = yield* body("one", "first");
           const accepted = yield* store.commit("retry", "a", one);
@@ -277,15 +278,15 @@ for (const [name, storage] of [
         });
 
         // No change on the stream carries content.
-        for (const change of (yield* files.collect({ folderId: "meta" })).items)
+        for (const change of (yield* files.at({ folderId: "meta" }).collect()).items)
           expect(change).not.toHaveProperty("value.text");
 
         // A copy of the stream reads the same, because a read does not use stream offsets.
-        const changes = (yield* files.collect({ folderId: "meta" })).items;
-        yield* files.create({ folderId: "meta-copy" });
+        const changes = (yield* files.at({ folderId: "meta" }).collect()).items;
+        yield* files.at({ folderId: "meta-copy" }).create();
 
         for (const change of [changes[2], changes[1]])
-          if (change !== undefined) yield* files.append({ folderId: "meta-copy" }, [change]);
+          if (change !== undefined) yield* files.at({ folderId: "meta-copy" }).append([change]);
         expect((yield* store.read("meta-copy", "a")).value.hash).toBe(two.hash);
       }),
     );
@@ -360,7 +361,7 @@ for (const [name, storage] of [
         for (let index = 1; index <= writes; index++)
           yield* store.commit("lag", `f${index}`, yield* body(`text ${index}`, `t${index}`));
         const saved = yield* Projection.read(view);
-        const tail = (yield* files.head({ folderId: "lag" })).nextOffset;
+        const tail = (yield* files.at({ folderId: "lag" }).head()).nextOffset;
         expect(saved.offsets.files).not.toBe(tail);
         expect(saved.state.last).toBeLessThan(writes);
         expect((yield* store.read("lag", `f${writes}`)).head).toMatchObject({
@@ -430,7 +431,7 @@ for (const [name, storage] of [
           expect((yield* store.read("race", "a")).head).toEqual(last);
           // Two racing loads, the winner's first-write checkpoint, and the loser's second fold.
           expect(loads).toBe(4);
-          expect((yield* files.collect({ folderId: "race" })).items).toHaveLength(3);
+          expect((yield* files.at({ folderId: "race" }).collect()).items).toHaveLength(3);
         }),
     );
     it.effect("an aborted transaction cannot consume a version", () =>
@@ -440,7 +441,7 @@ for (const [name, storage] of [
         yield* store.create("rollback", "Rollback", "create");
         const one = yield* body("one", "first");
         expect((yield* store.commit("rollback", "a", one)).version).toBe(1);
-        const before = (yield* files.head({ folderId: "rollback" })).nextOffset;
+        const before = (yield* files.at({ folderId: "rollback" }).head()).nextOffset;
         const boundary = yield* StorageOwner;
         yield* Effect.flip(
           boundary.withTransaction(
@@ -449,7 +450,7 @@ for (const [name, storage] of [
               .pipe(Effect.andThen(Effect.fail("abort"))),
           ),
         );
-        expect((yield* files.head({ folderId: "rollback" })).nextOffset).toBe(before);
+        expect((yield* files.at({ folderId: "rollback" }).head()).nextOffset).toBe(before);
         // The aborted txid did not land, so the retry memory does not know it.
         expect((yield* store.commit("rollback", "b", { ...one, txid: "aborted" })).version).toBe(2);
 

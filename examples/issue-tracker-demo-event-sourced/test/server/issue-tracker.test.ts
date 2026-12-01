@@ -30,7 +30,7 @@ const raceWorkspace = Effect.gen(function* () {
   const tracker = yield* IssueTracker;
   const workspaceId = yield* tracker.create;
   const events = yield* WorkspaceEvents;
-  const { items } = yield* events.collect({ workspaceId });
+  const { items } = yield* events.at({ workspaceId }).collect();
   const starter = items[0];
 
   if (starter === undefined || !WorkspaceEvent.guards.ProjectCreated(starter)) {
@@ -90,7 +90,7 @@ it.live("two writers race for the last in-progress place: the loser's retry brea
           concurrency: "unbounded",
         });
 
-        const { items } = yield* (yield* WorkspaceEvents).collect({ workspaceId });
+        const { items } = yield* (yield* WorkspaceEvents).at({ workspaceId }).collect();
 
         const inProgress = Array.filter(
           items,
@@ -139,7 +139,7 @@ it.live("a writer that loses every race answers WriteConflict after three retrie
               txid: rivalStamp.txid,
             });
 
-            yield* events.append({ workspaceId }, [rivalEvent]).pipe(Effect.orDie);
+            yield* events.at({ workspaceId }).append([rivalEvent]).pipe(Effect.orDie);
 
             return yield* createIssue({ projectId: view.projectIds[0] }, stamp("loser"))(view);
           });
@@ -195,7 +195,7 @@ it.live("boot seeds main once and the watcher writes its rows", () =>
         const tracker = yield* IssueTracker;
         // `withTracker` booted once. A second boot must not seed again.
         yield* tracker.boot;
-        const { items } = yield* (yield* WorkspaceEvents).collect({ workspaceId: "main" });
+        const { items } = yield* (yield* WorkspaceEvents).at({ workspaceId: "main" }).collect();
         const last = items.at(-1);
 
         return { events: items, rows: yield* awaitTxids("main", last?.txid ?? "") };
@@ -213,10 +213,10 @@ it.live("a new workspace is registered, starts with its project and gets a watch
       Effect.gen(function* () {
         const tracker = yield* IssueTracker;
         const workspaceId = yield* tracker.create;
-        const { items } = yield* (yield* WorkspaceEvents).collect({ workspaceId });
+        const { items } = yield* (yield* WorkspaceEvents).at({ workspaceId }).collect();
 
         const registered = yield* Effect.flatMap(WorkspaceRegistry, (registry) =>
-          registry.collect({}),
+          registry.collect(),
         );
 
         return {
@@ -257,7 +257,7 @@ it.live("with a database file, a restart resumes the read model of a shared work
       Effect.gen(function* () {
         const tracker = yield* IssueTracker;
         const workspaceId = yield* tracker.create;
-        const { items } = yield* (yield* WorkspaceEvents).collect({ workspaceId });
+        const { items } = yield* (yield* WorkspaceEvents).at({ workspaceId }).collect();
 
         const projectId =
           items[0] !== undefined && WorkspaceEvent.guards.ProjectCreated(items[0])

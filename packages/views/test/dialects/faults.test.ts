@@ -17,12 +17,10 @@ const collections = {
 } as const;
 
 class Input extends Streamsy.state<Input>()("ViewsTest/ServerFaults", "server-faults/input", {
-  params: {},
   collections,
 }) {}
 
 class WideSource extends Streamsy.state<WideSource>()("é".repeat(120), "server-faults/wide", {
-  params: {},
   collections,
 }) {}
 
@@ -46,16 +44,15 @@ for (const fixture of serverFixtures) {
           const sql = yield* SqlClient.SqlClient;
           yield* migrateBackend(sql);
           const source = yield* Input;
-          yield* source.create({});
+          yield* source.create();
           const own = kind === "owner output key";
           const row = View.from(Input, "row");
 
           const binding = View.circuit({
             id: "pg-surrogate",
-            params: {},
             output,
             views: { row: own ? row.select((r) => ({ id: r.target, target: r.target })) : row },
-          }).at({});
+          }).singleton;
 
           const before = yield* Projection.read(binding);
           const entry = DurableState.upsert("row", { id: own ? "valid" : lone, target: lone });
@@ -65,7 +62,7 @@ for (const fixture of serverFixtures) {
               ? ([DurableState.snapshotStart(), entry] as const)
               : ([entry] as const);
 
-          yield* source.append({}, DurableState.changes(Input, events));
+          yield* source.append(DurableState.changes(Input, events));
 
           const fault = yield* Projection.run(binding).pipe(Effect.flip);
           expect(fault).toBeInstanceOf(ViewDataFault);
@@ -120,18 +117,16 @@ for (const fixture of serverFixtures) {
         const sql = yield* SqlClient.SqlClient;
         yield* migrateBackend(sql);
         const source = yield* WideSource;
-        yield* source.create({});
+        yield* source.create();
         yield* source.append(
-          {},
           DurableState.changes(WideSource, [DurableState.upsert("row", { id: "a", target: "b" })]),
         );
 
         const binding = View.circuit({
           id: "pg-wide-source",
-          params: {},
           output,
           views: { row: View.from(WideSource, "row") },
-        }).at({});
+        }).singleton;
 
         const before = yield* Projection.read(binding);
         const fault = yield* Projection.run(binding).pipe(Effect.flip);

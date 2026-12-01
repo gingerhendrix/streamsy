@@ -62,7 +62,7 @@ export const initialiseFolder = Effect.fn("Folder.initialise")(function* (folder
   yield* Schema.decodeEffect(FolderId)(folderId).pipe(Effect.mapError(invalid));
   const files = yield* Files;
   // The view folds versions from the stream, so a repeated create cannot reset them.
-  yield* files.create({ folderId });
+  yield* files.at({ folderId }).create();
 });
 
 const make = Effect.gen(function* () {
@@ -81,7 +81,8 @@ const make = Effect.gen(function* () {
     yield* Schema.decodeEffect(FolderId)(folderId).pipe(Effect.mapError(invalid));
 
     return yield* files
-      .head({ folderId })
+      .at({ folderId })
+      .head()
       .pipe(
         Effect.catchTag("StreamNotFound", () => new MissingFile({ message: "Unknown folder" })),
       );
@@ -314,8 +315,8 @@ export const FolderStoreLive = Layer.effect(FolderStore, make);
 export const Initialise = Layer.effectDiscard(
   Effect.gen(function* () {
     const folders = yield* Folders;
-    yield* folders.create({});
+    yield* folders.create();
     // Create the empty frontier stream, so that a reader gets an empty stream and not 404.
-    yield* (yield* FolderFrontier).create({});
+    yield* (yield* FolderFrontier).create();
   }),
 );

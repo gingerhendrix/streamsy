@@ -3,16 +3,13 @@ import { Streamsy } from "@streamsy/core";
 import { Commit, Projection } from "@streamsy/projection";
 
 class Input extends Streamsy.json<Input>()("TimerTypes/Input", "timer-types", {
-  params: {},
   schema: Schema.Finite,
 }) {}
 
 class Accepted extends Streamsy.frontierStream<Accepted>()(
   "TimerTypes/Accepted",
   "timer-accepted",
-  {
-    params: {},
-  },
+  {},
 ) {}
 
 const definition = {
@@ -143,7 +140,7 @@ const timer = Projection.process({
   process: () => Effect.succeed(Projection.wakeAt(1)),
 });
 
-export const ran = Projection.run(timer.at({}));
+export const ran = Projection.run(timer.singleton);
 
 export const attached = Projection.attach(timer);
 

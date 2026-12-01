@@ -21,28 +21,34 @@ layer(MemoryStorage.layer(Streamsy.group(Drafts, Journal, Streamsy.Wildcard)))((
         const drafts = yield* Drafts;
         const journal = yield* Journal;
         const any = yield* Streamsy.Wildcard;
-        yield* drafts.create({ user: "ann" });
-        yield* drafts.append({ user: "ann" }, ["draft"]);
-        yield* journal.create({ user: "ann" });
-        yield* journal.append({ user: "ann" }, ["entry"]);
-        yield* journal.fork({ user: "copy" }, { user: "ann" });
-        expect(
-          Array.flatMap(yield* Stream.runCollect(journal.read({ user: "copy" })), (b) => b.items),
-        ).toEqual(["entry"]);
-        expect(
-          Array.flatMap(yield* Stream.runCollect(drafts.read({ user: "ann" })), (b) => b.items),
-        ).toEqual(["draft"]);
-        expect(yield* any.head({ id: Drafts.at({ user: "ann" }).id })).toEqual(
-          yield* drafts.head({ user: "ann" }),
-        );
-        yield* any.create({ id: "arbitrary/path" });
-        expect((yield* any.head({ id: "arbitrary/path" })).contentType).toBe(
-          "application/octet-stream",
-        );
-        yield* any.append({ id: "arbitrary/path" }, [new TextEncoder().encode("hello")]);
+        yield* drafts.at({ user: "ann" }).create();
+        yield* drafts.at({ user: "ann" }).append(["draft"]);
+        yield* journal.at({ user: "ann" }).create();
+        yield* journal.at({ user: "ann" }).append(["entry"]);
+        yield* journal.at({ user: "copy" }).fork({ user: "ann" });
         expect(
           Array.flatMap(
-            yield* Stream.runCollect(any.read({ id: "arbitrary/path" })),
+            yield* Stream.runCollect(journal.at({ user: "copy" }).read()),
+            (b) => b.items,
+          ),
+        ).toEqual(["entry"]);
+        expect(
+          Array.flatMap(
+            yield* Stream.runCollect(drafts.at({ user: "ann" }).read()),
+            (b) => b.items,
+          ),
+        ).toEqual(["draft"]);
+        expect(yield* any.at({ id: Drafts.at({ user: "ann" }).id }).head()).toEqual(
+          yield* drafts.at({ user: "ann" }).head(),
+        );
+        yield* any.at({ id: "arbitrary/path" }).create();
+        expect((yield* any.at({ id: "arbitrary/path" }).head()).contentType).toBe(
+          "application/octet-stream",
+        );
+        yield* any.at({ id: "arbitrary/path" }).append([new TextEncoder().encode("hello")]);
+        expect(
+          Array.flatMap(
+            yield* Stream.runCollect(any.at({ id: "arbitrary/path" }).read()),
             (b) => b.items,
           ),
         ).toEqual([new TextEncoder().encode("hello")]);
@@ -61,10 +67,12 @@ for (const familyFirst of [true, false]) {
       () =>
         Effect.gen(function* () {
           const drafts = yield* Drafts;
-          yield* drafts.create({ user: "ann" });
-          yield* drafts.append({ user: "ann" }, ["draft"]);
+          yield* drafts.at({ user: "ann" }).create();
+          yield* drafts.at({ user: "ann" }).append(["draft"]);
           const any = yield* Streamsy.Wildcard;
-          const batches = yield* Stream.runCollect(any.read({ id: Drafts.at({ user: "ann" }).id }));
+          const batches = yield* Stream.runCollect(
+            any.at({ id: Drafts.at({ user: "ann" }).id }).read(),
+          );
 
           return Array.map(
             Array.flatMap(batches, (batch) => batch.items),

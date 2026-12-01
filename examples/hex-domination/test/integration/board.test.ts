@@ -39,13 +39,14 @@ function writeLegacyGeneration(h: ReturnType<typeof riskHarness>, gameId: string
   return h.streams.runPromise(
     Effect.gen(function* () {
       const stream = yield* BoardStream;
-      yield* stream.create(params);
-      yield* stream.append(
-        params,
-        DurableState.changes(address, [
-          DurableState.upsert("game", { id: gameId, status: "lobby", round: 0 }),
-        ]),
-      );
+      yield* stream.at(params).create();
+      yield* stream
+        .at(params)
+        .append(
+          DurableState.changes(address, [
+            DurableState.upsert("game", { id: gameId, status: "lobby", round: 0 }),
+          ]),
+        );
       return address.id;
     }),
   );
@@ -353,10 +354,9 @@ describe("Hex Domination board projection surface", () => {
         // Leave the checkpoint and receipt intact, but corrupt a public row.
         await streams.runPromise(
           Effect.flatMap(BoardStream, (stream) =>
-            stream.append(
-              params,
-              DurableState.changes(BoardStream, [DurableState.remove("game", gameId)]),
-            ),
+            stream
+              .at(params)
+              .append(DurableState.changes(BoardStream, [DurableState.remove("game", gameId)])),
           ),
         );
         return rebuilt;

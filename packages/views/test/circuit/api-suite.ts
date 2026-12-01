@@ -83,7 +83,7 @@ const append = (
   Source.use((source) =>
     Effect.forEach(
       bindings,
-      (params) => source.append(params, DurableState.changes(Source, entries)),
+      (params) => source.at(params).append(DurableState.changes(Source, entries)),
       { discard: true },
     ),
   );
@@ -93,7 +93,7 @@ const seed = Effect.gen(function* () {
   yield* migrateReader;
   const source = yield* Source;
 
-  for (const params of bindings) yield* source.create(params);
+  for (const params of bindings) yield* source.at(params).create();
   yield* append([
     DurableState.upsert("item", { id: "missing-alias", value: { score: 1 } }),
     DurableState.upsert("item", { id: "missing-leaf", value: { score: 2 } }),
@@ -320,12 +320,12 @@ export function registerApi(fixture: Fixture) {
         expect(wake).toMatchObject({ units: 1, items: 0, wakeAt: Option.none() });
         expect((yield* Projection.run(declaration.at(params))).units).toBe(0);
 
-        const tail = (yield* mirror.head({ ...params, generation: 1 })).nextOffset;
+        const tail = (yield* mirror.at({ ...params, generation: 1 }).head()).nextOffset;
         const checkpoint = yield* Projection.read(declaration.at(params));
-        yield* (yield* Results).append({ ...params, generation: 1 }, [], { close: true });
+        yield* (yield* Results).at({ ...params, generation: 1 }).append([], { close: true });
         yield* append([DurableState.upsert("item", { id: "new", value: { score: 5 } })]);
         yield* Projection.run(declaration.at(params)).pipe(Effect.flip);
-        expect((yield* mirror.head({ ...params, generation: 1 })).nextOffset).toBe(tail);
+        expect((yield* mirror.at({ ...params, generation: 1 }).head()).nextOffset).toBe(tail);
         expect(yield* Projection.read(declaration.at(params))).toEqual(checkpoint);
       }).pipe(Effect.provide(host)),
   );
@@ -354,9 +354,9 @@ export function registerApi(fixture: Fixture) {
         yield* Projection.run(binding);
         const selected = yield* Results;
         const original = yield* Mirror;
-        expect((yield* selected.head(outputParams)).nextOffset).toBe(ZERO_OFFSET);
+        expect((yield* selected.at(outputParams).head()).nextOffset).toBe(ZERO_OFFSET);
         const checkpoint = yield* Projection.read(binding);
-        yield* original.remove(outputParams);
+        yield* original.at(outputParams).remove();
         yield* append([DurableState.upsert("item", { id: "new", value: { score: 5 } })]);
 
         expect(yield* Projection.run(binding).pipe(Effect.flip)).toMatchObject({
@@ -364,8 +364,8 @@ export function registerApi(fixture: Fixture) {
           reason: { _tag: "OutputRejected" },
         });
         expect(yield* Projection.read(binding)).toEqual(checkpoint);
-        expect((yield* selected.head(outputParams)).nextOffset).toBe(ZERO_OFFSET);
-        expect(yield* original.head(outputParams).pipe(Effect.flip)).toMatchObject({
+        expect((yield* selected.at(outputParams).head()).nextOffset).toBe(ZERO_OFFSET);
+        expect(yield* original.at(outputParams).head().pipe(Effect.flip)).toMatchObject({
           _tag: "StreamNotFound",
         });
       }).pipe(Effect.provide(host)),
@@ -602,7 +602,9 @@ export function registerApi(fixture: Fixture) {
           if (fault === "fan-out") {
             const output = yield* Results;
 
-            expect(yield* output.head({ minimum, generation: 1 }).pipe(Effect.flip)).toMatchObject({
+            expect(
+              yield* output.at({ minimum, generation: 1 }).head().pipe(Effect.flip),
+            ).toMatchObject({
               _tag: "StreamNotFound",
             });
           }

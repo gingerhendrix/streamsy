@@ -13,7 +13,6 @@ import { begin, commit, labels, options, projects, relation, Row } from "./suppo
 
 /** The connector's declaration: two tables and a frontier collection. */
 class SourceDb extends Streamsy.state<SourceDb>()("PostgresCdcTest/ReadersDb", "pg/readers", {
-  params: {},
   collections: {
     projects: { schema: Row, key: "id" },
     labels: { schema: Row, key: "id" },
@@ -25,18 +24,17 @@ class SourceDb extends Streamsy.state<SourceDb>()("PostgresCdcTest/ReadersDb", "
 class ProjectsOnly extends Streamsy.state<ProjectsOnly>()(
   "PostgresCdcTest/ProjectsOnly",
   "pg/readers",
-  { params: {}, collections: { projects: { schema: Row, key: "id" } } },
+  { collections: { projects: { schema: Row, key: "id" } } },
 ) {}
 
 /** A projection output that mirrors `projects` and publishes frontier rows. */
 class Mirror extends Streamsy.state<Mirror>()("PostgresCdcTest/Mirror", "pg/readers-mirror", {
-  params: {},
   collections: { project: { schema: Row, key: "id" }, reflected: Streamsy.frontier },
 }) {}
 
 const source = "app-db";
 
-const resolved = resolve({ ...options, output: SourceDb.at({}), source });
+const resolved = resolve({ ...options, output: SourceDb.singleton, source });
 
 const storage = MemoryStorage.layerProtocol();
 
@@ -92,7 +90,7 @@ it.effect("a reader that declares a subset of the collections reads only its own
   Effect.gen(function* () {
     yield* replicate;
 
-    const { items } = yield* (yield* ProjectsOnly).collect({});
+    const { items } = yield* (yield* ProjectsOnly).collect();
 
     expect(
       Array.map(items, (item) =>
@@ -100,7 +98,8 @@ it.effect("a reader that declares a subset of the collections reads only its own
       ),
     ).toEqual(["snapshot-start", "projects:1", "snapshot-end", "projects:2"]);
     expect(
-      DurableState.materialize(DurableState.materialized(ProjectsOnly.at({})), items).rows.projects,
+      DurableState.materialize(DurableState.materialized(ProjectsOnly.singleton), items).rows
+        .projects,
     ).toEqual(
       new Map([
         ["1", { id: 1, name: "alpha" }],
@@ -109,7 +108,7 @@ it.effect("a reader that declares a subset of the collections reads only its own
     );
 
     // `strict: true` restores the failure on the collections the reader does not declare.
-    const strict = StreamAddress.state(ProjectsOnly.at({}).id, {
+    const strict = StreamAddress.state(ProjectsOnly.singleton.id, {
       collections: ProjectsOnly.collections,
       strict: true,
     });
@@ -129,7 +128,6 @@ it.effect("a projection with frontier: true forwards the connector's frontier ro
 
     const mirror = Projection.emit({
       id: "postgres-cdc-mirror",
-      params: {},
       inputs: { db: SourceDb },
       outputs: { mirror: Mirror },
       commit: Commit.producer,
@@ -138,13 +136,13 @@ it.effect("a projection with frontier: true forwards the connector's frontier ro
         DurableState.isUpsert(item) && item.type === "projects"
           ? { mirror: [DurableState.upsert("project", item.value)] }
           : {},
-    }).at({});
+    }).singleton;
 
-    yield* (yield* Mirror).create({});
+    yield* (yield* Mirror).create();
     yield* Projection.run(mirror);
 
-    const { items } = yield* (yield* Mirror).collect({});
-    const state = DurableState.materialize(DurableState.materialized(Mirror.at({})), items);
+    const { items } = yield* (yield* Mirror).collect();
+    const state = DurableState.materialize(DurableState.materialized(Mirror.singleton), items);
 
     expect(state.rows.project.size).toBe(2);
     // The connector's row, forwarded by source: the commit end LSN as 16 hex digits.
@@ -153,9 +151,9 @@ it.effect("a projection with frontier: true forwards the connector's frontier ro
       offset: "0000000000000120",
     });
     // The projection's own row for its direct input, at the input's Streamsy offset.
-    expect(state.rows.reflected.get(SourceDb.at({}).id)).toEqual({
-      stream: SourceDb.at({}).id,
-      offset: (yield* (yield* SourceDb).head({})).nextOffset,
+    expect(state.rows.reflected.get(SourceDb.singleton.id)).toEqual({
+      stream: SourceDb.singleton.id,
+      offset: (yield* (yield* SourceDb).head()).nextOffset,
     });
   }).pipe(Effect.provide(host)),
 );

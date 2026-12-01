@@ -118,7 +118,6 @@ for (const exhaust of [false, true]) {
               if (exhaust || appends === 1) {
                 yield* service
                   .append(
-                    {},
                     DurableState.changes(storiesAddress, [DurableState.upsert("hn-story", b)], {
                       offset: ZERO_OFFSET,
                     }),

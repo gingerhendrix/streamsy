@@ -109,10 +109,10 @@ const plant = (store: Store, name: string, values: ReadonlyArray<JsonValue>) =>
   Effect.gen(function* () {
     const params = { session: sessionFor(name) };
     yield* Effect.gen(function* () {
-      expect((yield* (yield* Sessions).create(params))._tag).toBe("Created");
+      expect((yield* (yield* Sessions).at(params).create())._tag).toBe("Created");
 
       for (const value of values)
-        expect((yield* (yield* Sessions).append(params, [value]))._tag).toBe("Appended");
+        expect((yield* (yield* Sessions).at(params).append([value]))._tag).toBe("Appended");
     }).pipe(Effect.provideContext(store));
   });
 
@@ -166,7 +166,7 @@ const registerEventLogContract = (
             // Read the raw JSON Streamsy actually persisted, then hand each value to
             // Fold's decoder. Nothing in this assertion trusts the adapter.
             const stored = yield* Stream.unwrap(
-              Effect.map(Sessions, (sessions) => sessions.read({ session: sessionFor("a") })),
+              Effect.map(Sessions, (sessions) => sessions.at({ session: sessionFor("a") }).read()),
             ).pipe(
               Stream.flatMap((batch) => Stream.fromIterable(batch.items)),
               Stream.runCollect,

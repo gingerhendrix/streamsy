@@ -36,8 +36,8 @@ const seed = (params: { readonly workspace: string }) =>
   Effect.gen(function* () {
     const input = yield* Facts;
 
-    yield* input.create(params);
-    yield* input.append(params, [{ id: "a", n: 2 }]);
+    yield* input.at(params).create();
+    yield* input.at(params).append([{ id: "a", n: 2 }]);
   });
 
 const binding = (workspace: string) => {
@@ -81,7 +81,7 @@ layer(host)((it) => {
       });
       expect(yield* records.read(slot)).toEqual(Option.some('{"version":1,"retired":{}}'));
       const target = yield* Numbers;
-      expect(yield* target.head(rev).pipe(Effect.flip)).toMatchObject(missing);
+      expect(yield* target.at(rev).head().pipe(Effect.flip)).toMatchObject(missing);
     }),
   );
 
@@ -145,7 +145,9 @@ layer(host)((it) => {
       const commit = Commit.transactionWithCleanup((key) =>
         Effect.gen(function* () {
           expect(yield* store.load(key).pipe(Effect.flip, Effect.orDie)).toMatchObject(retired);
-          expect(yield* target.head(rev).pipe(Effect.flip, Effect.orDie)).toMatchObject(missing);
+          expect(yield* target.at(rev).head().pipe(Effect.flip, Effect.orDie)).toMatchObject(
+            missing,
+          );
           const client = yield* SqlClient.SqlClient;
           yield* client`INSERT INTO retire_cleanup (generation) VALUES (${key.generation})`.pipe(
             Effect.orDie,
@@ -163,14 +165,14 @@ layer(host)((it) => {
       yield* Projection.run(bound);
       const checkpoint = yield* store.load(bound);
       expect(Option.isSome(checkpoint.record)).toBe(true);
-      const acceptedBefore = (yield* accepted.collect(epoch)).items;
+      const acceptedBefore = (yield* accepted.at(epoch).collect()).items;
       expect(acceptedBefore).toHaveLength(1);
 
       const retire = Projection.retire(spec, params, { generation: 1 });
       expect(yield* retire.pipe(Effect.flip)).toBe(failure);
       expect(yield* store.load(bound)).toEqual(checkpoint);
-      expect((yield* target.collect(rev)).items).toEqual([2]);
-      expect((yield* accepted.collect(epoch)).items).toEqual(acceptedBefore);
+      expect((yield* target.at(rev).collect()).items).toEqual([2]);
+      expect((yield* accepted.at(epoch).collect()).items).toEqual(acceptedBefore);
       expect(yield* sql`SELECT generation FROM retire_cleanup`).toEqual([]);
 
       yield* Ref.set(failCleanup, false);
@@ -182,8 +184,8 @@ layer(host)((it) => {
         ],
       });
       expect(yield* store.load(bound).pipe(Effect.flip)).toMatchObject(retired);
-      expect(yield* target.head(rev).pipe(Effect.flip)).toMatchObject(missing);
-      expect(yield* accepted.head(epoch).pipe(Effect.flip)).toMatchObject(missing);
+      expect(yield* target.at(rev).head().pipe(Effect.flip)).toMatchObject(missing);
+      expect(yield* accepted.at(epoch).head().pipe(Effect.flip)).toMatchObject(missing);
       expect(yield* sql`SELECT generation FROM retire_cleanup`).toEqual([{ generation: 1 }]);
 
       expect((yield* retire).record).toBe("already-retired");
@@ -240,8 +242,8 @@ layer(host)((it) => {
           });
           expect(yield* readCurrent).toEqual(before);
           expect(yield* Projection.run(old).pipe(Effect.flip)).toMatchObject(retired);
-          expect(yield* target.head(rev).pipe(Effect.flip)).toMatchObject(missing);
-          expect(yield* accepted.head(epoch).pipe(Effect.flip)).toMatchObject(missing);
+          expect(yield* target.at(rev).head().pipe(Effect.flip)).toMatchObject(missing);
+          expect(yield* accepted.at(epoch).head().pipe(Effect.flip)).toMatchObject(missing);
           expect(
             yield* store
               .compareAndSet(old, live.token, Option.getOrThrow(live.record))
@@ -288,7 +290,7 @@ layer(host)((it) => {
 
             if (!firstUnit) {
               yield* Projection.run(bound);
-              yield* input.append(params, [{ id: "b", n: 3 }]);
+              yield* input.at(params).append([{ id: "b", n: 3 }]);
             }
 
             const run = yield* Projection.run(bound).pipe(
@@ -310,8 +312,8 @@ layer(host)((it) => {
             yield* Projection.retire(spec, params, { generation: 1 });
             yield* Deferred.succeed(resume, undefined);
             expect(yield* Fiber.join(run).pipe(Effect.flip)).toMatchObject(retired);
-            expect(yield* target.head(rev).pipe(Effect.flip)).toMatchObject(missing);
-            expect(yield* accepted.head(epoch).pipe(Effect.flip)).toMatchObject(missing);
+            expect(yield* target.at(rev).head().pipe(Effect.flip)).toMatchObject(missing);
+            expect(yield* accepted.at(epoch).head().pipe(Effect.flip)).toMatchObject(missing);
           }),
       );
     }
@@ -340,14 +342,14 @@ layer(host)((it) => {
             Effect.flip,
           ),
         ).toMatchObject({ phase: "checkpoint", reason: { _tag: "StreamBusy" }, isRetryable: true });
-        expect((yield* accepted.collect(epoch)).items).toHaveLength(1);
+        expect((yield* accepted.at(epoch).collect()).items).toHaveLength(1);
 
         if (commit === Commit.transaction) {
           expect(yield* store.load(bound)).toEqual(original);
-          expect((yield* target.collect(rev)).items).toEqual([2]);
+          expect((yield* target.at(rev).collect()).items).toEqual([2]);
         } else {
           expect(yield* store.load(bound).pipe(Effect.flip)).toMatchObject(retired);
-          expect(yield* target.head(rev).pipe(Effect.flip)).toMatchObject(missing);
+          expect(yield* target.at(rev).head().pipe(Effect.flip)).toMatchObject(missing);
         }
 
         const result = yield* Projection.retire(spec, params, { generation: 1 });
@@ -438,7 +440,7 @@ layer(host)((it) => {
         });
         yield* Deferred.succeed(resume, undefined);
         expect(yield* Fiber.join(run).pipe(Effect.flip)).toMatchObject(retired);
-        expect((yield* target.head(rev)).nextOffset).toBe(ZERO_OFFSET);
+        expect((yield* target.at(rev).head()).nextOffset).toBe(ZERO_OFFSET);
         expect(yield* Projection.retire(spec, params, { generation: 1 })).toMatchObject({
           record: "already-retired",
           streams: expect.arrayContaining([{ output: "numbers", id: numberId, result: "removed" }]),
@@ -467,8 +469,8 @@ layer(host)((it) => {
 
         const wrapped = yield* Numbers;
         const wake = yield* Accepted;
-        yield* wrapped.create({ workspace: "plain", rev: 1 });
-        yield* wrapped.append({ workspace: "plain", rev: 1 }, [9]);
+        yield* wrapped.at({ workspace: "plain", rev: 1 }).create();
+        yield* wrapped.at({ workspace: "plain", rev: 1 }).append([9]);
         yield* Projection.run(spec.at(params));
         const acceptedBefore = yield* wake.wire.read(acceptedId, { offset: ZERO_OFFSET });
 
@@ -484,16 +486,16 @@ layer(host)((it) => {
           });
         }
 
-        expect((yield* wrapped.collect(rev)).items).toEqual([2]);
-        expect((yield* wrapped.head(rev)).closed).toBe(true);
+        expect((yield* wrapped.at(rev).collect()).items).toEqual([2]);
+        expect((yield* wrapped.at(rev).head()).closed).toBe(true);
         expect(yield* Projection.retire(spec, params, { generation: 1 })).toMatchObject({
           record: "already-retired",
           streams: expect.arrayContaining([
             { output: "numbers", result: "removed", id: expect.any(String) },
           ]),
         });
-        expect(yield* wrapped.head(rev).pipe(Effect.flip)).toMatchObject(missing);
-        expect((yield* wrapped.collect({ workspace: "plain", rev: 1 })).items).toEqual([9]);
+        expect(yield* wrapped.at(rev).head().pipe(Effect.flip)).toMatchObject(missing);
+        expect((yield* wrapped.at({ workspace: "plain", rev: 1 }).collect()).items).toEqual([9]);
         expect(yield* wake.wire.read(acceptedId, { offset: ZERO_OFFSET })).toEqual(acceptedBefore);
       }),
   );
@@ -511,13 +513,13 @@ layer(host)((it) => {
         id: numberId,
         result: "removed",
       });
-      expect(yield* target.head(rev).pipe(Effect.flip)).toMatchObject({ _tag: "StreamGone" });
+      expect(yield* target.at(rev).head().pipe(Effect.flip)).toMatchObject({ _tag: "StreamGone" });
 
       for (const streams of ["close", "remove"] as const)
         expect(
           (yield* Projection.retire(spec, params, { generation: 1, streams })).streams,
         ).toContainEqual({ output: "numbers", id: numberId, result: "absent" });
-      expect((yield* target.collect({ ...params, rev: 3 })).items).toEqual([2]);
+      expect((yield* target.at({ ...params, rev: 3 }).collect()).items).toEqual([2]);
     }),
   );
 
@@ -540,7 +542,7 @@ layer(host)((it) => {
         yield* seed(params);
         yield* Projection.run(bound);
         const live = yield* store.load(bound);
-        yield* foreign.create(epoch);
+        yield* foreign.at(epoch).create();
 
         expect(
           defectMessage(
@@ -551,8 +553,8 @@ layer(host)((it) => {
           ),
         ).toContain("is on storage owner");
         expect(yield* store.load(bound)).toEqual(live);
-        expect((yield* local.collect(rev)).items).toEqual([2]);
-        expect((yield* foreign.head(epoch)).closed).toBe(false);
+        expect((yield* local.at(rev).collect()).items).toEqual([2]);
+        expect((yield* foreign.at(epoch).head()).closed).toBe(false);
 
         expect(
           yield* Projection.retire(producer, params, { generation: 1 }).pipe(
@@ -564,8 +566,8 @@ layer(host)((it) => {
             { output: "@streamsy/accepted", result: "removed", id: expect.any(String) },
           ]),
         });
-        expect(yield* local.head(rev).pipe(Effect.flip)).toMatchObject(missing);
-        expect(yield* foreign.head(epoch).pipe(Effect.flip)).toMatchObject(missing);
+        expect(yield* local.at(rev).head().pipe(Effect.flip)).toMatchObject(missing);
+        expect(yield* foreign.at(epoch).head().pipe(Effect.flip)).toMatchObject(missing);
         expect(yield* store.load(bound).pipe(Effect.flip)).toMatchObject(retired);
       }),
   );
@@ -589,7 +591,7 @@ layer(host)((it) => {
           ]),
         });
         yield* Projection.createOutputs(bound);
-        expect((yield* target.head(rev)).nextOffset).toBe(ZERO_OFFSET);
+        expect((yield* target.at(rev).head()).nextOffset).toBe(ZERO_OFFSET);
         expect(yield* Projection.run(bound).pipe(Effect.flip)).toMatchObject(retired);
       }),
   );
@@ -658,7 +660,7 @@ layer(host)((it) => {
         expect(yield* Projection.run(sideEffect.at(params)).pipe(Effect.flip)).toMatchObject(
           retired,
         );
-        expect((yield* (yield* Facts).collect(params)).items).toEqual([{ id: "a", n: 2 }]);
+        expect((yield* (yield* Facts).at(params).collect()).items).toEqual([{ id: "a", n: 2 }]);
       }),
   );
 
@@ -684,7 +686,7 @@ layer(host)((it) => {
         expect(yield* old.list("sum")).toMatchObject({ offset: ZERO_OFFSET, rows: [] });
         expect(yield* store.load(old)).toEqual(checkpoint);
         expect(yield* current.list("sum")).toEqual(rows);
-        expect((yield* (yield* Rows).collect(rev)).items).toHaveLength(1);
+        expect((yield* (yield* Rows).at(rev).collect()).items).toHaveLength(1);
         expect((yield* Projection.run(old)).units).toBe(0);
 
         yield* StateTable.rebuild(old);
@@ -693,7 +695,7 @@ layer(host)((it) => {
           record: "retired",
           streams: [],
         });
-        expect((yield* (yield* Rows).collect(rev)).items).toHaveLength(1);
+        expect((yield* (yield* Rows).at(rev).collect()).items).toHaveLength(1);
         yield* Projection.retire(sums(2), params, { generation: 1 });
         yield* StateTable.clear(old);
         yield* StateTable.clear(old);
@@ -710,13 +712,12 @@ layer(CheckpointStore.layerMemory)((it) => {
 
       const spec = Projection.process({
         id: "memory-retire",
-        params: {},
         inputs: {},
         commit: Commit.atLeastOnce,
         process: () => Effect.void,
       });
 
-      const bound = spec.at({});
+      const bound = spec.singleton;
       const record = { identity: { inputs: {} }, inputs: {}, adapters: {} };
       yield* store.compareAndSet(bound, "0", record);
       yield* Projection.forget(bound);
@@ -753,7 +754,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
           ),
         }),
       ]);
-      expect(yield* (yield* Numbers).head(rev).pipe(Effect.flip)).toMatchObject(missing);
+      expect(yield* (yield* Numbers).at(rev).head().pipe(Effect.flip)).toMatchObject(missing);
     }),
   );
 });

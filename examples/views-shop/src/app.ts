@@ -16,11 +16,11 @@ export const smoke = Effect.gen(function* () {
   const params = { shopId: "main" };
   const input = yield* Orders;
   const output = yield* ShopViews;
-  yield* input.create(params);
+  yield* input.at(params).create();
 
   const append = (
     ...entries: Array.NonEmptyReadonlyArray<DurableState.Entry<typeof Orders.collections>>
-  ) => input.append(params, DurableState.changes(Orders, entries));
+  ) => input.at(params).append(DurableState.changes(Orders, entries));
 
   const checkViews = (
     step: string,
@@ -28,7 +28,7 @@ export const smoke = Effect.gen(function* () {
     expected: DurableState.Rows<typeof ShopViews.collections>,
   ) =>
     Effect.gen(function* () {
-      const { items } = yield* output.collect({ ...params, generation });
+      const { items } = yield* output.at({ ...params, generation }).collect();
       const { rows } = DurableState.materialize(DurableState.materialized(ShopViews), items);
 
       if (!Equal.equals(rows, expected)) {
@@ -112,7 +112,8 @@ export const smoke = Effect.gen(function* () {
   const retirement = yield* Projection.retire(rebuilt, params, { generation: initial.generation });
 
   const missing = yield* output
-    .head({ ...params, generation: initial.generation })
+    .at({ ...params, generation: initial.generation })
+    .head()
     .pipe(Effect.flip);
 
   const refused = yield* Projection.run(initial).pipe(Effect.flip);

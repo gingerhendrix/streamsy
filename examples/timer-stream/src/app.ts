@@ -9,7 +9,6 @@ import { Storage } from "./host.ts";
 
 export const fire = Projection.process({
   id: "fire-timers",
-  params: {},
   inputs: { timers: Timers },
   outputs: { fired: Fired },
   frontier: TimerFrontier,
@@ -74,15 +73,14 @@ const flow = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`CREATE TABLE due_timers (id TEXT PRIMARY KEY, due_at INTEGER NOT NULL, cron TEXT, seen INTEGER NOT NULL)`;
   const timers = yield* Timers;
-  yield* timers.create({});
-  yield* (yield* Fired).create({});
-  yield* (yield* TimerFrontier).create({});
+  yield* timers.create();
+  yield* (yield* Fired).create();
+  yield* (yield* TimerFrontier).create();
   const now = yield* Clock.currentTimeMillis;
   const onceAt = now + 1_000;
   const expression = "* * * * * *";
   const cronAt = Cron.next(Cron.parseUnsafe(expression, "UTC"), onceAt).getTime();
   yield* timers.append(
-    {},
     DurableState.changes(Timers, [
       DurableState.upsert("timer", { id: "once", dueAt: onceAt, cron: null }),
       DurableState.upsert("timer", { id: "cancelled", dueAt: onceAt, cron: null }),
@@ -91,15 +89,13 @@ const flow = Effect.gen(function* () {
   );
 
   const cancelled = yield* timers.append(
-    {},
     DurableState.changes(Timers, [DurableState.remove("timer", "cancelled")]),
   );
 
-  yield* Streamsy.awaitFrontier(
-    TimerFrontier,
-    {},
-    { stream: Timers.at({}).id, offset: cancelled.offset },
-  );
+  yield* Streamsy.awaitFrontier(yield* TimerFrontier, {
+    stream: Timers.singleton.id,
+    offset: cancelled.offset,
+  });
 
   const pending = yield* sql<{
     count: number;
@@ -118,7 +114,7 @@ const flow = Effect.gen(function* () {
     return yield* Effect.die(new Error("Due table mismatch"));
   const fired = yield* Fired;
 
-  const facts = yield* fired.collect({}).pipe(
+  const facts = yield* fired.collect().pipe(
     Effect.repeat({
       schedule: Schedule.spaced("10 millis"),
       until: ({ items }) =>

@@ -13,7 +13,6 @@ import { StreamsyObject } from "@streamsy/serve/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 
 class Input extends Streamsy.json<Input>()("TimerWorker/Input", "input", {
-  params: {},
   schema: Schema.Finite,
 }) {}
 
@@ -28,7 +27,6 @@ class Control extends Context.Service<
 
 const timer = Projection.process({
   id: "workerd-timer",
-  params: {},
   inputs: { input: Input },
   commit: Commit.atLeastOnce,
   process: (batch, unit) =>
@@ -102,9 +100,9 @@ const app = Layer.mergeAll(
     Effect.gen(function* () {
       const at = Number((yield* HttpRouter.params).at);
       const input = yield* Input;
-      yield* input.create({});
-      yield* input.append({}, [at]);
-      yield* (yield* Projection.Registry).schedule(timer.at({}));
+      yield* input.create();
+      yield* input.append([at]);
+      yield* (yield* Projection.Registry).schedule(timer.singleton);
 
       return HttpServerResponse.text("scheduled");
     }).pipe(Effect.orDie),

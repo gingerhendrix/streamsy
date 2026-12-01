@@ -114,7 +114,7 @@ const openMemory = (workspaceId: string) =>
     const params = { workspaceId };
     const table = new Table(Workspaces);
     const seen = { units: 0, cleared: 0, changes: 0, caughtUp: false, applyMs: 0 };
-    const head = yield* state.head(params);
+    const head = yield* state.at(params).head();
 
     if (head.nextOffset === ZERO_OFFSET) {
       table.apply([], head.nextOffset);
@@ -122,21 +122,24 @@ const openMemory = (workspaceId: string) =>
       seen.units++;
     }
 
-    yield* state.follow(params).pipe(
-      Stream.runForEach((batch) =>
-        Effect.sync(() => {
-          const start = performance.now();
-          const applied = table.apply(batch.items, batch.offset);
-          seen.units++;
-          seen.caughtUp ||= batch.upToDate;
-          seen.changes += applied.changes.length;
+    yield* state
+      .at(params)
+      .follow()
+      .pipe(
+        Stream.runForEach((batch) =>
+          Effect.sync(() => {
+            const start = performance.now();
+            const applied = table.apply(batch.items, batch.offset);
+            seen.units++;
+            seen.caughtUp ||= batch.upToDate;
+            seen.changes += applied.changes.length;
 
-          if (applied.cleared) seen.cleared++;
-          seen.applyMs += performance.now() - start;
-        }),
-      ),
-      Effect.forkScoped,
-    );
+            if (applied.cleared) seen.cleared++;
+            seen.applyMs += performance.now() - start;
+          }),
+        ),
+        Effect.forkScoped,
+      );
 
     const until = (target: string) =>
       Effect.gen(function* () {
@@ -159,23 +162,27 @@ const append = (workspaceId: string, entries: ReadonlyArray<Entry>) =>
     if (changes.length === 0) return yield* Effect.die(new Error("Expected State entries"));
 
     return yield* server.workspaces
-      .append(params, [changes[0]!, ...changes.slice(1)])
+      .at(params)
+      .append([changes[0]!, ...changes.slice(1)])
       .pipe(Effect.orDie);
   });
 
 /** The rows DurableState.materialize gives for the whole stream, as sorted [collection, key, json] triples. */
 const expected = (workspaceId: string) =>
-  server.workspaces.collect({ workspaceId }).pipe(
-    Effect.orDie,
-    Effect.map((collected) => {
-      const state = DurableState.materialize(
-        DurableState.materialized(Workspaces),
-        collected.items,
-      );
+  server.workspaces
+    .at({ workspaceId })
+    .collect()
+    .pipe(
+      Effect.orDie,
+      Effect.map((collected) => {
+        const state = DurableState.materialize(
+          DurableState.materialized(Workspaces),
+          collected.items,
+        );
 
-      return { offset: collected.offset, rows: triples(state.rows) };
-    }),
-  );
+        return { offset: collected.offset, rows: triples(state.rows) };
+      }),
+    );
 
 const tableRows = (table: Table) =>
   Array.sort(
@@ -213,7 +220,7 @@ test("B1: random histories with reset and snapshot controls agree across SQL tab
 
       for (let seed = 1; seed <= 10; seed++) {
         const workspaceId = `b1-${seed}`;
-        yield* server.workspaces.create({ workspaceId }).pipe(Effect.orDie);
+        yield* server.workspaces.at({ workspaceId }).create().pipe(Effect.orDie);
         let random = seed;
 
         const next = (n: number) => {
@@ -307,13 +314,13 @@ test("B1: random histories with reset and snapshot controls agree across SQL tab
 test("B2: a table opened late catches up to the same rows, and an empty stream reports caught up", () =>
   run(
     Effect.gen(function* () {
-      yield* server.workspaces.create({ workspaceId: "b2-empty" }).pipe(Effect.orDie);
+      yield* server.workspaces.at({ workspaceId: "b2-empty" }).create().pipe(Effect.orDie);
       const empty = yield* openMemory("b2-empty");
       yield* empty.until(ZERO_OFFSET);
       expect(empty.seen.caughtUp).toBe(true);
       expect(empty.seen.units).toBe(1);
 
-      yield* server.workspaces.create({ workspaceId: "b2" }).pipe(Effect.orDie);
+      yield* server.workspaces.at({ workspaceId: "b2" }).create().pipe(Effect.orDie);
 
       for (let i = 0; i < 50; i++) yield* append("b2", [issueEntry(issue(`i${i}`, "p1"), "seed")]);
       yield* append("b2", [DurableState.reset(), issueEntry(issue("kept", "p1"), "seed")]);
@@ -335,7 +342,7 @@ for (const size of [1_000, 10_000]) {
     run(
       Effect.gen(function* () {
         const workspaceId = `c-${size}`;
-        yield* server.workspaces.create({ workspaceId }).pipe(Effect.orDie);
+        yield* server.workspaces.at({ workspaceId }).create().pipe(Effect.orDie);
 
         for (let from = 0; from < size; from += 500) {
           const entries: Entry[] = [];

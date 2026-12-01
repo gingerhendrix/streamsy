@@ -149,13 +149,14 @@ export const IssueTrackerLive = Layer.effect(
     // A seed or a new workspace appends at the head it read, and only lands if
     // that head is still the tail.
     const append = (workspaceId: string, change: WorkspaceChange, head: Offset) =>
-      workspaces.append({ workspaceId }, workspaceEvents(workspaceId, head, [change]), {
+      workspaces.at({ workspaceId }).append(workspaceEvents(workspaceId, head, [change]), {
         expectedOffset: head,
       });
 
     const materialize = Effect.fn("IssueTracker.materialize")(function* (workspaceId: string) {
       const { state, offset } = yield* workspaces
-        .fold({ workspaceId }, () => new MaterializedState(), fold)
+        .at({ workspaceId })
+        .fold(() => new MaterializedState(), fold)
         .pipe(
           Effect.catchTag(
             ["StreamNotFound", "StreamGone", "InvalidStreamParams"],
@@ -171,23 +172,21 @@ export const IssueTrackerLive = Layer.effect(
       attempt: (state: WorkspaceState) => Effect.Effect<Mutation<A>, E>,
     ) =>
       workspaces
-        .decide(
-          { workspaceId },
-          {
-            initial: () => new MaterializedState(),
-            fold,
-            // Each change records the head it was validated against as its source
-            // offset; the same offset is the append's `expectedOffset`. A domain
-            // failure is an answer at that head, so it appends nothing.
-            decide: (state, { offset }) =>
-              Effect.map(Effect.result(attempt(view(state))), (answer) => ({
-                value: answer,
-                items: Result.isSuccess(answer)
-                  ? workspaceEvents(workspaceId, offset, [answer.success.change])
-                  : [],
-              })),
-          },
-        )
+        .at({ workspaceId })
+        .decide({
+          initial: () => new MaterializedState(),
+          fold,
+          // Each change records the head it was validated against as its source
+          // offset; the same offset is the append's `expectedOffset`. A domain
+          // failure is an answer at that head, so it appends nothing.
+          decide: (state, { offset }) =>
+            Effect.map(Effect.result(attempt(view(state))), (answer) => ({
+              value: answer,
+              items: Result.isSuccess(answer)
+                ? workspaceEvents(workspaceId, offset, [answer.success.change])
+                : [],
+            })),
+        })
         .pipe(
           Effect.catchTag("OffsetMismatch", () => Effect.fail(new WriteConflict({ workspaceId }))),
           Effect.catchTag(
@@ -212,7 +211,7 @@ export const IssueTrackerLive = Layer.effect(
         "",
       );
 
-      yield* workspaces.create({ workspaceId });
+      yield* workspaces.at({ workspaceId }).create();
       const starter = yield* stamp("proj");
       yield* append(workspaceId, projectUpsert(starterProject(starter), starter), ZERO_OFFSET);
 
@@ -220,7 +219,7 @@ export const IssueTrackerLive = Layer.effect(
     }).pipe(Effect.withSpan("IssueTracker.create"));
 
     const seed = Effect.gen(function* () {
-      yield* workspaces.create({ workspaceId: mainWorkspaceId });
+      yield* workspaces.at({ workspaceId: mainWorkspaceId }).create();
       const { state, headOffset } = yield* materialize(mainWorkspaceId);
 
       if (state.hasProjects()) return;

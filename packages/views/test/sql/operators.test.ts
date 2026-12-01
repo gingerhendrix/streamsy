@@ -321,7 +321,6 @@ it.live("orders mixed View.list values the same way as the full recompute", () =
   });
 
   class Items extends Streamsy.state<Items>()("ViewsTest/MixedList", "mixed-list", {
-    params: {},
     collections: { item: { schema: Item, key: "id" } },
   }) {}
 
@@ -394,7 +393,6 @@ it.live(
     const Item = Schema.Struct({ id: Schema.String, groupId: Schema.String, score: Schema.Finite });
 
     class Items extends Streamsy.state<Items>()("ViewsTest/Items", "items", {
-      params: {},
       collections: { item: { schema: Item, key: "id" } },
     }) {}
 

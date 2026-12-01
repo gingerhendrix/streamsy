@@ -21,22 +21,19 @@ type Equal<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 
 class Numbers extends Streamsy.json<Numbers>()("decideTypes/Numbers", "numbers", {
-  params: {},
   schema: Schema.Finite,
 }) {}
 
 class Words extends Streamsy.json<Words>()("decideTypes/Words", "words", {
-  params: {},
   schema: Schema.String,
 }) {}
 
 const totals = Projection.fold({
   id: "decide-types",
-  params: {},
   inputs: { numbers: Numbers, words: Words },
   state: { schema: Schema.Finite, initial: 0 },
   fold: (sum, entry) => (entry.input === "numbers" ? sum + entry.item : sum),
-}).at({});
+}).singleton;
 
 // The snapshot carries the state and both offsets; the result and errors are exact.
 const decided = Projection.decide(totals, {
@@ -74,11 +71,10 @@ export const wrong = [
 
 const stateless = Projection.process({
   id: "stateless-decide",
-  params: {},
   inputs: { numbers: Numbers },
   commit: Commit.atLeastOnce,
   process: () => Effect.void,
-}).at({});
+}).singleton;
 
 // @ts-expect-error decide requires declared value state
 export const noStateDecision = Projection.decide(stateless, {
@@ -91,13 +87,12 @@ export const noStateCurrent = Projection.current(stateless);
 
 const accumulating = Projection.mapAccum({
   id: "current-output-types",
-  params: {},
   inputs: { numbers: Numbers },
   outputs: { words: Words },
   state: { schema: Schema.Finite, initial: 0 },
   commit: Commit.producer,
   mapAccum: (sum, { item }) => [sum + item, { words: [String(item)] }] as const,
-}).at({});
+}).singleton;
 
 const currentAccumulating = Projection.current(accumulating);
 

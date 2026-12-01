@@ -66,7 +66,7 @@ for (const kind of ["emit", "mapAccum", "mapAccumBatch"] as const) {
         > = Match.value(kind).pipe(
           Match.when("emit", () =>
             Projection.run(
-              Projection.emit({ ...definition, emit: ({ item }) => produced(item) }).at({}),
+              Projection.emit({ ...definition, emit: ({ item }) => produced(item) }).singleton,
             ),
           ),
           Match.when("mapAccum", () =>
@@ -75,7 +75,7 @@ for (const kind of ["emit", "mapAccum", "mapAccumBatch"] as const) {
                 ...definition,
                 state,
                 mapAccum: (count, { item }) => [count + 1, produced(item)],
-              }).at({}),
+              }).singleton,
             ),
           ),
           Match.when("mapAccumBatch", () =>
@@ -88,7 +88,7 @@ for (const kind of ["emit", "mapAccum", "mapAccumBatch"] as const) {
 
                   return [count + rows.length, { output: rows, other: rows }];
                 },
-              }).at({}),
+              }).singleton,
             ),
           ),
           Match.exhaustive,
@@ -147,10 +147,10 @@ layer(host)((it) => {
       }).at(params);
 
       yield* Streams.create(input);
-      yield* output.create(params);
+      yield* output.at(params).create();
       const append = yield* Streams.append(input, ["no change"]);
       yield* Projection.run(projection);
-      expect((yield* output.collect(params)).items).toEqual([progress(append.offset)]);
+      expect((yield* output.at(params).collect()).items).toEqual([progress(append.offset)]);
     }),
   );
 
@@ -163,12 +163,11 @@ layer(host)((it) => {
 
       const projection = Projection.emit({
         id: "manual-frontier",
-        params: {},
         inputs: { input: manualInput },
         outputs: { output },
         commit: Commit.transaction,
         emit: () => ({ output: [entry] }),
-      }).at({});
+      }).singleton;
 
       yield* Streams.create(manualInput);
       yield* Streams.create(output);

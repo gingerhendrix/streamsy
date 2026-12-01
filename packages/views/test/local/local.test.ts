@@ -13,7 +13,6 @@ const Item = Schema.Struct({
 });
 
 class Catalog extends Streamsy.state<Catalog>()("ViewsTest/LocalCatalog", "local-catalog", {
-  params: {},
   collections: { item: { schema: Item, key: "id" } },
 }) {}
 

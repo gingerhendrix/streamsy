@@ -178,7 +178,7 @@ const scenario = (name: string, generation = 1) => {
 
         return [null, { output: Array.map(batch.input.items, (n) => String(n * 2)) }] as const;
       }),
-  }).at({});
+  }).singleton;
 
   const initialize = Effect.gen(function* () {
     yield* Streams.create(input);
@@ -355,12 +355,11 @@ layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
       const evens = Projection.emit({
         commit: Commit.producer,
         id: "evens",
-        params: {},
         inputs: { input },
         outputs: { output: output },
         emit: (entry) =>
           Effect.succeed({ output: entry.item % 2 === 0 ? [String(entry.item)] : [] }),
-      }).at({});
+      }).singleton;
 
       yield* Streams.create(input);
       yield* Streams.create(output);
@@ -458,7 +457,7 @@ for (const appended of [false, true]) {
                   output: batch.input.gone ? ["gone"] : Array.map(batch.input.items, String),
                 },
               ] as const,
-          }).at({});
+          }).singleton;
 
           const crash = appended
             ? withCheckpointStore(Projection.run(bound), (owner) => ({
@@ -541,7 +540,7 @@ layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
               Effect.andThen(Deferred.await(gate)),
               Effect.as({ output: [String(entry.item * 2)] }),
             ),
-        }).at({});
+        }).singleton;
 
         const appends = failingAppends(0);
 
@@ -591,7 +590,7 @@ for (const order of ["first-then-second", "second-then-first"] as const) {
                     (role === "follows" ? Deferred.succeed(loaded, undefined) : Effect.void).pipe(
                       Effect.as({ output: [String(entry.item * 2)] }),
                     ),
-                }).at({}),
+                }).singleton,
               ),
               (writer) => ({
                 append: (id, options) =>
@@ -645,7 +644,7 @@ layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
           ...s.definition,
           generation: 2,
           emit: (entry) => Effect.succeed({ output: [String(entry.item * 2)] }),
-        }).at({});
+        }).singleton;
 
         const again = yield* withWriter(Projection.run(second), recording.patch);
         expect(again.items).toBe(3);
@@ -712,7 +711,6 @@ layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
       const pair = Projection.mapAccumBatch({
         commit: Commit.producer,
         id: "pair",
-        params: {},
         inputs: { a, b },
         outputs: { output: output },
         state: { schema: Schema.Null, initial: null },
@@ -730,7 +728,7 @@ layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
               },
             ] as const;
           }),
-      }).at({});
+      }).singleton;
 
       yield* Streams.create(a);
       yield* Streams.create(b);

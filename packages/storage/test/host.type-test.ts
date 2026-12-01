@@ -5,7 +5,6 @@ import { RemoteStreams } from "@streamsy/core/remote";
 import { BunStorage } from "@streamsy/storage/bun";
 
 class Notes extends Streamsy.json<Notes>()("StorageHost/Notes", "notes", {
-  params: {},
   schema: Schema.String,
 }) {}
 

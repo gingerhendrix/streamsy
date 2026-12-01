@@ -18,14 +18,13 @@ const Totals = Schema.Struct({ sum: Schema.Finite, count: Schema.Finite });
 
 const totals = Projection.fold({
   id: "snapshot-totals",
-  params: {},
   inputs: { input, words },
   state: { schema: Totals, initial: { sum: 0, count: 0 } },
   fold: (state, entry) => ({
     sum: state.sum + (entry.input === "input" ? entry.item : 0),
     count: state.count + 1,
   }),
-}).at({});
+}).singleton;
 
 const seed = Effect.gen(function* () {
   yield* Streams.create(input);
@@ -132,14 +131,13 @@ for (const [name, host] of hosts) {
         // The same declaration under a second id, driven by hand: one unit, then an empty pass.
         const manual = Projection.fold({
           id: "snapshot-totals-manual",
-          params: {},
           inputs: { input, words },
           state: { schema: Totals, initial: { sum: 0, count: 0 } },
           fold: (state, entry) => ({
             sum: state.sum + (entry.input === "input" ? entry.item : 0),
             count: state.count + 1,
           }),
-        }).at({});
+        }).singleton;
 
         expect((yield* counted(Projection.pass(manual))).status).toBe("progress");
         expect((yield* counted(Projection.pass(manual))).status).toBe("caught-up");
@@ -215,10 +213,9 @@ for (const [name, host] of hosts) {
           const stateless = Projection.process({
             commit: Commit.atLeastOnce,
             id: "snapshot-stateless",
-            params: {},
             inputs: { input },
             process: () => Effect.void,
-          }).at({});
+          }).singleton;
 
           const progress = yield* Projection.run(stateless);
           expect(yield* Projection.read(stateless)).toEqual({

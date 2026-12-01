@@ -96,7 +96,6 @@ export const unknownMany = table.getMany("missing", []);
 export const unknownList = table.list("missing");
 
 class Facts extends Streamsy.json<Facts>()("StateTableTypes/Facts", "facts", {
-  params: {},
   schema: Schema.String,
 }) {}
 

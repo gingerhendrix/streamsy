@@ -13,7 +13,6 @@ const rowCollection = { schema: Row, key: "id" } as const;
 const params = { generation: Schema.FiniteFromString };
 
 class Events extends Streamsy.json<Events>()("Views/FrontierEvents", "views/frontier/events", {
-  params: {},
   schema: Schema.Struct({
     ...Row.fields,
     action: Schema.Literals(["set", "remove", "noop"]),
@@ -21,7 +20,6 @@ class Events extends Streamsy.json<Events>()("Views/FrontierEvents", "views/fron
 }) {}
 
 class Rows extends Streamsy.state<Rows>()("Views/FrontierRows", "views/frontier/rows", {
-  params: {},
   collections: { row: rowCollection, reflected: Streamsy.frontier },
 }) {}
 
@@ -61,9 +59,9 @@ class Routed extends Streamsy.state<Routed>()(
   },
 ) {}
 
-const events = Events.at({});
+const events = Events.singleton;
 
-const rows = Rows.at({});
+const rows = Rows.singleton;
 
 const results = Results.at({ generation: 1 });
 
@@ -73,7 +71,6 @@ const host = memoryHost(Streamsy.group(Events, Rows, Results, Plain));
 
 const first = Projection.emit({
   id: "circuit-frontier-upstream",
-  params: {},
   inputs: { events: Events },
   outputs: { rows: Rows },
   commit: Commit.producer,
@@ -91,7 +88,7 @@ const first = Projection.emit({
       ],
     };
   },
-}).at({});
+}).singleton;
 
 const reflected = View.from(Rows, "reflected");
 
@@ -107,12 +104,12 @@ const definition = {
   views: { row: view },
 };
 
-const circuit = View.circuit({ ...definition, frontier: true }).at({});
+const circuit = View.circuit({ ...definition, frontier: true }).singleton;
 
 const create = Effect.gen(function* () {
-  yield* (yield* Events).create({});
-  yield* (yield* Rows).create({});
-  yield* (yield* Results).create({ generation: 1 });
+  yield* (yield* Events).create();
+  yield* (yield* Rows).create();
+  yield* (yield* Results).at({ generation: 1 }).create();
 });
 
 it.live(
@@ -120,9 +117,9 @@ it.live(
   () =>
     Effect.gen(function* () {
       yield* create;
-      const { offset } = yield* (yield* Events).append({}, [{ action: "set", id: "a", score: 3 }]);
+      const { offset } = yield* (yield* Events).append([{ action: "set", id: "a", score: 3 }]);
       yield* Projection.run(first);
-      const head = yield* (yield* Rows).head({});
+      const head = yield* (yield* Rows).head();
       const output = yield* Results;
       let appends = 0;
 
@@ -140,7 +137,7 @@ it.live(
         }),
       );
       expect(appends).toBe(1);
-      const { items } = yield* output.collect({ generation: 1 });
+      const { items } = yield* output.at({ generation: 1 }).collect();
 
       const txid = Option.getOrUndefined(Array.findFirst(items, DurableState.isUpsert))?.headers
         .txid;
@@ -170,7 +167,6 @@ it.live(
       const other = { stream: "input-b", offset: "0000000000000001" };
 
       const tail = yield* (yield* Rows).append(
-        {},
         DurableState.changes(rows, [
           DurableState.upsert("reflected", higher),
           DurableState.upsert("reflected", other),
@@ -185,10 +181,10 @@ it.live(
         views: {
           row: view.concat(reflected.select((row) => ({ id: row.stream, score: View.literal(1) }))),
         },
-      }).at({});
+      }).singleton;
 
       yield* Projection.run(downstream);
-      const { items } = yield* (yield* Results).collect({ generation: 1 });
+      const { items } = yield* (yield* Results).at({ generation: 1 }).collect();
 
       const txid = Option.getOrUndefined(Array.findFirst(items, DurableState.isUpsert))?.headers
         .txid;
@@ -231,7 +227,7 @@ it.live("publishes the rows covered by every forwarded frontier in a seeded chai
         const action = actions[Math.floor(random() * actions.length)] ?? "noop";
         const id = `row-${Math.floor(random() * 12)}`;
         const score = Math.floor(random() * 100);
-        const receipt = yield* (yield* Events).append({}, [{ action, id, score }]);
+        const receipt = yield* (yield* Events).append([{ action, id, score }]);
 
         if (action === "set") expected.set(id, { id, score: score * 2 });
 
@@ -246,7 +242,7 @@ it.live("publishes the rows covered by every forwarded frontier in a seeded chai
     yield* Projection.run(first);
     yield* Projection.run(circuit);
 
-    const { items } = yield* (yield* Results).collect({ generation: 1 });
+    const { items } = yield* (yield* Results).at({ generation: 1 }).collect();
     let folded = DurableState.materialized(results);
     let lastForwarded: string = ZERO_OFFSET;
     let forwarded = 0;
@@ -268,7 +264,7 @@ it.live("publishes the rows covered by every forwarded frontier in a seeded chai
     expect(forwarded).toBeGreaterThan(1);
     expect(lastForwarded).toBe(lastWrite);
     expect(folded.rows.position.get(rows.id)?.offset).toBe(
-      (yield* (yield* Rows).head({})).nextOffset,
+      (yield* (yield* Rows).head()).nextOffset,
     );
   }).pipe(Effect.provide(host)),
 );
@@ -317,18 +313,18 @@ it("reserves the frontier output collection only when enabled", () => {
 it.live("keeps ordinary circuit output and the relation plan hash when the option is omitted", () =>
   Effect.gen(function* () {
     yield* create;
-    yield* (yield* Plain).create({ generation: 1 });
-    yield* (yield* Events).append({}, [{ action: "set", id: "a", score: 3 }]);
+    yield* (yield* Plain).at({ generation: 1 }).create();
+    yield* (yield* Events).append([{ action: "set", id: "a", score: 3 }]);
     yield* Projection.run(first);
 
     const ordinary = View.circuit({
       ...definition,
       id: "circuit-frontier-ordinary",
       output: Projection.perGeneration(Plain, "generation"),
-    }).at({});
+    }).singleton;
 
     yield* Projection.run(ordinary);
-    const { items } = yield* (yield* Plain).collect({ generation: 1 });
+    const { items } = yield* (yield* Plain).at({ generation: 1 }).collect();
 
     const txid = Option.getOrUndefined(Array.findFirst(items, DurableState.isUpsert))?.headers.txid;
 
@@ -351,9 +347,7 @@ it.live("keeps ordinary circuit output and the relation plan hash when the optio
 class Progress extends Streamsy.frontierStream<Progress>()(
   "Views/FrontierProgress",
   "views/frontier/progress",
-  {
-    params: {},
-  },
+  {},
 ) {}
 
 const value = (stream: string, at: string) => ({
@@ -366,27 +360,30 @@ const value = (stream: string, at: string) => ({
 it.live("writes forwarded and direct frontier rows to a frontier stream", () =>
   Effect.gen(function* () {
     yield* create;
-    yield* (yield* Progress).create({});
-    const { offset } = yield* (yield* Events).append({}, [{ action: "set", id: "a", score: 3 }]);
+    yield* (yield* Progress).create();
+    const { offset } = yield* (yield* Events).append([{ action: "set", id: "a", score: 3 }]);
     yield* Projection.run(first);
-    const head = yield* (yield* Rows).head({});
+    const head = yield* (yield* Rows).head();
 
     const bound = View.circuit({
       ...definition,
       id: "circuit-frontier-stream",
       output: Projection.perGeneration(Plain, "generation"),
       frontier: Progress,
-    }).at({});
+    }).singleton;
 
-    yield* (yield* Plain).create({ generation: 1 });
+    yield* (yield* Plain).at({ generation: 1 }).create();
     yield* Projection.run(bound);
 
-    expect((yield* (yield* Progress).collect({})).items).toEqual([
+    expect((yield* (yield* Progress).collect()).items).toEqual([
       value(events.id, offset),
       value(rows.id, head.nextOffset),
     ]);
     expect(
-      Array.filter((yield* (yield* Plain).collect({ generation: 1 })).items, DurableState.isUpsert),
+      Array.filter(
+        (yield* (yield* Plain).at({ generation: 1 }).collect()).items,
+        DurableState.isUpsert,
+      ),
     ).toEqual([expect.objectContaining({ type: "row", value: { id: "a", score: 6 } })]);
   }).pipe(Effect.provide(memoryHost(Streamsy.group(Events, Rows, Results, Plain, Progress)))),
 );

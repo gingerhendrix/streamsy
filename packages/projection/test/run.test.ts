@@ -41,11 +41,10 @@ const fault = (value: Option.Option<unknown>): ProjectionFault => {
 
 const sum = Projection.fold({
   id: "sum",
-  params: {},
   inputs: { input },
   state: { schema: Schema.Finite, initial: 0 },
   fold: (total, { item }) => total + item,
-}).at({});
+}).singleton;
 
 /** Substitutes the reader's `read` for one effect; every other operation is untouched. */
 const withRead = <A, E, R>(
@@ -161,10 +160,9 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
       const changed = Projection.process({
         commit: Commit.transaction,
         id: positives.id,
-        params: {},
         inputs: { input: other },
         process: () => Effect.void,
-      }).at({});
+      }).singleton;
 
       const failed = fault(yield* failure(Projection.run(changed)));
       expect(failed.phase).toBe("load");
@@ -199,14 +197,13 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
 
       const bound = Projection.process({
         id: "observe-close",
-        params: {},
         inputs: { input },
         commit: Commit.transaction,
         process: (batch) =>
           Effect.sync(() => {
             seen.push(batch.input);
           }),
-      }).at({});
+      }).singleton;
 
       expect((yield* Projection.run(bound)).units).toBe(0);
       yield* Streams.append(input, [], { close: true });
@@ -232,14 +229,13 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
 
       const bound = Projection.process({
         id: positives.id,
-        params: {},
         inputs: { input },
         commit: Commit.transaction,
         process: (batch) =>
           Effect.sync(() => {
             seen.push(batch.input.gone === true);
           }),
-      }).at({});
+      }).singleton;
 
       const ended = yield* Projection.run(bound);
       expect(ended.status).toBe("source-closed");
@@ -465,13 +461,12 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
         const gated = Projection.process({
           commit: Commit.transaction,
           id: positives.id,
-          params: {},
           inputs: { input },
           // Both runners load the old token before either SQL transaction starts.
           prepare: () =>
             Deferred.succeed(inside, undefined).pipe(Effect.andThen(Deferred.await(release))),
           process: (batch, unit) => positives.process(batch, unit),
-        }).at({});
+        }).singleton;
 
         const first = yield* Effect.forkChild(Projection.pass(gated));
         yield* Deferred.await(inside);
@@ -490,11 +485,10 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
             Projection.process({
               commit: Commit.transaction,
               id: positives.id,
-              params: {},
               inputs: { input },
               prepare: () => Deferred.await(firstDone),
               process: (batch, unit) => positives.process(batch, unit),
-            }).at({}),
+            }).singleton,
           ).pipe(observing),
         );
 
@@ -525,10 +519,9 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
       const failing = Projection.process({
         commit: Commit.transaction,
         id: positives.id,
-        params: {},
         inputs: { input },
         process: (batch, unit) => positives.process(batch, unit).pipe(Effect.andThen(new Boom())),
-      }).at({});
+      }).singleton;
 
       const failed = yield* failure(Projection.run(failing));
       expect(Option.getOrThrow(failed)).toBeInstanceOf(Boom);
@@ -551,10 +544,9 @@ layer(FamilyFixture.withFamilies(layerSqlite(1), Numbers, Doubled))((it) => {
       const projection = Projection.process({
         commit: Commit.transaction,
         id: "uncapped",
-        params: {},
         inputs: { input },
         process: () => Effect.void,
-      }).at({});
+      }).singleton;
 
       const result = yield* Projection.run(projection);
       expect(result.status).toBe("caught-up");
@@ -605,14 +597,13 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
 
       const bound = Projection.process({
         id: "gone-forget",
-        params: {},
         inputs: { input },
         commit: Commit.transaction,
         process: () =>
           Effect.sync(() => {
             calls += 1;
           }),
-      }).at({});
+      }).singleton;
 
       yield* Projection.run(bound);
       yield* Streams.remove(input);

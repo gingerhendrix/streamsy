@@ -15,14 +15,13 @@ export const Row = Schema.Struct({
 export type Row = typeof Row.Type;
 
 export class TestDb extends Streamsy.state<TestDb>()("PostgresCdcTest/Db", "pg/changes", {
-  params: {},
   collections: {
     projects: { schema: Row, key: "id" },
     labels: { schema: Row, key: "id" },
   },
 }) {}
 
-export const output = TestDb.at({});
+export const output = TestDb.singleton;
 
 export const options = {
   url: Redacted.make("postgres://unused"),
@@ -55,7 +54,7 @@ export const memoryOutput = Layer.unwrap(
 
 /** The output stream's decoded events. */
 export const events = Effect.gen(function* () {
-  return (yield* (yield* TestDb).collect({})).items;
+  return (yield* (yield* TestDb).collect()).items;
 });
 
 /** The output stream's items as stored JSON. */
@@ -73,7 +72,7 @@ export const materialize = (
 
 /** The slot record stream's items. */
 export const slotRecords = Effect.gen(function* () {
-  return (yield* (yield* Slots).collect({ slot: options.slot })).items;
+  return (yield* (yield* Slots).at({ slot: options.slot }).collect()).items;
 });
 
 export const relation = (table: Table, full = false): Pgoutput.MessageRelation => ({

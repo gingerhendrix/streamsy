@@ -22,12 +22,11 @@ const input = FamilyFixture.json("state-input", { schema: Schema.Finite });
 
 const total = Projection.fold({
   id: "state-total",
-  params: {},
   generation: 2,
   inputs: { input },
   state: { schema: Schema.Finite, initial: 0 },
   fold: (sum, { item }) => sum + item,
-}).at({});
+}).singleton;
 
 const sqliteProtocol = (filename = ":memory:") =>
   CheckpointStore.layer.pipe(
@@ -76,13 +75,12 @@ for (const [name, host] of hosts) {
 
           const failing = Projection.fold({
             id: total.id,
-            params: {},
             generation: total.generation,
             inputs: { input },
             state: { schema: Schema.Finite, initial: 0 },
             fold: (sum, { item }) =>
               item === 11 ? Effect.fail("second item") : Effect.succeed(sum + item),
-          }).at({});
+          }).singleton;
 
           const failure = yield* Projection.run(failing).pipe(Effect.result);
           expect(failure._tag).toBe("Failure");
@@ -185,7 +183,6 @@ layer(sqlite())((it) => {
       const saveThenFail = Projection.process({
         commit: Commit.transaction,
         id: total.id,
-        params: {},
         generation: total.generation,
         inputs: { input },
         process: () =>
@@ -201,7 +198,7 @@ layer(sqlite())((it) => {
 
             return yield* Effect.fail("after save");
           }),
-      }).at({});
+      }).singleton;
 
       const failed = yield* Projection.run(saveThenFail).pipe(Effect.result);
       expect(failed._tag).toBe("Failure");
@@ -270,12 +267,11 @@ layer(FamilyFixture.withFamilies(memoryHost(), numbers))((it) => {
 
         const invalid = Projection.fold({
           id: total.id,
-          params: {},
           generation: total.generation,
           inputs: { input },
           state: { schema: Schema.Finite, initial: 0 },
           fold: () => Infinity,
-        }).at({});
+        }).singleton;
 
         const failed = yield* Projection.run(invalid).pipe(Effect.result);
 
@@ -334,12 +330,11 @@ layer(FamilyFixture.withFamilies(memoryHost(), numbers))((it) => {
 
       const projection = Projection.fold({
         id: "tagged",
-        params: {},
         inputs: { input, words },
         state: { schema: Schema.String, initial: "" },
         fold: (value, entry) =>
           value + (entry.input === "input" ? entry.item.toFixed(0) : entry.item.toUpperCase()),
-      }).at({});
+      }).singleton;
 
       yield* seed;
       yield* Streams.create(words);
@@ -400,7 +395,6 @@ layer(FamilyFixture.withFamilies(memoryHost(), numbers))((it) => {
 
         const counted = Projection.fold({
           id: "counted",
-          params: {},
           inputs: { input },
           state: {
             schema: Schema.Finite,
@@ -411,7 +405,7 @@ layer(FamilyFixture.withFamilies(memoryHost(), numbers))((it) => {
             },
           },
           fold: (sum, { item }) => sum + item,
-        }).at({});
+        }).singleton;
 
         const run = Projection.run(counted).pipe(
           Effect.provideService(CheckpointStore, {

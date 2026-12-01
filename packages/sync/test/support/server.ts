@@ -66,8 +66,8 @@ export const startServer = Effect.fn("Spike.startServer")(function* (scope: Scop
   /** Create the workspace's event and State streams and start its projection. */
   const create = (workspaceId: string) =>
     Effect.gen(function* () {
-      yield* events.create({ workspaceId });
-      yield* workspaces.create({ workspaceId });
+      yield* events.at({ workspaceId }).create();
+      yield* workspaces.at({ workspaceId }).create();
       yield* Projection.follow(workspaceProjection.at({ workspaceId })).pipe(
         Stream.runDrain,
         Effect.tapCause((cause) => Effect.logError("projection failed", cause)),
@@ -78,12 +78,15 @@ export const startServer = Effect.fn("Spike.startServer")(function* (scope: Scop
 
   /** Append one event. Returns its token: the event stream and the offset after the event. */
   const write = (workspaceId: string, event: WorkspaceEvent) =>
-    events.append({ workspaceId }, [event]).pipe(
-      Effect.map((appended): Written => ({
-        token: Sync.token(Events.at({ workspaceId }), appended),
-      })),
-      Effect.orDie,
-    );
+    events
+      .at({ workspaceId })
+      .append([event])
+      .pipe(
+        Effect.map((appended): Written => ({
+          token: Sync.token(Events.at({ workspaceId }), appended),
+        })),
+        Effect.orDie,
+      );
 
   /** State entries as one event, with the txid of the first entry. */
   const append = (workspaceId: string, entries: Array.NonEmptyReadonlyArray<Entry>) =>
@@ -96,13 +99,16 @@ export const startServer = Effect.fn("Spike.startServer")(function* (scope: Scop
 
   /** The token for "nothing to append": the event stream's tail. */
   const tail = (workspaceId: string) =>
-    events.head({ workspaceId }).pipe(
-      Effect.map((h): Sync.Token => ({
-        stream: Events.at({ workspaceId }).id,
-        offset: h.nextOffset,
-      })),
-      Effect.orDie,
-    );
+    events
+      .at({ workspaceId })
+      .head()
+      .pipe(
+        Effect.map((h): Sync.Token => ({
+          stream: Events.at({ workspaceId }).id,
+          offset: h.nextOffset,
+        })),
+        Effect.orDie,
+      );
 
   return { baseUrl: `${base}/streams`, workspaces, events, create, write, append, tail };
 });

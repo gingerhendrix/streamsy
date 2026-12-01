@@ -60,12 +60,10 @@ const tracker = Projection.mapAccumBatch({
 });
 
 class Numbers extends Streamsy.json<Numbers>()("demos/Numbers", "numbers", {
-  params: {},
   schema: Schema.Finite,
 }) {}
 
 class Doubled extends Streamsy.json<Doubled>()("demos/Doubled", "doubled", {
-  params: {},
   schema: Schema.Finite,
 }) {}
 
@@ -73,7 +71,6 @@ const outputs = { output: Doubled };
 
 const minimal = Projection.emit({
   id: "doubled",
-  params: {},
   inputs: { input: Numbers },
   outputs,
   commit: Commit.transaction,
@@ -82,7 +79,7 @@ const minimal = Projection.emit({
 
 const trackerRun = Projection.run(tracker.at({ workspaceId: "a" }));
 
-const minimalRun = Projection.run(minimal.at({}));
+const minimalRun = Projection.run(minimal.singleton);
 
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 
@@ -96,7 +93,6 @@ export type Checks = [
 const invalid = () => {
   Projection.process({
     id: "wrong-process",
-    params: {},
     inputs: { input: Numbers },
     // @ts-expect-error checkpoint lands Folded, not void
     commit: Commit.checkpoint,
@@ -104,7 +100,6 @@ const invalid = () => {
   });
   Projection.emit({
     id: "wrong-emit",
-    params: {},
     inputs: { input: Numbers },
     outputs,
     // @ts-expect-error checkpoint cannot discard outputs
@@ -114,14 +109,12 @@ const invalid = () => {
   // @ts-expect-error emit must name its guarantee
   Projection.emit({
     id: "missing-commit",
-    params: {},
     inputs: { input: Numbers },
     outputs,
     emit: () => ({ output: [1] }),
   });
   Projection.mapAccum({
     id: "wrong-accum",
-    params: {},
     inputs: { input: Numbers },
     outputs,
     state: { schema: Schema.Finite, initial: 0 },
@@ -131,7 +124,6 @@ const invalid = () => {
   });
   Projection.emit({
     id: "wrong-at-least-once",
-    params: {},
     inputs: { input: Numbers },
     outputs,
     // @ts-expect-error atLeastOnce lands void only
@@ -145,7 +137,6 @@ void invalid;
 // prepare runs outside the Commit-provided SQL context. Its SQL requirement must remain.
 const prepared = Projection.process({
   id: "prepared-types",
-  params: {},
   inputs: { input: Numbers },
   commit: Commit.transaction,
   prepare: (_batch, unit) =>
@@ -163,7 +154,7 @@ const prepared = Projection.process({
     }),
 });
 
-const preparedRun = Projection.run(prepared.at({}));
+const preparedRun = Projection.run(prepared.singleton);
 
 export type PreparedChecks = [
   Assert<
@@ -176,7 +167,6 @@ export type PreparedChecks = [
 
 const sqlFold = Projection.fold({
   id: "sql-fold",
-  params: {},
   inputs: { input: Numbers },
   state: { schema: Schema.Finite, initial: 0 },
   commit: Commit.transaction,
@@ -189,7 +179,7 @@ const sqlFold = Projection.fold({
     }),
 });
 
-const sqlFoldRun = Projection.run(sqlFold.at({}));
+const sqlFoldRun = Projection.run(sqlFold.singleton);
 
 export type SqlFoldChecks = [
   Assert<Same<Effect.Services<typeof sqlFoldRun>, Numbers | StorageOwner | SqlClient.SqlClient>>,

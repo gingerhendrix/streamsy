@@ -27,7 +27,6 @@ import {
 import { partsOf } from "./owner-parts.ts";
 
 class Source extends Streamsy.json<Source>()("VB3/Source", "vb3/source", {
-  params: {},
   schema: Schema.Finite,
 }) {}
 
@@ -84,7 +83,6 @@ const longProjection = (id: string, generation: number) =>
 const attachable = (id: string) =>
   Projection.process({
     id,
-    params: {},
     inputs: { source: Source },
     commit: Commit.transaction,
     process: () => Effect.void,
@@ -124,8 +122,8 @@ export const registerMysqlLifecycle = () => {
           const writerSql = Context.get(writer, SqlClient.SqlClient);
 
           yield* sql`SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ`;
-          yield* source.create({});
-          yield* source.append({}, [1]);
+          yield* source.create();
+          yield* source.append([1]);
 
           const runWriter = yield* forkWaiting(
             Effect.gen(function* () {
@@ -152,7 +150,8 @@ export const registerMysqlLifecycle = () => {
           expect(yield* routes.list(binding)).toEqual([{ output: "out", streamId }]);
           expect(yield* routes.state(binding, "out", streamId)).toBe("forgotten");
           expect(
-            (yield* Context.get(writer, Output).collect({ route: "one", generation: 1 })).items,
+            (yield* Context.get(writer, Output).at({ route: "one", generation: 1 }).collect())
+              .items,
           ).toEqual([1]);
         }).pipe(Effect.scoped),
       );
@@ -174,8 +173,8 @@ export const registerMysqlLifecycle = () => {
           const second = { tenant: "two" };
 
           yield* sql`SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ`;
-          yield* source.create({});
-          yield* source.append({}, [1]);
+          yield* source.create();
+          yield* source.append([1]);
           yield* Projection.run(projection.at(first)).pipe(Effect.provideContext(writer));
 
           const runWriter = yield* forkWaiting(
@@ -215,8 +214,8 @@ export const registerMysqlLifecycle = () => {
             const store = yield* CheckpointStore;
             const routes = store.routes!;
 
-            yield* source.create({});
-            yield* source.append({}, [1]);
+            yield* source.create();
+            yield* source.append([1]);
             yield* Projection.run(first);
             yield* Projection.run(second);
             yield* Projection.run(neighbour);
@@ -237,15 +236,15 @@ export const registerMysqlLifecycle = () => {
             });
             expect(yield* routes.list(first)).toEqual([]);
             expect(yield* routes.list(neighbour)).toEqual([neighbourRecord]);
-            expect((yield* output.collect(otherRoute)).items).toEqual([1]);
-            expect(yield* output.head(route).pipe(Effect.flip)).toMatchObject({
+            expect((yield* output.at(otherRoute).collect()).items).toEqual([1]);
+            expect(yield* output.at(route).head().pipe(Effect.flip)).toMatchObject({
               _tag: "StreamNotFound",
             });
 
             yield* Projection.forget(second);
             expect(yield* routes.state(second, "out", secondId)).toBe("forgotten");
             expect((yield* store.load(second)).record).toEqual(Option.none());
-            expect((yield* output.collect(nextRoute)).items).toEqual([1]);
+            expect((yield* output.at(nextRoute).collect()).items).toEqual([1]);
           }).pipe(Effect.provide(host));
         }).pipe(Effect.scoped),
       );
@@ -283,8 +282,8 @@ export const registerMysqlLifecycle = () => {
           const output = Context.get(retireHost, Output);
           const route = { route: "one", generation: 1 };
 
-          yield* source.create({});
-          yield* source.append({}, [1]);
+          yield* source.create();
+          yield* source.append([1]);
 
           const unit = yield* Projection.run(binding).pipe(
             Effect.provideContext(unitHost),
@@ -314,7 +313,7 @@ export const registerMysqlLifecycle = () => {
           const settled = yield* Fiber.join(unit);
           expect(settled._tag).toBe("Success");
           expect((yield* store.load(binding)).record._tag).toBe("Some");
-          expect((yield* output.collect(route)).items).toEqual([1]);
+          expect((yield* output.at(route).collect()).items).toEqual([1]);
           expect(retired._tag).toBe("Failure");
 
           if (Exit.isFailure(retired)) {
@@ -341,7 +340,7 @@ export const registerMysqlLifecycle = () => {
             reason: { _tag: "RetiredGeneration" },
           });
           expect(yield* store.routes!.list(binding)).toEqual([]);
-          expect(yield* output.head(route).pipe(Effect.flip)).toMatchObject({
+          expect(yield* output.at(route).head().pipe(Effect.flip)).toMatchObject({
             _tag: "StreamNotFound",
           });
         }).pipe(Effect.scoped),
@@ -362,8 +361,8 @@ export const registerMysqlLifecycle = () => {
           const params = { tenant: "x".repeat(600) };
           const binding = spec.at(params);
 
-          yield* source.create({});
-          yield* source.append({}, [1]);
+          yield* source.create();
+          yield* source.append([1]);
           yield* Projection.run(binding).pipe(Effect.provideContext(ctx));
           expect(yield* store.routes!.list(binding)).toHaveLength(1);
 
@@ -425,13 +424,13 @@ export const registerMysqlLifecycle = () => {
           const canonical = `{"${longField}":"${longBinding[longField]}"}`;
 
           expect(canonical.length).toBeGreaterThan(512);
-          yield* source.create(longBinding);
+          yield* source.at(longBinding).create();
 
           const appended = yield* Effect.scoped(
             Effect.gen(function* () {
               yield* ProjectionWakeup.attach(spec, { durable: true });
 
-              return yield* source.append(longBinding, [1]);
+              return yield* source.at(longBinding).append([1]);
             }).pipe(Effect.provideContext(ctx)),
           );
 
@@ -465,8 +464,8 @@ export const registerMysqlLifecycle = () => {
           const original = longProjection("vb3-startup", 1);
           const current = longProjection(original.id, 2);
 
-          yield* source.create(longBinding);
-          const appended = yield* source.append(longBinding, [1]);
+          yield* source.at(longBinding).create();
+          const appended = yield* source.at(longBinding).append([1]);
           yield* Projection.run(original.at(longBinding)).pipe(Effect.provideContext(ctx));
           expect((yield* store.load(current.at(longBinding))).record._tag).toBe("None");
           expect(yield* marks.due(current.id, Number.MAX_SAFE_INTEGER, 10)).toEqual([]);

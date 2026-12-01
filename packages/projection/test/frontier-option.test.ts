@@ -10,18 +10,14 @@ const row = { schema: Schema.Struct({ id: Schema.String }), key: "id" } as const
 class Progress extends Streamsy.frontierStream<Progress>()(
   "FrontierOption/Progress",
   "option/progress",
-  {
-    params: {},
-  },
+  {},
 ) {}
 
 class Rows extends Streamsy.state<Rows>()("FrontierOption/Rows", "option/rows", {
-  params: {},
   collections: { row },
 }) {}
 
 class Table extends Streamsy.state<Table>()("FrontierOption/Table", "option/table", {
-  params: {},
   collections: { row, reflected: Streamsy.frontier },
 }) {}
 
@@ -57,24 +53,23 @@ layer(host)((it) => {
 
       const projection = Projection.emit({
         id: "option-outputs",
-        params: {},
         inputs: { input },
         outputs: { rows: Rows, progress: Progress },
         commit: Commit.producer,
         frontier: true,
         emit: ({ item }) => ({ rows: [upsert(item)] }),
-      }).at({});
+      }).singleton;
 
       yield* Streams.create(input);
-      yield* (yield* Rows).create({});
-      yield* (yield* Progress).create({});
+      yield* (yield* Rows).create();
+      yield* (yield* Progress).create();
       const tail = yield* Streams.append(input, ["a"]);
       yield* Projection.run(projection);
 
-      expect((yield* (yield* Progress).collect({})).items).toEqual([
+      expect((yield* (yield* Progress).collect()).items).toEqual([
         frontierRow("stream", { stream: input.id, offset: tail.offset }),
       ]);
-      expect((yield* (yield* Rows).collect({})).items).toEqual(
+      expect((yield* (yield* Rows).collect()).items).toEqual(
         DurableState.changes(Rows, [upsert("a")]),
       );
     }),
@@ -95,13 +90,12 @@ layer(host)((it) => {
 
         const projection = Projection.emit({
           id: "option-closed",
-          params: {},
           inputs: { a, b },
           outputs: { output },
           commit: Commit.producer,
           frontier: true,
           emit: () => ({}),
-        }).at({});
+        }).singleton;
 
         yield* Streams.create(a);
         yield* Streams.create(b);
@@ -147,15 +141,15 @@ for (const form of ["collection", "stream"] as const) {
           form === "collection"
             ? Projection.emit({ ...common, frontier: true })
             : Projection.emit({ ...common, frontier: Progress })
-        ).at({});
+        ).singleton;
 
         const read =
-          form === "collection" ? Streams.collect(output) : Streams.collect(Progress.at({}));
+          form === "collection" ? Streams.collect(output) : Streams.collect(Progress.singleton);
 
         yield* Streams.create(a);
         yield* Streams.create(b);
         yield* Streams.create(output);
-        yield* (yield* Progress).create({});
+        yield* (yield* Progress).create();
         yield* Streams.append(a, ["x"]);
         yield* Projection.run(projection);
         const before = values((yield* read).items, form === "collection" ? "progress" : "stream");
@@ -178,28 +172,26 @@ layer(host)((it) => {
 
       const projection = Projection.emit({
         id: "option-forward",
-        params: {},
         inputs: { table: Table },
         outputs: {},
         commit: Commit.producer,
         frontier: Progress,
         emit: () => ({}),
-      }).at({});
+      }).singleton;
 
       const table = yield* Table;
-      yield* table.create({});
-      yield* (yield* Progress).create({});
+      yield* table.create();
+      yield* (yield* Progress).create();
 
       const tail = yield* table.append(
-        {},
         DurableState.changes(Table, [upsert("a"), DurableState.upsert("reflected", upstream)]),
       );
 
       yield* Projection.run(projection);
 
-      expect((yield* (yield* Progress).collect({})).items).toEqual([
+      expect((yield* (yield* Progress).collect()).items).toEqual([
         frontierRow("stream", upstream),
-        frontierRow("stream", { stream: Table.at({}).id, offset: tail.offset }),
+        frontierRow("stream", { stream: Table.singleton.id, offset: tail.offset }),
       ]);
     }),
   );
@@ -207,23 +199,22 @@ layer(host)((it) => {
   it.effect("a StateTable frontier stream forwards the frontier rows of its State stream", () =>
     Effect.gen(function* () {
       const upstream = { stream: "postgres", offset: "00000000000000F2" };
-      const bound = StateTable.define(Table, { frontier: Progress }).at({});
+      const bound = StateTable.define(Table, { frontier: Progress }).singleton;
       const table = yield* Table;
       const progress = yield* Progress;
-      const before = (yield* progress.collect({})).items.length;
+      const before = (yield* progress.collect()).items.length;
 
       const tail = yield* table.append(
-        {},
         DurableState.changes(Table, [DurableState.upsert("reflected", upstream)]),
       );
 
       yield* Projection.run(bound);
 
-      expect((yield* progress.collect({})).items.slice(before)).toEqual([
+      expect((yield* progress.collect()).items.slice(before)).toEqual([
         frontierRow("stream", upstream),
-        frontierRow("stream", { stream: Table.at({}).id, offset: tail.offset }),
+        frontierRow("stream", { stream: Table.singleton.id, offset: tail.offset }),
       ]);
-      yield* Streamsy.awaitFrontier(Progress, {}, upstream);
+      yield* Streamsy.awaitFrontier(yield* Progress, upstream);
     }),
   );
 });

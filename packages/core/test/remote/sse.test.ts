@@ -7,19 +7,16 @@ import { routes, StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import { RemoteStreams } from "@streamsy/core/remote";
 
 class Notes extends Streamsy.json<Notes>()("RemoteSse/Notes", "notes", {
-  params: {},
   schema: Schema.String,
 }) {}
 
 const note = { schema: Schema.Struct({ id: Schema.String }), key: "id" } as const;
 
 class StateWriter extends Streamsy.state<StateWriter>()("RemoteSse/Writer", "state", {
-  params: {},
   collections: { note, reflected: Streamsy.frontier },
 }) {}
 
 class StateReader extends Streamsy.state<StateReader>()("RemoteSse/Reader", "state", {
-  params: {},
   collections: { note },
 }) {}
 
@@ -68,18 +65,18 @@ for (const live of ["long-poll", "sse"] as const) {
 
       yield* Effect.gen(function* () {
         const notes = yield* Notes;
-        yield* notes.create({});
-        const first = yield* notes.append({}, ["catch-up"]);
+        yield* notes.create();
+        const first = yield* notes.append(["catch-up"]);
 
         const expected = [
           { items: ["catch-up"], offset: first.offset, upToDate: true, closed: false },
         ];
 
-        const batches = yield* notes.follow({}).pipe(
+        const batches = yield* notes.follow().pipe(
           Stream.tap((batch) =>
             Effect.gen(function* () {
               if (batch.offset === first.offset && !batch.closed) {
-                const next = yield* notes.append({}, ["live one", "live two"]);
+                const next = yield* notes.append(["live one", "live two"]);
                 expected.push({
                   items: ["live one", "live two"],
                   offset: next.offset,
@@ -87,7 +84,7 @@ for (const live of ["long-poll", "sse"] as const) {
                   closed: false,
                 });
               } else if (!batch.closed) {
-                const closed = yield* notes.append({}, [], { close: true });
+                const closed = yield* notes.append([], { close: true });
                 expected.push({
                   items: [],
                   offset: closed.offset,
@@ -122,8 +119,8 @@ for (const live of ["long-poll", "sse"] as const) {
       yield* Effect.gen(function* () {
         const writer = yield* StateWriter;
         const reader = yield* StateReader;
-        yield* writer.create({});
-        const address = StateWriter.at({});
+        yield* writer.create();
+        const address = StateWriter.singleton;
 
         const [initial] = DurableState.changes(address, [
           DurableState.upsert("note", { id: "first" }),
@@ -137,17 +134,17 @@ for (const live of ["long-poll", "sse"] as const) {
           DurableState.upsert("note", { id: "last" }),
         ]);
 
-        const first = yield* writer.append({}, [initial]);
+        const first = yield* writer.append([initial]);
 
         const expected = [
           { items: [initial], offset: first.offset, upToDate: true, closed: false },
         ];
 
-        const batches = yield* reader.follow({}).pipe(
+        const batches = yield* reader.follow().pipe(
           Stream.tap((batch) =>
             Effect.gen(function* () {
               if (batch.offset === first.offset) {
-                const skipped = yield* writer.append({}, [hidden]);
+                const skipped = yield* writer.append([hidden]);
                 expected.push({
                   items: [],
                   offset: skipped.offset,
@@ -155,7 +152,7 @@ for (const live of ["long-poll", "sse"] as const) {
                   closed: false,
                 });
               } else if (!batch.closed) {
-                const last = yield* writer.append({}, [final], { close: true });
+                const last = yield* writer.append([final], { close: true });
                 expected.push({
                   items: [final],
                   offset: last.offset,
@@ -187,19 +184,19 @@ it.live("resumes follow at the last delivered offset after the SSE deadline", ()
 
     yield* Effect.gen(function* () {
       const notes = yield* Notes;
-      yield* notes.create({});
-      const first = yield* notes.append({}, ["catch-up"]);
+      yield* notes.create();
+      const first = yield* notes.append(["catch-up"]);
       const offsets = [first.offset];
 
-      const batches = yield* notes.follow({}).pipe(
+      const batches = yield* notes.follow().pipe(
         Stream.tap((batch) =>
           Effect.gen(function* () {
             if (batch.offset === first.offset) {
-              const next = yield* notes.append({}, ["before deadline"]);
+              const next = yield* notes.append(["before deadline"]);
               offsets.push(next.offset);
             } else if (!batch.closed) {
               yield* Effect.sleep("200 millis");
-              const last = yield* notes.append({}, ["after deadline"], { close: true });
+              const last = yield* notes.append(["after deadline"], { close: true });
               offsets.push(last.offset);
             }
           }),

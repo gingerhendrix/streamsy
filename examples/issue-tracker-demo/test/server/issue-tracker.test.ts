@@ -43,17 +43,17 @@ const makeIssue = (id: string, status: Issue["status"] = "open"): Issue => ({
 /** Append one change with no offset check, as a rival writer would. */
 const appendUnchecked = (change: WorkspaceChange) =>
   Effect.flatMap(Workspaces, (workspaces) =>
-    workspaces.append({ workspaceId }, workspaceEvents(workspaceId, ZERO_OFFSET, [change])),
+    workspaces.at({ workspaceId }).append(workspaceEvents(workspaceId, ZERO_OFFSET, [change])),
   );
 
 /** A memory store holding one workspace with one project. */
 const seeded = Effect.gen(function* () {
-  yield* (yield* Workspaces).create({ workspaceId });
+  yield* (yield* Workspaces).at({ workspaceId }).create();
   yield* appendUnchecked(projectUpsert(project, stamp(project.id)));
 });
 
 const issueKeys = Effect.gen(function* () {
-  const batches = yield* (yield* Workspaces).read({ workspaceId }).pipe(Stream.runCollect);
+  const batches = yield* (yield* Workspaces).at({ workspaceId }).read().pipe(Stream.runCollect);
 
   const keys = pipe(
     batches,
@@ -81,7 +81,7 @@ const racingTracker = Effect.gen(function* () {
   const barrierReader = Workspaces.of({
     ...reader,
     decide: (params, spec) =>
-      reader.decide(params, {
+      reader.at(params).decide({
         ...spec,
         decide: (state, at) =>
           Effect.gen(function* () {

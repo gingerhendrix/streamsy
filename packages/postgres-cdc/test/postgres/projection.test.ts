@@ -36,7 +36,6 @@ const projectCounts = (streamId: string, collection = "projects") => {
 
   const projection = Projection.fold({
     id: `project-counts:${streamId}:${collection}`,
-    params: {},
     inputs: { source: Projects },
     state: { schema: Counts, initial: { rows: {}, snapshot: null, byStatus: {} } },
     fold: (state, { item }) => {
@@ -105,7 +104,7 @@ it.skipIf(!sourceUrl)(
       ),
     );
 
-    const projection = example.projection.at({});
+    const projection = example.projection.singleton;
     const address = StreamAddress.json(streamId, { schema: Schema.Json });
 
     const clean = async () => {

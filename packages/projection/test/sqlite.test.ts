@@ -67,7 +67,7 @@ layer(BunServices.layer, { excludeTestServices: true })((it) => {
               process: Projection.each(({ item }) =>
                 sql.unsafe("INSERT INTO seen (item) VALUES (?)", [item]),
               ),
-            }).at({});
+            }).singleton;
 
             const count = sql
               .unsafe<{ readonly n: number }>("SELECT COUNT(*) AS n FROM seen")
@@ -113,7 +113,6 @@ layer(BunServices.layer, { excludeTestServices: true })((it) => {
             const blocking = Projection.process({
               commit: Commit.transaction,
               id: positives.id,
-              params: {},
               inputs: { input },
               process: (batch, unit) =>
                 Effect.gen(function* () {
@@ -124,7 +123,7 @@ layer(BunServices.layer, { excludeTestServices: true })((it) => {
                   yield* Deferred.succeed(written, undefined);
                   yield* Deferred.await(release);
                 }),
-            }).at({});
+            }).singleton;
 
             const count = sql
               .unsafe<{ readonly n: number }>("SELECT COUNT(*) AS n FROM seen")

@@ -65,10 +65,10 @@ const params = { workspaceId: "w" };
 
 const setup = Effect.gen(function* () {
   const events = yield* Events;
-  yield* events.create(params);
-  yield* (yield* Workspaces).create(params);
+  yield* events.at(params).create();
+  yield* (yield* Workspaces).at(params).create();
 
-  for (const event of history) yield* events.append(params, [event]);
+  for (const event of history) yield* events.at(params).append([event]);
 });
 
 const wip = (generation: number) =>
@@ -90,7 +90,7 @@ const stored = Effect.gen(function* () {
   yield* (yield* StorageOwner).withTransaction(table.sync());
   const issues = yield* table.list("issue");
   const frontier = yield* table.get("frontier", Events.at(params).id);
-  const tail = yield* (yield* Events).head(params);
+  const tail = yield* (yield* Events).at(params).head();
 
   return {
     status: Record.fromEntries(
@@ -137,7 +137,7 @@ test("forget deletes the wip index in the cleanup, and a fold from zero rebuilds
       expect(projectionStats.ignored - ignored1).toBe(0);
 
       // The limit still binds on the rebuilt index.
-      yield* (yield* Events).append(params, [update("i1", "in_progress")]);
+      yield* (yield* Events).at(params).append([update("i1", "in_progress")]);
       yield* Projection.run(binding);
       expect(yield* wip(1)).toHaveLength(WIP_LIMIT);
       expect(projectionStats.ignored - ignored1).toBe(1);
@@ -163,7 +163,7 @@ test("Fix a fold: after a reset, a raised generation folds into its own empty in
       expect(projectionStats.ignored - ignored0).toBe(0);
 
       // A move the limit allows: i2 leaves, i1 enters again.
-      yield* (yield* Events).append(params, [update("i2", "done"), update("i1", "in_progress")]);
+      yield* (yield* Events).at(params).append([update("i2", "done"), update("i1", "in_progress")]);
       yield* Projection.run(v2.at(params));
       expect(yield* wip(2)).toEqual(["i1", "i3", "i4"]);
       expect(projectionStats.ignored - ignored0).toBe(0);

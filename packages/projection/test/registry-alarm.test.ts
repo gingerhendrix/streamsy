@@ -29,9 +29,7 @@ class Source extends Streamsy.json<Source>()("RegistryAlarm/Source", "source/:id
 class FamilyFrontier extends Streamsy.frontierStream<FamilyFrontier>()(
   "RegistryAlarm/FamilyFrontier",
   "family-wake",
-  {
-    params: {},
-  },
+  {},
 ) {}
 
 const local = memoryHost({ readLimit: 1 });
@@ -47,12 +45,12 @@ for (const durable of [false, true]) {
         const source = yield* Source;
 
         for (const id of ["family-a", "family-b"]) {
-          yield* source.create({ id });
-          yield* source.append({ id }, ["one"]);
+          yield* source.at({ id }).create();
+          yield* source.at({ id }).append(["one"]);
         }
 
         const wake = yield* FamilyFrontier;
-        yield* wake.create({});
+        yield* wake.create();
         const seen: Array<string> = [];
 
         const projection = Projection.process({
@@ -93,7 +91,6 @@ for (const durable of [false, true]) {
         expect(seen).toEqual(["family-a", "family-b"]);
         expect(armed).toEqual(Option.none());
         yield* wake.append(
-          {},
           DurableState.changes(
             FamilyFrontier.address({}),
             Array.map(["family-a", "family-b"] as const, (id) =>
@@ -134,8 +131,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
       Effect.gen(function* () {
         const id = "dying-alarm-policy";
         const source = yield* Source;
-        yield* source.create({ id });
-        yield* source.append({ id }, ["one"]);
+        yield* source.at({ id }).create();
+        yield* source.at({ id }).append(["one"]);
         let broken = true;
         let runs = 0;
 
@@ -279,8 +276,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
 
             for (const suffix of ["bad", "good"]) {
               const id = `${prefix}-${suffix}`;
-              yield* source.create({ id });
-              yield* source.append({ id }, ["one"]);
+              yield* source.at({ id }).create();
+              yield* source.at({ id }).append(["one"]);
             }
 
             const seen: Array<string> = [];
@@ -357,8 +354,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
     Effect.gen(function* () {
       const id = "growing-object";
       const source = yield* Source;
-      yield* source.create({ id });
-      yield* source.append({ id }, ["one"]);
+      yield* source.at({ id }).create();
+      yield* source.at({ id }).append(["one"]);
 
       const declaration = Projection.process({
         id,
@@ -412,8 +409,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
       Effect.gen(function* () {
         const id = `selected-${durable}`;
         const source = yield* Source;
-        yield* source.create({ id });
-        yield* source.append({ id }, ["one"]);
+        yield* source.at({ id }).create();
+        yield* source.at({ id }).append(["one"]);
 
         const declaration = Projection.process({
           id,
@@ -597,8 +594,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
           Effect.gen(function* () {
             const source = yield* Source;
             const id = `armed-${request}-${exhausted}`;
-            yield* source.create({ id });
-            yield* source.append({ id }, ["one"]);
+            yield* source.at({ id }).create();
+            yield* source.at({ id }).append(["one"]);
             let broken = true;
             const marks = yield* currentMarks;
             const entered = yield* Deferred.make<void>();

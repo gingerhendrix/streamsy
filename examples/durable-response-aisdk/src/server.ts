@@ -59,7 +59,10 @@ const routes = (options: { port: number; owner: ReturnType<typeof nativeRuns> })
       const stopGate = yield* Semaphore.make(1);
 
       const head = (id: string) =>
-        responses.head({ id }).pipe(Effect.catchTag("StreamNotFound", () => Effect.void));
+        responses
+          .at({ id })
+          .head()
+          .pipe(Effect.catchTag("StreamNotFound", () => Effect.void));
 
       const probe = (replay: boolean) =>
         badRequest(

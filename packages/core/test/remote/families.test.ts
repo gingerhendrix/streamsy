@@ -15,10 +15,10 @@ const group = Streamsy.group(Notes);
 const program = Effect.gen(function* () {
   const notes = yield* Notes;
   const params = { user: "ann" };
-  yield* notes.create(params);
-  yield* notes.append(params, ["hello", "world"]);
-  const batches = yield* Stream.runCollect(notes.read(params));
-  yield* notes.remove(params);
+  yield* notes.at(params).create();
+  yield* notes.at(params).append(["hello", "world"]);
+  const batches = yield* Stream.runCollect(notes.at(params).read());
+  yield* notes.at(params).remove();
 
   return Array.flatMap(batches, (batch) => batch.items);
 });
@@ -79,17 +79,14 @@ baseIt.live("one application program runs unchanged on memory and remote streams
 const note = { schema: Schema.Struct({ id: Schema.String }), key: "id" } as const;
 
 class StateWriter extends Streamsy.state<StateWriter>()("FetchState/Writer", "notes/state", {
-  params: {},
   collections: { note, reflected: Streamsy.frontier },
 }) {}
 
 class StateReader extends Streamsy.state<StateReader>()("FetchState/Reader", "notes/state", {
-  params: {},
   collections: { note },
 }) {}
 
 class StrictReader extends Streamsy.state<StrictReader>()("FetchState/Strict", "notes/state", {
-  params: {},
   collections: { note },
   strict: true,
 }) {}
@@ -127,7 +124,7 @@ baseIt.live("typed remote State reads skip undeclared changes and deliver their 
       const writer = yield* StateWriter;
       const reader = yield* StateReader;
       const strict = yield* StrictReader;
-      yield* writer.create({});
+      yield* writer.create();
 
       const [visible] = DurableState.changes(StateWriter, [
         DurableState.upsert("note", { id: "n1" }),
@@ -137,17 +134,17 @@ baseIt.live("typed remote State reads skip undeclared changes and deliver their 
         DurableState.upsert("reflected", { stream: "upstream", offset: "0000000000000001" }),
       ]);
 
-      const before = yield* writer.append({}, [visible]);
-      const after = yield* writer.append({}, [hidden]);
+      const before = yield* writer.append([visible]);
+      const after = yield* writer.append([hidden]);
 
-      expect(yield* reader.collect({})).toEqual({ items: [visible], offset: after.offset });
+      expect(yield* reader.collect()).toEqual({ items: [visible], offset: after.offset });
 
       const batch = yield* reader
-        .follow({}, { offset: before.offset })
+        .follow({ offset: before.offset })
         .pipe(Stream.take(1), Stream.runCollect);
 
       expect(batch).toMatchObject([{ items: [], offset: after.offset }]);
-      expect(Schema.is(DecodeFault)(yield* strict.collect({}).pipe(Effect.flip))).toBe(true);
+      expect(Schema.is(DecodeFault)(yield* strict.collect().pipe(Effect.flip))).toBe(true);
     }).pipe(Effect.provideContext(yield* Layer.build(remote)));
   }),
 );

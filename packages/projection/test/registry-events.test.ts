@@ -82,9 +82,9 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         Effect.gen(function* () {
           const params = { id: `ran-${durable}` };
           const source = yield* Source;
-          yield* source.create(params);
-          const first = yield* source.append(params, ["one"]);
-          const second = yield* source.append(params, ["two"]);
+          yield* source.at(params).create();
+          const first = yield* source.at(params).append(["one"]);
+          const second = yield* source.at(params).append(["two"]);
           const declaration = projection(`ran-${durable}`);
           const registry = yield* Projection.Registry;
           const pull = yield* Stream.toPull(registry.events);
@@ -134,8 +134,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
       const params = { id: `durable-failed` };
       const key = canonicalParams(params);
       const source = yield* Source;
-      yield* source.create(params);
-      yield* source.append(params, ["one"]);
+      yield* source.at(params).create();
+      yield* source.at(params).append(["one"]);
       const declaration = projection("durable-failed", Effect.fail("offline"));
       const registry = yield* Projection.Registry;
       const pull = yield* Stream.toPull(registry.events);
@@ -167,8 +167,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
       const source = yield* Source;
 
       for (const id of ["early-failure", "suspended-peer"]) {
-        yield* source.create({ id });
-        yield* source.append({ id }, ["one"]);
+        yield* source.at({ id }).create();
+        yield* source.at({ id }).append(["one"]);
       }
 
       const entered = yield* Deferred.make<void>();
@@ -210,8 +210,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
           yield* TestClock.setTime(0);
           const params = { id: `memory-failed-${exhausted}` };
           const source = yield* Source;
-          yield* source.create(params);
-          yield* source.append(params, ["one"]);
+          yield* source.at(params).create();
+          yield* source.at(params).append(["one"]);
           const declaration = projection("memory-failed", Effect.fail("offline"));
           const registry = yield* Projection.Registry;
           const pull = yield* Stream.toPull(registry.events);
@@ -248,9 +248,9 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         Effect.gen(function* () {
           const source = yield* Source;
           const params = { id: `removed-${durable}` };
-          yield* source.create(params);
-          yield* source.append(params, ["one"]);
-          yield* source.remove(params);
+          yield* source.at(params).create();
+          yield* source.at(params).append(["one"]);
+          yield* source.at(params).remove();
           const declaration = projection("dropped");
           const registry = yield* Projection.Registry;
           const pull = yield* Stream.toPull(registry.events);
@@ -266,8 +266,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
     Effect.gen(function* () {
       const params = { id: `two-runners` };
       const source = yield* Source;
-      yield* source.create(params);
-      const receipt = yield* source.append(params, ["one"]);
+      yield* source.at(params).create();
+      const receipt = yield* source.at(params).append(["one"]);
       const one = projection("one");
       const two = projection("two");
       const registry = yield* Projection.Registry;
@@ -313,8 +313,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
       Effect.gen(function* () {
         const params = { id: `read-write-${race}` };
         const source = yield* Source;
-        yield* source.create(params);
-        const receipt = yield* source.append(params, ["one"]);
+        yield* source.at(params).create();
+        const receipt = yield* source.at(params).append(["one"]);
         const declaration = projection("read-write");
         const binding = declaration.at(params);
         const registry = yield* Projection.Registry;
@@ -378,9 +378,9 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
 
           const source = yield* Source;
           const params = { id: `partial-${durable}` };
-          yield* source.create(params);
-          const receipt = yield* source.append(params, ["one"]);
-          yield* source.append(params, ["two"]);
+          yield* source.at(params).create();
+          const receipt = yield* source.at(params).append(["one"]);
+          yield* source.at(params).append(["two"]);
           const registry = yield* Projection.Registry;
           const wakeup = yield* ProjectionWakeup.attach(declaration, { durable });
           const binding = declaration.at(params);
@@ -506,11 +506,11 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
       const source = yield* Source;
 
       for (const id of ["a", "b"]) {
-        yield* source.create({ id });
-        yield* source.append({ id }, ["one"]);
+        yield* source.at({ id }).create();
+        yield* source.at({ id }).append(["one"]);
       }
 
-      const receipt = yield* source.append({ id: "a" }, ["two"]);
+      const receipt = yield* source.at({ id: "a" }).append(["two"]);
       const wakeup = yield* ProjectionWakeup.attach(declaration, { limit: 1 });
       const readDone = yield* Deferred.make<void>();
       const binding = declaration.at({ id: "a" });
@@ -549,8 +549,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
     Effect.gen(function* () {
       const params = { id: "slow" };
       const source = yield* Source;
-      yield* source.create(params);
-      yield* source.append(params, ["one"]);
+      yield* source.at(params).create();
+      yield* source.at(params).append(["one"]);
       const declaration = projection("slow");
       const wakeup = yield* ProjectionWakeup.attach(declaration);
       const registry = yield* Projection.Registry;

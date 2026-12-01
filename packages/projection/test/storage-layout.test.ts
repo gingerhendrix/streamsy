@@ -11,7 +11,6 @@ import { layerSqlite } from "./support/sqlite.ts";
 import { currentRecords } from "./support/owner-parts.ts";
 
 class Source extends Streamsy.json<Source>()("Layout/Source", "layout/source", {
-  params: {},
   schema: Schema.Finite,
 }) {}
 
@@ -29,7 +28,6 @@ class Routed extends Streamsy.json<Routed>()(
 ) {}
 
 class Produced extends Streamsy.json<Produced>()("Layout/Produced", "layout/produced", {
-  params: {},
   schema: Schema.Finite,
 }) {}
 
@@ -37,8 +35,8 @@ const host = withFamilies(layerSqlite(), Source, Routed, Produced);
 
 const seed = Effect.gen(function* () {
   const source = yield* Source;
-  yield* source.create({});
-  yield* source.append({}, [42]);
+  yield* source.create();
+  yield* source.append([42]);
 });
 
 const routed = Projection.process({
@@ -69,7 +67,7 @@ const producer = {
   emit: () => Effect.succeed({ out: [1] }),
 };
 
-const plain = Projection.emit({ ...producer, params: {} }).at({});
+const plain = Projection.emit({ ...producer }).singleton;
 
 const withParams = Projection.emit({
   ...producer,

@@ -123,7 +123,7 @@ it.live("keeps a separate committed offset for each input", () =>
   Effect.gen(function* () {
     yield* createShop;
     const catalog = yield* Catalog;
-    yield* catalog.create(params);
+    yield* catalog.at(params).create();
     const order = yield* putOrder(1);
 
     const live = yield* View.live({
@@ -138,10 +138,9 @@ it.live("keeps a separate committed offset for each input", () =>
 
     const customer = { customerId: "c1", name: "Name", tier: "gold" };
 
-    const { offset } = yield* catalog.append(
-      params,
-      DurableState.changes(Catalog, [DurableState.upsert("customer", customer)]),
-    );
+    const { offset } = yield* catalog
+      .at(params)
+      .append(DurableState.changes(Catalog, [DurableState.upsert("customer", customer)]));
 
     const after = yield* awaitMatch(
       live.snapshot,
@@ -205,7 +204,7 @@ it.live("ends normally when all inputs close and preserves the final rows after 
     yield* createShop;
     const { offset } = yield* putOrder(1);
     const shop = yield* Shop;
-    yield* shop.append(params, [], { close: true });
+    yield* shop.at(params).append([], { close: true });
 
     const scope = yield* Scope.fork(yield* Effect.scope);
     const live = yield* liveOrders.at(params).pipe(Scope.provide(scope));
@@ -249,7 +248,7 @@ it.live("reports missing input history and ends normally when a known input is r
     yield* live.caughtUp;
     const shop = yield* Shop;
 
-    yield* shop.remove(params);
+    yield* shop.at(params).remove();
     const snapshots = yield* live.snapshots.pipe(Stream.runCollect);
     const last = yield* live.snapshot;
     expect(snapshots.at(-1)).toBe(last);
@@ -352,13 +351,14 @@ it.live("keeps an active subscriber current and ends both beside a stalled subsc
       );
     }
 
-    yield* shop.append(
-      params,
-      DurableState.changes(Shop, [
-        DurableState.upsert("order", { orderId: "o1", customerId: "c1", total: 5 }),
-      ]),
-      { close: true },
-    );
+    yield* shop
+      .at(params)
+      .append(
+        DurableState.changes(Shop, [
+          DurableState.upsert("order", { orderId: "o1", customerId: "c1", total: 5 }),
+        ]),
+        { close: true },
+      );
     yield* Fiber.join(active).pipe(Effect.timeout("3 seconds"));
     const last = yield* live.snapshot;
     expect(last.rows.orders[0]?.total).toBe(5);

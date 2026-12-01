@@ -90,7 +90,9 @@ baseIt.effect(
     Effect.gen(function* () {
       const failure = new Error("object unavailable");
 
-      const error = yield* Effect.flatMap(Notes, (service) => service.create({ user: "ann" })).pipe(
+      const error = yield* Effect.flatMap(Notes, (service) =>
+        service.at({ user: "ann" }).create(),
+      ).pipe(
         Effect.flip,
         Effect.provide(
           ObjectStreams.layer(notes, {
@@ -126,7 +128,7 @@ baseIt.effect("interrupting an object request aborts its signal and finalizes th
 
     yield* Effect.gen(function* () {
       const service = yield* Notes;
-      const fiber = yield* service.create({ user: "ann" }).pipe(Effect.forkScoped);
+      const fiber = yield* service.at({ user: "ann" }).create().pipe(Effect.forkScoped);
       const request = yield* Deferred.await(entered);
 
       expect(request.signal.aborted).toBe(false);
@@ -146,14 +148,14 @@ baseIt.live("ObjectStreams sends each stream to the object that placement names"
 
     const written = yield* Effect.gen(function* () {
       const service = yield* Notes;
-      yield* service.create({ user: "ann" });
-      yield* service.create({ user: "bob" });
-      yield* service.append({ user: "ann" }, ["a1"]);
-      yield* service.append({ user: "bob" }, ["b1", "b2"]);
+      yield* service.at({ user: "ann" }).create();
+      yield* service.at({ user: "bob" }).create();
+      yield* service.at({ user: "ann" }).append(["a1"]);
+      yield* service.at({ user: "bob" }).append(["b1", "b2"]);
 
       return {
-        ann: (yield* service.collect({ user: "ann" })).items,
-        bob: (yield* service.collect({ user: "bob" })).items,
+        ann: (yield* service.at({ user: "ann" }).collect()).items,
+        bob: (yield* service.at({ user: "bob" }).collect()).items,
       };
     }).pipe(
       Effect.provide(
@@ -173,11 +175,11 @@ baseIt.live("a producer append through ObjectStreams settles a repeat as Duplica
 
     const tags = yield* Effect.gen(function* () {
       const service = yield* Notes;
-      yield* service.create({ user: "ann" });
+      yield* service.at({ user: "ann" }).create();
       const producer = { producerId: "p", producerEpoch: 0, producerSeq: 0 };
-      const first = yield* service.append({ user: "ann" }, ["once"], { producer });
-      const again = yield* service.append({ user: "ann" }, ["once"], { producer });
-      const items = (yield* service.collect({ user: "ann" })).items;
+      const first = yield* service.at({ user: "ann" }).append(["once"], { producer });
+      const again = yield* service.at({ user: "ann" }).append(["once"], { producer });
+      const items = (yield* service.at({ user: "ann" }).collect()).items;
 
       return { first: first._tag, again: again._tag, items };
     }).pipe(
@@ -308,11 +310,14 @@ baseIt.live("an own layer uses a linked stream at start, and builds the link onc
     };
 
     const startup = Layer.effectDiscard(
-      Effect.flatMap(Notes, (service) => service.create({ user: "ann" })).pipe(Effect.orDie),
+      Effect.flatMap(Notes, (service) => service.at({ user: "ann" }).create()).pipe(Effect.orDie),
     );
 
     const items = yield* Effect.flatMap(Notes, (service) =>
-      Effect.andThen(service.append({ user: "ann" }, ["late"]), service.collect({ user: "ann" })),
+      Effect.andThen(
+        service.at({ user: "ann" }).append(["late"]),
+        service.at({ user: "ann" }).collect(),
+      ),
     ).pipe(Effect.provide(withLinks(startup, [counted])));
 
     expect(items.items).toEqual(["late"]);
@@ -370,7 +375,7 @@ baseIt.live("the Alchemy host refuses a clash and serves linked streams to its a
     const probe = HttpRouter.add(
       "GET",
       "/probe",
-      Effect.flatMap(Notes, (service) => service.create({ user: "ann" })).pipe(
+      Effect.flatMap(Notes, (service) => service.at({ user: "ann" }).create()).pipe(
         Effect.as(HttpServerResponse.text("ok")),
         Effect.orDie,
       ),

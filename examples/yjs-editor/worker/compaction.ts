@@ -39,10 +39,10 @@ const publishSnapshot = Effect.fn("Yjs.publishSnapshot")(function* (
         if (previous !== undefined)
           Y.applyUpdate(
             doc,
-            concat((yield* snapshots.collect({ document, offset: previous })).items),
+            concat((yield* snapshots.at({ document, offset: previous }).collect()).items),
           );
 
-        const log = yield* updates.collect({ document }, { offset: previous ?? "-1" });
+        const log = yield* updates.at({ document }).collect({ offset: previous ?? "-1" });
 
         // Each update message is a lib0 frame of one or more Yjs updates.
         for (const item of log.items) {
@@ -58,15 +58,16 @@ const publishSnapshot = Effect.fn("Yjs.publishSnapshot")(function* (
   );
 
   const snapshot = { document, offset: merged.tail };
-  yield* snapshots.create(snapshot);
+  yield* snapshots.at(snapshot).create();
 
   for (let at = 0; at < merged.update.length; at += SNAPSHOT_CHUNK)
-    yield* snapshots.append(snapshot, [merged.update.subarray(at, at + SNAPSHOT_CHUNK)]);
+    yield* snapshots.at(snapshot).append([merged.update.subarray(at, at + SNAPSHOT_CHUNK)]);
 
   // Keep only the latest snapshot. Original updates remain available to stale readers.
   if (previous !== undefined)
     yield* snapshots
-      .remove({ document, offset: previous })
+      .at({ document, offset: previous })
+      .remove()
       .pipe(Effect.catchTag("StreamNotFound", () => Effect.void));
 
   return merged.tail;

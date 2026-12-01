@@ -3,7 +3,6 @@ import { Streamsy } from "@streamsy/core";
 import { Commit, Projection, type AttachOptions, type FrontierStream } from "@streamsy/projection";
 
 class Source extends Streamsy.json<Source>()("AcceptedTypes/Source", "source", {
-  params: {},
   schema: Schema.Finite,
 }) {}
 
@@ -46,7 +45,6 @@ Projection.process({
 
 Projection.process({
   id: "wrong-class",
-  params: {},
   inputs: {},
   commit: Commit.transaction,
   // @ts-expect-error a frontier stream requires frontier stream collections
@@ -78,9 +76,7 @@ Projection.fold({
 class FixedFrontier extends Streamsy.frontierStream<FixedFrontier>()(
   "AcceptedTypes/FixedFrontier",
   "fixed-wake",
-  {
-    params: {},
-  },
+  {},
 ) {}
 
 export const fixedFrontier: FrontierStream<{}> = FixedFrontier;

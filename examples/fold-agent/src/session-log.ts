@@ -34,7 +34,7 @@ export const corrupt = (message: string) =>
   new EventLogCorruptEntryError({ operation: "entries", message });
 
 export const readHistory = Effect.fn("Fold.readHistory")(function* (params: SessionParams) {
-  return yield* (yield* Sessions).collect(params);
+  return yield* (yield* Sessions).at(params).collect();
 });
 
 /** Fold requires exactly one `session_started` entry, and it must be the first. */

@@ -18,9 +18,7 @@ class Files extends Streamsy.json<Files>()("TriggersWorker/Files", "files/:folde
   schema: Schema.String,
 }) {}
 
-class Frontier extends Streamsy.frontierStream<Frontier>()("TriggersWorker/Frontier", "wake", {
-  params: {},
-}) {}
+class Frontier extends Streamsy.frontierStream<Frontier>()("TriggersWorker/Frontier", "wake", {}) {}
 
 const indexed = (id: string) =>
   Projection.process({
@@ -48,15 +46,15 @@ const initialise = Layer.effectDiscard(
     const files = yield* Files;
 
     for (const folderId of ["docs", "later"]) {
-      const exists = yield* files.head({ folderId }).pipe(Effect.option);
+      const exists = yield* files.at({ folderId }).head().pipe(Effect.option);
 
       if (Option.isNone(exists)) {
-        yield* files.create({ folderId });
-        yield* files.append({ folderId }, [folderId]);
+        yield* files.at({ folderId }).create();
+        yield* files.at({ folderId }).append([folderId]);
       }
     }
 
-    yield* (yield* Frontier).create({});
+    yield* (yield* Frontier).create();
   }).pipe(Effect.orDie),
 );
 
@@ -73,7 +71,6 @@ const requestRun = Effect.gen(function* () {
   const { folderId = "" } = yield* HttpRouter.params;
   const stream = Files.at({ folderId }).id;
   yield* (yield* Frontier).append(
-    {},
     DurableState.changes(Frontier.address({}), [
       DurableState.upsert("stream", { stream, offset: Offset.make(ZERO_OFFSET) }),
     ]),

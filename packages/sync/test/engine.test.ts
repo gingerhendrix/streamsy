@@ -153,7 +153,8 @@ const setup = (workspaceId: string) =>
     /** Items on the server's State stream that carry `txid`. */
     const itemsWith = (txid: string) =>
       server.workspaces
-        .collect({ workspaceId })
+        .at({ workspaceId })
+        .collect()
         .pipe(
           Effect.map(
             (r) =>
@@ -703,7 +704,7 @@ test("14: a reset or a snapshot on the server stream removes rows it does not na
       ) =>
         Effect.gen(function* () {
           const changes = DurableState.changes(Workspaces, entries);
-          const appended = yield* server.workspaces.append(params, changes);
+          const appended = yield* server.workspaces.at(params).append(changes);
 
           return yield* s.source.until((c) => compare(c.offset, appended.offset) >= 0);
         });

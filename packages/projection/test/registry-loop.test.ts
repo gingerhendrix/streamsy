@@ -69,8 +69,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
     Effect.gen(function* () {
       const id = "dying-policy";
       const source = yield* Source;
-      yield* source.create({ id });
-      yield* source.append({ id }, ["one"]);
+      yield* source.at({ id }).create();
+      yield* source.at({ id }).append(["one"]);
       let broken = true;
 
       const declaration = projection(id);

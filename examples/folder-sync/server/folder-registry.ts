@@ -29,7 +29,6 @@ export const registerFolder = Effect.fn("Folder.register")(function* <E = never,
   return yield* boundary.withTransaction(
     Effect.gen(function* () {
       const { state, offset } = yield* folders.fold(
-        {},
         () => new Map<string, Folder>(),
         (rows, change) => applyChanges(rows, [change]),
       );
@@ -53,7 +52,7 @@ export const registerFolder = Effect.fn("Folder.register")(function* <E = never,
         { offset },
       );
 
-      yield* folders.append({}, changes, { expectedOffset: offset });
+      yield* folders.append(changes, { expectedOffset: offset });
 
       return value;
     }),

@@ -50,7 +50,7 @@ const sourceId = Files.at(folder).id;
 /** The wake owner creates its stream at start, before any source write. */
 const frontierCreated = Layer.effectDiscard(
   Effect.gen(function* () {
-    yield* (yield* UserFrontier).create({ user: "ann" });
+    yield* (yield* UserFrontier).at({ user: "ann" }).create();
   }),
 );
 
@@ -73,7 +73,7 @@ const crossOwner = () => {
 /** Every change of the frontier stream, without headers. */
 const changes = Effect.gen(function* () {
   const wake = yield* UserFrontier;
-  const { items } = yield* wake.collect({ user: "ann" });
+  const { items } = yield* wake.at({ user: "ann" }).collect();
 
   return Array.flatMap(items, (item) =>
     DurableState.isChange(item)
@@ -87,7 +87,7 @@ const changes = Effect.gen(function* () {
 });
 
 const rows = Effect.gen(function* () {
-  const { items } = yield* (yield* UserFrontier).collect({ user: "ann" });
+  const { items } = yield* (yield* UserFrontier).at({ user: "ann" }).collect();
   const state = DurableState.materialize(DurableState.materialized(UserFrontier), items);
 
   return Record.fromEntries(state.rows.stream);
@@ -97,8 +97,8 @@ layer(crossOwner())((it) => {
   it.effect("one pass gives one row; ten appends in one unit give one row at the last offset", () =>
     Effect.gen(function* () {
       const files = yield* Files;
-      yield* files.create(folder);
-      const first = yield* files.append(folder, [{ path: "a" }]);
+      yield* files.at(folder).create();
+      const first = yield* files.at(folder).append([{ path: "a" }]);
       const bound = filesFrontier.at(params);
 
       expect((yield* Projection.pass(bound)).units).toBe(1);
@@ -109,7 +109,7 @@ layer(crossOwner())((it) => {
       let last = first;
 
       for (let index = 0; index < 10; index++)
-        last = yield* files.append(folder, [{ path: `f${index}` }]);
+        last = yield* files.at(folder).append([{ path: `f${index}` }]);
 
       expect((yield* Projection.run(bound)).units).toBe(1);
       expect(yield* changes).toHaveLength(2);
@@ -122,12 +122,12 @@ layer(crossOwner())((it) => {
   it.effect("a close with no body gives closed: true at the same offset, once", () =>
     Effect.gen(function* () {
       const files = yield* Files;
-      yield* files.create(folder);
-      const tail = yield* files.append(folder, [{ path: "a" }]);
+      yield* files.at(folder).create();
+      const tail = yield* files.at(folder).append([{ path: "a" }]);
       const bound = filesFrontier.at(params);
       yield* Projection.run(bound);
 
-      const closed = yield* files.append(folder, [], { close: true });
+      const closed = yield* files.at(folder).append([], { close: true });
       expect(closed.offset).toBe(tail.offset);
 
       expect((yield* Projection.run(bound)).status).toBe("source-closed");
@@ -148,8 +148,8 @@ layer(crossOwner())((it) => {
   it.effect("a close with a body gives the closed row in the same unit", () =>
     Effect.gen(function* () {
       const files = yield* Files;
-      yield* files.create(folder);
-      const tail = yield* files.append(folder, [{ path: "a" }], { close: true });
+      yield* files.at(folder).create();
+      const tail = yield* files.at(folder).append([{ path: "a" }], { close: true });
       const bound = filesFrontier.at(params);
       yield* Projection.run(bound);
       yield* Projection.run(bound);
@@ -214,8 +214,8 @@ for (const [name, host] of [
     it.effect(`${name}: a failed checkpoint after the append gives no second row`, () =>
       Effect.gen(function* () {
         const files = yield* Files;
-        yield* files.create(folder);
-        const tail = yield* files.append(folder, [{ path: "a" }]);
+        yield* files.at(folder).create();
+        const tail = yield* files.at(folder).append([{ path: "a" }]);
         const bound = filesFrontier.at(params);
 
         const failed = yield* failSettle(Projection.run(bound)).pipe(Effect.result);
@@ -238,11 +238,11 @@ layer(crossOwner())((it) => {
   it.effect("a removed source gives a State delete, and the binding is forgotten", () =>
     Effect.gen(function* () {
       const files = yield* Files;
-      yield* files.create(folder);
-      yield* files.append(folder, [{ path: "a" }]);
+      yield* files.at(folder).create();
+      yield* files.at(folder).append([{ path: "a" }]);
       const bound = filesFrontier.at(params);
       yield* Projection.run(bound);
-      yield* files.remove(folder);
+      yield* files.at(folder).remove();
 
       const ended = yield* Projection.run(bound);
       expect(ended.status).toBe("source-closed");
@@ -275,8 +275,8 @@ layer(crossOwner())((it) => {
   it.effect("an expired source gives a State delete", () =>
     Effect.gen(function* () {
       const files = yield* Files;
-      yield* files.create(folder, { ttlSeconds: 1 });
-      yield* files.append(folder, [{ path: "a" }]);
+      yield* files.at(folder).create({ ttlSeconds: 1 });
+      yield* files.at(folder).append([{ path: "a" }]);
       const bound = filesFrontier.at(params);
       yield* Projection.run(bound);
       yield* TestClock.adjust(Duration.seconds(5));
@@ -291,15 +291,15 @@ layer(crossOwner())((it) => {
   it.effect("a crash after the closed row, then a remove, still writes the delete", () =>
     Effect.gen(function* () {
       const files = yield* Files;
-      yield* files.create(folder);
-      yield* files.append(folder, [{ path: "a" }]);
+      yield* files.at(folder).create();
+      yield* files.at(folder).append([{ path: "a" }]);
       const bound = filesFrontier.at(params);
       yield* Projection.run(bound);
-      yield* files.append(folder, [], { close: true });
+      yield* files.at(folder).append([], { close: true });
 
       // The closed row takes the next sequence, and its save fails.
       expect((yield* failSettle(Projection.run(bound)).pipe(Effect.result))._tag).toBe("Failure");
-      yield* files.remove(folder);
+      yield* files.at(folder).remove();
 
       // The empty closed pin replays before the final gone unit writes the delete.
       yield* Projection.run(bound);
@@ -320,8 +320,8 @@ for (const appended of [false, true]) {
       () =>
         Effect.gen(function* () {
           const files = yield* Files;
-          yield* files.create(folder);
-          yield* files.append(folder, [{ path: "a" }]);
+          yield* files.at(folder).create();
+          yield* files.at(folder).append([{ path: "a" }]);
           const bound = filesFrontier.at(params);
           const wake = yield* UserFrontier;
 
@@ -345,7 +345,7 @@ for (const appended of [false, true]) {
               );
 
           expect((yield* crash.pipe(Effect.result))._tag).toBe("Failure");
-          yield* files.remove(folder);
+          yield* files.at(folder).remove();
           const result = yield* Projection.run(bound).pipe(Effect.result);
           expect(result._tag === "Failure" && result.failure.reason._tag).toBe(
             "RangeUnreproducible",
@@ -363,8 +363,8 @@ layer(crossOwner())((it) => {
   it.effect("a crashed empty close unit replays once through Commit.producer", () =>
     Effect.gen(function* () {
       const files = yield* Files;
-      yield* files.create(folder);
-      yield* files.append(folder, [], { close: true });
+      yield* files.at(folder).create();
+      yield* files.at(folder).append([], { close: true });
       const bound = filesFrontier.at(params);
       expect((yield* failSettle(Projection.run(bound)).pipe(Effect.result))._tag).toBe("Failure");
       expect((yield* Projection.run(bound)).status).toBe("source-closed");
@@ -378,11 +378,11 @@ layer(crossOwner())((it) => {
   it.effect("a close after a crashed open pin gets its own closed row", () =>
     Effect.gen(function* () {
       const files = yield* Files;
-      yield* files.create(folder);
-      yield* files.append(folder, [{ path: "a" }]);
+      yield* files.at(folder).create();
+      yield* files.at(folder).append([{ path: "a" }]);
       const bound = filesFrontier.at(params);
       expect((yield* failSettle(Projection.run(bound)).pipe(Effect.result))._tag).toBe("Failure");
-      yield* files.append(folder, [], { close: true });
+      yield* files.at(folder).append([], { close: true });
       expect((yield* Projection.run(bound)).status).toBe("source-closed");
       expect(yield* changes).toHaveLength(2);
       expect((yield* rows)[sourceId]?.closed).toBe(true);
@@ -394,7 +394,7 @@ layer(crossOwner())((it) => {
   it.effect("a write from a raw StreamsWriter still gives a row", () =>
     Effect.gen(function* () {
       const files = yield* Files;
-      yield* files.create(folder);
+      yield* files.at(folder).create();
       const address = Files.at(folder);
 
       const raw = yield* Streams.append(address, [{ path: "raw" }]).pipe(
@@ -421,33 +421,36 @@ layer(sqliteSameOwner(), { excludeTestServices: true })((it) => {
     Effect.scoped(
       Effect.gen(function* () {
         const files = yield* Files;
-        yield* files.create(folder);
-        yield* files.append(folder, [{ path: "a" }]);
+        yield* files.at(folder).create();
+        yield* files.at(folder).append([{ path: "a" }]);
 
         const fiber = yield* Projection.follow(filesFrontier.at(params), {
           repairIntervalMs: 3_600_000,
         }).pipe(Stream.runDrain, Effect.forkScoped);
 
         const wake = yield* UserFrontier;
-        yield* wake.create({ user: "ann" });
-        const tail = yield* files.append(folder, [{ path: "b" }]);
+        yield* wake.at({ user: "ann" }).create();
+        const tail = yield* files.at(folder).append([{ path: "b" }]);
 
-        const observed = yield* wake.follow({ user: "ann" }).pipe(
-          Stream.flatMap((batch) => Stream.fromIterable(batch.items)),
-          Stream.filter(
-            (item) =>
-              DurableState.isChange(item) &&
-              DurableState.isUpsert(item) &&
-              item.value.offset === tail.offset,
-          ),
-          Stream.take(1),
-          Stream.runCollect,
-          Effect.timeout("2 seconds"),
-        );
+        const observed = yield* wake
+          .at({ user: "ann" })
+          .follow()
+          .pipe(
+            Stream.flatMap((batch) => Stream.fromIterable(batch.items)),
+            Stream.filter(
+              (item) =>
+                DurableState.isChange(item) &&
+                DurableState.isUpsert(item) &&
+                item.value.offset === tail.offset,
+            ),
+            Stream.take(1),
+            Stream.runCollect,
+            Effect.timeout("2 seconds"),
+          );
 
         expect(observed).toHaveLength(1);
 
-        yield* files.remove(folder);
+        yield* files.at(folder).remove();
         // The parked hint wakes when the source goes, and the next run writes the delete.
         const exit = yield* Fiber.await(fiber).pipe(Effect.timeoutOption(Duration.seconds(2)));
         expect(Option.isSome(exit)).toBe(true);
@@ -468,8 +471,8 @@ layer(sqliteSameOwner())((it) => {
     () =>
       Effect.gen(function* () {
         const files = yield* Files;
-        yield* files.create(longFolder);
-        const tail = yield* files.append(longFolder, [{ path: "a" }]);
+        yield* files.at(longFolder).create();
+        const tail = yield* files.at(longFolder).append([{ path: "a" }]);
         const bound = filesFrontier.at(longParams);
         const id = Files.at(longFolder).id;
 
@@ -483,7 +486,7 @@ layer(sqliteSameOwner())((it) => {
         const loaded = yield* (yield* CheckpointStore).load(bound);
         expect(Option.getOrThrow(loaded.record).pending).toBeUndefined();
 
-        const { items } = yield* (yield* UserFrontier).collect({ user: "ann" });
+        const { items } = yield* (yield* UserFrontier).at({ user: "ann" }).collect();
         const row = Option.getOrThrow(Array.head(items));
 
         const again = yield* Streams.append(UserFrontier.at({ user: "ann" }), [row], {

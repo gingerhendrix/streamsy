@@ -82,10 +82,12 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
 
             const phases = [
               Effect.gen(function* () {
-                yield* (yield* Labels).append({ workspaceId: "live" }, [
-                  { type: "label", key: "bug", value: label, headers: { operation: "upsert" } },
-                ]);
-                yield* (yield* LabelEvents).append({ workspaceId: "live" }, [
+                yield* (yield* Labels)
+                  .at({ workspaceId: "live" })
+                  .append([
+                    { type: "label", key: "bug", value: label, headers: { operation: "upsert" } },
+                  ]);
+                yield* (yield* LabelEvents).at({ workspaceId: "live" }).append([
                   {
                     ...common,
                     type: "LabelAttached",
@@ -97,7 +99,7 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
                   },
                 ]);
               }),
-              (yield* Events).append({ workspaceId: "live" }, [
+              (yield* Events).at({ workspaceId: "live" }).append([
                 {
                   ...common,
                   type: "IssueCreated",
@@ -120,13 +122,20 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
                 },
               ]),
               Effect.gen(function* () {
-                yield* (yield* Projects).append({ workspaceId: "live" }, [
-                  { type: "project", key: "p1", value: project, headers: { operation: "upsert" } },
+                yield* (yield* Projects).at({ workspaceId: "live" }).append([
+                  {
+                    type: "project",
+                    key: "p1",
+                    value: project,
+                    headers: { operation: "upsert" },
+                  },
                 ]);
-                yield* (yield* Users).append({ workspaceId: "live" }, [
-                  { type: "user", key: "ada", value: user, headers: { operation: "upsert" } },
-                ]);
-                yield* (yield* Events).append({ workspaceId: "live" }, [
+                yield* (yield* Users)
+                  .at({ workspaceId: "live" })
+                  .append([
+                    { type: "user", key: "ada", value: user, headers: { operation: "upsert" } },
+                  ]);
+                yield* (yield* Events).at({ workspaceId: "live" }).append([
                   {
                     ...common,
                     type: "IssueAssigned",
@@ -139,7 +148,7 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
                 ]);
               }),
               Effect.gen(function* () {
-                yield* (yield* Users).append({ workspaceId: "live" }, [
+                yield* (yield* Users).at({ workspaceId: "live" }).append([
                   {
                     type: "user",
                     key: "ada",
@@ -147,7 +156,7 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
                     headers: { operation: "upsert" },
                   },
                 ]);
-                yield* (yield* Projects).append({ workspaceId: "live" }, [
+                yield* (yield* Projects).at({ workspaceId: "live" }).append([
                   {
                     type: "project",
                     key: "p1",
@@ -155,7 +164,7 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
                     headers: { operation: "upsert" },
                   },
                 ]);
-                yield* (yield* LabelEvents).append({ workspaceId: "live" }, [
+                yield* (yield* LabelEvents).at({ workspaceId: "live" }).append([
                   {
                     ...common,
                     type: "LabelDetached",
@@ -176,7 +185,7 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
                   },
                 ]);
               }),
-              (yield* Labels).append({ workspaceId: "live" }, [
+              (yield* Labels).at({ workspaceId: "live" }).append([
                 { type: "label", key: "bug", headers: { operation: "delete" } },
                 {
                   type: "label",
@@ -186,15 +195,15 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
                 },
               ]),
               Effect.gen(function* () {
-                yield* (yield* Labels).append({ workspaceId: "live" }, [
-                  { type: "label", key: "bug", headers: { operation: "delete" } },
-                ]);
-                yield* (yield* Projects).append({ workspaceId: "live" }, [
-                  { type: "project", key: "p1", headers: { operation: "delete" } },
-                ]);
-                yield* (yield* Users).append({ workspaceId: "live" }, [
-                  { type: "user", key: "ada", headers: { operation: "delete" } },
-                ]);
+                yield* (yield* Labels)
+                  .at({ workspaceId: "live" })
+                  .append([{ type: "label", key: "bug", headers: { operation: "delete" } }]);
+                yield* (yield* Projects)
+                  .at({ workspaceId: "live" })
+                  .append([{ type: "project", key: "p1", headers: { operation: "delete" } }]);
+                yield* (yield* Users)
+                  .at({ workspaceId: "live" })
+                  .append([{ type: "user", key: "ada", headers: { operation: "delete" } }]);
               }),
             ];
 

@@ -458,7 +458,7 @@ it.live("interrupts caughtUp when a removed input ends the reader before its sta
     const ready = yield* live.caughtUp.pipe(Effect.forkScoped({ startImmediately: true }));
     yield* Deferred.succeed(letHeadRun, undefined);
     yield* Deferred.await(captured);
-    yield* shop.remove(params);
+    yield* shop.at(params).remove();
     yield* Deferred.succeed(letReadRun, undefined);
 
     const exit = yield* Fiber.await(ready);
@@ -477,7 +477,7 @@ it.live("catches up and ends on an input that closed empty", () =>
   Effect.gen(function* () {
     yield* createShop;
     const shop = yield* Shop;
-    yield* shop.append(params, [], { close: true });
+    yield* shop.at(params).append([], { close: true });
     const live = yield* liveOrders.at(params);
     yield* live.caughtUp;
     const snapshots = yield* live.snapshots.pipe(Stream.runCollect);

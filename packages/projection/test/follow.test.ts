@@ -181,7 +181,6 @@ test("a write to the second input wakes a two-input follower", () =>
       const projection = Projection.process({
         commit: Commit.transaction,
         id: "wake",
-        params: {},
         inputs: { a, b },
         process: (batch) =>
           Effect.gen(function* () {
@@ -192,7 +191,7 @@ test("a write to the second input wakes a two-input follower", () =>
 
             if (Array.isReadonlyArrayNonEmpty(entries)) yield* Streams.append(target, entries);
           }),
-      }).at({});
+      }).singleton;
 
       const parked = yield* Deferred.make<void>();
       let hints = 0;
@@ -247,7 +246,6 @@ test("a closed and drained input beside an open one does not wake every cycle", 
       const projection = Projection.process({
         commit: Commit.atLeastOnce,
         id: "closed-open",
-        params: {},
         inputs: { a, b },
         process: (batch) =>
           Effect.gen(function* () {
@@ -258,7 +256,7 @@ test("a closed and drained input beside an open one does not wake every cycle", 
 
             if (Array.isReadonlyArrayNonEmpty(entries)) yield* Streams.append(target, entries);
           }),
-      }).at({});
+      }).singleton;
 
       let reads = 0;
       let hints = 0;
@@ -387,11 +385,10 @@ test("follow dies on invalid options at the first pull, before reading", () =>
 
 const sum = Projection.fold({
   id: "follow-sum",
-  params: {},
   inputs: { input },
   state: { schema: Schema.Finite, initial: 0 },
   fold: (total, { item }) => total + item,
-}).at({});
+}).singleton;
 
 test("follow emits the first cycle, each commit and the close, and skips idle wakes", () =>
   run(
@@ -476,13 +473,12 @@ test("a slow consumer gets one cycle for the input that arrived while it worked"
       const counted = Projection.process({
         commit: Commit.atLeastOnce,
         id: "follow-slow-consumer",
-        params: {},
         inputs: { input },
         process: () =>
           Effect.sync(() => {
             calls += 1;
           }),
-      }).at({});
+      }).singleton;
 
       const seen = yield* Queue.unbounded<{ readonly units: number; readonly items: number }>();
 
@@ -572,11 +568,10 @@ for (const point of ["read", "append"] as const) {
         const projection = Projection.emit({
           commit: Commit.producer,
           id: `retry-${point}`,
-          params: {},
           inputs: { input },
           outputs: { output: output },
           emit: (entry) => Effect.succeed({ output: [entry.item] }),
-        }).at({});
+        }).singleton;
 
         const result = yield* lastOf(
           Projection.follow(projection, { retry: Schedule.recurs(1) }),
@@ -627,7 +622,6 @@ test("follow does not retry non-storage faults or handler failures", () =>
         const projection = Projection.process({
           commit: Commit.atLeastOnce,
           id: "terminal",
-          params: {},
           inputs: { input },
           process: () =>
             Effect.suspend(() => {
@@ -635,7 +629,7 @@ test("follow does not retry non-storage faults or handler failures", () =>
 
               return Effect.fail(error);
             }),
-        }).at({});
+        }).singleton;
 
         const result = yield* Stream.runDrain(
           Projection.follow(projection, { retry: Schedule.recurs(3) }),
@@ -715,11 +709,10 @@ test("follow resets a finite retry budget after a successful cycle between outag
       const projection = Projection.emit({
         commit: Commit.producer,
         id: "separate-outages",
-        params: {},
         inputs: { input },
         outputs: { output: output },
         emit: (entry) => Effect.succeed({ output: [entry.item] }),
-      }).at({});
+      }).singleton;
 
       const fiber = yield* withReader(
         lastOf(Projection.follow(projection, { retry: Schedule.recurs(1) })),
@@ -864,7 +857,6 @@ layer(FamilyFixture.withFamilies(memoryHost(), FollowRoute1, FollowRoute2))((it)
       const projection = Projection.mapAccumBatch({
         commit: Commit.producer,
         id: "change-coalesce",
-        params: {},
         inputs: { input: source },
         outputs: { output: target },
         state: { schema: Schema.Null, initial: null },
@@ -879,7 +871,7 @@ layer(FamilyFixture.withFamilies(memoryHost(), FollowRoute1, FollowRoute2))((it)
 
             return [null, { output: batch.input.items }] as const;
           }),
-      }).at({});
+      }).singleton;
 
       const follower = yield* observe(Projection.follow(projection));
       yield* Streams.append(source, [1]);
@@ -916,7 +908,6 @@ layer(FamilyFixture.withFamilies(memoryHost({ readLimit: 1 })))((it) => {
       const projection = Projection.process({
         commit: Commit.atLeastOnce,
         id: "change-limit",
-        params: {},
         inputs: { input: source },
         process: (batch) =>
           Effect.gen(function* () {
@@ -924,7 +915,7 @@ layer(FamilyFixture.withFamilies(memoryHost({ readLimit: 1 })))((it) => {
 
             if (seen.length === 3) yield* Deferred.succeed(drained, undefined);
           }),
-      }).at({});
+      }).singleton;
 
       const follower = yield* observe(Projection.follow(projection, { limit: 1 }));
       yield* Deferred.await(drained);
@@ -1047,7 +1038,6 @@ for (const reason of ["TokenConflict", "StreamBusy"] as const) {
 
         const declaration = Projection.emit({
           id: `follow-${reason}`,
-          params: {},
           inputs: { input },
           outputs: { output },
           commit: Commit.producer,
@@ -1055,7 +1045,7 @@ for (const reason of ["TokenConflict", "StreamBusy"] as const) {
         });
 
         const result = yield* lastOf(
-          Projection.follow(declaration.at({}), {
+          Projection.follow(declaration.singleton, {
             retry: Schedule.recurs(1).pipe(
               Schedule.tap(() =>
                 Effect.sync(() => {

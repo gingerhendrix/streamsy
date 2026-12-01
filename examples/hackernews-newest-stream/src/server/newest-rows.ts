@@ -23,8 +23,7 @@ export function applyChange(rows: StoryRows, event: StoryEvent): StoryRows {
 /** The small, bounded newest set and its checkpoint land in one checkpoint write. */
 export const newestRows = Projection.fold({
   id: "hn-newest-rows",
-  params: {},
   inputs: { input: storiesAddress },
   state: { schema: StoryRows, initial: {} },
   fold: (rows, { item }) => applyChange(rows, item),
-}).at({});
+}).singleton;

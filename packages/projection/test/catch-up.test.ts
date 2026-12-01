@@ -42,11 +42,10 @@ layer(host)((it) => {
 
       const bound = Projection.process({
         id: "catch-up-multi",
-        params: {},
         inputs: { a, b },
         commit: Commit.atLeastOnce,
         process: () => Effect.void,
-      }).at({});
+      }).singleton;
 
       yield* Streams.create(a);
       yield* Streams.create(b);
@@ -99,7 +98,7 @@ layer(host)((it) => {
         }).at(params);
 
         const source = yield* Source;
-        yield* source.create(params);
+        yield* source.at(params).create();
         const open = yield* Projection.tails(bound);
         expect(open.source).toEqual({
           stream: bound.inputs.source.id,
@@ -111,11 +110,11 @@ layer(host)((it) => {
           caughtUp: true,
           inputs: { source: { committed: ZERO_OFFSET, target: ZERO_OFFSET, behind: false } },
         });
-        expect(yield* (yield* Output).head(params).pipe(Effect.flip)).toMatchObject({
+        expect(yield* (yield* Output).at(params).head().pipe(Effect.flip)).toMatchObject({
           _tag: "StreamNotFound",
         });
 
-        yield* source.append(params, [], { close: true });
+        yield* source.at(params).append([], { close: true });
         const closed = yield* Projection.tails(bound);
         expect(closed.source).toMatchObject({ offset: ZERO_OFFSET, closed: true });
         expect((yield* Projection.lag(bound, open)).caughtUp).toBe(true);
@@ -144,10 +143,10 @@ layer(host)((it) => {
 
       const source = yield* Source;
       const output = yield* Output;
-      yield* source.create(params);
-      yield* output.create(params);
+      yield* source.at(params).create();
+      yield* output.at(params).create();
       const empty = yield* Projection.tails(bound);
-      yield* source.append(params, ["one"]);
+      yield* source.at(params).append(["one"]);
       const fixed = yield* Projection.tails(bound);
       const store = yield* CheckpointStore;
       const appended = yield* Deferred.make<void>();
@@ -168,7 +167,7 @@ layer(host)((it) => {
       );
 
       yield* Deferred.await(appended);
-      expect((yield* output.head(params)).nextOffset).not.toBe(ZERO_OFFSET);
+      expect((yield* output.at(params).head()).nextOffset).not.toBe(ZERO_OFFSET);
       expect(yield* Projection.lag(bound, fixed)).toMatchObject({
         caughtUp: false,
         inputs: { source: { committed: ZERO_OFFSET, behind: true } },
@@ -192,8 +191,8 @@ layer(host)((it) => {
         reason: { _tag: "HistoryUnavailable", cause: { _tag: "StreamNotFound" } },
       });
 
-      yield* source.create(params);
-      yield* source.append(params, ["one"]);
+      yield* source.at(params).create();
+      yield* source.at(params).append(["one"]);
       yield* Projection.pass(bound);
       const fixed = yield* Projection.tails(bound);
       const other = Source.at({ id: "other" });
@@ -213,16 +212,16 @@ layer(host)((it) => {
         reason: { _tag: "IdentityMismatch" },
       });
 
-      yield* source.remove(params);
+      yield* source.at(params).remove();
       expect(yield* Effect.flip(Projection.lag(bound, fixed))).toMatchObject({
         ...historyUnavailable,
         reason: { _tag: "HistoryUnavailable", cause: { _tag: "StreamNotFound" } },
       });
-      yield* source.create(params);
+      yield* source.at(params).create();
       expect(yield* Effect.flip(Projection.lag(bound, fixed))).toMatchObject(historyUnavailable);
-      yield* source.append(params, ["one"]);
+      yield* source.at(params).append(["one"]);
       yield* (yield* StreamsWriter).fork(Source.at({ id: "child" }).id, address.id);
-      yield* source.remove(params);
+      yield* source.at(params).remove();
       expect(yield* Effect.flip(Projection.lag(bound, fixed))).toMatchObject({
         ...historyUnavailable,
         reason: { _tag: "HistoryUnavailable", cause: { _tag: "StreamGone" } },
@@ -236,8 +235,8 @@ layer(host)((it) => {
       const bound = declaration.at(params);
       const source = yield* Source;
 
-      yield* source.create(params);
-      yield* source.append(params, ["one"]);
+      yield* source.at(params).create();
+      yield* source.at(params).append(["one"]);
       yield* Projection.pass(bound);
 
       const fixed = yield* Projection.tails(bound);
@@ -276,8 +275,8 @@ layer(host)((it) => {
       const params = { id: "poll" };
       const bound = declaration.at(params);
       const source = yield* Source;
-      yield* source.create(params);
-      yield* source.append(params, ["one"]);
+      yield* source.at(params).create();
+      yield* source.at(params).append(["one"]);
       const loaded = yield* Deferred.make<void>();
 
       const waiting = {
@@ -290,7 +289,7 @@ layer(host)((it) => {
 
       const waiter = yield* Projection.caughtUp(waiting).pipe(Effect.forkScoped);
       yield* Deferred.await(loaded);
-      yield* source.append(params, ["two"]);
+      yield* source.at(params).append(["two"]);
       yield* Projection.pass(bound);
       yield* TestClock.adjust("1 second");
       yield* Fiber.join(waiter);

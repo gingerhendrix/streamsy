@@ -10,7 +10,6 @@ export class Files extends Streamsy.json<Files>()("Assumptions/Files", "folders/
 }) {}
 
 export class Shared extends Streamsy.json<Shared>()("Assumptions/Shared", "shared", {
-  params: {},
   schema: Schema.Struct({ folderId: Schema.String, text: Schema.String }),
 }) {}
 

@@ -10,12 +10,10 @@ export const OrderEvent = Schema.Struct({ orderId: Schema.String, amount: Schema
 export const OrderRow = Schema.Struct({ orderId: Schema.String, total: Schema.Finite });
 
 export class Orders extends Streamsy.json<Orders>()("Shop/Orders", "orders", {
-  params: {},
   schema: OrderEvent,
 }) {}
 
 export class OrderTotals extends Streamsy.json<OrderTotals>()("Shop/OrderTotals", "order-totals", {
-  params: {},
   schema: OrderRow,
 }) {}
 
@@ -31,7 +29,6 @@ export class Drafts extends Streamsy.json<Drafts>()("Shop/Drafts", "drafts/:draf
 }) {}
 
 export class Journal extends Streamsy.json<Journal>()("Shop/Journal", "journal", {
-  params: {},
   schema: Schema.String,
 }) {}
 

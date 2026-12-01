@@ -18,21 +18,22 @@ import { unitOf } from "../src/unit.ts";
 import { failCheckpointWrites } from "./support/owner-parts.ts";
 
 class Input extends Streamsy.json<Input>()("timers/Input", "timers/input", {
-  params: {},
   schema: Schema.Finite,
 }) {}
 
-class Accepted extends Streamsy.frontierStream<Accepted>()("timers/Accepted", "timers/accepted", {
-  params: {},
-}) {}
+class Accepted extends Streamsy.frontierStream<Accepted>()(
+  "timers/Accepted",
+  "timers/accepted",
+  {},
+) {}
 
 const definition = { id: "timer", params: {}, inputs: { input: Input } };
 
 const seed = Effect.gen(function* () {
   yield* TestClock.setTime(0);
   const input = yield* Input;
-  yield* input.create({});
-  yield* input.append({}, [1]);
+  yield* input.create();
+  yield* input.append([1]);
 });
 
 const memory = memoryHost();
@@ -65,7 +66,7 @@ layer(Protocol.bind(memory, Streamsy.group(Input)).pipe(Layer.provideMerge(memor
 
               return undefined;
             }),
-        }).at({});
+        }).singleton;
 
         const initial = yield* Projection.run(timer);
         expect(initial.wakeAt).toEqual(Option.some(100));
@@ -116,20 +117,20 @@ layer(Protocol.bind(memory, Streamsy.group(Input)).pipe(Layer.provideMerge(memor
 
             return undefined;
           }),
-      }).at({});
+      }).singleton;
 
       const input = yield* Input;
       yield* Projection.run(timer);
       yield* TestClock.adjust(50);
-      yield* input.append({}, [2]);
+      yield* input.append([2]);
       expect((yield* Projection.run(timer)).wakeAt).toEqual(Option.some(200));
       expect(seen[1]?.due).toEqual(Option.none());
       yield* TestClock.adjust(150);
-      yield* input.append({}, [3]);
+      yield* input.append([3]);
       const combined = yield* Projection.run(timer);
       expect(combined).toMatchObject({ units: 1, items: 1 });
       expect(seen[2]).toEqual({ due: Option.some(200), items: [3] });
-      yield* input.append({}, [4]);
+      yield* input.append([4]);
       expect((yield* Projection.run(timer)).wakeAt).toEqual(Option.none());
       expect(seen[3]?.due).toEqual(Option.none());
     }),
@@ -155,7 +156,7 @@ layer(Protocol.bind(memory, Streamsy.group(Input)).pipe(Layer.provideMerge(memor
 
             return undefined;
           }),
-      }).at({});
+      }).singleton;
 
       yield* Projection.run(timer);
       yield* TestClock.adjust(100);
@@ -165,7 +166,7 @@ layer(Protocol.bind(memory, Streamsy.group(Input)).pipe(Layer.provideMerge(memor
       expect(pinned.wakeAt).toBe(100);
       expect(pinned.pending).toEqual({ ranges: {}, due: 100 });
       yield* TestClock.adjust(400);
-      yield* (yield* Input).append({}, [2]);
+      yield* (yield* Input).append([2]);
       fail = false;
       const replay = yield* Projection.run(timer, { limit: 1 });
       expect(replay).toMatchObject({ units: 1, items: 0 });
@@ -189,7 +190,7 @@ layer(Protocol.bind(memory, Streamsy.group(Input)).pipe(Layer.provideMerge(memor
           commit: Commit.atLeastOnce,
           process: (_batch, unit) =>
             Effect.succeed(Projection.wakeAt(Option.getOrElse(unit.due, () => 0))),
-        }).at({});
+        }).singleton;
 
         // The input unit does not consume the allowance for one empty due unit.
         const first = yield* Projection.run(timer);
@@ -217,11 +218,11 @@ layer(Protocol.bind(memory, Streamsy.group(Input)).pipe(Layer.provideMerge(memor
           Effect.gen(function* () {
             seen.push(batch.input.items);
 
-            if (batch.input.items.length === 0) yield* input.append({}, [2]);
+            if (batch.input.items.length === 0) yield* input.append([2]);
 
             return Projection.wakeAt(0);
           }),
-      }).at({});
+      }).singleton;
 
       const progress = yield* Projection.run(timer);
       expect(progress).toMatchObject({ units: 3, items: 2, status: "caught-up" });
@@ -248,9 +249,9 @@ layer(Protocol.bind(memory, Streamsy.group(Input)).pipe(Layer.provideMerge(memor
 
             return undefined;
           }),
-      }).at({});
+      }).singleton;
 
-      yield* (yield* Input).append({}, [], { close: true });
+      yield* (yield* Input).append([], { close: true });
       expect((yield* Projection.run(timer)).status).toBe("source-closed");
       yield* TestClock.adjust(100);
       const due = yield* Projection.run(timer);
@@ -271,7 +272,7 @@ layer(Protocol.bind(memory, Streamsy.group(Input)).pipe(Layer.provideMerge(memor
         ...definition,
         commit: Commit.atLeastOnce,
         process: () => Effect.succeed(42),
-      }).at({});
+      }).singleton;
 
       expect((yield* Projection.run(timer)).wakeAt).toEqual(Option.none());
     }),
@@ -297,7 +298,7 @@ layer(Protocol.bind(sqlite, Streamsy.group(Input, Accepted)).pipe(Layer.provideM
 
               return Projection.wakeAt(200);
             }),
-        }).at({});
+        }).singleton;
 
         yield* Projection.run(timer);
         yield* TestClock.adjust(100);
@@ -332,7 +333,7 @@ layer(Protocol.bind(sqlite, Streamsy.group(Input, Accepted)).pipe(Layer.provideM
         Effect.gen(function* () {
           yield* seed;
           const accepted = yield* Accepted;
-          yield* accepted.create({});
+          yield* accepted.create();
 
           const timer = Projection.process({
             ...definition,
@@ -340,15 +341,15 @@ layer(Protocol.bind(sqlite, Streamsy.group(Input, Accepted)).pipe(Layer.provideM
             frontier: Accepted,
             process: (_batch, unit) =>
               Effect.succeed(Projection.wakeAt(Option.isNone(unit.due) ? 100 : 200)),
-          }).at({});
+          }).singleton;
 
           expect((yield* Projection.run(timer)).wakeAt).toEqual(Option.some(100));
-          const before = yield* accepted.head({});
+          const before = yield* accepted.head();
           yield* TestClock.adjust(100);
           const due = yield* Projection.run(timer);
           expect(due).toMatchObject({ units: 1, items: 0 });
           expect(due.wakeAt).toEqual(Option.some(200));
-          expect(yield* accepted.head({})).toEqual(before);
+          expect(yield* accepted.head()).toEqual(before);
         }),
     );
   },

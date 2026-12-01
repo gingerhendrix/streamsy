@@ -63,7 +63,8 @@ const snapshotRead = Effect.fn("Yjs.snapshotRead")(function* (document: string, 
   const snapshots = yield* Snapshots;
 
   const { items } = yield* snapshots
-    .collect(params.value)
+    .at(params.value)
+    .collect()
     .pipe(Effect.catchTag("StreamNotFound", () => Effect.fail(snapshotNotFound())));
 
   // Upstream uses the next sequence position; this still precedes the next Streamsy update.
@@ -92,7 +93,7 @@ const readUpdates = Effect.fn("Yjs.readUpdates")(function* (
 
 const createDocument = Effect.fn("Yjs.createDocument")(function* (document: string) {
   const updates = yield* Updates;
-  const result = yield* updates.create({ document });
+  const result = yield* updates.at({ document }).create();
   yield* createAwareness(document, "default");
 
   return HttpServerResponse.empty({ status: CreateResult.$is("Created")(result) ? 201 : 200 });
@@ -118,24 +119,31 @@ const removeDocument = Effect.fn("Yjs.removeDocument")(function* (document: stri
   const index = yield* AwarenessIndex;
 
   yield* updates
-    .remove({ document })
+    .at({ document })
+    .remove()
     .pipe(Effect.catchTag("StreamNotFound", () => Effect.fail(missingDocument())));
   const { state } = yield* Projection.read(compaction.at({ document }));
 
   if (state.snapshot !== undefined)
     yield* snapshots
-      .remove({ document, offset: state.snapshot })
+      .at({ document, offset: state.snapshot })
+      .remove()
       .pipe(Effect.catchTag("StreamNotFound", () => Effect.void));
 
   const named = yield* index
-    .collect({ document })
+    .at({ document })
+    .collect()
     .pipe(Effect.catchTag("StreamNotFound", () => Effect.succeed({ items: [] })));
 
   for (const name of ["default", ...Array.map(named.items, (entry) => entry.name)])
     yield* awareness
-      .remove({ document, name })
+      .at({ document, name })
+      .remove()
       .pipe(Effect.catchTag("StreamNotFound", () => Effect.void));
-  yield* index.remove({ document }).pipe(Effect.catchTag("StreamNotFound", () => Effect.void));
+  yield* index
+    .at({ document })
+    .remove()
+    .pipe(Effect.catchTag("StreamNotFound", () => Effect.void));
   yield* Projection.forget(compaction.at({ document }));
 
   return HttpServerResponse.empty({ status: 204 });

@@ -36,24 +36,18 @@ class Source extends Streamsy.json<Source>()("RemoteTriggers/Source", "source/:i
   schema: Schema.String,
 }) {}
 
-class Frontier extends Streamsy.frontierStream<Frontier>()("RemoteTriggers/Frontier", "wake", {
-  params: {},
-}) {}
+class Frontier extends Streamsy.frontierStream<Frontier>()("RemoteTriggers/Frontier", "wake", {}) {}
 
 class OtherFrontier extends Streamsy.frontierStream<OtherFrontier>()(
   "RemoteTriggers/OtherFrontier",
   "other-wake",
-  {
-    params: {},
-  },
+  {},
 ) {}
 
 class LocalFrontier extends Streamsy.frontierStream<LocalFrontier>()(
   "RemoteTriggers/LocalFrontier",
   "local-wake",
-  {
-    params: {},
-  },
+  {},
 ) {}
 
 const remote = MemoryStorage.layerProtocol({ readLimit: 1 });
@@ -71,8 +65,8 @@ const host = (local: Layer.Layer<Layer.Success<ReturnType<typeof memoryHost>>, S
 const source = (id: string) =>
   Effect.gen(function* () {
     const service = yield* Source;
-    yield* service.create({ id });
-    yield* service.append({ id }, [id]);
+    yield* service.at({ id }).create();
+    yield* service.at({ id }).append([id]);
   });
 
 const request = (id: string, wake: typeof Frontier | typeof OtherFrontier = Frontier) =>
@@ -177,7 +171,7 @@ for (const [label, local] of [
           yield* source("first");
           yield* source("second");
           const wake = yield* Frontier;
-          yield* wake.create({});
+          yield* wake.create();
           const seen: Array<string> = [];
           const projection = declaration(`restart-${durable}`, seen);
           const parked = yield* Deferred.make<void>();
@@ -276,7 +270,7 @@ for (const [label, local] of [
 
   it.effect(`${label}: process attachment drains all remote pages into bindings`, () =>
     Effect.gen(function* () {
-      yield* (yield* Frontier).create({});
+      yield* (yield* Frontier).create();
 
       for (const id of ["one", "two", "three"]) {
         yield* source(id);
@@ -300,7 +294,7 @@ for (const [label, local] of [
   it.effect(`${label}: rescan waits for an in-flight remote page and persists zero`, () =>
     Effect.gen(function* () {
       const wake = yield* Frontier;
-      yield* wake.create({});
+      yield* wake.create();
       yield* request("one");
       const entered = yield* Deferred.make<void>();
       const release = yield* Deferred.make<void>();
@@ -344,7 +338,7 @@ for (const [label, local] of [
     () =>
       Effect.gen(function* () {
         const wake = yield* Frontier;
-        yield* wake.create({});
+        yield* wake.create();
         const offsets: Array<string> = [];
 
         for (const id of ["one", "two", "three"]) offsets.push((yield* request(id)).offset);
@@ -401,7 +395,7 @@ for (const [label, local] of [
   it.effect(`${label}: a failed cursor commit rolls back remote marks and reloads the cursor`, () =>
     Effect.gen(function* () {
       const wake = yield* Frontier;
-      yield* wake.create({});
+      yield* wake.create();
       const appended = yield* request("atomic");
       const records = yield* currentRecords;
       const marks = yield* currentMarks;
@@ -456,7 +450,7 @@ const it = {
     () =>
       Effect.gen(function* () {
         const wake = yield* Frontier;
-        yield* wake.create({});
+        yield* wake.create();
         yield* source("remote");
         yield* request("remote");
         const seen: Array<string> = [];
@@ -534,7 +528,7 @@ const it = {
         Option.isSome((yield* eventually(status, (s) => Option.isSome(s.lastPassAt))).lastPassAt),
       ).toBe(true);
       expect((yield* status).failures).toBe(0);
-      yield* (yield* Frontier).create({});
+      yield* (yield* Frontier).create();
       yield* request("new");
       yield* TestClock.adjust("10 millis");
       expect(
@@ -552,8 +546,8 @@ const it = {
       () =>
         Effect.gen(function* () {
           const wake = yield* Frontier;
-          yield* wake.create({});
-          yield* (yield* OtherFrontier).create({});
+          yield* wake.create();
+          yield* (yield* OtherFrontier).create();
           yield* source("broken");
           yield* source("healthy");
           yield* request("broken");
@@ -630,8 +624,8 @@ const it = {
     () =>
       Effect.gen(function* () {
         const wake = yield* Frontier;
-        yield* wake.create({});
-        yield* (yield* OtherFrontier).create({});
+        yield* wake.create();
+        yield* (yield* OtherFrontier).create();
         yield* request("one");
         yield* request("two", OtherFrontier);
         const marks = yield* currentMarks;

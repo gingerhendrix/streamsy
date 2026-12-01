@@ -28,7 +28,6 @@ layer(host)((it) => {
 
       const projection = Projection.mapAccum({
         id: "ordered",
-        params: {},
         inputs: { input },
         outputs,
         commit: Commit.producer,
@@ -37,7 +36,7 @@ layer(host)((it) => {
           previous + item,
           { output: [previous, previous + item] },
         ],
-      }).at({});
+      }).singleton;
 
       yield* Projection.run(projection);
       expect(yield* readAll(output)).toEqual([0, 1, 1, 3, 3, 6]);
@@ -54,13 +53,12 @@ const emitLog = (split: boolean) =>
 
     const projection = Projection.emit({
       id: "split",
-      params: {},
       inputs: { input },
       outputs,
       commit: Commit.producer,
       emit: ({ item }) =>
         item === 0 ? {} : item % 2 === 0 ? { output: [item, item * 10] } : { other: [item] },
-    }).at({});
+    }).singleton;
 
     yield* Streams.append(input, [0, 1, 2]);
 
@@ -100,13 +98,12 @@ layer(host)((it) => {
 
       const projection = Projection.emit({
         id: "invalid",
-        params: {},
         inputs: { input },
         outputs,
         commit: Commit.producer,
         // @ts-expect-error exercise the runtime check for untyped callers
         emit: () => ({ output: [], unexpected: [1] }),
-      }).at({});
+      }).singleton;
 
       // The handler type allows only declared outputs, so an extra key is a defect.
       const exit = yield* Projection.run(projection).pipe(Effect.exit);

@@ -42,9 +42,9 @@ const seed = (workspace: string) =>
   Effect.gen(function* () {
     const facts = yield* Facts;
 
-    yield* facts.create({ workspace });
+    yield* facts.at({ workspace }).create();
 
-    return yield* facts.append({ workspace }, [first, second]);
+    return yield* facts.at({ workspace }).append([first, second]);
   });
 
 // Widen both commits to the services of either.
@@ -77,7 +77,7 @@ for (const commit of commits) {
         const before = yield* wire.read(oldId, { offset: ZERO_OFFSET });
         yield* Projection.run(two);
         expect((yield* Projection.run(two)).units).toBe(0);
-        expect((yield* (yield* Numbers).collect({ ...params, rev: 2 })).items).toEqual([3, 5]);
+        expect((yield* (yield* Numbers).at({ ...params, rev: 2 }).collect()).items).toEqual([3, 5]);
         expect(yield* wire.read(oldId, { offset: ZERO_OFFSET })).toEqual(before);
       }),
     );
@@ -128,8 +128,8 @@ for (const commit of commits) {
       Effect.gen(function* () {
         const params = { workspace: "accepted" };
         const facts = yield* Facts;
-        yield* facts.create(params);
-        const firstWrite = yield* facts.append(params, [first]);
+        yield* facts.at(params).create();
+        const firstWrite = yield* facts.at(params).append([first]);
         const one = numbers(commit, 1).at(params);
         const two = numbers(commit, 2).at(params);
         const old = { ...params, epoch: 1 };
@@ -140,21 +140,21 @@ for (const commit of commits) {
         yield* Projection.run(one);
         yield* Projection.createOutputs(two);
 
-        const waiting = yield* Streamsy.awaitFrontier(Accepted, next, {
+        const waiting = yield* Streamsy.awaitFrontier((yield* Accepted).at(next), {
           stream,
           offset: firstWrite.offset,
         }).pipe(Effect.forkChild({ startImmediately: true }));
 
         expect(waiting.pollUnsafe()).toBeUndefined();
-        expect((yield* wake.collect(next)).items).toEqual([]);
+        expect((yield* wake.at(next).collect()).items).toEqual([]);
 
-        const secondWrite = yield* facts.append(params, [second]);
+        const secondWrite = yield* facts.at(params).append([second]);
         yield* Projection.run(two);
         yield* Fiber.join(waiting);
-        expect((yield* wake.collect(old)).items).toMatchObject([
+        expect((yield* wake.at(old).collect()).items).toMatchObject([
           { value: { stream, offset: firstWrite.offset } },
         ]);
-        expect((yield* wake.collect(next)).items).toMatchObject([
+        expect((yield* wake.at(next).collect()).items).toMatchObject([
           { value: { stream, offset: secondWrite.offset } },
         ]);
       }),
@@ -179,7 +179,7 @@ for (const commit of commits) {
         const target = yield* Numbers;
         const phase = commit === Commit.transaction ? "process" : "pin";
 
-        yield* target.create(address);
+        yield* target.at(address).create();
         yield* Projection.run(bound);
         yield* Projection.forget(bound);
         expect(yield* Projection.follow(bound).pipe(Stream.runDrain, Effect.flip)).toMatchObject({
@@ -188,9 +188,9 @@ for (const commit of commits) {
           isRetryable: false,
         });
         expect((yield* commit.load(bound)).record).toEqual(Option.none());
-        expect((yield* target.collect(address)).items).toEqual([3, 5]);
+        expect((yield* target.at(address).collect()).items).toEqual([3, 5]);
         yield* Projection.run(build("g1-shared", true));
-        expect((yield* target.collect(address)).items).toEqual([3, 5, 3, 5]);
+        expect((yield* target.at(address).collect()).items).toEqual([3, 5, 3, 5]);
       }),
     );
 
@@ -204,16 +204,16 @@ for (const commit of commits) {
         const oldOutput = { ...params, rev: 1 };
         const oldAccepted = { ...params, epoch: 1 };
 
-        yield* facts.create(params);
-        yield* facts.append(params, [first]);
+        yield* facts.at(params).create();
+        yield* facts.at(params).append([first]);
         yield* Projection.run(bound);
 
-        const acceptedBefore = (yield* wake.collect(oldAccepted)).items;
+        const acceptedBefore = (yield* wake.at(oldAccepted).collect()).items;
         expect(acceptedBefore).toHaveLength(1);
-        expect((yield* target.collect(oldOutput)).items).toEqual([3]);
+        expect((yield* target.at(oldOutput).collect()).items).toEqual([3]);
         expect(Option.isSome((yield* commit.load(bound)).record)).toBe(true);
 
-        yield* facts.remove(params);
+        yield* facts.at(params).remove();
         expect(yield* Projection.run(bound)).toMatchObject({
           status: "source-closed",
           units: 1,
@@ -221,8 +221,8 @@ for (const commit of commits) {
         });
         expect((yield* commit.load(bound)).record).toEqual(Option.none());
 
-        yield* facts.create(params);
-        const appended = yield* facts.append(params, [second]);
+        yield* facts.at(params).create();
+        const appended = yield* facts.at(params).append([second]);
 
         expect(yield* Projection.run(bound).pipe(Effect.flip)).toMatchObject({
           phase: commit === Commit.transaction ? "process" : "pin",
@@ -232,12 +232,12 @@ for (const commit of commits) {
         expect((yield* commit.load(bound)).record).toEqual(Option.none());
 
         expect((yield* Projection.run(numbers(commit, 2).at(params))).items).toBe(1);
-        expect((yield* target.collect({ ...params, rev: 2 })).items).toEqual([5]);
-        expect((yield* wake.collect({ ...params, epoch: 2 })).items).toMatchObject([
+        expect((yield* target.at({ ...params, rev: 2 }).collect()).items).toEqual([5]);
+        expect((yield* wake.at({ ...params, epoch: 2 }).collect()).items).toMatchObject([
           { value: { stream: Facts.at(params).id, offset: appended.offset } },
         ]);
-        expect((yield* target.collect(oldOutput)).items).toEqual([3]);
-        expect((yield* wake.collect(oldAccepted)).items).toEqual(acceptedBefore);
+        expect((yield* target.at(oldOutput).collect()).items).toEqual([3]);
+        expect((yield* wake.at(oldAccepted).collect()).items).toEqual(acceptedBefore);
       }),
     );
 
@@ -259,30 +259,35 @@ for (const commit of commits) {
 
         const address = { ...params, rev: 1 };
         const frontierParams = { ...params, epoch: 1 };
-        yield* facts.create(params);
+        yield* facts.at(params).create();
         expect((yield* Projection.run(bound)).units).toBe(0);
         expect((yield* commit.load(bound)).record).toEqual(Option.none());
-        expect(yield* target.head(address).pipe(Effect.flip)).toMatchObject({
+        expect(yield* target.at(address).head().pipe(Effect.flip)).toMatchObject({
           _tag: "StreamNotFound",
         });
-        expect(yield* wake.head(frontierParams).pipe(Effect.flip)).toMatchObject({
+        expect(yield* wake.at(frontierParams).head().pipe(Effect.flip)).toMatchObject({
           _tag: "StreamNotFound",
         });
 
-        yield* facts.append(params, [first]);
+        yield* facts.at(params).append([first]);
         yield* Projection.run(bound);
 
         if (commit === Commit.producer)
-          expect(yield* target.head(address).pipe(Effect.flip)).toMatchObject({
+          expect(yield* target.at(address).head().pipe(Effect.flip)).toMatchObject({
             _tag: "StreamNotFound",
           });
-        else expect((yield* target.head(address)).nextOffset).toBe(ZERO_OFFSET);
+        else expect((yield* target.at(address).head()).nextOffset).toBe(ZERO_OFFSET);
 
         yield* Projection.createOutputs(bound);
         yield* Projection.createOutputs(bound);
-        expect((yield* target.head(address)).nextOffset).toBe(ZERO_OFFSET);
-        expect((yield* wake.collect(frontierParams)).items).toHaveLength(1);
-        expect(yield* target.head({ ...params, rev: 9 }).pipe(Effect.flip)).toMatchObject({
+        expect((yield* target.at(address).head()).nextOffset).toBe(ZERO_OFFSET);
+        expect((yield* wake.at(frontierParams).collect()).items).toHaveLength(1);
+        expect(
+          yield* target
+            .at({ ...params, rev: 9 })
+            .head()
+            .pipe(Effect.flip),
+        ).toMatchObject({
           _tag: "StreamNotFound",
         });
       }),
@@ -294,15 +299,17 @@ for (const commit of commits) {
         const bound = numbers(commit, 2).at(params);
         yield* Projection.createOutputs(bound);
         yield* Projection.createOutputs(bound);
-        expect((yield* (yield* Numbers).head({ ...params, rev: 2 })).nextOffset).toBe(ZERO_OFFSET);
-        expect((yield* (yield* Accepted).head({ ...params, epoch: 2 })).nextOffset).toBe(
+        expect((yield* (yield* Numbers).at({ ...params, rev: 2 }).head()).nextOffset).toBe(
+          ZERO_OFFSET,
+        );
+        expect((yield* (yield* Accepted).at({ ...params, epoch: 2 }).head()).nextOffset).toBe(
           ZERO_OFFSET,
         );
         expect((yield* commit.load(bound)).record).toEqual(Option.none());
 
         yield* seed(params.workspace);
         yield* Projection.run(bound);
-        expect((yield* (yield* Numbers).collect({ ...params, rev: 2 })).items).toEqual([3, 5]);
+        expect((yield* (yield* Numbers).at({ ...params, rev: 2 }).collect()).items).toEqual([3, 5]);
       }),
     );
   });
@@ -315,8 +322,8 @@ layer(host)((it) => {
       Effect.gen(function* () {
         const params = { workspace: "fold" };
         const facts = yield* Facts;
-        yield* facts.create(params);
-        yield* facts.append(params, [first]);
+        yield* facts.at(params).create();
+        yield* facts.at(params).append([first]);
         yield* StateTable.migrate;
         const one = sums(1).at(params);
         const two = sums(2).at(params);
@@ -326,7 +333,7 @@ layer(host)((it) => {
         const oldId = Rows.at(old).id;
 
         yield* Projection.run(one);
-        yield* facts.append(params, [first]);
+        yield* facts.at(params).append([first]);
         yield* Projection.run(one);
         const before = yield* rows.wire.read(oldId, { offset: ZERO_OFFSET });
         yield* Projection.run(two);
@@ -336,13 +343,15 @@ layer(host)((it) => {
         expect((yield* table.at(next).get("sum", "a")).value).toEqual({ id: "a", count: 6 });
         expect(yield* rows.wire.read(oldId, { offset: ZERO_OFFSET })).toEqual(before);
 
-        yield* rows.remove(next);
-        yield* facts.append(params, [second]);
+        yield* rows.at(next).remove();
+        yield* facts.at(params).append([second]);
         expect(yield* Projection.run(two).pipe(Effect.flip)).toMatchObject({
           phase: "process",
           reason: { _tag: "OutputRejected" },
         });
-        expect(yield* rows.head(next).pipe(Effect.flip)).toMatchObject({ _tag: "StreamNotFound" });
+        expect(yield* rows.at(next).head().pipe(Effect.flip)).toMatchObject({
+          _tag: "StreamNotFound",
+        });
       }),
   );
 
@@ -367,8 +376,8 @@ layer(host)((it) => {
         frontier: accepted,
         process: () =>
           Effect.gen(function* () {
-            expect((yield* target.head(address)).nextOffset).toBe(ZERO_OFFSET);
-            expect((yield* wake.head(frontierParams)).nextOffset).toBe(ZERO_OFFSET);
+            expect((yield* target.at(address).head()).nextOffset).toBe(ZERO_OFFSET);
+            expect((yield* wake.at(frontierParams).head()).nextOffset).toBe(ZERO_OFFSET);
             inside = true;
 
             return yield* Effect.fail(failedHandler);
@@ -377,15 +386,15 @@ layer(host)((it) => {
 
       expect(yield* Projection.run(process).pipe(Effect.flip)).toBe(failedHandler);
       expect(inside).toBe(true);
-      expect(yield* target.head(address).pipe(Effect.flip)).toMatchObject({
+      expect(yield* target.at(address).head().pipe(Effect.flip)).toMatchObject({
         _tag: "StreamNotFound",
       });
-      expect(yield* wake.head(frontierParams).pipe(Effect.flip)).toMatchObject({
+      expect(yield* wake.at(frontierParams).head().pipe(Effect.flip)).toMatchObject({
         _tag: "StreamNotFound",
       });
       expect((yield* transaction.load(bound)).record).toEqual(Option.none());
       yield* Projection.run(numbers(transaction, 2).at(params));
-      expect((yield* target.collect(address)).items).toEqual([3, 5]);
+      expect((yield* target.at(address).collect()).items).toEqual([3, 5]);
     }),
   );
 
@@ -420,10 +429,10 @@ layer(host)((it) => {
       );
 
       expect(result._tag).toBe("Failure");
-      expect((yield* target.collect(address)).items).toEqual([3, 5]);
+      expect((yield* target.at(address).collect()).items).toEqual([3, 5]);
       yield* Projection.run(bound);
-      expect((yield* target.collect(address)).items).toEqual([3, 5]);
-      expect((yield* wake.collect({ ...params, epoch: 2 })).items).toHaveLength(1);
+      expect((yield* target.at(address).collect()).items).toEqual([3, 5]);
+      expect((yield* wake.at({ ...params, epoch: 2 }).collect()).items).toHaveLength(1);
     }),
   );
 
@@ -451,9 +460,9 @@ layer(host)((it) => {
         ),
       ).toBe(failedPin);
       expect((yield* store.load(bound)).record).toEqual(Option.none());
-      expect((yield* target.head(address)).nextOffset).toBe(ZERO_OFFSET);
+      expect((yield* target.at(address).head()).nextOffset).toBe(ZERO_OFFSET);
       yield* Projection.run(bound);
-      expect((yield* target.collect(address)).items).toEqual([3, 5]);
+      expect((yield* target.at(address).collect()).items).toEqual([3, 5]);
     }),
   );
 
@@ -472,20 +481,20 @@ layer(host)((it) => {
         emit: ({ item }) => ({ numbers: item.id === "a" ? [] : [item.n] }),
       }).at(params);
 
-      yield* facts.create(params);
-      yield* facts.append(params, [first]);
+      yield* facts.at(params).create();
+      yield* facts.at(params).append([first]);
       yield* Projection.run(bound);
       expect(Option.isSome((yield* Commit.producer.load(bound)).record)).toBe(true);
 
-      yield* target.create(address);
-      yield* target.append(address, [100]);
-      yield* facts.append(params, [second]);
+      yield* target.at(address).create();
+      yield* target.at(address).append([100]);
+      yield* facts.at(params).append([second]);
       expect(yield* Projection.run(bound).pipe(Effect.flip)).toMatchObject({
         phase: "pin",
         reason: { _tag: "OutputRejected" },
         isRetryable: false,
       });
-      expect((yield* target.collect(address)).items).toEqual([100]);
+      expect((yield* target.at(address).collect()).items).toEqual([100]);
     }),
   );
 });
@@ -525,7 +534,7 @@ layer(withFamilies(layerSqlite(), Facts, Legacy, Numbers))((it) => {
         phase: "process",
         reason: { _tag: "OutputRejected" },
       });
-      expect(yield* (yield* Legacy).head(params).pipe(Effect.flip)).toMatchObject({
+      expect(yield* (yield* Legacy).at(params).head().pipe(Effect.flip)).toMatchObject({
         _tag: "StreamNotFound",
       });
     }),

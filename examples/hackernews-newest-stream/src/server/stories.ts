@@ -4,10 +4,10 @@ import { HackerNewsStory } from "../state-schema.ts";
 export class HackerNewsStories extends Streamsy.state<HackerNewsStories>()(
   "HackerNews/Stories",
   "hackernews/newest",
-  { params: {}, collections: { "hn-story": { schema: HackerNewsStory, key: "id" } } },
+  { collections: { "hn-story": { schema: HackerNewsStory, key: "id" } } },
 ) {}
 
-export const storiesAddress = HackerNewsStories.at({});
+export const storiesAddress = HackerNewsStories.singleton;
 
 export type StoryChange = DurableState.Change<typeof storiesAddress.collections>;
 

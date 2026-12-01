@@ -62,20 +62,20 @@ export const layoutBinding = layoutCircuit.at(layoutParams);
 
 const outputParams = { ...layoutParams, generation: layoutBinding.generation };
 
-export const layoutOutput = Effect.flatMap(Output, (stream) => stream.collect(outputParams));
+export const layoutOutput = Effect.flatMap(Output, (stream) => stream.at(outputParams).collect());
 
-export const layoutHead = Effect.flatMap(Output, (stream) => stream.head(outputParams));
+export const layoutHead = Effect.flatMap(Output, (stream) => stream.at(outputParams).head());
 
 export const startLayout = Effect.gen(function* () {
   yield* View.migrate;
-  yield* (yield* Source).create(layoutParams);
+  yield* (yield* Source).at(layoutParams).create();
 });
 
 const appendLayout = (
   changes: Array.NonEmptyReadonlyArray<DurableState.Entry<typeof Source.collections>>,
 ) =>
   Effect.flatMap(Source, (source) =>
-    source.append(layoutParams, DurableState.changes(Source, changes)),
+    source.at(layoutParams).append(DurableState.changes(Source, changes)),
   );
 
 export const editLayout = appendLayout([

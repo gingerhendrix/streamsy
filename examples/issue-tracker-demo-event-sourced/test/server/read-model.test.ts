@@ -91,12 +91,17 @@ it.live("the projection writes the base app's rows to the State stream, once", (
   Effect.gen(function* () {
     const { first, again, state } = yield* Effect.gen(function* () {
       const events = yield* WorkspaceEvents;
-      yield* events.create({ workspaceId });
-      yield* (yield* Workspaces).create({ workspaceId });
-      yield* events.append({ workspaceId }, [...mainWorkspaceSeed(stamp("seed")), created]);
-      yield* events.append({ workspaceId }, [
+      yield* events.at({ workspaceId }).create();
+      yield* (yield* Workspaces).at({ workspaceId }).create();
+      yield* events.at({ workspaceId }).append([...mainWorkspaceSeed(stamp("seed")), created]);
+      yield* events.at({ workspaceId }).append([
         IssueRenamed.make({ issueId: "issue_a", title: "Second", at: later, txid: editTxid }),
-        IssueStatusChanged.make({ issueId: "issue_a", status: "done", at: later, txid: editTxid }),
+        IssueStatusChanged.make({
+          issueId: "issue_a",
+          status: "done",
+          at: later,
+          txid: editTxid,
+        }),
       ]);
       const rows = readModel.at({ workspaceId });
       yield* Projection.run(rows);

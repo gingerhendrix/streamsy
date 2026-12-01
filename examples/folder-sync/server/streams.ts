@@ -10,7 +10,6 @@ export const Folder = Schema.Struct({ folderId: FolderId, title: Identifier });
 export type Folder = typeof Folder.Type;
 
 export class Folders extends Streamsy.state<Folders>()("FolderSync/Folders", "folders", {
-  params: {},
   collections: { folder: { schema: Folder, key: "folderId" } },
 }) {}
 
@@ -23,9 +22,7 @@ export class Files extends Streamsy.state<Files>()("FolderSync/Files", "folders/
 export class FolderFrontier extends Streamsy.frontierStream<FolderFrontier>()(
   "FolderSync/FolderFrontier",
   "wake",
-  {
-    params: {},
-  },
+  {},
 ) {}
 
 export type FileChange = DurableState.CollectionsChange<typeof Files.collections>;

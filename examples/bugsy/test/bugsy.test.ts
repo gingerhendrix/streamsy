@@ -55,7 +55,7 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
             yield* createInputs("live");
             const events = yield* Events;
             // A fact appended outside `transact`: the next command must see it.
-            yield* events.append({ workspaceId: "live" }, [created]);
+            yield* events.at({ workspaceId: "live" }).append([created]);
 
             const first = yield* transact("live", {
               type: "status",
@@ -77,7 +77,9 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
               assigneeId: "ada",
               sequence: 5,
             });
-            expect(assigned.offset).toBe((yield* events.head({ workspaceId: "live" })).nextOffset);
+            expect(assigned.offset).toBe(
+              (yield* events.at({ workspaceId: "live" }).head()).nextOffset,
+            );
 
             for (const issueId of ["nope", "constructor", "toString"]) {
               const unknown = yield* Effect.flip(
@@ -109,7 +111,7 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
             });
 
             expect(named.event).toMatchObject({ status: "done", sequence: 7 });
-            const { items } = yield* events.collect({ workspaceId: "live" });
+            const { items } = yield* events.at({ workspaceId: "live" }).collect();
             expect(Array.map(items, (item) => item.eventId)).toEqual([
               "e1",
               "c1",
@@ -135,9 +137,9 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
             status: "todo",
           });
           const sql = yield* SqlClient.SqlClient;
-          yield* (yield* Events).append({ workspaceId: "live" }, [
-            { ...created, eventId: "change-2", issueId: "change-only", sequence: 1 },
-          ]);
+          yield* (yield* Events)
+            .at({ workspaceId: "live" })
+            .append([{ ...created, eventId: "change-2", issueId: "change-only", sequence: 1 }]);
           let count = 0;
 
           for (let attempt = 0; attempt < 20 && count !== 2; attempt++) {

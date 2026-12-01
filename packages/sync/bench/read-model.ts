@@ -135,7 +135,7 @@ const bench = (server: Effect.Success<ReturnType<typeof startReadModelServer>>) 
     ]);
 
     // The circuit creates the Workspaces stream in its first unit; wait for it before the client opens.
-    while (Exit.isFailure(yield* Effect.exit(server.workspaces.head({ workspaceId }))))
+    while (Exit.isFailure(yield* Effect.exit(server.workspaces.at({ workspaceId }).head())))
       yield* Effect.sleep(5);
 
     const received: number[] = [];

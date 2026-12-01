@@ -75,8 +75,8 @@ const rows = (workspace = "main") => Table.at({ workspace }).list("sum");
 const seed = (records: Array.NonEmptyReadonlyArray<Fact>, values = params) =>
   Effect.gen(function* () {
     const facts = yield* Facts;
-    yield* facts.create(values);
-    yield* facts.append(values, records);
+    yield* facts.at(values).create();
+    yield* facts.at(values).append(records);
   });
 
 const failure = new FoldByKeyError({ message: "injected failure" });
@@ -141,7 +141,7 @@ layer(host())((it) => {
         ]);
         yield* Projection.run(declaration);
         expect(order).toEqual(["b:1", "b:10", "b:3", "b:30", "a:2", "a:20"]);
-        const events = (yield* (yield* Workspace).collect(params)).items;
+        const events = (yield* (yield* Workspace).at(params).collect()).items;
         expect(events).toHaveLength(2);
         expect(
           Array.map(events, (event) => (DurableState.isChange(event) ? event.key : "control")),
@@ -164,7 +164,7 @@ layer(host())((it) => {
       const binding = sums().at(params);
       yield* Projection.run(binding);
       expect((yield* rows()).rows).toEqual([]);
-      yield* (yield* Facts).append(params, records);
+      yield* (yield* Facts).at(params).append(records);
       yield* Projection.run(binding);
       // The second unit's sync has applied the first append, and getMany read all 113 keys.
       expect(Array.map((yield* rows()).rows, (row) => row.value.count)).toEqual(
@@ -175,10 +175,10 @@ layer(host())((it) => {
         Array.makeBy(113, () => 2),
       );
       const stream = yield* Workspace;
-      const before = yield* stream.head(params);
-      yield* (yield* Facts).append(params, [{ id: "000", n: 0 }]);
+      const before = yield* stream.at(params).head();
+      yield* (yield* Facts).at(params).append([{ id: "000", n: 0 }]);
       yield* Projection.run(binding);
-      expect((yield* stream.head(params)).nextOffset).toBe(before.nextOffset);
+      expect((yield* stream.at(params).head()).nextOffset).toBe(before.nextOffset);
     }),
   );
 
@@ -208,14 +208,14 @@ layer(host())((it) => {
           { id: "b", n: 8 },
         ]);
         yield* Projection.run(binding);
-        yield* (yield* Facts).append(params, [
+        yield* (yield* Facts).at(params).append([
           { id: "a", n: -1 },
           { id: "b", n: -1 },
           { id: "b", n: 3 },
           { id: "missing", n: -1 },
         ]);
         yield* Projection.run(binding);
-        const events = (yield* (yield* Workspace).collect(params)).items;
+        const events = (yield* (yield* Workspace).at(params).collect()).items;
         expect(events).toHaveLength(4);
         expect(events[2]).toMatchObject({ key: "a", headers: { operation: "delete" } });
         yield* Projection.run(Table.at(params));
@@ -341,7 +341,7 @@ layer(host())((it) => {
     Effect.gen(function* () {
       yield* clean;
       const stream = yield* Workspace;
-      yield* stream.create(params);
+      yield* stream.at(params).create();
       yield* stream.wire.append(Workspace.at(params).id, {
         contentType: "application/json",
         data: new TextEncoder().encode(
@@ -397,14 +397,14 @@ layer(host())((it) => {
             .rows,
         ).toHaveLength(2);
         const stream = yield* Workspace;
-        const tail = (yield* stream.head(params)).nextOffset;
+        const tail = (yield* stream.at(params).head()).nextOffset;
         expect(yield* eventually(Table.at(params).offset(), (offset) => offset === tail)).toBe(
           tail,
         );
 
         const expected = DurableState.materialize(
           DurableState.materialized(Workspace.at(params)),
-          (yield* stream.collect(params)).items,
+          (yield* stream.at(params).collect()).items,
         );
 
         for (const collection of ["sum", "status"] as const)
@@ -478,16 +478,18 @@ for (const step of [
           }).at(values);
 
           if (step !== "create") {
-            yield* stream.create(values);
-            yield* stream.append(
-              values,
-              DurableState.changes(address, [DurableState.upsert("sum", { id: "a", count: 8 })]),
-            );
+            yield* stream.at(values).create();
+            yield* stream
+              .at(values)
+              .append(
+                DurableState.changes(address, [DurableState.upsert("sum", { id: "a", count: 8 })]),
+              );
             yield* sync(workspace);
-            yield* stream.append(
-              values,
-              DurableState.changes(address, [DurableState.upsert("sum", { id: "a", count: 10 })]),
-            );
+            yield* stream
+              .at(values)
+              .append(
+                DurableState.changes(address, [DurableState.upsert("sum", { id: "a", count: 10 })]),
+              );
           }
 
           yield* seed([{ id: "a", n: 5 }], values);
@@ -555,7 +557,9 @@ for (const step of [
           expect((yield* Table.at(values).get("sum", "a")).value?.count).toBe(
             step === "create" ? 5 : 15,
           );
-          expect((yield* stream.collect(values)).items).toHaveLength(step === "create" ? 1 : 3);
+          expect((yield* stream.at(values).collect()).items).toHaveLength(
+            step === "create" ? 1 : 3,
+          );
         }),
     );
   });
@@ -596,7 +600,7 @@ for (const scenario of [
           expect((yield* Table.at(values).get("sum", "counter")).value?.count).toBe(30);
         } else if (scenario === "old-runner-after-reset") {
           yield* StateTable.reset(Table.at(values));
-          yield* (yield* Facts).append(values, [{ id: "counter", n: 4 }]);
+          yield* (yield* Facts).at(values).append([{ id: "counter", n: 4 }]);
           yield* Projection.run(declaration.at(values));
           yield* sync(values.workspace);
           // Only the post-checkpoint delta remains: 30 history + 4 should have been 34.
@@ -656,10 +660,13 @@ for (const durable of [true, false]) {
           const readGood = Effect.gen(function* () {
             const stream = yield* Workspace;
 
-            return yield* stream.collect(params).pipe(
-              Effect.map((result) => result.items),
-              Effect.catchTag("StreamNotFound", () => Effect.succeed([])),
-            );
+            return yield* stream
+              .at(params)
+              .collect()
+              .pipe(
+                Effect.map((result) => result.items),
+                Effect.catchTag("StreamNotFound", () => Effect.succeed([])),
+              );
           });
 
           expect(yield* eventually(readGood, (events) => events.length === 1)).toHaveLength(1);

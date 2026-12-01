@@ -71,9 +71,9 @@ const FolderInternal = Layer.mergeAll(
       const route = yield* HttpRouter.params;
       const folderId = route["folderId"] ?? "";
 
-      const appended = yield* (yield* Files).append({ user: route["user"] ?? "", folderId }, [
-        route["item"] ?? "",
-      ]);
+      const appended = yield* (yield* Files)
+        .at({ user: route["user"] ?? "", folderId })
+        .append([route["item"] ?? ""]);
 
       return HttpServerResponse.text(appended.offset);
     }).pipe(Effect.orDie),
@@ -111,7 +111,7 @@ const createWake = HttpRouter.add(
   "/__create-wake/:user",
   Effect.gen(function* () {
     const route = yield* HttpRouter.params;
-    yield* (yield* UserFrontier).create({ user: route["user"] ?? "" });
+    yield* (yield* UserFrontier).at({ user: route["user"] ?? "" }).create();
 
     return HttpServerResponse.empty({ status: 201 });
   }).pipe(Effect.orDie),

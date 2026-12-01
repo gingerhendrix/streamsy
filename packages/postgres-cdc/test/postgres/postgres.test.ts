@@ -55,7 +55,6 @@ const Item = Schema.Struct({ id: Schema.Int, name: Schema.NullOr(Schema.String) 
 type Item = typeof Item.Type;
 
 class Slice1 extends Streamsy.state<Slice1>()("PostgresCdcTest/Slice1", "pg/slice1", {
-  params: {},
   collections: { projects: { schema: Item, key: "id" }, labels: { schema: Item, key: "id" } },
 }) {}
 
@@ -64,12 +63,10 @@ const streams = Streamsy.group(Slice1, Slots);
 const Pair = Schema.Struct({ a: Schema.Int, b: Schema.Int });
 
 class Composite extends Streamsy.state<Composite>()("PostgresCdcTest/Composite", "pg/composite", {
-  params: {},
   collections: { slice1_composite: { schema: Pair, key: "a" } },
 }) {}
 
 class OnlyProjects extends Streamsy.state<OnlyProjects>()("PostgresCdcTest/Projects", "pg/only", {
-  params: {},
   collections: { projects: { schema: Item, key: "id" } },
 }) {}
 
@@ -78,10 +75,10 @@ const options = {
   publication,
   slot,
   pageSize: 1,
-  output: Slice1.at({}),
+  output: Slice1.singleton,
 };
 
-const rawAddress = StreamAddress.json(Slice1.at({}).id, { schema: Schema.Json });
+const rawAddress = StreamAddress.json(Slice1.singleton.id, { schema: Schema.Json });
 
 const integration = describe.skipIf(!url);
 
@@ -94,7 +91,7 @@ const start = (filename: string) =>
 
 /** The output stream's decoded items. */
 const collect = Effect.gen(function* () {
-  return (yield* (yield* Slice1).collect({})).items;
+  return (yield* (yield* Slice1).collect()).items;
 });
 
 /** The output stream's items as stored JSON. */
@@ -130,13 +127,13 @@ integration("real Postgres snapshot, live changes, persistent restart and reconn
       Effect.gen(function* () {
         const db = yield* Slice1;
 
-        yield* db.follow({}).pipe(Batch.items, Stream.take(count), Stream.runDrain);
+        yield* db.follow().pipe(Batch.items, Stream.take(count), Stream.runDrain);
       }).pipe(Effect.timeout("20 seconds")),
     );
 
   const compareDatabase = async (current: ReturnType<typeof start>) => {
     const items = await current.runPromise(collect);
-    const state = DurableState.materialize(DurableState.materialized(Slice1.at({})), items);
+    const state = DurableState.materialize(DurableState.materialized(Slice1.singleton), items);
 
     for (const name of ["projects", "labels"] as const) {
       const database = (await sql.query(`SELECT * FROM ${name} ORDER BY id`)).rows;
@@ -204,7 +201,7 @@ integration("real Postgres snapshot, live changes, persistent restart and reconn
             url: options.url,
             slot,
             publication: "slice1_key_check",
-            output: Composite.at({}),
+            output: Composite.singleton,
           }),
         ),
       ).toMatchObject({
@@ -216,7 +213,7 @@ integration("real Postgres snapshot, live changes, persistent restart and reconn
             url: options.url,
             slot,
             publication: "slice1_filtered",
-            output: OnlyProjects.at({}),
+            output: OnlyProjects.singleton,
           }),
         ),
       ).toMatchObject({
@@ -384,7 +381,6 @@ class Redelivery extends Streamsy.state<Redelivery>()(
   "PostgresCdcTest/Redelivery",
   "pg/redelivery",
   {
-    params: {},
     collections: { items: { schema: Item, key: "id" } },
   },
 ) {}
@@ -393,7 +389,7 @@ const redeliveryOptions = {
   url: Redacted.make(url ?? ""),
   publication: redeliveryPublication,
   slot: redeliverySlot,
-  output: Redelivery.at({}),
+  output: Redelivery.singleton,
   tables: { items: { table: redeliveryTable } },
 };
 
@@ -514,7 +510,7 @@ integration("HTTP redelivery of a commit that Postgres sends again", () => {
       }).pipe(Effect.timeout("20 seconds"));
 
       const items = Effect.gen(function* () {
-        return (yield* (yield* Redelivery).collect({})).items;
+        return (yield* (yield* Redelivery).collect()).items;
       });
 
       const waitForItems = (count: number) =>

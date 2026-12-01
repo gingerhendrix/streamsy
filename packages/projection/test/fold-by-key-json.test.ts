@@ -8,7 +8,6 @@ import { Commit, FoldByKey, Projection, StateTable } from "@streamsy/projection"
 import { layerSqlite } from "./support/sqlite.ts";
 
 class Facts extends Streamsy.json<Facts>()("FoldJson/Facts", "fold-json-facts", {
-  params: {},
   schema: Schema.Finite,
 }) {}
 
@@ -39,7 +38,7 @@ layer(host)((it) => {
         const table = Table.at(values);
         const source = yield* Facts;
         const date = yield* Schema.decodeEffect(Schema.DateFromString)("2026-11-09T00:00:00.000Z");
-        yield* stream.create(values);
+        yield* stream.at(values).create();
         // Both "05" and "5" decode to 5. Only comparison against stored JSON sees the change.
         yield* stream.wire.append(Output.at(values).id, {
           contentType: "application/json",
@@ -56,7 +55,6 @@ layer(host)((it) => {
 
         const binding = Projection.process({
           id: "json-comparison",
-          params: {},
           inputs: { facts: Facts },
           outputs: { output: Output.at(values) },
           commit: Commit.transaction,
@@ -66,12 +64,12 @@ layer(host)((it) => {
             key: () => "a",
             fold,
           }),
-        }).at({});
+        }).singleton;
 
-        yield* source.create({});
-        yield* source.append({}, [0]);
+        yield* source.create();
+        yield* source.append([0]);
         yield* Projection.run(binding);
-        expect((yield* stream.collect(values)).items).toHaveLength(2);
+        expect((yield* stream.at(values).collect()).items).toHaveLength(2);
         yield* Effect.flatMap(StorageOwner, (owner) => owner.withTransaction(table.sync()));
         expect((yield* table.get("count", "a")).value).toEqual({ id: "a", count: 5, date });
         const sql = yield* SqlClient.SqlClient;
@@ -81,10 +79,10 @@ layer(host)((it) => {
           }>`SELECT value FROM streamsy_state_rows WHERE stream_id = ${Output.at(values).id}`)[0]
             ?.value,
         ).toBe('{"id":"a","count":"5","date":"2026-11-09T00:00:00.000Z"}');
-        const before = (yield* stream.head(values)).nextOffset;
-        yield* source.append({}, [0]);
+        const before = (yield* stream.at(values).head()).nextOffset;
+        yield* source.append([0]);
         yield* Projection.run(binding);
-        expect((yield* stream.head(values)).nextOffset).toBe(before);
+        expect((yield* stream.at(values).head()).nextOffset).toBe(before);
       }),
   );
 });

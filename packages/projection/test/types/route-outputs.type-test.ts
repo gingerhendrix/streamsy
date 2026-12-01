@@ -80,7 +80,6 @@ export type Checks = [
 
 export const fixed = Projection.emit({
   id: "fixed",
-  params: {},
   inputs: {},
   outputs: { board: Board.at({ id: "a" }) },
   commit: Commit.producer,
@@ -89,7 +88,6 @@ export const fixed = Projection.emit({
 
 Projection.emit({
   id: "missing-param",
-  params: {},
   inputs: {},
   // @ts-expect-error route params must be present in projection params
   outputs: { board: Board },

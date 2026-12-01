@@ -210,7 +210,6 @@ const typeChecks = () => {
   const date = Projection.mapAccumBatch({
     commit: Commit.producer,
     id: "date",
-    params: {},
     inputs: {},
     outputs: {},
     state: {
@@ -223,7 +222,7 @@ const typeChecks = () => {
   void Serve.value(
     // @ts-expect-error Date is not a JSON encoded value; rejected before requests
     Schema.Struct({ date: Schema.Date }),
-    Projection.read(date.at({})).pipe(Effect.map(({ state }) => state)),
+    Projection.read(date.singleton).pipe(Effect.map(({ state }) => state)),
   );
 
   const missingState = HttpRouter.toWebHandler(
@@ -268,7 +267,6 @@ const typeChecks = () => {
   const fixed = Projection.mapAccumBatch({
     commit: Commit.producer,
     id: "fixed",
-    params: {},
     inputs: { numbers: numbers.at({ seat: 42 }) },
     outputs: {
       board: board.at({ seat: 42 }),
@@ -282,7 +280,7 @@ const typeChecks = () => {
   void Serve.stream(transitions.at({ seat: 42 }));
   void Serve.value(
     Schema.Struct({ total: Schema.FiniteFromString }),
-    Projection.read(fixed.at({})).pipe(Effect.map(({ state }) => state)),
+    Projection.read(fixed.singleton).pipe(Effect.map(({ state }) => state)),
   );
 };
 

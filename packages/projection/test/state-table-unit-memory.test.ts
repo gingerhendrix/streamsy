@@ -29,9 +29,9 @@ const drop = (txid: string, id: string): Op => ({ txid, op: "drop", id, n: 0 });
 const append = (workspace: string, ops: Array.NonEmptyReadonlyArray<Op>) =>
   Effect.gen(function* () {
     const stream = yield* Ops;
-    yield* stream.create({ workspace });
+    yield* stream.at({ workspace }).create();
 
-    return yield* stream.append({ workspace }, ops);
+    return yield* stream.at({ workspace }).append(ops);
   });
 
 const progress = (workspace: string, offset: string) => {
@@ -47,7 +47,7 @@ const progress = (workspace: string, offset: string) => {
 
 const items = (workspace: string) =>
   Effect.gen(function* () {
-    return (yield* (yield* Notes).collect({ workspace })).items;
+    return (yield* (yield* Notes).at({ workspace }).collect()).items;
   });
 
 const rowsOf = (entries: ReadonlyArray<DurableState.Entry<typeof Notes.collections>>) =>
@@ -91,11 +91,9 @@ layer(host, { buildPerTest: true })((it) => {
       yield* counted;
 
       // The second unit reads the first unit's rows from the table.
-      const second = yield* (yield* Ops).append({ workspace }, [
-        add("t3", "a", 1),
-        drop("t4", "b"),
-        drop("t5", "missing"),
-      ]);
+      const second = yield* (yield* Ops)
+        .at({ workspace })
+        .append([add("t3", "a", 1), drop("t4", "b"), drop("t5", "missing")]);
 
       yield* counted;
       expect(appends).toBe(2);
@@ -135,7 +133,7 @@ layer(host, { buildPerTest: true })((it) => {
         }),
       ).at({ workspace });
 
-      const last = yield* (yield* Ops).append({ workspace }, [set("t2", "z", 0)]);
+      const last = yield* (yield* Ops).at({ workspace }).append([set("t2", "z", 0)]);
       yield* Projection.run(binding);
       expect(seen).toEqual([false, undefined, true, note("b", 5), true, undefined, 2]);
       expect((yield* items(workspace)).slice(2)).toEqual([
@@ -151,9 +149,9 @@ layer(host, { buildPerTest: true })((it) => {
       yield* append(workspace, [set("t1", "a", 1), set("t1", "b", 1)]);
       yield* Projection.run(notes().at({ workspace }));
       // A second unit syncs the first unit's rows into the table and commits them.
-      yield* (yield* Ops).append({ workspace }, [set("t2", "c", 1)]);
+      yield* (yield* Ops).at({ workspace }).append([set("t2", "c", 1)]);
       yield* Projection.run(notes().at({ workspace }));
-      yield* (yield* Ops).append({ workspace }, [add("t3", "a", 1), drop("t4", "b")]);
+      yield* (yield* Ops).at({ workspace }).append([add("t3", "a", 1), drop("t4", "b")]);
       const checkpoints = yield* CheckpointStore;
       const table = Table.at({ workspace });
       let broken = true;
@@ -224,7 +222,7 @@ layer(host, { buildPerTest: true })((it) => {
           _tag: "ProjectionFault",
           reason: { _tag: "UnsupportedComposition" },
         });
-      expect(yield* (yield* Notes).head({ workspace }).pipe(Effect.flip)).toMatchObject({
+      expect(yield* (yield* Notes).at({ workspace }).head().pipe(Effect.flip)).toMatchObject({
         _tag: "StreamNotFound",
       });
     }),

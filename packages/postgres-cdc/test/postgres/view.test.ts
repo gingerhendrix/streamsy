@@ -45,7 +45,7 @@ const Stored = Schema.Array(
   }),
 );
 
-const rawAddress = StreamAddress.json(AppDb.at({}).id, { schema: Schema.Json });
+const rawAddress = StreamAddress.json(AppDb.singleton.id, { schema: Schema.Json });
 
 it.skipIf(!logicalUrl)(
   "a View over the connector output follows snapshot, live changes, key moves, deletes and TRUNCATE",
@@ -72,7 +72,7 @@ it.skipIf(!logicalUrl)(
       publication,
       slot,
       pageSize: 2,
-      output: AppDb.at({}),
+      output: AppDb.singleton,
       tables: { projects: { table: projectsTable }, tasks: { table: tasksTable } },
     });
 
@@ -125,7 +125,7 @@ it.skipIf(!logicalUrl)(
 
           if (status.state === "failed") throw new Error(Option.getOrThrow(status.failure).message);
 
-          const live = yield* reader.at({});
+          const live = yield* reader.singleton;
           yield* live.caughtUp;
 
           const counts = live.snapshot.pipe(

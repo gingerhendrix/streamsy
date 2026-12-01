@@ -30,21 +30,22 @@ const nonEmpty = <A>(rows: ReadonlyArray<A>) =>
 /** Loads the recording and the catalog, then checks the SQL rows of the catalog. */
 const produce = Effect.gen(function* () {
   yield* createInputs("acme");
-  yield* (yield* Events).append(
-    { workspaceId: "acme" },
-    yield* Schema.decodeUnknownEffect(Schema.NonEmptyArray(IssueEvent))(recording.issueEvents),
-  );
-  yield* (yield* LabelEvents).append(
-    { workspaceId: "acme" },
-    yield* Schema.decodeUnknownEffect(Schema.NonEmptyArray(IssueLabelEvent))(
-      recording.issueLabelEvents,
-    ),
-  );
+  yield* (yield* Events)
+    .at({ workspaceId: "acme" })
+    .append(
+      yield* Schema.decodeUnknownEffect(Schema.NonEmptyArray(IssueEvent))(recording.issueEvents),
+    );
+  yield* (yield* LabelEvents)
+    .at({ workspaceId: "acme" })
+    .append(
+      yield* Schema.decodeUnknownEffect(Schema.NonEmptyArray(IssueLabelEvent))(
+        recording.issueLabelEvents,
+      ),
+    );
   const projectRef = Projects.at({ workspaceId: "acme" });
   const userRef = Users.at({ workspaceId: "acme" });
   const labelRef = Labels.at({ workspaceId: "acme" });
-  yield* (yield* Projects).append(
-    { workspaceId: "acme" },
+  yield* (yield* Projects).at({ workspaceId: "acme" }).append(
     DurableState.changes(
       projectRef,
       Array.map(yield* nonEmpty(recording.catalog.projects), (row) =>
@@ -53,8 +54,7 @@ const produce = Effect.gen(function* () {
       { offset: ZERO_OFFSET },
     ),
   );
-  yield* (yield* Users).append(
-    { workspaceId: "acme" },
+  yield* (yield* Users).at({ workspaceId: "acme" }).append(
     DurableState.changes(
       userRef,
       Array.map(yield* nonEmpty(recording.catalog.users), (row) =>
@@ -63,8 +63,7 @@ const produce = Effect.gen(function* () {
       { offset: ZERO_OFFSET },
     ),
   );
-  yield* (yield* Labels).append(
-    { workspaceId: "acme" },
+  yield* (yield* Labels).at({ workspaceId: "acme" }).append(
     DurableState.changes(
       labelRef,
       Array.map(yield* nonEmpty(recording.catalog.labels), (row) =>

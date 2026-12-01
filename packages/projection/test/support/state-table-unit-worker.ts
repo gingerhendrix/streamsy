@@ -46,23 +46,21 @@ export class UnitObject {
             yield* StateTable.migrate;
             const values = { workspace: "workerd" };
             const ops = yield* Ops;
-            yield* ops.create(values);
+            yield* ops.at(values).create();
             const keys = Array.makeBy(113, (index) => String(index).padStart(3, "0"));
-            yield* ops.append(
-              values,
-              Array.map(keys, (id) => ({ txid: "t1", op: "set" as const, id, n: 1 })),
-            );
+            yield* ops
+              .at(values)
+              .append(Array.map(keys, (id) => ({ txid: "t1", op: "set" as const, id, n: 1 })));
             const binding = notes().at(values);
             yield* Projection.run(binding);
             // A second unit loads the previous rows in three chunks: 50, 50 and 13 keys.
-            yield* ops.append(
-              values,
-              Array.map(keys, (id) => ({ txid: "t2", op: "add" as const, id, n: 1 })),
-            );
+            yield* ops
+              .at(values)
+              .append(Array.map(keys, (id) => ({ txid: "t2", op: "add" as const, id, n: 1 })));
             yield* Projection.run(binding);
             yield* Projection.run(Table.at(values));
             const rows = (yield* Table.at(values).list("note")).rows;
-            const output = yield* (yield* Notes).read(values).pipe(Stream.runCollect);
+            const output = yield* (yield* Notes).at(values).read().pipe(Stream.runCollect);
 
             return Response.json({
               rows: Array.map(rows, (row) => ({ id: row.value.id, count: row.value.count })),

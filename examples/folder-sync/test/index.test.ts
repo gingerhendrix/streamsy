@@ -101,7 +101,7 @@ layer(graph, { excludeTestServices: true })((it) => {
       const wake = yield* FolderFrontier;
 
       const present = wake
-        .collect({})
+        .collect()
         .pipe(
           Effect.map(({ items }) =>
             DurableState.materialize(
@@ -112,7 +112,7 @@ layer(graph, { excludeTestServices: true })((it) => {
         );
 
       yield* until(present, (value) => value);
-      yield* files.remove({ folderId: "deleted-index" });
+      yield* files.at({ folderId: "deleted-index" }).remove();
       yield* until(index.list({ folder: "deleted-index" }), (rows) => rows.length === 0);
       yield* until(present, (value) => !value);
       yield* until(

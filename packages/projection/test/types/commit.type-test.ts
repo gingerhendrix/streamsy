@@ -20,7 +20,6 @@ class Extra extends Context.Service<Extra, {}>()("commit-types/Extra") {}
 class Audit extends Context.Service<Audit, {}>()("commit-types/Audit") {}
 
 class Input extends Streamsy.json<Input>()("commit-types/Input", "commit-types/input", {
-  params: {},
   schema: Schema.Finite,
 }) {}
 
@@ -40,7 +39,7 @@ const process = Projection.process({
       yield* sql.unsafe("SELECT 1");
     }),
   ),
-}).at({});
+}).singleton;
 
 const run = Projection.run(process);
 
@@ -57,11 +56,10 @@ const compensated = Projection.run({ ...process, commit: compensation });
 
 const folded = Projection.fold({
   id: "fold",
-  params: {},
   inputs: { input: Input },
   state: { schema: Schema.Finite, initial: 0 },
   fold: (state, { item }) => state + item,
-}).at({});
+}).singleton;
 
 const foldRun = Projection.run(folded);
 
@@ -181,11 +179,10 @@ void missingBucket;
 
 const hostProcess = Projection.process({
   id: "sql-host-required",
-  params: {},
   inputs: { input: Input },
   commit: Commit.transaction,
   process: () => Effect.asVoid(SqlClient.SqlClient),
-}).at({});
+}).singleton;
 
 const memoryGraph = memoryHost();
 

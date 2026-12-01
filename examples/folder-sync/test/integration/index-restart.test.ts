@@ -80,7 +80,7 @@ layer(BunServices.layer, { excludeTestServices: true })((it) => {
         Effect.gen(function* () {
           const context = yield* Layer.build(storage);
           yield* Effect.gen(function* () {
-            yield* (yield* Files).remove({ folderId: "dirty" });
+            yield* (yield* Files).at({ folderId: "dirty" }).remove();
             yield* Projection.run(filesFrontier.at({ folderId: "dirty" }));
           }).pipe(Effect.provideContext(context));
         }),

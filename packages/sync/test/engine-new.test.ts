@@ -123,7 +123,7 @@ const setup = (
     for (const ws of workspaceIds) {
       // Wait until the projection has written the seed before the replica opens.
       yield* waitFor(() =>
-        Effect.map(server.workspaces.collect({ workspaceId: ws }), (r) => r.items.length > 0),
+        Effect.map(server.workspaces.at({ workspaceId: ws }).collect(), (r) => r.items.length > 0),
       );
       const e = yield* engine.watch(page, { workspaceId: ws });
       watched.set(ws, e);
@@ -333,7 +333,10 @@ const DirectRename: Sync.Mutation<
         DurableState.upsert("issue", row, { headers: { txid } }),
       ]);
 
-      const appended = yield* server.workspaces.append({ workspaceId }, entries).pipe(Effect.orDie);
+      const appended = yield* server.workspaces
+        .at({ workspaceId })
+        .append(entries)
+        .pipe(Effect.orDie);
 
       // The token names the State stream itself: the implicit frontier entry confirms it.
       return Sync.token(address, appended);

@@ -84,8 +84,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
             const source = yield* Source;
 
             for (const key of ["a", "b"]) {
-              yield* source.create({ id: key });
-              yield* source.append({ id: key }, ["one"]);
+              yield* source.at({ id: key }).create();
+              yield* source.at({ id: key }).append(["one"]);
             }
 
             const wakeup = alarm
@@ -112,7 +112,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
             expect(yield* waitFor(1, 1)).toHaveLength(2);
 
             for (let n = 0; n < 10; n += 1) {
-              yield* source.append({ id: "a" }, [`burst-${n}`]);
+              yield* source.at({ id: "a" }).append([`burst-${n}`]);
               yield* drain;
               yield* Effect.yieldNow;
               expect(Array.map(yield* rows, (row) => row.attempts)).toEqual([1, 1]);
@@ -193,8 +193,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
           });
 
           const source = yield* Source;
-          yield* source.create({ id: "a" });
-          yield* source.append({ id: "a" }, ["one"]);
+          yield* source.at({ id: "a" }).create();
+          yield* source.at({ id: "a" }).append(["one"]);
           const registry = yield* Projection.Registry;
           const first = yield* Scope.make();
 
@@ -262,8 +262,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
           });
 
           const source = yield* NumericSource;
-          yield* source.create({ id: 42 });
-          yield* source.append({ id: 42 }, ["one"]);
+          yield* source.at({ id: 42 }).create();
+          yield* source.at({ id: 42 }).append(["one"]);
           const marks = yield* currentMarks;
           // A checkpoint load failure happens before unitOf.
           const base = declaration.at({ id: 42 });
@@ -330,8 +330,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         });
 
         const source = yield* Source;
-        yield* source.create({ id: "a" });
-        yield* source.append({ id: "a" }, ["one"]);
+        yield* source.at({ id: "a" }).create();
+        yield* source.at({ id: "a" }).append(["one"]);
         const wakeup = alarm ? yield* ProjectionWakeup.attach(declaration) : undefined;
 
         if (!alarm) yield* Layer.build(Projection.attach(declaration, { durable: true }));
@@ -371,10 +371,10 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
       });
 
       const source = yield* Source;
-      yield* source.create({ id: "direct-run-follow" });
-      yield* source.append({ id: "direct-run-follow" }, ["one"]);
+      yield* source.at({ id: "direct-run-follow" }).create();
+      yield* source.at({ id: "direct-run-follow" }).append(["one"]);
       yield* Projection.run(declaration.at({ id: "direct-run-follow" }));
-      yield* source.append({ id: "direct-run-follow" }, ["two"]);
+      yield* source.at({ id: "direct-run-follow" }).append(["two"]);
       yield* Projection.follow(declaration.at({ id: "direct-run-follow" })).pipe(
         Stream.take(1),
         Stream.runDrain,

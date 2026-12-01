@@ -144,10 +144,13 @@ export const missingDocument = () =>
 export const requireDocument = Effect.fn("Yjs.requireDocument")(function* (document: string) {
   const updates = yield* Updates;
 
-  yield* updates.head({ document }).pipe(
-    Effect.catchTags({
-      StreamNotFound: () => Effect.fail(missingDocument()),
-      StreamGone: () => Effect.fail(missingDocument()),
-    }),
-  );
+  yield* updates
+    .at({ document })
+    .head()
+    .pipe(
+      Effect.catchTags({
+        StreamNotFound: () => Effect.fail(missingDocument()),
+        StreamGone: () => Effect.fail(missingDocument()),
+      }),
+    );
 });

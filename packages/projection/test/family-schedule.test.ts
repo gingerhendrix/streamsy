@@ -38,9 +38,7 @@ class Source extends Streamsy.json<Source>()("Family/Source", "family/:id", {
   schema: Schema.String,
 }) {}
 
-class Frontier extends Streamsy.frontierStream<Frontier>()("Family/Frontier", "family-wake", {
-  params: {},
-}) {}
+class Frontier extends Streamsy.frontierStream<Frontier>()("Family/Frontier", "family-wake", {}) {}
 
 const local = memoryHost();
 
@@ -73,18 +71,17 @@ const populate = (count: number) =>
     const source = yield* Source;
 
     for (let id = 0; id < count; id++) {
-      yield* source.create({ id });
-      yield* source.append({ id }, ["one"]);
+      yield* source.at({ id }).create();
+      yield* source.at({ id }).append(["one"]);
     }
   });
 
 const populateWake = (count: number) =>
   Effect.gen(function* () {
     const wake = yield* Frontier;
-    yield* wake.create({});
+    yield* wake.create();
 
     return yield* wake.append(
-      {},
       DurableState.changes(
         Frontier.address({}),
         Array.makeBy(count, (id) =>
@@ -201,7 +198,7 @@ const it = {
       expect((yield* settled(500))[0]?.marks.sleeping).toBe(500);
       // Hold the current pass in a binding so the reset cannot be ingested before shutdown.
       paused = true;
-      yield* (yield* Source).append({ id: 0 }, ["hold this pass"]);
+      yield* (yield* Source).at({ id: 0 }).append(["hold this pass"]);
       yield* Deferred.await(entered);
       const registry = yield* Projection.Registry;
       yield* registry.rescan(projection.id, Frontier.address({}).id);

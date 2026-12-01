@@ -58,7 +58,6 @@ Projection.process(atLeastOnce);
 
 Projection.process({
   id: "missing-param",
-  params: {},
   inputs: {},
   // @ts-expect-error output params must be projection params of the same type
   outputs: { output: Output },

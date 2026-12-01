@@ -125,7 +125,7 @@ const scenario = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const rows = issueRows.at({ workspaceId: "live" });
 
-  yield* (yield* Events).append({ workspaceId: "live" }, [
+  yield* (yield* Events).at({ workspaceId: "live" }).append([
     {
       type: "IssueCreated",
       eventId: "e1",
@@ -143,7 +143,7 @@ const scenario = Effect.gen(function* () {
     assign("e3", 6, "ada"),
     assign("e3", 7, "bob"),
   ]);
-  yield* (yield* LabelEvents).append({ workspaceId: "live" }, [
+  yield* (yield* LabelEvents).at({ workspaceId: "live" }).append([
     label("LabelAttached", "i1.bug", 2),
     // Older than the attach: ignored.
     label("LabelDetached", "i1.bug", 1),
@@ -151,14 +151,15 @@ const scenario = Effect.gen(function* () {
     label("LabelDetached", "i1.ui", 3),
   ]);
   const users = Users.at({ workspaceId: "live" });
-  yield* (yield* Users).append(
-    { workspaceId: "live" },
-    DurableState.changes(
-      users,
-      [DurableState.upsert("user", ada), DurableState.upsert("user", { ...ada, name: "Ada L." })],
-      { offset: ZERO_OFFSET },
-    ),
-  );
+  yield* (yield* Users)
+    .at({ workspaceId: "live" })
+    .append(
+      DurableState.changes(
+        users,
+        [DurableState.upsert("user", ada), DurableState.upsert("user", { ...ada, name: "Ada L." })],
+        { offset: ZERO_OFFSET },
+      ),
+    );
   yield* Projection.run(rows);
 
   expect(yield* storedIssue(sql, "live", "i1")).toEqual({
@@ -197,10 +198,9 @@ const scenario = Effect.gen(function* () {
   const stored = yield* sql<{ readonly value: string }>`SELECT value FROM users`;
   expect(Array.map(stored, (row) => JSON.parse(row.value).name)).toEqual(["Ada L."]);
 
-  yield* (yield* Users).append(
-    { workspaceId: "live" },
+  yield* (yield* Users).at({ workspaceId: "live" }).append(
     DurableState.changes(users, [DurableState.remove("user", ada.userId)], {
-      offset: (yield* (yield* Users).head({ workspaceId: "live" })).nextOffset,
+      offset: (yield* (yield* Users).at({ workspaceId: "live" }).head()).nextOffset,
     }),
   );
   yield* Projection.run(rows);

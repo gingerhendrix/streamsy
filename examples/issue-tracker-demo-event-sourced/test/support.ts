@@ -55,7 +55,7 @@ class NotYet extends Schema.TaggedError<NotYet, { readonly brand: unique symbol 
 /** The State changes of one workspace, without controls. */
 export const stateChanges = (workspaceId: string) =>
   Effect.map(
-    Effect.flatMap(Workspaces, (rows) => rows.collect({ workspaceId })),
+    Effect.flatMap(Workspaces, (rows) => rows.at({ workspaceId }).collect()),
     ({ items }) => Array.filter(items, DurableState.isChange),
   );
 

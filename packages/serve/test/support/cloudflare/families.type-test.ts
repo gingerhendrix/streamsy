@@ -4,11 +4,10 @@ import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import { StreamsyObject } from "../../../src/cloudflare/object.ts";
 
 class Notes extends Streamsy.json<Notes>()("ObjectTypes/Notes", "notes", {
-  params: {},
   schema: Schema.String,
 }) {}
 
-class Other extends Streamsy.bytes<Other>()("ObjectTypes/Other", "other", { params: {} }) {}
+class Other extends Streamsy.bytes<Other>()("ObjectTypes/Other", "other", {}) {}
 
 const group = Streamsy.group(Notes, Other);
 

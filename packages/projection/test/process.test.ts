@@ -24,12 +24,11 @@ test("process and prepare receive bound outputs; only the handler appends", () =
       yield* Streams.create(input);
       yield* Streams.append(input, [2, 3]);
       const sink = yield* Sink;
-      yield* sink.create({ id: "a" });
+      yield* sink.at({ id: "a" }).create();
       const address = Sink.at({ id: "a" });
 
       const projection = Projection.process({
         id: "process-outputs",
-        params: {},
         inputs: { input },
         outputs: { sink: address },
         commit: Commit.transaction,
@@ -46,10 +45,10 @@ test("process and prepare receive bound outputs; only the handler appends", () =
             );
           });
         },
-      }).at({});
+      }).singleton;
 
       yield* Projection.run(projection);
-      expect((yield* sink.collect({ id: "a" })).items).toEqual([2, 3]);
+      expect((yield* sink.at({ id: "a" }).collect()).items).toEqual([2, 3]);
     }).pipe(
       Effect.provide(Protocol.bind(host, Streamsy.group(Sink)).pipe(Layer.provideMerge(host))),
     ),
@@ -64,7 +63,6 @@ test("process checks a declared output on another owner before invoking the hand
 
       const projection = Projection.process({
         id: "process-foreign-output",
-        params: {},
         inputs: { input },
         outputs: { sink: Sink.at({ id: "foreign" }) },
         commit: Commit.transaction,
@@ -72,7 +70,7 @@ test("process checks a declared output on another owner before invoking the hand
           Effect.sync(() => {
             called = true;
           }),
-      }).at({});
+      }).singleton;
 
       expect(defectMessage(yield* Projection.run(projection).pipe(Effect.exit))).toContain(
         "output process/sink/foreign is on storage owner memory:",
@@ -98,7 +96,6 @@ test("prepare runs outside the transaction and passes its result into process", 
 
       const projection = Projection.process({
         id: "prepared",
-        params: {},
         inputs: { input },
         commit: Commit.transaction,
         prepare: (batch, unit) =>
@@ -115,7 +112,7 @@ test("prepare runs outside the transaction and passes its result into process", 
             expect(prepared).toBe(5);
             calls += 1;
           }),
-      }).at({});
+      }).singleton;
 
       yield* Projection.run(projection).pipe(
         withBoundary({
@@ -173,7 +170,6 @@ test("a prepare failure preserves the handler error and never enters the transac
 
       const projection = Projection.process({
         id: "prepare-failed",
-        params: {},
         inputs: { input },
         commit: Commit.transaction,
         prepare: () => Effect.fail("prepare failed"),
@@ -181,7 +177,7 @@ test("a prepare failure preserves the handler error and never enters the transac
           Effect.sync(() => {
             processed = true;
           }),
-      }).at({});
+      }).singleton;
 
       const result = yield* Projection.run(projection).pipe(
         withBoundary({
@@ -213,7 +209,6 @@ for (const extended of [false, true]) {
 
         const declaration = Projection.process({
           id: "prepare-crash",
-          params: {},
           inputs: { input },
           commit: Commit.transaction,
           prepare: (batch, unit) =>
@@ -231,7 +226,7 @@ for (const extended of [false, true]) {
 
         const crash = new Error("crash after prepare, before transaction");
 
-        const exit = yield* Projection.run(declaration.at({})).pipe(
+        const exit = yield* Projection.run(declaration.singleton).pipe(
           withBoundary({
             withTransaction: () => Effect.die(crash),
           }),
@@ -242,11 +237,11 @@ for (const extended of [false, true]) {
 
         if (Exit.isFailure(exit)) expect(Cause.squash(exit.cause)).toBe(crash);
         expect(processed).toBe(0);
-        expect((yield* store.load(declaration.at({}))).token).toBe("0");
+        expect((yield* store.load(declaration.singleton)).token).toBe("0");
 
         if (extended) yield* Streams.append(input, [2]);
         // Rebind after the simulated crash; only the host's stored checkpoint survives.
-        yield* Projection.run(declaration.at({}));
+        yield* Projection.run(declaration.singleton);
         expect(keys).toHaveLength(2);
         expect(keys[1] === keys[0]).toBe(!extended);
         expect(batches).toEqual(extended ? [[1], [1, 2]] : [[1], [1]]);

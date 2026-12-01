@@ -13,9 +13,7 @@ class Files extends Streamsy.json<Files>()("Attach/Files", "folders/:folderId/fi
   schema: Schema.String,
 }) {}
 
-class Frontier extends Streamsy.frontierStream<Frontier>()("Attach/Frontier", "wake", {
-  params: {},
-}) {}
+class Frontier extends Streamsy.frontierStream<Frontier>()("Attach/Frontier", "wake", {}) {}
 
 class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
   "Attach/UserFrontier",
@@ -55,7 +53,7 @@ const host = () => {
 
 /** The frontier rows as `[operation, key]`, in order. */
 const rows = Effect.gen(function* () {
-  const { items } = yield* (yield* Frontier).collect({});
+  const { items } = yield* (yield* Frontier).collect();
 
   return Array.flatMap(items, (item) =>
     DurableState.isChange(item) ? [[item.headers.operation, item.key] as const] : [],
@@ -77,10 +75,10 @@ layer(Layer.provideMerge(Projection.attach(filesFrontier), host()))((it) => {
   it.effect("Projection.attach runs the binding of each written family member", () =>
     Effect.gen(function* () {
       const files = yield* Files;
-      yield* files.create(docs);
-      yield* files.append(docs, ["a"]);
-      yield* files.create(notes);
-      yield* files.append(notes, ["b"]);
+      yield* files.at(docs).create();
+      yield* files.at(docs).append(["a"]);
+      yield* files.at(notes).create();
+      yield* files.at(notes).append(["b"]);
 
       const key = (folder: { readonly folderId: string }) => Files.at(folder).id;
 
@@ -89,7 +87,7 @@ layer(Layer.provideMerge(Projection.attach(filesFrontier), host()))((it) => {
         ["upsert", key(notes)],
       ]);
 
-      yield* files.remove(docs);
+      yield* files.at(docs).remove();
       expect((yield* eventually(rows, (value) => value.length === 3))[2]).toEqual([
         "delete",
         key(docs),
@@ -108,17 +106,17 @@ layer(host())((it) => {
       expect(Option.isNone(yield* wakeup.next)).toBe(true);
 
       const files = yield* Files;
-      yield* files.create(docs);
+      yield* files.at(docs).create();
       expect(Option.isSome(yield* wakeup.next)).toBe(true);
       // A new member runs on its create. Its input is empty, so it writes no row.
       expect(yield* wakeup.run).toEqual({ more: false });
       expect(Option.isNone(yield* wakeup.next)).toBe(true);
 
-      yield* files.append(docs, ["a"]);
-      yield* files.append(docs, ["b"]);
-      yield* files.append(docs, ["c"]);
-      yield* files.create(notes);
-      yield* files.append(notes, ["d"]);
+      yield* files.at(docs).append(["a"]);
+      yield* files.at(docs).append(["b"]);
+      yield* files.at(docs).append(["c"]);
+      yield* files.at(notes).create();
+      yield* files.at(notes).append(["d"]);
 
       // Three units of docs and a limit of two: docs stays in the set.
       expect(yield* wakeup.run).toEqual({ more: true });
@@ -126,7 +124,7 @@ layer(host())((it) => {
       expect(yield* wakeup.run).toEqual({ more: false });
       expect(Option.isNone(yield* wakeup.next)).toBe(true);
 
-      yield* files.remove(notes);
+      yield* files.at(notes).remove();
       yield* wakeup.run;
 
       const key = (folder: { readonly folderId: string }) => Files.at(folder).id;
@@ -180,11 +178,11 @@ layer(host())((it) => {
           Projection.attach(projection, { passRetry: Schedule.spaced("1 second") }),
         );
         const files = yield* Files;
-        yield* files.create(docs);
-        yield* files.append(docs, ["a"]);
+        yield* files.at(docs).create();
+        yield* files.at(docs).append(["a"]);
         yield* Deferred.await(firstFailure);
-        yield* files.create(notes);
-        yield* files.append(notes, ["b"]);
+        yield* files.at(notes).create();
+        yield* files.at(notes).append(["b"]);
         yield* TestClock.adjust("1 second");
         yield* Deferred.await(peerDone);
         expect(attempts).toBe(2);
@@ -227,8 +225,8 @@ layer(host())((it) => {
 
       yield* Layer.build(Projection.attach(projection, { passRetry: Schedule.spaced("1 second") }));
       const files = yield* Files;
-      yield* files.create(docs);
-      yield* files.append(docs, ["a"]);
+      yield* files.at(docs).create();
+      yield* files.at(docs).append(["a"]);
       yield* Deferred.await(thrown);
       yield* TestClock.adjust("1 second");
       yield* Deferred.await(recovered);
@@ -241,12 +239,12 @@ layer(host())((it) => {
   it.effect("a source removed before its binding first runs drops the binding", () =>
     Effect.gen(function* () {
       const files = yield* Files;
-      yield* files.create(docs);
-      yield* files.append(docs, ["a"]);
+      yield* files.at(docs).create();
+      yield* files.at(docs).append(["a"]);
 
       // The projection attaches to data that exists, and the source goes before any run.
       const wakeup = yield* ProjectionWakeup.attach(filesFrontier);
-      yield* files.remove(docs);
+      yield* files.at(docs).remove();
       expect(Option.isSome(yield* wakeup.next)).toBe(true);
       expect(yield* wakeup.run).toEqual({ more: false });
       expect(Option.isNone(yield* wakeup.next)).toBe(true);
@@ -261,9 +259,9 @@ layer(host())((it) => {
     Effect.gen(function* () {
       const wakeup = yield* ProjectionWakeup.attach(filesFrontier);
       const files = yield* Files;
-      yield* files.create(docs);
-      yield* files.append(docs, ["a"]);
-      yield* files.remove(docs);
+      yield* files.at(docs).create();
+      yield* files.at(docs).append(["a"]);
+      yield* files.at(docs).remove();
       expect(yield* wakeup.run).toEqual({ more: false });
       expect(Option.isNone(yield* wakeup.next)).toBe(true);
       expect(yield* rows).toEqual([]);
@@ -276,10 +274,10 @@ layer(host())((it) => {
     Effect.gen(function* () {
       const wakeup = yield* ProjectionWakeup.attach(filesFrontier);
       const files = yield* Files;
-      yield* files.create(docs);
+      yield* files.at(docs).create();
       // The first run reads nothing, so it saves no checkpoint.
       expect(yield* wakeup.run).toEqual({ more: false });
-      yield* files.remove(docs);
+      yield* files.at(docs).remove();
       expect(yield* wakeup.run).toEqual({ more: false });
       expect(Option.isNone(yield* wakeup.next)).toBe(true);
     }),
@@ -290,11 +288,11 @@ layer(host())((it) => {
   it.effect("a dropped binding does not fail the pass of a live neighbour", () =>
     Effect.gen(function* () {
       const files = yield* Files;
-      yield* files.create(docs);
+      yield* files.at(docs).create();
       const wakeup = yield* ProjectionWakeup.attach(filesFrontier);
-      yield* files.remove(docs);
-      yield* files.create(notes);
-      yield* files.append(notes, ["b"]);
+      yield* files.at(docs).remove();
+      yield* files.at(notes).create();
+      yield* files.at(notes).append(["b"]);
       expect(yield* wakeup.run).toEqual({ more: false });
       expect(Option.isNone(yield* wakeup.next)).toBe(true);
       expect(yield* rows).toEqual([["upsert", Files.at(notes).id]]);
@@ -306,12 +304,12 @@ layer(Layer.provideMerge(Projection.attach(filesFrontier), host()))((it) => {
   it.effect("Projection.attach keeps serving a neighbour after a dropped binding", () =>
     Effect.gen(function* () {
       const files = yield* Files;
-      yield* files.create(docs);
-      yield* files.remove(docs);
+      yield* files.at(docs).create();
+      yield* files.at(docs).remove();
       // Let the forked runner finish its pass over the removed source.
       yield* eventually(Effect.void, () => false);
-      yield* files.create(notes);
-      yield* files.append(notes, ["b"]);
+      yield* files.at(notes).create();
+      yield* files.at(notes).append(["b"]);
       // A failed pass would put the loop on retry, and the paused test clock
       // would hold the neighbour's write forever.
       expect(yield* eventually(rows, (value) => value.length === 1)).toEqual([

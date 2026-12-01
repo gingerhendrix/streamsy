@@ -40,7 +40,7 @@ const host = () => {
 };
 
 const ops = Effect.gen(function* () {
-  const { items } = yield* (yield* UserFrontier).collect({ user: "ann" });
+  const { items } = yield* (yield* UserFrontier).at({ user: "ann" }).collect();
 
   return Array.flatMap(items, (item) =>
     DurableState.isChange(item) ? [item.headers.operation] : [],
@@ -57,12 +57,12 @@ layer(host())((it) => {
       expect(Option.isNone(yield* wakeup.next)).toBe(true);
 
       const files = yield* Files;
-      yield* files.create(folder);
+      yield* files.at(folder).create();
       expect(Option.isSome(yield* wakeup.next)).toBe(true);
 
-      yield* files.append(folder, ["a"]);
-      yield* files.append(folder, ["b"]);
-      yield* files.append(folder, ["c"]);
+      yield* files.at(folder).append(["a"]);
+      yield* files.at(folder).append(["b"]);
+      yield* files.at(folder).append(["c"]);
       expect(Option.isSome(yield* wakeup.next)).toBe(true);
 
       // Three units and a limit of two: the run reports more work.
@@ -79,18 +79,18 @@ layer(host())((it) => {
     Effect.gen(function* () {
       const wakeup = yield* ProjectionWakeup.attach(filesFrontier);
       const files = yield* Files;
-      yield* files.create(folder);
-      yield* files.append(folder, ["a"]);
+      yield* files.at(folder).create();
+      yield* files.at(folder).append(["a"]);
 
       yield* wakeup.run;
       expect(Option.isNone(yield* wakeup.next)).toBe(true);
 
-      yield* files.append(folder, [], { close: true });
+      yield* files.at(folder).append([], { close: true });
       expect(Option.isSome(yield* wakeup.next)).toBe(true);
       yield* wakeup.run;
       expect(Option.isNone(yield* wakeup.next)).toBe(true);
 
-      yield* files.remove(folder);
+      yield* files.at(folder).remove();
       expect(Option.isSome(yield* wakeup.next)).toBe(true);
       yield* wakeup.run;
       expect(Option.isNone(yield* wakeup.next)).toBe(true);
@@ -137,13 +137,13 @@ layer(host())((it) => {
           Scope.provide(scope),
         );
 
-        yield* (yield* Files).create(folder);
+        yield* (yield* Files).at(folder).create();
         expect(Option.isSome(yield* first.next)).toBe(true);
         yield* Scope.close(scope, Exit.void);
         expect(releases).toBe(1);
         const second = yield* ProjectionWakeup.attach(filesFrontier, { durable: false });
         expect(Option.isNone(yield* second.next)).toBe(true);
-        yield* (yield* Files).append(folder, ["after shutdown"]);
+        yield* (yield* Files).at(folder).append(["after shutdown"]);
         expect(Option.isSome(yield* second.next)).toBe(true);
         yield* second.run;
         expect(yield* ops).toEqual(["upsert"]);
@@ -154,9 +154,7 @@ layer(host())((it) => {
 class RemoteFrontier extends Streamsy.frontierStream<RemoteFrontier>()(
   "Wakeup/RemoteFrontier",
   "remote-wake",
-  {
-    params: {},
-  },
+  {},
 ) {}
 
 layer(

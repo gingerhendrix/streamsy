@@ -31,7 +31,6 @@ import { withFamilies } from "./support/families.ts";
 import { currentOwner, currentRecords, failCheckpointWrites } from "./support/owner-parts.ts";
 
 class Input extends Streamsy.json<Input>()("owner/Input", "owner/input", {
-  params: {},
   schema: Schema.Finite,
 }) {}
 
@@ -85,22 +84,21 @@ const missing = { _tag: "StreamNotFound" };
 
 const seed = Effect.gen(function* () {
   const input = yield* Input;
-  yield* input.create({});
+  yield* input.create();
 
-  return yield* input.append({}, [1]);
+  return yield* input.append([1]);
 });
 
 const sqlProcess = Projection.process({
   commit: Commit.transaction,
   id: "sql",
-  params: {},
   inputs: { input: Input },
   process: () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* sql.unsafe("INSERT INTO effects (value) VALUES (1)");
     }),
-}).at({});
+}).singleton;
 
 const conflict = new ProjectionFault({
   phase: "checkpoint",
@@ -131,23 +129,23 @@ for (const [name, host] of [
             outputs,
             commit: Commit.transaction,
             process: Projection.each(({ item }) =>
-              sink.append(outputParams, [item]).pipe(Effect.andThen(after)),
+              sink.at(outputParams).append([item]).pipe(Effect.andThen(after)),
             ),
-          }).at({});
+          }).singleton;
 
         const typed = broken(Effect.fail(failed));
         expect(yield* Projection.run(typed).pipe(Effect.flip)).toBe(failed);
         expect((yield* store.load(typed)).token).toBe("0");
-        expect(yield* sink.head(outputParams).pipe(Effect.flip)).toMatchObject(missing);
+        expect(yield* sink.at(outputParams).head().pipe(Effect.flip)).toMatchObject(missing);
 
         const died = yield* Projection.run(broken(Effect.die(defect))).pipe(Effect.exit);
         expect(Exit.isFailure(died) && Cause.squash(died.cause)).toBe(defect);
         expect((yield* store.load(typed)).token).toBe("0");
-        expect(yield* sink.head(outputParams).pipe(Effect.flip)).toMatchObject(missing);
+        expect(yield* sink.at(outputParams).head().pipe(Effect.flip)).toMatchObject(missing);
 
         yield* Projection.run(broken(Effect.void));
         expect((yield* store.load(typed)).token).toBe("1");
-        expect((yield* sink.collect(outputParams)).items).toEqual([1]);
+        expect((yield* sink.at(outputParams).collect()).items).toEqual([1]);
       }),
     );
 
@@ -173,7 +171,7 @@ for (const [name, host] of [
 
                 return [next, { sink: batch.input.items }] as const;
               }),
-          }).at({});
+          }).singleton;
 
           expect(yield* rejectSettle(Projection.run(projection)).pipe(Effect.flip)).toMatchObject(
             conflicted,
@@ -181,13 +179,13 @@ for (const [name, host] of [
           expect((yield* store.load(projection)).token).toBe("0");
           expect((yield* Projection.read(projection)).state).toBe(10);
           expect(yield* records.read("handler")).toEqual(Option.none());
-          expect(yield* sink.head(outputParams).pipe(Effect.flip)).toMatchObject(missing);
+          expect(yield* sink.at(outputParams).head().pipe(Effect.flip)).toMatchObject(missing);
 
           yield* Projection.run(projection);
           expect((yield* store.load(projection)).token).toBe("1");
           expect((yield* Projection.read(projection)).state).toBe(11);
           expect(yield* records.read("handler")).toEqual(Option.some("11"));
-          expect((yield* sink.collect(outputParams)).items).toEqual([1]);
+          expect((yield* sink.at(outputParams).collect()).items).toEqual([1]);
         }),
     );
 
@@ -213,7 +211,7 @@ for (const [name, host] of [
           id: "foreign-checkpointer",
           commit: Commit.transaction,
           process: handler,
-        }).at({});
+        }).singleton;
 
         const withOutput = Projection.process({
           ...common,
@@ -221,7 +219,7 @@ for (const [name, host] of [
           commit: Commit.transaction,
           outputs,
           process: handler,
-        }).at({});
+        }).singleton;
 
         // A CheckpointStore in context is not the transaction's: the owner keeps the record.
         yield* Projection.run(noOutputs).pipe(Effect.provideService(CheckpointStore, separate));
@@ -257,15 +255,15 @@ for (const [name, host] of [
           id: "outer-rollback",
           commit: Commit.transaction,
           outputs,
-          process: Projection.each(({ item }) => sink.append(outputParams, [item])),
-        }).at({});
+          process: Projection.each(({ item }) => sink.at(outputParams).append([item])),
+        }).singleton;
 
         const result = yield* boundary
           .withTransaction(
             Effect.gen(function* () {
               expect((yield* Projection.run(projection)).units).toBe(1);
               expect((yield* store.load(projection)).token).toBe("1");
-              expect((yield* sink.collect(outputParams)).items).toEqual([1]);
+              expect((yield* sink.at(outputParams).collect()).items).toEqual([1]);
 
               return yield* Effect.fail("outer failed");
             }),
@@ -274,7 +272,7 @@ for (const [name, host] of [
 
         expect(result).toBe("outer failed");
         expect((yield* store.load(projection)).token).toBe("0");
-        expect(yield* sink.head(outputParams).pipe(Effect.flip)).toMatchObject(missing);
+        expect(yield* sink.at(outputParams).head().pipe(Effect.flip)).toMatchObject(missing);
       }),
     );
 
@@ -307,27 +305,27 @@ for (const [name, host] of [
             }),
         });
 
-        const projection = declaration.at({});
+        const projection = declaration.singleton;
 
         expect(yield* rejectSettle(Projection.run(projection)).pipe(Effect.flip)).toMatchObject(
           conflicted,
         );
         expect((yield* store.load(projection)).token).toBe("0");
-        expect(yield* routed.head(params).pipe(Effect.flip)).toMatchObject(missing);
-        expect(yield* wakes.head(outputParams).pipe(Effect.flip)).toMatchObject(missing);
+        expect(yield* routed.at(params).head().pipe(Effect.flip)).toMatchObject(missing);
+        expect(yield* wakes.at(outputParams).head().pipe(Effect.flip)).toMatchObject(missing);
 
         expect((yield* Projection.run(projection)).wakeAt).toEqual(Option.some(100));
-        expect((yield* routed.collect(params)).items).toEqual([1]);
-        const acceptedRows = (yield* wakes.collect(outputParams)).items;
+        expect((yield* routed.at(params).collect()).items).toEqual([1]);
+        const acceptedRows = (yield* wakes.at(outputParams).collect()).items;
         expect(acceptedRows).toMatchObject([
-          { value: { stream: Input.at({}).id, offset: tail.offset } },
+          { value: { stream: Input.singleton.id, offset: tail.offset } },
         ]);
         yield* TestClock.adjust(99);
         expect((yield* Projection.run(projection)).units).toBe(0);
         yield* TestClock.adjust(1);
         expect((yield* Projection.run(projection)).wakeAt).toEqual(Option.none());
-        expect((yield* routed.collect(params)).items).toEqual([1, 100]);
-        expect((yield* wakes.collect(outputParams)).items).toEqual(acceptedRows);
+        expect((yield* routed.at(params).collect()).items).toEqual([1, 100]);
+        expect((yield* wakes.at(outputParams).collect()).items).toEqual(acceptedRows);
         expect(yield* Projection.retire(declaration, {}, { generation })).toMatchObject({
           streams: [
             {
@@ -338,7 +336,7 @@ for (const [name, host] of [
             { output: "routed", id: Routed.at(params).id, result: "removed" },
           ],
         });
-        expect(yield* routed.head(params).pipe(Effect.flip)).toMatchObject(missing);
+        expect(yield* routed.at(params).head().pipe(Effect.flip)).toMatchObject(missing);
       }),
     );
 
@@ -386,7 +384,7 @@ for (const [name, host] of [
                     })
                   : store.retire!(key);
               }),
-            ).at({});
+            ).singleton;
 
             const key = Projection.key(bound);
             const route = Routed.at({ bucket: "a", generation }).id;
@@ -422,7 +420,7 @@ for (const [name, host] of [
                 adapters: {},
               });
             }),
-          ).at({});
+          ).singleton;
 
           yield* Projection.run(bound);
           const before = yield* store.load(bound);
@@ -451,7 +449,7 @@ for (const [name, host] of [
               Effect.orDie,
             ),
             records.write("unit", kind).pipe(Effect.orDie),
-          ).at({});
+          ).singleton;
 
           const forget = yield* Projection.forget(bound).pipe(Effect.forkChild);
           yield* Deferred.await(cleaning);
@@ -473,7 +471,7 @@ for (const [name, host] of [
         Effect.gen(function* () {
           const records = yield* currentRecords;
           const id = `absent-${kind}`;
-          const bound = declare(id, records.write("cleanup", id).pipe(Effect.orDie)).at({});
+          const bound = declare(id, records.write("cleanup", id).pipe(Effect.orDie)).singleton;
           yield* Projection.forget(bound);
           expect(yield* records.read("cleanup")).toEqual(Option.some(id));
         }),
@@ -513,10 +511,10 @@ for (const [name, host] of [
               }),
             ),
             outputs,
-            process: () => sink.append(outputParams, [1]),
+            process: () => sink.at(outputParams).append([1]),
           });
 
-          const projection = declaration.at({});
+          const projection = declaration.singleton;
           yield* Projection.run(projection);
           const before = yield* store.load(projection);
 
@@ -528,7 +526,7 @@ for (const [name, host] of [
           expect(yield* cleanup.pipe(Effect.flip)).toBe(conflict);
           expect(yield* store.load(projection)).toEqual(before);
           expect(yield* records.read("cleanup")).toEqual(Option.none());
-          expect((yield* sink.collect(outputParams)).items).toEqual([1]);
+          expect((yield* sink.at(outputParams).collect()).items).toEqual([1]);
 
           yield* Ref.set(fail, false);
           yield* cleanup;
@@ -539,7 +537,7 @@ for (const [name, host] of [
             expect(yield* store.load(projection).pipe(Effect.flip)).toMatchObject({
               reason: { _tag: "RetiredGeneration" },
             });
-            expect(yield* sink.head(outputParams).pipe(Effect.flip)).toMatchObject(missing);
+            expect(yield* sink.at(outputParams).head().pipe(Effect.flip)).toMatchObject(missing);
           }
         }),
       );
@@ -562,7 +560,7 @@ layer(sqlite)((it) => {
           commit: Commit.transaction,
           outputs,
           process: () => sql`INSERT INTO effects VALUES (1)`.pipe(Effect.asVoid),
-        }).at({});
+        }).singleton;
 
         const run = Projection.run(projection).pipe(
           Effect.updateContext(
@@ -647,7 +645,7 @@ layer(sqlite, { buildPerTest: true })((it) => {
       const local = yield* Sink;
       const foreign = yield* foreignSink;
       const store = yield* CheckpointStore;
-      yield* foreign.create(outputParams);
+      yield* foreign.at(outputParams).create();
 
       const projection = Projection.process({
         ...common,
@@ -656,17 +654,18 @@ layer(sqlite, { buildPerTest: true })((it) => {
         commit: Commit.transaction,
         process: () =>
           local
-            .append(outputParams, [1])
-            .pipe(Effect.andThen(() => foreign.append(outputParams, [2]))),
-      }).at({});
+            .at(outputParams)
+            .append([1])
+            .pipe(Effect.andThen(() => foreign.at(outputParams).append([2]))),
+      }).singleton;
 
       expect(yield* Projection.run(projection).pipe(Effect.flip)).toMatchObject({
         phase: "process",
         reason: { _tag: "UnsupportedComposition" },
       });
       expect((yield* store.load(projection)).token).toBe("0");
-      expect(yield* local.head(outputParams).pipe(Effect.flip)).toMatchObject(missing);
-      expect((yield* foreign.collect(outputParams)).items).toEqual([]);
+      expect(yield* local.at(outputParams).head().pipe(Effect.flip)).toMatchObject(missing);
+      expect((yield* foreign.at(outputParams).collect()).items).toEqual([]);
     }),
   );
 
@@ -677,19 +676,19 @@ layer(sqlite, { buildPerTest: true })((it) => {
         const local = yield* Sink;
         const foreign = yield* foreignSink;
         const store = yield* CheckpointStore;
-        yield* foreign.create(outputParams);
+        yield* foreign.at(outputParams).create();
 
         const declaration = Projection.process({
           ...common,
           id: `foreign-cleanup-${operation}`,
           outputs,
           commit: Commit.transactionWithCleanup(() =>
-            foreign.append(outputParams, [2]).pipe(Effect.asVoid, Effect.orDie),
+            foreign.at(outputParams).append([2]).pipe(Effect.asVoid, Effect.orDie),
           ),
-          process: () => local.append(outputParams, [1]),
+          process: () => local.at(outputParams).append([1]),
         });
 
-        const projection = declaration.at({});
+        const projection = declaration.singleton;
         yield* Projection.run(projection);
         const before = yield* store.load(projection);
 
@@ -706,8 +705,8 @@ layer(sqlite, { buildPerTest: true })((it) => {
           reason: { _tag: "UnsupportedComposition" },
         });
         expect(yield* store.load(projection)).toEqual(before);
-        expect((yield* local.collect(outputParams)).items).toEqual([1]);
-        expect((yield* foreign.collect(outputParams)).items).toEqual([]);
+        expect((yield* local.at(outputParams).collect()).items).toEqual([1]);
+        expect((yield* foreign.at(outputParams).collect()).items).toEqual([]);
       }),
     );
 
@@ -734,7 +733,7 @@ layer(sqlite, { buildPerTest: true })((it) => {
           process: () => Effect.void,
         });
 
-        const projection = declaration.at({});
+        const projection = declaration.singleton;
         yield* Projection.run(projection);
         const before = yield* store.load(projection);
         yield* foreign.compareAndSet(projection, "0", Option.getOrThrow(before.record));
@@ -782,10 +781,10 @@ layer(sqlite, { buildPerTest: true })((it) => {
                   )
                   .pipe(Effect.orDie),
               ),
-              process: () => sink.append(outputParams, [1]),
+              process: () => sink.at(outputParams).append([1]),
             });
 
-            const projection = declaration.at({});
+            const projection = declaration.singleton;
             yield* Projection.run(projection);
             const before = yield* store.load(projection);
 
@@ -806,7 +805,7 @@ layer(sqlite, { buildPerTest: true })((it) => {
                   },
                 );
                 expect(
-                  yield* sink.head(outputParams).pipe(Effect.flip, Effect.orDie),
+                  yield* sink.at(outputParams).head().pipe(Effect.flip, Effect.orDie),
                 ).toMatchObject(missing);
               }
             });
@@ -821,7 +820,7 @@ layer(sqlite, { buildPerTest: true })((it) => {
               expect(yield* outer.pipe(Effect.flip)).toBe("later failure");
               expect(yield* sql`SELECT id FROM cleanup_effects`).toEqual([]);
               expect(yield* store.load(projection)).toEqual(before);
-              expect((yield* sink.collect(outputParams)).items).toEqual([1]);
+              expect((yield* sink.at(outputParams).collect()).items).toEqual([1]);
             } else {
               yield* cleanup;
               yield* checkCleaned;
@@ -853,7 +852,6 @@ layer(sqlite, { buildPerTest: true })((it) => {
       const base = Projection.emit({
         commit: Commit.producer,
         id: "owner",
-        params: {},
         inputs: { input: Input },
         outputs: { output: Sink.at(outputParams) },
         emit: () =>
@@ -862,7 +860,7 @@ layer(sqlite, { buildPerTest: true })((it) => {
 
             return { output: [2] };
           }),
-      }).at({});
+      }).singleton;
 
       const owner = yield* StorageOwner;
       const { storage, records, hooks, marks, backend } = ownerParts(owner);
@@ -894,12 +892,11 @@ layer(sqlite, { buildPerTest: true })((it) => {
       Effect.gen(function* () {
         yield* seed;
         const sink = yield* Sink;
-        yield* sink.create(outputParams);
+        yield* sink.at(outputParams).create();
 
         const base = Projection.mapAccumBatch({
           commit: Commit.producer,
           id: "transaction-outputs",
-          params: {},
           inputs: { input: Input },
           outputs: { output: Sink.at(outputParams) },
           state: { schema: Schema.Finite, initial: 0 },
@@ -908,7 +905,7 @@ layer(sqlite, { buildPerTest: true })((it) => {
               state + batch.input.items.length,
               { output: batch.input.items },
             ] as const),
-        }).at({});
+        }).singleton;
 
         const projection = { ...base, commit: Commit.transaction };
 
@@ -920,12 +917,18 @@ layer(sqlite, { buildPerTest: true })((it) => {
         });
         expect((yield* Projection.read(projection)).state).toBe(0);
         expect(
-          Array.flatMap(yield* Stream.runCollect(sink.read(outputParams)), (batch) => batch.items),
+          Array.flatMap(
+            yield* Stream.runCollect(sink.at(outputParams).read()),
+            (batch) => batch.items,
+          ),
         ).toEqual([]);
         yield* Projection.run(projection);
         expect((yield* Projection.read(projection)).state).toBe(1);
         expect(
-          Array.flatMap(yield* Stream.runCollect(sink.read(outputParams)), (batch) => batch.items),
+          Array.flatMap(
+            yield* Stream.runCollect(sink.at(outputParams).read()),
+            (batch) => batch.items,
+          ),
         ).toEqual([1]);
       }),
   );
@@ -964,7 +967,6 @@ baseIt.effect("SQL from the host rolls back with the checkpoint", () =>
 
       const folded = Projection.fold({
         id: "sql-fold",
-        params: {},
         inputs: { input: Input },
         state: { schema: Schema.Finite, initial: 10 },
         commit: Commit.transaction,
@@ -975,7 +977,7 @@ baseIt.effect("SQL from the host rolls back with the checkpoint", () =>
 
             return previous + item;
           }),
-      }).at({});
+      }).singleton;
 
       const failedFold = yield* Projection.run(folded).pipe(
         failCheckpointWrites("storage"),

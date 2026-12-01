@@ -15,7 +15,6 @@ import {
 import { recordKey } from "@streamsy/projection/checkpoint";
 
 class Input extends Streamsy.json<Input>()("bucket/Input", "bucket/input", {
-  params: {},
   schema: Schema.Finite,
 }) {}
 
@@ -82,13 +81,12 @@ const bucket = Commit.make({
 const declaration = Projection.fold({
   id: "bucket",
   commit: bucket,
-  params: {},
   inputs: { input: Input },
   state: { schema: Schema.Finite, initial: 0 },
   fold: (sum, { item }) => sum + item,
 });
 
-const bind = () => declaration.at({});
+const bind = () => declaration.singleton;
 
 baseIt.effect(
   "a bucket Commit runs, restarts and reads through its own load without CheckpointStore",
@@ -119,16 +117,16 @@ baseIt.effect(
 
       return yield* Effect.gen(function* () {
         const input = yield* Input;
-        yield* input.create({});
-        yield* input.append({}, [2, 3]);
+        yield* input.create();
+        yield* input.append([2, 3]);
         yield* Projection.run(bind());
         expect((yield* Projection.read(bind())).state).toBe(5);
-        yield* input.append({}, [7]);
+        yield* input.append([7]);
         yield* Projection.run(bind());
         expect((yield* Projection.read(bind())).state).toBe(12);
-        expect((yield* Projection.read(declaration.at({}))).state).toBe(12);
+        expect((yield* Projection.read(declaration.singleton)).state).toBe(12);
         const before = [...objects.values()];
-        yield* input.append({}, [11]);
+        yield* input.append([11]);
 
         const conflict = yield* Projection.run(bind()).pipe(
           Effect.provideService(Bucket, {

@@ -30,8 +30,8 @@ const declaration = (id: string, generation = 1) =>
 const seed = (binding: Parameters<typeof Events.at>[0]) =>
   Effect.gen(function* () {
     const events = yield* Events;
-    yield* events.create(binding);
-    yield* events.append(binding, [1]);
+    yield* events.at(binding).create();
+    yield* events.at(binding).append([1]);
   });
 
 for (const [name, host] of [

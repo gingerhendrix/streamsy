@@ -39,7 +39,7 @@ export const RegisteredWorkspace = Schema.Struct({
 export class WorkspaceRegistry extends Streamsy.json<WorkspaceRegistry>()(
   "IssueTrackerEventSourced/WorkspaceRegistry",
   "workspace-registry",
-  { params: {}, schema: RegisteredWorkspace },
+  { schema: RegisteredWorkspace },
 ) {}
 
 export const streams = Streamsy.group(WorkspaceEvents, Workspaces, WorkspaceRegistry);

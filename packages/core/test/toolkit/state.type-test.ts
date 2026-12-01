@@ -62,7 +62,6 @@ type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 type Assert<T extends true> = T;
 
 class Report extends Streamsy.state<Report>()("Frontier/Report", "report", {
-  params: {},
   collections: { reflected: { ...Streamsy.frontier } },
 }) {}
 

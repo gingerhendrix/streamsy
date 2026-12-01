@@ -19,8 +19,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
           yield* TestClock.setTime(0);
 
           for (const key of ["a", "b"]) {
-            yield* source.create({ id: `${id}-${key}` });
-            yield* source.append({ id: `${id}-${key}` }, ["one"]);
+            yield* source.at({ id: `${id}-${key}` }).create();
+            yield* source.at({ id: `${id}-${key}` }).append(["one"]);
           }
 
           let broken = true;
@@ -102,8 +102,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         yield* TestClock.setTime(0);
         const id = `growing-${request}`;
         const source = yield* Source;
-        yield* source.create({ id });
-        yield* source.append({ id }, ["one"]);
+        yield* source.at({ id }).create();
+        yield* source.at({ id }).append(["one"]);
         let runs = 0;
 
         const declaration = Projection.process({
@@ -165,8 +165,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         const keyB = canonicalParams({ id: `${id}-b` });
 
         for (const key of ["a", "b"]) {
-          yield* source.create({ id: `${id}-${key}` });
-          yield* source.append({ id: `${id}-${key}` }, ["one"]);
+          yield* source.at({ id: `${id}-${key}` }).create();
+          yield* source.at({ id: `${id}-${key}` }).append(["one"]);
         }
 
         const seen: Array<string> = [];
@@ -293,8 +293,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
     Effect.gen(function* () {
       const source = yield* Source;
       const id = "exhausted-storage";
-      yield* source.create({ id });
-      yield* source.append({ id }, ["one"]);
+      yield* source.at({ id }).create();
+      yield* source.at({ id }).append(["one"]);
       let runs = 0;
 
       const declaration = Projection.process({

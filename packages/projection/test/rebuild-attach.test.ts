@@ -49,14 +49,14 @@ const numbers = (
 const seed = (workspace: string) =>
   Effect.gen(function* () {
     const facts = yield* Facts;
-    yield* facts.create({ workspace });
-    yield* facts.append({ workspace }, [{ id: "a", n: 3 }]);
-    yield* facts.append({ workspace }, [{ id: "b", n: 5 }]);
+    yield* facts.at({ workspace }).create();
+    yield* facts.at({ workspace }).append([{ id: "a", n: 3 }]);
+    yield* facts.at({ workspace }).append([{ id: "b", n: 5 }]);
   });
 
 const items = (workspace: string, rev: number) =>
   Effect.gen(function* () {
-    const result = yield* (yield* Numbers).collect({ workspace, rev });
+    const result = yield* (yield* Numbers).at({ workspace, rev }).collect();
 
     return result.items;
   }).pipe(Effect.catchTag("StreamNotFound", () => Effect.succeed([])));
@@ -98,8 +98,8 @@ layer(host)((it) => {
         const wake = yield* Accepted;
 
         for (const workspace of workspaces) {
-          expect((yield* target.head({ workspace, rev: 2 })).nextOffset).toBe(ZERO_OFFSET);
-          expect((yield* wake.head({ workspace, epoch: 2 })).nextOffset).toBe(ZERO_OFFSET);
+          expect((yield* target.at({ workspace, rev: 2 }).head()).nextOffset).toBe(ZERO_OFFSET);
+          expect((yield* wake.at({ workspace, epoch: 2 }).head()).nextOffset).toBe(ZERO_OFFSET);
         }
 
         yield* Deferred.succeed(release, undefined);
@@ -122,7 +122,7 @@ layer(host)((it) => {
         const empty = { workspace: "empty" };
         yield* seed(historical.workspace);
         yield* Projection.run(old.at(historical));
-        yield* (yield* Facts).create(empty);
+        yield* (yield* Facts).at(empty).create();
 
         const next = Projection.emit({
           ...declaration,
@@ -140,12 +140,12 @@ layer(host)((it) => {
           yield* eventually(items(historical.workspace, 2), (rows) => rows.length === 2),
         ).toEqual([6, 10]);
         const target = yield* Numbers;
-        expect((yield* target.head({ ...empty, rev: 2 })).nextOffset).toBe(ZERO_OFFSET);
-        expect((yield* (yield* Accepted).head({ ...empty, epoch: 2 })).nextOffset).toBe(
+        expect((yield* target.at({ ...empty, rev: 2 }).head()).nextOffset).toBe(ZERO_OFFSET);
+        expect((yield* (yield* Accepted).at({ ...empty, epoch: 2 }).head()).nextOffset).toBe(
           ZERO_OFFSET,
         );
         expect(
-          yield* target.head({ workspace: "unwrapped", rev: 2 }).pipe(Effect.flip),
+          yield* target.at({ workspace: "unwrapped", rev: 2 }).head().pipe(Effect.flip),
         ).toMatchObject({ _tag: "StreamNotFound" });
         expect((yield* next.at(empty).commit.load(next.at(empty))).record).toEqual(Option.none());
       }),
@@ -221,10 +221,20 @@ layer(host)((it) => {
       const wake = yield* Accepted;
 
       for (const params of [retired, ended]) {
-        expect(yield* target.head({ ...params, rev: 2 }).pipe(Effect.flip)).toMatchObject({
+        expect(
+          yield* target
+            .at({ ...params, rev: 2 })
+            .head()
+            .pipe(Effect.flip),
+        ).toMatchObject({
           _tag: "StreamNotFound",
         });
-        expect(yield* wake.head({ ...params, epoch: 2 }).pipe(Effect.flip)).toMatchObject({
+        expect(
+          yield* wake
+            .at({ ...params, epoch: 2 })
+            .head()
+            .pipe(Effect.flip),
+        ).toMatchObject({
           _tag: "StreamNotFound",
         });
       }
@@ -238,7 +248,7 @@ layer(host)((it) => {
       const next = numbers("legacy-slot", 2);
       const { params: encoded } = next.at(params);
       const source = Facts.at(params);
-      const head = yield* (yield* Facts).head(params);
+      const head = yield* (yield* Facts).at(params).head();
 
       const slot = encodeKey([
         "streamsy.projection.v1",
@@ -355,7 +365,7 @@ layer(host)((it) => {
       const wakeup = yield* ProjectionWakeup.attach(next).pipe(unsupported);
 
       expect(yield* wakeup.next.pipe(unsupported)).toEqual(Option.none());
-      yield* (yield* Facts).append(params, [{ id: "c", n: 7 }]);
+      yield* (yield* Facts).at(params).append([{ id: "c", n: 7 }]);
       yield* wakeup.run;
       expect(yield* items(params.workspace, 2)).toEqual([3, 5, 7]);
 
@@ -381,7 +391,7 @@ layer(host)((it) => {
         "not a checkpoint",
       );
       yield* Layer.build(Projection.attach(projection, { durable: true }));
-      yield* (yield* Facts).append(params, [{ id: "c", n: 7 }]);
+      yield* (yield* Facts).at(params).append([{ id: "c", n: 7 }]);
 
       expect(
         yield* eventually(items(params.workspace, 1), (values) => values.length === 3),
@@ -401,7 +411,7 @@ layer(host)((it) => {
       });
 
       expect(yield* wakeup.next).toEqual(Option.none());
-      yield* (yield* Facts).append(params, [{ id: "c", n: 7 }]);
+      yield* (yield* Facts).at(params).append([{ id: "c", n: 7 }]);
       yield* wakeup.run;
       expect(yield* items(params.workspace, 2)).toEqual([3, 5, 7]);
     }),
@@ -409,7 +419,6 @@ layer(host)((it) => {
 });
 
 class Singleton extends Streamsy.json<Singleton>()("Rebuild/Singleton", "rebuild-singleton", {
-  params: {},
   schema: Schema.Finite,
 }) {}
 
@@ -419,14 +428,13 @@ layer(withFamilies(MemoryStorage.layerProtocol(), Singleton))((it) => {
     () =>
       Effect.gen(function* () {
         const source = yield* Singleton;
-        yield* source.create({});
-        yield* source.append({}, [1]);
+        yield* source.create();
+        yield* source.append([1]);
         const seen = yield* Deferred.make<void>();
         const saved = yield* Ref.make<Loaded>({ record: Option.none(), token: "0" });
 
         const custom = Projection.process({
           id: "custom",
-          params: {},
           inputs: { source: Singleton },
           commit: Commit.make<void>({
             name: "custom",
@@ -456,19 +464,21 @@ layer(withFamilies(layerSqlite(), Singleton))((it) => {
   it.effect("replays a singleton's history without a checkpoint inventory entry", () =>
     Effect.gen(function* () {
       const source = yield* Singleton;
-      yield* source.create({});
-      yield* source.append({}, [3, 5]);
+      yield* source.create();
+      yield* source.append([3, 5]);
 
       const sum = Projection.fold({
         id: "singleton",
-        params: {},
         inputs: { source: Singleton },
         state: { schema: Schema.Finite, initial: 0 },
         fold: (total, { item }) => total + item,
       });
 
       yield* Layer.build(Projection.attach(sum));
-      const snapshot = yield* eventually(Projection.read(sum.at({})), (value) => value.state === 8);
+      const snapshot = yield* eventually(
+        Projection.read(sum.singleton),
+        (value) => value.state === 8,
+      );
       expect(snapshot.state).toBe(8);
     }),
   );

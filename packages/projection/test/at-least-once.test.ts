@@ -6,7 +6,6 @@ import { Protocol } from "@streamsy/core/protocol";
 import { CheckpointStore, Commit, Projection, ProjectionFault } from "@streamsy/projection";
 
 class Input extends Streamsy.json<Input>()("atLeastOnce/Input", "at-least-once/input", {
-  params: {},
   schema: Schema.Finite,
 }) {}
 
@@ -14,8 +13,8 @@ const host = Protocol.bind(MemoryStorage.layerProtocol(), Streamsy.group(Input))
 
 const seed = Effect.gen(function* () {
   const input = yield* Input;
-  yield* input.create({});
-  yield* input.append({}, [1]);
+  yield* input.create();
+  yield* input.append([1]);
 });
 
 const fault = new ProjectionFault({
@@ -38,7 +37,6 @@ for (const failHandler of [true, false]) {
           const base = Projection.process({
             commit: Commit.atLeastOnce,
             id: "effect",
-            params: {},
             inputs: { input: Input },
             process: (batch, unit) =>
               Effect.gen(function* () {
@@ -53,7 +51,7 @@ for (const failHandler of [true, false]) {
 
                 return yield* Effect.void;
               }),
-          }).at({});
+          }).singleton;
 
           const projection = {
             ...base,
@@ -86,7 +84,7 @@ for (const failHandler of [true, false]) {
           const pinned = Option.getOrThrow((yield* store.load(projection)).record);
           expect(pinned.pending).toBeDefined();
           expect(pinned.pending?.seqs).toBeUndefined();
-          yield* (yield* Input).append({}, [2]);
+          yield* (yield* Input).append([2]);
           yield* Projection.pass(projection);
           expect(keys[1]).toBe(keys[0]);
           expect(batches).toEqual([[1], [1]]);
@@ -109,10 +107,9 @@ layer(Layer.merge(host, CheckpointStore.layerMemory))((it) => {
       const base = Projection.process({
         commit: Commit.atLeastOnce,
         id: "defect",
-        params: {},
         inputs: { input: Input },
         process: () => Effect.void,
-      }).at({});
+      }).singleton;
 
       const projection = {
         ...base,
@@ -153,14 +150,13 @@ layer(Layer.merge(host, CheckpointStore.layerMemory))((it) => {
       const base = Projection.process({
         commit: Commit.atLeastOnce,
         id: "pin-first",
-        params: {},
         inputs: { input: Input },
         process: () => {
           calls += 1;
 
           return Effect.void;
         },
-      }).at({});
+      }).singleton;
 
       const projection = { ...base, commit: Commit.atLeastOnce };
       const store = yield* CheckpointStore;
@@ -206,14 +202,13 @@ layer(Layer.merge(host, CheckpointStore.layerMemory))((it) => {
 
         const bound = Projection.process({
           id: "gone-pending",
-          params: {},
           inputs: { input: Input },
           commit: Commit.atLeastOnce,
           process: (batch) =>
             Effect.sync(() => {
               seen.push({ items: batch.input.items, gone: batch.input.gone === true });
             }),
-        }).at({});
+        }).singleton;
 
         const store = yield* CheckpointStore;
         expect(
@@ -228,7 +223,7 @@ layer(Layer.merge(host, CheckpointStore.layerMemory))((it) => {
             Effect.result,
           ))._tag,
         ).toBe("Failure");
-        yield* (yield* Input).remove({});
+        yield* (yield* Input).remove();
         const result = yield* Projection.run(bound).pipe(Effect.result);
         expect(result._tag === "Failure" && result.failure.reason._tag).toBe("RangeUnreproducible");
         expect(seen).toEqual([{ items: [1], gone: false }]);

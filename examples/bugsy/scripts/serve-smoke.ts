@@ -40,19 +40,20 @@ const produce = Effect.gen(function* () {
   };
 
   const removed = { ...label, labelId: "remove", name: "Remove" };
-  yield* (yield* Labels).append(
-    { workspaceId: "live" },
-    DurableState.changes(
-      ref,
-      [DurableState.upsert("label", label), DurableState.upsert("label", removed)],
-      { offset: ZERO_OFFSET },
-    ),
-  );
+  yield* (yield* Labels)
+    .at({ workspaceId: "live" })
+    .append(
+      DurableState.changes(
+        ref,
+        [DurableState.upsert("label", label), DurableState.upsert("label", removed)],
+        { offset: ZERO_OFFSET },
+      ),
+    );
   yield* Projection.run(tracker.at({ workspaceId: "live" }));
-  yield* (yield* Labels).append({ workspaceId: "live" }, [
-    { type: "label", key: removed.labelId, headers: { operation: "delete" } },
-  ]);
-  yield* (yield* LabelEvents).append({ workspaceId: "live" }, [
+  yield* (yield* Labels)
+    .at({ workspaceId: "live" })
+    .append([{ type: "label", key: removed.labelId, headers: { operation: "delete" } }]);
+  yield* (yield* LabelEvents).at({ workspaceId: "live" }).append([
     {
       type: "LabelAttached",
       workspaceId: "live",

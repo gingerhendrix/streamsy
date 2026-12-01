@@ -5,11 +5,10 @@ import { StreamsReader, StreamsWriter } from "../../src/protocol/index.ts";
 import { RemoteStreams } from "../../src/remote/index.ts";
 
 class A extends Streamsy.json<A>()("GroupTypes/A", "a", {
-  params: {},
   schema: Schema.String,
 }) {}
 
-class B extends Streamsy.bytes<B>()("GroupTypes/B", "b", { params: {} }) {}
+class B extends Streamsy.bytes<B>()("GroupTypes/B", "b", {}) {}
 
 const group = Streamsy.group(A, B);
 

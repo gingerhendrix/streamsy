@@ -9,7 +9,6 @@ import { layerSqlite } from "./support/sqlite.ts";
 import { memoryHost } from "./support/memory-host.ts";
 
 class Input extends Streamsy.json<Input>()("owner/Input", "owner/input", {
-  params: {},
   schema: Schema.Finite,
 }) {}
 
@@ -38,8 +37,8 @@ const host = Layer.merge(
 
 const seed = Effect.gen(function* () {
   const input = yield* Input;
-  yield* input.create({});
-  yield* input.append({}, [1]);
+  yield* input.create();
+  yield* input.append([1]);
 });
 
 // All tests exercise the public stream methods; no internal guard is supplied by the fixture.
@@ -52,14 +51,13 @@ for (const sameOwner of [true, false]) {
           yield* seed;
           const checkpoints = yield* CheckpointStore;
 
-          if (!sameOwner) yield* (yield* Foreign).create(params);
+          if (!sameOwner) yield* (yield* Foreign).at(params).create();
           let processed = false;
 
           const projection = Projection.emit({
             commit: Commit.producer,
             id: `declared-${sameOwner}`,
-            params: {},
-            inputs: { input: Input.at({}) },
+            inputs: { input: Input.singleton },
             outputs: {
               local: Local.at(params),
               foreign: sameOwner ? Local.at({ id: "b" }) : Foreign.at(params),
@@ -70,7 +68,7 @@ for (const sameOwner of [true, false]) {
 
                 return { local: [2], foreign: [3] };
               }),
-          }).at({});
+          }).singleton;
 
           const result = yield* Projection.run(projection).pipe(Effect.result);
           expect(result._tag).toBe("Success");
@@ -79,8 +77,8 @@ for (const sameOwner of [true, false]) {
           expect(Option.isSome(loaded.record)).toBe(true);
 
           const target = sameOwner
-            ? (yield* Local).read({ id: "b" })
-            : (yield* Foreign).read(params);
+            ? (yield* Local).at({ id: "b" }).read()
+            : (yield* Foreign).at(params).read();
 
           expect(Array.flatMap(yield* Stream.runCollect(target), (batch) => batch.items)).toEqual([
             3,
@@ -114,16 +112,16 @@ for (const method of [
           const own = yield* Local;
           const other = yield* Foreign;
           const checkpoints = yield* CheckpointStore;
-          yield* own.create(params);
-          yield* other.create(params);
+          yield* own.at(params).create();
+          yield* other.at(params).create();
           const ref = Foreign.at(params);
           const target = Foreign.at({ id: "b" });
 
           const writes = {
-            append: other.append(params, [9]),
-            create: other.create({ id: "b" }),
-            fork: other.fork({ id: "b" }, params),
-            remove: other.remove(params),
+            append: other.at(params).append([9]),
+            create: other.at({ id: "b" }).create(),
+            fork: other.at({ id: "b" }).fork(params),
+            remove: other.at(params).remove(),
             "wire.append": other.wire.append(ref.id, {
               data: new TextEncoder().encode("[9]"),
               contentType: ref.contentType,
@@ -136,14 +134,13 @@ for (const method of [
           const projection = Projection.process({
             commit: Commit.transaction,
             id: method,
-            params: {},
-            inputs: { input: Input.at({}) },
+            inputs: { input: Input.singleton },
             process: () =>
               Effect.gen(function* () {
-                yield* own.append(params, [2]);
+                yield* own.at(params).append([2]);
                 yield* writes[method];
               }),
-          }).at({});
+          }).singleton;
 
           const result = yield* Projection.run(projection).pipe(Effect.result);
           expect(result._tag).toBe("Failure");
@@ -155,14 +152,17 @@ for (const method of [
             });
           expect((yield* checkpoints.load(projection)).token).toBe("0");
           expect(
-            Array.flatMap(yield* Stream.runCollect(own.read(params)), (batch) => batch.items),
+            Array.flatMap(yield* Stream.runCollect(own.at(params).read()), (batch) => batch.items),
           ).toEqual([]);
           expect(
-            Array.flatMap(yield* Stream.runCollect(other.read(params)), (batch) => batch.items),
+            Array.flatMap(
+              yield* Stream.runCollect(other.at(params).read()),
+              (batch) => batch.items,
+            ),
           ).toEqual([]);
-          expect((yield* other.head({ id: "b" }).pipe(Effect.result))._tag).toBe("Failure");
+          expect((yield* other.at({ id: "b" }).head().pipe(Effect.result))._tag).toBe("Failure");
           // Scope restoration: a normal foreign write remains usable after the failed pass.
-          yield* other.append(params, [4]);
+          yield* other.at(params).append([4]);
         }),
     );
   });
@@ -176,18 +176,17 @@ layer(host)((it) => {
       const projection = Projection.emit({
         commit: Commit.producer,
         id: "foreign-pinned",
-        params: {},
-        inputs: { input: Input.at({}) },
+        inputs: { input: Input.singleton },
         outputs: { output: Foreign.at(params) },
         emit: () => Effect.succeed({ output: [1] }),
-      }).at({});
+      }).singleton;
 
       const result = yield* Projection.run(projection).pipe(Effect.result);
       expect(result._tag).toBe("Failure");
 
       if (result._tag === "Failure") expect(result.failure.reason._tag).toBe("OutputRejected");
       expect((yield* (yield* CheckpointStore).load(projection)).token).toBe("0");
-      expect((yield* (yield* Foreign).head(params).pipe(Effect.result))._tag).toBe("Failure");
+      expect((yield* (yield* Foreign).at(params).head().pipe(Effect.result))._tag).toBe("Failure");
     }),
   );
 });
@@ -199,16 +198,15 @@ layer(host)((it) => {
       Effect.gen(function* () {
         yield* seed;
         const foreignOutput = yield* Foreign;
-        yield* foreignOutput.create(params);
+        yield* foreignOutput.at(params).create();
 
         const projection = Projection.emit({
           commit: Commit.producer,
           id: "foreign-retry",
-          params: {},
           inputs: { input: Input },
           outputs: { output: Foreign.at(params) },
           emit: () => Effect.succeed({ output: [9] }),
-        }).at({});
+        }).singleton;
 
         const store = yield* CheckpointStore;
 
@@ -236,7 +234,7 @@ layer(host)((it) => {
         yield* Projection.run(projection);
         expect(
           Array.flatMap(
-            yield* Stream.runCollect(foreignOutput.read(params)),
+            yield* Stream.runCollect(foreignOutput.at(params).read()),
             (batch) => batch.items,
           ),
         ).toEqual([9]);

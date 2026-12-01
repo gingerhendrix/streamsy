@@ -67,19 +67,22 @@ const seed = Effect.fn("SyncBench.seed")(function* (
 
   const { token } = last;
 
-  const caughtUp = yield* server.workspaces.follow(params).pipe(
-    Stream.filter((batch) =>
-      Array.some(
-        batch.items,
-        (change) =>
-          DurableState.isUpsert(change) &&
-          change.type === "frontier" &&
-          change.key === token.stream &&
-          compare(change.value.offset, token.offset) >= 0,
+  const caughtUp = yield* server.workspaces
+    .at(params)
+    .follow()
+    .pipe(
+      Stream.filter((batch) =>
+        Array.some(
+          batch.items,
+          (change) =>
+            DurableState.isUpsert(change) &&
+            change.type === "frontier" &&
+            change.key === token.stream &&
+            compare(change.value.offset, token.offset) >= 0,
+        ),
       ),
-    ),
-    Stream.runHead,
-  );
+      Stream.runHead,
+    );
 
   return Option.getOrThrow(caughtUp).offset;
 });
@@ -180,10 +183,9 @@ const measure = Effect.fn("SyncBench.measure")(function* (
       for (let index = 0; index < samples; index++) {
         const row = { ...issue("b1", "p1"), title: `${mode}-${index}` };
 
-        const appended = yield* server.workspaces.append(
-          params,
-          DurableState.changes(address, [issueEntry(row, "bench")]),
-        );
+        const appended = yield* server.workspaces
+          .at(params)
+          .append(DurableState.changes(address, [issueEntry(row, "bench")]));
 
         yield* waitForOffset(appended.offset);
       }

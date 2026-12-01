@@ -18,9 +18,7 @@ class Files extends Streamsy.json<Files>()("Durable/Files", "folders/:folderId/f
   schema: Schema.String,
 }) {}
 
-class Frontier extends Streamsy.frontierStream<Frontier>()("Durable/Frontier", "wake", {
-  params: {},
-}) {}
+class Frontier extends Streamsy.frontierStream<Frontier>()("Durable/Frontier", "wake", {}) {}
 
 const filesFrontier = Projection.frontier({
   id: "durable-files-wake",
@@ -58,7 +56,7 @@ const scratchFile = () => join(tmpdir(), `streamsy-durable-${crypto.randomUUID()
 
 /** The frontier rows as `[operation, key]`, in order. */
 const rows = Effect.gen(function* () {
-  const { items } = yield* (yield* Frontier).collect({});
+  const { items } = yield* (yield* Frontier).collect();
 
   return Array.flatMap(items, (item) =>
     DurableState.isChange(item) ? [[item.headers.operation, item.key] as const] : [],
@@ -115,8 +113,8 @@ layer(memory())((it) => {
       const { projection, runs } = counting("once");
       const wakeup = yield* ProjectionWakeup.attach(projection);
       const files = yield* Files;
-      yield* files.create(docs);
-      yield* files.append(docs, ["a"]);
+      yield* files.at(docs).create();
+      yield* files.at(docs).append(["a"]);
       expect(Option.map(yield* markOf("once", docs), (mark) => mark.seq)).toEqual(Option.some(2));
 
       expect(yield* wakeup.run).toEqual({ more: false });
@@ -138,7 +136,7 @@ layer(memory())((it) => {
           run === 1
             ? Effect.orDie(
                 Effect.asVoid(
-                  Effect.flatMap(Files, (files) => files.append({ folderId }, ["late"])),
+                  Effect.flatMap(Files, (files) => files.at({ folderId }).append(["late"])),
                 ),
               )
             : Effect.void,
@@ -146,8 +144,8 @@ layer(memory())((it) => {
 
       const wakeup = yield* ProjectionWakeup.attach(projection);
       const files = yield* Files;
-      yield* files.create(docs);
-      yield* files.append(docs, ["a"]);
+      yield* files.at(docs).create();
+      yield* files.at(docs).append(["a"]);
 
       // The run's own write raised `seq`, so the clear by the old `seq` kept the row.
       expect(yield* wakeup.run).toEqual({ more: true });
@@ -170,10 +168,10 @@ layer(memory())((it) => {
 
       const wakeup = yield* ProjectionWakeup.attach(projection);
       const files = yield* Files;
-      yield* files.create(docs);
-      yield* files.append(docs, ["a"]);
-      yield* files.create(notes);
-      yield* files.append(notes, ["b"]);
+      yield* files.at(docs).create();
+      yield* files.at(docs).append(["a"]);
+      yield* files.at(notes).create();
+      yield* files.at(notes).append(["b"]);
 
       // The failure does not fail the pass, so the host does not back off the projection.
       expect(yield* wakeup.run).toEqual({ more: false });
@@ -190,7 +188,7 @@ layer(memory())((it) => {
       expect(runs.get("docs")).toBe(1);
 
       // A write to a neighbour does not run the failing binding early.
-      yield* files.append(notes, ["c"]);
+      yield* files.at(notes).append(["c"]);
       expect(yield* wakeup.run).toEqual({ more: false });
       expect(runs.get("docs")).toBe(1);
       expect(runs.get("notes")).toBe(2);
@@ -218,9 +216,9 @@ layer(memory())((it) => {
     Effect.gen(function* () {
       const wakeup = yield* ProjectionWakeup.attach(filesFrontier);
       const files = yield* Files;
-      yield* files.create(docs);
-      yield* files.append(docs, ["a"]);
-      yield* files.remove(docs);
+      yield* files.at(docs).create();
+      yield* files.at(docs).append(["a"]);
+      yield* files.at(docs).remove();
       expect(yield* wakeup.run).toEqual({ more: false });
       expect(yield* markOf(filesFrontier.id, docs)).toEqual(Option.none());
       expect(yield* wakeup.next).toEqual(Option.none());
@@ -250,8 +248,8 @@ layer(memory())((it) => {
       yield* ProjectionWakeup.attach(filesFrontier, { batch: 1 }).pipe(Scope.provide(scope));
 
       for (const folder of [docs, notes]) {
-        yield* files.create(folder);
-        yield* files.append(folder, ["a"]);
+        yield* files.at(folder).create();
+        yield* files.at(folder).append(["a"]);
       }
 
       // A fresh runner sees only marks, as after a restart. The owner holds one runner for each id.
@@ -276,8 +274,8 @@ layer(Layer.empty)((it) => {
       yield* Effect.gen(function* () {
         yield* ProjectionWakeup.attach(filesFrontier);
         const files = yield* Files;
-        yield* files.create(docs);
-        yield* files.append(docs, ["a"]);
+        yield* files.at(docs).create();
+        yield* files.at(docs).append(["a"]);
       }).pipe(Effect.provideContext(before), Scope.provide(first));
       yield* Scope.close(first, Exit.void);
 
@@ -304,8 +302,8 @@ layer(Layer.empty)((it) => {
         // Marks need a durable runner, but this one never drains.
         yield* ProjectionWakeup.attach(filesFrontier);
         const files = yield* Files;
-        yield* files.create(notes);
-        yield* files.append(notes, ["b"]);
+        yield* files.at(notes).create();
+        yield* files.at(notes).append(["b"]);
       }).pipe(Effect.provideContext(before), Scope.provide(first));
       yield* Scope.close(first, Exit.void);
 

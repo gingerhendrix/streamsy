@@ -99,7 +99,7 @@ const rowsOf = async (url: URL) =>
   Effect.runPromise(
     Effect.gen(function* () {
       const wake = yield* UserFrontier;
-      const { items } = yield* wake.collect({ user: "ann" });
+      const { items } = yield* wake.at({ user: "ann" }).collect();
       const state = DurableState.materialize(DurableState.materialized(UserFrontier), items);
 
       return state.rows.stream;

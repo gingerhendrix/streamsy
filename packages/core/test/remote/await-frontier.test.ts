@@ -38,16 +38,18 @@ it.live("awaitFrontier follows a frontier row over the remote layer", () =>
       const params = { id: "one" };
       const stream = StreamId.make("source");
       const offset = Offset.make("0000000000000001_0000000000000000");
-      yield* accepted.create(params);
+      yield* accepted.at(params).create();
 
-      const waiting = yield* Streamsy.awaitFrontier(Accepted, params, { stream, offset }).pipe(
-        Effect.forkScoped,
-      );
+      const waiting = yield* Streamsy.awaitFrontier((yield* Accepted).at(params), {
+        stream,
+        offset,
+      }).pipe(Effect.forkScoped);
 
-      yield* accepted.append(
-        params,
-        DurableState.changes(Accepted, [DurableState.upsert("stream", { stream, offset })]),
-      );
+      yield* accepted
+        .at(params)
+        .append(
+          DurableState.changes(Accepted, [DurableState.upsert("stream", { stream, offset })]),
+        );
       expect(yield* Fiber.join(waiting).pipe(Effect.timeout("2 seconds"))).toBeUndefined();
     }).pipe(Effect.provideContext(yield* Layer.build(remote)));
   }),

@@ -51,7 +51,10 @@ const routes = (port: number, owner: ReturnType<typeof nativeRuns>) =>
       const stopGate = yield* Semaphore.make(1);
 
       const head = (id: string) =>
-        responses.head({ id }).pipe(Effect.catchTag("StreamNotFound", () => Effect.void));
+        responses
+          .at({ id })
+          .head()
+          .pipe(Effect.catchTag("StreamNotFound", () => Effect.void));
 
       const probe = (replay: boolean) =>
         badRequest(
@@ -77,7 +80,7 @@ const routes = (port: number, owner: ReturnType<typeof nativeRuns>) =>
 
               if (yield* head(id))
                 return json({ error: "Response already exists" }, { status: 409 });
-              yield* responses.create({ id });
+              yield* responses.at({ id }).create();
 
               return json(
                 { streamUrl: responsePath(id) },
@@ -186,7 +189,7 @@ const routes = (port: number, owner: ReturnType<typeof nativeRuns>) =>
               }
 
               yield* Effect.tryPromise(() => run.task);
-              const closed = yield* responses.head({ id });
+              const closed = yield* responses.at({ id }).head();
 
               if (!closed.closed)
                 return json(

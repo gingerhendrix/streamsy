@@ -28,7 +28,7 @@ export const proof = Effect.fn("ViewsTest.proof")(function* (measure: Measure = 
   const input = yield* Shop;
   const output = yield* Results;
   const params = { shop: "proof" };
-  yield* input.create(params);
+  yield* input.at(params).create();
   const orderRows = new Map<string, typeof Order.Type>();
   const customerRows = new Map<string, typeof Customer.Type>();
   const binding = circuit().at(params);
@@ -82,7 +82,8 @@ export const proof = Effect.fn("ViewsTest.proof")(function* (measure: Measure = 
       if (result.units !== 1) throw new Error(`${name}: expected exactly one unit`);
 
       const batches = yield* output
-        .read(outputParams, offset === undefined ? {} : { offset })
+        .at(outputParams)
+        .read(offset === undefined ? {} : { offset })
         .pipe(Stream.runCollect);
 
       const changes = Array.flatMap(batches, (batch) => batch.items);
@@ -136,30 +137,29 @@ export const proof = Effect.fn("ViewsTest.proof")(function* (measure: Measure = 
   for (const row of customers) customerRows.set(row.customerId, row);
 
   for (const row of orders) orderRows.set(row.orderId, row);
-  yield* input.append(
-    params,
-    DurableState.changes(Shop, [
-      ...Array.map(customers, (row) => DurableState.upsert("customer", row)),
-      ...Array.map(orders, (row) => DurableState.upsert("order", row)),
-    ]),
-  );
+  yield* input
+    .at(params)
+    .append(
+      DurableState.changes(Shop, [
+        ...Array.map(customers, (row) => DurableState.upsert("customer", row)),
+        ...Array.map(orders, (row) => DurableState.upsert("order", row)),
+      ]),
+    );
   yield* run("load");
   const order = { orderId: "o000", customerId: "c0", total: 250, parentOrderId: "external" };
   orderRows.set(order.orderId, order);
-  yield* input.append(params, DurableState.changes(Shop, [DurableState.upsert("order", order)]));
+  yield* input.at(params).append(DurableState.changes(Shop, [DurableState.upsert("order", order)]));
   yield* run("single-order");
   const customer = { customerId: "c0", name: "Renamed", tier: "gold" };
   customerRows.set(customer.customerId, customer);
-  yield* input.append(
-    params,
-    DurableState.changes(Shop, [DurableState.upsert("customer", customer)]),
-  );
+  yield* input
+    .at(params)
+    .append(DurableState.changes(Shop, [DurableState.upsert("customer", customer)]));
   yield* run("customer-rename");
   const updated = Array.map(orders, (row) => ({ ...row, total: row.total + 500 }));
 
   for (const row of updated) orderRows.set(row.orderId, row);
-  yield* input.append(
-    params,
+  yield* input.at(params).append(
     DurableState.changes(
       Shop,
       Array.map(updated, (row) => DurableState.upsert("order", row)),
@@ -167,16 +167,15 @@ export const proof = Effect.fn("ViewsTest.proof")(function* (measure: Measure = 
   );
   yield* run("100-changes");
   // No-op upserts advance the checkpoint but append nothing.
-  const before = yield* output.head(outputParams);
-  yield* input.append(
-    params,
+  const before = yield* output.at(outputParams).head();
+  yield* input.at(params).append(
     DurableState.changes(
       Shop,
       Array.map(updated, (row) => DurableState.upsert("order", row)),
     ),
   );
   const noop = yield* Projection.run(binding);
-  const after = yield* output.head(outputParams);
+  const after = yield* output.at(outputParams).head();
 
   if (before.nextOffset !== after.nextOffset || noop.units !== 1)
     throw new Error("No-op output was appended");

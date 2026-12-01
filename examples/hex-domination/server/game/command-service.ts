@@ -83,7 +83,7 @@ export async function submitCommand(
   return deps.streams.runPromise(
     Effect.gen(function* () {
       const stream = yield* GameEvents;
-      yield* stream.create(params);
+      yield* stream.at(params).create();
       for (let attempt = 0; attempt < 8; attempt += 1) {
         const history = yield* readHistory(gameId);
         const prior = history.commands.find(({ batch }) => batch.events[0].commandId === commandId);
@@ -116,7 +116,8 @@ export async function submitCommand(
         if (!Array.isReadonlyArrayNonEmpty(events))
           return yield* Effect.die(new Error(`Command ${commandId} emitted no events`));
         const result = yield* stream
-          .append(params, [{ payloadHash, events }], { expectedOffset: history.head })
+          .at(params)
+          .append([{ payloadHash, events }], { expectedOffset: history.head })
           .pipe(
             Effect.map((value): AppendResult | null => value),
             Effect.catchTag("OffsetMismatch", () => Effect.succeed(null)),

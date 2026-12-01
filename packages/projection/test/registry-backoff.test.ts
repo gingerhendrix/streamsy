@@ -35,15 +35,15 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         const key = '{"id":"bad"}';
         const marks = yield* currentMarks;
         const mark = marks.read(declaration.id, [key]).pipe(Effect.map((rows) => rows.get(key)));
-        yield* source.create(params);
-        yield* source.append(params, ["one"]);
+        yield* source.at(params).create();
+        yield* source.at(params).append(["one"]);
         yield* wakeup.run;
         expect(runs).toBe(1);
         expect(yield* mark).toMatchObject({ attempts: 1, dueAt: 1_000 });
 
         // Each commit reaches the fast path, but must leave the failed mark alone.
         for (let n = 0; n < 10; n += 1) {
-          yield* source.append(params, [`burst-${n}`]);
+          yield* source.at(params).append([`burst-${n}`]);
           expect(yield* wakeup.run).toEqual({ more: false });
           expect(runs).toBe(1);
           expect(yield* mark).toMatchObject({ attempts: 1, dueAt: 1_000 });
@@ -102,12 +102,12 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
       const encoded = '{"id":"gone"}';
       const mark = marks.read(key.id, [encoded]).pipe(Effect.map((rows) => rows.get(encoded)));
       const source = yield* Source;
-      yield* source.create(params);
-      yield* source.append(params, ["one"]);
+      yield* source.at(params).create();
+      yield* source.at(params).append(["one"]);
       yield* wakeup.run;
       expect((yield* store.load(key)).token).toBe("1");
 
-      yield* source.remove(params);
+      yield* source.at(params).remove();
       yield* registry.schedule(declaration.at(params));
       yield* wakeup.run;
       expect(cleanups).toBe(1);
@@ -143,8 +143,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
 
       const source = yield* Source;
       const params = { id: "bun-bad" };
-      yield* source.create(params);
-      yield* source.append(params, ["one"]);
+      yield* source.at(params).create();
+      yield* source.at(params).append(["one"]);
       yield* Layer.build(Projection.attach(declaration, { durable: true }));
       const registry = yield* Projection.Registry;
       const marks = yield* currentMarks;
@@ -156,7 +156,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
 
       for (let n = 1; n <= 10; n += 1) {
         yield* TestClock.adjust(1);
-        yield* source.append(params, [`burst-${n}`]);
+        yield* source.at(params).append([`burst-${n}`]);
 
         const statuses = yield* eventually(
           registry.status,
@@ -206,8 +206,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
             if (!alarm) yield* Layer.build(Projection.attach(declaration, options));
             const registry = yield* Projection.Registry;
             const source = yield* Source;
-            yield* source.create({ id: bad });
-            yield* source.append({ id: bad }, ["one"]);
+            yield* source.at({ id: bad }).create();
+            yield* source.at({ id: bad }).append(["one"]);
 
             if (wakeup !== undefined) expect(yield* wakeup.run).toEqual({ more: false });
 
@@ -224,8 +224,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
               retryAt: Option.none(),
               marks: { backingOff: 1, nextDueAt: Option.some(1_000) },
             });
-            yield* source.create({ id: good });
-            yield* source.append({ id: good }, ["one"]);
+            yield* source.at({ id: good }).create();
+            yield* source.at({ id: good }).append(["one"]);
 
             if (wakeup !== undefined) yield* wakeup.run;
             expect(
@@ -235,8 +235,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
               ),
             ).toEqual(["bad", "good"]);
             // A later write to the failed input also keeps the deadline and attempts.
-            yield* source.append({ id: bad }, ["two"]);
-            yield* source.append({ id: good }, ["two"]);
+            yield* source.at({ id: bad }).append(["two"]);
+            yield* source.at({ id: good }).append(["two"]);
 
             if (wakeup !== undefined) yield* wakeup.run;
             expect(
@@ -285,8 +285,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         );
 
         const source = yield* Source;
-        yield* source.create({ id: "bad" });
-        yield* source.append({ id: "bad" }, ["one"]);
+        yield* source.at({ id: "bad" }).create();
+        yield* source.at({ id: "bad" }).append(["one"]);
         yield* wakeup.run;
         expect(yield* wakeup.next).toEqual(Option.some(1_000));
         yield* Scope.close(scope, Exit.void);

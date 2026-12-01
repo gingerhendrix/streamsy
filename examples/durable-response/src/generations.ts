@@ -23,9 +23,9 @@ const make = Effect.gen(function* () {
   const start = Effect.fn("Generations.start")(function* (input: ChatRequest) {
     const id = yield* random.uuidV4();
     const entry = { chatId: input.chatId, gate: Semaphore.makeUnsafe(1), closed: false };
-    yield* responses.create({ id });
+    yield* responses.at({ id }).create();
     // Keep prompt information in the stream, so another reader sees it too.
-    yield* responses.append({ id }, [
+    yield* responses.at({ id }).append([
       encodeEntry(
         Response.makePart("response-metadata", {
           id,
@@ -45,8 +45,8 @@ const make = Effect.gen(function* () {
             if (entry.closed) return;
             const terminal = part.type === "finish" || part.type === "error";
             yield* terminal
-              ? responses.append({ id }, [encodeEntry(part)], { close: true })
-              : responses.append({ id }, [encodeEntry(part)]);
+              ? responses.at({ id }).append([encodeEntry(part)], { close: true })
+              : responses.at({ id }).append([encodeEntry(part)]);
 
             if (terminal) entry.closed = true;
           }),
@@ -92,15 +92,16 @@ const make = Effect.gen(function* () {
     if (!entry) {
       return yield* orphanStopGate.withPermit(
         Effect.gen(function* () {
-          const head = yield* responses.head({ id });
+          const head = yield* responses.at({ id }).head();
 
           if (head.closed) return { alreadyClosed: true };
           // A surviving open stream has no resumable provider after a host restart.
-          yield* responses.append(
-            { id },
-            [encodeEntry(finish({ ...input, at: DateTime.formatIso(yield* DateTime.now) }))],
-            { close: true },
-          );
+          yield* responses
+            .at({ id })
+            .append(
+              [encodeEntry(finish({ ...input, at: DateTime.formatIso(yield* DateTime.now) }))],
+              { close: true },
+            );
 
           return { alreadyClosed: false };
         }),
@@ -110,11 +111,12 @@ const make = Effect.gen(function* () {
     const alreadyClosed = yield* entry.gate.withPermit(
       Effect.gen(function* () {
         if (entry.closed) return true;
-        yield* responses.append(
-          { id },
-          [encodeEntry(finish({ ...input, at: DateTime.formatIso(yield* DateTime.now) }))],
-          { close: true },
-        );
+        yield* responses
+          .at({ id })
+          .append(
+            [encodeEntry(finish({ ...input, at: DateTime.formatIso(yield* DateTime.now) }))],
+            { close: true },
+          );
         entry.closed = true;
 
         return false;

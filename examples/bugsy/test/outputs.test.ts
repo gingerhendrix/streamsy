@@ -70,7 +70,7 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
           yield* Effect.gen(function* () {
             for (const workspaceId of ["live", "acme"]) {
               yield* createInputs(workspaceId);
-              yield* (yield* Users).append({ workspaceId: workspaceId }, [
+              yield* (yield* Users).at({ workspaceId: workspaceId }).append([
                 {
                   type: "user",
                   key: "ada",
@@ -92,9 +92,9 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
             const outputs = tracker.at({ workspaceId: "live" });
             const sqlBefore = yield* owner.load(rows);
             const outputBefore = yield* owner.load(outputs);
-            yield* (yield* Users).append({ workspaceId: "live" }, [
-              { type: "user", key: "ada", headers: { operation: "delete" } },
-            ]);
+            yield* (yield* Users)
+              .at({ workspaceId: "live" })
+              .append([{ type: "user", key: "ada", headers: { operation: "delete" } }]);
             yield* Projection.run(rows);
             yield* Projection.run(outputs);
             expect(yield* owner.load(rows)).not.toEqual(sqlBefore);
@@ -124,7 +124,7 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
         yield* Effect.gen(function* () {
           for (const workspaceId of ["live", "acme"]) {
             yield* createInputs(workspaceId);
-            yield* (yield* Users).append({ workspaceId }, [ada(workspaceId)]);
+            yield* (yield* Users).at({ workspaceId }).append([ada(workspaceId)]);
             yield* Projection.run(issueRows.at({ workspaceId }));
             yield* Projection.run(tracker.at({ workspaceId }));
           }
@@ -135,12 +135,14 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
             value: { ...ada("live").value, userId: "grace", name: "Grace" },
           };
 
-          yield* (yield* Users).append({ workspaceId: "live" }, [
-            DurableState.snapshotStart(),
-            DurableState.reset(),
-            grace,
-            DurableState.snapshotEnd(),
-          ]);
+          yield* (yield* Users)
+            .at({ workspaceId: "live" })
+            .append([
+              DurableState.snapshotStart(),
+              DurableState.reset(),
+              grace,
+              DurableState.snapshotEnd(),
+            ]);
           yield* Projection.run(issueRows.at({ workspaceId: "live" }));
           yield* Projection.run(tracker.at({ workspaceId: "live" }));
 
@@ -164,8 +166,8 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
 
         yield* Effect.gen(function* () {
           yield* createInputs("live");
-          yield* (yield* Events).append({ workspaceId: "live" }, [created]);
-          yield* (yield* Users).append({ workspaceId: "live" }, [
+          yield* (yield* Events).at({ workspaceId: "live" }).append([created]);
+          yield* (yield* Users).at({ workspaceId: "live" }).append([
             {
               type: "user",
               key: "ada",
@@ -215,7 +217,7 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
 
         yield* Effect.gen(function* () {
           yield* createInputs("live");
-          yield* (yield* Events).append({ workspaceId: "live" }, [created]);
+          yield* (yield* Events).at({ workspaceId: "live" }).append([created]);
           const bound = tracker.at({ workspaceId: "live" });
 
           const failed = yield* Projection.run(bound).pipe(
@@ -238,8 +240,14 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
 
           expect(failed._tag).toBe("Failure");
           // Advancing SQL and input history must not change reproduction of the pinned range.
-          yield* (yield* Events).append({ workspaceId: "live" }, [
-            { ...created, type: "IssueStatusChanged", eventId: "e2", status: "done", sequence: 2 },
+          yield* (yield* Events).at({ workspaceId: "live" }).append([
+            {
+              ...created,
+              type: "IssueStatusChanged",
+              eventId: "e2",
+              status: "done",
+              sequence: 2,
+            },
           ]);
           yield* Projection.run(issueRows.at({ workspaceId: "live" }));
           yield* Projection.run(bound);
@@ -367,7 +375,7 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
 
           yield* Effect.gen(function* () {
             yield* createInputs("live");
-            yield* (yield* Events).append({ workspaceId: "live" }, [created]);
+            yield* (yield* Events).at({ workspaceId: "live" }).append([created]);
             yield* Projection.run(tracker.at({ workspaceId: "live" }));
           }).pipe(Effect.provideContext(runtime));
 
@@ -385,8 +393,14 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
           const etag = response.headers.get("etag");
           expect(etag).not.toBeNull();
           yield* Effect.gen(function* () {
-            yield* (yield* Events).append({ workspaceId: "live" }, [
-              { ...created, type: "IssueAssigned", eventId: "e2", assigneeId: "ada", sequence: 2 },
+            yield* (yield* Events).at({ workspaceId: "live" }).append([
+              {
+                ...created,
+                type: "IssueAssigned",
+                eventId: "e2",
+                assigneeId: "ada",
+                sequence: 2,
+              },
             ]);
             yield* Projection.run(tracker.at({ workspaceId: "live" }));
             expect(

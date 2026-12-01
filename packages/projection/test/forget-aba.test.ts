@@ -36,11 +36,10 @@ for (const [name, host] of hosts) {
 
         const projection = Projection.fold({
           id: `aba-${name}`,
-          params: {},
           inputs: { input },
           state: { schema: Schema.Finite, initial: 0 },
           fold: (sum, { item }) => sum + item,
-        }).at({});
+        }).singleton;
 
         yield* Streams.create(input);
         yield* Streams.append(input, [2, 3]);
