@@ -217,7 +217,7 @@ same<Mutation, Core.Mutation>(true);
 // ---cut-start---
 import type * as Core from "@streamsy/core";
 import type {
-  Offset,
+  StreamsyOffset,
   ProducerPrecondition,
   RecordPatch,
   StoredMessage,
@@ -231,14 +231,14 @@ type Operation =
       readonly _tag: "Create";
       readonly record: StreamRecord;
       readonly initialMessages: ReadonlyArray<StoredMessage>;
-      readonly forkSource?: { readonly id: StreamId; readonly liveAtOffset: Offset };
+      readonly forkSource?: { readonly id: StreamId; readonly liveAtOffset: StreamsyOffset };
     }
   | {
       readonly _tag: "Append";
       readonly streamId: StreamId;
       readonly messages: ReadonlyArray<StoredMessage>;
       readonly patch: RecordPatch;
-      readonly expectedOffset?: Offset;
+      readonly expectedOffset?: StreamsyOffset;
       readonly expectedClosed?: boolean;
       readonly producer?: ProducerPrecondition;
     }

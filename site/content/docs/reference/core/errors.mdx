@@ -69,13 +69,13 @@ An operation fails with `StreamGone` when the stream `id` existed and was delete
 ```ts
 // ---cut-start---
 import type * as Core from "@streamsy/core";
-import type { StreamId } from "@streamsy/core";
+import type { Offset, StreamId } from "@streamsy/core";
 import { same, type Fields } from "./reference-check.ts";
 // ---cut-end---
 interface StreamClosed {
   readonly _tag: "StreamClosed";
   readonly id: StreamId;
-  readonly offset: string;
+  readonly offset: Offset;
 }
 // ---cut-after---
 same<StreamClosed, Fields<Core.StreamClosed>>(true);
@@ -88,20 +88,20 @@ An append fails with `StreamClosed` when the stream is closed. `offset` is the t
 ```ts
 // ---cut-start---
 import type * as Core from "@streamsy/core";
-import type { StreamId } from "@streamsy/core";
+import type { Offset, StreamId } from "@streamsy/core";
 import { same, type Fields } from "./reference-check.ts";
 // ---cut-end---
 interface OffsetMismatch {
   readonly _tag: "OffsetMismatch";
   readonly id: StreamId;
-  readonly expected: string;
-  readonly actual: string;
+  readonly expected: Offset;
+  readonly actual: Offset;
 }
 // ---cut-after---
 same<OffsetMismatch, Fields<Core.OffsetMismatch>>(true);
 ```
 
-An append fails with `OffsetMismatch` when the tail of the stream is not its `expectedOffset`. `expected` is the offset that the append sent, and `actual` is the current tail. The append writes nothing. See [Conditional writes](/docs/streams/write#conditional-writes).
+An append fails with `OffsetMismatch` when the tail of the stream is not its `expectedOffset`. `expected` is the offset that the append sent, and `actual` is the current tail. The append writes nothing. Pass `actual` back as `expectedOffset` to try again from the current tail. See [Conditional writes](/docs/streams/write#conditional-writes).
 
 ### `AppendConflict`
 
@@ -481,6 +481,7 @@ import type * as Core from "@streamsy/core";
 import type {
   AppendBaseError,
   AppendErrorFor,
+  Offset,
   OffsetMismatch,
   ProducerGap,
   Producer,
@@ -491,7 +492,7 @@ import { same } from "./reference-check.ts";
 type NoOptions = AppendErrorFor<{}>;
 // AppendBaseError
 
-type Conditional = AppendErrorFor<{ expectedOffset: string }>;
+type Conditional = AppendErrorFor<{ expectedOffset: Offset }>;
 // AppendBaseError | OffsetMismatch
 
 type WithProducer = AppendErrorFor<{ producer: Producer.Position }>;

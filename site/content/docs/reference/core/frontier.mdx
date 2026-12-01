@@ -273,30 +273,30 @@ same<typeof FrontierItem, typeof Streamsy.FrontierItem>(true);
 
 ```ts
 // ---cut-start---
-import { Streamsy } from "@streamsy/core";
+import { Streamsy, type Offset } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface FrontierBatch {
   readonly items: ReadonlyArray<Streamsy.FrontierItem>;
-  readonly offset: string;
+  readonly offset: Offset;
   readonly upToDate: boolean;
 }
 // ---cut-after---
 same<FrontierBatch, Streamsy.FrontierBatch>(true);
 ```
 
-`FrontierBatch` holds the actions of a batch of the frontier stream. [`followFrontier`](#streamsyfollowfrontier) emits one for each batch that it reads. `offset` is the `nextOffset` of that batch. Save it as the frontier stream cursor after you handle every item. `upToDate` is `true` when the batch reached the tail of the frontier stream.
+`FrontierBatch` holds the actions of a batch of the frontier stream. [`followFrontier`](#streamsyfollowfrontier) emits one for each batch that it reads. `offset` is the `offset` of that batch. Save it as the frontier stream cursor after you handle every item. `upToDate` is `true` when the batch reached the tail of the frontier stream.
 
 ### `Streamsy.FollowFrontierOptions`
 
 ```ts
 // ---cut-start---
-import { Streamsy, type StreamId } from "@streamsy/core";
+import { Streamsy, type StartOffset, type StreamId } from "@streamsy/core";
 import type { Streams } from "@streamsy/core/protocol";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface FollowFrontierOptions extends Omit<Streams.FollowOptions, "offset"> {
-  readonly from?: string;
+  readonly from?: StartOffset;
   readonly cursors: ReadonlyMap<StreamId, string>;
 }
 // ---cut-after---

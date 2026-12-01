@@ -23,7 +23,7 @@ bun add @streamsy/core effect
 Declare a typed stream, run an Effect program against it, and provide `MemoryStorage.layer`:
 
 ```ts
-import { Effect, Schema, Stream } from "effect";
+import { Effect, Schema } from "effect";
 import { MemoryStorage, Streamsy } from "@streamsy/core";
 
 class Notes extends Streamsy.json<Notes>()("App/Notes", "notes", {
@@ -35,10 +35,8 @@ const program = Effect.gen(function* () {
   const notes = yield* Notes;
   yield* notes.create({});
   yield* notes.append({}, [{ text: "hello" }]);
-  return yield* notes.read({}).pipe(
-    Stream.flatMap((batch) => Stream.fromIterable(batch.items)),
-    Stream.runCollect,
-  );
+  const { items } = yield* notes.collect({});
+  return items;
 });
 
 // Returns [{ text: "hello" }]

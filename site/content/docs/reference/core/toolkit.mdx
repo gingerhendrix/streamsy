@@ -4,9 +4,9 @@ description: Reference for the toolkit types in @streamsy/core. The methods of a
 ---
 
 ```ts
+import { Batch } from "@streamsy/core";
 import type {
   AppendFailure,
-  Batch,
   Collected,
   CreateFailure,
   DecideSpec,
@@ -15,11 +15,13 @@ import type {
   Folded,
   FollowFailure,
   HeadFailure,
+  LiveBatch,
+  Offset,
   OffsetMismatch,
   ReadFailure,
   RemoveFailure,
 } from "@streamsy/core";
-import type { Effect, Function, Schedule } from "effect";
+import type { Effect, Function, Schedule, Stream } from "effect";
 ```
 
 The methods of a stream class return decoded items and fold results in these types, and they fail with the failure unions at the end of this page. The [`Streamsy.Api`](/docs/reference/core/streamsy#streamsyapi) section lists the methods. The protocol options and results are on [Options and results](/docs/reference/core/options-and-results).
@@ -31,11 +33,12 @@ The methods of a stream class return decoded items and fold results in these typ
 ```ts
 // ---cut-start---
 import type * as Core from "@streamsy/core";
+import type { Offset } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface Batch<A> {
   readonly items: ReadonlyArray<A>;
-  readonly nextOffset: string;
+  readonly offset: Offset;
   readonly upToDate: boolean;
   readonly closed: boolean;
 }
@@ -43,20 +46,54 @@ interface Batch<A> {
 same<Batch<string>, Core.Batch<string>>(true);
 ```
 
-A `Batch` holds decoded items and the position at the end of the stored page. `read` and `follow` return a stream of batches. `nextOffset`, `upToDate`, and `closed` mean the same as in [`ReadResult`](/docs/reference/core/options-and-results#readresult). To continue reading later, pass `nextOffset` as the `offset` of the next read.
+A `Batch` holds decoded items and the position at the end of the stored page. `read` and `follow` return a stream of batches. A batch is the unit of a read because it holds the offset: items have no offset of their own. `offset` is the `nextOffset` of the [`ReadResult`](/docs/reference/core/options-and-results#readresult), and `upToDate` and `closed` mean the same as there. To continue reading later, pass `offset` as the `offset` of the next read.
 
 `follow` can emit an empty batch after a page of skipped State changes or when the stream closes.
+
+### `Batch.items`
+
+```ts
+// ---cut-start---
+import type { Stream } from "effect";
+import { Batch } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+declare const items: <A, E, R>(batches: Stream.Stream<Batch<A>, E, R>) => Stream.Stream<A, E, R>;
+// ---cut-after---
+same<typeof items, typeof Batch.items>(true);
+```
+
+`Batch.items` flattens a stream of batches into a stream of their items, in order. Use it on the result of `read` or `follow` when you do not need to resume. The items carry no offset, so keep the batches when you save a position.
+
+### `LiveBatch`
+
+```ts
+// ---cut-start---
+import type * as Core from "@streamsy/core";
+import type { Batch } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+interface LiveBatch<A> extends Batch<A> {
+  readonly cursor: string;
+  readonly timedOut: boolean;
+}
+// ---cut-after---
+same<LiveBatch<string>, Core.LiveBatch<string>>(true);
+```
+
+A `LiveBatch` is the result of one `readNext`. Send `offset` and `cursor` back on the next call. `timedOut` is `true` when the wait ended with no messages. See [Read next](/docs/streams/read#read-next).
 
 ### `Collected`
 
 ```ts
 // ---cut-start---
 import type * as Core from "@streamsy/core";
+import type { Offset } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface Collected<A> {
   readonly items: ReadonlyArray<A>;
-  readonly offset: string;
+  readonly offset: Offset;
 }
 // ---cut-after---
 same<Collected<string>, Core.Collected<string>>(true);
@@ -69,11 +106,12 @@ same<Collected<string>, Core.Collected<string>>(true);
 ```ts
 // ---cut-start---
 import type * as Core from "@streamsy/core";
+import type { Offset } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface Folded<S> {
   readonly state: S;
-  readonly offset: string;
+  readonly offset: Offset;
 }
 // ---cut-after---
 same<Folded<number>, Core.Folded<number>>(true);
@@ -87,7 +125,7 @@ same<Folded<number>, Core.Folded<number>>(true);
 // ---cut-start---
 import type { Effect, Function, Schedule } from "effect";
 import type * as Core from "@streamsy/core";
-import type { Decision, OffsetMismatch } from "@streamsy/core";
+import type { Decision, Offset, OffsetMismatch } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface DecideSpec<A, S, B, E, R> {
@@ -95,7 +133,7 @@ interface DecideSpec<A, S, B, E, R> {
   readonly fold: (state: S, item: A) => S;
   readonly decide: (
     state: S,
-    at: { readonly offset: string },
+    at: { readonly offset: Offset },
   ) => Effect.Effect<Decision<B, NoInfer<A>>, E, R>;
   readonly retry?: Schedule.Schedule<unknown, OffsetMismatch>;
 }
@@ -149,11 +187,12 @@ Your `decide` function returns a `Decision`. The method returns `value` to its c
 ```ts
 // ---cut-start---
 import type * as Core from "@streamsy/core";
+import type { Offset } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface Decided<B> {
   readonly value: B;
-  readonly offset: string;
+  readonly offset: Offset;
   readonly appended: boolean;
 }
 // ---cut-after---
@@ -200,7 +239,7 @@ type FollowFailure = ReadFailure | NotSupported;
 same<FollowFailure, Core.FollowFailure>(true);
 ```
 
-`follow` fails with `FollowFailure`. It adds `NotSupported` to `ReadFailure`, because a remote host can refuse a live read. `session` fails with the same union minus `DecodeFault`, because `session` does not decode items.
+`follow` and `readNext` fail with `FollowFailure`. It adds `NotSupported` to `ReadFailure`, because a remote host can refuse a live read.
 
 ### `AppendFailure`
 

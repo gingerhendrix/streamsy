@@ -4,26 +4,27 @@ description: Reference for the id and offset exports in @streamsy/core. A stream
 ---
 
 ```ts
-import { Offset, ProducerId, StreamId, ZERO_OFFSET, compare } from "@streamsy/core";
+import { Offset, ProducerId, StreamId, StreamsyOffset, ZERO_OFFSET, compare } from "@streamsy/core";
+import type { StartOffset } from "@streamsy/core";
 import type { Brand } from "effect";
 ```
 
-A stream id names a stream, and an offset is a position in a stream. `StreamId`, `Offset`, and `ProducerId` each export a type and a value with the same name. The type is a branded `string`. The value is an Effect `Schema` that checks a string and brands it. See [Offsets](/docs/streams/declare#offsets).
+A stream id names a stream, and an offset is a position in a stream. `StreamId`, `Offset`, `StreamsyOffset`, and `ProducerId` each export a type and a value with the same name. The type is a branded `string`. The value is an Effect `Schema` that checks a string and brands it. See [Offsets](/docs/streams/declare#offsets).
 
 ## `ZERO_OFFSET`
 
 ```ts
 // ---cut-start---
 import type * as Core from "@streamsy/core";
-import type { Offset } from "@streamsy/core";
+import type { StreamsyOffset } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare const ZERO_OFFSET: Offset;
+declare const ZERO_OFFSET: StreamsyOffset;
 // ---cut-after---
 same<typeof ZERO_OFFSET, typeof Core.ZERO_OFFSET>(true);
 ```
 
-`ZERO_OFFSET` is the position before the first message, `0000000000000000_0000000000000000`. A new stream has this offset as its tail. When you pass it as `expectedOffset`, the append succeeds only on an empty stream. See [Conditional writes](/docs/streams/write#conditional-writes).
+`ZERO_OFFSET` is the position before the first message on a Streamsy server, `0000000000000000_0000000000000000`. A new Streamsy stream has this offset as its tail. Another Durable Streams server may start at another offset, so read from the start with the `-1` [start offset](#startoffset). When you pass it as `expectedOffset`, the append succeeds only on an empty stream. See [Conditional writes](/docs/streams/write#conditional-writes).
 
 ## `compare`
 
@@ -75,9 +76,52 @@ type Offset = string & Brand.Brand<"Offset">;
 same<Offset, Core.Offset>(true);
 ```
 
-`Offset` is a position in a stream. The `Offset` schema accepts 16 digits, an underscore, and 16 more digits. `Offset.make` throws for any other value.
+`Offset` is a position in a stream, as any Durable Streams server issues it. The `Offset` schema accepts any non-empty string except the read sentinels `-1` and `now`. `Offset.make` throws for any other value.
 
-Most results and options type an offset as a plain `string`, for example `Batch.nextOffset` and `expectedOffset`. Treat an offset as an opaque value. Pass on the offset that a result gave you, and do not build one from parts.
+Every result types its position as an `Offset`, for example `Batch.offset`, `AppendResult.offset`, and `HeadResult.nextOffset`. The `offset` read option and `expectedOffset` take one back. Treat an offset as an opaque value: compare offsets of one stream with [`compare`](#compare), but do not parse one or build one from parts.
+
+To pass a cursor that you stored as a string, decode it with the schema. The decode does not throw:
+
+```ts
+import { Effect, Schema } from "effect";
+import { Offset } from "@streamsy/core";
+
+declare const stored: string;
+
+const cursor = Schema.decodeUnknownEffect(Offset)(stored);
+```
+
+A Streamsy server answers an offset that it did not issue with `InvalidReadRequest` or a 400.
+
+## `StreamsyOffset`
+
+```ts
+// ---cut-start---
+import type { Brand } from "effect";
+import type * as Core from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+type StreamsyOffset = string & Brand.Brand<"Offset"> & Brand.Brand<"StreamsyOffset">;
+// ---cut-after---
+same<StreamsyOffset, Core.StreamsyOffset>(true);
+```
+
+`StreamsyOffset` is the format that Streamsy storage issues: 16 digits, an underscore, and 16 more digits. It carries both brands, so every `StreamsyOffset` is an `Offset`. Storage records, the HTTP server, and `ZERO_OFFSET` use it. A client needs it only to check that an offset came from a Streamsy server.
+
+## `StartOffset`
+
+```ts
+// ---cut-start---
+import type * as Core from "@streamsy/core";
+import type { Offset } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+type StartOffset = "-1" | "now" | Offset;
+// ---cut-after---
+same<StartOffset, Core.StartOffset>(true);
+```
+
+`StartOffset` is where a read starts: `-1` for the start of the stream, `now` for its current tail, or an `Offset`. The `offset` option of `read`, `collect`, `fold`, `follow`, and `readNext` takes it. See [Start offset](/docs/streams/read#start-offset).
 
 ## `ProducerId`
 

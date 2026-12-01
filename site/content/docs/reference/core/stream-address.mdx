@@ -381,10 +381,10 @@ same<typeof isControl, typeof StreamAddress.isControl>(true);
 
 ```ts
 // ---cut-start---
-import { StreamAddress } from "@streamsy/core";
+import { StreamAddress, type StartOffset } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare function reset(options?: { readonly offset?: string }): StreamAddress.StateControl;
+declare function reset(options?: { readonly offset?: StartOffset }): StreamAddress.StateControl;
 // ---cut-after---
 same<typeof reset, typeof StreamAddress.reset>(true);
 ```
@@ -395,10 +395,12 @@ same<typeof reset, typeof StreamAddress.reset>(true);
 
 ```ts
 // ---cut-start---
-import { StreamAddress } from "@streamsy/core";
+import { StreamAddress, type StartOffset } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare function snapshotStart(options?: { readonly offset?: string }): StreamAddress.StateControl;
+declare function snapshotStart(options?: {
+  readonly offset?: StartOffset;
+}): StreamAddress.StateControl;
 // ---cut-after---
 same<typeof snapshotStart, typeof StreamAddress.snapshotStart>(true);
 ```
@@ -409,10 +411,12 @@ same<typeof snapshotStart, typeof StreamAddress.snapshotStart>(true);
 
 ```ts
 // ---cut-start---
-import { StreamAddress } from "@streamsy/core";
+import { StreamAddress, type StartOffset } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare function snapshotEnd(options?: { readonly offset?: string }): StreamAddress.StateControl;
+declare function snapshotEnd(options?: {
+  readonly offset?: StartOffset;
+}): StreamAddress.StateControl;
 // ---cut-after---
 same<typeof snapshotEnd, typeof StreamAddress.snapshotEnd>(true);
 ```
@@ -422,12 +426,13 @@ same<typeof snapshotEnd, typeof StreamAddress.snapshotEnd>(true);
 When you call one of the three control functions without `offset`, the control message has no `headers.offset` key:
 
 ```ts
-import { StreamAddress } from "@streamsy/core";
+import { Offset, StreamAddress } from "@streamsy/core";
 
-const controls = [StreamAddress.snapshotStart(), StreamAddress.snapshotEnd({ offset: "42" })];
+const offset = Offset.make("0000000000000042_0000000000000000");
+const controls = [StreamAddress.snapshotStart(), StreamAddress.snapshotEnd({ offset })];
 ```
 
-`controls[0].headers` is `{ control: "snapshot-start" }`, and `controls[1].headers` is `{ control: "snapshot-end", offset: "42" }`.
+`controls[0].headers` is `{ control: "snapshot-start" }`, and `controls[1].headers` is `{ control: "snapshot-end", offset: "0000000000000042_0000000000000000" }`. The `offset` option takes a [`StartOffset`](/docs/reference/core/ids-and-offsets#startoffset).
 
 ### `StreamAddress.stateChange`
 

@@ -1,4 +1,4 @@
-import { Effect, Schema, Stream } from "effect";
+import { Effect, Schema } from "effect";
 import { MemoryStorage, Streamsy } from "@streamsy/core";
 
 class Events extends Streamsy.json<Events>()("Readme/Events", "events", {
@@ -11,7 +11,7 @@ const program = Effect.gen(function* () {
   yield* events.create({});
   yield* events.append({}, ["hello"]);
 
-  return yield* events.read({}).pipe(Stream.runCollect);
+  return yield* events.collect({});
 });
 
 await Effect.runPromise(program.pipe(Effect.provide(MemoryStorage.layer(Streamsy.group(Events)))));

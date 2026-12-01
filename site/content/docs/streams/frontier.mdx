@@ -94,12 +94,12 @@ export declare const readSource: (stream: StreamId, from: string) => Effect.Effe
 // @filename: index.ts
 // ---cut---
 import { Effect, Stream } from "effect";
-import { Streamsy, type StreamId } from "@streamsy/core";
+import { Streamsy, type StartOffset, type StreamId } from "@streamsy/core";
 import { readSource } from "./source.ts"; // Reads one source stream, returns the tail it reached
 import { UserFrontier } from "./frontier.ts";
 
 const cursors = new Map<StreamId, string>();
-let frontierCursor = "-1";
+let frontierCursor: StartOffset = "-1";
 
 const handle = Streamsy.FrontierItem.$match({
   Dirty: ({ stream, from }) =>

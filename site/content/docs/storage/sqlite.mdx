@@ -23,7 +23,7 @@ Use UTF-8 database encoding on SQLite. For full option signatures, see [`BunStor
 export * from "./shop-streams.ts";
 // @filename: index.ts
 // ---cut---
-import { Effect, Stream } from "effect";
+import { Effect } from "effect";
 import { BunStorage } from "@streamsy/storage/bun";
 import { Orders, shop } from "./streams.ts";
 
@@ -33,16 +33,14 @@ const program = Effect.gen(function* () {
   const orders = yield* Orders;
   yield* orders.create({});
   yield* orders.append({}, [{ orderId: "o-17", amount: 40 }]);
-  return yield* orders.read({}).pipe(
-    Stream.flatMap((batch) => Stream.fromIterable(batch.items)),
-    Stream.runCollect,
-  );
+  const { items } = yield* orders.collect({});
+  return items;
 });
 
 const items = await Effect.runPromise(program.pipe(Effect.provide(storage)));
 ```
 
-Each run appends another order, and `read` returns every order written so far.
+Each run appends another order, and `collect` returns every order written so far.
 
 - The Layer creates parent directories (like `data/`) and the SQLite file automatically unless opened with `readonly` or `create: false`.
 - Building the Layer upgrades the streams schema automatically (currently version `3`). It refuses an older incompatible format or a newer schema version without modifying the file.

@@ -315,10 +315,9 @@ import type {
   AppendResult,
   CreateOptions,
   CreateResult,
-  DecodeFault,
   HeadResult,
+  Offset,
   ReadNextOptions,
-  ReadNextResult,
   ReadOptions,
   StreamsFault,
 } from "@streamsy/core";
@@ -358,17 +357,17 @@ interface Api<P, A, RD = never, RE = never> {
     spec: Streams.DecideSpec<A, S, B, E, R>,
   ) => Effect.Effect<
     Streams.Decided<B>,
-    Streams.ReadFailure | Streams.AppendFailure<{ expectedOffset: string }> | E,
+    Streams.ReadFailure | Streams.AppendFailure<{ expectedOffset: Offset }> | E,
     RD | RE | R
   >;
   readonly follow: (
     params: P,
     options?: Streams.FollowOptions,
   ) => Stream.Stream<Streams.Batch<A>, Streams.FollowFailure, RD>;
-  readonly session: (
+  readonly readNext: (
     params: P,
     options: ReadNextOptions,
-  ) => Effect.Effect<ReadNextResult, Exclude<Streams.FollowFailure, DecodeFault>>;
+  ) => Effect.Effect<Streams.LiveBatch<A>, Streams.FollowFailure, RD>;
   readonly head: (params: P) => Effect.Effect<HeadResult, Streams.HeadFailure>;
   readonly remove: (params: P) => Effect.Effect<void, Streams.RemoveFailure>;
   readonly fork: (
@@ -394,23 +393,23 @@ same<Api<P, Item, Decoding, Encoding>, Streamsy.Api<P, Item, Decoding, Encoding>
 
 `Api` is the service of a stream class. Each method takes the params of one stream as its first argument, and it works only on the ids of its own class. A call with an id outside the class dies with a `RangeError`.
 
-| Method    | Does                                                                               | Guide                                                      |
-| --------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `create`  | Creates the stream, with the content type of the address                           | [Create](/docs/streams/create#create)                      |
-| `fork`    | Creates a child stream from a `source` of the same class                           | [Fork](/docs/streams/create#fork)                          |
-| `remove`  | Deletes the stream                                                                 | [Remove](/docs/streams/create#remove)                      |
-| `append`  | Encodes the items and writes them as one atomic append                             | [Append](/docs/streams/write#append)                       |
-| `read`    | Reads the stored batches after `offset`, up to the current tail                    | [Read](/docs/streams/read#read)                            |
-| `collect` | Reads to the current tail and returns every item                                   | [Read](/docs/streams/read#read)                            |
-| `fold`    | Reads to the current tail and folds every item into one value                      | [Fold](/docs/streams/read#fold)                            |
-| `decide`  | Folds the stream, calls your `decide` function, then appends with `expectedOffset` | [Read, fold, append](/docs/streams/write#read-fold-append) |
-| `follow`  | Reads to the tail, then waits for new batches until the stream closes              | [Follow](/docs/streams/read#follow)                        |
-| `session` | Makes one raw live read                                                            | [Session](/docs/streams/read#session)                      |
-| `head`    | Returns the tail and the configuration, without messages                           | [Read](/docs/streams/read)                                 |
+| Method     | Does                                                                               | Guide                                                      |
+| ---------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `create`   | Creates the stream, with the content type of the address                           | [Create](/docs/streams/create#create)                      |
+| `fork`     | Creates a child stream from a `source` of the same class                           | [Fork](/docs/streams/create#fork)                          |
+| `remove`   | Deletes the stream                                                                 | [Remove](/docs/streams/create#remove)                      |
+| `append`   | Encodes the items and writes them as one atomic append                             | [Append](/docs/streams/write#append)                       |
+| `collect`  | Reads to the current tail and returns every item                                   | [Collect](/docs/streams/read#collect)                      |
+| `fold`     | Reads to the current tail and folds every item into one value                      | [Fold](/docs/streams/read#fold)                            |
+| `read`     | Reads the stored batches after `offset`, up to the current tail                    | [Read](/docs/streams/read#read)                            |
+| `follow`   | Reads to the tail, then waits for new batches until the stream closes              | [Follow](/docs/streams/read#follow)                        |
+| `readNext` | Makes one live read and decodes its batch                                          | [Read next](/docs/streams/read#read-next)                  |
+| `decide`   | Folds the stream, calls your `decide` function, then appends with `expectedOffset` | [Read, fold, append](/docs/streams/write#read-fold-append) |
+| `head`     | Returns the tail and the configuration, without messages                           | [Head](/docs/streams/read#head)                            |
 
 `append` takes a non-empty list of items, unless `options` has `close: true`. Its error type lists only the rejections that `options` make possible. See [`AppendErrorFor`](/docs/reference/core/errors#appenderrorfor).
 
-`fork` fails with `ForkSourceNotFound` when `source` is outside the class. `session`, `head`, and `remove` do not decode items, so their error types have no `DecodeFault`.
+`fork` fails with `ForkSourceNotFound` when `source` is outside the class. `head` and `remove` do not decode items, so their error types have no `DecodeFault`.
 
 Projection, Serve, and the storage hosts use `owner`, `route`, and `wire`. An application uses only the methods.
 

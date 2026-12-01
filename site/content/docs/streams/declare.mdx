@@ -143,18 +143,18 @@ To get the service of a stream class, `yield*` the class, as in `yield* Notes`. 
 | `remove(params)`                     | Deletes the stream                                                       | [Create and fork](/docs/streams/create#remove) |
 | `append(params, items, options?)`    | Writes the items as one atomic append                                    | [Write](/docs/streams/write)                   |
 | `decide(params, spec)`               | Folds the stream, then appends with the tail it read as `expectedOffset` | [Write](/docs/streams/write#read-fold-append)  |
-| `read(params, options?)`             | Streams the batches after an offset, up to the current tail              | [Read](/docs/streams/read)                     |
-| `collect(params, options?)`          | Reads to the current tail and returns the items                          | [Read](/docs/streams/read)                     |
+| `collect(params, options?)`          | Reads to the current tail and returns the items                          | [Read](/docs/streams/read#collect)             |
 | `fold(params, initial, f, options?)` | Reads to the current tail and folds the items into a value               | [Read](/docs/streams/read#fold)                |
+| `read(params, options?)`             | Streams the batches after an offset, up to the current tail              | [Read](/docs/streams/read#read)                |
 | `follow(params, options?)`           | Reads, then waits for new messages until the stream closes               | [Read](/docs/streams/read#follow)              |
-| `session(params, { offset })`        | Makes one raw long-poll read                                             | [Read](/docs/streams/read#session)             |
+| `readNext(params, { offset })`       | Makes one live read and decodes its batch                                | [Read](/docs/streams/read#read-next)           |
 | `head(params)`                       | Returns the tail and the configuration of the stream                     | [Read](/docs/streams/read#head)                |
 
 Every method takes params, so a service reaches only the streams of its own class. `fork` takes `source` as params of the same class.
 
 ## Offsets
 
-Each message has an offset. An offset is an opaque string, and the offsets of one stream sort as strings in write order. `ZERO_OFFSET` is the offset before the first message. Do not compare offsets from two different streams.
+Each message has an offset. An offset is an opaque [`Offset`](/docs/reference/core/ids-and-offsets#offset), a branded string, and the offsets of one stream sort as strings in write order. Every read and write result returns one, and you pass it back as `offset` or `expectedOffset`. `ZERO_OFFSET` is the offset before the first message on a Streamsy server. Do not compare offsets from two different streams.
 
 ## Results and errors
 

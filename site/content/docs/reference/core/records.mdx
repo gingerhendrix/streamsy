@@ -13,12 +13,12 @@ import {
   StreamConfig,
   StreamLifecycle,
   StreamRecord,
-  type Offset,
+  type StreamsyOffset,
   type StreamId,
 } from "@streamsy/core";
 ```
 
-These types are the values that the [storage contract](/docs/reference/core/storage) reads and writes. An application does not use them. Each name exports an interface and an Effect `Schema` with the same name, and an adapter decodes stored values with the schema. `StreamId` and `Offset` are on the [Ids and offsets](/docs/reference/core/ids-and-offsets) page.
+These types are the values that the [storage contract](/docs/reference/core/storage) reads and writes. An application does not use them. Each name exports an interface and an Effect `Schema` with the same name, and an adapter decodes stored values with the schema. Storage holds Streamsy offsets, so each offset field is a `StreamsyOffset`. `StreamId` and `StreamsyOffset` are on the [Ids and offsets](/docs/reference/core/ids-and-offsets) page.
 
 ## Records
 
@@ -27,14 +27,14 @@ These types are the values that the [storage contract](/docs/reference/core/stor
 ```ts
 // ---cut-start---
 import type * as Core from "@streamsy/core";
-import type { Offset, StreamConfig, StreamId, StreamLifecycle } from "@streamsy/core";
+import type { StreamsyOffset, StreamConfig, StreamId, StreamLifecycle } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface StreamRecord {
   readonly id: StreamId;
   readonly config: StreamConfig;
   readonly lifecycle: StreamLifecycle;
-  readonly currentOffset: Offset;
+  readonly currentOffset: StreamsyOffset;
 }
 // ---cut-after---
 same<StreamRecord, Core.StreamRecord>(true);
@@ -73,7 +73,7 @@ same<StreamConfig, Core.StreamConfig>(true);
 ```ts
 // ---cut-start---
 import type * as Core from "@streamsy/core";
-import type { Offset, StreamId } from "@streamsy/core";
+import type { StreamsyOffset, StreamId } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface StreamLifecycle {
@@ -81,7 +81,7 @@ interface StreamLifecycle {
   readonly closed: boolean;
   readonly closedAt?: number;
   readonly forkedFrom?: StreamId;
-  readonly forkOffset?: Offset;
+  readonly forkOffset?: StreamsyOffset;
   readonly forkSubOffset?: number;
   readonly softDeleted: boolean;
   readonly expiresAtMs?: number;
@@ -108,11 +108,11 @@ same<StreamLifecycle, Core.StreamLifecycle>(true);
 ```ts
 // ---cut-start---
 import type * as Core from "@streamsy/core";
-import type { Offset } from "@streamsy/core";
+import type { StreamsyOffset } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface StoredMessage {
-  readonly offset: Offset;
+  readonly offset: StreamsyOffset;
   readonly timestamp: number;
   readonly data: Uint8Array;
 }
@@ -146,12 +146,12 @@ same<ProducerState, Core.ProducerState>(true);
 ```ts
 // ---cut-start---
 import type * as Core from "@streamsy/core";
-import type { Offset } from "@streamsy/core";
+import type { StreamsyOffset } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface MessageWindow {
-  readonly after?: Offset;
-  readonly until?: Offset;
+  readonly after?: StreamsyOffset;
+  readonly until?: StreamsyOffset;
   readonly limit?: number;
 }
 // ---cut-after---
@@ -165,12 +165,12 @@ same<MessageWindow, Core.MessageWindow>(true);
 ```ts
 // ---cut-start---
 import type * as Core from "@streamsy/core";
-import type { Offset } from "@streamsy/core";
+import type { StreamsyOffset } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface ChangeSnapshot {
   readonly present: boolean;
-  readonly currentOffset: Offset;
+  readonly currentOffset: StreamsyOffset;
   readonly closed: boolean;
   readonly softDeleted: boolean;
 }
@@ -187,18 +187,18 @@ same<ChangeSnapshot, Core.ChangeSnapshot>(true);
 ```ts
 // ---cut-start---
 import type * as Core from "@streamsy/core";
-import type { Offset, StreamId } from "@streamsy/core";
+import type { StreamsyOffset, StreamId } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface RecordPatch {
-  readonly currentOffset?: Offset;
+  readonly currentOffset?: StreamsyOffset;
   readonly config?: { readonly ttlSeconds?: number; readonly expiresAt?: string };
   readonly lifecycle?: {
     readonly lastSeq?: string;
     readonly closed?: boolean;
     readonly closedAt?: number;
     readonly forkedFrom?: StreamId;
-    readonly forkOffset?: Offset;
+    readonly forkOffset?: StreamsyOffset;
     readonly forkSubOffset?: number;
     readonly softDeleted?: boolean;
     readonly expiresAtMs?: number;

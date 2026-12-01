@@ -108,26 +108,9 @@ declare function follow<A, RD, RE>(
 same<typeof follow, typeof Streams.follow>(true);
 ```
 
-`follow` reads to the tail, then makes one live read at a time with `readNext`. It sends the `cursor` of each result in the next call. It emits an empty batch with `nextOffset` when a State page contains only skipped changes. The final batch of a closed stream can also be empty. It ends after a batch whose `closed` is `true`.
+`follow` reads to the tail, then makes one live read at a time with `readNext`. It sends the `cursor` of each result in the next call. It emits an empty batch with its `offset` when a State page contains only skipped changes. The final batch of a closed stream can also be empty. It ends after a batch whose `closed` is `true`.
 
 When a read fails with a retryable `TransportFault` or `StorageFault`, `follow` retries it from the same offset on the `retry` schedule, so it emits each item once. Any other failure ends the stream. See [Follow](/docs/streams/read#follow).
-
-### `Streams.items`
-
-```ts
-// ---cut-start---
-import type { Stream } from "effect";
-import { Streams } from "@streamsy/core/protocol";
-import { same } from "./reference-check.ts";
-// ---cut-end---
-declare const items: <A, E, R>(
-  batches: Stream.Stream<Streams.Batch<A>, E, R>,
-) => Stream.Stream<A, E, R>;
-// ---cut-after---
-same<typeof items, typeof Streams.items>(true);
-```
-
-`items` flattens a stream of batches into a stream of their items, in order. Use it on the result of `read` or `follow`.
 
 ### `Streams.fold`
 
@@ -194,30 +177,24 @@ same<typeof decide, typeof Streams.decide>(true);
 
 After an `OffsetMismatch` on its own append, `decide` continues the fold from the tail that it had and decides again, as long as `spec.retry` allows another attempt. Then it fails with the last `OffsetMismatch`. It retries no other failure. The rules of `spec` are under [`DecideSpec`](/docs/reference/core/toolkit#decidespec). See [Read, fold, append](/docs/streams/write#read-fold-append).
 
-### `Streams.session`
+### `Streams.readNext`
 
 ```ts
 // ---cut-start---
 import type { Effect } from "effect";
-import type {
-  ReadNextError,
-  ReadNextOptions,
-  ReadNextResult,
-  StreamAddress,
-  StreamsFault,
-} from "@streamsy/core";
+import type { ReadNextOptions, StreamAddress } from "@streamsy/core";
 import { Streams, StreamsReader } from "@streamsy/core/protocol";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare const session: <A, RD, RE>(
+declare const readNext: <A, RD, RE>(
   address: StreamAddress.StreamAddress<A, RD, RE>,
   options: ReadNextOptions,
-) => Effect.Effect<ReadNextResult, StreamsFault | ReadNextError, StreamsReader>;
+) => Effect.Effect<Streams.LiveBatch<A>, Streams.FollowFailure, StreamsReader | RD>;
 // ---cut-after---
-same<typeof session, typeof Streams.session>(true);
+same<typeof readNext, typeof Streams.readNext>(true);
 ```
 
-`session` makes one live read with `readNext` and returns the raw result with the message bytes. See [Session](/docs/streams/read#session).
+`readNext` makes one live read with `StreamsReader.readNext` and decodes the result as `follow` does. It returns a [`LiveBatch`](/docs/reference/core/toolkit#livebatch): a batch with the `cursor` to send back and `timedOut`. See [Read next](/docs/streams/read#read-next).
 
 ### `Streams.head`
 
@@ -309,6 +286,21 @@ same<Batch<string>, Streams.Batch<string>>(true);
 ```
 
 `Streams.Batch` is the root [`Batch`](/docs/reference/core/toolkit#batch).
+
+### `Streams.LiveBatch`
+
+```ts
+// ---cut-start---
+import type * as Core from "@streamsy/core";
+import { Streams } from "@streamsy/core/protocol";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+type LiveBatch<A> = Core.LiveBatch<A>;
+// ---cut-after---
+same<LiveBatch<string>, Streams.LiveBatch<string>>(true);
+```
+
+`Streams.LiveBatch` is the root [`LiveBatch`](/docs/reference/core/toolkit#livebatch).
 
 ### `Streams.Collected`
 

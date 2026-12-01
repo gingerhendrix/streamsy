@@ -110,7 +110,7 @@ A State stream takes `expectedOffset` and `decide` like any other stream. See [C
 
 ## Read and fold rows
 
-A typed Durable State read gives the changes for its declared collections and all State controls, in stream order. If a writer adds a collection, readers with the older declaration skip its well-formed changes. A page can contain only skipped changes. Both `read` and `follow` still deliver that batch with an empty `items` array and the advanced `nextOffset`.
+A typed Durable State read gives the changes for its declared collections and all State controls, in stream order. If a writer adds a collection, readers with the older declaration skip its well-formed changes. A page can contain only skipped changes. Both `read` and `follow` still deliver that batch with an empty `items` array and the advanced `offset`.
 
 Malformed messages and values that fail a declared collection's schema fail the read with `DecodeFault`. Set `strict: true` in the State declaration or address options to also fail on changes to undeclared collections.
 

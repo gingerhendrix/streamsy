@@ -53,7 +53,7 @@ An invalid `baseUrl` fails the Layer build with a `TransportFault` whose `reason
 
 ## Live reads over SSE
 
-Set `live: "sse"` on either remote Layer to use Server-Sent Events for the live phase of `follow` and for `session`. The server must serve `GET` with `live=sse` and answer `HEAD` so the client can get the stream's content type when it connects. Catch-up still uses ordinary HTTP pages.
+Set `live: "sse"` on either remote Layer to use Server-Sent Events for the live phase of `follow` and for `readNext`. The server must serve `GET` with `live=sse` and answer `HEAD` so the client can get the stream's content type when it connects. Catch-up still uses ordinary HTTP pages.
 
 The Layer reuses an open response for the next batch at the same position. When a response ends or drops, reading resumes from the last reported offset. The Layer closes idle responses after 30 seconds and closes all its responses when its scope ends. See [RemoteStreams options](/docs/reference/core/remote-streams#remotestreamsoptions).
 

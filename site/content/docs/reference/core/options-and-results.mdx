@@ -67,18 +67,19 @@ When a stream with the id already exists, `create` succeeds with `Exists` if the
 ```ts
 // ---cut-start---
 import type * as Core from "@streamsy/core";
+import type { Offset } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 type CreateResult =
   | {
       readonly _tag: "Created";
-      readonly nextOffset: string;
+      readonly nextOffset: Offset;
       readonly contentType: string;
       readonly closed: boolean;
     }
   | {
       readonly _tag: "Exists";
-      readonly nextOffset: string;
+      readonly nextOffset: Offset;
       readonly contentType: string;
       readonly closed: boolean;
     };
@@ -123,6 +124,7 @@ same<AppendCallOptions, Core.AppendCallOptions>(true);
 ```ts
 // ---cut-start---
 import type * as Core from "@streamsy/core";
+import type { Offset } from "@streamsy/core";
 import type { ProducerOptions } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
@@ -132,7 +134,7 @@ interface AppendOptions {
   readonly seq?: string;
   readonly producer?: ProducerOptions;
   readonly close?: boolean;
-  readonly expectedOffset?: string;
+  readonly expectedOffset?: Offset;
 }
 // ---cut-after---
 same<AppendOptions, Core.AppendOptions>(true);
@@ -174,19 +176,20 @@ same<ProducerOptions, Core.ProducerOptions>(true);
 ```ts
 // ---cut-start---
 import type * as Core from "@streamsy/core";
+import type { Offset } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 type AppendResult =
   | {
       readonly _tag: "Appended";
-      readonly offset: string;
+      readonly offset: Offset;
       readonly producerEpoch?: number;
       readonly producerSeq?: number;
       readonly closed: boolean;
     }
   | {
       readonly _tag: "Duplicate";
-      readonly offset: string;
+      readonly offset: Offset;
       readonly producerEpoch: number;
       readonly producerSeq: number;
       readonly closed: boolean;
@@ -211,10 +214,11 @@ Like `CreateResult`, the value `AppendResult` is a `Data.taggedEnum` with `$is` 
 ```ts
 // ---cut-start---
 import type * as Core from "@streamsy/core";
+import type { StartOffset } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface ReadOptions {
-  offset?: string;
+  readonly offset?: StartOffset;
 }
 // ---cut-after---
 same<ReadOptions, Core.ReadOptions>(true);
@@ -226,39 +230,41 @@ A read starts after `offset`, so the first message it returns is the one after `
 | ---------------- | ----------------------------- |
 | Not set, or `-1` | The start of the stream       |
 | `now`            | The current tail              |
-| An offset        | The message after this offset |
+| An `Offset`      | The message after this offset |
 
-A read with any other value fails with `InvalidReadRequest`.
+`offset` is a [`StartOffset`](/docs/reference/core/ids-and-offsets#startoffset). A server answers an offset that it did not issue with `InvalidReadRequest`.
 
 ### `ReadNextOptions`
 
 ```ts
 // ---cut-start---
 import type * as Core from "@streamsy/core";
+import type { StartOffset } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface ReadNextOptions {
-  offset: string;
-  cursor?: string;
+  readonly offset: StartOffset;
+  readonly cursor?: string;
 }
 // ---cut-after---
 same<ReadNextOptions, Core.ReadNextOptions>(true);
 ```
 
-`ReadNextOptions` holds the options of one live read. `offset` takes the same values as in `ReadOptions`. Set `cursor` to the `cursor` of the previous `ReadNextResult`. In long-poll mode the cursor lets a CDN collapse the waits of many readers into one request to the origin. See [Session](/docs/streams/read#session).
+`ReadNextOptions` holds the options of one live read. `offset` takes the same values as in `ReadOptions`. Set `cursor` to the `cursor` of the previous `ReadNextResult`. In long-poll mode the cursor lets a CDN collapse the waits of many readers into one request to the origin. See [Read next](/docs/streams/read#read-next).
 
 ### `ReadResult`
 
 ```ts
 // ---cut-start---
 import type * as Core from "@streamsy/core";
+import type { Offset } from "@streamsy/core";
 import type { ReadMessage } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface ReadResult {
   readonly contentType: string;
   readonly messages: ReadonlyArray<ReadMessage>;
-  readonly nextOffset: string;
+  readonly nextOffset: Offset;
   readonly upToDate: boolean;
   readonly closed: boolean;
 }
@@ -316,11 +322,12 @@ same<ReadMessage, Core.ReadMessage>(true);
 ```ts
 // ---cut-start---
 import type * as Core from "@streamsy/core";
+import type { Offset } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface HeadResult {
   readonly contentType: string;
-  readonly nextOffset: string;
+  readonly nextOffset: Offset;
   readonly ttlSeconds?: number;
   readonly expiresAt?: string;
   readonly closed: boolean;
