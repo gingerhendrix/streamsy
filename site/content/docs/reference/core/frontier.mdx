@@ -93,10 +93,10 @@ export class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
 // @filename: index.ts
 // ---cut---
 import { Effect, Stream } from "effect";
-import { Streamsy, type StreamId } from "@streamsy/core";
+import { Streamsy, type Offset, type StreamId } from "@streamsy/core";
 import { UserFrontier } from "./frontier.ts";
 
-const cursors = new Map<StreamId, string>();
+const cursors = new Map<StreamId, Offset>();
 const batches = Stream.unwrap(
   Effect.gen(function* () {
     const frontier = yield* UserFrontier;
@@ -239,14 +239,14 @@ const decodePage = Schema.decodeUnknownEffect(Schema.Array(Streamsy.FrontierMess
 ```ts
 // ---cut-start---
 import type { Data } from "effect";
-import { Streamsy, type StreamId } from "@streamsy/core";
+import { Streamsy, type Offset, type StartOffset, type StreamId } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 type FrontierItem = Data.TaggedEnum<{
   Dirty: {
     readonly stream: StreamId;
-    readonly from: string;
-    readonly offset: string;
+    readonly from: StartOffset;
+    readonly offset: Offset;
     readonly closed: boolean;
   };
   Removed: { readonly stream: StreamId };
@@ -269,7 +269,7 @@ same<typeof FrontierItem, typeof Streamsy.FrontierItem>(true);
 | `Reset`    | Drop every cursor. The items after this one start each stream from `-1`  |
 | `Snapshot` | A complete snapshot ended. Drop each stream that `streams` does not hold |
 
-`closed` on `Dirty` is `true` when the row says that the source stream is closed.
+`from` on `Dirty` is the saved cursor of the source, or `-1`, so pass it as the `offset` of a read. `offset` is the position that the row reports. A row whose `offset` is not an `Offset`, such as an empty string, gives no `Dirty`. `closed` on `Dirty` is `true` when the row says that the source stream is closed.
 
 ### `Streamsy.FrontierBatch`
 
@@ -293,13 +293,13 @@ same<FrontierBatch, Streamsy.FrontierBatch>(true);
 
 ```ts
 // ---cut-start---
-import { Streamsy, type StartOffset, type StreamId } from "@streamsy/core";
+import { Streamsy, type Offset, type StartOffset, type StreamId } from "@streamsy/core";
 import type { Streams } from "@streamsy/core/protocol";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface FollowFrontierOptions extends Omit<Streams.FollowOptions, "offset"> {
   readonly from?: StartOffset;
-  readonly cursors: ReadonlyMap<StreamId, string>;
+  readonly cursors: ReadonlyMap<StreamId, Offset>;
 }
 // ---cut-after---
 same<FollowFrontierOptions, Streamsy.FollowFrontierOptions>(true);
@@ -316,11 +316,11 @@ same<FollowFrontierOptions, Streamsy.FollowFrontierOptions>(true);
 
 ```ts
 // ---cut-start---
-import { Streamsy, type StreamId } from "@streamsy/core";
+import { Streamsy, type Offset, type StreamId } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface FrontierActionsOptions {
-  readonly cursors: ReadonlyMap<StreamId, string>;
+  readonly cursors: ReadonlyMap<StreamId, Offset>;
   readonly snapshot?: ReadonlySet<StreamId> | undefined;
 }
 // ---cut-after---

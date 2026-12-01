@@ -239,7 +239,7 @@ layer(Protocol.bind(protocol, streams).pipe(Layer.provideMerge(protocol)))((it) 
   );
 });
 
-const offsetAt = (n: number) => `000000000000000${n}_0000000000000000`;
+const offsetAt = (n: number) => Offset.make(`000000000000000${n}_0000000000000000`);
 
 /** One raw JSON frontier row, as a client gets it in an HTTP page. */
 const rawRow = (key: string, at: number, closed?: true) => ({
@@ -601,4 +601,23 @@ baseIt.effect("awaitFrontier dies on a State class without one frontier collecti
       new RangeError("awaitFrontier requires a State class with one Streamsy.frontier collection"),
     );
   }).pipe(Effect.provide(MemoryStorage.layer(Streamsy.group(Plain)))),
+);
+
+baseIt.effect("frontierActions gives no Dirty for a row whose offset is not an Offset", () =>
+  Effect.gen(function* () {
+    const page = yield* decodePage([
+      { ...rawRow("a", 1), value: { stream: "a", offset: "", closed: true } },
+      { ...rawRow("b", 1), value: { stream: "b", offset: "-1" } },
+      rawRow("c", 1),
+    ]);
+
+    expect(Streamsy.frontierActions(page, { cursors: new Map() }).items).toEqual([
+      Streamsy.FrontierItem.Dirty({
+        stream: StreamId.make("c"),
+        from: "-1",
+        offset: offsetAt(1),
+        closed: false,
+      }),
+    ]);
+  }),
 );

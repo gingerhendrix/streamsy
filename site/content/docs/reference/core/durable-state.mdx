@@ -52,19 +52,19 @@ same<typeof remove, typeof DurableState.remove>(true);
 
 ```ts
 // ---cut-start---
-import { DurableState } from "@streamsy/core";
+import { DurableState, type StartOffset } from "@streamsy/core";
 import type { Array } from "effect";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare function changes<C extends DurableState.Collections>(
   source: { readonly collections: C },
   entries: Array.NonEmptyReadonlyArray<DurableState.Entry<C>>,
-  options?: { readonly offset?: string },
+  options?: { readonly offset?: StartOffset },
 ): Array.NonEmptyReadonlyArray<DurableState.CollectionsEvent<C>>;
 declare function changes<C extends DurableState.Collections>(
   source: { readonly collections: C },
   entries: ReadonlyArray<DurableState.Entry<C>>,
-  options?: { readonly offset?: string },
+  options?: { readonly offset?: StartOffset },
 ): ReadonlyArray<DurableState.CollectionsEvent<C>>;
 // ---cut-after---
 same<typeof changes, typeof DurableState.changes>(true);
@@ -75,7 +75,7 @@ same<typeof changes, typeof DurableState.changes>(true);
 For each change, `changes` does four things:
 
 - It sets `key` from the key field of an upserted value, or from the key passed to `remove`.
-- It sets `headers.offset` to `options.offset`, when you pass one.
+- It sets `headers.offset` to `options.offset`, when you pass one. `options.offset` is a `StartOffset`, as for `reset`, `snapshotStart` and `snapshotEnd`. To stamp a source position that you hold as a string, decode it with the [`Offset`](/docs/reference/core/ids-and-offsets#offset) schema first.
 - It sets `headers.txid` to `${offset}:${index}`, unless the change sets its own `txid`. Without `options.offset`, the event has no default `txid`.
 - It copies `timestamp` and `from` from the headers of the change.
 

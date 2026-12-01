@@ -55,10 +55,10 @@ export * from "./notes-streams.ts";
 // @filename: index.ts
 // ---cut---
 import { Effect } from "effect";
-import { DurableState } from "@streamsy/core";
+import { DurableState, type Offset } from "@streamsy/core";
 import { Workspace } from "./streams.ts";
 
-const createIssue = (offset: string, issue: { id: string; projectId: string; title: string }) =>
+const createIssue = (offset: Offset, issue: { id: string; projectId: string; title: string }) =>
   Effect.gen(function* () {
     const workspace = yield* Workspace;
     const params = { workspaceId: "main" };

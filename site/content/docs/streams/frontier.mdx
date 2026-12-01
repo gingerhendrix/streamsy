@@ -87,25 +87,29 @@ An upsert gives `Dirty` only when its `offset` sorts after the saved cursor of t
 
 ```ts
 // @include: frontier-streams
-// @filename: source.ts
-import type { Effect } from "effect";
-import type { StreamId } from "@streamsy/core";
-export declare const readSource: (stream: StreamId, from: string) => Effect.Effect<string>;
 // @filename: index.ts
 // ---cut---
-import { Effect, Stream } from "effect";
-import { Streamsy, type StartOffset, type StreamId } from "@streamsy/core";
-import { readSource } from "./source.ts"; // Reads one source stream, returns the tail it reached
-import { UserFrontier } from "./frontier.ts";
+import { Effect, Option, Stream } from "effect";
+import { Streamsy, type Offset, type StartOffset, type StreamId } from "@streamsy/core";
+import { Files, UserFrontier } from "./frontier.ts";
 
-const cursors = new Map<StreamId, string>();
+const cursors = new Map<StreamId, Offset>();
 let frontierCursor: StartOffset = "-1";
 
+// Read one source from `from` to its tail, saving its cursor after each batch.
+const readSource = (stream: StreamId, from: StartOffset) =>
+  Effect.gen(function* () {
+    const params = Option.getOrUndefined(Files.parse(stream));
+    if (params === undefined) return;
+    const files = yield* Files;
+    yield* files
+      .at(params)
+      .read({ offset: from })
+      .pipe(Stream.runForEach((batch) => Effect.sync(() => cursors.set(stream, batch.offset))));
+  });
+
 const handle = Streamsy.FrontierItem.$match({
-  Dirty: ({ stream, from }) =>
-    Effect.map(readSource(stream, from), (tail) => {
-      cursors.set(stream, tail);
-    }),
+  Dirty: ({ stream, from }) => readSource(stream, from),
   Removed: ({ stream }) =>
     Effect.sync(() => {
       cursors.delete(stream);
@@ -135,6 +139,8 @@ const sync = Stream.unwrap(
 );
 ```
 
+`from` is a `StartOffset` and each cursor is an `Offset`, so a `Dirty` item passes straight to a read as its `offset`.
+
 Save each source cursor first and the frontier stream cursor last. When the process stops between the two, the next run reads the same rows again, and `followFrontier` skips each source whose saved cursor already reaches the row offset.
 
 `followFrontier` fails with the errors of `follow`. See [Errors](/docs/streams/read#errors).
@@ -151,13 +157,13 @@ A client with its own HTTP reader decodes each page with `Streamsy.FrontierMessa
 
 ```ts
 import { Effect, Schema } from "effect";
-import { Streamsy, type StreamId } from "@streamsy/core";
+import { Streamsy, type Offset, type StreamId } from "@streamsy/core";
 
 const decodePage = Schema.decodeUnknownEffect(Schema.Array(Streamsy.FrontierMessage));
 
 const actionsOf = (
   body: unknown,
-  cursors: ReadonlyMap<StreamId, string>,
+  cursors: ReadonlyMap<StreamId, Offset>,
   snapshot: ReadonlySet<StreamId> | undefined,
 ) =>
   Effect.map(decodePage(body), (events) => Streamsy.frontierActions(events, { cursors, snapshot }));

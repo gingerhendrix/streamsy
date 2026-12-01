@@ -25,7 +25,7 @@ DurableState.changes(
     DurableState.remove("note", 1, { oldValue: { noteId: 1, text: "t" } }),
     DurableState.remove("entry", "a"),
   ],
-  { offset: "0" },
+  { offset: Offset.make("0") },
 );
 
 DurableState.changes(workspace, [DurableState.upsert("note", { noteId: 2, text: "u" })]);
@@ -121,7 +121,7 @@ const mixed: ReadonlyArray<DurableState.CollectionsEvent<typeof workspace.collec
       DurableState.snapshotStart({ offset: Offset.make("0") }),
       DurableState.snapshotEnd(),
     ],
-    { offset: "0" },
+    { offset: Offset.make("0") },
   );
 
 export const entries: ReadonlyArray<DurableState.Entry<typeof workspace.collections>> = [

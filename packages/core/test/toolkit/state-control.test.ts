@@ -75,7 +75,7 @@ baseIt("passes controls through DurableState.changes and stamps a missing offset
       DurableState.snapshotStart({ offset: Offset.make("own") }),
       DurableState.remove("story", 2),
     ],
-    { offset: "source:3" },
+    { offset: Offset.make("source:3") },
   );
 
   expect(events).toEqual([

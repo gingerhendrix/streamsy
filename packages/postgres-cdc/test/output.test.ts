@@ -1,6 +1,6 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each test provides its own memory host. */
 import { expect, it } from "@effect/vitest";
-import { AppendConflict, DurableState, StreamId } from "@streamsy/core";
+import { AppendConflict, DurableState, Offset, StreamId } from "@streamsy/core";
 import { Effect, Option } from "effect";
 import { CdcOutput, isSequenceConflict, Slots, type SlotRecord } from "../src/output.ts";
 import { events, memoryOutput, options, slotRecords, wire } from "./support/fixtures.ts";
@@ -12,7 +12,7 @@ it.effect("the output writes upserts through the declaration's bound service", (
     const items = DurableState.changes(
       data.address,
       [DurableState.upsert("projects", { id: 1, name: "wire" })],
-      { offset: "pos" },
+      { offset: Offset.make("pos") },
     );
 
     expect(yield* data.append("pos", items)).toBe("appended");
@@ -28,7 +28,7 @@ it.effect("a repeated Stream-Seq is a duplicate because the conflict reason is s
     const items = DurableState.changes(
       data.address,
       [DurableState.upsert("projects", { id: 1, name: "wire" })],
-      { offset: "pos" },
+      { offset: Offset.make("pos") },
     );
 
     expect(yield* data.append("pos", items)).toBe("appended");

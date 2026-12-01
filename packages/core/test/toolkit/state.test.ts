@@ -2,7 +2,7 @@ import { expect, it as baseIt, layer } from "@effect/vitest";
 import { Array, Effect, Schema, Stream } from "effect";
 import * as DurableState from "../../src/toolkit/durable-state.ts";
 import * as StreamAddress from "../../src/toolkit/address.ts";
-import { Batch, DecodeFault, EncodeFault, MemoryStorage } from "../../src/index.ts";
+import { Batch, DecodeFault, EncodeFault, MemoryStorage, Offset } from "../../src/index.ts";
 import * as Streams from "../../src/toolkit/streams.ts";
 
 const Story = Schema.Struct({ id: Schema.Finite, title: Schema.String });
@@ -29,7 +29,7 @@ layer(MemoryStorage.layerProtocol())((it) => {
           DurableState.upsert("story", first),
           DurableState.remove("story", second.id, { oldValue: second }),
         ],
-        { offset: "source:4" },
+        { offset: Offset.make("source:4") },
       );
 
       yield* Streams.create(stories);
@@ -78,7 +78,7 @@ baseIt("encodes the row with the collection codec and a string key", () => {
 baseIt("supports string keys and keeps an empty derived key for append to reject", () => {
   expect(
     DurableState.changes(slugs, [DurableState.upsert("slug", { slug: "a", title: "A" })], {
-      offset: "source:5",
+      offset: Offset.make("source:5"),
     }),
   ).toEqual([
     {
@@ -90,7 +90,7 @@ baseIt("supports string keys and keeps an empty derived key for append to reject
   ]);
   expect(
     DurableState.changes(slugs, [DurableState.upsert("slug", { slug: "", title: "empty" })], {
-      offset: "source:6",
+      offset: Offset.make("source:6"),
     })[0],
   ).toMatchObject({ type: "slug", key: "" });
 });
@@ -133,7 +133,7 @@ baseIt("keeps an omitted optional key empty for append to reject", () => {
 
   expect(
     DurableState.changes(optionalSlugs, [DurableState.upsert("slug", { title: "missing" })], {
-      offset: "source:7",
+      offset: Offset.make("source:7"),
     })[0],
   ).toMatchObject({ key: "" });
   expect(() =>
@@ -156,7 +156,7 @@ baseIt("lets a change override txid and add source headers without replacing off
       ),
       DurableState.upsert("story", { id: 8, title: "second" }),
     ],
-    { offset: "source:8" },
+    { offset: Offset.make("source:8") },
   );
 
   expect(Array.map(facts, (fact) => fact.headers)).toEqual([
@@ -228,7 +228,7 @@ layer(MemoryStorage.layerProtocol())((it) => {
           DurableState.upsert("story", { id: 7, title: "first" }),
           DurableState.remove("project", "p1"),
         ],
-        { offset: "source:9" },
+        { offset: Offset.make("source:9") },
       );
 
       const changes = Array.filter(facts, DurableState.isChange);

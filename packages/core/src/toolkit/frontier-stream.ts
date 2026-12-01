@@ -10,7 +10,7 @@
  * The typed service is the normal State service.
  */
 import { Array, Data, Effect, Option, Predicate, Record, Schema, Stream } from "effect";
-import { compare } from "../offset/index.ts";
+import { compare, isValid } from "../offset/index.ts";
 import { type Offset, StreamId } from "../schema/index.ts";
 import type { StartOffset } from "../protocol/options.ts";
 import { Frontier, frontier } from "./frontier.ts";
@@ -85,8 +85,10 @@ export type FrontierItem = Data.TaggedEnum<{
   /** Read `stream` from `from` up to at least `offset`, then save its cursor. */
   Dirty: {
     readonly stream: StreamId;
-    readonly from: string;
-    readonly offset: string;
+    /** The saved cursor of `stream`, or `-1`. Pass it as the `offset` of a read. */
+    readonly from: StartOffset;
+    /** The position the frontier row reports for `stream`. */
+    readonly offset: Offset;
     readonly closed: boolean;
   };
   /** The stream was removed. Drop its cursor and its local data. */
@@ -111,7 +113,7 @@ export interface FollowFrontierOptions extends Omit<Streams.FollowOptions, "offs
   /** The saved frontier stream cursor. Default: `-1`, a cold start. */
   readonly from?: StartOffset;
   /** Saved source cursors. Read again for each batch, so the consumer may update the map. */
-  readonly cursors: ReadonlyMap<StreamId, string>;
+  readonly cursors: ReadonlyMap<StreamId, Offset>;
 }
 
 /** Follow options for a wait, including a saved frontier stream cursor. */
@@ -119,7 +121,7 @@ export type AwaitFrontierOptions = Omit<FollowFrontierOptions, "cursors">;
 
 export interface FrontierActionsOptions {
   /** Saved source cursors. A missing entry starts from `-1`. */
-  readonly cursors: ReadonlyMap<StreamId, string>;
+  readonly cursors: ReadonlyMap<StreamId, Offset>;
   /** The streams of a snapshot that an earlier batch left open. */
   readonly snapshot?: ReadonlySet<StreamId> | undefined;
 }
@@ -134,8 +136,8 @@ export interface FrontierActions {
 interface Pending {
   removed: boolean;
   dirty: Option.Option<{
-    readonly from: string;
-    readonly offset: string;
+    readonly from: StartOffset;
+    readonly offset: Offset;
     readonly closed: boolean;
   }>;
 }
@@ -203,13 +205,15 @@ export function frontierActions(
 
     const row: Frontier = event.value;
     const removed = prior?.removed ?? false;
-    const base = removed || reset ? "-1" : (cursors.get(stream) ?? "-1");
-    const dirty = compare(row.offset, base) > 0 || row.closed === true;
+    const base: StartOffset = removed || reset ? "-1" : (cursors.get(stream) ?? "-1");
+    // A row whose offset is not an `Offset`, such as `-1` or an empty string, reports no progress.
+    const offset = isValid(row.offset) ? row.offset : undefined;
+    const dirty = offset !== undefined && (compare(offset, base) > 0 || row.closed === true);
 
     pending.set(stream, {
       removed,
       dirty: dirty
-        ? Option.some({ from: base, offset: row.offset, closed: row.closed === true })
+        ? Option.some({ from: base, offset, closed: row.closed === true })
         : Option.none(),
     });
     open?.add(stream);

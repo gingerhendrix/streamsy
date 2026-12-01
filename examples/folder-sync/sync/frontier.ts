@@ -1,5 +1,5 @@
-import { Streamsy, type StreamId } from "@streamsy/core";
-import { Array, Effect, Option } from "effect";
+import { Offset, Streamsy, type StreamId } from "@streamsy/core";
+import { Array, Effect, Option, Schema } from "effect";
 import { Files } from "../server/streams.ts";
 import { RemoteFailure } from "./client.ts";
 import type { SyncContext } from "./context.ts";
@@ -25,6 +25,8 @@ export interface ReadyFolders<E, R> {
  * cursors are saved first and the wake cursor last, so a stop between the two
  * reads the same rows again, and the offset check skips the folders already read.
  */
+const isOffset = Schema.is(Offset);
+
 export const waker = <E, R>(context: SyncContext, folders: ReadyFolders<E, R>) => {
   const { state, remote } = context;
   // Long-poll only after a page reached the tail.
@@ -41,10 +43,10 @@ export const waker = <E, R>(context: SyncContext, folders: ReadyFolders<E, R>) =
   const actionsOf = Effect.fn("Sync.frontierActions")(function* (
     rows: ReadonlyArray<Streamsy.FrontierEvent>,
   ) {
+    // A saved cursor that is not an offset is left out, so its folder starts from -1.
     const cursors = new Map(
-      Array.map(
-        [...(yield* state.cursors())],
-        ([folderId, saved]) => [Files.at({ folderId }).id, saved] as const,
+      Array.flatMap([...(yield* state.cursors())], ([folderId, saved]) =>
+        isOffset(saved) ? [[Files.at({ folderId }).id, saved] as const] : [],
       ),
     );
 

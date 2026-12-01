@@ -1,3 +1,5 @@
+import { Offset } from "@streamsy/core";
+
 export interface Position {
   readonly generation: number;
   readonly lsn: string;
@@ -19,8 +21,11 @@ const hex = (value: number, width: number) => {
   return value.toString(16).padStart(width, "0");
 };
 
-export const encodePosition = (position: Position): string =>
-  `${hex(position.generation, 6)}-${lsnValue(position.lsn).toString(16).padStart(16, "0")}-${position.phase}-${hex(position.page ?? 0, 8)}`;
+/** A source position. It is the `offset` header of the changes it stamps. */
+export const encodePosition = (position: Position): Offset =>
+  Offset.make(
+    `${hex(position.generation, 6)}-${lsnValue(position.lsn).toString(16).padStart(16, "0")}-${position.phase}-${hex(position.page ?? 0, 8)}`,
+  );
 
 /** An LSN as 16 lowercase hex digits, the form of frontier offsets and `Status.lsn`. */
 export const lsnHex = (lsn: string) => lsnValue(lsn).toString(16).padStart(16, "0");

@@ -227,17 +227,17 @@ const readKey = <A>(field: Key<A>, value: A): string => String(value[field] ?? "
 export function changes<C extends Collections>(
   source: { readonly collections: C },
   entries: Array.NonEmptyReadonlyArray<Entry<C>>,
-  options?: { readonly offset?: string },
+  options?: { readonly offset?: StartOffset },
 ): Array.NonEmptyReadonlyArray<CollectionsEvent<C>>;
 export function changes<C extends Collections>(
   source: { readonly collections: C },
   entries: ReadonlyArray<Entry<C>>,
-  options?: { readonly offset?: string },
+  options?: { readonly offset?: StartOffset },
 ): ReadonlyArray<CollectionsEvent<C>>;
 export function changes<C extends Collections>(
   source: { readonly collections: C },
   entries: ReadonlyArray<Entry<C>>,
-  options: { readonly offset?: string } = {},
+  options: { readonly offset?: StartOffset } = {},
 ): ReadonlyArray<CollectionsEvent<C>> {
   const { offset } = options;
 
@@ -251,7 +251,7 @@ export function changes<C extends Collections>(
 const stampChange = <C extends Collections>(
   collections: C,
   entry: Change<C>,
-  offset: string | undefined,
+  offset: StartOffset | undefined,
   index: number,
 ): CollectionsChange<C> => {
   const collection = Record.has(collections, entry.type) ? collections[entry.type] : undefined;
@@ -294,7 +294,7 @@ const stampChange = <C extends Collections>(
       };
 };
 
-const stampControl = (entry: Control, offset: string | undefined): Control =>
+const stampControl = (entry: Control, offset: StartOffset | undefined): Control =>
   offset === undefined || entry.headers.offset !== undefined
     ? entry
     : { headers: { control: entry.headers.control, offset } };

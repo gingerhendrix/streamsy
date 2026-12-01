@@ -1,5 +1,5 @@
 import { Array, Effect, Order, Record, type Schedule } from "effect";
-import { DurableState, type OffsetMismatch } from "@streamsy/core";
+import { DurableState, Offset, type OffsetMismatch } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
 import { newestStoryOrder, type HnStory } from "../../state-schema.ts";
 import { applyChange, newestRows, type StoryRows } from "../newest-rows.ts";
@@ -24,8 +24,11 @@ export const reconcileNewest = (
     input: "input",
     decide: ({ state: rows, offsets }) => {
       const changes = diffNewest(rows, fetched);
+
       // No change gives no events: `decide` then appends nothing and does not check the tail.
-      const events = DurableState.changes(storiesAddress, changes, { offset: offsets.input });
+      const events = DurableState.changes(storiesAddress, changes, {
+        offset: Offset.make(offsets.input),
+      });
 
       return Effect.succeed({
         value: { rows: Array.reduce(events, rows, applyChange), changes },
