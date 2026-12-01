@@ -126,10 +126,9 @@ Each record write is a compare-and-set on the token that the runner loaded. Run 
 
 `TokenConflict` reports a second writer; a retry reloads the token and may succeed. `follow` retries it on its schedule, and attached bindings retry on their own backoff. The handler of the slower writer may already have run its external effects. Stop the second writer.
 
-A second writer can also get a fault that no runner retries. Two hosts that race to commit the first unit of a binding on Postgres or MySQL leave one checkpoint and the winner's output. The slower host usually gets a retryable `TokenConflict`, or a `StorageFault` that keeps the retry flag of the SQL error, such as a retryable deadlock. These faults are not retryable:
+A second writer can also get a fault that no runner retries. Two hosts that race to commit the first unit of a binding on Postgres or MySQL leave one checkpoint and the winner's output. The slower host usually gets a retryable `TokenConflict`, or a `StorageFault` that keeps the retry flag of the SQL error, such as a retryable deadlock. A Views circuit that loses the race to save its operator state also gets a retryable `TokenConflict`, whose `cause` is the SQL unique violation. Every other SQL unique violation stays a `StorageFault` that is not retryable. These faults are not retryable:
 
 - `OutputRejected`, when an exclusive fixed `perGeneration` output is no longer empty because the winner wrote to it.
-- `StorageFault` with a SQL unique violation, when a Views circuit loses the race to save its operator state. A run after the winner commits succeeds.
 - `ViewDataFault` from a Views circuit with routed outputs, when the winner commits a second unit that moves an output key to another row before the slower host continues.
 
 An attached or durable runner stops the binding on such a fault until you call `Registry.retry` or start the runner again, even though the binding's stored state is correct. `follow` fails its stream. Run one host for each binding to avoid both faults.

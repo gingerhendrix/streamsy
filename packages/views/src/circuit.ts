@@ -15,6 +15,7 @@ import {
   OutputRejected,
   Projection,
   ProjectionFault,
+  TokenConflict,
   UnsupportedComposition,
   isFrontierCollection,
   unitFrontiers,
@@ -38,6 +39,7 @@ import { circuitPlanHash, orderPlanFields } from "./plan.ts";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- makeEngine compiles an inert plan; it neither constructs nor acquires an Effect service.
 import { makeEngine } from "./sql/engine.ts";
 import type { Backend } from "./backend.ts";
+import type { MemoryEnlistFailure } from "./store.ts";
 import { migrateBackend } from "./sql/backend.ts";
 import { currentBackend, memoryEnlistFault } from "./owner-backend.ts";
 import { ViewFault } from "./view-fault.ts";
@@ -307,6 +309,23 @@ export const migrate: Effect.Effect<void, SqlError.SqlError | ViewFault, Storage
   },
 ).pipe(Effect.withSpan("View.migrate"));
 
+const isUniqueViolation = (
+  error: SqlError.SqlError | MemoryEnlistFailure,
+): error is SqlError.SqlError =>
+  Predicate.isTagged(error, "SqlError") && Predicate.isTagged(error.reason, "UniqueViolation");
+
+/** Another host saved the first unit's plan hash first. A retry loads it and continues. */
+const lostFirstUnit = (cause: SqlError.SqlError) =>
+  Effect.fail(
+    new ProjectionFault({
+      phase: "checkpoint",
+      reason: new TokenConflict({
+        message: "Another host committed the first unit of this circuit",
+        cause,
+      }),
+    }),
+  );
+
 const guard = Effect.fn("View.guard")(function* (
   backend: Backend,
   key: ProjectionKey,
@@ -316,7 +335,8 @@ const guard = Effect.fn("View.guard")(function* (
   const state = backend.circuit(namespace);
   const previous = yield* state.load;
 
-  if (previous === undefined) yield* state.save(hash);
+  if (previous === undefined)
+    yield* state.save(hash).pipe(Effect.catchIf(isUniqueViolation, lostFirstUnit));
   else if (previous !== hash)
     return yield* new PlanChanged({ namespace, stored: previous, requested: hash });
 

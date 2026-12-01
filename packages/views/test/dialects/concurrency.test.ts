@@ -187,7 +187,7 @@ describe.skipIf(pg.url === undefined)("Postgres Views concurrency", () => {
   );
 
   it.live(
-    "races two first units, returns a non-retryable duplicate and succeeds on a rerun",
+    "races two first units, returns a retryable TokenConflict and succeeds on a rerun",
     () =>
       Effect.gen(function* () {
         const [left, right] = yield* twoHosts;
@@ -218,14 +218,13 @@ describe.skipIf(pg.url === undefined)("Postgres Views concurrency", () => {
         expect(loser).toMatchObject({
           _tag: "Failure",
           failure: {
-            phase: "process",
-            // The SQL error classifies a unique violation as not retryable.
+            phase: "checkpoint",
+            // The loser's plan hash insert hits the winner's row, which is a second writer.
             reason: {
-              _tag: "StorageFault",
-              isRetryable: false,
+              _tag: "TokenConflict",
               cause: { reason: { _tag: "UniqueViolation" } },
             },
-            isRetryable: false,
+            isRetryable: true,
           },
         });
 

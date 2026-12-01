@@ -183,10 +183,11 @@ describe.skipIf(mysql.url === undefined)("MySQL Views concurrency", () => {
 
         for (const [index, result] of results.entries()) {
           if (Result.isSuccess(result)) continue;
-          // The SQL error classifies a unique violation as not retryable.
+          // The loser's plan hash insert hits the winner's row, which is a second writer.
           expect(result.failure).toMatchObject({
-            reason: { _tag: "StorageFault", cause: { reason: { _tag: "UniqueViolation" } } },
-            isRetryable: false,
+            phase: "checkpoint",
+            reason: { _tag: "TokenConflict", cause: { reason: { _tag: "UniqueViolation" } } },
+            isRetryable: true,
           });
           expect((yield* run.pipe(Effect.provide(index === 0 ? left : right))).units).toBe(0);
         }
