@@ -65,10 +65,10 @@ const local = Protocol.bind(Storage, Streamsy.group(Timers, Fired, TimerFrontier
   Layer.provideMerge(Storage),
 );
 
-const host = Projection.attach(fire, { durable: true }).pipe(
-  Layer.provideMerge(Projection.Registry.layer),
-  Layer.provideMerge(local),
-);
+const host = Layer.merge(
+  Projection.attach(fire, { durable: true }),
+  Projection.Registry.layer,
+).pipe(Layer.provideMerge(local));
 
 const flow = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;

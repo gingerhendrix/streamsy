@@ -1,6 +1,5 @@
 import { BunFileSystem } from "@effect/platform-bun";
 import { Effect, FileSystem, Layer } from "effect";
-import { CheckpointStore } from "@streamsy/projection";
 import { BunStorage } from "@streamsy/storage/bun";
 
 /** Scope cleanup closes SQLite before removing its temporary directory. */
@@ -11,10 +10,6 @@ export const Storage = Layer.unwrap(
     yield* fs.makeDirectory(parent, { recursive: true });
     const directory = yield* fs.makeTempDirectoryScoped({ directory: parent, prefix: "run-" });
 
-    return CheckpointStore.layer.pipe(
-      Layer.provideMerge(
-        BunStorage.layerProtocol({ client: { filename: `${directory}/streams.sqlite` } }),
-      ),
-    );
+    return BunStorage.layerProtocol({ client: { filename: `${directory}/streams.sqlite` } });
   }),
 ).pipe(Layer.provide(BunFileSystem.layer));

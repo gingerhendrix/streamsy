@@ -72,7 +72,8 @@ const local = Protocol.bind(
 const host = Layer.mergeAll(
   Projection.attach(commandChanges, { durable: true }),
   Projection.attach(perform, { durable: true, triggers: [CommandChanges] }),
-).pipe(Layer.provideMerge(Projection.Registry.layer), Layer.provideMerge(local));
+  Projection.Registry.layer,
+).pipe(Layer.provideMerge(local));
 
 const flow = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
