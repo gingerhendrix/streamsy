@@ -17,6 +17,7 @@ import {
   Option,
   Order,
   Predicate,
+  Schema,
   Scope,
   type Scope as ScopeType,
 } from "effect";
@@ -48,6 +49,14 @@ const STORAGE_TABLES = [
 
 const died = <A, E>(exit: Exit.Exit<A, E>): boolean =>
   Exit.isFailure(exit) && Cause.hasDies(exit.cause);
+
+/** A corrupt message row is stored data: a typed StorageFault that a retry cannot fix. */
+const corruptRow = <A, E>(exit: Exit.Exit<A, E>): boolean =>
+  Exit.isFailure(exit) &&
+  Option.exists(
+    Cause.findErrorOption(exit.cause),
+    (error) => Schema.is(StorageFault)(error) && !error.retryable,
+  );
 
 const record = (id: string, expiresAtMs?: number): StreamRecord => ({
   id: StreamId.make(id),
@@ -174,7 +183,7 @@ export const storageDialectSuite = (dialect: SqlDialect): void => {
             })}`;
             const badMessage = yield* storage.messages(StreamId.make("bad"), {}).pipe(Effect.exit);
 
-            return [died(badRecord), died(badMessage)];
+            return [died(badRecord), corruptRow(badMessage)];
           }),
         ),
       );
@@ -209,13 +218,13 @@ export const storageDialectSuite = (dialect: SqlDialect): void => {
             return {
               included: Array.map(included, ({ offset }) => offset),
               zero,
-              fullDefected: died(full),
+              fullCorrupt: corruptRow(full),
             };
           }),
         ),
       );
 
-      expect(result).toEqual({ included: [one], zero: [], fullDefected: true });
+      expect(result).toEqual({ included: [one], zero: [], fullCorrupt: true });
     });
 
     test("a long owner key is hashed to 512 characters on MySQL and kept as it is elsewhere", async () => {

@@ -12,11 +12,13 @@ import {
   Option,
   Order,
   Predicate,
+  Schema,
 } from "effect";
 import {
   StreamsyOffset,
   ProducerId,
   Storage,
+  StorageFault,
   StreamId,
   ZERO_OFFSET,
   type StreamRecord,
@@ -33,6 +35,14 @@ let nextFixture = 0;
 
 const died = <A, E>(exit: Exit.Exit<A, E>): boolean =>
   Exit.isFailure(exit) && Cause.hasDies(exit.cause);
+
+/** A corrupt message row is stored data: a typed StorageFault that a retry cannot fix. */
+const corruptRow = <A, E>(exit: Exit.Exit<A, E>): boolean =>
+  Exit.isFailure(exit) &&
+  Option.exists(
+    Cause.findErrorOption(exit.cause),
+    (error) => Schema.is(StorageFault)(error) && !error.retryable,
+  );
 
 interface FixtureLifecycle {
   closed: boolean;
@@ -123,7 +133,7 @@ test("persisted record, producer, and expiry corruption defects at decoded edges
         );
         const badExpiry = yield* storage.nextExpiry.pipe(Effect.exit);
 
-        return [died(badRecord), died(badMessage), died(badProducer), died(badExpiry)];
+        return [died(badRecord), corruptRow(badMessage), died(badProducer), died(badExpiry)];
       }),
     ),
   );
@@ -158,7 +168,7 @@ test("message SQL excludes rows outside the window and performs no row read for 
         return {
           included: Array.map(included, ({ offset }) => offset),
           zero,
-          fullDefected: died(full),
+          fullCorrupt: corruptRow(full),
         };
       }),
     ),
@@ -167,7 +177,7 @@ test("message SQL excludes rows outside the window and performs no row read for 
   expect(result).toEqual({
     included: [StreamsyOffset.make("0000000000000001_0000000000000000")],
     zero: [],
-    fullDefected: true,
+    fullCorrupt: true,
   });
 });
 

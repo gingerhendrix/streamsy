@@ -709,8 +709,20 @@ const readMessages = (sql: SqlClient.SqlClient, id: StreamId, window: MessageWin
  }`,
       );
 
+      // A corrupt row is stored data, so it is a typed fault that a retry cannot fix.
       for (const row of rows)
-        messages.push(yield* Effect.try(() => directMessage(row)).pipe(Effect.orDie));
+        messages.push(
+          yield* Effect.try({
+            try: () => directMessage(row),
+            catch: (cause) =>
+              new StorageFault({
+                operation: "messages",
+                message: "Corrupt persisted message row",
+                retryable: false,
+                cause,
+              }),
+          }),
+        );
 
       if (remaining !== undefined) remaining -= rows.length;
     }
