@@ -1,5 +1,5 @@
 import { Effect, Layer, Schema, Stream } from "effect";
-import { StreamAddress, MemoryStorage } from "@streamsy/core";
+import { Batch, StreamAddress, MemoryStorage } from "@streamsy/core";
 import { Streams } from "@streamsy/core/protocol";
 
 const events = StreamAddress.json("events", {
@@ -13,11 +13,7 @@ const program = Effect.gen(function* () {
 
   const batches = yield* Streams.read(events).pipe(Stream.runCollect);
 
-  const first = yield* Streams.follow(events).pipe(
-    Streams.items,
-    Stream.take(1),
-    Stream.runCollect,
-  );
+  const first = yield* Streams.follow(events).pipe(Batch.items, Stream.take(1), Stream.runCollect);
 
   return { batches, first };
 });

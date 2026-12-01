@@ -73,6 +73,16 @@ export interface Batch<A> {
   readonly closed: boolean;
 }
 
+/** Operators for streams of batches. */
+export const Batch = {
+  /**
+   * Flatten a stream of batches into its items. The items carry no offset, so keep the batches
+   * when you need to resume from where you stopped.
+   */
+  items: <A, E, R>(batches: Stream.Stream<Batch<A>, E, R>): Stream.Stream<A, E, R> =>
+    batches.pipe(Stream.flatMap((batch) => Stream.fromIterable(batch.items))),
+};
+
 export const create = Effect.fn("Streams.create")(function* <A, RD, RE>(
   address: StreamAddress<A, RD, RE>,
   options: Omit<CreateOptions, "contentType"> = {},
@@ -459,9 +469,6 @@ export function follow<A, RD, RE>(
     }),
   );
 }
-
-export const items = <A, E, R>(batches: Stream.Stream<Batch<A>, E, R>): Stream.Stream<A, E, R> =>
-  batches.pipe(Stream.flatMap((batch) => Stream.fromIterable(batch.items)));
 
 export const session = Effect.fn("Streams.session")(function* <A, RD, RE>(
   address: StreamAddress<A, RD, RE>,

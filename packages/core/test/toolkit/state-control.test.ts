@@ -2,7 +2,7 @@ import { expect, it as baseIt, layer } from "@effect/vitest";
 import { Array, Effect, Exit, Schema, Stream } from "effect";
 import * as DurableState from "../../src/toolkit/durable-state.ts";
 import * as StreamAddress from "../../src/toolkit/address.ts";
-import { MemoryStorage } from "../../src/index.ts";
+import { Batch, MemoryStorage } from "../../src/index.ts";
 import * as Streams from "../../src/toolkit/streams.ts";
 
 const Story = Schema.Struct({ id: Schema.Finite, title: Schema.String });
@@ -108,12 +108,10 @@ layer(MemoryStorage.layerProtocol())((it) => {
       yield* Streams.create(stories);
       yield* Streams.append(stories, batch);
 
-      expect(yield* Streams.read(stories).pipe(Streams.items, Stream.runCollect)).toEqual([
-        ...batch,
-      ]);
+      expect(yield* Streams.read(stories).pipe(Batch.items, Stream.runCollect)).toEqual([...batch]);
 
       const raw = yield* Streams.read(StreamAddress.bytes("stories")).pipe(
-        Streams.items,
+        Batch.items,
         Stream.runCollect,
       );
 
@@ -140,7 +138,7 @@ layer(MemoryStorage.layerProtocol())((it) => {
       ]);
 
       const items = yield* Streams.follow(followed).pipe(
-        Streams.items,
+        Batch.items,
         Stream.take(3),
         Stream.runCollect,
       );

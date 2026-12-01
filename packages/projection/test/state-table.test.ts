@@ -2,8 +2,8 @@ import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Array, Effect, Exit, Layer, Option, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
-import { DurableState, Offset, StreamAddress, Streamsy, ZERO_OFFSET } from "@streamsy/core";
-import { Protocol, Streams } from "@streamsy/core/protocol";
+import { Batch, DurableState, Offset, StreamAddress, Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import { Protocol } from "@streamsy/core/protocol";
 import { bindingOf } from "../src/runner.ts";
 import { Change, message } from "../src/state-table-message.ts";
 import {
@@ -633,7 +633,7 @@ layer(host())((it) => {
 
       const since = yield* stream
         .follow(params, { offset: Offset.make(first.offset) })
-        .pipe(Streams.items, Stream.take(changes.length), Stream.runCollect);
+        .pipe(Batch.items, Stream.take(changes.length), Stream.runCollect);
 
       const caughtUp = DurableState.materialize(DurableState.materialize(initial, rows), since);
 

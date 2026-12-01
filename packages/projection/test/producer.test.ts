@@ -1,7 +1,7 @@
 import { layer } from "@effect/vitest";
 import { Commit } from "@streamsy/projection";
 import * as FamilyFixture from "./support/families.ts";
-import { Streamsy, MemoryStorage } from "@streamsy/core";
+import { Batch, Streamsy, MemoryStorage } from "@streamsy/core";
 import { expect } from "vitest";
 import {
   Array,
@@ -70,7 +70,7 @@ const fault = (result: { readonly _tag: string; readonly failure?: unknown }): P
 };
 
 const readAll = <A>(address: StreamAddress.StreamAddress<A>) =>
-  Streams.read(address).pipe(Streams.items, Stream.runCollect);
+  Streams.read(address).pipe(Batch.items, Stream.runCollect);
 
 const stored = (projection: Identity) =>
   Effect.gen(function* () {

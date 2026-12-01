@@ -1,7 +1,7 @@
 import { Commit } from "@streamsy/projection";
 import * as FamilyFixture from "./families.ts";
 import { Array, Effect, Schema, Stream } from "effect";
-import { StreamAddress } from "@streamsy/core";
+import { Batch, StreamAddress } from "@streamsy/core";
 import { Streams, type StreamsReader, type StreamsWriter } from "@streamsy/core/protocol";
 import {
   CheckpointStore,
@@ -42,7 +42,7 @@ export const initialize = Effect.gen(function* () {
 });
 
 export const readAll = <A>(address: StreamAddress.StreamAddress<A>) =>
-  Streams.read(address).pipe(Streams.items, Stream.runCollect);
+  Streams.read(address).pipe(Batch.items, Stream.runCollect);
 
 export const inspect = Effect.gen(function* () {
   const owner = yield* CheckpointStore;

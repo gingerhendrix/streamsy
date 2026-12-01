@@ -2,7 +2,7 @@ import { expect, it as baseIt, layer } from "@effect/vitest";
 import { Array, Effect, Schema, Stream } from "effect";
 import * as DurableState from "../../src/toolkit/durable-state.ts";
 import * as StreamAddress from "../../src/toolkit/address.ts";
-import { DecodeFault, EncodeFault, MemoryStorage } from "../../src/index.ts";
+import { Batch, DecodeFault, EncodeFault, MemoryStorage } from "../../src/index.ts";
 import * as Streams from "../../src/toolkit/streams.ts";
 
 const Story = Schema.Struct({ id: Schema.Finite, title: Schema.String });
@@ -31,16 +31,14 @@ layer(MemoryStorage.layerProtocol())((it) => {
       yield* Streams.create(stories);
       yield* Streams.append(stories, facts);
 
-      expect(yield* Streams.read(stories).pipe(Streams.items, Stream.runCollect)).toEqual([
-        ...facts,
-      ]);
+      expect(yield* Streams.read(stories).pipe(Batch.items, Stream.runCollect)).toEqual([...facts]);
       expect(Array.map(facts, (fact) => fact.headers)).toEqual([
         { operation: "upsert", offset: "source:4", txid: "source:4:0" },
         { operation: "delete", offset: "source:4", txid: "source:4:1" },
       ]);
 
       const raw = yield* Streams.read(StreamAddress.bytes("stories")).pipe(
-        Streams.items,
+        Batch.items,
         Stream.runCollect,
       );
 
@@ -204,7 +202,7 @@ layer(MemoryStorage.layerProtocol())((it) => {
       yield* Streams.create(workspace);
       yield* Streams.append(workspace, facts);
 
-      const items = yield* Streams.read(workspace).pipe(Streams.items, Stream.runCollect);
+      const items = yield* Streams.read(workspace).pipe(Batch.items, Stream.runCollect);
       expect(items).toEqual([...facts]);
 
       const stored = Array.filter(items, StreamAddress.isChange);

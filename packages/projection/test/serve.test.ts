@@ -1,4 +1,4 @@
-import { DurableState } from "@streamsy/core";
+import { Batch, DurableState } from "@streamsy/core";
 import { Commit } from "@streamsy/projection";
 import * as FamilyFixture from "./support/families.ts";
 import { Streamsy } from "@streamsy/core";
@@ -118,7 +118,7 @@ test("declared rows, stream and state share one memory app and their declared co
         yield* Projection.run(bound);
 
         const changes = yield* Streams.read(board.at({ seat: 42 })).pipe(
-          Streams.items,
+          Batch.items,
           Stream.runCollect,
         );
 
@@ -133,7 +133,7 @@ test("declared rows, stream and state share one memory app and their declared co
         ]);
 
         const items = yield* Streams.read(transitions.at({ seat: 42 })).pipe(
-          Streams.items,
+          Batch.items,
           Stream.runCollect,
         );
 

@@ -14,7 +14,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import * as StreamAddress from "../../src/toolkit/address.ts";
-import { MemoryStorage, Offset } from "../../src/index.ts";
+import { Batch, MemoryStorage, Offset } from "../../src/index.ts";
 import * as Streams from "../../src/toolkit/streams.ts";
 import * as Producer from "../../src/toolkit/producer.ts";
 import { DecodeFault, EncodeFault, TransportFault } from "../../src/fault.ts";
@@ -56,7 +56,7 @@ it("refs are inert and layerMemory supplies real tags", () =>
         });
         const batches = yield* Streams.read(address).pipe(Stream.runCollect);
         expect(Array.map(batches, (batch) => batch.items)).toEqual([[{ n: 1 }], [{ n: 2 }]]);
-        expect(yield* Streams.read(address).pipe(Streams.items, Stream.runCollect)).toEqual([
+        expect(yield* Streams.read(address).pipe(Batch.items, Stream.runCollect)).toEqual([
           { n: 1 },
           { n: 2 },
         ]);
@@ -75,7 +75,7 @@ it("bytes address round trips batches and zero-byte close", () =>
       yield* Streams.create(bytes);
       yield* Streams.append(bytes, [new Uint8Array([1]), new Uint8Array([2])]);
       yield* Streams.append(bytes, [], { close: true });
-      expect(yield* Streams.follow(bytes).pipe(Streams.items, Stream.runCollect)).toEqual([
+      expect(yield* Streams.follow(bytes).pipe(Batch.items, Stream.runCollect)).toEqual([
         new Uint8Array([1, 2]),
       ]);
     }),
@@ -279,7 +279,7 @@ for (const point of ["read", "readNext"] as const) {
         });
 
         const fiber = yield* Streams.follow(address, { retry: Schedule.recurs(3) }).pipe(
-          Streams.items,
+          Batch.items,
           Stream.take(2),
           Stream.runCollect,
           Effect.provideService(StreamsReader, flaky),
@@ -311,7 +311,7 @@ it("follow's default retry waits on the clock and then reads again", () =>
       });
 
       const fiber = yield* Streams.follow(address).pipe(
-        Streams.items,
+        Batch.items,
         Stream.take(1),
         Stream.runCollect,
         Effect.provideService(StreamsReader, flaky),
@@ -394,7 +394,7 @@ it("Fold reduces existing items, waits for growth, and completes on close", () =
       const seen = yield* Deferred.make<void>();
 
       const fiber = yield* Streams.follow(address).pipe(
-        Streams.items,
+        Batch.items,
         Stream.runFold(
           () => 0,
           (sum, item) => sum + item.n,
@@ -431,9 +431,7 @@ it("Producer replay keeps one item and next advances only its inert tuple", () =
         producerSeq: 1,
       });
       expect(position.producerSeq).toBe(0);
-      expect(yield* Streams.read(address).pipe(Streams.items, Stream.runCollect)).toEqual([
-        { n: 1 },
-      ]);
+      expect(yield* Streams.read(address).pipe(Batch.items, Stream.runCollect)).toEqual([{ n: 1 }]);
     }),
   ));
 

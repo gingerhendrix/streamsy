@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { Client } from "pg";
 import { BunHttpServer } from "@effect/platform-bun";
 import { PgClient } from "@effect/sql-pg";
-import { DurableState, MemoryStorage, StreamAddress, Streamsy } from "@streamsy/core";
+import { Batch, DurableState, MemoryStorage, StreamAddress, Streamsy } from "@streamsy/core";
 import { routes, Streams, StreamsReader } from "@streamsy/core/protocol";
 import { RemoteStreams } from "@streamsy/core/remote";
 import { Serve } from "@streamsy/serve";
@@ -130,7 +130,7 @@ integration("real Postgres snapshot, live changes, persistent restart and reconn
       Effect.gen(function* () {
         const db = yield* Slice1;
 
-        yield* db.follow({}).pipe(Streams.items, Stream.take(count), Stream.runDrain);
+        yield* db.follow({}).pipe(Batch.items, Stream.take(count), Stream.runDrain);
       }).pipe(Effect.timeout("20 seconds")),
     );
 

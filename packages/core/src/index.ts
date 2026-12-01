@@ -51,8 +51,9 @@ export * as Producer from "./toolkit/producer.ts";
 
 export * as Http from "./http/index.ts";
 
+export { Batch } from "./toolkit/streams.ts";
+
 export type {
-  Batch,
   Folded,
   Collected,
   Decision,
