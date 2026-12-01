@@ -98,6 +98,7 @@ it("a custom route wraps a grammar a template cannot express", () => {
 it("the template constructor rejects a malformed grammar", () => {
   for (const template of ["", "/journal/:user", "journal//:user", "journal/:", "journal/:a:1"])
     expect(() =>
+      // @ts-expect-error a widened template is a compile error; this checks the runtime grammar
       StreamRoute.json(template, {
         params: { user: Schema.String, "a:1": Schema.String },
         schema: Entry,
@@ -109,20 +110,37 @@ it("the template constructor rejects a malformed grammar", () => {
 });
 
 it("the codec record backstop covers a widened template", () => {
-  // A widened string defeats the compile-time parameter check, so the runtime
-  // backstop is the only thing that catches a mismatch here.
+  // A widened string is a compile error, but a cast or a JavaScript caller still
+  // reaches the constructor, so the runtime backstop must catch a mismatch.
   const widenedTemplate: string = "journal/:user";
   expect(() =>
+    // @ts-expect-error a widened template is a compile error
     StreamRoute.json(widenedTemplate, { params: { user: Schema.String }, schema: Entry }),
   ).not.toThrow();
   expect(() =>
+    // @ts-expect-error a widened template is a compile error
     StreamRoute.json(widenedTemplate, {
       params: { user: Schema.String, extra: Schema.String },
       schema: Entry,
     }),
   ).toThrow(RangeError);
+  // @ts-expect-error a widened template is a compile error
   expect(() => StreamRoute.json(widenedTemplate, { params: {}, schema: Entry })).toThrow(
     RangeError,
+  );
+});
+
+it("a template hole whose value adds a parameter throws at definition", () => {
+  // The literal parts name no parameter, so the type accepts the declaration
+  // without codecs. The runtime check sees the `:name` in the value.
+  const segment: string = ":user";
+  expect(() => StreamRoute.json(`journal/${segment}`, { schema: Entry })).toThrow(RangeError);
+  expect(() => StreamRoute.json(`journal/${segment}`, { params: {}, schema: Entry })).toThrow(
+    RangeError,
+  );
+  const generation: number = 3;
+  expect(StreamRoute.json(`results/g/${generation}`, { schema: Entry }).template).toBe(
+    "results/g/3",
   );
 });
 

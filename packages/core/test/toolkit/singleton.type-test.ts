@@ -110,6 +110,71 @@ export const wildcard = Streamsy.Wildcard.at({ id: "any" });
 // @ts-expect-error Wildcard has no `singleton`
 export const wildcardSingleton = Streamsy.Wildcard.singleton;
 
+// ---------- the template must be a string literal ----------
+
+declare const runtimeId: string;
+
+declare const publication: string;
+
+declare const generation: number;
+
+// @ts-expect-error a widened `string` template is rejected
+export class Widened extends Streamsy.json<Widened>()("Singleton/Widened", runtimeId, {
+  params: {},
+  schema: Schema.String,
+}) {}
+
+// @ts-expect-error a widened `string` template is rejected
+export class WidenedBlob extends Streamsy.bytes<WidenedBlob>()("Singleton/WidenedBlob", runtimeId, {
+  params: {},
+}) {}
+
+export class WidenedState extends Streamsy.state<WidenedState>()(
+  "Singleton/WidenedState",
+  // @ts-expect-error a widened `string` template is rejected
+  runtimeId,
+  {
+    params: {},
+    collections: { row: { schema: Schema.Struct({ id: Schema.String }), key: "id" } },
+  },
+) {}
+
+export class WidenedFrontier extends Streamsy.frontierStream<WidenedFrontier>()(
+  "Singleton/WidenedFrontier",
+  // @ts-expect-error a widened `string` template is rejected
+  runtimeId,
+  { params: {} },
+) {}
+
+// `as const` keeps the literal, so the class is a singleton.
+const constId = "pg/main" as const;
+
+class Constant extends Streamsy.json<Constant>()("Singleton/Constant", constId, {
+  schema: Schema.String,
+}) {}
+
+export const constantAddress = Constant.singleton;
+
+// A hole with no `:name` in the literal parts is a singleton.
+class Publication extends Streamsy.json<Publication>()(
+  "Singleton/Publication",
+  `pg/${publication}`,
+  { schema: Schema.String },
+) {}
+
+export const publicationAddress = Publication.singleton;
+
+// @ts-expect-error a singleton built from a hole has no `at`
+export const publicationAt = Publication.at({});
+
+// A `:name` in the literal parts keeps `params` and `at`.
+class Pinned extends Streamsy.json<Pinned>()("Singleton/Pinned", `results/:shop/g/${generation}`, {
+  params: { shop: Schema.String },
+  schema: Schema.String,
+}) {}
+
+export const pinnedAddress = Pinned.at({ shop: "one" });
+
 // ---------- wrong declarations fail ----------
 
 // @ts-expect-error the template names `user`, so `params` is required

@@ -69,10 +69,58 @@ StreamRoute.bytes("uploads/:name", { params: { name: Schema.String }, contentTyp
 // @ts-expect-error the bytes template names a parameter that the codec record omits
 StreamRoute.bytes("uploads/:name", { params: renamed });
 
-// A widened string template cannot be checked, so the declaration is accepted.
+// A widened string template cannot be checked, so the declaration is rejected.
 const widened: string = "journal/:user";
 
+// @ts-expect-error the template must be a string literal
 StreamRoute.json(widened, { params: one, schema: Entry });
+
+// @ts-expect-error the template must be a string literal
+StreamRoute.state(widened, { params: one, collections: { entry: { schema: Entry, key: "text" } } });
+
+// @ts-expect-error the template must be a string literal
+StreamRoute.bytes(widened, { params: one });
+
+// `as const` keeps the literal type of a template built in a variable.
+const declared = "journal/:user" as const;
+
+StreamRoute.json(declared, { params: one, schema: Entry });
+
+// A union of literals is accepted.
+declare const either: "journal/:user" | "notes/:user";
+
+StreamRoute.json(either, { params: one, schema: Entry });
+
+// A template with a hole is accepted. The names in its literal parts are still checked.
+declare const generation: number;
+
+declare const publication: string;
+
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+
+const pinned = StreamRoute.json(`results/:user/g/${generation}`, { params: one, schema: Entry });
+
+export const pinnedHasParams: Same<
+  StreamRoute.IsSingleton<(typeof pinned)["template"]>,
+  false
+> = true;
+
+const numberHole = StreamRoute.json(`results/g/${generation}`, { schema: Entry });
+
+export const numberHoleIsSingleton: Same<
+  StreamRoute.IsSingleton<(typeof numberHole)["template"]>,
+  true
+> = true;
+
+const stringHole = StreamRoute.json(`pg/${publication}`, { schema: Entry });
+
+export const stringHoleIsSingleton: Same<
+  StreamRoute.IsSingleton<(typeof stringHole)["template"]>,
+  true
+> = true;
+
+// @ts-expect-error the literal part names `user`, so the hole does not hide it
+StreamRoute.json(`results/:user/g/${generation}`, { schema: Entry });
 
 // The decoded parameter type flows into `address`, so a route builds its own address shape.
 const journal = StreamRoute.json("journal/:user", { params: one, schema: Entry });

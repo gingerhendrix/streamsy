@@ -108,6 +108,17 @@ type ExtraCodecs<Names extends PropertyKey> = {
 };
 
 /**
+ * The compile error for a template whose type is the widened `string`. The parameter
+ * check and the choice between `singleton` and `at` both read the template type, so a
+ * template must be a string literal. A template literal with a `${number}` or `${string}`
+ * hole is accepted: the names in its literal parts are checked at compile time, and a
+ * hole whose value adds a `:name` throws a `RangeError` when the route is built.
+ */
+export type LiteralTemplate<Template extends string> = string extends Template
+  ? "The template must be a string literal: write it inline, or declare it `as const`"
+  : unknown;
+
+/**
  * Every `:name` must have a codec, and every codec must appear in the template. A mismatch
  * resolves to a record whose keys are the wrong names and whose values say what to fix.
  */
@@ -123,8 +134,9 @@ export type ExactTemplateParams<
     : MissingCodecs<Exclude<TemplateNames<Template>, keyof Codecs>>;
 
 /**
- * True when the template is known and names no parameter: a singleton stream. A widened
- * `string` template is never a singleton, and neither is a custom route.
+ * True when the template is known and names no parameter: a singleton stream. A custom
+ * route is never a singleton. The template constructors reject a widened `string`
+ * template, so the `false` branch for `string` only covers a cast or a custom route.
  */
 export type IsSingleton<Template extends string> = string extends Template
   ? false
@@ -274,7 +286,7 @@ export function json<
   RD = never,
   RE = never,
 >(
-  template: Template,
+  template: Template & LiteralTemplate<Template>,
   options: ParamsOption<Template, Codecs> & {
     readonly schema: Schema.Codec<A, I, RD, RE>;
   },
@@ -299,7 +311,7 @@ export function state<
   Codecs extends ParamCodecs = {},
   const C extends DurableState.Collections = {},
 >(
-  template: Template,
+  template: Template & LiteralTemplate<Template>,
   options: ParamsOption<Template, Codecs> & {
     readonly collections: C & DurableState.ValidCollections<C>;
     readonly strict?: boolean;
@@ -330,7 +342,7 @@ export function state<
 }
 
 export function bytes<const Template extends string, Codecs extends ParamCodecs = {}>(
-  template: Template,
+  template: Template & LiteralTemplate<Template>,
   ...[options]: BytesOptions<Template, Codecs>
 ): StreamRoute<Params<Codecs>, Uint8Array, never, never, Template> &
   WithPathSchema<Params<Codecs>> {

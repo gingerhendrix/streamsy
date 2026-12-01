@@ -69,7 +69,7 @@ export const frontierStream =
   <Self>() =>
   <const Name extends string, const Template extends string, C extends Route.ParamCodecs = {}>(
     name: Name,
-    template: Template,
+    template: Template & Route.LiteralTemplate<Template>,
     ...[options]: FrontierStreamOptions<Template, C>
   ) =>
     state<Self>()<Name, Template, C, FrontierStreamCollections>(name, template, {
