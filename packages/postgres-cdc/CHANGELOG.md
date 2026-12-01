@@ -1,9 +1,6 @@
----
-packages:
-  "@streamsy/postgres-cdc": minor
----
+## @streamsy/postgres-cdc@0.16.0
 
-## Stream Postgres changes into State with `@streamsy/postgres-cdc`
+### Stream Postgres changes into State with `@streamsy/postgres-cdc`
 
 `@streamsy/postgres-cdc` is now published. Install it with `bun add @streamsy/postgres-cdc @streamsy/core @effect/sql-pg effect`.
 
