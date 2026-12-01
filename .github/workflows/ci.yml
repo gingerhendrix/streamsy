@@ -134,6 +134,10 @@ jobs:
       - name: Postgres CDC tests
         run: bun run test:postgres-cdc
 
+      # The example Worker with CdcHost in local workerd (Miniflare), against the same Postgres.
+      - name: Postgres CDC host in workerd
+        run: bun run test:postgres-cdc:workerd
+
       - name: Stop logical-WAL Postgres
         if: always()
         run: docker compose rm -sf postgres-logical

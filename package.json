@@ -50,6 +50,7 @@
     "test:conformance:workerd": "bun run --cwd packages/conformance-tests test:workerd",
     "test:sql-dialects": "bun run --cwd packages/storage test:dialects && bun run --cwd packages/projection test:dialects && bun run --cwd packages/views test:dialects && bun run --cwd packages/conformance-tests test:pg && bun run --cwd packages/conformance-tests test:mysql",
     "test:postgres-cdc": "bun run --cwd packages/postgres-cdc test:postgres",
+    "test:postgres-cdc:workerd": "bun run --cwd packages/postgres-cdc test:workerd",
     "db:up": "docker compose up -d --wait",
     "db:down": "docker compose down",
     "build": "bun run --cwd packages/core build && bun run --cwd packages/storage build && bun run --cwd packages/serve build && bun run --cwd packages/projection build && bun run --cwd packages/y-durable-streams build && bun run --cwd packages/views build && bun run --cwd packages/sync build && bun run --cwd packages/postgres-cdc build",

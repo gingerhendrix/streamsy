@@ -1,0 +1,22 @@
+{
+  "name": "postgres-cdc-durable-object",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --port 8787",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@effect/sql-pg": "4.2.0",
+    "@streamsy/core": "workspace:*",
+    "@streamsy/postgres-cdc": "workspace:*",
+    "@streamsy/storage": "workspace:*",
+    "effect": "4.2.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "4.20251228.0",
+    "typescript": "catalog:",
+    "wrangler": "4.169.0"
+  }
+}
