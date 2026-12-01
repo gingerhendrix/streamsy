@@ -138,7 +138,7 @@ interface Common<
     readonly schedule?: import("effect").Schedule.Schedule<unknown>;
     readonly maxAttempts?: number;
     readonly onExhausted?: (
-      unit: Unit<StreamRoute.Params<C>>,
+      unit: Unit<StreamRoute.Params<NoInfer<C>>>,
       failure: import("@streamsy/projection").RunnerFailure,
     ) => Effect.Effect<void, HE, HR>;
   };
@@ -342,11 +342,11 @@ declare function fold<
     ([W] extends [undefined]
       ? { readonly commit?: Commit.Commit<FrontierResult<Folded<NoInfer<A>>, W>, P, Q> }
       : { readonly commit: Commit.Commit<FrontierResult<Folded<NoInfer<A>>, W>, P, Q> }) & {
-      readonly state: StateDefinition<A, SI, StreamRoute.Params<C>>;
+      readonly state: StateDefinition<A, SI, StreamRoute.Params<NoInfer<C>>>;
       readonly fold: (
         state: NoInfer<A>,
         entry: Entry<Addresses<I>>,
-        unit: Unit<StreamRoute.Params<C>>,
+        unit: Unit<StreamRoute.Params<NoInfer<C>>>,
       ) => Step<A, E, R>;
     },
 ): RunningDeclaration<C, I, E, R, Folded<A>, P, Q, A, FrontierServices<W>, HE, HR>;
@@ -452,7 +452,7 @@ interface Common<
     readonly schedule?: import("effect").Schedule.Schedule<unknown>;
     readonly maxAttempts?: number;
     readonly onExhausted?: (
-      unit: Unit<StreamRoute.Params<C>>,
+      unit: Unit<StreamRoute.Params<NoInfer<C>>>,
       failure: import("@streamsy/projection").RunnerFailure,
     ) => Effect.Effect<void, HE, HR>;
   };
@@ -673,11 +673,11 @@ declare function process<
     readonly outputs?: never;
     readonly prepare?: (
       batch: Slices<Addresses<I>>,
-      unit: Unit<StreamRoute.Params<C>>,
+      unit: Unit<StreamRoute.Params<NoInfer<C>>>,
     ) => Effect.Effect<Prepared, PE, PR>;
     readonly process: (
       batch: Slices<Addresses<I>>,
-      unit: Unit<StreamRoute.Params<C>>,
+      unit: Unit<StreamRoute.Params<NoInfer<C>>>,
       context: ProcessContext<Prepared>,
     ) => Effect.Effect<A, E, R>;
   },
@@ -724,12 +724,12 @@ declare function process<
     readonly outputs: O & OutputsWithin<C, O>;
     readonly prepare?: (
       batch: Slices<Addresses<I>>,
-      unit: Unit<StreamRoute.Params<C>>,
+      unit: Unit<StreamRoute.Params<NoInfer<C>>>,
       context: OutputsContext<O>,
     ) => Effect.Effect<Prepared, PE, PR>;
     readonly process: (
       batch: Slices<Addresses<I>>,
-      unit: Unit<StreamRoute.Params<C>>,
+      unit: Unit<StreamRoute.Params<NoInfer<C>>>,
       context: ProcessContext<Prepared> & OutputsContext<O>,
     ) => Effect.Effect<A, E, R>;
   },
@@ -871,7 +871,7 @@ interface Common<
     readonly schedule?: import("effect").Schedule.Schedule<unknown>;
     readonly maxAttempts?: number;
     readonly onExhausted?: (
-      unit: Unit<StreamRoute.Params<C>>,
+      unit: Unit<StreamRoute.Params<NoInfer<C>>>,
       failure: import("@streamsy/projection").RunnerFailure,
     ) => Effect.Effect<void, HE, HR>;
   };
@@ -1076,7 +1076,7 @@ declare function emit<
     readonly outputs: O & OutputsWithin<C, O>;
     readonly emit: ((
       entry: Entry<Addresses<I>>,
-      unit: Unit<StreamRoute.Params<C>>,
+      unit: Unit<StreamRoute.Params<NoInfer<C>>>,
     ) => Step<X, E, R>) &
       (Exclude<keyof X, keyof O> extends never
         ? unknown
@@ -1184,7 +1184,7 @@ interface Common<
     readonly schedule?: import("effect").Schedule.Schedule<unknown>;
     readonly maxAttempts?: number;
     readonly onExhausted?: (
-      unit: Unit<StreamRoute.Params<C>>,
+      unit: Unit<StreamRoute.Params<NoInfer<C>>>,
       failure: import("@streamsy/projection").RunnerFailure,
     ) => Effect.Effect<void, HE, HR>;
   };
@@ -1389,12 +1389,12 @@ declare function mapAccum<
   definition: Common<C, I, W, HE, HR> & {
     readonly commit: Commit.Commit<Accumulated<NoInfer<A>, NoInfer<O>>, P, Q>;
     readonly outputs: O & OutputsWithin<C, O>;
-    readonly state: StateDefinition<A, SI, StreamRoute.Params<C>>;
+    readonly state: StateDefinition<A, SI, StreamRoute.Params<NoInfer<C>>>;
   } & {
     readonly mapAccum: ((
       state: NoInfer<A>,
       entry: Entry<Addresses<I>>,
-      unit: Unit<StreamRoute.Params<C>>,
+      unit: Unit<StreamRoute.Params<NoInfer<C>>>,
     ) => Step<readonly [A, X], E, R>) &
       (Exclude<keyof X, keyof O> extends never
         ? unknown
@@ -1517,7 +1517,7 @@ interface Common<
     readonly schedule?: import("effect").Schedule.Schedule<unknown>;
     readonly maxAttempts?: number;
     readonly onExhausted?: (
-      unit: Unit<StreamRoute.Params<C>>,
+      unit: Unit<StreamRoute.Params<NoInfer<C>>>,
       failure: import("@streamsy/projection").RunnerFailure,
     ) => Effect.Effect<void, HE, HR>;
   };
@@ -1722,12 +1722,12 @@ declare function mapAccumBatch<
   definition: Common<C, I, W, HE, HR> & {
     readonly commit: Commit.Commit<Accumulated<NoInfer<A>, NoInfer<O>>, P, Q>;
     readonly outputs: O & OutputsWithin<C, O>;
-    readonly state: StateDefinition<A, SI, StreamRoute.Params<C>>;
+    readonly state: StateDefinition<A, SI, StreamRoute.Params<NoInfer<C>>>;
   } & {
     readonly mapAccumBatch: ((
       state: NoInfer<A>,
       batch: Slices<Addresses<I>>,
-      unit: Unit<StreamRoute.Params<C>>,
+      unit: Unit<StreamRoute.Params<NoInfer<C>>>,
     ) => Step<readonly [A, X], E, R>) &
       (Exclude<keyof X, keyof O> extends never
         ? unknown
@@ -1850,7 +1850,7 @@ interface Common<
     readonly schedule?: import("effect").Schedule.Schedule<unknown>;
     readonly maxAttempts?: number;
     readonly onExhausted?: (
-      unit: Unit<StreamRoute.Params<C>>,
+      unit: Unit<StreamRoute.Params<NoInfer<C>>>,
       failure: import("@streamsy/projection").RunnerFailure,
     ) => Effect.Effect<void, HE, HR>;
   };
@@ -2172,7 +2172,7 @@ interface Common<
     readonly schedule?: import("effect").Schedule.Schedule<unknown>;
     readonly maxAttempts?: number;
     readonly onExhausted?: (
-      unit: Unit<StreamRoute.Params<C>>,
+      unit: Unit<StreamRoute.Params<NoInfer<C>>>,
       failure: import("@streamsy/projection").RunnerFailure,
     ) => Effect.Effect<void, HE, HR>;
   };
@@ -2380,11 +2380,11 @@ declare function fold<
     ([W] extends [undefined]
       ? { readonly commit?: Commit.Commit<FrontierResult<Folded<NoInfer<A>>, W>, P, Q> }
       : { readonly commit: Commit.Commit<FrontierResult<Folded<NoInfer<A>>, W>, P, Q> }) & {
-      readonly state: StateDefinition<A, SI, StreamRoute.Params<C>>;
+      readonly state: StateDefinition<A, SI, StreamRoute.Params<NoInfer<C>>>;
       readonly fold: (
         state: NoInfer<A>,
         entry: Entry<Addresses<I>>,
-        unit: Unit<StreamRoute.Params<C>>,
+        unit: Unit<StreamRoute.Params<NoInfer<C>>>,
       ) => Step<A, E, R>;
     },
 ): RunningDeclaration<C, I, E, R, Folded<A>, P, Q, A, FrontierServices<W>, HE, HR>;

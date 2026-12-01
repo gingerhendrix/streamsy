@@ -95,7 +95,7 @@ Key declaration options and rules:
 - **Operational options:** Optional `retry` configures the [binding retry policy](/docs/reference/projection/runners#binding-retry), `maxAffectedKeys` bounds per-unit fan-out ([Ordering and limits](/docs/views/ordering-and-limits#bounding-fan-out-with-maxaffectedkeys)), and `wakeAt: (unit) => Projection.wakeAt(deadline)` records or clears a wake deadline.
 - **Advanced outputs:** To fan rows out to multiple streams by row value or publish source progress rows, see [Routing and frontiers](/docs/views/routing-and-frontiers).
 
-`View.circuit` returns a standard `@streamsy/projection` declaration with `.at(params)` and `.parse(id)`.
+`View.circuit` returns a standard `@streamsy/projection` declaration with `.at(params)` and `.parse(id)`. A circuit without params omits `params`, and its declaration has `.singleton`, the cached bound circuit, in place of `.at(params)`.
 
 ## Run or attach a circuit
 

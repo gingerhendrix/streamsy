@@ -87,7 +87,7 @@ same<Flat<Declaration<C0, number>>, Flat<Real.Declaration<C0, number>>>(true);
 same<Flat<Declaration<{}, string>>, Flat<Real.Declaration<{}, string>>>(true);
 ```
 
-A `Declaration` is the inert value that a constructor returns. It reads no stream and holds no resource. `Bound` is the bound projection, which the [runners](/docs/reference/projection/runners) take. A declaration without params has it as `singleton`. A declaration with params returns it from `at(params)`.
+A `Declaration` is the inert value that a constructor returns. It reads no stream and holds no resource. `Bound` is the bound projection, which the [runners](/docs/reference/projection/runners) take. A declaration without params, one whose constructor call omits `params` or passes `{}`, has it as `singleton`, one cached object. A declaration with params returns it from `at(params)`.
 
 | Field        | Meaning                                                                                                      |
 | ------------ | ------------------------------------------------------------------------------------------------------------ |

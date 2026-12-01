@@ -42,7 +42,7 @@ const program = Effect.gen(function* () {
 await Effect.runPromise(program.pipe(Effect.provide(MemoryStorage.layer(Streamsy.group(Notes)))));
 ```
 
-`program` depends only on the `Notes` service. To persist to SQLite, Postgres, MySQL, or a Durable Object—or talk to a remote Streamsy server over HTTP—swap `MemoryStorage.layer(...)` for `BunStorage.layer`, `SqlStorage.layer`, `DurableObjectStorage.layer`, or `RemoteStreams.layer` without changing `program`. See [Choose storage](/docs/storage).
+In `Streamsy.json<Notes>()("App/Notes", "notes", ...)`, the first string is the Context key of the `Notes` service, and the second is the stream id. `program` depends only on the `Notes` service. To persist to SQLite, Postgres, MySQL, or a Durable Object—or talk to a remote Streamsy server over HTTP—swap `MemoryStorage.layer(...)` for `BunStorage.layer`, `SqlStorage.layer`, `DurableObjectStorage.layer`, or `RemoteStreams.layer` without changing `program`. See [Choose storage](/docs/storage).
 
 ## How the pieces fit together
 

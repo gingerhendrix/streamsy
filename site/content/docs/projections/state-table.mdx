@@ -19,7 +19,7 @@ A table indexes a State stream whoever writes it: a plain append, an HTTP client
 | `inputs`     | One input, `state`, which is the State stream            |
 | Commit       | `Commit.transaction`                                     |
 
-`define` accepts an optional `{ frontier: FrontierClass }` to publish accepted offsets and adds no collection. See [Publish a frontier](/docs/projections/frontier). `table.at(params)` gives the bound table. A runner takes it as a bound projection, and it also has the reads and `sync`.
+`define` accepts an optional `{ frontier: FrontierClass }` to publish accepted offsets and adds no collection. See [Publish a frontier](/docs/projections/frontier). `table.at(params)` gives the bound table. For a [singleton](/docs/streams/declare#singleton-streams) State stream, `table.singleton` is the bound table, one cached object, and the table has no `at`. A runner takes it as a bound projection, and it also has the reads and `sync`.
 
 ```ts
 // @filename: streams.ts

@@ -140,7 +140,7 @@ Passing a `RoutedView` to a non-routed circuit output, to `View.live`, or to `Vi
 ```ts no-twoslash
 // Single output form
 declare function circuit<
-  C extends StreamRoute.ParamCodecs,
+  C extends StreamRoute.ParamCodecs = {},
   const V extends Views,
   O extends Projection.PerGeneration<Input, string, string>,
   HE = never,
@@ -149,7 +149,7 @@ declare function circuit<
 >(definition: {
   readonly id: string;
   readonly generation?: number;
-  readonly params: C;
+  readonly params?: C;
   readonly retry?: CircuitDeclaration<C, { output: V }, { output: O }, HE, HR>["retry"];
   readonly frontier?: W;
   readonly maxAffectedKeys?: number;
@@ -160,7 +160,7 @@ declare function circuit<
 
 // Multiple outputs form
 declare function circuit<
-  C extends StreamRoute.ParamCodecs,
+  C extends StreamRoute.ParamCodecs = {},
   const V extends ViewMap,
   const O extends Readonly<Record<string, Projection.PerGeneration<Input, string, string>>>,
   HE = never,
@@ -169,7 +169,7 @@ declare function circuit<
 >(definition: {
   readonly id: string;
   readonly generation?: number;
-  readonly params: C;
+  readonly params?: C;
   readonly retry?: CircuitDeclaration<C, V, O, HE, HR>["retry"];
   readonly frontier?: W;
   readonly maxAffectedKeys?: number;
@@ -180,6 +180,8 @@ declare function circuit<
 ```
 
 Compiles the declared views and returns a [`Declaration`](/docs/reference/projection/declarations#declaration) backed by `Projection.process` and a transactional cleanup commit.
+
+Omit `params` for a circuit without params. Its declaration then has `singleton`, the cached `CircuitBinding`, in place of `at(params)` and `resolve(params)`.
 
 `frontier: true` [publishes reflected input offsets](/docs/views/routing-and-frontiers#publish-frontier-rows) after view rows in the same append. A frontier stream class in `frontier` gets the same rows as a [frontier stream](/docs/projections/frontier), written by `Projection.process`.
 
@@ -192,11 +194,11 @@ Declaration-time checks:
 
 ### `View.live`
 
-`View.live({ id, params, views, maxAffectedKeys?, retry? })` compiles named relations and returns a declaration with `at(params)`. Pass a record of relations or a function from typed parameter expressions to that record. The declaration uses the same input parameter checks and affected-key limit as `View.circuit`. Routed relations throw `RangeError`. An invalid compiled plan throws `PlanCheckFailed`.
+`View.live({ id, params?, views, maxAffectedKeys?, retry? })` compiles named relations and returns a declaration with `at(params)`. Without `params`, the declaration has `singleton` in place of `at`: the reader Effect that `at(params)` returns, one cached Effect. Each `yield*` of it opens its own reader. Pass a record of relations or a function from typed parameter expressions to that record. The declaration uses the same input parameter checks and affected-key limit as `View.circuit`. Routed relations throw `RangeError`. An invalid compiled plan throws `PlanCheckFailed`.
 
 | Member       | Result                                         | Behavior                                                                                                                                     |
 | ------------ | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `at(params)` | Effect of `LiveReader<V>`, with `CircuitError` | Opens a reader with a private heap host. Requires `Scope` and the input State services                                                       |
+| `at(params)` | Effect of `LiveReader<V>`, with `CircuitError` | Opens a reader with a private heap host. Requires `Scope` and the input State services. `singleton` without params                           |
 | `snapshot`   | `Effect<LiveSnapshot<V>>`                      | Reads the latest committed rows of all views, their input offsets, and catch-up status                                                       |
 | `snapshots`  | `Stream<LiveSnapshot<V>, CircuitError>`        | Starts with the latest snapshot and emits after commits and when initial catch-up succeeds. Slow subscribers can skip intermediate snapshots |
 | `caughtUp`   | `Effect<void, CircuitError>`                   | Waits for the first snapshot that reaches the startup tails. Interrupts its caller if the reader ends without a fault before that            |
@@ -625,4 +627,4 @@ same<CircuitError, ExportedCircuitError>(true);
 
 ### `CircuitBinding` and `CircuitDeclaration`
 
-`CircuitDeclaration<C, V, O, HE, HR>` extends `@streamsy/projection`'s `Declaration<C, CircuitBinding<V, O>, HE, HR>`. Calling `declaration.at(params)` returns a `CircuitBinding<V, O>` that `Projection.pass`, `Projection.run`, `Projection.follow`, and `Projection.forget` accept. `Projection.attach`, `ProjectionWakeup.attach`, and `Projection.retire` accept the `CircuitDeclaration`. The binding uses `Commit.TransactionCommit<void | WakeAt, StorageOwner>`. Its handler requires `StorageOwner` and the output State services.
+`CircuitDeclaration<C, V, O, HE, HR>` extends `@streamsy/projection`'s `Declaration<C, CircuitBinding<V, O>, HE, HR>`. Calling `declaration.at(params)`, or reading `declaration.singleton` on a circuit without params, returns a `CircuitBinding<V, O>` that `Projection.pass`, `Projection.run`, `Projection.follow`, and `Projection.forget` accept. `Projection.attach`, `ProjectionWakeup.attach`, and `Projection.retire` accept the `CircuitDeclaration`. The binding uses `Commit.TransactionCommit<void | WakeAt, StorageOwner>`. Its handler requires `StorageOwner` and the output State services.

@@ -32,7 +32,7 @@ declare function frontierStream<Self>(): <
 >(
   name: Name,
   template: Template,
-  options: StreamRoute.ParamsOption<Template, C>,
+  ...options: Streamsy.FrontierStreamOptions<Template, C>
 ) => Streamsy.StateClass<Self, Name, Template, C, Streamsy.FrontierStreamCollections>;
 // ---cut-after---
 same<typeof frontierStream, typeof Streamsy.frontierStream>(true);
@@ -53,7 +53,7 @@ class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
 ) {}
 ```
 
-The rules for `name`, `template`, and `params` are the same as for [`Streamsy.json`](/docs/reference/core/streamsy#streamsyjson). A frontier stream on another storage owner must exist before a projection appends to it, so that owner creates the frontier stream when it starts.
+The rules for `name`, `template`, and `params` are the same as for [`Streamsy.json`](/docs/reference/core/streamsy#streamsyjson). `Streamsy.FrontierStreamOptions` makes the options argument, `{ params? }`, optional for a singleton stream, a template without a `:name`: `Streamsy.frontierStream<Wake>()("App/Wake", "wake")`. A frontier stream on another storage owner must exist before a projection appends to it, so that owner creates the frontier stream when it starts.
 
 `frontierActions` compares each row offset with a saved cursor, so it assumes that the offsets of a source stream only grow. Do not create a stream again under the id of a removed or expired stream. The new stream starts at a lower offset, and a client with a saved cursor for the old stream skips its items.
 

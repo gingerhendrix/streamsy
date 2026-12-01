@@ -24,6 +24,29 @@ export class Blobs extends Streamsy.bytes<Blobs>()("Notes/Blobs", "blobs/:blobId
 
 The first argument is the service name. It is a global Effect service key, so two classes with the same name are the same service. Prefix each name with an application namespace, as in `Notes/Notes`. The second argument is the id template, which maps a set of params to the id of one stream. The third argument holds the params and the options of the factory.
 
+## Singleton streams
+
+A template without a `:name`, such as `notes`, declares a **singleton stream**: the class names exactly one stream, and its id is the template. A singleton stream has no params, so it omits `params`. Passing `params: {}` is still allowed. `Streamsy.bytes` and `Streamsy.frontierStream` have no other required option, so a singleton declaration of either kind needs no third argument:
+
+```ts
+import { Streamsy } from "@streamsy/core";
+
+export class Avatar extends Streamsy.bytes<Avatar>()("Notes/Avatar", "avatar") {}
+```
+
+A template with a `:name`, such as `blobs/:blobId`, declares a stream for each value of its params, and requires `params`.
+
+The two kinds differ wherever a stream is bound to its params:
+
+| Where                       | Singleton stream                   | Stream with params                    |
+| --------------------------- | ---------------------------------- | ------------------------------------- |
+| The class                   | `Notes.singleton`, the address     | `Blobs.at(params)`, `resolve(params)` |
+| The service, `yield* Notes` | A [stream handle](#stream-handles) | `at(params)`, which returns a handle  |
+
+The same rule holds for the declarations built on streams. A [projection](/docs/projections/define), a [State table](/docs/projections/state-table), a [View circuit](/docs/views/declare-and-run), or a [`View.live` reader](/docs/sync/live) without params omits `params` and has a `singleton` property in place of `at(params)`. On a projection, a State table, or a circuit, `singleton` is the bound value. On a `View.live` reader it is the reader Effect. A [`@streamsy/sync`](/docs/sync/engine) transaction binds a singleton State stream with `tx.at(state)`.
+
+`singleton` is cached: every read returns the same object, so you can read it where you need it. A declaration with params has no `singleton`, and a singleton declaration has no `at` or `resolve`. The compiler reports either mistake.
+
 ## Factories
 
 | Factory                   | Items                                    | Page                                                 |
@@ -36,9 +59,9 @@ The first argument is the service name. It is a global Effect service key, so tw
 
 ### Byte streams
 
-`Streamsy.bytes<Self>()(name, template, { params, contentType? })`
+`Streamsy.bytes<Self>()(name, template, { params?, contentType? })`
 
-A byte stream is a plain Durable Stream, and its items are `Uint8Array`. `contentType` sets the content type that `create`, `append`, and `fork` send. The default is `application/octet-stream`.
+A byte stream is a plain Durable Stream, and its items are `Uint8Array`. `contentType` sets the content type that `create`, `append`, and `fork` send. The default is `application/octet-stream`. For a singleton stream the options argument is optional.
 
 `append` concatenates the items of one call into one request body, and the server stores that body as one message. The protocol does not frame byte streams. An HTTP read concatenates every message in the batch into one response body, so a remote reader gets one `Uint8Array` for each response and sees no append boundaries. If a reader needs record boundaries, encode them in the bytes, for example as newline-delimited records.
 
@@ -46,7 +69,7 @@ See [Core Concepts](https://durablestreams.com/concepts) in the Durable Streams 
 
 ### JSON streams
 
-`Streamsy.json<Self>()(name, template, { params, schema })`
+`Streamsy.json<Self>()(name, template, { params?, schema })`
 
 A JSON stream holds one JSON value in each message. Its content type is always `application/json`. `schema` gives the item type. The typed API encodes each item with `schema` before an append, and an item that fails to encode fails the append with `EncodeFault` before anything is written. A read decodes each message with `schema`, and the first message that fails to decode fails the read with `DecodeFault`.
 
@@ -56,15 +79,15 @@ See [JSON mode](https://durablestreams.com/json-mode) in the Durable Streams doc
 
 ### Durable State streams
 
-`Streamsy.state<Self>()(name, template, { params, collections })`
+`Streamsy.state<Self>()(name, template, { params?, collections })`
 
 A Durable State stream is a JSON stream of change events and control messages for keyed rows. Each key of `collections` is a collection type with a value schema and a key field. See [Durable State streams](/docs/streams/durable-state).
 
 ### Frontier streams
 
-`Streamsy.frontierStream<Self>()(name, template, { params })`
+`Streamsy.frontierStream<Self>()(name, template, { params? })`
 
-A frontier stream is a Durable State stream with one `stream` collection, and each row holds the tail of one source stream. See [Frontier streams](/docs/streams/frontier).
+A frontier stream is a Durable State stream with one `stream` collection, and each row holds the tail of one source stream. For a singleton stream the options argument is optional. See [Frontier streams](/docs/streams/frontier).
 
 ### Custom streams
 
@@ -98,13 +121,15 @@ const invalid = Versions.parse("notes/n1/versions/three"); // Option.none()
 const owns = Versions.match("notes"); // false
 ```
 
-| Method       | Returns                                  |
-| ------------ | ---------------------------------------- |
-| `at(params)` | The `StreamAddress` of one stream        |
-| `parse(id)`  | The decoded params, or `None`            |
-| `match(id)`  | `true` when the stream class owns the id |
+| Member            | Returns                                                                                                   |
+| ----------------- | --------------------------------------------------------------------------------------------------------- |
+| `at(params)`      | The `StreamAddress` of one stream. Only with params                                                       |
+| `resolve(params)` | The same address as an Effect that fails with `InvalidStreamParams` in place of a throw. Only with params |
+| `singleton`       | The `StreamAddress` of the one stream. Only on a singleton stream                                         |
+| `parse(id)`       | The decoded params, or `None`                                                                             |
+| `match(id)`       | `true` when the stream class owns the id                                                                  |
 
-A template with no params has one address, `at({})`. Projection inputs, `DurableState.changes`, and `Serve` routes take addresses.
+A singleton stream has one address, `Notes.singleton`. Projection inputs and `Serve` routes take addresses. `DurableState.changes` takes the class.
 
 Every id and template follows these rules:
 
@@ -131,9 +156,32 @@ export const notesApp = Streamsy.group(Notes, Blobs);
 
 Over HTTP, `Http.routes` does not run the codec. See [What the server checks](/docs/servers/protocol#what-the-server-checks).
 
-## Methods
+## Stream handles
 
-To get the service of a stream class, `yield*` the class, as in `yield* Notes`. For a template without a `:name`, the service is the handle of the one stream. For a template with one, call `at(params)` on the service to get the handle of one stream, as in `(yield* Drafts).at({ draftId })`. A handle has these methods:
+To get the service of a stream class, `yield*` the class. A stream handle (`Streamsy.StreamHandle`) names one stream, and every stream operation is a method of a handle. No handle method takes params.
+
+- The service of a singleton stream is the handle of its one stream: `const notes = yield* Notes`, then `notes.append(items)`.
+- The service of a stream with params has `at(params)`, which returns the handle of one stream: `(yield* Blobs).at({ blobId }).append(items)`. `at` never throws. When the params cannot form a stream id, for example a value that is empty or contains `/`, each method of the handle fails with [`InvalidStreamParams`](/docs/reference/core/faults#invalidstreamparams). Catch it with `Effect.catchTag("InvalidStreamParams", ...)` where params come from a request.
+
+```ts
+// @include: declare-streams
+// @filename: index.ts
+// ---cut---
+import { Effect } from "effect";
+import { Blobs, Notes } from "./streams.ts";
+
+const program = Effect.gen(function* () {
+  const notes = yield* Notes;
+  yield* notes.append([{ id: "n1", text: "hello" }]);
+
+  const blob = (yield* Blobs).at({ blobId: "b1" });
+  yield* blob.create();
+  yield* blob.append([new Uint8Array([1, 2, 3])]);
+  return yield* blob.address; // the StreamAddress of blobs/b1
+});
+```
+
+A handle has these methods:
 
 | Method                       | Does                                                                     | Page                                           |
 | ---------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------- |
@@ -149,7 +197,9 @@ To get the service of a stream class, `yield*` the class, as in `yield* Notes`. 
 | `readNext({ offset })`       | Makes one live read and decodes its batch                                | [Read](/docs/streams/read#read-next)           |
 | `head()`                     | Returns the tail and the configuration of the stream                     | [Read](/docs/streams/read#head)                |
 
-A handle reaches only the stream it names. `fork` exists only on a handle from `at(params)`, and takes `source` as params of the same class.
+A handle reaches only the stream it names. `fork(source, options?)` exists only on a handle from `at(params)`. `source` is the params of another stream of the same class, so `(yield* Blobs).at({ blobId: "b2" }).fork({ blobId: "b1" })` forks `blobs/b1` into `blobs/b2`. A singleton stream has no other stream of its class to fork from, so its handle has no `fork`.
+
+`handle.address` is an Effect of the address of the stream. On a handle from `at(params)` it fails with `InvalidStreamParams` like the methods. See [`Streamsy.StreamHandle`](/docs/reference/core/streamsy#streamsystreamhandle) and [`Streamsy.StreamFamily`](/docs/reference/core/streamsy#streamsystreamfamily).
 
 ## Offsets
 
