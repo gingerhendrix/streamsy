@@ -12,6 +12,7 @@ import {
   Projection,
   ProjectionFault,
   ProjectionWakeup,
+  OutputRejected,
 } from "@streamsy/projection";
 import { AlarmSlot } from "../../serve/src/cloudflare/alarm.ts";
 import { makeWakeups } from "../../serve/src/cloudflare/wakeup.ts";
@@ -111,8 +112,7 @@ for (const [storageName, local] of [
                       ? Effect.fail(
                           new ProjectionFault({
                             phase: "process",
-                            reason: "invalid-output",
-                            message: "broken output",
+                            reason: new OutputRejected({ message: "broken output" }),
                           }),
                         )
                       : Effect.void;
@@ -145,7 +145,7 @@ for (const [storageName, local] of [
                 dueAt: Option.none(),
                 failure: {
                   retryable: false,
-                  reason: Option.some("invalid-output"),
+                  reason: Option.some("OutputRejected"),
                   message: expect.stringContaining("broken output"),
                 },
               });
@@ -158,7 +158,7 @@ for (const [storageName, local] of [
                 dueAt: Option.none(),
                 failure: Option.some({
                   at: 0,
-                  reason: Option.some("invalid-output"),
+                  reason: Option.some("OutputRejected"),
                   message: expect.stringContaining("broken output"),
                 }),
               });
@@ -250,7 +250,7 @@ for (const [storageName, local] of [
                     failure: Option.some({
                       at: 0,
                       retryable: false,
-                      reason: Option.some("invalid-source"),
+                      reason: Option.some("DecodeFault"),
                       message: expect.stringContaining("at offset 000"),
                     }),
                   },

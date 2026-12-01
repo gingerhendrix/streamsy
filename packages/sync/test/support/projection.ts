@@ -1,3 +1,4 @@
+import { StorageFault } from "@streamsy/core";
 import { Commit, Projection, ProjectionFault, StateTable } from "@streamsy/projection";
 import { Array, Effect, Predicate, Schema } from "effect";
 import { SqlClient } from "effect/sql";
@@ -112,9 +113,12 @@ const commit = Commit.transactionWithCleanup((key) =>
       (cause) =>
         new ProjectionFault({
           phase: "checkpoint",
-          reason: "storage-failure",
-          message: "Cannot clear the wip index",
-          cause,
+          reason: new StorageFault({
+            operation: "test.cleanup",
+            message: "Cannot clear the wip index",
+            retryable: cause.isRetryable,
+            cause,
+          }),
         }),
     ),
   ),

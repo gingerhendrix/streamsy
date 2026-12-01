@@ -9,6 +9,8 @@ import {
   Projection,
   ProjectionFault,
   type Folded,
+  TokenConflict,
+  InvalidRecord,
 } from "@streamsy/projection";
 import { recordKey } from "@streamsy/projection/checkpoint";
 
@@ -47,9 +49,7 @@ const bucket = Commit.make({
           (cause) =>
             new ProjectionFault({
               phase: "load",
-              reason: "invalid-record",
-              message: "Bad bucket snapshot",
-              cause,
+              reason: new InvalidRecord({ message: "Bad bucket snapshot", cause }),
             }),
         ),
       );
@@ -70,9 +70,7 @@ const bucket = Commit.make({
           (cause) =>
             new ProjectionFault({
               phase: "checkpoint",
-              reason: "invalid-record",
-              message: "Bad snapshot encoding",
-              cause,
+              reason: new InvalidRecord({ message: "Bad snapshot encoding", cause }),
             }),
         ),
       );
@@ -107,8 +105,7 @@ baseIt.effect(
             if (current !== token)
               return yield* new ProjectionFault({
                 phase: "checkpoint",
-                reason: "token-conflict",
-                message: "etag moved",
+                reason: new TokenConflict({ message: "etag moved" }),
               });
             objects.set(key, { body, etag: String(Number(token) + 1) });
 
@@ -143,7 +140,7 @@ baseIt.effect(
 
         expect(conflict._tag).toBe("Failure");
 
-        if (conflict._tag === "Failure") expect(conflict.failure.reason).toBe("token-conflict");
+        if (conflict._tag === "Failure") expect(conflict.failure.reason._tag).toBe("TokenConflict");
         expect([...objects.values()]).toEqual(before);
         const broken = { ...bind(), process: () => Effect.fail("step failed") };
         const failure = yield* Projection.run(broken).pipe(Effect.result);
@@ -152,7 +149,7 @@ baseIt.effect(
         const forgotten = yield* Projection.forget(bind()).pipe(Effect.result);
         expect(forgotten).toMatchObject({
           _tag: "Failure",
-          failure: { reason: "unsupported-composition" },
+          failure: { reason: { _tag: "UnsupportedComposition" } },
         });
       }).pipe(Effect.provideService(Bucket, api), Effect.provideContext(services));
     }),

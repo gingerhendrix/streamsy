@@ -36,8 +36,11 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
               () =>
                 new ProjectionFault({
                   phase: "process",
-                  reason: "storage-failure",
-                  message: "offline",
+                  reason: new StorageFault({
+                    operation: "test",
+                    message: "offline",
+                    retryable: true,
+                  }),
                 }),
             ),
           );

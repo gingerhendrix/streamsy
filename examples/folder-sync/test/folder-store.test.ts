@@ -1,6 +1,6 @@
 import { layer } from "@effect/vitest";
 import { expect, test } from "vitest";
-import { DurableState, CommitBoundary } from "@streamsy/core";
+import { DurableState, CommitBoundary, StorageFault } from "@streamsy/core";
 import { CheckpointStore, Projection, ProjectionFault } from "@streamsy/projection";
 import { Array, Deferred, Effect, Layer, Option, Order } from "effect";
 import {
@@ -321,8 +321,11 @@ for (const [name, storage] of [
               return Effect.fail(
                 new ProjectionFault({
                   phase: "checkpoint",
-                  reason: "storage-failure",
-                  message: "row too large",
+                  reason: new StorageFault({
+                    operation: "test.injected",
+                    message: "row too large",
+                    retryable: true,
+                  }),
                 }),
               );
             }),

@@ -100,7 +100,7 @@ layer(host)((it) => {
             dueAt: Option.some(1_000),
             failure: Option.some({
               at: 0,
-              reason: Option.some("output-busy"),
+              reason: Option.some("StreamBusy"),
               message: expect.stringContaining("busy"),
             }),
           });

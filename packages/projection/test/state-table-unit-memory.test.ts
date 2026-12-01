@@ -236,7 +236,7 @@ layer(host, { buildPerTest: true })((it) => {
       if (Exit.isFailure(exit))
         expect(Option.getOrThrow(Cause.findErrorOption(exit.cause))).toMatchObject({
           _tag: "ProjectionFault",
-          reason: "unsupported-composition",
+          reason: { _tag: "UnsupportedComposition" },
         });
       expect(yield* (yield* Notes).head({ workspace }).pipe(Effect.flip)).toMatchObject({
         _tag: "StreamNotFound",

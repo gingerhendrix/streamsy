@@ -125,7 +125,7 @@ export const smoke = Effect.gen(function* () {
     retirement.record !== "retired" ||
     !Predicate.isTagged(missing, "StreamNotFound") ||
     !Predicate.isTagged(refused, "ProjectionFault") ||
-    refused.reason !== "retired-generation"
+    !Predicate.isTagged(refused.reason, "RetiredGeneration")
   ) {
     return yield* Effect.die(new Error("Generation 1 was not retired"));
   }

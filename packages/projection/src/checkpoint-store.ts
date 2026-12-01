@@ -1,4 +1,15 @@
-import { Array, Context, Effect, Layer, Option, Record, Schema, Semaphore } from "effect";
+import {
+  Array,
+  Context,
+  Effect,
+  Layer,
+  Option,
+  Predicate,
+  Record,
+  Schema,
+  Semaphore,
+} from "effect";
+import { SqlError } from "effect/sql";
 import { CommitBoundary, ZERO_OFFSET, type StorageFault } from "@streamsy/core";
 import {
   OWNER_RECORDS_LIST_UNSUPPORTED,
@@ -7,7 +18,15 @@ import {
   ownerOf,
 } from "@streamsy/core/internal";
 import type { InputMap, Slice } from "./batch.ts";
-import { ProjectionFault } from "./fault.ts";
+import { storageFault } from "./storage-fault.ts";
+import {
+  ProjectionFault,
+  TokenConflict,
+  RetiredGeneration,
+  IdentityMismatch,
+  InvalidRecord,
+  UnsupportedComposition,
+} from "./fault.ts";
 import {
   Counter,
   PendingUnit,
@@ -157,9 +176,12 @@ export interface CheckpointStoreApi {
   readonly retire?: (key: ProjectionKey) => Effect.Effect<RetirementStatus, ProjectionFault>;
 }
 
-const storageFailure =
-  (phase: ProjectionFault["phase"], message: string) => (cause: StorageFault) =>
-    new ProjectionFault({ phase, reason: "storage-failure", message, cause });
+const storageFailure = (phase: ProjectionFault["phase"]) => (cause: StorageFault) =>
+  new ProjectionFault({ phase, reason: cause });
+
+/** A listing failure of a range, such as MySQL legacy hashed keys, not a missing `list`. */
+const isUnlistable = (fault: ProjectionFault) =>
+  Predicate.isTagged(fault.reason, "UnsupportedComposition");
 
 /**
  * SQL storage fails a write with this operation when the transaction read the key as
@@ -200,44 +222,36 @@ export class CheckpointStore extends Context.Service<CheckpointStore, Checkpoint
                     phase: "load",
                     reason:
                       cause.operation === OWNER_RECORDS_LIST_UNSUPPORTED
-                        ? "unsupported-composition"
-                        : "storage-failure",
-                    message: cause.message,
-                    cause,
+                        ? new UnsupportedComposition({ message: cause.message, cause })
+                        : cause,
                   }),
               ),
             ),
-          read: (key) =>
-            records
-              .read(key)
-              .pipe(Effect.mapError(storageFailure("load", "Cannot read a checkpoint"))),
+          read: (key) => records.read(key).pipe(Effect.mapError(storageFailure("load"))),
           write: (key, value) =>
             records.write(key, value).pipe(
               Effect.mapError((cause) =>
                 cause.operation === OWNER_RECORD_CONFLICT
                   ? new ProjectionFault({
                       phase: "checkpoint",
-                      reason: "token-conflict",
-                      message:
-                        "A second writer on the same key likely created the checkpoint first. Use one writer per key: the follower or one run at a time.",
-                      cause,
+                      reason: new TokenConflict({
+                        message:
+                          "A second writer on the same key likely created the checkpoint first. Use one writer per key: the follower or one run at a time.",
+                        cause,
+                      }),
                     })
-                  : storageFailure("checkpoint", "Cannot write a checkpoint")(cause),
+                  : storageFailure("checkpoint")(cause),
               ),
             ),
-          remove: (key) =>
-            records
-              .remove(key)
-              .pipe(Effect.mapError(storageFailure("checkpoint", "Cannot delete a checkpoint"))),
+          remove: (key) => records.remove(key).pipe(Effect.mapError(storageFailure("checkpoint"))),
           withTransaction: (body) =>
             boundary.withTransaction(body).pipe(
-              Effect.catchTag("SqlError", (cause) =>
+              // A SQL failure keeps its own retry flag instead of counting as retryable.
+              Effect.catchIf(SqlError.isSqlError, (cause) =>
                 Effect.fail(
                   new ProjectionFault({
                     phase: "checkpoint",
-                    reason: "storage-failure",
-                    message: "The owner transaction failed",
-                    cause,
+                    reason: storageFault("checkpoint.transaction")(cause),
                   }),
                 ),
               ),
@@ -296,8 +310,7 @@ const decodeStored = (id: string, encoded: string) =>
       () =>
         new ProjectionFault({
           phase: "load",
-          reason: "invalid-record",
-          message: `Invalid stored record for ${id}`,
+          reason: new InvalidRecord({ message: `Invalid stored record for ${id}` }),
         }),
     ),
   );
@@ -333,8 +346,9 @@ const routeRecords = (store: EncodedStore): RouteRecords => {
       ? Effect.fail(
           new ProjectionFault({
             phase: "checkpoint",
-            reason: "unsupported-composition",
-            message: "This CheckpointStore does not support listing routed outputs",
+            reason: new UnsupportedComposition({
+              message: "This CheckpointStore does not support listing routed outputs",
+            }),
           }),
         )
       : store.list(prefix);
@@ -356,9 +370,10 @@ const routeRecords = (store: EncodedStore): RouteRecords => {
             (cause) =>
               new ProjectionFault({
                 phase: "process",
-                reason: "invalid-record",
-                message: `Invalid routed output record for ${key.id}: ${output} at ${streamId}`,
-                cause,
+                reason: new InvalidRecord({
+                  message: `Invalid routed output record for ${key.id}: ${output} at ${streamId}`,
+                  cause,
+                }),
               }),
           ),
         );
@@ -375,9 +390,10 @@ const routeRecords = (store: EncodedStore): RouteRecords => {
               (cause) =>
                 new ProjectionFault({
                   phase: "checkpoint",
-                  reason: "invalid-record",
-                  message: `Invalid routed output record for ${key.id}`,
-                  cause,
+                  reason: new InvalidRecord({
+                    message: `Invalid routed output record for ${key.id}`,
+                    cause,
+                  }),
                 }),
             ),
           ),
@@ -386,14 +402,12 @@ const routeRecords = (store: EncodedStore): RouteRecords => {
     forget: (key, options) => {
       const listed = entries(key);
 
-      const available = options?.ignoreUnsupportedList
-        ? listed.pipe(
-            Effect.catchIf(
-              (fault) => fault.reason === "unsupported-composition",
-              () => Effect.succeed([]),
-            ),
-          )
-        : listed;
+      // A store without `list` cannot have route records to forget.
+      const available = !options?.ignoreUnsupportedList
+        ? listed
+        : store.list === undefined
+          ? Effect.succeed([])
+          : listed.pipe(Effect.catchIf(isUnlistable, () => Effect.succeed([])));
 
       return Effect.flatMap(available, (rows) =>
         Effect.forEach(rows, ([slot]) => store.write(slot, '{"forgotten":true}'), {
@@ -422,10 +436,7 @@ const readListed = (store: EncodedStore, key: string) =>
             Option.map(([, encoded]) => encoded),
           ),
         ),
-        Effect.catchIf(
-          (fault) => fault.reason === "unsupported-composition",
-          () => Effect.succeedNone,
-        ),
+        Effect.catchIf(isUnlistable, () => Effect.succeedNone),
       );
 
 const loadRecord = (read: EncodedStore["read"]): CheckpointStoreApi["load"] =>
@@ -441,8 +452,9 @@ const loadRecord = (read: EncodedStore["read"]): CheckpointStoreApi["load"] =>
     if ("retired" in envelope)
       return yield* new ProjectionFault({
         phase: "load",
-        reason: "retired-generation",
-        message: `Generation ${key.generation} of ${key.id} is retired. Raise generation to run it again.`,
+        reason: new RetiredGeneration({
+          message: `Generation ${key.generation} of ${key.id} is retired. Raise generation to run it again.`,
+        }),
       });
 
     return { record: Option.some(envelope.record), token: String(envelope.version) };
@@ -463,9 +475,7 @@ export const fromStore = (store: EncodedStore): CheckpointStoreApi => {
           (cause) =>
             new ProjectionFault({
               phase: "load",
-              reason: "invalid-record",
-              message: `Invalid checkpoint key for ${id}`,
-              cause,
+              reason: new InvalidRecord({ message: `Invalid checkpoint key for ${id}`, cause }),
             }),
         ),
       );
@@ -500,8 +510,9 @@ export const fromStore = (store: EncodedStore): CheckpointStoreApi => {
         if (current.token !== ifToken)
           return yield* new ProjectionFault({
             phase: "checkpoint",
-            reason: "token-conflict",
-            message: `Record for ${key.id} changed: expected token ${ifToken}, found ${current.token}. A second writer on the same key is the likely cause. Use one writer per key: the follower or one run at a time.`,
+            reason: new TokenConflict({
+              message: `Record for ${key.id} changed: expected token ${ifToken}, found ${current.token}. A second writer on the same key is the likely cause. Use one writer per key: the follower or one run at a time.`,
+            }),
           });
         const version = Number(ifToken) + 1;
 
@@ -510,8 +521,7 @@ export const fromStore = (store: EncodedStore): CheckpointStoreApi => {
             () =>
               new ProjectionFault({
                 phase: "checkpoint",
-                reason: "invalid-record",
-                message: `Cannot encode record for ${key.id}`,
+                reason: new InvalidRecord({ message: `Cannot encode record for ${key.id}` }),
               }),
           ),
         );
@@ -533,17 +543,13 @@ export const fromStore = (store: EncodedStore): CheckpointStoreApi => {
         Effect.gen(function* () {
           const slot = recordKey(key);
 
-          const encoded = yield* store.read(slot).pipe(
-            Effect.mapError(
-              (fault) =>
-                new ProjectionFault({
-                  phase: "checkpoint",
-                  reason: fault.reason,
-                  message: fault.message,
-                  cause: fault.cause,
-                }),
-            ),
-          );
+          const encoded = yield* store
+            .read(slot)
+            .pipe(
+              Effect.mapError(
+                (fault) => new ProjectionFault({ phase: "checkpoint", reason: fault.reason }),
+              ),
+            );
 
           // An absent SQL row cannot be locked. Skip DELETE so it can't race a first retire.
           if (Option.isNone(encoded)) return;
@@ -572,8 +578,7 @@ export const fromStore = (store: EncodedStore): CheckpointStoreApi => {
               () =>
                 new ProjectionFault({
                   phase: "checkpoint",
-                  reason: "invalid-record",
-                  message: `Cannot encode tombstone for ${key.id}`,
+                  reason: new InvalidRecord({ message: `Cannot encode tombstone for ${key.id}` }),
                 }),
             ),
           );
@@ -589,8 +594,9 @@ export const fromStore = (store: EncodedStore): CheckpointStoreApi => {
 export const unsupportedBindingList = () =>
   new ProjectionFault({
     phase: "load",
-    reason: "unsupported-composition",
-    message: "This CheckpointStore does not support listing bindings",
+    reason: new UnsupportedComposition({
+      message: "This CheckpointStore does not support listing bindings",
+    }),
   });
 
 /** What the kernel needs to locate a record; every projection value satisfies it. */
@@ -638,17 +644,19 @@ export const restore = Effect.fn("Projection.restore")(function* <R>(
   if (!sameIdentity(loaded.record.value.identity.inputs, identity.inputs))
     return yield* new ProjectionFault({
       phase: "load",
-      reason: "identity-mismatch",
-      message: `Stored inputs differ from the declaration of ${projection.id}`,
+      reason: new IdentityMismatch({
+        message: `Stored inputs differ from the declaration of ${projection.id}`,
+      }),
     });
 
   for (const name of Record.keys(projection.inputs)) {
     if (loaded.record.value.inputs[name] === undefined)
       return yield* new ProjectionFault({
         phase: "load",
-        reason: "invalid-record",
         input: name,
-        message: `Stored record of ${projection.id} has no offset for ${name}`,
+        reason: new InvalidRecord({
+          message: `Stored record of ${projection.id} has no offset for ${name}`,
+        }),
       });
   }
 

@@ -3,7 +3,7 @@ import { Commit } from "@streamsy/projection";
 import { Protocol } from "@streamsy/core/protocol";
 import { expect } from "vitest";
 import { Array, Context, Effect, Layer, Option, Schema, Stream } from "effect";
-import { Streamsy } from "@streamsy/core";
+import { Streamsy, StorageFault } from "@streamsy/core";
 import { CheckpointStore, Projection, ProjectionFault, Transaction } from "@streamsy/projection";
 import { layerSqlite } from "./support/sqlite.ts";
 import { memoryHost } from "./support/memory-host.ts";
@@ -151,7 +151,7 @@ for (const method of [
           if (result._tag === "Failure")
             expect(result.failure).toMatchObject({
               _tag: "ProjectionFault",
-              reason: "unsupported-composition",
+              reason: { _tag: "UnsupportedComposition" },
             });
           expect((yield* checkpoints.load(projection)).token).toBe("0");
           expect(
@@ -185,7 +185,7 @@ layer(host)((it) => {
       const result = yield* Projection.run(projection).pipe(Effect.result);
       expect(result._tag).toBe("Failure");
 
-      if (result._tag === "Failure") expect(result.failure.reason).toBe("invalid-output");
+      if (result._tag === "Failure") expect(result.failure.reason._tag).toBe("OutputRejected");
       expect((yield* (yield* CheckpointStore).load(projection)).token).toBe("0");
       expect((yield* (yield* Foreign).head(params).pipe(Effect.result))._tag).toBe("Failure");
     }),
@@ -220,8 +220,11 @@ layer(host)((it) => {
                 ? Effect.fail(
                     new ProjectionFault({
                       phase: "checkpoint",
-                      reason: "storage-failure",
-                      message: "after foreign append",
+                      reason: new StorageFault({
+                        operation: "test",
+                        message: "after foreign append",
+                        retryable: true,
+                      }),
                     }),
                   )
                 : store.compareAndSet(key, token, record),

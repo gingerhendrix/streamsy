@@ -1,9 +1,18 @@
 import { Array, Cause, Option, Predicate, Schema } from "effect";
 import { StorageFault } from "@streamsy/core";
-import { NonRetryable, ProjectionFault } from "./fault.ts";
+import { NonRetryable, ProjectionFault, ProjectionFaultReasonTag } from "./fault.ts";
 import type { RunnerFailure } from "./registry.ts";
 
-export const nonRetryableHandlerReason = "non-retryable-handler";
+/** The stored mark reason of a binding that a non-retryable handler error stopped. */
+export const nonRetryableHandlerReason = "NonRetryableHandler";
+
+const isMarkReason = Schema.is(
+  Schema.Union([ProjectionFaultReasonTag, Schema.Literal(nonRetryableHandlerReason)]),
+);
+
+/** A stored reason from an older release, such as `token-conflict`, reads as no reason. */
+export const knownMarkReason = (reason: Option.Option<string>): Option.Option<string> =>
+  Option.filter(reason, isMarkReason);
 
 const marked = (reason: Cause.Reason<unknown>): boolean =>
   Cause.isFailReason(reason) &&
@@ -31,7 +40,7 @@ export const runnerFailure = (cause: Cause.Cause<unknown>, at: number): RunnerFa
   retryable: retryable(cause),
   reason: Cause.findErrorOption(cause).pipe(
     Option.filter(Schema.is(ProjectionFault)),
-    Option.map((fault) => fault.reason),
+    Option.map((fault) => fault.reason._tag),
   ),
   message: Cause.pretty(cause).slice(0, 1_000),
 });

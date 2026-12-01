@@ -2,7 +2,7 @@ import { layer } from "@effect/vitest";
 import { describe, expect, test } from "vitest";
 import { Effect, Layer, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
-import { DurableState, Streamsy } from "@streamsy/core";
+import { DurableState, Streamsy, StorageFault } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import {
   CheckpointStore,
@@ -66,8 +66,7 @@ const seed = (params: { id: string }) =>
 
 const failure = new ProjectionFault({
   phase: "checkpoint",
-  reason: "storage-failure",
-  message: "failed settle",
+  reason: new StorageFault({ operation: "test", message: "failed settle", retryable: true }),
 });
 
 layer(host)((it) => {

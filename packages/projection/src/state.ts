@@ -1,6 +1,7 @@
 import { Effect, Option, Schema } from "effect";
+import { EncodeFault } from "@streamsy/core";
 import { type ProjectionKey } from "./checkpoint-store.ts";
-import { ProjectionFault } from "./fault.ts";
+import { ProjectionFault, InvalidRecord } from "./fault.ts";
 
 export type StateSchema<A, I = unknown> = Schema.Codec<A, I>;
 
@@ -51,9 +52,7 @@ export const decodeState = <A>(
           (cause) =>
             new ProjectionFault({
               phase: "load",
-              reason: "invalid-record",
-              message: `Invalid stored state for ${key.id}`,
-              cause,
+              reason: new InvalidRecord({ message: `Invalid stored state for ${key.id}`, cause }),
             }),
         ),
       );
@@ -80,9 +79,7 @@ export const encodeState = <A>(
       (cause) =>
         new ProjectionFault({
           phase: "process",
-          reason: "invalid-output",
-          message: `Cannot encode state for ${key.id}`,
-          cause,
+          reason: new EncodeFault({ message: `Cannot encode state for ${key.id}`, cause }),
         }),
     ),
   );

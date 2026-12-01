@@ -6,9 +6,10 @@ import type { SqlClient, SqlError } from "effect/sql";
 import {
   compare,
   DurableState,
-  isStreamsFault,
+  EncodeFault,
   StreamAddress,
   type Streamsy,
+  type StreamsFault,
   ZERO_OFFSET,
 } from "@streamsy/core";
 import { Streams, StreamsWriter, type StreamRoute } from "@streamsy/core/protocol";
@@ -19,7 +20,16 @@ import {
   rejectProjectionVersion,
   type Declaration as ProjectionDeclaration,
 } from "./declaration.ts";
-import { ProjectionFault } from "./fault.ts";
+import {
+  ProjectionFault,
+  HistoryUnavailable,
+  InvalidRecord,
+  InvalidSource,
+  OutputRejected,
+  outputReason,
+  type ProjectionFaultReason,
+} from "./fault.ts";
+import { storageFault } from "./storage-fault.ts";
 import { storedOffset } from "./stored-offset.ts";
 import { Transaction } from "./transaction.ts";
 import { Change, message } from "./state-table-message.ts";
@@ -41,10 +51,11 @@ const appliedOffset = (store: Store, id: string) =>
 const sqlFault = (id: string) => (cause: SqlError.SqlError) =>
   new ProjectionFault({
     phase: "process",
-    reason: "storage-failure",
-    message: `Cannot update the rows of ${id}`,
-    cause,
+    reason: storageFault(`stateTable.update ${id}`)(cause),
   });
+
+/** A storage or transport fault of a read is the reason of the fault. */
+const readFault = (cause: StreamsFault) => new ProjectionFault({ phase: "read", reason: cause });
 
 /** Writes outside the storage owner's transaction would outlive a rolled-back unit. */
 const writer = (id: string) =>
@@ -93,8 +104,9 @@ const apply = Effect.fn("StateTable.apply")(
               Effect.fail(
                 new ProjectionFault({
                   phase: "process",
-                  reason: "invalid-record",
-                  message: `A stored message of ${id} has a row that the table cannot store. ${reason}`,
+                  reason: new InvalidRecord({
+                    message: `A stored message of ${id} has a row that the table cannot store. ${reason}`,
+                  }),
                 }),
               ),
           }),
@@ -115,9 +127,10 @@ const apply = Effect.fn("StateTable.apply")(
       (cause) =>
         new ProjectionFault({
           phase: "process",
-          reason: "invalid-record",
-          message: `A stored message of ${id} is not a State message`,
-          cause,
+          reason: new InvalidRecord({
+            message: `A stored message of ${id} is not a State message`,
+            cause,
+          }),
         }),
     ),
 );
@@ -143,16 +156,9 @@ const synchronize = <R>(
     const unavailable = () =>
       new ProjectionFault({
         phase: "read",
-        reason: "history-unavailable",
-        message: `Required history of ${address.id} is unavailable`,
-      });
-
-    const storage = (cause: unknown) =>
-      new ProjectionFault({
-        phase: "read",
-        reason: "storage-failure",
-        message: `Cannot read ${address.id}`,
-        cause,
+        reason: new HistoryUnavailable({
+          message: `Required history of ${address.id} is unavailable`,
+        }),
       });
 
     const stored = yield* store.head(address.id, true);
@@ -161,8 +167,8 @@ const synchronize = <R>(
       Effect.catchTags({
         StreamNotFound: unavailable,
         StreamGone: unavailable,
-        StorageFault: storage,
-        TransportFault: storage,
+        StorageFault: readFault,
+        TransportFault: readFault,
       }),
     );
 
@@ -184,14 +190,12 @@ const synchronize = <R>(
           InvalidReadRequest: (cause) =>
             new ProjectionFault({
               phase: "read",
-              reason: "invalid-source",
-              message: cause.message,
-              cause,
+              reason: new InvalidSource({ message: cause.message, cause }),
             }),
           StreamNotFound: unavailable,
           StreamGone: unavailable,
-          StorageFault: storage,
-          TransportFault: storage,
+          StorageFault: readFault,
+          TransportFault: readFault,
         }),
       );
 
@@ -404,11 +408,11 @@ const reads = <C extends StreamAddress.Collections>(
         options.limit !== undefined &&
         (!Number.isSafeInteger(options.limit) || options.limit <= 0)
       )
-        return yield* new ProjectionFault({
-          phase: "load",
-          reason: "invalid-options",
-          message: "StateTable list limit must be a positive safe integer",
-        });
+        return yield* Effect.die(
+          new RangeError(
+            `StateTable list option limit must be a positive safe integer, got ${String(options.limit)}`,
+          ),
+        );
       const store = yield* currentStore;
       const offset = yield* appliedOffset(store, id);
       const found = yield* store.list(id, collection, options);
@@ -581,10 +585,8 @@ interface Known {
   value?: unknown;
 }
 
-const unitFault =
-  (reason: "invalid-record" | "invalid-output" | "output-busy" | "storage-failure", text: string) =>
-  (cause: unknown) =>
-    new ProjectionFault({ phase: "process", reason, message: text, cause });
+const unitFault = (reason: ProjectionFaultReason) =>
+  new ProjectionFault({ phase: "process", reason });
 
 /** The unit's map key for one row. */
 const rowId = (collection: string, key: string) => `${collection}\u0000${key}`;
@@ -620,24 +622,15 @@ export const unit = Effect.fn("StateTable.unit")(function* <C extends StreamAddr
     yield* wire
       .create(id, { contentType: address.contentType })
       .pipe(
-        Effect.mapError((cause) =>
-          unitFault(
-            isStreamsFault(cause)
-              ? "storage-failure"
-              : Predicate.isTagged(cause, "StreamBusy")
-                ? "output-busy"
-                : "invalid-output",
-            `Cannot write output ${id}`,
-          )(cause),
-        ),
+        Effect.mapError((cause) => unitFault(outputReason(`Cannot write output ${id}`, cause))),
       );
 
   yield* table
     .sync()
     .pipe(
       Effect.mapError((cause) =>
-        generationBound && cause.reason === "history-unavailable"
-          ? unitFault("invalid-output", `Cannot write output ${id}`)(cause)
+        generationBound && Predicate.isTagged(cause.reason, "HistoryUnavailable")
+          ? unitFault(new OutputRejected({ message: `Cannot write output ${id}`, cause }))
           : cause,
       ),
     );
@@ -656,7 +649,7 @@ export const unit = Effect.fn("StateTable.unit")(function* <C extends StreamAddr
 
   const read = (collection: string, keys: ReadonlyArray<string>) =>
     storedValues(store, id, collection, keys).pipe(
-      Effect.mapError(unitFault("storage-failure", `Cannot read the rows of ${id}`)),
+      Effect.mapError((cause) => unitFault(storageFault("stateTable.values")(cause))),
       Effect.map((found) => {
         for (const key of keys) known.set(rowId(collection, key), { json: found.get(key) });
       }),
@@ -698,7 +691,11 @@ export const unit = Effect.fn("StateTable.unit")(function* <C extends StreamAddr
             Row["DecodingServices"],
             Row["EncodingServices"]
           >(schema, found.json).pipe(
-            Effect.mapError(unitFault("invalid-record", `Row ${key} of ${id} does not decode`)),
+            Effect.mapError((cause) =>
+              unitFault(
+                new InvalidRecord({ message: `Row ${key} of ${id} does not decode`, cause }),
+              ),
+            ),
           );
 
         return found.value;
@@ -723,7 +720,9 @@ export const unit = Effect.fn("StateTable.unit")(function* <C extends StreamAddr
           Row["DecodingServices"],
           Row["EncodingServices"]
         >(schema, row).pipe(
-          Effect.mapError(unitFault("invalid-output", `Cannot encode row ${key} of ${id}`)),
+          Effect.mapError((cause) =>
+            unitFault(new EncodeFault({ message: `Cannot encode row ${key} of ${id}`, cause })),
+          ),
         );
 
         // The table stores canonical JSON, so equal strings mean an unchanged row.

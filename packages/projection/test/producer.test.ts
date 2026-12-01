@@ -216,8 +216,11 @@ layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
               ? Effect.fail(
                   new ProjectionFault({
                     phase: "checkpoint",
-                    reason: "storage-failure",
-                    message: "after-append",
+                    reason: new StorageFault({
+                      operation: "test",
+                      message: "after-append",
+                      retryable: true,
+                    }),
                   }),
                 )
               : owner.compareAndSet(key, token, record);
@@ -226,7 +229,7 @@ layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
 
         const failure = fault(crashed);
         expect(failure.phase).toBe("checkpoint");
-        expect(failure.reason).toBe("storage-failure");
+        expect(failure.reason._tag).toBe("StorageFault");
         expect(yield* readAll(s.output)).toEqual(["2", "4", "6"]);
         const before = yield* stored(s.doubled);
         const pinned = pinnedRecord(before.record);
@@ -286,7 +289,7 @@ layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
 
         const failure = fault(crashed);
         expect(failure.phase).toBe("checkpoint");
-        expect(failure.reason).toBe("token-conflict");
+        expect(failure.reason._tag).toBe("TokenConflict");
         expect(yield* readAll(s.output)).toEqual(["2", "4", "6"]);
         const before = yield* stored(s.doubled);
         expect(before.token).toBe("2");
@@ -320,7 +323,7 @@ layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
 
         const failure = fault(crashed);
         expect(failure.phase).toBe("pin");
-        expect(failure.reason).toBe("storage-failure");
+        expect(failure.reason._tag).toBe("StorageFault");
         expect(yield* readAll(s.output)).toEqual([]);
         const before = yield* stored(s.doubled);
         expect(before.token).toBe("1");
@@ -427,7 +430,7 @@ layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
         yield* Streams.remove(s.input);
         const failure = fault(yield* Projection.run(s.doubled).pipe(Effect.result));
         expect(failure.phase).toBe("pin");
-        expect(failure.reason).toBe("range-unreproducible");
+        expect(failure.reason._tag).toBe("RangeUnreproducible");
         expect(failure.input).toBe("input");
         expect(yield* readAll(s.output)).toEqual([]);
         expect((yield* stored(s.doubled)).token).toBe("1");
@@ -464,8 +467,11 @@ for (const appended of [false, true]) {
                     ? Effect.fail(
                         new ProjectionFault({
                           phase: "checkpoint",
-                          reason: "storage-failure",
-                          message: "after append",
+                          reason: new StorageFault({
+                            operation: "test",
+                            message: "after append",
+                            retryable: true,
+                          }),
                         }),
                       )
                     : owner.compareAndSet(key, token, record),
@@ -481,7 +487,7 @@ for (const appended of [false, true]) {
             yield* withWriter(Projection.run(bound), writes.patch).pipe(Effect.result),
           );
 
-          expect(failure.reason).toBe("range-unreproducible");
+          expect(failure.reason._tag).toBe("RangeUnreproducible");
           expect(failure.input).toBe("input");
           expect(writes.positions).toEqual([]);
           expect(yield* readAll(s.output)).toEqual(appended ? ["1", "2", "3"] : []);
@@ -511,7 +517,7 @@ layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
       );
 
       expect(failure.phase).toBe("pin");
-      expect(failure.reason).toBe("range-unreproducible");
+      expect(failure.reason._tag).toBe("RangeUnreproducible");
       expect(failure.input).toBe("input");
     }),
   );
@@ -550,7 +556,7 @@ layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
         yield* Deferred.succeed(gate, undefined);
         const failure = fault(yield* Fiber.join(second));
         expect(failure.phase).toBe("pin");
-        expect(failure.reason).toBe("token-conflict");
+        expect(failure.reason._tag).toBe("TokenConflict");
         expect(appends.outcomes).toEqual(["Appended"]);
         expect(yield* readAll(s.output)).toEqual(["2", "4", "6"]);
         expect((yield* stored(s.doubled)).token).toBe("2");
@@ -613,7 +619,7 @@ for (const order of ["first-then-second", "second-then-first"] as const) {
           expect(failed.length).toBe(1);
           const failure = fault(failed[0] ?? a);
           expect(failure.phase).toBe("checkpoint");
-          expect(failure.reason).toBe("token-conflict");
+          expect(failure.reason._tag).toBe("TokenConflict");
           expect(yield* readAll(s.output)).toEqual(["2", "4", "6"]);
           const after = yield* stored(s.doubled);
           expect(after.token).toBe(String(Number(pinToken) + 1));
@@ -660,7 +666,7 @@ layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
         );
 
         expect(failure.phase).toBe("pin");
-        expect(failure.reason).toBe("stale-epoch");
+        expect(failure.reason._tag).toBe("SupersededGeneration");
         expect(recording.positions[2]).toEqual({ epoch: 1, seq: 1 });
         expect(yield* readAll(s.output)).toEqual(["2", "4", "6", "2", "4", "6"]);
         // The pin stays until a new generation takes over; nothing advanced.
@@ -685,7 +691,7 @@ layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
       });
       const failure = fault(yield* Projection.run(s.doubled).pipe(Effect.result));
       expect(failure.phase).toBe("load");
-      expect(failure.reason).toBe("stale-epoch");
+      expect(failure.reason._tag).toBe("SupersededGeneration");
     }),
   );
 });
@@ -777,7 +783,7 @@ layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
       yield* Streams.remove(s.output);
       const error = fault(yield* Projection.run(s.doubled).pipe(Effect.result));
       expect(error.phase).toBe("pin");
-      expect(error.reason).toBe("invalid-output");
+      expect(error.reason._tag).toBe("OutputRejected");
       expect((yield* stored(s.doubled)).token).toBe("0");
     }),
   );
@@ -796,8 +802,11 @@ layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
               ? Effect.fail(
                   new ProjectionFault({
                     phase: "checkpoint",
-                    reason: "storage-failure",
-                    message: "crash",
+                    reason: new StorageFault({
+                      operation: "test",
+                      message: "crash",
+                      retryable: true,
+                    }),
                   }),
                 )
               : owner.compareAndSet(key, token, record),
@@ -851,7 +860,7 @@ layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
       });
       const error = fault(yield* Projection.run(s.doubled).pipe(Effect.result));
       expect(error.phase).toBe("pin");
-      expect(error.reason).toBe("range-unreproducible");
+      expect(error.reason._tag).toBe("RangeUnreproducible");
       expect(error.message).toContain("shorter than the pin");
       expect(yield* readAll(s.output)).toEqual([]);
     }),
@@ -866,7 +875,7 @@ layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
       yield* Streams.append(s.output, [], { close: true });
       const error = fault(yield* Projection.run(s.doubled).pipe(Effect.result));
       expect(error.phase).toBe("pin");
-      expect(error.reason).toBe("invalid-output");
+      expect(error.reason._tag).toBe("OutputRejected");
       expect((yield* stored(s.doubled)).token).toBe("0");
     }),
   );
@@ -923,7 +932,7 @@ layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
       );
 
       expect(inspected).toBe(1);
-      expect(fault(result).reason).toBe("storage-failure");
+      expect(fault(result).reason._tag).toBe("StorageFault");
       expect((yield* stored(s.doubled)).record).toBeUndefined();
     }),
   );

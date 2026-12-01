@@ -11,6 +11,7 @@ import {
   Schema,
   type Schedule,
   Semaphore,
+  Predicate,
 } from "effect";
 import { Storage, StorageFault, type StreamId } from "@streamsy/core";
 import {
@@ -32,6 +33,7 @@ import { bindingDelay } from "./binding-retry.ts";
 import { Registry, RunnerEvent, eventPublisher, type RunnerFailure } from "./registry.ts";
 import {
   hasNonRetryableHandler,
+  knownMarkReason,
   nonRetryableHandlerReason,
   retryable,
   runnerFailure,
@@ -223,7 +225,9 @@ const startupInventory = Effect.fn("Projection.startupInventory")(function* <
   // One unreadable record must not stop the live commits of every binding of the id.
   return yield* discover.pipe(
     Effect.catchIf(
-      (fault) => fault.reason === "unsupported-composition" || fault.reason === "invalid-record",
+      (fault) =>
+        Predicate.isTagged(fault.reason, "UnsupportedComposition") ||
+        Predicate.isTagged(fault.reason, "InvalidRecord"),
       (fault) =>
         Effect.logWarning(
           `Projection ${id} skipped startup inventory: ${fault.message}. Supply attach bindings explicitly.`,
@@ -243,7 +247,8 @@ const sourceGone = <I extends InputMap, E>(inputs: I, cause: Cause.Cause<E | Pro
     const fault = Cause.findErrorOption(cause).pipe(
       Option.filter(
         (error): error is ProjectionFault =>
-          Schema.is(ProjectionFault)(error) && error.reason === "history-unavailable",
+          Schema.is(ProjectionFault)(error) &&
+          Predicate.isTagged(error.reason, "HistoryUnavailable"),
       ),
     );
 
@@ -445,11 +450,10 @@ export const runnerOf = <I extends InputMap, E, R, Q, Result, P, OR, HE, HR, BE,
 
         for (const [key, binding] of chunk) {
           const ready = yield* prepare(binding).pipe(
-            Effect.catchIf(
-              (fault) =>
-                fault.reason === "retired-generation" || fault.reason === "history-unavailable",
-              () => Effect.succeed(false),
-            ),
+            Effect.catchReasons("ProjectionFault", {
+              RetiredGeneration: () => Effect.succeed(false),
+              HistoryUnavailable: () => Effect.succeed(false),
+            }),
           );
 
           if (ready) keys.push(key);
@@ -702,7 +706,7 @@ export const runnerOf = <I extends InputMap, E, R, Q, Result, P, OR, HE, HR, BE,
 
           const dueAt = Option.map(delay, (ms) => failed.at + ms);
 
-          const reason = hasNonRetryableHandler(exit.cause)
+          const reason: Option.Option<string> = hasNonRetryableHandler(exit.cause)
             ? Option.some(nonRetryableHandlerReason)
             : failed.reason;
 
@@ -852,12 +856,15 @@ export const runnerOf = <I extends InputMap, E, R, Q, Result, P, OR, HE, HR, BE,
                 exhausted:
                   row.stopped &&
                   !Option.contains(
-                    Option.flatMap(row.failure, (failed) => failed.reason),
+                    Option.flatMap(row.failure, (failed) => knownMarkReason(failed.reason)),
                     nonRetryableHandlerReason,
                   ) &&
                   (row.attempts >= (declaration.retry?.maxAttempts ?? Number.POSITIVE_INFINITY) ||
                     Option.isNone(yield* bindingDelay(declaration.retry?.schedule, row.attempts))),
-                failure: row.failure,
+                failure: Option.map(row.failure, (stored) => ({
+                  ...stored,
+                  reason: knownMarkReason(stored.reason),
+                })),
               };
             }),
           );

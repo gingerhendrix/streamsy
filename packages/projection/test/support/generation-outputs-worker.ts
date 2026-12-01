@@ -81,7 +81,7 @@ const run = HttpRouter.add(
       ).pipe(Effect.result);
 
       return HttpServerResponse.jsonUnsafe(
-        result._tag === "Success" ? result.success : { reason: result.failure.reason },
+        result._tag === "Success" ? result.success : { reason: result.failure.reason._tag },
       );
     }
 
@@ -92,7 +92,7 @@ const run = HttpRouter.add(
       return HttpServerResponse.jsonUnsafe(
         result._tag === "Success"
           ? { live: Option.isSome(result.success.record), token: result.success.token }
-          : { phase: result.failure.phase, reason: result.failure.reason },
+          : { phase: result.failure.phase, reason: result.failure.reason._tag },
       );
     }
 

@@ -1,6 +1,5 @@
-import { Array, Context, Effect, Order, Predicate, Record } from "effect";
+import { Array, Context, Effect, Order, Record } from "effect";
 import {
-  isStreamsFault,
   type AppendError,
   type RemoveError,
   type StreamAddress,
@@ -12,7 +11,7 @@ import type { ProjectionKey, RetirementStatus } from "./checkpoint-store.ts";
 import type { Commit } from "./commit.ts";
 import type { ResolvedOutput } from "./commit/internal.ts";
 import { bindAtGeneration, type Declaration } from "./declaration.ts";
-import { ProjectionFault } from "./fault.ts";
+import { ProjectionFault, InvalidRecord, UnsupportedComposition, outputReason } from "./fault.ts";
 import { boundOutputs, type BoundOutputs } from "./outputs.ts";
 import { GenerationOutputs } from "./per-generation.ts";
 import { currentRouteRecords, RoutedOutputs } from "./routed-outputs.ts";
@@ -64,13 +63,7 @@ const cleanStream = (
       (cause) =>
         new ProjectionFault({
           phase: "checkpoint",
-          reason: Predicate.isTagged(cause, "StreamBusy")
-            ? "output-busy"
-            : isStreamsFault(cause)
-              ? "storage-failure"
-              : "invalid-output",
-          message: `Cannot ${mode} output ${id}`,
-          cause,
+          reason: outputReason(`Cannot ${mode} output ${id}`, cause),
         }),
     ),
   );
@@ -89,8 +82,9 @@ export const retire = <C extends StreamRoute.ParamCodecs, R, Q, HE, HR>(
     if (bound?.commit.retire === undefined)
       return yield* new ProjectionFault({
         phase: "checkpoint",
-        reason: "unsupported-composition",
-        message: "Retirement requires a projection declaration with a Commit that supports it",
+        reason: new UnsupportedComposition({
+          message: "Retirement requires a projection declaration with a Commit that supports it",
+        }),
       });
 
     const shared: RetiredStream[] = [];
@@ -132,8 +126,9 @@ export const retire = <C extends StreamRoute.ParamCodecs, R, Q, HE, HR>(
             return Effect.fail(
               new ProjectionFault({
                 phase: "checkpoint",
-                reason: "unsupported-composition",
-                message: `Output ${address.id} does not share the transaction owner`,
+                reason: new UnsupportedComposition({
+                  message: `Output ${address.id} does not share the transaction owner`,
+                }),
               }),
             );
 
@@ -159,9 +154,10 @@ export const retire = <C extends StreamRoute.ParamCodecs, R, Q, HE, HR>(
             const invalid = (cause?: unknown) =>
               new ProjectionFault({
                 phase: "checkpoint",
-                reason: "invalid-record",
-                message: `Cannot restore routed output ${output} at ${id}`,
-                cause,
+                reason: new InvalidRecord({
+                  message: `Cannot restore routed output ${output} at ${id}`,
+                  cause,
+                }),
               });
 
             const address = yield* Effect.try({

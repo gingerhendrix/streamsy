@@ -13,6 +13,7 @@ import {
   ProjectionFault,
   ProjectionWakeup,
   type Attachable,
+  OutputRejected,
 } from "@streamsy/projection";
 import type { Executable } from "../src/executable.ts";
 import type { InputMap } from "../src/batch.ts";
@@ -262,8 +263,7 @@ for (const [storage, local] of [
                         stop
                           ? new ProjectionFault({
                               phase: "process",
-                              reason: "invalid-output",
-                              message: "bad",
+                              reason: new OutputRejected({ message: "bad" }),
                             })
                           : "offline",
                       );

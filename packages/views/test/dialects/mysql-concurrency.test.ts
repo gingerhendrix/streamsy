@@ -185,7 +185,11 @@ describe.skipIf(mysql.url === undefined)("MySQL Views concurrency", () => {
 
         for (const [index, result] of results.entries()) {
           if (Result.isSuccess(result)) continue;
-          expect(result.failure).toMatchObject({ reason: "storage-failure", retryable: true });
+          // The SQL error classifies a unique violation as not retryable.
+          expect(result.failure).toMatchObject({
+            reason: { _tag: "StorageFault", cause: { reason: { _tag: "UniqueViolation" } } },
+            retryable: false,
+          });
           expect((yield* run.pipe(Effect.provide(index === 0 ? left : right))).units).toBe(0);
         }
 
@@ -245,7 +249,7 @@ describe.skipIf(mysql.url === undefined)("MySQL Views concurrency", () => {
         yield* Deferred.succeed(proceed, undefined);
         expect(yield* Fiber.join(waiting)).toMatchObject({
           _tag: "Failure",
-          failure: { reason: "token-conflict", retryable: true },
+          failure: { reason: { _tag: "TokenConflict" }, retryable: true },
         });
         expect((yield* run.pipe(Effect.provide(reader))).units).toBe(1);
 

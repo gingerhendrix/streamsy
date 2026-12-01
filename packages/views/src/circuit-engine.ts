@@ -1,4 +1,5 @@
 import { Array, Effect, Option, type Schema } from "effect";
+import { StorageFault } from "@streamsy/core";
 import { ProjectionFault, type Slices } from "@streamsy/projection";
 import type { SqlError } from "effect/sql";
 import type { CircuitError } from "./circuit.ts";
@@ -83,9 +84,12 @@ export const circuitErrors = <A, R>(
       SqlError: (cause) =>
         new ProjectionFault({
           phase: "process",
-          reason: "storage-failure",
-          message: "Cannot update circuit state",
-          cause,
+          reason: new StorageFault({
+            operation: "views.circuit",
+            message: "Cannot update circuit state",
+            retryable: cause.isRetryable,
+            cause,
+          }),
         }),
       SchemaError: (cause) => new ViewFault({ message: cause.message }),
       SqlEngineFault: (cause) => new ViewFault({ message: "Circuit operator failed", cause }),

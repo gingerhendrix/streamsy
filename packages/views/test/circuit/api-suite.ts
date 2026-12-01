@@ -361,7 +361,7 @@ export function registerApi(fixture: Fixture) {
 
         expect(yield* Projection.run(binding).pipe(Effect.flip)).toMatchObject({
           phase: "process",
-          reason: "invalid-output",
+          reason: { _tag: "OutputRejected" },
         });
         expect(yield* Projection.read(binding)).toEqual(checkpoint);
         expect((yield* selected.head(outputParams)).nextOffset).toBe(ZERO_OFFSET);
@@ -581,7 +581,7 @@ export function registerApi(fixture: Fixture) {
             exhausted: false,
             dueAt: Option.none(),
             failure: Option.some({
-              reason: Option.some("non-retryable-handler"),
+              reason: Option.some("NonRetryableHandler"),
               message: expect.stringContaining(
                 {
                   plan: "Circuit plan changed",

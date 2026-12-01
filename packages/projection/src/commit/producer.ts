@@ -2,7 +2,7 @@ import { withFrontier } from "./range.ts";
 import { appendPinned } from "../outputs.ts";
 /* oxlint-disable typescript/no-misused-spread -- CheckpointRecord is a Schema.Struct plain data record. */
 import { Array, Effect, Option, Predicate, Record } from "effect";
-import { isStreamsFault, ZERO_OFFSET } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core";
 import { MAX_PRODUCER_ID_LENGTH, fitKey, ownerOf } from "@streamsy/core/internal";
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
 import {
@@ -10,7 +10,14 @@ import {
   type CheckpointRecord,
   type CheckpointStoreApi,
 } from "../checkpoint-store.ts";
-import { ProjectionFault } from "../fault.ts";
+import {
+  ProjectionFault,
+  TokenConflict,
+  SupersededGeneration,
+  InvalidRecord,
+  OutputRejected,
+  outputReason,
+} from "../fault.ts";
 import { make, type Emitted, type Accumulated, type OutputNames } from "./model.ts";
 import { canonicalParams } from "../unit.ts";
 import {
@@ -63,9 +70,7 @@ const prepareOutput = (
         ? cause
         : new ProjectionFault({
             phase: "pin",
-            reason: isStreamsFault(cause) ? "storage-failure" : "invalid-output",
-            message: `Cannot prepare output ${output.address.id}`,
-            cause,
+            reason: outputReason(`Cannot prepare output ${output.address.id}`, cause),
           }),
     ),
   );
@@ -73,8 +78,8 @@ const prepareOutput = (
 
 /** The pin write is the last save before the append, so its conflict is a pin failure. */
 const asPin = (fault: ProjectionFault): ProjectionFault =>
-  fault.phase === "checkpoint" && fault.reason === "token-conflict"
-    ? new ProjectionFault({ phase: "pin", reason: fault.reason, message: fault.message })
+  fault.phase === "checkpoint" && Predicate.isTagged(fault.reason, "TokenConflict")
+    ? new ProjectionFault({ phase: "pin", reason: fault.reason })
     : fault;
 
 export const producer = pin(
@@ -94,8 +99,9 @@ export const producer = pin(
           )
             return yield* new ProjectionFault({
               phase: "load",
-              reason: "invalid-record",
-              message: "A producer pin must include output sequences",
+              reason: new InvalidRecord({
+                message: "A producer pin must include output sequences",
+              }),
             });
 
           for (const [name, position] of Record.toEntries(
@@ -104,8 +110,9 @@ export const producer = pin(
             if (position.epoch !== key.generation)
               return yield* new ProjectionFault({
                 phase: "load",
-                reason: "stale-epoch",
-                message: `Stored epoch ${position.epoch} of ${key.id}/${name} is not generation ${key.generation}`,
+                reason: new SupersededGeneration({
+                  message: `Stored epoch ${position.epoch} of ${key.id}/${name} is not generation ${key.generation}`,
+                }),
               });
           }
         }
@@ -125,8 +132,9 @@ export const producer = pin(
           if (position.epoch !== projection.generation)
             return yield* new ProjectionFault({
               phase: "load",
-              reason: "stale-epoch",
-              message: `Stored epoch ${position.epoch} of ${projection.id}/${name} is not generation ${projection.generation}`,
+              reason: new SupersededGeneration({
+                message: `Stored epoch ${position.epoch} of ${projection.id}/${name} is not generation ${projection.generation}`,
+              }),
             });
         }
 
@@ -157,8 +165,7 @@ export const producer = pin(
           if (streams[name] === undefined || (processed.items[name]?.length ?? 0) === 0)
             return yield* new ProjectionFault({
               phase: "process",
-              reason: "invalid-output",
-              message: `Cannot reproduce pinned output ${name}`,
+              reason: new OutputRejected({ message: `Cannot reproduce pinned output ${name}` }),
             });
         }
 
@@ -167,8 +174,9 @@ export const producer = pin(
             if ((processed.items[name]?.length ?? 0) > 0 && seqs[name] === undefined)
               return yield* new ProjectionFault({
                 phase: "process",
-                reason: "invalid-output",
-                message: `Cannot reproduce pinned unit: output ${name} has items that were not pinned`,
+                reason: new OutputRejected({
+                  message: `Cannot reproduce pinned unit: output ${name} has items that were not pinned`,
+                }),
               });
           }
         }
@@ -184,8 +192,9 @@ export const producer = pin(
             if (current.token !== before.token)
               return yield* new ProjectionFault({
                 phase: "pin",
-                reason: "token-conflict",
-                message: `Record for ${projection.id} changed before creating an output`,
+                reason: new TokenConflict({
+                  message: `Record for ${projection.id} changed before creating an output`,
+                }),
               });
 
             return yield* Effect.void;
@@ -203,8 +212,7 @@ export const producer = pin(
             if (head.closed)
               return yield* new ProjectionFault({
                 phase: "pin",
-                reason: "invalid-output",
-                message: `Output ${output.address.id} is closed`,
+                reason: new OutputRejected({ message: `Output ${output.address.id} is closed` }),
               });
 
             if (
@@ -214,8 +222,9 @@ export const producer = pin(
             )
               return yield* new ProjectionFault({
                 phase: "pin",
-                reason: "invalid-output",
-                message: `Generation-bound output ${output.address.id} must start empty and open`,
+                reason: new OutputRejected({
+                  message: `Generation-bound output ${output.address.id} must start empty and open`,
+                }),
               });
             positions[name] = positions[name] ?? { epoch: projection.generation, nextSeq: 0 };
           }

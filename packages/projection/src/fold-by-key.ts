@@ -1,6 +1,6 @@
 import { Array, Effect, Option, Predicate } from "effect";
 import {
-  isStreamsFault,
+  EncodeFault,
   type AppendError,
   type CreateError,
   type StreamAddress,
@@ -9,7 +9,14 @@ import {
 } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import type { InputMap, ItemOf, Slices } from "./batch.ts";
-import { ProjectionFault } from "./fault.ts";
+import {
+  InvalidRecord,
+  OutputRejected,
+  ProjectionFault,
+  outputReason,
+  type ProjectionFaultReason,
+} from "./fault.ts";
+import { storageFault } from "./storage-fault.ts";
 import { FoldByKeyError } from "./fold-by-key-error.ts";
 import { items } from "./read.ts";
 import type * as StateTable from "./state-table.ts";
@@ -94,23 +101,11 @@ type Expanded<
 const isEffect = <A, E, R>(step: Step<A, E, R>): step is Effect.Effect<A, E, R> =>
   Effect.isEffect(step);
 
-const fault =
-  (
-    reason: "invalid-record" | "invalid-output" | "output-busy" | "storage-failure",
-    message: string,
-  ) =>
-  (cause: unknown) =>
-    new ProjectionFault({ phase: "process", reason, message, cause });
+const processFault = (reason: ProjectionFaultReason) =>
+  new ProjectionFault({ phase: "process", reason });
 
 const writeFault = (id: string) => (cause: StreamsFault | CreateError | AppendError) =>
-  fault(
-    isStreamsFault(cause)
-      ? "storage-failure"
-      : Predicate.isTagged(cause, "StreamBusy")
-        ? "output-busy"
-        : "invalid-output",
-    `Cannot write output ${id}`,
-  )(cause);
+  processFault(outputReason(`Cannot write output ${id}`, cause));
 
 const make =
   <
@@ -154,8 +149,10 @@ const make =
         .sync()
         .pipe(
           Effect.mapError((cause) =>
-            generationBound && cause.reason === "history-unavailable"
-              ? fault("invalid-output", `Cannot write output ${output.id}`)(cause)
+            generationBound && Predicate.isTagged(cause.reason, "HistoryUnavailable")
+              ? processFault(
+                  new OutputRejected({ message: `Cannot write output ${output.id}`, cause }),
+                )
               : cause,
           ),
         );
@@ -177,7 +174,7 @@ const make =
 
       const stored = yield* storedValues(store, output.id, spec.collection, [
         ...groups.keys(),
-      ]).pipe(Effect.mapError(fault("storage-failure", `Cannot read the rows of ${output.id}`)));
+      ]).pipe(Effect.mapError((cause) => processFault(storageFault("stateTable.values")(cause))));
 
       type Row = C[K]["schema"];
 
@@ -196,8 +193,13 @@ const make =
                 Row["DecodingServices"],
                 Row["EncodingServices"]
               >(schema, before).pipe(
-                Effect.mapError(
-                  fault("invalid-record", `Row ${key} of ${output.id} does not decode`),
+                Effect.mapError((cause) =>
+                  processFault(
+                    new InvalidRecord({
+                      message: `Row ${key} of ${output.id} does not decode`,
+                      cause,
+                    }),
+                  ),
                 ),
               );
 
@@ -225,11 +227,11 @@ const make =
         const rejected = store.unstorable(spec.collection, key);
 
         if (Option.isSome(rejected))
-          return yield* new ProjectionFault({
-            phase: "process",
-            reason: "invalid-output",
-            message: `Cannot write a row of ${output.id}. ${rejected.value}`,
-          });
+          return yield* processFault(
+            new OutputRejected({
+              message: `Cannot write a row of ${output.id}. ${rejected.value}`,
+            }),
+          );
 
         const after = yield* encodeRow<
           Row["Type"],
@@ -237,7 +239,11 @@ const make =
           Row["DecodingServices"],
           Row["EncodingServices"]
         >(schema, value).pipe(
-          Effect.mapError(fault("invalid-output", `Cannot encode row ${key} of ${output.id}`)),
+          Effect.mapError((cause) =>
+            processFault(
+              new EncodeFault({ message: `Cannot encode row ${key} of ${output.id}`, cause }),
+            ),
+          ),
         );
 
         // The table stores canonical JSON, so equal strings mean an unchanged row.

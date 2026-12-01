@@ -14,7 +14,7 @@ import {
   Schema,
   Stream,
 } from "effect";
-import { Streamsy } from "@streamsy/core";
+import { Streamsy, StorageFault } from "@streamsy/core";
 import { ProjectionMarks } from "@streamsy/core/internal";
 import { Protocol } from "@streamsy/core/protocol";
 import {
@@ -457,7 +457,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
             expect(fault).toMatchObject({
               _tag: "ProjectionFault",
               phase: "load",
-              reason: "identity-mismatch",
+              reason: { _tag: "GenerationMismatch" },
               message: `Attached generation of wait-identity is ${attached}, but the binding uses generation ${requested}`,
             });
             expect(read).toBe(false);
@@ -478,8 +478,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
 
       const fault = new ProjectionFault({
         phase: "load",
-        reason: "storage-failure",
-        message: "offline",
+        reason: new StorageFault({ operation: "test", message: "offline", retryable: true }),
       });
 
       const broken = { ...binding, commit: { ...binding.commit, load: () => Effect.fail(fault) } };

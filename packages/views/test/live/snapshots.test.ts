@@ -229,7 +229,7 @@ it.live("reports missing input history and ends normally when a known input is r
       Effect.gen(function* () {
         const live = yield* liveOrders.at(params);
         expect(yield* live.caughtUp.pipe(Effect.flip)).toMatchObject({
-          reason: "history-unavailable",
+          reason: { _tag: "HistoryUnavailable" },
           retryable: false,
         });
         expect(yield* live.snapshot).toEqual({
@@ -242,7 +242,7 @@ it.live("reports missing input history and ends normally when a known input is r
       }),
     );
 
-    expect(missing).toMatchObject({ reason: "history-unavailable", retryable: false });
+    expect(missing).toMatchObject({ reason: { _tag: "HistoryUnavailable" }, retryable: false });
     yield* createShop;
     const { offset } = yield* putOrder(1);
     const live = yield* liveOrders.at(params);
@@ -462,7 +462,7 @@ it.live(
         Effect.flip,
       );
 
-      expect(error).toMatchObject({ reason: "storage-failure", cause: fault });
+      expect(error).toMatchObject({ reason: { _tag: "StorageFault" }, cause: fault });
       expect(late).toEqual([last]);
 
       yield* Deferred.succeed(resume, undefined);

@@ -1,4 +1,4 @@
-import { DurableState } from "@streamsy/core";
+import { DurableState, StorageFault } from "@streamsy/core";
 import { Commit, Transaction } from "@streamsy/projection";
 import * as FamilyFixture from "./support/families.ts";
 /* oxlint-disable effecttsgo/strict-effect-provide -- Tests own the runtime boundary and complete host graph. */
@@ -126,7 +126,7 @@ for (const [name, host] of hosts) {
         if (result._tag === "Failure")
           expect(result.failure).toMatchObject({
             phase: "process",
-            reason: "invalid-output",
+            reason: { _tag: "OutputRejected" },
             message: "Cannot reproduce pinned unit: output b has items that were not pinned",
           });
         expect(yield* owner.load(projection)).toEqual(before);
@@ -321,8 +321,11 @@ for (const [name, host] of hosts) {
               Effect.fail(
                 new ProjectionFault({
                   phase: "checkpoint",
-                  reason: "storage-failure",
-                  message: "before-settle",
+                  reason: new StorageFault({
+                    operation: "test",
+                    message: "before-settle",
+                    retryable: true,
+                  }),
                 }),
               ),
           }),
@@ -332,7 +335,10 @@ for (const [name, host] of hosts) {
         expect(failed._tag).toBe("Failure");
 
         if (failed._tag === "Failure")
-          expect(failed.failure).toMatchObject({ phase: "checkpoint", reason: "storage-failure" });
+          expect(failed.failure).toMatchObject({
+            phase: "checkpoint",
+            reason: { _tag: "StorageFault" },
+          });
         expect((yield* (yield* CheckpointStore).load(projection)).token).toBe("0");
         expect(
           Option.flatMap((yield* (yield* CheckpointStore).load(projection)).record, (record) =>

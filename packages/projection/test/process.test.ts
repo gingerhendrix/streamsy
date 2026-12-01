@@ -75,7 +75,7 @@ test("process checks a declared output on another owner before invoking the hand
 
       expect(yield* Projection.run(projection).pipe(Effect.result)).toMatchObject({
         _tag: "Failure",
-        failure: { phase: "load", reason: "unsupported-composition" },
+        failure: { phase: "load", reason: { _tag: "UnsupportedComposition" } },
       });
       expect(called).toBe(false);
       expect((yield* (yield* CheckpointStore).load(projection)).token).toBe("0");

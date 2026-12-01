@@ -14,7 +14,7 @@ import {
   type Scope,
 } from "effect";
 import { SqlClient } from "effect/sql";
-import { Streamsy } from "@streamsy/core";
+import { Streamsy, StorageFault } from "@streamsy/core";
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
 import { recordKey } from "@streamsy/projection/checkpoint";
 import { SqlStorage } from "@streamsy/storage";
@@ -68,9 +68,12 @@ const commit = Commit.transactionWithCleanup(() =>
       (cause) =>
         new ProjectionFault({
           phase: "checkpoint",
-          reason: "storage-failure",
-          message: "Cannot delete app rows",
-          cause,
+          reason: new StorageFault({
+            operation: "test.cleanup",
+            message: "Cannot delete app rows",
+            retryable: cause.isRetryable,
+            cause,
+          }),
         }),
     ),
   ),
@@ -140,7 +143,7 @@ const afterSettle = (): StatementMatch => {
 const tokenConflict = {
   _tag: "ProjectionFault",
   phase: "checkpoint",
-  reason: "token-conflict",
+  reason: { _tag: "TokenConflict" },
   retryable: true,
 };
 
@@ -230,7 +233,7 @@ export const registerSwallowedCleanup = () => {
 
                   expect(
                     yield* Projection.forget(binding).pipe(f.on(f.left), Effect.flip),
-                  ).toMatchObject({ phase: "checkpoint", reason: "storage-failure" });
+                  ).toMatchObject({ phase: "checkpoint", reason: { _tag: "StorageFault" } });
                   expect(yield* stored).toEqual(before);
                   expect(yield* f.rows).toBe(1);
 
@@ -446,7 +449,7 @@ export const registerFirstUnitRaces = () => {
                 );
                 expect(yield* f.rows).toBe(0);
                 expect(yield* f.store.load(binding).pipe(Effect.flip)).toMatchObject({
-                  reason: "retired-generation",
+                  reason: { _tag: "RetiredGeneration" },
                 });
               }),
             ),
@@ -592,7 +595,7 @@ export const registerFirstUnitRaces = () => {
                   const prefix = '["streamsy.projection.routed.v1",%';
                   yield* f.sql`UPDATE streamsy_owner_records SET full_key = NULL WHERE owner_key LIKE ${prefix}`;
                   expect(yield* f.store.routes!.list(binding).pipe(Effect.flip)).toMatchObject({
-                    reason: "unsupported-composition",
+                    reason: { _tag: "UnsupportedComposition" },
                   });
 
                   const snapshot = f.sql`SELECT * FROM streamsy_owner_records ORDER BY owner_key`;

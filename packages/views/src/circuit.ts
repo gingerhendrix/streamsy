@@ -1,13 +1,22 @@
 import { Array, Effect, Order, Predicate, Record, Schema } from "effect";
-import { DurableState, isStreamsFault, type Streamsy } from "@streamsy/core";
+import {
+  DurableState,
+  EncodeFault,
+  StorageFault,
+  StreamBusy,
+  isStreamsFault,
+  type Streamsy,
+} from "@streamsy/core";
 import { Streams, StreamsWriter, type StreamRoute } from "@streamsy/core/protocol";
 import {
   CheckpointStore,
   Commit,
   NonRetryable,
   Transaction,
+  OutputRejected,
   Projection,
   ProjectionFault,
+  UnsupportedComposition,
   isFrontierCollection,
   unitFrontiers,
   validateFrontier,
@@ -305,18 +314,25 @@ const guard = Effect.fn("View.guard")(function* (
   return namespace;
 });
 
+/** `StreamBusy` and `EncodeFault` are their own reason, like a storage or transport fault. */
+const isPassThrough = Schema.is(Schema.Union([StreamBusy, EncodeFault]));
+
 const commit = Commit.transactionWithCleanup((key) =>
   currentBackend.pipe(
     Effect.flatMap((backend) => backend.clear(namespaceOf(key))),
     Effect.mapError((error) => {
       const cause = Predicate.isTagged(error, "MemoryEnlistFault") ? memoryEnlistFault() : error;
-      const wrongOwner = Predicate.isTagged(cause, "ViewFault");
 
       return new ProjectionFault({
         phase: "checkpoint",
-        reason: wrongOwner ? "unsupported-composition" : "storage-failure",
-        message: wrongOwner ? cause.message : "Cannot clear circuit state",
-        cause,
+        reason: Predicate.isTagged(cause, "ViewFault")
+          ? new UnsupportedComposition({ message: cause.message, cause })
+          : new StorageFault({
+              operation: "views.clear",
+              message: "Cannot clear circuit state",
+              retryable: cause.isRetryable,
+              cause,
+            }),
       });
     }),
   ),
@@ -639,20 +655,18 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
 
             if (known === undefined) {
               const values = Record.fromEntries(Array.zip(routeBy, parts));
-              address = yield* output.open(values).pipe(
-                Effect.catchIf(
-                  (fault) =>
-                    fault.reason === "invalid-output" &&
-                    Predicate.isTagged(fault.cause, "InvalidStreamParams"),
-                  (fault) =>
+              address = yield* output
+                .open(values)
+                .pipe(
+                  Effect.catchReason("ProjectionFault", "InvalidStreamParams", (reason) =>
                     Effect.fail(
                       dataFault({ view: change.view, node: plan.output })(
                         key,
-                        `Cannot route row ${key}. ${fault.message}`,
+                        `Cannot route row ${key}. ${reason.message}`,
                       ),
                     ),
-                ),
-              );
+                  ),
+                );
               opened.set(identity, address);
             } else address = known;
 
@@ -731,13 +745,13 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
               (cause) =>
                 new ProjectionFault({
                   phase: "process",
-                  reason: isStreamsFault(cause)
-                    ? "storage-failure"
-                    : Predicate.isTagged(cause, "StreamBusy")
-                      ? "output-busy"
-                      : "invalid-output",
-                  message: `Cannot append circuit output ${output.id}`,
-                  cause,
+                  reason:
+                    isStreamsFault(cause) || isPassThrough(cause)
+                      ? cause
+                      : new OutputRejected({
+                          message: `Cannot append circuit output ${output.id}`,
+                          cause,
+                        }),
                 }),
             ),
           );

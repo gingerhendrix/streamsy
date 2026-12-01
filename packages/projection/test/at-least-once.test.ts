@@ -1,7 +1,7 @@
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Layer, Cause, Effect, Exit, Option, Schema } from "effect";
-import { Streamsy, MemoryStorage } from "@streamsy/core";
+import { Streamsy, MemoryStorage, StorageFault } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import { CheckpointStore, Commit, Projection, ProjectionFault } from "@streamsy/projection";
 
@@ -20,8 +20,7 @@ const seed = Effect.gen(function* () {
 
 const fault = new ProjectionFault({
   phase: "checkpoint",
-  reason: "storage-failure",
-  message: "settle failed",
+  reason: new StorageFault({ operation: "test", message: "settle failed", retryable: true }),
 });
 
 for (const failHandler of [true, false]) {
@@ -190,7 +189,7 @@ layer(Layer.merge(host, CheckpointStore.layerMemory))((it) => {
       const rejected = yield* Projection.run({ ...projection, commit: custom }).pipe(Effect.result);
       expect(rejected).toMatchObject({
         _tag: "Failure",
-        failure: { phase: "load", reason: "invalid-record" },
+        failure: { phase: "load", reason: { _tag: "InvalidRecord" } },
       });
       expect(calls).toBe(0);
     }),
@@ -231,7 +230,7 @@ layer(Layer.merge(host, CheckpointStore.layerMemory))((it) => {
         ).toBe("Failure");
         yield* (yield* Input).remove({});
         const result = yield* Projection.run(bound).pipe(Effect.result);
-        expect(result._tag === "Failure" && result.failure.reason).toBe("range-unreproducible");
+        expect(result._tag === "Failure" && result.failure.reason._tag).toBe("RangeUnreproducible");
         expect(seen).toEqual([{ items: [1], gone: false }]);
         expect(Option.isSome((yield* store.load(bound)).record)).toBe(true);
       }),

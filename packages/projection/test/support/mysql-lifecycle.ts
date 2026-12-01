@@ -329,7 +329,7 @@ export const registerMysqlLifecycle = () => {
             const fault = Option.getOrThrow(Cause.findErrorOption(retired.cause));
             expect(fault).toMatchObject({
               _tag: "ProjectionFault",
-              reason: "storage-failure",
+              reason: { _tag: "StorageFault" },
               retryable: true,
               cause: { retryable: true, cause: { reason: { cause: { errno: 1213 } } } },
             });
@@ -346,7 +346,7 @@ export const registerMysqlLifecycle = () => {
             streams: [{ output: "out", id: Output.at(route).id, result: "removed" }],
           });
           expect(yield* store.load(binding).pipe(Effect.flip)).toMatchObject({
-            reason: "retired-generation",
+            reason: { _tag: "RetiredGeneration" },
           });
           expect(yield* store.routes!.list(binding)).toEqual([]);
           expect(yield* output.head(route).pipe(Effect.flip)).toMatchObject({
@@ -407,7 +407,7 @@ export const registerMysqlLifecycle = () => {
             const fault = yield* call.pipe(Effect.provideContext(ctx), Effect.flip);
             expect(fault).toMatchObject({
               _tag: "ProjectionFault",
-              reason: "unsupported-composition",
+              reason: { _tag: "UnsupportedComposition" },
               retryable: false,
               message: expect.stringContaining("1 legacy hashed keys"),
             });

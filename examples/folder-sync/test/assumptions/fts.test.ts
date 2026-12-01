@@ -1,3 +1,4 @@
+import { StorageFault } from "@streamsy/core";
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { CheckpointStore, Commit, Projection, ProjectionFault } from "@streamsy/projection";
@@ -35,8 +36,11 @@ layer(host(":memory:"))((it) => {
             Effect.fail(
               new ProjectionFault({
                 phase: "checkpoint",
-                reason: "storage-failure",
-                message: "rollback",
+                reason: new StorageFault({
+                  operation: "test.injected",
+                  message: "rollback",
+                  retryable: true,
+                }),
               }),
             ),
         }),

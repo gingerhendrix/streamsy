@@ -169,7 +169,7 @@ for (const [name, host] of hosts) {
         expect(result._tag).toBe("Failure");
 
         if (result._tag === "Failure") {
-          expect(result.failure).toMatchObject({ reason: "token-conflict" });
+          expect(result.failure).toMatchObject({ reason: { _tag: "TokenConflict" } });
           expect(result.failure.message).toContain("second writer on the same key");
         }
       }),

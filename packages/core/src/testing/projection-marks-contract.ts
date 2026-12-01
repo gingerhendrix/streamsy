@@ -9,7 +9,7 @@ const check = (condition: boolean, message: string) =>
 export const projectionMarksContract = (marks: ProjectionMarksApi) =>
   Effect.gen(function* () {
     const projection = "marks-contract";
-    const failure = { at: 123, reason: Option.some("invalid-record"), message: "x".repeat(1_100) };
+    const failure = { at: 123, reason: Option.some("InvalidRecord"), message: "x".repeat(1_100) };
     const savedFailure = { ...failure, message: "x".repeat(1_000) };
 
     const read = (params: string) =>
@@ -45,7 +45,7 @@ export const projectionMarksContract = (marks: ProjectionMarksApi) =>
         raised.attempts === 2 &&
         Option.isSome(raised.failure) &&
         raised.failure.value.at === 123 &&
-        Option.contains(raised.failure.value.reason, "invalid-record") &&
+        Option.contains(raised.failure.value.reason, "InvalidRecord") &&
         raised.failure.value.message === savedFailure.message,
       "mark preserves stop and truncated failure",
     );
@@ -255,7 +255,7 @@ export const projectionMarksTransactionContract = (
   boundary: import("../storage/commit-boundary.ts").CommitBoundaryApi,
 ) =>
   Effect.gen(function* () {
-    const failure = { at: 1, reason: Option.some("invalid-record"), message: "bad" };
+    const failure = { at: 1, reason: Option.some("InvalidRecord"), message: "bad" };
     yield* marks.fail("rollback-stop", "a", { attempts: 2, failure, dueAt: Option.none() });
     yield* Effect.orDie(marks.mark("rollback-stop", ["a"]));
     const before = (yield* marks.read("rollback-stop", ["a"])).get("a");

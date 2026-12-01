@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
 import { StreamsyOffset } from "@streamsy/core";
-import { ProjectionFault } from "./fault.ts";
+import { ProjectionFault, InvalidRecord } from "./fault.ts";
 
 /**
  * Projection state keeps input offsets as the strings a Streamsy reader returned. Check one
@@ -19,13 +19,11 @@ export const storedOffset = (
       const message = `${fault.what} is not a valid offset: ${value}`;
 
       return fault.input === undefined
-        ? new ProjectionFault({ phase: fault.phase, reason: "invalid-record", message, cause })
+        ? new ProjectionFault({ phase: fault.phase, reason: new InvalidRecord({ message, cause }) })
         : new ProjectionFault({
             phase: fault.phase,
-            reason: "invalid-record",
             input: fault.input,
-            message,
-            cause,
+            reason: new InvalidRecord({ message, cause }),
           });
     }),
   );

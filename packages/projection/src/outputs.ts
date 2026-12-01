@@ -17,7 +17,14 @@ import {
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
 import type { ResolvedOutput } from "./commit/internal.ts";
 import type { InputMap } from "./batch.ts";
-import { ProjectionFault } from "./fault.ts";
+import {
+  InvalidRecord,
+  OutputRejected,
+  ProjectionFault,
+  SupersededGeneration,
+  UnsupportedComposition,
+  type ProjectionFaultReason,
+} from "./fault.ts";
 import { acceptedKey, type FrontierOutput } from "./frontier.ts";
 import {
   GenerationOutputs,
@@ -165,9 +172,9 @@ export const createOutput = (
       (cause) =>
         new ProjectionFault({
           phase: "process",
-          reason: isStreamsFault(cause) ? "storage-failure" : "invalid-output",
-          message: `Cannot create output ${address.id}`,
-          cause,
+          reason: isStreamsFault(cause)
+            ? cause
+            : new OutputRejected({ message: `Cannot create output ${address.id}`, cause }),
         }),
     ),
   );
@@ -211,30 +218,32 @@ export const collect = (
         output === undefined ||
         !Array.isArray<typeof entries>(entries)
       )
-        return yield* new ProjectionFault({
-          phase: "process",
-          reason: "invalid-output",
-          message: `Invalid output array ${name}`,
-        });
+        // The handler type allows only declared output arrays, so this is a caller bug.
+        return yield* Effect.die(
+          new RangeError(`Projection handler returned an invalid output array: ${name}`),
+        );
 
-      const values = yield* Effect.try({
-        try: () =>
-          "collections" in output
-            ? // SAFETY: state addresses carry their collections; constructor signatures check each change against them. Controls pass through.
-              DurableState.changes(
-                // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The address's state marker establishes this collection shape.
-                output as StreamAddress.StateAddress<StreamAddress.Collections, any, any>,
-                {},
-                entries,
-              )
-            : entries,
-        catch: (cause) =>
-          new ProjectionFault({
-            phase: "process",
-            reason: "invalid-output",
-            message: `Invalid row change for ${name}`,
-            cause,
-          }),
+      // The handler type allows only declared collections, so a throw here is a caller bug.
+      const values = yield* Effect.suspend(() => {
+        try {
+          return Effect.succeed(
+            "collections" in output
+              ? // SAFETY: state addresses carry their collections; constructor signatures check each change against them. Controls pass through.
+                DurableState.changes(
+                  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The address's state marker establishes this collection shape.
+                  output as StreamAddress.StateAddress<StreamAddress.Collections, any, any>,
+                  {},
+                  entries,
+                )
+              : entries,
+          );
+        } catch (cause) {
+          return Effect.die(
+            new RangeError(`Projection handler returned an invalid row change for output ${name}`, {
+              cause,
+            }),
+          );
+        }
       });
 
       (buffers[name] ??= []).push(...values);
@@ -243,8 +252,9 @@ export const collect = (
     return yield* Effect.void;
   });
 
-const pin = (reason: ProjectionFault["reason"], message: string, cause?: unknown) =>
-  new ProjectionFault({ phase: "pin", reason, message, cause });
+const pin = (reason: ProjectionFaultReason) => new ProjectionFault({ phase: "pin", reason });
+
+const rejected = (message: string) => pin(new OutputRejected({ message }));
 
 /** Append one unit under its pinned tuple; appended and duplicate are one outcome. */
 export const appendPinned = Effect.fn("Projection.appendPinned")(function* <O>(
@@ -256,31 +266,35 @@ export const appendPinned = Effect.fn("Projection.appendPinned")(function* <O>(
   return yield* Streams.append(output, items, { producer: position }).pipe(
     Effect.provideService(StreamsWriter, wire),
     Effect.catchTags({
-      EncodeFault: () =>
-        new ProjectionFault({
-          phase: "process",
-          reason: "invalid-output",
-          message: `Cannot encode output for ${output.id}`,
-        }),
+      EncodeFault: (cause) => new ProjectionFault({ phase: "process", reason: cause }),
       StaleEpoch: (error) =>
         pin(
-          "stale-epoch",
-          `Epoch ${position.producerEpoch} of ${output.id} is behind ${error.currentEpoch}`,
+          new SupersededGeneration({
+            message: `Epoch ${position.producerEpoch} of ${output.id} is behind ${error.currentEpoch}`,
+            cause: error,
+          }),
         ),
       ProducerGap: (error) =>
         pin(
-          "invalid-record",
-          `Sequence ${error.receivedSeq} of ${output.id} does not follow ${error.expectedSeq}`,
+          new InvalidRecord({
+            message: `Sequence ${error.receivedSeq} of ${output.id} does not follow ${error.expectedSeq}`,
+            cause: error,
+          }),
         ),
       NotSupported: (error) =>
-        pin("unsupported-composition", `${output.id} does not support ${error.feature}`),
-      StorageFault: (cause) => pin("storage-failure", `Cannot append to ${output.id}`, cause),
-      TransportFault: (cause) => pin("storage-failure", `Cannot append to ${output.id}`, cause),
-      StreamNotFound: () => pin("invalid-output", `Output ${output.id} does not exist`),
-      StreamGone: () => pin("invalid-output", `Output ${output.id} is gone`),
-      StreamClosed: () => pin("invalid-output", `Output ${output.id} is closed`),
-      AppendConflict: () => pin("invalid-output", `Output ${output.id} refused the append`),
-      StreamBusy: () => pin("output-busy", `Output ${output.id} is busy`),
+        pin(
+          new UnsupportedComposition({
+            message: `${output.id} does not support ${error.feature}`,
+            cause: error,
+          }),
+        ),
+      StorageFault: pin,
+      TransportFault: pin,
+      StreamNotFound: () => rejected(`Output ${output.id} does not exist`),
+      StreamGone: () => rejected(`Output ${output.id} is gone`),
+      StreamClosed: () => rejected(`Output ${output.id} is closed`),
+      AppendConflict: () => rejected(`Output ${output.id} refused the append`),
+      StreamBusy: pin,
     }),
   );
 });

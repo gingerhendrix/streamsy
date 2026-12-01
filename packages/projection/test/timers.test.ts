@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { SqlClient } from "effect/sql";
-import { Streamsy } from "@streamsy/core";
+import { Streamsy, StorageFault } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import {
   CheckpointStore,
@@ -305,8 +305,11 @@ layer(Protocol.bind(sqlite, Streamsy.group(Input, Accepted)).pipe(Layer.provideM
 
         const failure = new ProjectionFault({
           phase: "checkpoint",
-          reason: "storage-failure",
-          message: "checkpoint failed",
+          reason: new StorageFault({
+            operation: "test",
+            message: "checkpoint failed",
+            retryable: true,
+          }),
         });
 
         const result = yield* Projection.run(timer).pipe(

@@ -24,7 +24,7 @@ import {
   type Result as Settled,
 } from "./commit/internal.ts";
 import { forget } from "./forget.ts";
-import { ProjectionFault } from "./fault.ts";
+import { ProjectionFault, InvalidRecord } from "./fault.ts";
 import type { Executable } from "./executable.ts";
 import { readInputs, reproduce, validateOptions, type RunOptions } from "./read.ts";
 import {
@@ -122,8 +122,9 @@ const step = Effect.fn("Projection.pass")(function* <
   if (pending !== undefined && !isPinned(projection.commit))
     return yield* new ProjectionFault({
       phase: "load",
-      reason: "invalid-record",
-      message: `Commit ${projection.commit.name} cannot resume a pinned unit`,
+      reason: new InvalidRecord({
+        message: `Commit ${projection.commit.name} cannot resume a pinned unit`,
+      }),
     });
   let batch: Slices<Inputs>;
   let counts: Record<string, number>;

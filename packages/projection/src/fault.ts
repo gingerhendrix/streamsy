@@ -1,5 +1,13 @@
-import { Schema } from "effect";
-import { isStreamsFault } from "@streamsy/core";
+import { Match, Schema } from "effect";
+import {
+  DecodeFault,
+  EncodeFault,
+  InvalidStreamParams,
+  StorageFault,
+  StreamBusy,
+  TransportFault,
+  isStreamsFault,
+} from "@streamsy/core";
 
 /** A typed handler failure bearing this marker stops its binding without retry. */
 export const NonRetryable = Symbol.for("@streamsy/projection/NonRetryable");
@@ -15,48 +23,228 @@ export class InvalidBinding extends Schema.TaggedError<InvalidBinding>()("Invali
   params: Schema.Record(Schema.String, Schema.String),
 }) {}
 
-/** Phase says where the run stopped; a `checkpoint` failure means processing already completed. */
-export class ProjectionFault extends Schema.TaggedError<ProjectionFault>()("ProjectionFault", {
-  phase: Schema.Literals(["load", "read", "pin", "process", "checkpoint"]),
-  reason: Schema.Literals([
-    "history-unavailable",
-    "identity-mismatch",
-    "invalid-record",
-    "invalid-source",
-    "invalid-options",
-    "invalid-output",
-    "token-conflict",
-    "output-busy",
-    "range-unreproducible",
-    "stale-epoch",
-    "retired-generation",
-    "storage-failure",
-    "unsupported-composition",
-  ]),
-  input: Schema.optionalKey(Schema.String),
+const reasonFields = {
   message: Schema.String,
   cause: Schema.optionalKey(Schema.Defect()),
-}) {
-  get retryable(): boolean {
-    switch (this.reason) {
-      case "storage-failure":
-        return !isStreamsFault(this.cause) || this.cause.retryable;
-      case "token-conflict":
-      case "output-busy":
-        return true;
-      case "history-unavailable":
-      case "identity-mismatch":
-      case "invalid-record":
-      case "invalid-source":
-      case "invalid-options":
-      case "invalid-output":
-      case "range-unreproducible":
-      case "stale-epoch":
-      case "retired-generation":
-      case "unsupported-composition":
-        return false;
-    }
+};
 
+/** Another writer saved the record or claimed the output first. A retry reloads the token. */
+export class TokenConflict extends Schema.TaggedError<TokenConflict>()(
+  "TokenConflict",
+  reasonFields,
+) {
+  get isRetryable(): boolean {
+    return true;
+  }
+}
+
+/** An input does not have the history after its checkpoint offset, or the binding ended after losing one. */
+export class HistoryUnavailable extends Schema.TaggedError<HistoryUnavailable>()(
+  "HistoryUnavailable",
+  { ...reasonFields, stream: Schema.optionalKey(Schema.String) },
+) {
+  get isRetryable(): boolean {
     return false;
   }
 }
+
+/** The generation was retired. A newer generation owns the projection. */
+export class RetiredGeneration extends Schema.TaggedError<RetiredGeneration>()(
+  "RetiredGeneration",
+  reasonFields,
+) {
+  get isRetryable(): boolean {
+    return false;
+  }
+}
+
+/** A pinned range can no longer be read the same way. A new generation fixes it. */
+export class RangeUnreproducible extends Schema.TaggedError<RangeUnreproducible>()(
+  "RangeUnreproducible",
+  reasonFields,
+) {
+  get isRetryable(): boolean {
+    return false;
+  }
+}
+
+/** The stored identity does not match the deployed declaration. */
+export class IdentityMismatch extends Schema.TaggedError<IdentityMismatch>()(
+  "IdentityMismatch",
+  reasonFields,
+) {
+  get isRetryable(): boolean {
+    return false;
+  }
+}
+
+/** A wait names a generation other than the attached one. */
+export class GenerationMismatch extends Schema.TaggedError<GenerationMismatch>()(
+  "GenerationMismatch",
+  reasonFields,
+) {
+  get isRetryable(): boolean {
+    return false;
+  }
+}
+
+/** A newer generation has written. This runner must stop. */
+export class SupersededGeneration extends Schema.TaggedError<SupersededGeneration>()(
+  "SupersededGeneration",
+  reasonFields,
+) {
+  get isRetryable(): boolean {
+    return false;
+  }
+}
+
+/** Stored projection data does not decode, including a record from a newer release. */
+export class InvalidRecord extends Schema.TaggedError<InvalidRecord>()(
+  "InvalidRecord",
+  reasonFields,
+) {
+  get isRetryable(): boolean {
+    return false;
+  }
+}
+
+/** An input answered with an invalid offset, or a read that does not advance. */
+export class InvalidSource extends Schema.TaggedError<InvalidSource>()(
+  "InvalidSource",
+  reasonFields,
+) {
+  get isRetryable(): boolean {
+    return false;
+  }
+}
+
+/** An output is closed, is not empty, or refused the append. */
+export class OutputRejected extends Schema.TaggedError<OutputRejected>()(
+  "OutputRejected",
+  reasonFields,
+) {
+  get isRetryable(): boolean {
+    return false;
+  }
+}
+
+/** The layers, stores or commit do not compose for this operation. */
+export class UnsupportedComposition extends Schema.TaggedError<UnsupportedComposition>()(
+  "UnsupportedComposition",
+  reasonFields,
+) {
+  get isRetryable(): boolean {
+    return false;
+  }
+}
+
+/** Why a projection pass failed. Core errors are used directly where they say it. */
+export const ProjectionFaultReason = Schema.Union([
+  TokenConflict,
+  HistoryUnavailable,
+  RetiredGeneration,
+  RangeUnreproducible,
+  IdentityMismatch,
+  GenerationMismatch,
+  SupersededGeneration,
+  InvalidRecord,
+  InvalidSource,
+  OutputRejected,
+  UnsupportedComposition,
+  StorageFault,
+  TransportFault,
+  StreamBusy,
+  DecodeFault,
+  EncodeFault,
+  InvalidStreamParams,
+]);
+
+export type ProjectionFaultReason = typeof ProjectionFaultReason.Type;
+
+/** The `_tag` of a projection fault reason. `RunnerFailure.reason` holds one. */
+export const ProjectionFaultReasonTag = Schema.Literals([
+  "TokenConflict",
+  "HistoryUnavailable",
+  "RetiredGeneration",
+  "RangeUnreproducible",
+  "IdentityMismatch",
+  "GenerationMismatch",
+  "SupersededGeneration",
+  "InvalidRecord",
+  "InvalidSource",
+  "OutputRejected",
+  "UnsupportedComposition",
+  "StorageFault",
+  "TransportFault",
+  "StreamBusy",
+  "DecodeFault",
+  "EncodeFault",
+  "InvalidStreamParams",
+]);
+
+export type ProjectionFaultReasonTag = typeof ProjectionFaultReasonTag.Type;
+
+type ReasonTagOfUnion = ProjectionFaultReason["_tag"];
+
+// The literal list must name every reason, and only reasons.
+const reasonTagsMatch: [ReasonTagOfUnion] extends [ProjectionFaultReasonTag]
+  ? [ProjectionFaultReasonTag] extends [ReasonTagOfUnion]
+    ? true
+    : false
+  : false = true;
+
+void reasonTagsMatch;
+
+/** Whether a reason can succeed later. Core reasons without a retry property keep their old rule. */
+const reasonRetryable = (reason: ProjectionFaultReason): boolean =>
+  Match.valueTags(reason, {
+    StorageFault: (fault) => fault.retryable,
+    TransportFault: (fault) => fault.retryable,
+    StreamBusy: () => true,
+    DecodeFault: () => false,
+    EncodeFault: () => false,
+    InvalidStreamParams: () => false,
+    TokenConflict: (fault) => fault.isRetryable,
+    HistoryUnavailable: (fault) => fault.isRetryable,
+    RetiredGeneration: (fault) => fault.isRetryable,
+    RangeUnreproducible: (fault) => fault.isRetryable,
+    IdentityMismatch: (fault) => fault.isRetryable,
+    GenerationMismatch: (fault) => fault.isRetryable,
+    SupersededGeneration: (fault) => fault.isRetryable,
+    InvalidRecord: (fault) => fault.isRetryable,
+    InvalidSource: (fault) => fault.isRetryable,
+    OutputRejected: (fault) => fault.isRetryable,
+    UnsupportedComposition: (fault) => fault.isRetryable,
+  });
+
+/**
+ * Phase says where the run stopped; a `checkpoint` failure means processing already completed.
+ * `reason` is a tagged error: narrow it with `Effect.catchReason("ProjectionFault", tag, ...)`.
+ */
+export class ProjectionFault extends Schema.TaggedError<ProjectionFault>()("ProjectionFault", {
+  phase: Schema.Literals(["load", "read", "pin", "process", "checkpoint"]),
+  input: Schema.optionalKey(Schema.String),
+  reason: ProjectionFaultReason,
+}) {
+  /** The reason, as the JavaScript error cause. */
+  override readonly cause = this.reason;
+
+  override get message(): string {
+    return this.reason.message;
+  }
+
+  get retryable(): boolean {
+    return reasonRetryable(this.reason);
+  }
+}
+
+const passesThrough = Schema.is(
+  Schema.Union([StorageFault, TransportFault, StreamBusy, EncodeFault]),
+);
+
+/**
+ * The reason for a failed output create or append. A storage or transport fault, `StreamBusy`
+ * and `EncodeFault` say it themselves; any other rejection is `OutputRejected`.
+ */
+export const outputReason = (message: string, cause: Error): ProjectionFaultReason =>
+  isStreamsFault(cause) || passesThrough(cause) ? cause : new OutputRejected({ message, cause });

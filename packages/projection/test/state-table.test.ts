@@ -2,7 +2,15 @@ import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Array, Effect, Exit, Layer, Option, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
-import { Batch, DurableState, Offset, StreamAddress, Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import {
+  Batch,
+  DurableState,
+  Offset,
+  StreamAddress,
+  Streamsy,
+  ZERO_OFFSET,
+  StorageFault,
+} from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import { bindingOf } from "../src/runner.ts";
 import { Change, message } from "../src/state-table-message.ts";
@@ -386,7 +394,7 @@ layer(host())((it) => {
 
       const missing = {
         _tag: "Failure",
-        failure: { _tag: "ProjectionFault", phase: "read", reason: "history-unavailable" },
+        failure: { _tag: "ProjectionFault", phase: "read", reason: { _tag: "HistoryUnavailable" } },
       };
 
       expect(yield* transaction(table.sync()).pipe(Effect.result)).toMatchObject(missing);
@@ -525,8 +533,7 @@ layer(host())((it) => {
 
       const failure = new ProjectionFault({
         phase: "checkpoint",
-        reason: "storage-failure",
-        message: "save failed",
+        reason: new StorageFault({ operation: "test", message: "save failed", retryable: true }),
       });
 
       expect(

@@ -4,10 +4,16 @@ import { it } from "@effect/vitest";
 import { Array, Effect, Layer, Option, Result, Schedule, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
-import { InvalidStreamParams, StorageFault, Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import { StorageFault, Streamsy, ZERO_OFFSET } from "@streamsy/core";
 import { OWNER_RECORDS_LIST_UNSUPPORTED, OwnerRecords } from "@streamsy/core/internal";
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
-import { CheckpointStore, Commit, Projection, ProjectionFault } from "@streamsy/projection";
+import {
+  CheckpointStore,
+  Commit,
+  Projection,
+  ProjectionFault,
+  UnsupportedComposition,
+} from "@streamsy/projection";
 import { fromStore, recordKey } from "@streamsy/projection/checkpoint";
 import { eventually } from "./support/eventually.ts";
 import { withFamilies } from "./support/families.ts";
@@ -109,7 +115,7 @@ it.live("absent routed forget skips removal when owner-record listing is unsuppo
         Effect.provideService(CheckpointStore, store),
         Effect.flip,
       ),
-    ).toMatchObject({ reason: "unsupported-composition" });
+    ).toMatchObject({ reason: { _tag: "UnsupportedComposition" } });
     expect(Option.getOrThrow((yield* store.load(binding)).record).ended).toBe(true);
     expect(yield* store.routes!.state(binding, "out", Output.at(at("one")).id)).toBe("live");
   }).pipe(Effect.provide(host)),
@@ -137,7 +143,7 @@ it.live(
           Effect.provide(CheckpointStore.layer.pipe(Layer.fresh, Layer.provide(failedListing))),
           Effect.flip,
         ),
-      ).toMatchObject({ reason: "storage-failure", cause: fault });
+      ).toMatchObject({ reason: { _tag: "StorageFault" }, cause: fault });
     }).pipe(Effect.provide(host)),
 );
 
@@ -145,8 +151,7 @@ it.live("the absent-checkpoint listing exception does not hide a route write fai
   Effect.gen(function* () {
     const unsupported = new ProjectionFault({
       phase: "checkpoint",
-      reason: "unsupported-composition",
-      message: "The adapter cannot write route records",
+      reason: new UnsupportedComposition({ message: "The adapter cannot write route records" }),
     });
 
     const { routes } = fromStore({
@@ -223,9 +228,11 @@ it.live("a route value that cannot form a stream id fails with InvalidStreamPara
     yield* seed([{ date: "a/b", n: 1 }]);
 
     const fault = yield* Projection.run(binding).pipe(Effect.flip);
-    expect(fault).toMatchObject({ _tag: "ProjectionFault", reason: "invalid-output" });
-    expect(fault.cause).toBeInstanceOf(InvalidStreamParams);
-    expect(fault.cause).toMatchObject({ parameter: "date" });
+    expect(fault).toMatchObject({
+      _tag: "ProjectionFault",
+      phase: "process",
+      reason: { _tag: "InvalidStreamParams", parameter: "date" },
+    });
   }).pipe(Effect.provide(host)),
 );
 
@@ -243,7 +250,7 @@ it.live("rolls back a new route, its append and checkpoint when another route is
 
     expect(yield* Projection.run(binding).pipe(Effect.result)).toMatchObject({
       failure: {
-        reason: "invalid-output",
+        reason: { _tag: "OutputRejected" },
         message: expect.stringContaining("must start empty and open"),
       },
     });
@@ -287,7 +294,7 @@ it.live("keeps closed routes for a later removal and makes retirement repeatable
       streams: [],
     });
     expect(yield* store.load(binding).pipe(Effect.result)).toMatchObject({
-      failure: { reason: "retired-generation" },
+      failure: { reason: { _tag: "RetiredGeneration" } },
     });
   }).pipe(Effect.provide(host)),
 );
@@ -363,7 +370,7 @@ it.live("replay after forget reclaims a route only if its stream starts empty an
       [expect.any(String), '{"forgotten":true}'],
     ]);
     expect(yield* Projection.run(binding).pipe(Effect.result)).toMatchObject({
-      failure: { reason: "invalid-output" },
+      failure: { reason: { _tag: "OutputRejected" } },
     });
     expect((yield* store.load(binding)).token).toBe("0");
     expect(yield* routes.state(binding, "out", id)).toBe("forgotten");
@@ -397,7 +404,7 @@ it.live("after forget, reopening one route leaves the other forgotten", () =>
     expect(yield* routes.state(binding, "out", two)).toBe("forgotten");
     const before = yield* store.load(binding);
     expect(yield* Projection.run(binding).pipe(Effect.flip)).toMatchObject({
-      reason: "invalid-output",
+      reason: { _tag: "OutputRejected" },
     });
     expect(yield* store.load(binding)).toEqual(before);
     expect((yield* target.collect(at("two"))).items).toEqual([2]);
@@ -452,8 +459,7 @@ it.live("a failing forget cleanup restores a live route and its checkpoint", () 
 
     const failure = new ProjectionFault({
       phase: "checkpoint",
-      reason: "storage-failure",
-      message: "Cleanup failed",
+      reason: new StorageFault({ operation: "test", message: "Cleanup failed", retryable: true }),
     });
 
     const commit = Commit.transactionWithCleanup((key) =>
@@ -496,7 +502,7 @@ it.live("a forgotten route still prevents another output from claiming its strea
     }).at(params);
 
     expect(yield* Projection.run(overlap).pipe(Effect.flip)).toMatchObject({
-      reason: "invalid-output",
+      reason: { _tag: "OutputRejected" },
     });
     expect((yield* store.load(binding)).token).toBe("0");
     expect(yield* routes.state(binding, "out", id)).toBe("forgotten");
@@ -631,7 +637,7 @@ it.live("a malformed route value fails open and leaves the stream discoverable f
     yield* seed([{ date: "one", n: 2 }]);
     const before = yield* store.load(binding);
     expect(yield* Projection.run(binding).pipe(Effect.flip)).toMatchObject({
-      reason: "invalid-record",
+      reason: { _tag: "InvalidRecord" },
     });
     expect(yield* store.load(binding)).toEqual(before);
     expect((yield* target.collect(at("one"))).items).toEqual([1]);
@@ -659,7 +665,7 @@ it.live("retires an undecodable checkpoint and removes its routed streams direct
     yield* Projection.run(binding);
     yield* records.write(slot, "{}");
     expect(yield* store.load(binding).pipe(Effect.flip)).toMatchObject({
-      reason: "invalid-record",
+      reason: { _tag: "InvalidRecord" },
     });
 
     const retire = Projection.retire(spec, params, { generation: 1 });
@@ -700,8 +706,8 @@ it.live("retire propagates a storage failure when replacing an undecodable check
     expect(
       yield* Projection.retire(spec, params, { generation: 1 }).pipe(Effect.flip),
     ).toMatchObject({
-      reason: "storage-failure",
-      message: "Cannot write a checkpoint",
+      phase: "checkpoint",
+      reason: { _tag: "StorageFault", operation: "records.write" },
     });
     expect(yield* records.read(slot)).toEqual(Option.some("{}"));
     expect(yield* store.routes!.state(binding, "out", Output.at(at("one")).id)).toBe("live");
@@ -820,7 +826,7 @@ it.live("requires a process transaction and shares the checkpoint owner", () =>
 
     expect(yield* Projection.run(binding).pipe(Effect.result)).toMatchObject({
       failure: {
-        reason: "unsupported-composition",
+        reason: { _tag: "UnsupportedComposition" },
         message: expect.stringContaining("process transaction"),
       },
     });
@@ -831,7 +837,7 @@ it.live("requires a process transaction and shares the checkpoint owner", () =>
       ),
     ).toMatchObject({
       failure: {
-        reason: "unsupported-composition",
+        reason: { _tag: "UnsupportedComposition" },
         message: expect.stringContaining("transaction owner"),
       },
     });
@@ -847,8 +853,7 @@ it.live("fails retirement without listing support and rolls back its tombstone",
 
     const unsupported = new ProjectionFault({
       phase: "load",
-      reason: "unsupported-composition",
-      message: "Owner cannot list records",
+      reason: new UnsupportedComposition({ message: "Owner cannot list records" }),
     });
 
     const limited = {

@@ -329,7 +329,7 @@ layer(host())((it) => {
         yield* (yield* Ops).append({ workspace }, [add("t3", "a", 1)]);
         expect(yield* Projection.run(counts(2)).pipe(Effect.flip)).toMatchObject({
           phase: "process",
-          reason: "invalid-output",
+          reason: { _tag: "OutputRejected" },
         });
         expect(yield* stream.head({ workspace, rev: 2 }).pipe(Effect.flip)).toMatchObject({
           _tag: "StreamNotFound",
@@ -364,7 +364,7 @@ layer(host())((it) => {
       if (Exit.isFailure(exit))
         expect(Option.getOrThrow(Cause.findErrorOption(exit.cause))).toMatchObject({
           _tag: "ProjectionFault",
-          reason: "unsupported-composition",
+          reason: { _tag: "UnsupportedComposition" },
         });
       expect(yield* (yield* Notes).head({ workspace }).pipe(Effect.flip)).toMatchObject({
         _tag: "StreamNotFound",

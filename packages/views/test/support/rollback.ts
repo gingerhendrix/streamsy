@@ -1,7 +1,7 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- This probe replaces only the failing checkpoint write. */
 import { expect, it } from "@effect/vitest";
 import { CommitBoundary } from "@streamsy/core";
-import { CheckpointStore, Projection, ProjectionFault } from "@streamsy/projection";
+import { CheckpointStore, Projection, ProjectionFault, TokenConflict } from "@streamsy/projection";
 import { Effect } from "effect";
 import { ViewBackend } from "../../src/index.ts";
 import {
@@ -31,8 +31,7 @@ export function registerRollback(fixture: Fixture) {
 
       const rejected = new ProjectionFault({
         phase: "checkpoint",
-        reason: "token-conflict",
-        message: "reject test checkpoint after the operator writes",
+        reason: new TokenConflict({ message: "reject test checkpoint after the operator writes" }),
       });
 
       const duringSettle = dump.pipe(

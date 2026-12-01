@@ -142,7 +142,7 @@ layer(host, { buildPerTest: true })((it) => {
       expect(yield* table.sync().pipe(Effect.flip)).toMatchObject({
         _tag: "ProjectionFault",
         phase: "process",
-        reason: "unsupported-composition",
+        reason: { _tag: "UnsupportedComposition" },
         retryable: false,
       });
       expect(yield* keys).toEqual(["a"]);

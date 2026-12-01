@@ -1,6 +1,6 @@
 import { enlist } from "@streamsy/core/internal";
 import { Array as Arr, Effect, Option, type Order } from "effect";
-import { ProjectionFault } from "./fault.ts";
+import { ProjectionFault, UnsupportedComposition } from "./fault.ts";
 import type { Head, ListOptions, Store } from "./state-table-store.ts";
 
 interface Row {
@@ -78,8 +78,9 @@ const upperBound = (keys: ReadonlyArray<string>, after: string) => {
 const unwritable = (id: string) =>
   new ProjectionFault({
     phase: "process",
-    reason: "unsupported-composition",
-    message: `The rows of ${id} have no open memory owner transaction on this fiber. Write them inside the storage owner's transaction.`,
+    reason: new UnsupportedComposition({
+      message: `The rows of ${id} have no open memory owner transaction on this fiber. Write them inside the storage owner's transaction.`,
+    }),
   });
 
 const page = (

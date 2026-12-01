@@ -2,7 +2,7 @@ import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Context, Deferred, Effect, Fiber, Layer, Option, Ref, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { StreamBusy, ZERO_OFFSET } from "@streamsy/core";
+import { StreamBusy, ZERO_OFFSET, StorageFault } from "@streamsy/core";
 import { OwnerRecords } from "@streamsy/core/internal";
 import {
   CheckpointRecord,
@@ -47,11 +47,11 @@ const binding = (workspace: string) => {
   return { params, rev, epoch, numberId: Numbers.at(rev).id, acceptedId: Accepted.at(epoch).id };
 };
 
-const retired = { phase: "load", reason: "retired-generation", retryable: false };
+const retired = { phase: "load", reason: { _tag: "RetiredGeneration" }, retryable: false };
 
 const missing = { _tag: "StreamNotFound" };
 
-const unsupported = { phase: "checkpoint", reason: "unsupported-composition" };
+const unsupported = { phase: "checkpoint", reason: { _tag: "UnsupportedComposition" } };
 
 const previousEnvelope = Schema.fromJsonString(
   Schema.Struct({ version: Counter, record: CheckpointRecord }),
@@ -70,7 +70,7 @@ layer(host)((it) => {
       yield* Projection.run(bound);
       yield* records.write(slot, '{"version":1,"record":{"future":true}}');
       expect(yield* store.load(bound).pipe(Effect.flip)).toMatchObject({
-        reason: "invalid-record",
+        reason: { _tag: "InvalidRecord" },
       });
 
       const result = yield* Projection.retire(spec, params, { generation: 1 });
@@ -93,8 +93,11 @@ layer(host)((it) => {
 
       const failure = new ProjectionFault({
         phase: "checkpoint",
-        reason: "storage-failure",
-        message: "forget cleanup failed",
+        reason: new StorageFault({
+          operation: "test",
+          message: "forget cleanup failed",
+          retryable: true,
+        }),
       });
 
       const commit = Commit.transactionWithCleanup((key) =>
@@ -131,8 +134,11 @@ layer(host)((it) => {
 
       const failure = new ProjectionFault({
         phase: "checkpoint",
-        reason: "storage-failure",
-        message: "retire cleanup failed",
+        reason: new StorageFault({
+          operation: "test",
+          message: "retire cleanup failed",
+          retryable: true,
+        }),
       });
 
       const commit = Commit.transactionWithCleanup((key) =>
@@ -325,7 +331,7 @@ layer(host)((it) => {
             }),
             Effect.flip,
           ),
-        ).toMatchObject({ phase: "checkpoint", reason: "output-busy", retryable: true });
+        ).toMatchObject({ phase: "checkpoint", reason: { _tag: "StreamBusy" }, retryable: true });
         expect((yield* accepted.collect(epoch)).items).toHaveLength(1);
 
         if (commit === Commit.transaction) {
@@ -382,7 +388,7 @@ layer(host)((it) => {
         yield* Deferred.succeed(resume, undefined);
         expect(yield* Fiber.join(run).pipe(Effect.flip)).toMatchObject({
           phase: "pin",
-          reason: "invalid-output",
+          reason: { _tag: "OutputRejected" },
         });
         expect(yield* store.load(bound).pipe(Effect.flip)).toMatchObject(retired);
       }),
@@ -732,7 +738,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
           stopped: true,
           failure: Option.some(
             expect.objectContaining({
-              reason: Option.some("retired-generation"),
+              reason: Option.some("RetiredGeneration"),
             }),
           ),
         }),

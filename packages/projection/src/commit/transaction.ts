@@ -1,5 +1,5 @@
-import { Array, Effect, Option, Predicate, Record } from "effect";
-import { isStreamsFault, ZERO_OFFSET } from "@streamsy/core";
+import { Array, Effect, Option, Record } from "effect";
+import { ZERO_OFFSET } from "@streamsy/core";
 import { CurrentOwner, isForeignOwner, ownerOf } from "@streamsy/core/internal";
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
 import { make, type Commit, type RetireRequest } from "./model.ts";
@@ -11,7 +11,13 @@ import {
   type ProjectionKey,
 } from "../checkpoint-store.ts";
 import { Transaction } from "../transaction.ts";
-import { ProjectionFault } from "../fault.ts";
+import {
+  OutputRejected,
+  ProjectionFault,
+  TokenConflict,
+  UnsupportedComposition,
+  outputReason,
+} from "../fault.ts";
 import { createOutput } from "../outputs.ts";
 import { TransactionGenerationOutputs } from "../per-generation.ts";
 import { detailsOf, load, retire, settle, type Result as TransactionResult } from "./internal.ts";
@@ -27,8 +33,9 @@ import {
 const checkpointOwnerFault = (key: ProjectionKey) =>
   new ProjectionFault({
     phase: "checkpoint",
-    reason: "unsupported-composition",
-    message: `The checkpoint store for ${key.id} does not share the transaction owner`,
+    reason: new UnsupportedComposition({
+      message: `The checkpoint store for ${key.id} does not share the transaction owner`,
+    }),
   });
 
 /** Run the body for the owner, and fail when it writes to a stream on another owner. */
@@ -42,8 +49,7 @@ const withOwner =
           ? Effect.fail(
               new ProjectionFault({
                 phase,
-                reason: "unsupported-composition",
-                message: defect.message,
+                reason: new UnsupportedComposition({ message: defect.message }),
               }),
             )
           : Effect.die(defect),
@@ -57,18 +63,11 @@ const checkpointState = (
 ): Effect.Effect<CheckpointState, ProjectionFault> =>
   loaded.pipe(
     Effect.map(({ record }): CheckpointState => (Option.isSome(record) ? "present" : "absent")),
-    Effect.catchIf(
-      (fault) => fault.reason === "retired-generation",
-      () => Effect.succeed("retired" as const),
-    ),
-    Effect.catchIf(
-      (fault) => fault.reason === "invalid-record",
-      () => Effect.succeed("present" as const),
-    ),
-    Effect.mapError(
-      ({ reason, message, cause }) =>
-        new ProjectionFault({ phase: "checkpoint", reason, message, cause }),
-    ),
+    Effect.catchReasons("ProjectionFault", {
+      RetiredGeneration: () => Effect.succeed("retired" as const),
+      InvalidRecord: () => Effect.succeed("present" as const),
+    }),
+    Effect.mapError(({ reason }) => new ProjectionFault({ phase: "checkpoint", reason })),
   );
 
 const removeWithRoutes = (
@@ -139,8 +138,9 @@ const removeInTransaction = <R>(
       if (latest !== (checkpoint === "retired" ? "retired" : "absent"))
         return yield* new ProjectionFault({
           phase: "checkpoint",
-          reason: "token-conflict",
-          message: `Record of ${key.id} changed while it was being forgotten. A second writer on the same key is the likely cause. Stop its runners, then forget again.`,
+          reason: new TokenConflict({
+            message: `Record of ${key.id} changed while it was being forgotten. A second writer on the same key is the likely cause. Stop its runners, then forget again.`,
+          }),
         });
 
       return yield* Effect.void;
@@ -184,8 +184,9 @@ export const transaction: TransactionCommit<TransactionResult, CheckpointStore |
               if (service.owner !== tx.owner)
                 return yield* new ProjectionFault({
                   phase: "load",
-                  reason: "unsupported-composition",
-                  message: `Output ${address.id} does not share the transaction owner`,
+                  reason: new UnsupportedComposition({
+                    message: `Output ${address.id} does not share the transaction owner`,
+                  }),
                 });
             }
 
@@ -199,8 +200,9 @@ export const transaction: TransactionCommit<TransactionResult, CheckpointStore |
                 if (again.token !== pending.loaded.token)
                   return yield* new ProjectionFault({
                     phase: "checkpoint",
-                    reason: "token-conflict",
-                    message: `Record of ${pending.key.id} changed while the unit was read. A second writer on the same key is the likely cause. Use one writer per key: the follower or one run at a time.`,
+                    reason: new TokenConflict({
+                      message: `Record of ${pending.key.id} changed while the unit was read. A second writer on the same key is the likely cause. Use one writer per key: the follower or one run at a time.`,
+                    }),
                   });
 
                 if (Option.isNone(again.record)) {
@@ -214,8 +216,9 @@ export const transaction: TransactionCommit<TransactionResult, CheckpointStore |
                     )
                       return yield* new ProjectionFault({
                         phase: "process",
-                        reason: "invalid-output",
-                        message: `Generation-bound output ${address.id} must start empty and open`,
+                        reason: new OutputRejected({
+                          message: `Generation-bound output ${address.id} must start empty and open`,
+                        }),
                       });
                   }
                 }
@@ -234,25 +237,18 @@ export const transaction: TransactionCommit<TransactionResult, CheckpointStore |
                     if (!Array.isReadonlyArrayNonEmpty(output.items)) continue;
                     const resolved = outputs[name];
 
+                    // The handler type allows only declared outputs, so this is a caller bug.
                     if (resolved === undefined)
-                      return yield* new ProjectionFault({
-                        phase: "process",
-                        reason: "invalid-output",
-                        message: `Undeclared output ${name}`,
-                      });
+                      return yield* Effect.die(
+                        new RangeError(`Projection handler returned an undeclared output: ${name}`),
+                      );
                     yield* Streams.append(output.address, output.items).pipe(
                       Effect.provideService(StreamsWriter, resolved.service.wire),
                       Effect.mapError(
                         (cause) =>
                           new ProjectionFault({
                             phase: "process",
-                            reason: isStreamsFault(cause)
-                              ? "storage-failure"
-                              : Predicate.isTagged(cause, "StreamBusy")
-                                ? "output-busy"
-                                : "invalid-output",
-                            message: `Cannot append to ${output.address.id}`,
-                            cause,
+                            reason: outputReason(`Cannot append to ${output.address.id}`, cause),
                           }),
                       ),
                     );

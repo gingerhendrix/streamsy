@@ -1,5 +1,5 @@
 import type { Commit } from "./commit.ts";
-import { ProjectionFault } from "./fault.ts";
+import { ProjectionFault, UnsupportedComposition } from "./fault.ts";
 import { Effect } from "effect";
 import { assertCheckpointKeyVersion, type ProjectionKey } from "./checkpoint-store.ts";
 
@@ -20,8 +20,7 @@ export const forget = <R>(
     if (projection.commit.remove === undefined)
       return yield* new ProjectionFault({
         phase: "checkpoint",
-        reason: "unsupported-composition",
-        message: "This Commit does not support forgetting",
+        reason: new UnsupportedComposition({ message: "This Commit does not support forgetting" }),
       });
     yield* projection.commit.remove(projection);
 

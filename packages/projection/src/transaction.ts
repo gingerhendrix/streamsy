@@ -1,7 +1,9 @@
 import { Context, Effect, Layer } from "effect";
+import { SqlError } from "effect/sql";
 import { CommitBoundary } from "@streamsy/core";
 import { ownerOf } from "@streamsy/core/internal";
 import { ProjectionFault } from "./fault.ts";
+import { storageFault } from "./storage-fault.ts";
 
 /** The storage owner's transaction, used by Commit.transaction. */
 export class Transaction extends Context.Service<
@@ -20,13 +22,12 @@ export class Transaction extends Context.Service<
       owner: ownerOf(boundary),
       withTransaction: (body) =>
         boundary.withTransaction(body).pipe(
-          Effect.catchTag("SqlError", (cause) =>
+          // A SQL failure keeps its own retry flag instead of counting as retryable.
+          Effect.catchIf(SqlError.isSqlError, (cause) =>
             Effect.fail(
               new ProjectionFault({
                 phase: "checkpoint",
-                reason: "storage-failure",
-                message: "The owner transaction failed",
-                cause,
+                reason: storageFault("transaction")(cause),
               }),
             ),
           ),

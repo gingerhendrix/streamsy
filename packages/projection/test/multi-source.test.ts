@@ -143,7 +143,7 @@ layer(FamilyFixture.withFamilies(memoryHost({ readLimit: 1000 })))((it) => {
       if (result._tag === "Failure") {
         expect(result.failure).toBeInstanceOf(ProjectionFault);
         expect(result.failure.phase).toBe("read");
-        expect(result.failure.reason).toBe("history-unavailable");
+        expect(result.failure.reason._tag).toBe("HistoryUnavailable");
         expect(result.failure.input).toBe("b");
       }
 

@@ -2,7 +2,7 @@ import { layer } from "@effect/vitest";
 import { expect, test } from "vitest";
 import { Effect, Fiber, Option, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
-import { DurableState, Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import { DurableState, Streamsy, ZERO_OFFSET, StorageFault } from "@streamsy/core";
 import {
   CheckpointStore,
   Commit,
@@ -172,7 +172,7 @@ for (const commit of [Commit.transaction, Commit.producer]) {
         yield* Projection.forget(bound);
         expect(yield* Projection.follow(bound).pipe(Stream.runDrain, Effect.flip)).toMatchObject({
           phase,
-          reason: "invalid-output",
+          reason: { _tag: "OutputRejected" },
           retryable: false,
         });
         expect((yield* commit.load(bound)).record).toEqual(Option.none());
@@ -214,7 +214,7 @@ for (const commit of [Commit.transaction, Commit.producer]) {
 
         expect(yield* Projection.run(bound).pipe(Effect.flip)).toMatchObject({
           phase: commit === Commit.transaction ? "process" : "pin",
-          reason: "invalid-output",
+          reason: { _tag: "OutputRejected" },
           retryable: false,
         });
         expect((yield* commit.load(bound)).record).toEqual(Option.none());
@@ -328,7 +328,7 @@ layer(host)((it) => {
         yield* facts.append(params, [second]);
         expect(yield* Projection.run(two).pipe(Effect.flip)).toMatchObject({
           phase: "process",
-          reason: "invalid-output",
+          reason: { _tag: "OutputRejected" },
         });
         expect(yield* rows.head(next).pipe(Effect.flip)).toMatchObject({ _tag: "StreamNotFound" });
       }),
@@ -395,8 +395,11 @@ layer(host)((it) => {
               ? Effect.fail(
                   new ProjectionFault({
                     phase: "checkpoint",
-                    reason: "storage-failure",
-                    message: "failed settle",
+                    reason: new StorageFault({
+                      operation: "test",
+                      message: "failed settle",
+                      retryable: true,
+                    }),
                   }),
                 )
               : store.compareAndSet(key, token, next),
@@ -423,8 +426,7 @@ layer(host)((it) => {
 
       const failedPin = new ProjectionFault({
         phase: "pin",
-        reason: "storage-failure",
-        message: "failed pin",
+        reason: new StorageFault({ operation: "test", message: "failed pin", retryable: true }),
       });
 
       expect(
@@ -468,7 +470,7 @@ layer(host)((it) => {
       yield* facts.append(params, [second]);
       expect(yield* Projection.run(bound).pipe(Effect.flip)).toMatchObject({
         phase: "pin",
-        reason: "invalid-output",
+        reason: { _tag: "OutputRejected" },
         retryable: false,
       });
       expect((yield* target.collect(address)).items).toEqual([100]);
@@ -509,7 +511,7 @@ layer(withFamilies(layerSqlite(), Facts, Legacy, Numbers))((it) => {
       yield* Projection.createOutputs(one);
       expect(yield* Projection.run(two).pipe(Effect.flip)).toMatchObject({
         phase: "process",
-        reason: "invalid-output",
+        reason: { _tag: "OutputRejected" },
       });
       expect(yield* (yield* Legacy).head(params).pipe(Effect.flip)).toMatchObject({
         _tag: "StreamNotFound",

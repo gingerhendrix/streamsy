@@ -16,7 +16,13 @@ import { compare, type StorageFault } from "@streamsy/core";
 import type { MarkFailure, ProjectionMarkSummary } from "@streamsy/core/internal";
 import { read, type Readable } from "./snapshot.ts";
 import type { InputMap } from "./batch.ts";
-import { InvalidBinding, NotAttached, ProjectionFault } from "./fault.ts";
+import {
+  GenerationMismatch,
+  InvalidBinding,
+  NotAttached,
+  ProjectionFault,
+  type ProjectionFaultReasonTag,
+} from "./fault.ts";
 import type { Identity } from "./checkpoint-store.ts";
 import type { FrontierStream } from "./frontier-projection.ts";
 import type { Attachable } from "./runner.ts";
@@ -31,7 +37,8 @@ type Declaration = Omit<Attachable<Binding>, "retry">;
 export interface RunnerFailure {
   readonly at: number;
   readonly retryable: boolean;
-  readonly reason: Option.Option<ProjectionFault["reason"]>;
+  /** The `_tag` of the fault's reason, such as `TokenConflict`. */
+  readonly reason: Option.Option<ProjectionFaultReasonTag>;
   readonly message: string;
 }
 
@@ -233,8 +240,9 @@ export class Registry extends Context.Service<Registry, RegistryApi>()(
               if (runner.generation !== binding.generation)
                 return yield* new ProjectionFault({
                   phase: "load",
-                  reason: "identity-mismatch",
-                  message: `Attached generation of ${binding.id} is ${runner.generation}, but the binding uses generation ${binding.generation}`,
+                  reason: new GenerationMismatch({
+                    message: `Attached generation of ${binding.id} is ${runner.generation}, but the binding uses generation ${binding.generation}`,
+                  }),
                 });
 
               const pull = yield* Stream.toPull(observations);

@@ -1,12 +1,13 @@
 import { layer } from "@effect/vitest";
 import { Streamsy, ZERO_OFFSET } from "@streamsy/core";
-import { Commit } from "@streamsy/projection";
+import { Commit, OutputRejected, TokenConflict } from "@streamsy/projection";
 import * as FamilyFixture from "./support/families.ts";
 import { ProjectionRetry } from "@streamsy/projection";
 /* oxlint-disable effecttsgo/strict-effect-provide -- Bun owns the runtime boundary; each test assembles the complete host graph with a test clock. */
 import { expect, test } from "vitest";
 import {
   Array,
+  Cause,
   Duration,
   Deferred,
   Effect,
@@ -351,7 +352,7 @@ test("a completed wake hint echoes its cursor on the next hint for that input", 
     }),
   ));
 
-test("follow rejects invalid options at the first pull, before reading", () =>
+test("follow dies on invalid options at the first pull, before reading", () =>
   run(
     Effect.gen(function* () {
       yield* Streams.create(input);
@@ -374,12 +375,10 @@ test("follow rejects invalid options at the first pull, before reading", () =>
 
               return reader.read(id, readOptions);
             }),
-        })).pipe(Effect.result);
+        })).pipe(Effect.exit);
 
-        expect(result._tag).toBe("Failure");
-
-        if (result._tag === "Failure")
-          expect(result.failure).toMatchObject({ phase: "load", reason: "invalid-options" });
+        // A bad option is a caller bug, so it is a defect.
+        expect(Exit.isFailure(result) && Cause.hasDies(result.cause)).toBe(true);
       }
 
       expect(reads).toBe(0);
@@ -617,7 +616,10 @@ test("follow does not retry non-storage faults or handler failures", () =>
       yield* Streams.append(input, [1]);
 
       for (const error of [
-        new ProjectionFault({ phase: "process", reason: "invalid-output", message: "invalid" }),
+        new ProjectionFault({
+          phase: "process",
+          reason: new OutputRejected({ message: "invalid" }),
+        }),
         "handler-error",
       ] as const) {
         let calls = 0;
@@ -814,7 +816,11 @@ for (const cause of [
         ).pipe(Effect.flip);
 
         expect(failure).toBeInstanceOf(ProjectionFault);
-        expect(failure).toMatchObject({ reason: "storage-failure", cause, retryable: false });
+        expect(failure).toMatchObject({
+          reason: cause,
+          cause,
+          retryable: false,
+        });
         expect(reads).toBe(1);
       }),
     ));
@@ -1028,7 +1034,7 @@ layer(FamilyFixture.withFamilies(memoryHost(), FollowRoute1, FollowRoute2))((it)
   );
 });
 
-for (const reason of ["token-conflict", "output-busy"] as const) {
+for (const reason of ["TokenConflict", "StreamBusy"] as const) {
   test(`follow retries ${reason} on its schedule`, () =>
     run(
       Effect.gen(function* () {
@@ -1063,9 +1069,12 @@ for (const reason of ["token-conflict", "output-busy"] as const) {
             ...store,
             compareAndSet: (...args) =>
               Effect.suspend(() => {
-                if (reason === "token-conflict" && attempts++ === 0)
+                if (reason === "TokenConflict" && attempts++ === 0)
                   return Effect.fail(
-                    new ProjectionFault({ phase: "checkpoint", reason, message: "raced" }),
+                    new ProjectionFault({
+                      phase: "checkpoint",
+                      reason: new TokenConflict({ message: "raced" }),
+                    }),
                   );
 
                 return store.compareAndSet(...args);
@@ -1075,7 +1084,7 @@ for (const reason of ["token-conflict", "output-busy"] as const) {
             ...writer,
             append: (...args) =>
               Effect.suspend(() => {
-                if (reason === "output-busy" && attempts++ === 0)
+                if (reason === "StreamBusy" && attempts++ === 0)
                   return Effect.fail(new StreamBusy({ id: output.id }));
 
                 return writer.append(...args);

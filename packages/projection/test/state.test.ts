@@ -114,7 +114,10 @@ for (const [name, host] of hosts) {
         expect(failed._tag).toBe("Failure");
 
         if (failed._tag === "Failure")
-          expect(failed.failure).toMatchObject({ phase: "checkpoint", reason: "token-conflict" });
+          expect(failed.failure).toMatchObject({
+            phase: "checkpoint",
+            reason: { _tag: "TokenConflict" },
+          });
         expect(yield* owner.load(total)).toEqual(before);
         expect((yield* Projection.read(total)).state).toBe(5);
       }),
@@ -256,7 +259,10 @@ layer(FamilyFixture.withFamilies(memoryHost(), numbers))((it) => {
           expect(failed._tag).toBe("Failure");
 
           if (failed._tag === "Failure")
-            expect(failed.failure).toMatchObject({ phase: "load", reason: "invalid-record" });
+            expect(failed.failure).toMatchObject({
+              phase: "load",
+              reason: { _tag: "InvalidRecord" },
+            });
         }
 
         yield* Projection.forget(total);
@@ -274,7 +280,10 @@ layer(FamilyFixture.withFamilies(memoryHost(), numbers))((it) => {
         const failed = yield* Projection.run(invalid).pipe(Effect.result);
 
         if (failed._tag === "Failure")
-          expect(failed.failure).toMatchObject({ phase: "process", reason: "invalid-output" });
+          expect(failed.failure).toMatchObject({
+            phase: "process",
+            reason: { _tag: "EncodeFault" },
+          });
         expect(failed._tag).toBe("Failure");
         expect((yield* state.load(total)).record).toEqual(Option.none());
       }),
@@ -371,7 +380,7 @@ layer(sqlite())((it) => {
           if (failed._tag === "Failure")
             expect(failed.failure).toMatchObject({
               phase,
-              reason: "storage-failure",
+              reason: { _tag: "StorageFault" },
               cause: { _tag: "StorageFault", cause: { _tag: "SqlError" } },
             });
         }

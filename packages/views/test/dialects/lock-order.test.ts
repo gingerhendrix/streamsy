@@ -81,7 +81,7 @@ for (const { name, dialect, repeatableRead } of levels)
           expect((yield* run.pipe(Effect.provide(writer))).units).toBe(1);
           yield* Deferred.succeed(proceed, undefined);
           expect(yield* Fiber.join(raced)).toMatchObject({
-            reason: "token-conflict",
+            reason: { _tag: "TokenConflict" },
             retryable: true,
           });
           expect(Array.filter(statements, isOperatorStatement)).toEqual([]);

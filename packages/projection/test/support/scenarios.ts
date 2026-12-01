@@ -1,7 +1,7 @@
 import { Commit } from "@streamsy/projection";
 import * as FamilyFixture from "./families.ts";
 import { Array, Effect, Schema, Stream } from "effect";
-import { Batch, StreamAddress } from "@streamsy/core";
+import { Batch, StreamAddress, StorageFault } from "@streamsy/core";
 import { Streams, type StreamsReader, type StreamsWriter } from "@streamsy/core/protocol";
 import {
   CheckpointStore,
@@ -63,8 +63,11 @@ export const failAtSave = Effect.gen(function* () {
       Effect.fail(
         new ProjectionFault({
           phase: "checkpoint",
-          reason: "storage-failure",
-          message: "after-handler",
+          reason: new StorageFault({
+            operation: "test",
+            message: "after-handler",
+            retryable: true,
+          }),
         }),
       ),
   });

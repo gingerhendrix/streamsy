@@ -588,7 +588,10 @@ const it = {
             ),
           ).toBe(true);
           expect((yield* registry.status)[0]!.triggers[0]!.failure).toMatchObject({
-            value: { reason: Option.some("invalid-source"), retryable: false },
+            value: {
+              reason: Option.some(fault === "request" ? "InvalidSource" : "DecodeFault"),
+              retryable: false,
+            },
           });
           expect(yield* (yield* OwnerRecords).read(cursorKey(projection.id))).toEqual(
             Option.none(),

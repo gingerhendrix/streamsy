@@ -355,7 +355,7 @@ layer(host())((it) => {
 
       expect(yield* Projection.run(sums("bad-row").at(params)).pipe(Effect.result)).toMatchObject({
         _tag: "Failure",
-        failure: { _tag: "ProjectionFault", phase: "process", reason: "invalid-record" },
+        failure: { _tag: "ProjectionFault", phase: "process", reason: { _tag: "InvalidRecord" } },
       });
     }),
   );
@@ -454,8 +454,11 @@ for (const step of [
 
           const checkpointFailure = new ProjectionFault({
             phase: "checkpoint",
-            reason: "storage-failure",
-            message: "injected save failure",
+            reason: new StorageFault({
+              operation: "test",
+              message: "injected save failure",
+              retryable: true,
+            }),
           });
 
           const binding = Projection.process({
@@ -551,17 +554,17 @@ for (const step of [
 
           // A wire, SQL or encoding failure of the handler is a ProjectionFault.
           const reason = new Map([
-            ["create", "storage-failure"],
-            ["sync", "storage-failure"],
-            ["encode", "invalid-output"],
-            ["append", "storage-failure"],
+            ["create", "StorageFault"],
+            ["sync", "StorageFault"],
+            ["encode", "EncodeFault"],
+            ["append", "StorageFault"],
           ]).get(step);
 
           if (reason !== undefined && Exit.isFailure(exit))
             expect(Option.getOrThrow(Cause.findErrorOption(exit.cause))).toMatchObject({
               _tag: "ProjectionFault",
               phase: "process",
-              reason,
+              reason: { _tag: reason },
             });
           expect(yield* database(address.id, binding)).toEqual(before);
 

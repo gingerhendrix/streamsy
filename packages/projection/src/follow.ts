@@ -1,9 +1,9 @@
 import { ProjectionRetry } from "./retry.ts";
 import type { Executable } from "./executable.ts";
 import { Array, Schema, Schedule, Effect, Ref, Stream } from "effect";
-import { ZERO_OFFSET, type Streamsy } from "@streamsy/core";
+import { ZERO_OFFSET, type StreamsFault, type Streamsy } from "@streamsy/core";
 import { inputEntries, type InputServices, type InputMap } from "./batch.ts";
-import { ProjectionFault } from "./fault.ts";
+import { InvalidSource, ProjectionFault, UnsupportedComposition } from "./fault.ts";
 import { validateOptions, type RunOptions } from "./read.ts";
 import { catchUp, progressOf, type Cycle, type Progress } from "./run.ts";
 import type { Offsets, StateValue } from "./snapshot.ts";
@@ -34,14 +34,8 @@ const hint = Effect.fn("Projection.hint")(function* <R>(
   const cursor = (yield* Ref.get(cursors))[input];
   const { wire: reader } = yield* address.stream;
 
-  const storageFailure = (cause: unknown) =>
-    new ProjectionFault({
-      phase: "read",
-      reason: "storage-failure",
-      input,
-      message: `Cannot wait on ${address.id}`,
-      cause,
-    });
+  const storageFailure = (cause: StreamsFault) =>
+    new ProjectionFault({ phase: "read", input, reason: cause });
 
   const from = yield* storedOffset(offset, {
     phase: "read",
@@ -60,19 +54,18 @@ const hint = Effect.fn("Projection.hint")(function* <R>(
       InvalidReadRequest: (cause) =>
         new ProjectionFault({
           phase: "read",
-          reason: "invalid-source",
           input,
-          message: cause.message,
-          cause,
+          reason: new InvalidSource({ message: cause.message, cause }),
         }),
       StreamNotFound: () => Effect.void,
       StreamGone: () => Effect.void,
       NotSupported: (error) =>
         new ProjectionFault({
           phase: "read",
-          reason: "unsupported-composition",
           input,
-          message: `${address.id} does not support ${error.feature}`,
+          reason: new UnsupportedComposition({
+            message: `${address.id} does not support ${error.feature}`,
+          }),
         }),
       StorageFault: storageFailure,
       TransportFault: storageFailure,
@@ -112,11 +105,11 @@ export const follow = <Inputs extends InputMap, E, R, Q, Result, P, S = never, O
       const interval = options.repairIntervalMs ?? 30_000;
 
       if (!Number.isSafeInteger(interval) || interval <= 0)
-        return yield* new ProjectionFault({
-          phase: "load",
-          reason: "invalid-options",
-          message: "repairIntervalMs must be a positive safe integer",
-        });
+        return yield* Effect.die(
+          new RangeError(
+            `Projection.follow option repairIntervalMs must be a positive safe integer, got ${String(interval)}`,
+          ),
+        );
       const cursors = yield* Ref.make<Readonly<Record<string, string>>>({});
 
       const schedule = (options.retry ?? (yield* ProjectionRetry)).pipe(

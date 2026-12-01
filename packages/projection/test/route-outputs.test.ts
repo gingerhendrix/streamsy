@@ -1,6 +1,6 @@
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
-import { Array, Effect, Schema, Stream } from "effect";
+import { Array, Cause, Effect, Exit, Schema, Stream } from "effect";
 import { DurableState, Offset, StreamAddress, Streamsy, ZERO_OFFSET } from "@streamsy/core";
 import { Commit, Projection } from "@streamsy/projection";
 import { layerSqlite } from "./support/sqlite.ts";
@@ -118,7 +118,7 @@ for (const commit of [Commit.transaction, Commit.producer]) {
 }
 
 layer(Families.withFamilies(memoryHost(), Input, Board))((it) => {
-  it.effect("an invalid runtime collection fails without advancing the checkpoint", () =>
+  it.effect("an invalid runtime collection dies without advancing the checkpoint", () =>
     Effect.gen(function* () {
       const params = { id: "bad" };
       const input = yield* Input;
@@ -135,11 +135,12 @@ layer(Families.withFamilies(memoryHost(), Input, Board))((it) => {
         emit: () => ({ board: [DurableState.remove("missing", "a")] }),
       }).at({});
 
-      const result = yield* Projection.run(projection).pipe(Effect.result);
-      expect(result).toMatchObject({
-        _tag: "Failure",
-        failure: { phase: "process", reason: "invalid-output" },
-      });
+      // The handler type allows only declared collections, so this is a defect.
+      const exit = yield* Projection.run(projection).pipe(Effect.exit);
+      expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true);
+      expect(Cause.pretty(Exit.isFailure(exit) ? exit.cause : Cause.empty)).toContain(
+        "invalid row change for output board",
+      );
       expect((yield* Projection.read(projection)).offsets.input).toBe(ZERO_OFFSET);
     }),
   );

@@ -185,7 +185,7 @@ describe.skipIf(pg.url === undefined)("Postgres Views concurrency", () => {
   );
 
   it.live(
-    "races two first units, returns a retryable duplicate and succeeds on retry",
+    "races two first units, returns a non-retryable duplicate and succeeds on a rerun",
     () =>
       Effect.gen(function* () {
         const [left, right] = yield* twoHosts;
@@ -217,9 +217,13 @@ describe.skipIf(pg.url === undefined)("Postgres Views concurrency", () => {
           _tag: "Failure",
           failure: {
             phase: "process",
-            reason: "storage-failure",
-            retryable: true,
-            cause: { reason: { _tag: "UniqueViolation" } },
+            // The SQL error classifies a unique violation as not retryable.
+            reason: {
+              _tag: "StorageFault",
+              retryable: false,
+              cause: { reason: { _tag: "UniqueViolation" } },
+            },
+            retryable: false,
           },
         });
 

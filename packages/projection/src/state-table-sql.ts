@@ -1,6 +1,6 @@
 import { Array, Effect, Option } from "effect";
 import type { SqlClient } from "effect/sql";
-import { ProjectionFault } from "./fault.ts";
+import { ProjectionFault, UnsupportedComposition } from "./fault.ts";
 import type { Head, Store, StoredRow } from "./state-table-store.ts";
 
 /**
@@ -19,8 +19,9 @@ const unsupported = () =>
   Effect.fail(
     new ProjectionFault({
       phase: "load",
-      reason: "unsupported-composition",
-      message: "Unsupported SQL dialect; StateTable supports sqlite, pg and mysql",
+      reason: new UnsupportedComposition({
+        message: "Unsupported SQL dialect; StateTable supports sqlite, pg and mysql",
+      }),
     }),
   );
 
@@ -157,8 +158,9 @@ export const sqlStore = (sql: SqlClient.SqlClient): Store => ({
         : Effect.fail(
             new ProjectionFault({
               phase: "process",
-              reason: "unsupported-composition",
-              message: `The SqlClient for the rows of ${id} has no open transaction. Use the storage owner's client inside its transaction.`,
+              reason: new UnsupportedComposition({
+                message: `The SqlClient for the rows of ${id} has no open transaction. Use the storage owner's client inside its transaction.`,
+              }),
             }),
           ),
     ),

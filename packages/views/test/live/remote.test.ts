@@ -4,6 +4,7 @@ import { DurableState, Streamsy, ZERO_OFFSET } from "@streamsy/core";
 import { RemoteStreams } from "@streamsy/core/remote";
 import { ProjectionFault } from "@streamsy/projection";
 import {
+  Predicate,
   Context,
   Deferred,
   Effect,
@@ -222,7 +223,9 @@ it.live("recovers from refused HTTP heads and reads, and signals caughtUp once",
         Schedule.tap(({ input }) => {
           if (!Schema.is(ProjectionFault)(input)) return Effect.void;
 
-          return input.message.includes("the head")
+          // The fault's reason is the transport fault of the refused call.
+          return Predicate.isTagged(input.reason, "TransportFault") &&
+            input.reason.operation === "head"
             ? Deferred.succeed(refusedHead, undefined).pipe(
                 Effect.andThen(Deferred.await(retryHead)),
               )

@@ -9,6 +9,7 @@ import {
   Projection,
   ProjectionFault,
   ProjectionWakeup,
+  UnsupportedComposition,
 } from "@streamsy/projection";
 import { CheckpointRecord, recordKey, type Loaded } from "@streamsy/projection/checkpoint";
 import { canonicalParams, encodeKey } from "../src/unit.ts";
@@ -342,8 +343,7 @@ layer(host)((it) => {
           Effect.fail(
             new ProjectionFault({
               phase: "load",
-              reason: "unsupported-composition",
-              message: "Cannot decode hashed keys",
+              reason: new UnsupportedComposition({ message: "Cannot decode hashed keys" }),
             }),
           ),
       };

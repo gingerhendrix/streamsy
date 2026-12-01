@@ -115,7 +115,7 @@ test("generation creation and retirement roll back and the serving generation su
 
     expect(oldCheckpoint).toMatchObject({ live: true });
     expect(await (await request(mf, "/proof/retire-busy")).json()).toEqual({
-      reason: "output-busy",
+      reason: "StreamBusy",
     });
     expect(await (await request(mf, "/proof/inspect-old")).json()).toEqual(oldCheckpoint);
     expect(await (await request(mf, `${numbers}/1?offset=-1`)).text()).toBe(oldNumbers);
@@ -132,7 +132,7 @@ test("generation creation and retirement roll back and the serving generation su
     mf = start(2);
     expect(await (await request(mf, "/proof/inspect-old")).json()).toEqual({
       phase: "load",
-      reason: "retired-generation",
+      reason: "RetiredGeneration",
     });
     expect((await request(mf, `${numbers}/1?offset=-1`)).status).toBe(404);
     expect((await request(mf, `${accepted}/1?offset=-1`)).status).toBe(404);

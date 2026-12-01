@@ -46,7 +46,25 @@ export {
   type RoutedStreamRecord,
 } from "./checkpoint-store.ts";
 
-export { InvalidBinding, NonRetryable, NotAttached, ProjectionFault } from "./fault.ts";
+export {
+  GenerationMismatch,
+  HistoryUnavailable,
+  IdentityMismatch,
+  InvalidBinding,
+  InvalidRecord,
+  InvalidSource,
+  NonRetryable,
+  NotAttached,
+  OutputRejected,
+  ProjectionFault,
+  ProjectionFaultReason,
+  type ProjectionFaultReasonTag,
+  RangeUnreproducible,
+  RetiredGeneration,
+  SupersededGeneration,
+  TokenConflict,
+  UnsupportedComposition,
+} from "./fault.ts";
 
 export { Transaction } from "./transaction.ts";
 

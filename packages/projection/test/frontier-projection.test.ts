@@ -178,8 +178,11 @@ const failSettle = <A, E, R>(body: Effect.Effect<A, E, R>) =>
             ? Effect.fail(
                 new ProjectionFault({
                   phase: "checkpoint",
-                  reason: "storage-failure",
-                  message: "after the wake append",
+                  reason: new StorageFault({
+                    operation: "test",
+                    message: "after the wake append",
+                    retryable: true,
+                  }),
                 }),
               )
             : store.compareAndSet(key, token, record),
@@ -262,7 +265,7 @@ layer(crossOwner())((it) => {
 
       expect(result._tag).toBe("Failure");
 
-      if (result._tag === "Failure") expect(result.failure.reason).toBe("history-unavailable");
+      if (result._tag === "Failure") expect(result.failure.reason._tag).toBe("HistoryUnavailable");
       expect(yield* changes).toEqual([]);
     }),
   );
@@ -344,7 +347,9 @@ for (const appended of [false, true]) {
           expect((yield* crash.pipe(Effect.result))._tag).toBe("Failure");
           yield* files.remove(folder);
           const result = yield* Projection.run(bound).pipe(Effect.result);
-          expect(result._tag === "Failure" && result.failure.reason).toBe("range-unreproducible");
+          expect(result._tag === "Failure" && result.failure.reason._tag).toBe(
+            "RangeUnreproducible",
+          );
           expect(Array.map(yield* changes, (change) => change.op)).toEqual(
             appended ? ["upsert"] : [],
           );

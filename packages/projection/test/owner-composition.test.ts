@@ -143,7 +143,7 @@ baseIt.effect("a custom stream wire cannot establish the owner of an transaction
       expect(result._tag).toBe("Failure");
 
       if (result._tag === "Failure") {
-        expect(result.failure).toMatchObject({ reason: "unsupported-composition" });
+        expect(result.failure).toMatchObject({ reason: { _tag: "UnsupportedComposition" } });
         expect(result.failure.message).toContain("Cannot establish a storage owner");
       }
 

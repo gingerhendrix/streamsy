@@ -421,7 +421,7 @@ export function registerLifecycle(fixture: Fixture) {
       expect(repinned.inputs[Results.key]?.id).toBe(Results.at(second).id);
       expect(yield* Projection.run(repinned).pipe(Effect.flip)).toMatchObject({
         phase: "load",
-        reason: "identity-mismatch",
+        reason: { _tag: "IdentityMismatch" },
       });
       expect(yield* Projection.read(original)).toEqual(before);
 
@@ -458,7 +458,7 @@ export function registerLifecycle(fixture: Fixture) {
       const retire = Projection.retire(declaration, params, { generation: 1 });
       expect(yield* withCleanupFailure("fail_retire", retire.pipe(Effect.flip))).toMatchObject({
         phase: "checkpoint",
-        reason: "storage-failure",
+        reason: { _tag: "StorageFault" },
       });
       expect(yield* state).toEqual(before);
       expect(yield* Projection.read(old)).toEqual(oldCheckpoint);
@@ -482,7 +482,7 @@ export function registerLifecycle(fixture: Fixture) {
       });
       expect(yield* Projection.run(old).pipe(Effect.flip)).toMatchObject({
         phase: "load",
-        reason: "retired-generation",
+        reason: { _tag: "RetiredGeneration" },
         retryable: false,
       });
       expect(yield* retire).toEqual({
@@ -531,7 +531,7 @@ export function registerLifecycle(fixture: Fixture) {
         expect(yield* output.collect(first)).toEqual(before);
         expect(yield* Projection.run(binding).pipe(Effect.flip)).toMatchObject({
           phase: "process",
-          reason: "invalid-output",
+          reason: { _tag: "OutputRejected" },
           retryable: false,
         });
         yield* keepNeighbor;
@@ -549,7 +549,7 @@ export function registerLifecycle(fixture: Fixture) {
       const forget = Projection.forget(circuit().at(params)).pipe(Effect.flip);
       expect(yield* withCleanupFailure("fail_cleanup", forget)).toMatchObject({
         phase: "checkpoint",
-        reason: "storage-failure",
+        reason: { _tag: "StorageFault" },
       });
       expect(yield* state).toEqual(before);
       expect(yield* Projection.read(circuit().at(params))).toEqual(checkpoint);

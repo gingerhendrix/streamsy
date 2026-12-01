@@ -11,6 +11,7 @@ import {
   StateTable,
   StateTableBackend,
   Transaction,
+  TokenConflict,
 } from "@streamsy/projection";
 import { Facts, Table, Workspace, sums } from "./support/fold-by-key.ts";
 
@@ -32,7 +33,11 @@ const params = { workspace: "main", source: "events" };
 
 const workspace = { workspace: "main" };
 
-const rejected = { _tag: "ProjectionFault", reason: "unsupported-composition", retryable: false };
+const rejected = {
+  _tag: "ProjectionFault",
+  reason: { _tag: "UnsupportedComposition" },
+  retryable: false,
+};
 
 const rows = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -67,8 +72,7 @@ layer(host, { buildPerTest: true })((it) => {
 
       const lost = new ProjectionFault({
         phase: "checkpoint",
-        reason: "token-conflict",
-        message: "lost compare-and-set",
+        reason: new TokenConflict({ message: "lost compare-and-set" }),
       });
 
       const first = yield* Projection.run(binding).pipe(

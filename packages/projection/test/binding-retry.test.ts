@@ -1,9 +1,16 @@
+import { StorageFault } from "@streamsy/core";
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Array, Effect, Exit, Layer, Option, Schedule, Schema, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { ProjectionMarks } from "@streamsy/core/internal";
-import { Commit, Projection, ProjectionWakeup, ProjectionFault } from "@streamsy/projection";
+import {
+  Commit,
+  Projection,
+  ProjectionWakeup,
+  ProjectionFault,
+  OutputRejected,
+} from "@streamsy/projection";
 import { Source, NumericSource, host } from "./support/registry.ts";
 import { eventually } from "./support/eventually.ts";
 import { bindingDelay } from "../src/binding-retry.ts";
@@ -248,8 +255,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
                 fault === "non-retryable"
                   ? new ProjectionFault({
                       phase: "process",
-                      reason: "invalid-output",
-                      message: "bad",
+                      reason: new OutputRejected({ message: "bad" }),
                     })
                   : "offline",
               ),
@@ -274,8 +280,11 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
                         Effect.fail(
                           new ProjectionFault({
                             phase: "load",
-                            reason: "storage-failure",
-                            message: "offline",
+                            reason: new StorageFault({
+                              operation: "test",
+                              message: "offline",
+                              retryable: true,
+                            }),
                           }),
                         ),
                     },

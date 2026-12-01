@@ -1,8 +1,22 @@
 import { Array, Effect, Record, Schedule, Schema } from "effect";
-import { Offset, StreamId, StreamsyOffset, compare, type Streamsy } from "@streamsy/core";
+import {
+  DecodeFault,
+  Offset,
+  StreamId,
+  StreamsyOffset,
+  compare,
+  type StreamsFault,
+  type Streamsy,
+} from "@streamsy/core";
 import { inputEntries, type InputMap, type InputServices } from "./batch.ts";
 import { restore, type Identity } from "./checkpoint-store.ts";
-import { ProjectionFault } from "./fault.ts";
+import {
+  ProjectionFault,
+  HistoryUnavailable,
+  IdentityMismatch,
+  InvalidRecord,
+  InvalidSource,
+} from "./fault.ts";
 import type { Readable } from "./snapshot.ts";
 
 const Tail = Schema.Struct({ stream: StreamId, offset: Offset, closed: Schema.Boolean });
@@ -35,7 +49,7 @@ type Checkpointed<Inputs extends InputMap, Q> = Omit<Readable<Inputs, never, Q>,
 const isOffset = Schema.is(StreamsyOffset);
 
 const historyUnavailable = (input: string, message: string, cause?: unknown) =>
-  new ProjectionFault({ phase: "read", reason: "history-unavailable", input, message, cause });
+  new ProjectionFault({ phase: "read", input, reason: new HistoryUnavailable({ message, cause }) });
 
 const head = Effect.fn("Projection.catchUp.head")(function* <R>(
   name: string,
@@ -43,14 +57,8 @@ const head = Effect.fn("Projection.catchUp.head")(function* <R>(
 ): Effect.fn.Return<typeof Tail.Type, ProjectionFault, R> {
   const { wire } = yield* address.stream;
 
-  const storageFailure = (cause: unknown) =>
-    new ProjectionFault({
-      phase: "read",
-      reason: "storage-failure",
-      input: name,
-      message: `Cannot read the head of ${address.id}`,
-      cause,
-    });
+  const storageFailure = (cause: StreamsFault) =>
+    new ProjectionFault({ phase: "read", input: name, reason: cause });
 
   const result = yield* wire.head(address.id).pipe(
     Effect.catchTags({
@@ -65,9 +73,8 @@ const head = Effect.fn("Projection.catchUp.head")(function* <R>(
   if (!isOffset(result.nextOffset))
     return yield* new ProjectionFault({
       phase: "read",
-      reason: "invalid-source",
       input: name,
-      message: `Head of ${address.id} has an invalid offset`,
+      reason: new InvalidSource({ message: `Head of ${address.id} has an invalid offset` }),
     });
 
   return { stream: address.id, offset: result.nextOffset, closed: result.closed };
@@ -90,13 +97,15 @@ const validateTails = Effect.fnUntraced(function* (projection: Sources<InputMap>
     onExcessProperty: "error",
     reportInput: true,
   })(targets).pipe(
+    // Tails can come back from storage or another process, so a bad vector stays typed.
     Effect.mapError(
       (cause) =>
         new ProjectionFault({
           phase: "load",
-          reason: "invalid-options",
-          message: `Invalid tails for ${projection.id}: ${cause.message}`,
-          cause,
+          reason: new DecodeFault({
+            message: `Invalid tails for ${projection.id}: ${cause.message}`,
+            cause,
+          }),
         }),
     ),
   );
@@ -105,17 +114,19 @@ const validateTails = Effect.fnUntraced(function* (projection: Sources<InputMap>
     if (decoded[name]?.stream !== address.id)
       return yield* new ProjectionFault({
         phase: "load",
-        reason: "identity-mismatch",
         input: name,
-        message: `Tail for ${name} must name stream ${address.id}`,
+        reason: new IdentityMismatch({
+          message: `Tail for ${name} must name stream ${address.id}`,
+        }),
       });
   }
 
   if (Record.size(decoded) !== Record.size(projection.inputs))
     return yield* new ProjectionFault({
       phase: "load",
-      reason: "identity-mismatch",
-      message: `Tail input names differ from the declaration of ${projection.id}`,
+      reason: new IdentityMismatch({
+        message: `Tail input names differ from the declaration of ${projection.id}`,
+      }),
     });
 
   return decoded;
@@ -131,8 +142,9 @@ const measure = Effect.fnUntraced(function* <Inputs extends InputMap, Q>(
   if (record.ended)
     return yield* new ProjectionFault({
       phase: "load",
-      reason: "history-unavailable",
-      message: `Binding of ${projection.id} ended after an input was lost`,
+      reason: new HistoryUnavailable({
+        message: `Binding of ${projection.id} ended after an input was lost`,
+      }),
     });
 
   const entries = yield* Effect.forEach(
@@ -145,9 +157,8 @@ const measure = Effect.fnUntraced(function* <Inputs extends InputMap, Q>(
       if (!isOffset(committed))
         return yield* new ProjectionFault({
           phase: "load",
-          reason: "invalid-record",
           input: name,
-          message: `Stored offset for ${name} is not a valid offset`,
+          reason: new InvalidRecord({ message: `Stored offset for ${name} is not a valid offset` }),
         });
 
       if (verifyHeads) {

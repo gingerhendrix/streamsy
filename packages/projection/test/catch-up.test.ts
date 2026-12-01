@@ -28,7 +28,11 @@ const declaration = Projection.process({
   process: () => Effect.void,
 });
 
-const historyUnavailable = { phase: "read", reason: "history-unavailable", input: "source" };
+const historyUnavailable = {
+  phase: "read",
+  reason: { _tag: "HistoryUnavailable" },
+  input: "source",
+};
 
 layer(host)((it) => {
   it.effect("compares a persisted two-input vector while one source keeps advancing", () =>
@@ -185,7 +189,7 @@ layer(host)((it) => {
       const source = yield* Source;
       expect(yield* Effect.flip(Projection.tails(bound))).toMatchObject({
         ...historyUnavailable,
-        cause: { _tag: "StreamNotFound" },
+        reason: { _tag: "HistoryUnavailable", cause: { _tag: "StreamNotFound" } },
       });
 
       yield* source.create(params);
@@ -198,7 +202,7 @@ layer(host)((it) => {
       for (const invalid of [{}, { ...fixed, extra: fixed.source }, wrongStream]) {
         expect(yield* Effect.flip(Projection.lag(bound, invalid))).toMatchObject({
           phase: "load",
-          reason: "identity-mismatch",
+          reason: { _tag: "IdentityMismatch" },
         });
       }
 
@@ -206,13 +210,13 @@ layer(host)((it) => {
       const changed = { ...bound, inputs: { source: other } };
       expect(yield* Effect.flip(Projection.lag(changed))).toMatchObject({
         phase: "load",
-        reason: "identity-mismatch",
+        reason: { _tag: "IdentityMismatch" },
       });
 
       yield* source.remove(params);
       expect(yield* Effect.flip(Projection.lag(bound, fixed))).toMatchObject({
         ...historyUnavailable,
-        cause: { _tag: "StreamNotFound" },
+        reason: { _tag: "HistoryUnavailable", cause: { _tag: "StreamNotFound" } },
       });
       yield* source.create(params);
       expect(yield* Effect.flip(Projection.lag(bound, fixed))).toMatchObject(historyUnavailable);
@@ -221,7 +225,7 @@ layer(host)((it) => {
       yield* source.remove(params);
       expect(yield* Effect.flip(Projection.lag(bound, fixed))).toMatchObject({
         ...historyUnavailable,
-        cause: { _tag: "StreamGone" },
+        reason: { _tag: "HistoryUnavailable", cause: { _tag: "StreamGone" } },
       });
     }),
   );
@@ -250,19 +254,19 @@ layer(host)((it) => {
 
       expect(yield* Effect.flip(Projection.lag(bound, fixed))).toMatchObject({
         phase: "load",
-        reason: "invalid-record",
+        reason: { _tag: "InvalidRecord" },
         input: "source",
       });
 
       yield* store.compareAndSet(key, token, { identity, inputs, adapters, ended: true });
       expect(yield* Effect.flip(Projection.lag(bound, fixed))).toMatchObject({
         phase: "load",
-        reason: "history-unavailable",
+        reason: { _tag: "HistoryUnavailable" },
       });
       yield* Projection.retire(declaration, params, { generation: bound.generation });
       expect(yield* Effect.flip(Projection.caughtUp(bound, fixed))).toMatchObject({
         phase: "load",
-        reason: "retired-generation",
+        reason: { _tag: "RetiredGeneration" },
       });
     }),
   );

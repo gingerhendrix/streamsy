@@ -1,3 +1,4 @@
+import { StorageFault } from "@streamsy/core";
 import { BunHttpServer } from "@effect/platform-bun";
 import { Serve } from "@streamsy/serve";
 import { CheckpointStore, ProjectionFault } from "@streamsy/projection";
@@ -30,8 +31,11 @@ export const protocolHost = (options: { failStorage?: () => boolean } = {}) => {
             ? Effect.fail(
                 new ProjectionFault({
                   phase: "load",
-                  reason: "storage-failure",
-                  message: "injected disk failure",
+                  reason: new StorageFault({
+                    operation: "test.injected",
+                    message: "injected disk failure",
+                    retryable: true,
+                  }),
                 }),
               )
             : base.load(key),

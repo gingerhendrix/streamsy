@@ -19,7 +19,14 @@ import {
   Schema,
 } from "effect";
 import { SqlClient } from "effect/sql";
-import { DurableState, MemoryStorage, StreamAddress, Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import {
+  DurableState,
+  MemoryStorage,
+  StreamAddress,
+  Streamsy,
+  ZERO_OFFSET,
+  StorageFault,
+} from "@streamsy/core";
 import { SqlStorage } from "@streamsy/storage";
 import { BunStorage } from "@streamsy/storage/bun";
 import {
@@ -269,8 +276,7 @@ const failingCheckpoints = Effect.map(CheckpointStore, (owner) =>
       Effect.fail(
         new ProjectionFault({
           phase: "checkpoint",
-          reason: "storage-failure",
-          message: "forced",
+          reason: new StorageFault({ operation: "test", message: "forced", retryable: true }),
         }),
       ),
   }),
@@ -516,7 +522,7 @@ export const registerStateTableDialects = () => {
               expect(failed).toBeInstanceOf(ProjectionFault);
               expect(failed).toMatchObject({
                 phase: "process",
-                reason: "invalid-record",
+                reason: { _tag: "InvalidRecord" },
               });
               expect(Schema.is(ProjectionFault)(failed) && failed.retryable).toBe(false);
               expect(failed.message).toContain(bad.message);
@@ -609,7 +615,7 @@ export const registerStateTableDialects = () => {
               const failed = yield* Projection.run(sums).pipe(Effect.flip);
               expect(failed).toMatchObject({
                 phase: "process",
-                reason: "invalid-output",
+                reason: { _tag: "OutputRejected" },
               });
               expect(failed.message).toContain(bad.message);
               // The fault comes before the append, so the State stream is unchanged.

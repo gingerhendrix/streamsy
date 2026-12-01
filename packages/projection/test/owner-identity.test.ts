@@ -1,6 +1,6 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each binding runs with the context of its own SQLite host. */
 import { it } from "@effect/vitest";
-import { CommitBoundary } from "@streamsy/core";
+import { CommitBoundary, StorageFault } from "@streamsy/core";
 import { CheckpointStore, Commit, Projection, ProjectionFault } from "@streamsy/projection";
 import { Context, Effect, Exit, Layer, Match, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
@@ -44,8 +44,11 @@ for (const operation of ["run", "retire", "forget"] as const) {
 
       const cleanupFailure = new ProjectionFault({
         phase: "checkpoint",
-        reason: "storage-failure",
-        message: "after cleanup write",
+        reason: new StorageFault({
+          operation: "test",
+          message: "after cleanup write",
+          retryable: true,
+        }),
       });
 
       let failCleanup = true;
@@ -104,7 +107,7 @@ for (const operation of ["run", "retire", "forget"] as const) {
 
       const failedForeign = yield* runOuter.pipe(Effect.flip);
       expect(failedForeign).toMatchObject(
-        operation === "run" ? { reason: "storage-failure" } : cleanupFailure,
+        operation === "run" ? { reason: { _tag: "StorageFault" } } : cleanupFailure,
       );
       expect(yield* leftSql`SELECT id FROM app_rows`).toEqual([]);
       expect(yield* rightSql`SELECT id FROM app_rows`).toEqual([]);
@@ -120,7 +123,7 @@ for (const operation of ["run", "retire", "forget"] as const) {
 
       if (operation === "retire")
         expect(yield* rightStore.load(bound).pipe(Effect.flip)).toMatchObject({
-          reason: "retired-generation",
+          reason: { _tag: "RetiredGeneration" },
         });
       else expect((yield* rightStore.load(bound)).token).toBe(operation === "run" ? "1" : "0");
     }),
@@ -190,7 +193,7 @@ it.effect("a checkpoint store on another SQL client is rejected before the handl
 
     const bound = projection.at(params);
     const split = Context.add(left, CheckpointStore, rightStore);
-    const rejected = { reason: "unsupported-composition" };
+    const rejected = { reason: { _tag: "UnsupportedComposition" } };
 
     for (const operation of [
       Projection.run(bound),

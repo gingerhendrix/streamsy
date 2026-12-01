@@ -271,7 +271,7 @@ it.live("a fatal follower fault interrupts the catch-up backoff and fails its wa
 
     yield* Deferred.succeed(failRead, undefined);
     const error = yield* Fiber.join(ready);
-    expect(error).toMatchObject({ reason: "storage-failure", cause: fault });
+    expect(error).toMatchObject({ reason: { _tag: "StorageFault" }, cause: fault });
     expect(yield* live.snapshots.pipe(Stream.runDrain, Effect.flip)).toBe(error);
     expect(yield* Deferred.isDone(stopped)).toBe(true);
     expect((yield* live.snapshot).rows.orders).toEqual([]);
@@ -361,7 +361,11 @@ it.live("fails snapshots with a terminal startup HEAD fault", () =>
     yield* Deferred.succeed(failHead, undefined);
 
     const error = yield* live.snapshots.pipe(Stream.runDrain, Effect.flip);
-    expect(error).toMatchObject({ reason: "storage-failure", input: Shop.key, cause: fault });
+    expect(error).toMatchObject({
+      reason: { _tag: "StorageFault" },
+      input: Shop.key,
+      cause: fault,
+    });
     expect(yield* live.caughtUp.pipe(Effect.flip)).toBe(error);
     expect(yield* live.snapshot).toBe(replayed);
   }).pipe(Effect.provide(inputHost)),
@@ -402,7 +406,11 @@ it.live("fails snapshots when a finite retry schedule for HEAD runs out", () =>
       );
 
     const error = yield* live.snapshots.pipe(Stream.runDrain, Effect.flip);
-    expect(error).toMatchObject({ reason: "storage-failure", cause: offline, retryable: true });
+    expect(error).toMatchObject({
+      reason: { _tag: "StorageFault" },
+      cause: offline,
+      retryable: true,
+    });
     expect(yield* live.caughtUp.pipe(Effect.flip)).toBe(error);
     expect(heads).toBe(2);
   }).pipe(Effect.provide(inputHost)),

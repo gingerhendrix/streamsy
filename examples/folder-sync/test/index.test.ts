@@ -1,4 +1,4 @@
-import { DurableState } from "@streamsy/core";
+import { DurableState, StorageFault } from "@streamsy/core";
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { CheckpointStore, Projection, ProjectionFault } from "@streamsy/projection";
@@ -364,8 +364,11 @@ layer(graph, { excludeTestServices: true })((it) => {
             Effect.fail(
               new ProjectionFault({
                 phase: "checkpoint",
-                reason: "storage-failure",
-                message: "injected",
+                reason: new StorageFault({
+                  operation: "test.injected",
+                  message: "injected",
+                  retryable: true,
+                }),
               }),
             ),
         }),

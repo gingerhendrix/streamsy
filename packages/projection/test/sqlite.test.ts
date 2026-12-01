@@ -1,3 +1,4 @@
+import { StorageFault } from "@streamsy/core";
 import { Commit, Transaction } from "@streamsy/projection";
 import { Database } from "bun:sqlite";
 import { recordKey } from "@streamsy/projection/checkpoint";
@@ -80,8 +81,7 @@ layer(BunServices.layer, { excludeTestServices: true })((it) => {
                 Effect.fail(
                   new ProjectionFault({
                     phase: "checkpoint",
-                    reason: "storage-failure",
-                    message: "",
+                    reason: new StorageFault({ operation: "test", message: "", retryable: true }),
                   }),
                 ),
             });
@@ -248,7 +248,7 @@ layer(BunServices.layer, { excludeTestServices: true })((it) => {
 
           if (result._tag === "Failure") {
             expect(result.failure.phase).toBe("load");
-            expect(result.failure.reason).toBe("storage-failure");
+            expect(result.failure.reason._tag).toBe("StorageFault");
             expect(result.failure.cause).toMatchObject({
               _tag: "StorageFault",
               cause: { _tag: "SqlError" },

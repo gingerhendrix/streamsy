@@ -2,7 +2,7 @@ import { layer } from "@effect/vitest";
 import { Commit } from "@streamsy/projection";
 import * as FamilyFixture from "./support/families.ts";
 import { expect } from "vitest";
-import { Array, Deferred, Effect, Fiber, Option, Schema, Stream } from "effect";
+import { Array, Cause, Deferred, Effect, Exit, Fiber, Option, Schema, Stream } from "effect";
 import { StorageFault, ZERO_OFFSET, type StreamsFault } from "@streamsy/core";
 import { attachOwner, ownerOf } from "@streamsy/core/internal";
 import { Streams, StreamsReader, type Reader } from "@streamsy/core/protocol";
@@ -168,7 +168,7 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
 
       const failed = fault(yield* failure(Projection.run(changed)));
       expect(failed.phase).toBe("load");
-      expect(failed.reason).toBe("identity-mismatch");
+      expect(failed.reason._tag).toBe("IdentityMismatch");
       expect(yield* inspect).toEqual(before);
     }),
   );
@@ -248,7 +248,7 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
       expect(seen).toEqual([true]);
       expect((yield* inspect).loaded.token).toBe("0");
       const again = fault(yield* failure(Projection.run(bound)));
-      expect(again.reason).toBe("history-unavailable");
+      expect(again.reason._tag).toBe("HistoryUnavailable");
     }),
   );
 });
@@ -303,8 +303,11 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
             Effect.fail(
               new ProjectionFault({
                 phase: "checkpoint",
-                reason: "storage-failure",
-                message: "forget failed",
+                reason: new StorageFault({
+                  operation: "test",
+                  message: "forget failed",
+                  retryable: true,
+                }),
               }),
             ),
         }),
@@ -341,31 +344,32 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
         yield* sql`UPDATE streamsy_owner_records SET owner_value = ${value} WHERE owner_key = ${key}`;
         const failed = fault(yield* failure(Projection.run(positives)));
         expect(failed.phase).toBe("load");
-        expect(failed.reason).toBe("invalid-record");
+        expect(failed.reason._tag).toBe("InvalidRecord");
       }
     }),
   );
 });
 
 layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
-  it.effect("invalid options fails before reading", () =>
+  it.effect("an invalid limit dies before reading", () =>
     Effect.gen(function* () {
       let reads = 0;
       yield* initialize;
 
       for (const options of [{ limit: 0 }, { limit: -1 }, { limit: Infinity }, { limit: 1.5 }]) {
-        const failed = fault(
-          yield* failure(
-            withRead(Projection.run(positives, options), (reader) => (id, readOptions) => {
-              reads += 1;
+        const exit = yield* withRead(
+          Projection.run(positives, options),
+          (reader) => (id, readOptions) => {
+            reads += 1;
 
-              return reader.read(id, readOptions);
-            }),
-          ),
+            return reader.read(id, readOptions);
+          },
+        ).pipe(Effect.exit);
+
+        expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true);
+        expect(Cause.pretty(Exit.isFailure(exit) ? exit.cause : Cause.empty)).toContain(
+          `limit must be a positive safe integer, got ${options.limit}`,
         );
-
-        expect(failed.phase).toBe("load");
-        expect(failed.reason).toBe("invalid-options");
       }
 
       expect(reads).toBe(0);
@@ -405,7 +409,7 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
       );
 
       expect(failed.phase).toBe("read");
-      expect(failed.reason).toBe("invalid-source");
+      expect(failed.reason._tag).toBe("InvalidSource");
       expect(failed.input).toBe("input");
       expect(Option.isNone((yield* inspect).loaded.record)).toBe(true);
     }),
@@ -435,12 +439,12 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
 
       const failed = yield* raced(Projection.pass(positives));
       expect(failed.phase).toBe("checkpoint");
-      expect(failed.reason).toBe("token-conflict");
+      expect(failed.reason._tag).toBe("TokenConflict");
       const stored = yield* inspect;
       expect(stored.output).toEqual([1, 3]);
       expect(stored.loaded.token).toBe("1");
       // The loser of a fold race leaves the winner's state.
-      expect((yield* raced(Projection.pass(sum))).reason).toBe("token-conflict");
+      expect((yield* raced(Projection.pass(sum))).reason._tag).toBe("TokenConflict");
       expect((yield* Projection.read(sum)).state).toBe(3);
       expect((yield* (yield* CheckpointStore).load(sum)).token).toBe("1");
     }),
@@ -501,7 +505,7 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
         yield* Deferred.succeed(firstDone, undefined);
         const failed = fault(yield* failure(Fiber.join(second)));
         expect(failed.phase).toBe("checkpoint");
-        expect(failed.reason).toBe("token-conflict");
+        expect(failed.reason._tag).toBe("TokenConflict");
         const stored = yield* inspect;
         expect(stored.output).toEqual([1, 3]);
         expect(stored.loaded.token).toBe("1");
@@ -581,7 +585,10 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
         Effect.result,
       );
 
-      expect(checked).toMatchObject({ _tag: "Failure", failure: { reason: "storage-failure" } });
+      expect(checked).toMatchObject({
+        _tag: "Failure",
+        failure: { reason: { _tag: "StorageFault" } },
+      });
       expect(yield* inspect).toEqual(before);
     }),
   );
@@ -615,8 +622,11 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
               Effect.fail(
                 new ProjectionFault({
                   phase: "checkpoint",
-                  reason: "storage-failure",
-                  message: "forget failed",
+                  reason: new StorageFault({
+                    operation: "test",
+                    message: "forget failed",
+                    retryable: true,
+                  }),
                 }),
               ),
           }),

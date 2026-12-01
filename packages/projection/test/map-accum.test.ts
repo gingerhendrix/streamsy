@@ -1,6 +1,6 @@
 import { it as baseIt, layer } from "@effect/vitest";
 import { expect } from "vitest";
-import { Layer, Effect, Schema } from "effect";
+import { Cause, Effect, Exit, Layer, Schema } from "effect";
 import { Streams } from "@streamsy/core/protocol";
 import { Commit, Projection } from "@streamsy/projection";
 import { memoryHost } from "./support/memory-host.ts";
@@ -93,7 +93,7 @@ baseIt.effect(
 );
 
 layer(host)((it) => {
-  it.effect("undeclared output keys fail at the adapter boundary", () =>
+  it.effect("undeclared output keys die at the adapter boundary", () =>
     Effect.gen(function* () {
       yield* Streams.create(input);
       yield* Streams.append(input, [1]);
@@ -108,10 +108,12 @@ layer(host)((it) => {
         emit: () => ({ output: [], unexpected: [1] }),
       }).at({});
 
-      expect(yield* Projection.run(projection).pipe(Effect.result)).toMatchObject({
-        _tag: "Failure",
-        failure: { phase: "process", reason: "invalid-output" },
-      });
+      // The handler type allows only declared outputs, so an extra key is a defect.
+      const exit = yield* Projection.run(projection).pipe(Effect.exit);
+      expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true);
+      expect(Cause.pretty(Exit.isFailure(exit) ? exit.cause : Cause.empty)).toContain(
+        "invalid output array: unexpected",
+      );
     }),
   );
 });

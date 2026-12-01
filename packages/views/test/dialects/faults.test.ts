@@ -87,14 +87,14 @@ for (const fixture of serverFixtures) {
         const engine = yield* makeEngine({});
         const id = canonicalJson([WideSource.key, "row"]);
         const sources = new Map([[id, { state: WideSource, collection: "row" }]]);
-        const circuit = backend.circuit("invalid-source");
+        const circuit = backend.circuit("InvalidSource");
         let prepared = false;
 
         const prepareNamespace = Effect.gen(function* () {
           prepared = true;
           yield* circuit.save("plan");
 
-          return "invalid-source";
+          return "InvalidSource";
         });
 
         const failure = yield* backend

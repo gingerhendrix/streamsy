@@ -130,7 +130,10 @@ const failingCheckpoints = Effect.map(CheckpointStore, (owner) =>
     ...owner,
     compareAndSet: () =>
       Effect.fail(
-        new ProjectionFault({ phase: "checkpoint", reason: "storage-failure", message: "forced" }),
+        new ProjectionFault({
+          phase: "checkpoint",
+          reason: new StorageFault({ operation: "test", message: "forced", retryable: true }),
+        }),
       ),
   }),
 );
@@ -221,7 +224,7 @@ for (const dialect of dialects) {
               absent: absent.token,
               tokens: [first, second],
               loaded: [loaded.token, Option.map(loaded.record, ({ state }) => state)],
-              stale: Result.isFailure(stale) ? stale.failure.reason : "applied",
+              stale: Result.isFailure(stale) ? stale.failure.reason._tag : "applied",
               rows: rows.length,
               json: Array.every(rows, ({ owner_value }) => owner_value.startsWith("{")),
               removed: (yield* store.load(key("upper"))).token,
@@ -234,7 +237,7 @@ for (const dialect of dialects) {
           absent: "0",
           tokens: ["1", "2"],
           loaded: ["2", Option.some("two")],
-          stale: "token-conflict",
+          stale: "TokenConflict",
           rows: 2,
           json: true,
           removed: "0",
@@ -315,7 +318,7 @@ for (const dialect of dialects) {
                   stores[index % 2]!.compareAndSet(key(id), ifToken, record(`save-${index}`)).pipe(
                     Effect.map((token) => ({ index, outcome: `saved ${token}` })),
                     Effect.catchTag("ProjectionFault", (fault) =>
-                      Effect.succeed({ index, outcome: fault.reason }),
+                      Effect.succeed({ index, outcome: fault.reason._tag }),
                     ),
                   ),
                 ),
@@ -348,7 +351,7 @@ for (const dialect of dialects) {
           }),
         );
 
-        const conflicts = Array.replicate("token-conflict", SAVES - 1);
+        const conflicts = Array.replicate("TokenConflict", SAVES - 1);
         expect(result).toEqual({
           existing: {
             outcomes: Array.sort(["saved 2", ...conflicts], Order.String),
@@ -590,7 +593,11 @@ test.skipIf(sqlDialects.pg.url === undefined)(
               Effect.provideService(CheckpointStore, interleaved),
               Effect.flip,
             ),
-          ).toMatchObject({ phase: "checkpoint", reason: "token-conflict", retryable: true });
+          ).toMatchObject({
+            phase: "checkpoint",
+            reason: { _tag: "TokenConflict" },
+            retryable: true,
+          });
           expect((yield* store.load(binding)).token).toBe("1");
           const id = RoutedResult.at({ shard: binding.id, generation: 1 }).id;
           expect(yield* routes.state(binding, "result", id)).toBe("live");

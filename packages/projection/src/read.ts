@@ -1,6 +1,7 @@
-import { Effect, Option, Record, Schema } from "effect";
+import { Effect, Option, Predicate, Record, Schema } from "effect";
 import {
   StreamsyOffset,
+  type StreamsFault,
   compare,
   type ReadMessage,
   type ReadResult,
@@ -17,7 +18,13 @@ import {
   type Slices,
 } from "./batch.ts";
 import { decodeMessage, offsetsOf } from "@streamsy/core/internal";
-import { ProjectionFault } from "./fault.ts";
+import {
+  ProjectionFault,
+  HistoryUnavailable,
+  RangeUnreproducible,
+  InvalidRecord,
+  InvalidSource,
+} from "./fault.ts";
 import { storedOffset } from "./stored-offset.ts";
 import { terminalOf, type PinnedRange } from "./unit.ts";
 
@@ -26,16 +33,15 @@ export interface RunOptions {
   readonly limit?: number;
 }
 
+/** A bad `limit` is a caller bug, so it is a defect that names the option and the value. */
 export const validateOptions = (options: RunOptions) =>
   Effect.suspend(() =>
     options.limit === undefined || (Number.isSafeInteger(options.limit) && options.limit > 0)
       ? Effect.void
-      : Effect.fail(
-          new ProjectionFault({
-            phase: "load",
-            reason: "invalid-options",
-            message: "limit must be a positive safe integer",
-          }),
+      : Effect.die(
+          new RangeError(
+            `Projection run option limit must be a positive safe integer, got ${String(options.limit)}`,
+          ),
         ),
   );
 
@@ -56,28 +62,22 @@ export const readSlice = Effect.fn("Projection.readSlice")(function* <A, R>(
   const historyUnavailable = () =>
     new ProjectionFault({
       phase: "read",
-      reason: "history-unavailable",
       input,
-      message: `Required history of ${address.id} after ${from} is unavailable`,
+      reason: new HistoryUnavailable({
+        message: `Required history of ${address.id} after ${from} is unavailable`,
+      }),
     });
 
-  const storageFailure = (cause: unknown) =>
-    new ProjectionFault({
-      phase: "read",
-      reason: "storage-failure",
-      input,
-      message: `Cannot read ${address.id}`,
-      cause,
-    });
+  const storageFailure = (cause: StreamsFault) =>
+    new ProjectionFault({ phase: "read", input, reason: cause });
 
   const start = Schema.decodeOption(StreamsyOffset)(from);
 
   if (Option.isNone(start))
     return yield* new ProjectionFault({
       phase: "load",
-      reason: "invalid-record",
       input,
-      message: `Stored offset for ${input} is not a valid offset`,
+      reason: new InvalidRecord({ message: `Stored offset for ${input} is not a valid offset` }),
     });
 
   const result = yield* reader.read(address.id, { offset: start.value }).pipe(
@@ -85,10 +85,8 @@ export const readSlice = Effect.fn("Projection.readSlice")(function* <A, R>(
       InvalidReadRequest: (cause) =>
         new ProjectionFault({
           phase: "read",
-          reason: "invalid-source",
           input,
-          message: cause.message,
-          cause,
+          reason: new InvalidSource({ message: cause.message, cause }),
         }),
       StreamNotFound: () => historyUnavailable(),
       StreamGone: () => historyUnavailable(),
@@ -103,9 +101,8 @@ export const readSlice = Effect.fn("Projection.readSlice")(function* <A, R>(
   if (result.nextOffset === from && (result.messages.length > 0 || !result.upToDate))
     return yield* new ProjectionFault({
       phase: "read",
-      reason: "invalid-source",
       input,
-      message: `Read of ${address.id} did not advance past ${from}`,
+      reason: new InvalidSource({ message: `Read of ${address.id} did not advance past ${from}` }),
     });
   const decoded = yield* decodeMessages(input, address, result.messages, pageOffsets(result));
 
@@ -142,7 +139,8 @@ export const readOrGone = Effect.fn("Projection.readOrGone")(function* <A, R>(
 ): Effect.fn.Return<Read<A>, ProjectionFault, R> {
   return yield* read.pipe(
     Effect.catchTag("ProjectionFault", (fault) => {
-      if (!seen || fault.reason !== "history-unavailable") return Effect.fail(fault);
+      if (!seen || !Predicate.isTagged(fault.reason, "HistoryUnavailable"))
+        return Effect.fail(fault);
 
       return Effect.gen(function* () {
         const { wire } = yield* address.stream;
@@ -153,16 +151,7 @@ export const readOrGone = Effect.fn("Projection.readOrGone")(function* <A, R>(
             StreamNotFound: () => Effect.succeed(true),
             StreamGone: () => Effect.succeed(true),
           }),
-          Effect.mapError(
-            (cause) =>
-              new ProjectionFault({
-                phase: "read",
-                reason: "storage-failure",
-                input,
-                message: `Cannot read the head of ${address.id}`,
-                cause,
-              }),
-          ),
+          Effect.mapError((cause) => new ProjectionFault({ phase: "read", input, reason: cause })),
         );
 
         if (!gone) return yield* fault;
@@ -189,16 +178,7 @@ const decodeMessages = <A>(
 
     for (const [index, message] of messages.entries()) {
       const decoded = yield* decodeMessage(address, message, index).pipe(
-        Effect.mapError(
-          (cause) =>
-            new ProjectionFault({
-              phase: "read",
-              reason: "invalid-source",
-              input,
-              message: cause.message,
-              cause,
-            }),
-        ),
+        Effect.mapError((cause) => new ProjectionFault({ phase: "read", input, reason: cause })),
       );
 
       if (Option.isNone(decoded)) continue;
@@ -223,9 +203,10 @@ export const reproduce = Effect.fn("Projection.reproduce")(function* <A, R>(
   const unreproducible = (detail: string) =>
     new ProjectionFault({
       phase: "pin",
-      reason: "range-unreproducible",
       input,
-      message: `Pinned range of ${address.id} after ${range.from} cannot be reproduced: ${detail}`,
+      reason: new RangeUnreproducible({
+        message: `Pinned range of ${address.id} after ${range.from} cannot be reproduced: ${detail}`,
+      }),
     });
 
   if (range.count === 0) {
@@ -262,29 +243,13 @@ export const reproduce = Effect.fn("Projection.reproduce")(function* <A, R>(
         InvalidReadRequest: (cause) =>
           new ProjectionFault({
             phase: "pin",
-            reason: "invalid-record",
             input,
-            message: cause.message,
-            cause,
+            reason: new InvalidRecord({ message: cause.message, cause }),
           }),
         StreamNotFound: () => unreproducible("the input is missing"),
         StreamGone: () => unreproducible("the input is gone"),
-        StorageFault: (cause) =>
-          new ProjectionFault({
-            phase: "pin",
-            reason: "storage-failure",
-            input,
-            message: `Cannot read ${address.id}`,
-            cause,
-          }),
-        TransportFault: (cause) =>
-          new ProjectionFault({
-            phase: "pin",
-            reason: "storage-failure",
-            input,
-            message: `Cannot read ${address.id}`,
-            cause,
-          }),
+        StorageFault: (cause) => new ProjectionFault({ phase: "pin", input, reason: cause }),
+        TransportFault: (cause) => new ProjectionFault({ phase: "pin", input, reason: cause }),
       }),
     );
 

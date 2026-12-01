@@ -8,7 +8,12 @@ import {
   type ProjectionKey,
 } from "./checkpoint-store.ts";
 import type { DecodedParams, StreamDeclaration } from "./declaration.ts";
-import { ProjectionFault } from "./fault.ts";
+import {
+  OutputRejected,
+  ProjectionFault,
+  UnsupportedComposition,
+  type ProjectionFaultReason,
+} from "./fault.ts";
 import { createOutput } from "./outputs.ts";
 
 /** Open one generation-owned stream in the current process transaction. */
@@ -27,8 +32,10 @@ export interface RoutedOutputBindings<R> {
   readonly [RoutedOutputs]?: ReadonlyMap<string, RoutedDefinition<R>>;
 }
 
-const processFault = (reason: ProjectionFault["reason"], message: string, cause?: unknown) =>
-  new ProjectionFault({ phase: "process", reason, message, cause });
+const processFault = (reason: ProjectionFaultReason) =>
+  new ProjectionFault({ phase: "process", reason });
+
+const rejected = (message: string) => processFault(new OutputRejected({ message }));
 
 export const requireRouteRecords = (
   store: CheckpointStoreApi | undefined,
@@ -38,8 +45,9 @@ export const requireRouteRecords = (
     ? Effect.fail(
         new ProjectionFault({
           phase,
-          reason: "unsupported-composition",
-          message: "This CheckpointStore does not support routed outputs",
+          reason: new UnsupportedComposition({
+            message: "This CheckpointStore does not support routed outputs",
+          }),
         }),
       )
     : Effect.succeed(store.routes);
@@ -88,8 +96,9 @@ export const routedHandle = <R>(
 
       if (unit === undefined || unit.key !== recordKey(key))
         return yield* processFault(
-          "unsupported-composition",
-          `Routed output ${name} requires its binding's process transaction`,
+          new UnsupportedComposition({
+            message: `Routed output ${name} requires its binding's process transaction`,
+          }),
         );
 
       const unexpected = Array.findFirst(
@@ -107,35 +116,24 @@ export const routedHandle = <R>(
               }),
             )
           : resolveParams(() => route.at({ ...params, ...values }))
-      ).pipe(
-        Effect.mapError((cause) =>
-          processFault(
-            "invalid-output",
-            `Cannot resolve routed output ${name}: ${cause.message}`,
-            cause,
-          ),
-        ),
-      );
+      ).pipe(Effect.mapError(processFault));
 
       if (occupied.has(address.id))
-        return yield* processFault(
-          "invalid-output",
+        return yield* rejected(
           `Routed output ${name} overlaps an input or output at ${address.id}`,
         );
 
       if (!Predicate.isTagged(address, "Json"))
-        return yield* processFault(
-          "invalid-output",
-          "Projection outputs require JSON or state routes",
-        );
+        return yield* rejected("Projection outputs require JSON or state routes");
 
       const service = yield* address.stream;
       const owner = yield* CurrentOwner;
 
       if (service.owner !== owner)
         return yield* processFault(
-          "unsupported-composition",
-          `Output ${address.id} does not share the transaction owner`,
+          new UnsupportedComposition({
+            message: `Output ${address.id} does not share the transaction owner`,
+          }),
         );
 
       return yield* unit.lock.withPermits(1)(
@@ -145,10 +143,7 @@ export const routedHandle = <R>(
           if (opened === name) return address;
 
           if (opened !== undefined)
-            return yield* processFault(
-              "invalid-output",
-              `Routed outputs ${opened} and ${name} both name ${address.id}`,
-            );
+            return yield* rejected(`Routed outputs ${opened} and ${name} both name ${address.id}`);
 
           const records = yield* requireRouteRecords(unit.store, "process");
 
@@ -159,8 +154,7 @@ export const routedHandle = <R>(
                 definition.matches(address.id) &&
                 (yield* records.has(key, other, address.id))
               )
-                return yield* processFault(
-                  "invalid-output",
+                return yield* rejected(
                   `Routed outputs ${other} and ${name} both name ${address.id}`,
                 );
             }
@@ -168,8 +162,7 @@ export const routedHandle = <R>(
             const created = yield* createOutput(address, service.wire);
 
             if (created.closed || created.nextOffset !== ZERO_OFFSET)
-              return yield* processFault(
-                "invalid-output",
+              return yield* rejected(
                 `Generation-bound output ${address.id} must start empty and open`,
               );
 

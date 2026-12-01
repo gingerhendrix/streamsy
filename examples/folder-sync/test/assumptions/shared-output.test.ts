@@ -1,3 +1,4 @@
+import { StorageFault } from "@streamsy/core";
 import { BunServices } from "@effect/platform-bun";
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
@@ -34,8 +35,11 @@ layer(BunServices.layer)((it) => {
                     ? Effect.fail(
                         new ProjectionFault({
                           phase: "checkpoint",
-                          reason: "storage-failure",
-                          message: "crash after append",
+                          reason: new StorageFault({
+                            operation: "test.injected",
+                            message: "crash after append",
+                            retryable: true,
+                          }),
                         }),
                       )
                     : store.compareAndSet(key, token, record),

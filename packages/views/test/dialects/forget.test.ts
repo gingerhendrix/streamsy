@@ -382,7 +382,7 @@ for (const level of levels) {
                   _tag: "Failure",
                   failure: {
                     _tag: "ProjectionFault",
-                    reason: deadlocks ? "storage-failure" : "token-conflict",
+                    reason: { _tag: deadlocks ? "StorageFault" : "TokenConflict" },
                     retryable: true,
                   },
                 });

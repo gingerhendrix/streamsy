@@ -13,6 +13,8 @@ import {
 } from "effect";
 import {
   CommitBoundary,
+  DecodeFault,
+  type InvalidReadRequest,
   StreamsyOffset,
   Storage,
   StorageFault,
@@ -26,7 +28,7 @@ import type { Reader } from "@streamsy/core/protocol";
 import { OwnerRecords, ownerOf, type ProjectionMarksApi } from "@streamsy/core/internal";
 import { runnerFailure } from "./failure.ts";
 import type { RunnerFailure } from "./registry.ts";
-import { ProjectionFault } from "./fault.ts";
+import { InvalidSource, ProjectionFault } from "./fault.ts";
 import { encodeKey } from "./unit.ts";
 import { storageFault } from "./storage-fault.ts";
 
@@ -44,12 +46,16 @@ interface RemoteTrigger {
   changed: Deferred.Deferred<void>;
 }
 
-const invalid = (id: StreamId, message: string, cause: unknown) =>
+const invalid = (id: StreamId, message: string, cause: InvalidReadRequest) =>
   new ProjectionFault({
     phase: "read",
-    reason: "invalid-source",
-    message: `${message}: ${id}`,
-    cause,
+    reason: new InvalidSource({ message: `${message}: ${id}`, cause }),
+  });
+
+const undecodable = (id: StreamId, message: string, cause: Schema.SchemaError) =>
+  new ProjectionFault({
+    phase: "read",
+    reason: new DecodeFault({ message: `${message}: ${id}`, cause }),
   });
 
 /** Persistent local ingestion on both hosts; process hosts also ingest and follow other owners. */
@@ -207,9 +213,10 @@ export const triggersOf = <B>(
                             (cause) =>
                               new ProjectionFault({
                                 phase: "read",
-                                reason: "invalid-source",
-                                message: `Cannot decode trigger ${id} at offset ${message.offset}`,
-                                cause,
+                                reason: new DecodeFault({
+                                  message: `Cannot decode trigger ${id} at offset ${message.offset}`,
+                                  cause,
+                                }),
                               }),
                           ),
                         );
@@ -328,7 +335,9 @@ export const triggersOf = <B>(
                     const offset = yield* Schema.decodeEffect(StreamsyOffset)(
                       result.nextOffset,
                     ).pipe(
-                      Effect.mapError((cause) => invalid(id, "Invalid trigger page cursor", cause)),
+                      Effect.mapError((cause) =>
+                        undecodable(id, "Invalid trigger page cursor", cause),
+                      ),
                     );
 
                     const found = new Set<string>();
@@ -336,7 +345,7 @@ export const triggersOf = <B>(
                     for (const message of result.messages) {
                       const event = yield* decodeFrontierMessage(decoder.decode(message.data)).pipe(
                         Effect.mapError((cause) =>
-                          invalid(id, `Cannot decode trigger page after ${from}`, cause),
+                          undecodable(id, `Cannot decode trigger page after ${from}`, cause),
                         ),
                       );
 

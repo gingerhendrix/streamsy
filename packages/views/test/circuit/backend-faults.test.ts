@@ -104,10 +104,12 @@ for (const backend of ["second SQL client", "memory on a SQL owner"] as const) {
         const failure = yield* failOnWrongBackend(Effect.asVoid(run));
         expect(failure).toMatchObject({
           phase: "checkpoint",
-          reason: "unsupported-composition",
+          reason: {
+            _tag: "UnsupportedComposition",
+            cause: { _tag: "ViewFault", message, [NonRetryable]: true },
+          },
           message,
           retryable: false,
-          cause: { _tag: "ViewFault", message, [NonRetryable]: true },
         });
         expect(yield* store.load(layoutBinding)).toEqual(saved);
         expect(yield* layoutOutput).toEqual(output);

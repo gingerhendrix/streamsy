@@ -4,7 +4,7 @@ import { Array, Effect, Option, Record } from "effect";
 import type { StreamAddress, StreamsFault } from "@streamsy/core";
 import type { Reader, Writer } from "@streamsy/core/protocol";
 import { CheckpointStore, type CheckpointRecord } from "../checkpoint-store.ts";
-import { ProjectionFault } from "../fault.ts";
+import { ProjectionFault, UnsupportedComposition } from "../fault.ts";
 import type {
   Commit,
   RetireRequest,
@@ -65,8 +65,9 @@ export const retire = <R>({ key, cleanup }: RetireRequest<R>) =>
       ? Effect.fail(
           new ProjectionFault({
             phase: "checkpoint",
-            reason: "unsupported-composition",
-            message: `The checkpoint store cannot retire ${key.id}`,
+            reason: new UnsupportedComposition({
+              message: `The checkpoint store cannot retire ${key.id}`,
+            }),
           }),
         )
       : store.retire(key).pipe(Effect.tap(() => cleanup)),
