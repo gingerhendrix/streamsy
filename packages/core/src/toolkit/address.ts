@@ -1,5 +1,6 @@
 import { Array, Data, Predicate, Record as EffectRecord, Schema } from "effect";
 import { StreamId } from "../schema/index.ts";
+import type { StartOffset } from "../protocol/options.ts";
 import { changeCodec, controlCodec } from "./state-wire.ts";
 
 /** Omit `offset` and `txid` rather than setting them to `undefined`. */
@@ -169,21 +170,24 @@ export const isUpsert = <E extends StateEvent<unknown>>(
 ): event is Extract<E, StateUpsert<unknown>> =>
   isChange(event) && event.headers.operation === "upsert";
 
-const control = (name: StateControlName, options: { readonly offset?: string }): StateControl => ({
+const control = (
+  name: StateControlName,
+  options: { readonly offset?: StartOffset },
+): StateControl => ({
   headers:
     options.offset === undefined ? { control: name } : { control: name, offset: options.offset },
 });
 
 /** A `reset` control. A reader should clear its materialized state and apply what follows. */
-export const reset = (options: { readonly offset?: string } = {}): StateControl =>
+export const reset = (options: { readonly offset?: StartOffset } = {}): StateControl =>
   control("reset", options);
 
 /** A `snapshot-start` control. The changes up to `snapshot-end` form a complete snapshot. */
-export const snapshotStart = (options: { readonly offset?: string } = {}): StateControl =>
+export const snapshotStart = (options: { readonly offset?: StartOffset } = {}): StateControl =>
   control("snapshot-start", options);
 
 /** A `snapshot-end` control. It closes the snapshot that `snapshot-start` opened. */
-export const snapshotEnd = (options: { readonly offset?: string } = {}): StateControl =>
+export const snapshotEnd = (options: { readonly offset?: StartOffset } = {}): StateControl =>
   control("snapshot-end", options);
 
 /**

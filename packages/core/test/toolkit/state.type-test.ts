@@ -2,7 +2,7 @@
 import { Array, Schema } from "effect";
 import * as DurableState from "../../src/toolkit/durable-state.ts";
 import * as StreamAddress from "../../src/toolkit/address.ts";
-import { Streamsy } from "../../src/index.ts";
+import { Offset, Streamsy } from "../../src/index.ts";
 
 const Entry = Schema.Struct({
   id: Schema.String,
@@ -116,7 +116,7 @@ const mixed: ReadonlyArray<StreamAddress.CollectionsEvent<typeof workspace.colle
   DurableState.changes(workspace, { offset: "0" }, [
     StreamAddress.reset(),
     DurableState.upsert("note", { noteId: 3, text: "v" }),
-    StreamAddress.snapshotStart({ offset: "0" }),
+    StreamAddress.snapshotStart({ offset: Offset.make("0") }),
     StreamAddress.snapshotEnd(),
   ]);
 

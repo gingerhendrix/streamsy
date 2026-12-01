@@ -2,7 +2,7 @@ import { expect, it as baseIt, layer } from "@effect/vitest";
 import { Array, Effect, Exit, Schema, Stream } from "effect";
 import * as DurableState from "../../src/toolkit/durable-state.ts";
 import * as StreamAddress from "../../src/toolkit/address.ts";
-import { Batch, MemoryStorage } from "../../src/index.ts";
+import { Batch, MemoryStorage, Offset } from "../../src/index.ts";
 import * as Streams from "../../src/toolkit/streams.ts";
 
 const Story = Schema.Struct({ id: Schema.Finite, title: Schema.String });
@@ -33,7 +33,7 @@ baseIt("decodes and encodes each State control with and without an offset", () =
 
 baseIt("builds each control with the constructors", () => {
   expect(StreamAddress.reset()).toEqual({ headers: { control: "reset" } });
-  expect(StreamAddress.snapshotStart({ offset: "9" })).toEqual({
+  expect(StreamAddress.snapshotStart({ offset: Offset.make("9") })).toEqual({
     headers: { control: "snapshot-start", offset: "9" },
   });
   expect(StreamAddress.snapshotEnd()).toEqual({ headers: { control: "snapshot-end" } });
@@ -70,7 +70,7 @@ baseIt("passes controls through DurableState.changes and stamps a missing offset
   const events = DurableState.changes(stories, { offset: "source:3" }, [
     StreamAddress.reset(),
     DurableState.upsert("story", { id: 1, title: "a" }),
-    StreamAddress.snapshotStart({ offset: "own" }),
+    StreamAddress.snapshotStart({ offset: Offset.make("own") }),
     DurableState.remove("story", 2),
   ]);
 
