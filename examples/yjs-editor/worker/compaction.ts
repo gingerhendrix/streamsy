@@ -1,4 +1,4 @@
-import { compare } from "@streamsy/core";
+import { compare, Offset } from "@streamsy/core";
 import { Commit, Projection } from "@streamsy/projection";
 import { Config, Context, Effect, Layer, Schema } from "effect";
 import * as decoding from "lib0/decoding";
@@ -27,7 +27,7 @@ const SNAPSHOT_CHUNK = 1024 * 1024;
  */
 const publishSnapshot = Effect.fn("Yjs.publishSnapshot")(function* (
   document: string,
-  previous: string | undefined,
+  previous: Offset | undefined,
 ) {
   const snapshots = yield* Snapshots;
   const updates = yield* Updates;
@@ -79,7 +79,7 @@ const publishSnapshot = Effect.fn("Yjs.publishSnapshot")(function* (
 const FoldState = Schema.Struct({
   bytes: Schema.Finite,
   pending: Schema.Finite,
-  snapshot: Schema.optionalKey(Schema.String),
+  snapshot: Schema.optionalKey(Offset),
 });
 
 /**

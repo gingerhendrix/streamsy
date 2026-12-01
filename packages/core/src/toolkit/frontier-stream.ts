@@ -11,7 +11,8 @@
  */
 import { Array, Data, Effect, Option, Record, Schema, Stream, type Context } from "effect";
 import { compare } from "../offset/index.ts";
-import { StreamId } from "../schema/index.ts";
+import { type Offset, StreamId } from "../schema/index.ts";
+import type { StartOffset } from "../protocol/options.ts";
 import { Frontier, frontier } from "./frontier.ts";
 import * as Route from "./route.ts";
 import * as StreamAddress from "./address.ts";
@@ -90,13 +91,13 @@ export const FrontierItem = Data.taggedEnum<FrontierItem>();
 /** One batch of frontier actions. Save `offset` as the frontier cursor after every item is handled. */
 export interface FrontierBatch {
   readonly items: ReadonlyArray<FrontierItem>;
-  readonly offset: string;
+  readonly offset: Offset;
   readonly upToDate: boolean;
 }
 
 export interface FollowFrontierOptions extends Omit<Streams.FollowOptions, "offset"> {
   /** The saved frontier stream cursor. Default: `-1`, a cold start. */
-  readonly from?: string;
+  readonly from?: StartOffset;
   /** Saved source cursors. Read again for each batch, so the consumer may update the map. */
   readonly cursors: ReadonlyMap<StreamId, string>;
 }

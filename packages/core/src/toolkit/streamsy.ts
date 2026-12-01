@@ -1,7 +1,7 @@
 import { Array, Context, Effect, type Function, Layer, Option, Predicate, Stream } from "effect";
 import { checkWriteOwner, storageOf, ownerOf } from "../internal/owner.ts";
 import { Storage } from "../storage/storage.ts";
-import { StreamId } from "../schema/index.ts";
+import { type Offset, StreamId } from "../schema/index.ts";
 import { ForkSourceNotFound } from "../protocol/errors.ts";
 import type { DecodeFault, StreamsFault } from "../fault.ts";
 import { StreamsReader, StreamsWriter, type Reader, type Writer } from "../protocol/tags.ts";
@@ -170,7 +170,7 @@ export interface Api<P, A, RD = never, RE = never> {
     spec: Streams.DecideSpec<A, S, B, E, R>,
   ) => Effect.Effect<
     Streams.Decided<B>,
-    Streams.ReadFailure | Streams.AppendFailure<{ expectedOffset: string }> | E,
+    Streams.ReadFailure | Streams.AppendFailure<{ expectedOffset: Offset }> | E,
     RD | RE | R
   >;
   readonly follow: (

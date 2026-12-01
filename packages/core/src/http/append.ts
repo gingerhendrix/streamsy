@@ -1,5 +1,6 @@
 import { AppendResult } from "../protocol/results.ts";
 import { isStreamsyOffset } from "../offset/index.ts";
+import type { StreamsyOffset } from "../schema/index.ts";
 import * as ProducerHeaders from "./producer-header-parser.ts";
 import type { ProducerHeaderResult } from "./producer-header-parser.ts";
 
@@ -15,7 +16,7 @@ export function parseHeaders(request: { readonly headers: Headers }):
       contentType: string | null;
       seq?: string;
       wantClose: boolean;
-      expectedOffset?: string;
+      expectedOffset?: StreamsyOffset;
       producerHeaders: ProducerHeaderResult;
     }
   | { ok: false; response: Response } {

@@ -20,6 +20,7 @@ import {
   type Declaration as ProjectionDeclaration,
 } from "./declaration.ts";
 import { ProjectionFault } from "./fault.ts";
+import { storedOffset } from "./stored-offset.ts";
 import { Transaction } from "./transaction.ts";
 import { Change, message } from "./state-table-message.ts";
 import { decodeRow, encodeRow, storedValues } from "./state-table-rows.ts";
@@ -173,7 +174,12 @@ const synchronize = <R>(
     }
 
     while (compare(state.applied_offset, tail.nextOffset) < 0) {
-      const page = yield* wire.read(address.id, { offset: state.applied_offset }).pipe(
+      const start = yield* storedOffset(state.applied_offset, {
+        phase: "read",
+        what: `The applied offset of ${address.id}`,
+      });
+
+      const page = yield* wire.read(address.id, { offset: start }).pipe(
         Effect.catchTags({
           InvalidReadRequest: (cause) =>
             new ProjectionFault({

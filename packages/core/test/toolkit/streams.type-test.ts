@@ -2,7 +2,7 @@
 import { Effect, Schema } from "effect";
 import * as StreamAddress from "../../src/toolkit/address.ts";
 import * as Streams from "../../src/toolkit/streams.ts";
-import { Streamsy } from "../../src/index.ts";
+import { Offset, Streamsy } from "../../src/index.ts";
 import type {
   AppendBaseError,
   AppendErrorFor,
@@ -43,11 +43,11 @@ const producer = { producerId: "p", producerEpoch: 0, producerSeq: 0 };
 // The error type follows the options.
 const plain = Streams.append(address, [item]);
 
-const conditional = Streams.append(address, [item], { expectedOffset: "0" });
+const conditional = Streams.append(address, [item], { expectedOffset: Offset.make("0") });
 
 const fenced = Streams.append(address, [item], { producer });
 
-const both = Streams.append(address, [item], { producer, expectedOffset: "0" });
+const both = Streams.append(address, [item], { producer, expectedOffset: Offset.make("0") });
 
 const closing = Streams.append(address, [], { close: true });
 
@@ -87,7 +87,7 @@ export const appends = [
   // @ts-expect-error an empty append always fails on the wire
   Streams.append(address, []),
   // @ts-expect-error a precondition does not make an empty append valid
-  Streams.append(address, [], { expectedOffset: "0" }),
+  Streams.append(address, [], { expectedOffset: Offset.make("0") }),
   // @ts-expect-error a plain array may be empty
   Streams.append(address, items),
   Streams.append(address, items, { close: true }),
@@ -111,7 +111,7 @@ export const service = Effect.gen(function* () {
   > = true;
 
   void validationError;
-  const appended = events.append({}, [item], { expectedOffset: "0" });
+  const appended = events.append({}, [item], { expectedOffset: Offset.make("0") });
   const conditionalService: Equal<ErrorOf<typeof appended>, Base | OffsetMismatch> = true;
   // @ts-expect-error the service append needs items too
   const empty = events.append({}, []);
@@ -161,7 +161,7 @@ export const decideErrors: Equal<ErrorOf<typeof decided>, DecideError> = true;
 
 export const decideResult: Equal<
   typeof decided,
-  Effect.Effect<Streams.Decided<string>, DecideError, StreamsReader | StreamsWriter>
+  Effect.Effect<Streams.Decided<Offset>, DecideError, StreamsReader | StreamsWriter>
 > = true;
 
 export const wrongDecision = Streams.decide(address, {

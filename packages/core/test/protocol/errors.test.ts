@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { Schema } from "effect";
-import { StreamId } from "../../src/schema/index.ts";
+import { Offset, StreamId } from "../../src/schema/index.ts";
 import {
   StreamNotFound,
   StreamGone,
@@ -29,11 +29,15 @@ check(StreamNotFound, new StreamNotFound({ id }), "Stream events was not found")
 
 check(StreamGone, new StreamGone({ id }), "Stream events was deleted");
 
-check(StreamClosed, new StreamClosed({ id, offset: "tail" }), "Stream events is closed at tail");
+check(
+  StreamClosed,
+  new StreamClosed({ id, offset: Offset.make("tail") }),
+  "Stream events is closed at tail",
+);
 
 check(
   OffsetMismatch,
-  new OffsetMismatch({ id, actual: "tail", expected: "old" }),
+  new OffsetMismatch({ id, actual: Offset.make("tail"), expected: Offset.make("old") }),
   "Stream events is at tail, not at the expected old",
 );
 

@@ -1,7 +1,7 @@
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Layer, Effect, Schedule, Schema } from "effect";
-import { OffsetMismatch, StreamId, Streamsy, MemoryStorage } from "@streamsy/core";
+import { Offset, OffsetMismatch, StreamId, Streamsy, MemoryStorage } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import { CheckpointStore, Projection } from "@streamsy/projection";
 
@@ -163,8 +163,8 @@ layer(Layer.merge(host, CheckpointStore.layerMemory))((it) => {
 
       const own = new OffsetMismatch({
         id: StreamId.make("elsewhere"),
-        expected: "a",
-        actual: "b",
+        expected: Offset.make("a"),
+        actual: Offset.make("b"),
       });
 
       let decisions = 0;

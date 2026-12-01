@@ -7,6 +7,7 @@ import { ProjectionFault } from "./fault.ts";
 import { validateOptions, type RunOptions } from "./read.ts";
 import { catchUp, progressOf, type Cycle, type Progress } from "./run.ts";
 import type { Offsets, StateValue } from "./snapshot.ts";
+import { storedOffset } from "./stored-offset.ts";
 
 export interface FollowOptions extends RunOptions {
   /** Upper bound on one wake wait; default 30000. */
@@ -42,7 +43,13 @@ const hint = Effect.fn("Projection.hint")(function* <R>(
       cause,
     });
 
-  return yield* reader.readNext(address.id, { offset, cursor }).pipe(
+  const from = yield* storedOffset(offset, {
+    phase: "read",
+    input,
+    what: `The offset of ${input}`,
+  });
+
+  return yield* reader.readNext(address.id, { offset: from, cursor }).pipe(
     Effect.tap((result) =>
       Ref.update(cursors, (current) => ({ ...current, [input]: result.cursor })),
     ),

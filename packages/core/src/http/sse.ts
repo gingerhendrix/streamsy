@@ -2,6 +2,7 @@ import type { StreamsFault } from "../fault.ts";
 import { Array, Clock, Effect, Random, Record, Stream } from "effect";
 import { HttpServerResponse } from "effect/http";
 import type { Reader } from "../protocol/tags.ts";
+import type { StartOffset } from "../protocol/options.ts";
 import type { StreamId } from "../schema/index.ts";
 import { generateCursor } from "../policy/cursor-generator.ts";
 import * as SseEvents from "./sse-event-encoder.ts";
@@ -27,7 +28,7 @@ export function sse(
   reader: Reader<StreamsFault>,
   id: StreamId,
   contentType: string,
-  offset: string,
+  offset: StartOffset,
   cursor?: string,
   deadlineMs = 60_000,
   signal?: ShutdownSignalService,
@@ -42,7 +43,7 @@ export function sse(
 
   const frames = Stream.suspend(() => {
     let initial = true;
-    let currentOffset = offset;
+    let currentOffset: StartOffset = offset;
     let currentCursor = cursor;
 
     return Stream.fromEffectRepeat(

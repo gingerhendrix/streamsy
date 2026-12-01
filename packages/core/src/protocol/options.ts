@@ -1,4 +1,12 @@
+import type { Offset } from "../schema/index.ts";
+
 export type { CreateOptions } from "../policy/options.ts";
+
+/**
+ * Where a read starts: `-1` for the start of the stream, `now` for its current tail, or an
+ * `Offset` that an earlier read or write returned.
+ */
+export type StartOffset = "-1" | "now" | Offset;
 
 export interface ProducerOptions {
   readonly producerId: string;
@@ -20,14 +28,14 @@ export interface AppendOptions {
    * means "append only if the stream is still empty". Streamsy extension to
    * the Durable Streams protocol.
    */
-  readonly expectedOffset?: string;
+  readonly expectedOffset?: Offset;
 }
 
 /** Append options for a typed address. The address supplies the body and its content type. */
 export type AppendCallOptions = Omit<AppendOptions, "data" | "contentType">;
 
 export interface ReadOptions {
-  offset?: string;
+  readonly offset?: StartOffset;
 }
 
 /**
@@ -37,6 +45,6 @@ export interface ReadOptions {
  * it; they are intentionally not part of this protocol contract.
  */
 export interface ReadNextOptions {
-  offset: string;
-  cursor?: string;
+  readonly offset: StartOffset;
+  readonly cursor?: string;
 }

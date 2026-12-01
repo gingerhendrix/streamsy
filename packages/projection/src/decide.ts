@@ -4,6 +4,7 @@ import { Streams, StreamsWriter } from "@streamsy/core/protocol";
 import type { InputMap, ItemOf } from "./batch.ts";
 import { current, type CurrentProjection } from "./current.ts";
 import type { Snapshot } from "./snapshot.ts";
+import { storedOffset } from "./stored-offset.ts";
 
 export interface DecideSpec<Inputs extends InputMap, K extends keyof Inputs, S, B, E, R> {
   /** The input to append to. Its offset in the snapshot is the CAS token. */
@@ -45,7 +46,13 @@ export const decide = Effect.fn("Projection.decide")(function* <
 
   const attempt = Effect.gen(function* () {
     const snapshot = yield* current(projection);
-    const offset = snapshot.offsets[spec.input];
+
+    const offset = yield* storedOffset(snapshot.offsets[spec.input], {
+      phase: "load",
+      input: spec.input,
+      what: `The snapshot offset of ${spec.input}`,
+    });
+
     const { value, items } = yield* spec.decide(snapshot);
 
     if (!Array.isReadonlyArrayNonEmpty(items)) {

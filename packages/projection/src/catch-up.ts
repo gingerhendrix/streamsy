@@ -1,5 +1,5 @@
 import { Array, Effect, Record, Schedule, Schema } from "effect";
-import { Offset, StreamId, compare, type Streamsy } from "@streamsy/core";
+import { Offset, StreamId, StreamsyOffset, compare, type Streamsy } from "@streamsy/core";
 import { inputEntries, type InputMap, type InputServices } from "./batch.ts";
 import { restore, type Identity } from "./checkpoint-store.ts";
 import { ProjectionFault } from "./fault.ts";
@@ -31,7 +31,8 @@ type Sources<Inputs extends InputMap> = Pick<Identity, "id"> & { readonly inputs
 
 type Checkpointed<Inputs extends InputMap, Q> = Omit<Readable<Inputs, never, Q>, "state">;
 
-const isOffset = Schema.is(Offset);
+// Projection keeps Streamsy offsets until it carries the opaque `Offset` through its own state.
+const isOffset = Schema.is(StreamsyOffset);
 
 const historyUnavailable = (input: string, message: string, cause?: unknown) =>
   new ProjectionFault({ phase: "read", reason: "history-unavailable", input, message, cause });

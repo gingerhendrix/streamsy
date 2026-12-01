@@ -1,9 +1,10 @@
-import { Clock, Effect, Option, Random } from "effect";
+import { Clock, Effect, Match, Option, Random } from "effect";
 import { HttpServerResponse } from "effect/http";
 import type { Reader } from "../protocol/tags.ts";
 import type { StreamsFault } from "../fault.ts";
 import type { StreamId } from "../schema/index.ts";
-import { isStreamsyOffset } from "../offset/index.ts";
+import { ZERO_OFFSET, isStreamsyOffset } from "../offset/index.ts";
+import type { StartOffset } from "../protocol/options.ts";
 import * as Etags from "./etag-builder.ts";
 import * as MessageBody from "./message-body-codec.ts";
 import { readQueryParser } from "./read-query-parser.ts";
@@ -32,17 +33,24 @@ const queryParser = readQueryParser(isStreamsyOffset);
 const drainReply = Effect.fn("Http.drainReply")(function* (
   reader: Reader<StreamsFault>,
   id: StreamId,
-  offset: string,
+  offset: StartOffset,
   cursor: string | undefined,
 ) {
   const head = yield* reader.head(id);
   const now = yield* Clock.currentTimeMillis;
   const random = yield* Random.next;
 
+  // A parked read has nothing after its offset; `-1` names this server's first position.
+  const nextOffset = Match.value(offset).pipe(
+    Match.when("now", () => head.nextOffset),
+    Match.when("-1", () => ZERO_OFFSET),
+    Match.orElse((at) => at),
+  );
+
   return {
     contentType: head.contentType,
     messages: [],
-    nextOffset: offset === "now" ? head.nextOffset : offset,
+    nextOffset,
     upToDate: true,
     closed: false,
     timedOut: true,
@@ -54,7 +62,7 @@ const drainReply = Effect.fn("Http.drainReply")(function* (
 const longPoll = (
   reader: Reader<StreamsFault>,
   id: StreamId,
-  offset: string,
+  offset: StartOffset,
   cursor: string | undefined,
   signal: Option.Option<ShutdownSignalService>,
 ) => {

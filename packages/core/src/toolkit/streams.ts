@@ -12,6 +12,7 @@ import {
 } from "effect";
 import { type DecodeFault, EncodeFault, isRetryableFault, type StreamsFault } from "../fault.ts";
 import { ZERO_OFFSET } from "../offset/index.ts";
+import type { Offset } from "../schema/index.ts";
 import { StreamsReader, StreamsWriter } from "../protocol/tags.ts";
 import type {
   AppendError,
@@ -30,6 +31,7 @@ import type {
   CreateOptions,
   ReadOptions,
   ReadNextOptions,
+  StartOffset,
 } from "../protocol/options.ts";
 import type {
   AppendResult,
@@ -61,7 +63,7 @@ export type RemoveFailure = RemoveError | StreamsFault;
 
 export interface Batch<A> {
   readonly items: ReadonlyArray<A>;
-  readonly nextOffset: string;
+  readonly nextOffset: Offset;
   readonly upToDate: boolean;
   readonly closed: boolean;
 }
@@ -204,13 +206,13 @@ export function read<A, RD, RE>(
 /** A folded value and the tail it was read up to. `offset` is this stream's CAS token. */
 export interface Folded<S> {
   readonly state: S;
-  readonly offset: string;
+  readonly offset: Offset;
 }
 
 /** Every item read and the tail they were read up to. */
 export interface Collected<A> {
   readonly items: ReadonlyArray<A>;
-  readonly offset: string;
+  readonly offset: Offset;
 }
 
 /**
@@ -226,7 +228,7 @@ export const fold = Effect.fn("Streams.fold")(function* <A, RD, RE, S>(
   return yield* read(address, options).pipe(
     Stream.runFold(
       // The first page always replaces this offset, so it never reaches the caller.
-      (): Folded<S> => ({ state: initial(), offset: options.offset ?? ZERO_OFFSET }),
+      (): Folded<S> => ({ state: initial(), offset: ZERO_OFFSET }),
       (folded, batch): Folded<S> => {
         let state = folded.state;
 
@@ -270,7 +272,7 @@ export interface Decision<B, A> {
 export interface Decided<B> {
   readonly value: B;
   /** The new tail after a write, or the tail that was read when there was no write. */
-  readonly offset: string;
+  readonly offset: Offset;
   readonly appended: boolean;
 }
 
@@ -285,7 +287,7 @@ export interface DecideSpec<A, S, B, E, R> {
    */
   readonly decide: (
     state: S,
-    at: { readonly offset: string },
+    at: { readonly offset: Offset },
   ) => Effect.Effect<Decision<B, NoInfer<A>>, E, R>;
   /** Retries after `OffsetMismatch`. Default: `Schedule.recurs(3)`. Nothing else is retried. */
   readonly retry?: Schedule.Schedule<unknown, OffsetMismatch>;
@@ -306,7 +308,7 @@ export const decide = Effect.fn("Streams.decide")(function* <A, RD, RE, S, B, E,
   spec: DecideSpec<A, S, B, E, R>,
 ): Effect.fn.Return<
   Decided<B>,
-  ReadFailure | AppendFailure<{ expectedOffset: string }> | E,
+  ReadFailure | AppendFailure<{ expectedOffset: Offset }> | E,
   StreamsReader | StreamsWriter | RD | RE | R
 > {
   let folded: Folded<S> | undefined;
@@ -394,7 +396,7 @@ const defaultFollowRetry = Schedule.exponential("200 millis").pipe(
 );
 
 interface FollowState {
-  readonly offset: string | undefined;
+  readonly offset: StartOffset | undefined;
   readonly live: boolean;
   /** Last `Stream-Cursor` from a live read; echoed on the next one for CDN collapsing. */
   readonly cursor: string | undefined;

@@ -1,6 +1,6 @@
 import { Effect, Option, Record, Schema } from "effect";
 import {
-  Offset,
+  StreamsyOffset,
   compare,
   type ReadMessage,
   type ReadResult,
@@ -18,6 +18,7 @@ import {
 } from "./batch.ts";
 import { decodeMessage, offsetsOf } from "@streamsy/core/internal";
 import { ProjectionFault } from "./fault.ts";
+import { storedOffset } from "./stored-offset.ts";
 import { terminalOf, type PinnedRange } from "./unit.ts";
 
 export interface RunOptions {
@@ -69,7 +70,9 @@ export const readSlice = Effect.fn("Projection.readSlice")(function* <A, R>(
       cause,
     });
 
-  if (Option.isNone(Schema.decodeOption(Offset)(from)))
+  const start = Schema.decodeOption(StreamsyOffset)(from);
+
+  if (Option.isNone(start))
     return yield* new ProjectionFault({
       phase: "load",
       reason: "invalid-record",
@@ -77,7 +80,7 @@ export const readSlice = Effect.fn("Projection.readSlice")(function* <A, R>(
       message: `Stored offset for ${input} is not a valid offset`,
     });
 
-  const result = yield* reader.read(address.id, { offset: from }).pipe(
+  const result = yield* reader.read(address.id, { offset: start.value }).pipe(
     Effect.catchTags({
       InvalidReadRequest: (cause) =>
         new ProjectionFault({
@@ -248,7 +251,13 @@ export const reproduce = Effect.fn("Projection.reproduce")(function* <A, R>(
   let last: ReadResult | undefined;
 
   while (messages.length < range.count) {
-    const page = yield* reader.read(address.id, { offset: cursor }).pipe(
+    const start = yield* storedOffset(cursor, {
+      phase: "pin",
+      input,
+      what: `The pinned offset of ${input}`,
+    });
+
+    const page = yield* reader.read(address.id, { offset: start }).pipe(
       Effect.catchTags({
         InvalidReadRequest: (cause) =>
           new ProjectionFault({

@@ -14,7 +14,7 @@ import {
 } from "../../src/protocol/errors.ts";
 import { StreamsWriter, type Writer } from "../../src/protocol/tags.ts";
 import { TransportFault, type StreamsFault } from "../../src/fault.ts";
-import { StreamId } from "../../src/schema/index.ts";
+import { Offset, StreamId } from "../../src/schema/index.ts";
 import { expiryValidationCases, invalidJson } from "../fixtures/create-validation.ts";
 
 const address = StreamAddress.json("events", { schema: Schema.Struct({ n: Schema.Finite }) });
@@ -169,11 +169,11 @@ const rejecting = (
 
 const id = StreamId.make("events");
 
-const mismatch = new OffsetMismatch({ id, expected: "a", actual: "b" });
+const mismatch = new OffsetMismatch({ id, expected: Offset.make("a"), actual: Offset.make("b") });
 
 const stale = new StaleEpoch({ id, currentEpoch: 2 });
 
-const closed = new StreamClosed({ id, offset: "a" });
+const closed = new StreamClosed({ id, offset: Offset.make("a") });
 
 const producer = { producerId: "p", producerEpoch: 1, producerSeq: 0 };
 
@@ -185,7 +185,7 @@ const answer = <A, E>(
 
 baseIt.effect("append keeps a rejection that its options make possible", () =>
   Effect.gen(function* () {
-    const conditional = Streams.append(address, [{ n: 1 }], { expectedOffset: "a" });
+    const conditional = Streams.append(address, [{ n: 1 }], { expectedOffset: Offset.make("a") });
     expect(yield* Effect.flip(answer(conditional, mismatch))).toBe(mismatch);
     const fenced = Streams.append(address, [{ n: 1 }], { producer });
     expect(yield* Effect.flip(answer(fenced, stale))).toBe(stale);
@@ -197,7 +197,7 @@ baseIt.effect("append keeps a rejection that its options make possible", () =>
 baseIt.effect("append dies on a rejection that its options rule out", () =>
   Effect.gen(function* () {
     const plain = Streams.append(address, [{ n: 1 }]);
-    const conditional = Streams.append(address, [{ n: 1 }], { expectedOffset: "a" });
+    const conditional = Streams.append(address, [{ n: 1 }], { expectedOffset: Offset.make("a") });
 
     for (const [exit, error] of [
       [yield* Effect.exit(answer(plain, mismatch)), mismatch],
@@ -426,8 +426,8 @@ layer(MemoryStorage.layerProtocol({ readLimit: 1 }))((it) => {
 
       const own = new OffsetMismatch({
         id: StreamId.make("elsewhere"),
-        expected: "a",
-        actual: "b",
+        expected: Offset.make("a"),
+        actual: Offset.make("b"),
       });
 
       let decisions = 0;

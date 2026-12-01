@@ -14,7 +14,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import * as StreamAddress from "../../src/toolkit/address.ts";
-import { MemoryStorage } from "../../src/index.ts";
+import { MemoryStorage, Offset } from "../../src/index.ts";
 import * as Streams from "../../src/toolkit/streams.ts";
 import * as Producer from "../../src/toolkit/producer.ts";
 import { DecodeFault, EncodeFault, TransportFault } from "../../src/fault.ts";
@@ -420,8 +420,10 @@ it("Producer replay keeps one item and next advances only its inert tuple", () =
         "Appended",
       );
       expect(
-        (yield* Streams.append(address, [{ n: 1 }], { producer: position, expectedOffset: "bad" }))
-          ._tag,
+        (yield* Streams.append(address, [{ n: 1 }], {
+          producer: position,
+          expectedOffset: Offset.make("bad"),
+        }))._tag,
       ).toBe("Duplicate");
       expect(Producer.next(position)).toEqual({
         producerId: "p",

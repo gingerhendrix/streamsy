@@ -1,5 +1,5 @@
 import { Record as EffectRecord, Schema } from "effect";
-import { StreamId } from "../schema/index.ts";
+import { Offset, StreamId } from "../schema/index.ts";
 
 /** Protocol rejections. Optional create reasons reflect the public HTTP wire's loss of detail. */
 export class StreamNotFound extends Schema.TaggedError<StreamNotFound>()("StreamNotFound", {
@@ -18,7 +18,7 @@ export class StreamGone extends Schema.TaggedError<StreamGone>()("StreamGone", {
 
 export class StreamClosed extends Schema.TaggedError<StreamClosed>()("StreamClosed", {
   id: StreamId,
-  offset: Schema.String,
+  offset: Offset,
 }) {
   override get message(): string {
     return `Stream ${this.id} is closed at ${this.offset}`;
@@ -27,8 +27,8 @@ export class StreamClosed extends Schema.TaggedError<StreamClosed>()("StreamClos
 
 export class OffsetMismatch extends Schema.TaggedError<OffsetMismatch>()("OffsetMismatch", {
   id: StreamId,
-  expected: Schema.String,
-  actual: Schema.String,
+  expected: Offset,
+  actual: Offset,
 }) {
   override get message(): string {
     return `Stream ${this.id} is at ${this.actual}, not at the expected ${this.expected}`;

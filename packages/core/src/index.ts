@@ -34,6 +34,7 @@ export type {
   AppendCallOptions,
   ReadOptions,
   ReadNextOptions,
+  StartOffset,
 } from "./protocol/options.ts";
 
 export type { ReadMessage, ReadResult, ReadNextResult, HeadResult } from "./protocol/results.ts";

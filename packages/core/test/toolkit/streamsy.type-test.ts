@@ -14,7 +14,7 @@ import type {
   ProducerGap,
   DecodeFault,
 } from "../../src/index.ts";
-import { Streamsy } from "../../src/index.ts";
+import { Offset, Streamsy } from "../../src/index.ts";
 import type {
   AppendResult,
   CreateResult,
@@ -76,7 +76,10 @@ const collect = api.collect(params);
 
 const append = api.append(params, [{ n: 1 }]);
 
-const conditional = api.append(params, [{ n: 1 }], { expectedOffset: "tail" });
+const conditional = api.append(params, [{ n: 1 }], { expectedOffset: Offset.make("0") });
+
+// @ts-expect-error `expectedOffset` takes an `Offset`, not any string
+export const unbrandedExpected = api.append(params, [{ n: 1 }], { expectedOffset: "tail" });
 
 const create = api.create(params);
 
@@ -86,7 +89,10 @@ const head = api.head(params);
 
 const remove = api.remove(params);
 
-const session = api.session(params, { offset: "tail" });
+const session = api.session(params, { offset: "now" });
+
+// @ts-expect-error `offset` takes `-1`, `now` or an `Offset`, not any string
+export const unbrandedStart = api.session(params, { offset: "tail" });
 
 const decide = api.decide(params, {
   initial: () => 0,
@@ -122,7 +128,7 @@ export const appendType: Equal<
 
 export const conditionalType: Equal<
   typeof conditional,
-  Effect.Effect<AppendResult, AppendFailure<{ expectedOffset: string }>, EncodeService>
+  Effect.Effect<AppendResult, AppendFailure<{ expectedOffset: Offset }>, EncodeService>
 > = true;
 
 export const createType: Equal<typeof create, Effect.Effect<CreateResult, CreateFailure>> = true;
@@ -142,7 +148,7 @@ export const decideType: Equal<
   typeof decide,
   Effect.Effect<
     Decided<number>,
-    ReadFailure | AppendFailure<{ expectedOffset: string }> | Refused,
+    ReadFailure | AppendFailure<{ expectedOffset: Offset }> | Refused,
     DecodeService | EncodeService
   >
 > = true;

@@ -1,6 +1,6 @@
 import { Array, Effect, Order as EffectOrder, Record, Stream } from "effect";
 import { SqlClient } from "effect/sql";
-import { DurableState } from "@streamsy/core";
+import { DurableState, type Offset } from "@streamsy/core";
 import { Projection, StateTable } from "@streamsy/projection";
 import { View } from "../../../src/index.ts";
 import { compilePlan } from "../../../src/relation.ts";
@@ -35,7 +35,7 @@ export const proof = Effect.fn("ViewsTest.proof")(function* (measure: Measure = 
   const customerRows = new Map<string, typeof Customer.Type>();
   const binding = circuit().at(params);
   const outputParams = { ...params, generation: binding.generation };
-  let offset: string | undefined;
+  let offset: Offset | undefined;
   const units: { name: string; billing: Billing; outputChanges: number; txids: string[] }[] = [];
 
   const check = Effect.gen(function* () {

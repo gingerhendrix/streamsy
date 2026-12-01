@@ -1,7 +1,7 @@
 import { layer } from "@effect/vitest";
 import { expect, test } from "vitest";
 import { Array, Effect, Record } from "effect";
-import { MemoryStorage, Storage, StreamId, ZERO_OFFSET } from "@streamsy/core";
+import { MemoryStorage, type Offset, Storage, StreamId, ZERO_OFFSET } from "@streamsy/core";
 import { attachOffsets, offsetsOf } from "@streamsy/core/internal";
 import { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 
@@ -18,7 +18,7 @@ layer(MemoryStorage.layerProtocol({ readLimit: 2 }))((it) => {
         data: new TextEncoder().encode("[1,2,3,4,5]"),
       });
       const stored = yield* storage.messages(id, {});
-      let cursor: string = ZERO_OFFSET;
+      let cursor: Offset = ZERO_OFFSET;
       const offsets: Array<string> = [];
 
       for (let i = 0; i < 3; i++) {

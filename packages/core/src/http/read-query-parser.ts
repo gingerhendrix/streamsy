@@ -1,13 +1,16 @@
+import type { StartOffset } from "../protocol/options.ts";
+import type { StreamsyOffset } from "../schema/index.ts";
+
 /** `websocket` is a Streamsy extension. Only a host that accepts the upgrade serves it. */
 export type HttpLiveMode = "long-poll" | "sse" | "websocket";
 
 export type ReadQueryResult =
-  | { ok: true; offset?: string; live?: HttpLiveMode; cursor?: string }
+  | { ok: true; offset?: StartOffset; live?: HttpLiveMode; cursor?: string }
   | { ok: false; response: Response };
 
-export const readQueryParser = (isValidOffset: (offset: string) => boolean) => ({
+export const readQueryParser = (isValidOffset: (offset: string) => offset is StreamsyOffset) => ({
   parse(url: URL): ReadQueryResult {
-    const offset = url.searchParams.get("offset") ?? undefined;
+    const requested = url.searchParams.get("offset") ?? undefined;
     const liveParam = url.searchParams.get("live");
     const cursor = url.searchParams.get("cursor") ?? undefined;
 
@@ -16,7 +19,15 @@ export const readQueryParser = (isValidOffset: (offset: string) => boolean) => (
         ? liveParam
         : undefined;
 
-    if (offset !== undefined && offset !== "-1" && offset !== "now" && !isValidOffset(offset)) {
+    const offset =
+      requested === undefined ||
+      requested === "-1" ||
+      requested === "now" ||
+      isValidOffset(requested)
+        ? requested
+        : null;
+
+    if (offset === null) {
       return { ok: false, response: new Response("Invalid offset format", { status: 400 }) };
     }
 

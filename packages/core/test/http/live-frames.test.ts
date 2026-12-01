@@ -16,10 +16,13 @@ import { read } from "../../src/http/read.ts";
 import { readQueryParser } from "../../src/http/read-query-parser.ts";
 import { StreamsReader, StreamsWriter } from "../../src/protocol/tags.ts";
 import { layerTest } from "../../src/testing/streams-test.ts";
-import { StreamId } from "../../src/schema/index.ts";
+import { StreamId, type StreamsyOffset } from "../../src/schema/index.ts";
 import { CURSOR_EPOCH_MS, CURSOR_INTERVAL_MS } from "../../src/policy/cursor-generator.ts";
 
-const parse = (query: string) => readQueryParser(() => true).parse(new URL(`http://x/s?${query}`));
+const parse = (query: string) =>
+  readQueryParser((_offset): _offset is StreamsyOffset => true).parse(
+    new URL(`http://x/s?${query}`),
+  );
 
 describe("live=websocket query", () => {
   it("parses websocket as a live mode", () => {

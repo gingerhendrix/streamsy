@@ -1,4 +1,5 @@
 import { Data } from "effect";
+import type { Offset } from "../schema/index.ts";
 
 /** Payload-only messages exposed by the public protocol; storage owns offsets and timestamps. */
 export interface ReadMessage {
@@ -8,13 +9,13 @@ export interface ReadMessage {
 export type CreateResult =
   | {
       readonly _tag: "Created";
-      readonly nextOffset: string;
+      readonly nextOffset: Offset;
       readonly contentType: string;
       readonly closed: boolean;
     }
   | {
       readonly _tag: "Exists";
-      readonly nextOffset: string;
+      readonly nextOffset: Offset;
       readonly contentType: string;
       readonly closed: boolean;
     };
@@ -22,14 +23,14 @@ export type CreateResult =
 export type AppendResult =
   | {
       readonly _tag: "Appended";
-      /** Tail after this write; an after-exclusive read cursor. */ readonly offset: string;
+      /** Tail after this write; an after-exclusive read cursor. */ readonly offset: Offset;
       readonly producerEpoch?: number;
       readonly producerSeq?: number;
       readonly closed: boolean;
     }
   | {
       readonly _tag: "Duplicate";
-      /** Current tail at acknowledgement, at or after the original write. */ readonly offset: string;
+      /** Current tail at acknowledgement, at or after the original write. */ readonly offset: Offset;
       readonly producerEpoch: number;
       readonly producerSeq: number;
       readonly closed: boolean;
@@ -43,7 +44,7 @@ export const AppendResult = Data.taggedEnum<AppendResult>();
 export interface ReadResult {
   readonly contentType: string;
   readonly messages: ReadonlyArray<ReadMessage>;
-  readonly nextOffset: string;
+  readonly nextOffset: Offset;
   readonly upToDate: boolean;
   readonly closed: boolean;
 }
@@ -55,7 +56,7 @@ export interface ReadNextResult extends ReadResult {
 
 export interface HeadResult {
   readonly contentType: string;
-  readonly nextOffset: string;
+  readonly nextOffset: Offset;
   readonly ttlSeconds?: number;
   readonly expiresAt?: string;
   readonly closed: boolean;

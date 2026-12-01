@@ -4,6 +4,7 @@ import {
   StreamAddress,
   Streamsy,
   ZERO_OFFSET,
+  type Offset,
   type ReadFailure,
   type AppendFailure,
   type CreateFailure,
@@ -54,7 +55,7 @@ export class WriteConflict extends Schema.TaggedError<
 /** A folded workspace and the head offset that is its CAS token. */
 export interface Materialized {
   readonly state: WorkspaceState;
-  readonly headOffset: string;
+  readonly headOffset: Offset;
 }
 
 /** A landed write: the value to answer with and the offset the browser waits for. */
@@ -142,7 +143,7 @@ export const IssueTrackerLive = Layer.effect(
 
     // A seed or a new workspace appends at the head it read, and only lands if
     // that head is still the tail.
-    const append = (workspaceId: string, change: WorkspaceChange, head: string) =>
+    const append = (workspaceId: string, change: WorkspaceChange, head: Offset) =>
       workspaces.append({ workspaceId }, workspaceEvents(workspaceId, head, [change]), {
         expectedOffset: head,
       });

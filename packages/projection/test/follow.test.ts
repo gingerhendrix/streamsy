@@ -1,5 +1,5 @@
 import { layer } from "@effect/vitest";
-import { Streamsy } from "@streamsy/core";
+import { Streamsy, ZERO_OFFSET } from "@streamsy/core";
 import { Commit } from "@streamsy/projection";
 import * as FamilyFixture from "./support/families.ts";
 import { ProjectionRetry } from "@streamsy/projection";
@@ -331,7 +331,10 @@ test("a completed wake hint echoes its cursor on the next hint for that input", 
               ? Effect.succeed({
                   contentType: "application/json",
                   messages: [],
-                  nextOffset: options.offset,
+                  nextOffset:
+                    options.offset === "-1" || options.offset === "now"
+                      ? ZERO_OFFSET
+                      : options.offset,
                   upToDate: true,
                   closed: false,
                   cursor: "cursor-1",

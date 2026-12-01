@@ -7,7 +7,7 @@ import { TestClock } from "effect/testing";
 import { StreamsReader, StreamsWriter } from "../../src/protocol/tags.ts";
 import * as Protocol from "../../src/protocol/layer.ts";
 import { touch } from "../../src/protocol/expiry.ts";
-import { StreamId, ProducerId } from "../../src/schema/index.ts";
+import { Offset, StreamId, ProducerId } from "../../src/schema/index.ts";
 import { ZERO_OFFSET, next } from "../../src/offset/index.ts";
 import { Storage } from "../../src/storage/storage.ts";
 import { StorageFault } from "../../src/fault.ts";
@@ -188,7 +188,9 @@ for (const constrained of [false, true]) {
         });
         yield* writer.create(id, { contentType: "text/plain" });
         expect(
-          yield* Effect.flip(writer.append(id, { ...appendOptions, expectedOffset: "broken" })),
+          yield* Effect.flip(
+            writer.append(id, { ...appendOptions, expectedOffset: Offset.make("broken") }),
+          ),
         ).toMatchObject({
           _tag: "OffsetMismatch",
           actual: ZERO_OFFSET,
@@ -236,7 +238,7 @@ for (const constrained of [false, true]) {
             ...appendOptions,
             data: new Uint8Array(),
             close: true,
-            expectedOffset: "stale",
+            expectedOffset: Offset.make("stale"),
           }),
         ).toMatchObject({ _tag: "Appended", closed: true });
         expect(yield* writer.remove(id)).toBeUndefined();
@@ -286,7 +288,7 @@ for (const constrained of [false, true]) {
             writer.append(id, {
               ...appendOptions,
               producer: producer(0, 2),
-              expectedOffset: "bad",
+              expectedOffset: Offset.make("bad"),
             }),
           ),
         ).toMatchObject({ _tag: "ProducerGap", expectedSeq: 0, receivedSeq: 2 });
@@ -301,7 +303,7 @@ for (const constrained of [false, true]) {
           yield* writer.append(id, {
             ...appendOptions,
             producer: producer(0, 0),
-            expectedOffset: "bad",
+            expectedOffset: Offset.make("bad"),
             contentType: "wrong",
           }),
         ).toMatchObject({ _tag: "Duplicate", producerSeq: 0 });
@@ -310,7 +312,7 @@ for (const constrained of [false, true]) {
             writer.append(id, {
               ...appendOptions,
               producer: producer(1, 1),
-              expectedOffset: "bad",
+              expectedOffset: Offset.make("bad"),
             }),
           ),
         ).toMatchObject({ _tag: "InvalidEpochSeq" });
@@ -335,7 +337,7 @@ for (const constrained of [false, true]) {
             writer.append(id, {
               ...appendOptions,
               producer: producer(0, 1),
-              expectedOffset: "bad",
+              expectedOffset: Offset.make("bad"),
             }),
           ),
         ).toMatchObject({ _tag: "StaleEpoch", currentEpoch: 1 });
@@ -935,7 +937,8 @@ it("read and readNext reject noncanonical offsets without replaying history", ()
       yield* (yield* StreamsWriter).create(id, { contentType: "text/plain", initialData: data });
       const reader = yield* StreamsReader;
 
-      for (const offset of ["zz", "0", ""]) {
+      // Opaque offsets that this server did not issue. The type system already rejects "".
+      for (const offset of [Offset.make("zz"), Offset.make("0")]) {
         expect(yield* reader.read(id, { offset }).pipe(Effect.flip)).toMatchObject({
           _tag: "InvalidReadRequest",
         });

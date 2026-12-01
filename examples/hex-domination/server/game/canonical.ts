@@ -1,4 +1,4 @@
-import { ZERO_OFFSET } from "@streamsy/core";
+import { Offset, ZERO_OFFSET } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
 import { Effect, Schema } from "effect";
 import { CommandBatch, GameEvents } from "./streams.ts";
@@ -22,5 +22,14 @@ const history = Projection.fold({
 
 export const readHistory = (gameId: string) =>
   Projection.current(history.at({ gameId })).pipe(
-    Effect.map(({ state, offsets }) => ({ commands: state, head: offsets.events || ZERO_OFFSET })),
+    Effect.flatMap(({ state, offsets }) =>
+      // Projection offsets are plain strings. The head is an append's CAS token, so decode it.
+      (offsets.events
+        ? Schema.decodeEffect(Offset)(offsets.events)
+        : Effect.succeed(ZERO_OFFSET)
+      ).pipe(
+        Effect.orDie,
+        Effect.map((head) => ({ commands: state, head })),
+      ),
+    ),
   );

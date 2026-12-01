@@ -85,7 +85,7 @@ export const read = Effect.fn("Protocol.read")(function* (
   return yield* readRecord(storage, found.value, options, readLimit);
 });
 
-function liveResult(result: ReadResult, record: StreamRecord, from: string) {
+function liveResult(result: ReadResult, record: StreamRecord, from: StreamsyOffset) {
   // A storage observer can report the tail before a subsequent message read
   // exposes it. Keep the cursor behind invisible data so a later read repairs it.
   const nextOffset =

@@ -8,7 +8,7 @@ import {
   type ReadNextResult,
   type ReadResult,
 } from "../protocol/results.ts";
-import { StreamId } from "../schema/index.ts";
+import { type Offset, StreamId } from "../schema/index.ts";
 import {
   InvalidReadRequest,
   StreamNotFound,
@@ -42,7 +42,7 @@ export interface DecodeContext {
   readonly source?: StreamId;
   /** Resolved by the remote Layer for bodyless reads lacking Content-Type. */
   readonly contentType?: string;
-  readonly expectedOffset?: string;
+  readonly expectedOffset?: Offset;
   /** The request carried a producer tuple; 204 with state decodes as Duplicate. */
   readonly producer?: boolean;
 }
