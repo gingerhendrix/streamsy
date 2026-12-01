@@ -126,8 +126,9 @@ export function replay(tx: Pending, layers: ReadonlyArray<Pending>, locate: Loca
     delete: (key) => write(replica, type, key, undefined),
   });
 
-  const at: Tx["at"] = (state, params) => {
-    const replica = locate(state, params);
+  const at: Tx["at"] = (state, ...[params]) => {
+    // A singleton State stream takes no params; its route reads none.
+    const replica = locate(state, params ?? {});
 
     const handles = Record.map(state.collections, (definition, type) =>
       handle(replica, type, String(definition.key)),

@@ -19,11 +19,17 @@ export type Collections<C extends DurableState.Collections> = {
   readonly [K in keyof C]: CollectionTx<C[K]["schema"]["Type"]>;
 };
 
+/**
+ * The params argument of `tx.at`: optional for a singleton State stream, whose codec record
+ * names no param, and required otherwise.
+ */
+export type TxParams<S extends Input> = [keyof S["paramCodecs"]] extends [never]
+  ? [params?: StreamRoute.Params<S["paramCodecs"]>]
+  : [params: StreamRoute.Params<S["paramCodecs"]>];
+
 export interface Tx {
-  readonly at: <S extends Input>(
-    state: S,
-    params: StreamRoute.Params<S["paramCodecs"]>,
-  ) => Collections<S["collections"]>;
+  /** The rows of one State stream. A singleton State stream takes no params: `tx.at(state)`. */
+  readonly at: <S extends Input>(state: S, ...params: TxParams<S>) => Collections<S["collections"]>;
 }
 
 export type Answer = Confirmation | ReadonlyArray<Confirmation> | void;

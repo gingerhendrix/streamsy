@@ -5,6 +5,7 @@ import {
   type Streamsy,
   ZERO_OFFSET,
 } from "@streamsy/core";
+import { bindDeclaration } from "@streamsy/core/internal";
 import { Streams, StreamsReader } from "@streamsy/core/protocol";
 import { View, type Input, type LocalInputChange, type LocalOutputChange } from "@streamsy/views";
 import {
@@ -256,7 +257,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
     Array.some(pending, (tx) => tx.reads.has(replica.id) && !tx.dropped.has(replica.id));
 
   const locate = (state: Input, params: ArgValues) => {
-    const address = state.at(params);
+    const address = bindDeclaration(state, params);
     const registered = replicas.get(address.id);
 
     // A replica whose follower ended stays registered for the entries that hold it
