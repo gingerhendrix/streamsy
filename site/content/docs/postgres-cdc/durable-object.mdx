@@ -1,0 +1,234 @@
+---
+title: Run in a Durable Object
+description: Host @streamsy/postgres-cdc in a Cloudflare Durable Object with CdcHost, with the measured behaviour for idle time, deploys, alarms, throughput, cost and WAL retention.
+---
+
+One Cloudflare Durable Object can run the connector over [`DurableObjectStorage`](/docs/reference/storage/durable-object-storage). The object holds the replication connection, and the open socket keeps the object in memory. `CdcHost` from `@streamsy/postgres-cdc/cloudflare` adds what the object needs around the connector: a stored start flag, a watchdog alarm, a stop that can drop the replication slot, and a status report.
+
+This host is a draft. Unit tests cover each member, a Postgres test covers the slot drop, and a CI test runs the host's lifecycle in local workerd against Postgres. The deployed lifecycle of `CdcHost` (idle time, deploys and the alarm on Cloudflare) is not measured yet. The lifecycle numbers on this page come from an earlier host in the spike that led to `CdcHost`, and the throughput numbers from a test of `CdcHost` on Cloudflare, as [Measured lifecycle](#measured-lifecycle) and [Throughput and CPU limit](#throughput-and-cpu-limit) say for each number.
+
+## Configure the Worker
+
+The connector uses `pg`, which needs the `nodejs_compat` flag. The object's class must be SQLite-backed, because `DurableObjectStorage` uses the object's SQLite database.
+
+```jsonc title="wrangler.jsonc"
+{
+  "name": "app-cdc",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "durable_objects": { "bindings": [{ "name": "CDC", "class_name": "CdcObject" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["CdcObject"] }],
+}
+```
+
+Store the connection string as a secret, for example `wrangler secret put CDC_URL`. [Set up Postgres](/docs/postgres-cdc/setup) first.
+
+## Host the connector
+
+Make one `CdcHost` in the object's constructor, call `resume` there, and call `alarm` from the object's `alarm()`:
+
+```ts
+// ---cut-start---
+import { Schema } from "effect";
+// ---cut-end---
+import type { DurableObjectState } from "@cloudflare/workers-types";
+import { Streamsy } from "@streamsy/core";
+import { PostgresCdc } from "@streamsy/postgres-cdc";
+import { CdcHost } from "@streamsy/postgres-cdc/cloudflare";
+import { DurableObjectStorage } from "@streamsy/storage/durable-object";
+import { Effect, Redacted } from "effect";
+
+// ---cut-start---
+class AppDb extends Streamsy.state<AppDb>()("App/Db", "pg/app", {
+  collections: { projects: { schema: Schema.Struct({ id: Schema.Int }), key: "id" } },
+}) {}
+// ---cut-end---
+const streams = Streamsy.group(AppDb, PostgresCdc.Slots);
+
+const slot = "app_changes_slot";
+
+interface Env {
+  readonly CDC_URL: string;
+}
+
+export class CdcObject {
+  readonly #host: CdcHost.Host;
+
+  constructor(state: DurableObjectState, env: Env) {
+    this.#host = Effect.runSync(
+      CdcHost.make({
+        storage: state.storage,
+        connector: {
+          url: Redacted.make(env.CDC_URL),
+          publication: "app_changes",
+          slot,
+          output: AppDb.singleton,
+        },
+        storageLayer: DurableObjectStorage.layer(streams, {
+          client: { storage: state.storage },
+        }),
+      }),
+    );
+    // A new instance starts the connector again when `start` set the flag.
+    void state.blockConcurrencyWhile(() => Effect.runPromise(this.#host.resume));
+  }
+
+  alarm() {
+    return Effect.runPromise(this.#host.alarm);
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    const { pathname, searchParams } = new URL(request.url);
+
+    if (request.method === "POST" && pathname === "/start")
+      await Effect.runPromise(this.#host.start);
+
+    if (request.method === "POST" && pathname === "/stop") {
+      const dropSlot = searchParams.get("drop-slot") === "1";
+
+      return Response.json(await Effect.runPromise(this.#host.stop({ dropSlot })));
+    }
+
+    return Response.json(await Effect.runPromise(this.#host.status));
+  }
+}
+```
+
+`connector` takes the [connector options](/docs/reference/postgres-cdc#postgrescdcoptions), and `storageLayer` stores the output and the slot record. The host builds `PostgresCdc.layer` from the two at each start, and `stop` drops the slot named in `connector`, on the database in `connector.url`. Pass `version` to label the deployed code, `alarmEvery` to change the alarm period, and `key` to change the storage key of the start flag. See [`CdcHost.make`](/docs/reference/postgres-cdc#cdchostmake).
+
+Route requests to one named object, for example `env.CDC.get(env.CDC.idFromName("cdc"))`. Two objects with the same slot name would compete for the slot. Check the caller before you forward a request: these routes start and stop replication, and `stop` can drop the slot.
+
+[`examples/postgres-cdc-durable-object`](https://github.com/gingerhendrix/streamsy/tree/effect/examples/postgres-cdc-durable-object) is a complete Worker with this host. It checks a bearer token on every request, and its README covers a local run, a deploy and the slot drop. The CI test in local workerd runs that Worker.
+
+## What the host does
+
+| Member   | When to call it                | What it does                                                                                                                                                   |
+| -------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `start`  | Once, from an operator request | Sets the start flag in the object's storage, arms the alarm, and builds the connector layer. It also restarts a connector in state `failed`                    |
+| `resume` | In the constructor             | Builds the connector when the flag is set. A new instance then resumes from the [slot record](/docs/postgres-cdc/run#wire-checkpoint-storage-postgrescdcslots) |
+| `alarm`  | In the object's `alarm()`      | While the flag is set, builds the connector if this instance has none, then arms the next alarm. After `stop` it does nothing                                  |
+| `stop`   | From an operator request       | Clears the flag and the alarm, and closes the connector. With `dropSlot: true` it also drops the replication slot                                              |
+| `status` | As often as you like           | Returns a `CdcHost.Report`                                                                                                                                     |
+
+The flag and the last start live under one storage key, `postgres-cdc/host` by default. The `key` option changes it. `alarmEvery` sets the time between alarms, 1 minute by default.
+
+A Durable Object has one alarm. Do not give this object another use for its alarm.
+
+`resume`, `start`, `stop`, `alarm` and `status` each run in a span named `CdcHost.resume`, `CdcHost.start` and so on. The span includes the wait for the host's lock, because one member runs at a time. The slot drop in `stop` runs in the span `PostgresCdc.dropSlot`.
+
+When the connector layer fails to build, `start`, `resume` and `alarm` log the failure and leave the flag set. The next alarm tries again. The alarm does not restart a connector in state `failed`, including one whose fiber died with a defect, because a [failure that stops the connector](/docs/postgres-cdc/recovery#failures-that-stop-the-connector) needs a change first. Call `start` after you make that change. A new instance of the object also starts a failed connector again, because the flag is still set.
+
+## Read the status
+
+`status` reads the connector's in-memory status, one storage key and the alarm time. It does not read the output stream, so its cost does not grow with the stream.
+
+```json
+{
+  "running": true,
+  "state": "streaming",
+  "generation": 1,
+  "lsn": "000000000199d538",
+  "failure": null,
+  "instance": { "startedAt": 1795963089248, "uptimeMillis": 1224, "version": null },
+  "lastStart": { "at": 1795963089262, "reason": "resume" },
+  "alarmAt": 1795963099279
+}
+```
+
+- `running` is the stored flag.
+- `state` is `stopped` when this instance has no connector. Otherwise it is the connector's [state](/docs/postgres-cdc/run#managed-layer-with-postgrescdclayer), with one addition: `waiting-for-slot` replaces `retrying` when the last failure is a `PostgresFault` whose `sqlState` is 55006, which means another connection holds the slot.
+- `generation`, `lsn` and `failure` come from the connector's status. They are `null` when the state is `stopped`.
+- `failure` is a [`PostgresCdc.Failure`](/docs/reference/postgres-cdc#postgrescdcstatus-and-postgrescdcfailure). For a `PostgresFault`, its `sqlState` holds the Postgres SQLSTATE when the server reported one.
+- When the connector's fiber dies with a defect, for example a `RangeError` from a bad option, `state` is `failed` and `failure` has `tag: "Defect"` with the defect's message. The connector's own status does not record a defect, so the host watches the fiber. `start` rebuilds the connector.
+- `instance` describes this instance of the object. `startedAt` changes when Cloudflare creates a new instance. `version` is the `version` option, a label that you set for the deployed code.
+- `lastStart` is the last time an instance built the connector, and why: `start`, `resume` or `alarm`.
+
+## Measured lifecycle
+
+The deployed lifecycle of `CdcHost` itself is not measured yet. The results in the table come from one run on 2026-11-29 of an earlier host in the spike that led to `CdcHost`. That host had the same start flag, alarm and resume, but no slot drop, and its status read the whole output stream. The run used one Durable Object on Cloudflare, compatibility date `2026-11-01`, against PlanetScale Postgres 18.7. A writer committed one row each minute.
+
+| Case                                  | Result                                                                                                                                |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Idle, no requests and no alarms       | One instance held one replication connection for 18 min 15 s, until the test ended. All 18 commits arrived                            |
+| Deploy, no alarm and no request       | The old instance kept the slot for 4 min 57 s. Nothing then created a new instance, so the connector stayed down until a request came |
+| Deploy, then a request at once        | The request reached the old instance. The old instance served requests for about 5 minutes                                            |
+| Deploy, alarm every 60 s, no requests | The old instance closed after 4 min 59 s. The alarm created the new instance 54 s later. It resumed in the same generation            |
+| Commits during a deploy               | None lost. The new instance read them from the slot                                                                                   |
+| Commit to output                      | 253 to 401 ms from `COMMIT` to a `/status` poll from a laptop, which is the round trip of one poll                                    |
+
+An open outbound socket keeps a Durable Object in memory. Cloudflare added that behaviour on [2026-06-19](https://developers.cloudflare.com/changelog/post/2026-06-19-outbound-connections-keep-dos-alive/). Local `wrangler dev` does not apply it: in a local run with the alarm off, workerd evicted the object 139 s after the last request. With the alarm on, a local object ran for 672 s with no requests.
+
+The run did not test a database with no writes. Postgres sends a keepalive on the replication connection, so the socket is probably never silent, but that is not measured.
+
+`CdcHost` itself runs in local workerd in CI, against Postgres 17 in Docker, with a 1 s alarm. These numbers come from that test, so they show the host's logic, not Cloudflare's runtime:
+
+| Case                                    | Result in local workerd                                                                                   |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `start` to `streaming`, with a snapshot | Under 1.5 s                                                                                               |
+| A new instance over the same storage    | The alarm created it before any request. It resumed in generation 1, and a row written while down arrived |
+| `stop({ dropSlot: true })`              | `{ "slot": "dropped" }`, and `pg_replication_slots` had no slot                                           |
+
+## Deploys
+
+Cloudflare keeps the old instance for about 5 minutes after a deploy. In that time:
+
+- The old code runs the connector and answers requests. A `start` or `stop` reaches the old code.
+- Alarms fire on the old instance.
+- The old instance holds the slot, so no second connector reads it.
+
+Then the old instance closes, and the connector is down until something creates the new instance. The alarm does that within one `alarmEvery` period. The new instance resumes from the slot, with no new snapshot.
+
+To see which code answers, set the `version` option, for example from an environment variable that you change at each deploy, and compare `instance.version` and `instance.startedAt` in the status.
+
+If a new connector asks for the slot while another connection still holds it, Postgres refuses with SQLSTATE 55006. The connector retries that failure on its [backoff](/docs/postgres-cdc/recovery#retries), and the status reports `waiting-for-slot` until the other connection ends. The deploy runs above did not reach this case, because the old instance released the slot before the new one asked. A local run with a second replication client on the slot did: the status was `waiting-for-slot`, then `streaming` 4 s after the other client stopped.
+
+## Throughput and CPU limit
+
+A throughput test on 2026-11-29 ran `CdcHost` on Cloudflare against PlanetScale Postgres 18.7 on a small cluster (`PS_5`). It measured how fast the object appends, not the lifecycle. Every number in this section is measured, except where it says otherwise.
+
+| Load                                        | Result                                                                       |
+| ------------------------------------------- | ---------------------------------------------------------------------------- |
+| 1 row per commit, paced at 500 commits/s    | 494.8 commits/s synced. The object caught up 0.11 s after the writer stopped |
+| 1 row per commit at 400 commits/s for 3 min | 399.4 commits/s synced, with a request to the object every 5 s               |
+| 100 rows per commit, unpaced                | 9,099 rows/s                                                                 |
+| 1,000 rows per commit at 10 commits/s       | 9,688 rows/s, kept up                                                        |
+| One 50,000-row transaction                  | 11,416 rows/s                                                                |
+| Snapshot of 57,011 rows                     | About 11,600 rows/s, 4.9 s from `start` to `streaming`                       |
+
+For single-row commits the limit was probably the small database cluster, which committed at most about 970 single-row transactions per second with no slot. When the writer stopped, the object confirmed its backlog at 1,937 commits/s. For large transactions the cost is about 0.1 ms per row.
+
+Under constant load the object restarted. At 400 commits/s for 3 minutes with no requests, the lag spiked twice, to about 21 s at most, and the instance at the end was a new one. The new instance resumed from the slot in the same generation, and no commit was lost. The same load with a `GET /status` every 5 s ran on one instance, with at most 455 ms of lag. The likely cause is the Durable Object CPU limit: an object gets 30 s of CPU, and each incoming request resets that budget, while the connector works inside one long invocation. That cause is inferred, not measured. The 60 s alarm alone did not prevent the restart.
+
+Raising `limits.cpu_ms` in the Worker config, up to 300,000 ms on Workers Paid, is the likely fix. It is not tested yet. Until it is, expect restarts under constant load. Each restart costs seconds of lag and loses nothing.
+
+## Stop and the replication slot
+
+A replication slot makes Postgres keep WAL until its consumer acknowledges it. `stop()` keeps the slot, so a later `start` resumes with no new snapshot, and Postgres keeps WAL while the connector is stopped. With `max_slot_wal_keep_size = -1`, the default, that WAL has no limit.
+
+`stop({ dropSlot: true })` drops the slot with [`PostgresCdc.dropSlot`](/docs/reference/postgres-cdc#postgrescdcdropslot), on a new connection after the connector closes. It returns `{ "slot": "dropped" }`, or `{ "slot": "absent" }` when Postgres has no slot with that name. If the old walsender still holds the slot, the drop tries again every 500 ms, up to 11 times. A failure is a `PostgresFault`. The connector is stopped by then, so call `stop({ dropSlot: true })` again.
+
+The next `start` after a drop takes a complete snapshot in the next [generation](/docs/postgres-cdc/run#restarts-generations-and-truncate).
+
+Drop the slot before you delete the Worker or the object. The host cannot drop a slot after its code is gone. Then use `SELECT pg_drop_replication_slot('app_changes_slot')`.
+
+## Cost
+
+- **Duration.** The object stays in memory while the connector runs, so Cloudflare bills its duration for the whole day. One object at 128 MB for 30 days is 30 × 86,400 s × 0.125 GB = 324,000 GB-s. Compare that with your plan's included duration.
+- **Alarms.** An alarm every 60 s is 43,200 invocations in 30 days. A longer `alarmEvery` costs fewer invocations and lengthens the gap after a deploy by the same amount.
+- **Connections.** A streaming connector holds two Postgres connections: the walsender and one SQL client.
+
+## PlanetScale Postgres
+
+- PlanetScale requires failover slots. Set `failover: true` in the connector options. It needs Postgres 17 or later.
+- Create the role with replication, for example `pscale role create <database> <branch> <name> --inherited-roles postgres --with-replication`.
+- Connect to the direct host on port 5432 with `sslmode=verify-full`. Remove `sslrootcert=system` from the connection string that `pscale` prints, because `pg` reads `sslrootcert` as a file path.
+- Set a finite `max_slot_wal_keep_size` on the cluster before you leave a slot in place for long.
+
+## Limits
+
+- **TLS host name.** On each connect, workerd logs `startTls called with unsupported expectedServerHostname option`. TLS completes. Whether the connection verifies the server's host name is not verified.
+- **Wrangler.** The measured Worker needs a `wrangler` whose workerd supports its compatibility date. `wrangler` 4.100.0 refused `2026-11-01`, and 4.169.0 ran it.
+- **One object for each slot.** The host does not stop two objects from using one slot name.
+- **Cloudflare is not in CI.** CI runs the host's lifecycle in local workerd (Miniflare) against Postgres: start, a live row, a resume through the alarm in a new instance, and a stop that drops the slot. Behaviour that only Cloudflare shows, such as deploys, eviction and CPU limits, is tested by hand, and the deployed lifecycle of `CdcHost` is not measured yet.
+- **CPU limit.** Under constant load the object restarts, probably at the CPU limit. See [Throughput and CPU limit](#throughput-and-cpu-limit).

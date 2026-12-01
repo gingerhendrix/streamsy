@@ -17,7 +17,7 @@ import {
 import type { PostgresCdcError } from "@streamsy/postgres-cdc";
 ```
 
-Install with `bun add @streamsy/postgres-cdc @streamsy/core @effect/sql-pg effect`. The package has one entry point, `.`. It needs Postgres 15 or later and is tested on Postgres 17 and Bun. For the guides, see [Postgres CDC](/docs/postgres-cdc).
+Install with `bun add @streamsy/postgres-cdc @streamsy/core @effect/sql-pg effect`. The package has two entry points: `.`, and [`./cloudflare`](#streamsypostgres-cdccloudflare) for a Durable Object host. It needs Postgres 15 or later and is tested on Postgres 17 and Bun. For the guides, see [Postgres CDC](/docs/postgres-cdc).
 
 ## Root exports
 
@@ -47,6 +47,7 @@ Install with `bun add @streamsy/postgres-cdc @streamsy/core @effect/sql-pg effec
 | `PostgresCdc.Failure`      | Type            | The last failure in a status                                               |
 | `PostgresCdc.Slots`        | State class     | The slot record stream at `postgres-cdc/slots/:slot`                       |
 | `PostgresCdc.SlotRecord`   | Schema and type | The connector's checkpoint for one slot                                    |
+| `PostgresCdc.dropSlot`     | Function        | Drop a replication slot on a new connection                                |
 
 ### `PostgresCdc.run`
 
@@ -192,18 +193,19 @@ interface Failure {
   readonly isRetryable: boolean;
   readonly tag: PostgresCdcError["_tag"];
   readonly message: string;
+  readonly sqlState?: string;
 }
 // ---cut-after---
 same<Status, PostgresCdc.Status>(true);
 same<Failure, PostgresCdc.Failure>(true);
 ```
 
-| Field        | Meaning                                                                                                                                         |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `state`      | `starting` until the first pass, then `snapshotting` or `streaming`. `retrying` after a retried failure, `failed` after one that is not retried |
-| `generation` | The generation the stream is in                                                                                                                 |
-| `lsn`        | The end LSN of the last commit the stream holds, or the snapshot's consistent point, as 16 hex digits                                           |
-| `failure`    | The last failure. `at` is epoch milliseconds, and `tag` is the error's `_tag`                                                                   |
+| Field        | Meaning                                                                                                                                                |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `state`      | `starting` until the first pass, then `snapshotting` or `streaming`. `retrying` after a retried failure, `failed` after one that is not retried        |
+| `generation` | The generation the stream is in                                                                                                                        |
+| `lsn`        | The end LSN of the last commit the stream holds, or the snapshot's consistent point, as 16 hex digits                                                  |
+| `failure`    | The last failure. `at` is epoch milliseconds, and `tag` is the error's `_tag`. `sqlState` is set when the failure is a `PostgresFault` with a SQLSTATE |
 
 The status is in memory only. A restart begins at `starting`.
 
@@ -253,6 +255,24 @@ same<typeof SlotRecord.Type, PostgresCdc.SlotRecord>(true);
 | `phase`           | `snapshotting` until the snapshot is in the stream, then `streaming`                                                           |
 | `tables`          | The published tables as sorted `schema.name` strings                                                                           |
 
+### `PostgresCdc.dropSlot`
+
+```ts
+// ---cut-start---
+import { PostgresCdc, type PostgresFault } from "@streamsy/postgres-cdc";
+import type { Effect, Redacted } from "effect";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+declare function dropSlot(
+  url: Redacted.Redacted,
+  slot: string,
+): Effect.Effect<"dropped" | "absent", PostgresFault>;
+// ---cut-after---
+same<typeof dropSlot, typeof PostgresCdc.dropSlot>(true);
+```
+
+Runs `pg_drop_replication_slot` on a new connection. `absent` when Postgres has no slot with this name. A retryable failure, such as SQLSTATE 55006 while a walsender holds the slot, is tried again every 500 ms, up to 11 times in all. It runs on any runtime that `pg` supports. Stop the connector first: Postgres does not drop an active slot.
+
 ## Errors
 
 Each error is a `Schema.TaggedError` with a `message`. Every connector error class except a retryable `PostgresFault` stops the connector. See [Failures that stop the connector](/docs/postgres-cdc/recovery#failures-that-stop-the-connector).
@@ -270,6 +290,7 @@ interface PostgresFault {
     "inspect" | "drop-slot" | "export-snapshot" | "copy" | "connect" | "stream" | "acknowledge";
   readonly message: string;
   readonly isRetryable: boolean;
+  readonly sqlState?: string;
   readonly cause?: unknown;
 }
 // ---cut-after---
@@ -278,7 +299,7 @@ same<Omit<PostgresFault, "message" | "cause">, Flat<Omit<Fields<Real.PostgresFau
 );
 ```
 
-A Postgres or driver failure. `operation` names the connector step. `message` includes the SQLSTATE when the failure has one. `isRetryable` is set where the failure is classified, by the rule in [Retries](/docs/postgres-cdc/recovery#retries).
+A Postgres or driver failure. `operation` names the connector step. `sqlState` is the Postgres SQLSTATE when the server reported one, for example `"55006"`, and `message` also includes it. `isRetryable` is set where the failure is classified, by the rule in [Retries](/docs/postgres-cdc/recovery#retries).
 
 ### `PublicationMismatch`
 
@@ -456,3 +477,78 @@ Each row in the table below is one atomic append to `options.output`. Every appe
 The connector acknowledges a commit to Postgres only after its Streamsy append succeeds. If it stops between the append and the acknowledgement, Postgres redelivers the commit after restart. Because `Stream-Seq` does not sort after the last accepted sequence, a Streamsy server rejects the redelivery with `409` and `stream-conflict-reason: sequence` (`AppendConflict` with `reason: "sequence"`), which the connector treats as a duplicate before acknowledging the commit and continuing. Any `AppendConflict` with another reason or no reason stops the connector.
 
 On replication keepalives, the connector acknowledges Postgres's WAL end only when no partial transaction is buffered and every delivered commit has been appended.
+
+## `@streamsy/postgres-cdc/cloudflare`
+
+```ts
+import { CdcHost } from "@streamsy/postgres-cdc/cloudflare";
+```
+
+A draft host for the connector in a Cloudflare Durable Object. See [Run in a Durable Object](/docs/postgres-cdc/durable-object).
+
+| Export                | Kind     | Purpose                                               |
+| --------------------- | -------- | ----------------------------------------------------- |
+| `CdcHost.make`        | Function | Make the host of one connector in one object          |
+| `CdcHost.Host`        | Type     | `resume`, `start`, `stop`, `alarm` and `status`       |
+| `CdcHost.Options`     | Type     | The options of `make`                                 |
+| `CdcHost.HostStorage` | Type     | The part of `DurableObjectStorage` that the host uses |
+| `CdcHost.Report`      | Type     | The JSON value that `status` returns                  |
+| `CdcHost.Stopped`     | Type     | The result of `stop`                                  |
+
+### `CdcHost.make`
+
+```ts
+// ---cut-start---
+import type { DurableState } from "@streamsy/core";
+import type { PostgresCdc } from "@streamsy/postgres-cdc";
+import { CdcHost } from "@streamsy/postgres-cdc/cloudflare";
+import type { Duration, Effect, Layer } from "effect";
+import { same } from "./reference-check.ts";
+type Collections = Readonly<Record<string, DurableState.Collection<any, any, never, never, any>>>;
+declare class AppDb {}
+type AppCollections = {
+  projects: DurableState.Collection<{ id: number }, { id: number }, never, never, "id">;
+};
+// ---cut-end---
+interface Options<Self, C extends Collections, E> {
+  readonly storage: CdcHost.HostStorage;
+  readonly connector: PostgresCdc.Options<Self, C>;
+  readonly storageLayer: Layer.Layer<Self | PostgresCdc.Slots, E>;
+  readonly alarmEvery?: Duration.Input;
+  readonly key?: string;
+  readonly version?: string;
+}
+
+declare function make<Self, C extends Collections, E>(
+  options: Options<Self, C, E>,
+): Effect.Effect<CdcHost.Host>;
+// ---cut-after---
+same<Options<AppDb, AppCollections, never>, CdcHost.Options<AppDb, AppCollections, never>>(true);
+same<typeof make, typeof CdcHost.make>(true);
+```
+
+`storage` is the object's `state.storage`, where the host keeps its start flag and alarm. `connector` is the connector's [options](#postgrescdcoptions). `storageLayer` provides the output declaration and `PostgresCdc.Slots`, for example `DurableObjectStorage.layer(streams, { client: { storage: state.storage } })`. The host builds `PostgresCdc.layer(connector)` over `storageLayer` at each start and closes both at `stop`, which drops `connector.slot` on `connector.url` when asked. `alarmEvery` is 1 minute by default, and `key` is `postgres-cdc/host`.
+
+### `CdcHost.Host`
+
+```ts
+// ---cut-start---
+import type { PostgresFault } from "@streamsy/postgres-cdc";
+import type { CdcHost } from "@streamsy/postgres-cdc/cloudflare";
+import type { Effect } from "effect";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+interface Host {
+  readonly resume: Effect.Effect<void>;
+  readonly start: Effect.Effect<void>;
+  readonly stop: (options?: {
+    readonly dropSlot?: boolean;
+  }) => Effect.Effect<CdcHost.Stopped, PostgresFault>;
+  readonly alarm: Effect.Effect<void>;
+  readonly status: Effect.Effect<CdcHost.Report>;
+}
+// ---cut-after---
+same<Host, CdcHost.Host>(true);
+```
+
+[What the host does](/docs/postgres-cdc/durable-object#what-the-host-does) describes each member. `Stopped` is `{ slot: "kept" | "dropped" | "absent" }`. [Read the status](/docs/postgres-cdc/durable-object#read-the-status) describes `Report`.
