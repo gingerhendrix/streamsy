@@ -7,13 +7,7 @@ import type {
 } from "@cloudflare/workers-types";
 import { Layer, Schema } from "effect";
 import { Http } from "@streamsy/core";
-import {
-  CheckpointStore,
-  Commit,
-  Projection,
-  ProjectionWakeup,
-  Transaction,
-} from "@streamsy/projection";
+import { CheckpointStore, Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
 import { StreamsyObject } from "@streamsy/serve/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import { Accepted, Source, group } from "./frontier-stream-fixtures.ts";
@@ -29,7 +23,7 @@ const projection = Projection.fold({
 });
 
 const layer = (state: DurableObjectState) =>
-  Layer.mergeAll(CheckpointStore.layer, Transaction.layer).pipe(
+  CheckpointStore.layer.pipe(
     Layer.provideMerge(DurableObjectStorage.layer(group, { client: { storage: state.storage } })),
   );
 

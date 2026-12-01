@@ -1,3 +1,4 @@
+import { failCheckpointWrites } from "./support/owner-parts.ts";
 import { layer } from "@effect/vitest";
 import { describe, expect, test } from "vitest";
 import { Effect, Layer, Schema, Stream } from "effect";
@@ -74,14 +75,10 @@ layer(host)((it) => {
     Effect.gen(function* () {
       const params = { id: "case-1" };
       const tail = yield* seed(params);
-      const store = yield* CheckpointStore;
       const bound = folded.at(params);
 
       const failed = yield* Projection.run(bound).pipe(
-        Effect.provideService(CheckpointStore, {
-          ...store,
-          compareAndSet: () => Effect.fail(failure),
-        }),
+        failCheckpointWrites("storage"),
         Effect.result,
       );
 

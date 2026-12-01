@@ -1,13 +1,7 @@
 import { type DurableState, MemoryStorage, Offset, StorageOwner, Streamsy } from "@streamsy/core";
 import { memoryEnlist } from "./memory/enlist.ts";
 import type { StreamRoute } from "@streamsy/core/protocol";
-import {
-  CheckpointStore,
-  Commit,
-  Projection,
-  ProjectionRetry,
-  Transaction,
-} from "@streamsy/projection";
+import { Commit, Projection, ProjectionRetry } from "@streamsy/projection";
 import {
   Array,
   Cause,
@@ -73,11 +67,9 @@ type LiveDefinition<C extends StreamRoute.ParamCodecs, V extends Views> = {
   readonly retry?: Schedule.Schedule<unknown>;
 };
 
-const memoryHost = Layer.mergeAll(
-  ViewBackend.layerMemory,
-  CheckpointStore.layer,
-  Transaction.layer,
-).pipe(Layer.provideMerge(MemoryStorage.layer(Streamsy.group())));
+const memoryHost = ViewBackend.layerMemory.pipe(
+  Layer.provideMerge(MemoryStorage.layer(Streamsy.group())),
+);
 
 /** Run views in a scoped follower. Open the reader outside any transaction. */
 export function live<C extends StreamRoute.ParamCodecs, const V extends Views>(
@@ -132,7 +124,7 @@ export function live<C extends StreamRoute.ParamCodecs, const V extends Views>(
         CircuitError,
         never,
         never,
-        CheckpointStore | Transaction
+        StorageOwner
       >({
         id,
         params,

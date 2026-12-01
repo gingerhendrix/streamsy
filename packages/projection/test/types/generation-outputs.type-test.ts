@@ -147,11 +147,7 @@ export const retirement = Projection.retire(process, { workspace: "one" }, { gen
 export type RetirementServices = Assert<
   Same<
     Effect.Services<typeof retirement>,
-    | Numbers
-    | Rows
-    | Accepted
-    | import("@streamsy/projection").CheckpointStore
-    | import("@streamsy/projection").Transaction
+    Numbers | Rows | Accepted | import("@streamsy/core").StorageOwner
   >
 >;
 

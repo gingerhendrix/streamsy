@@ -1,13 +1,11 @@
 import { Effect, Schema } from "effect";
 import type { SqlError } from "effect/sql";
-import { Streamsy } from "@streamsy/core";
+import { Streamsy, type StorageOwner } from "@streamsy/core";
 import {
-  CheckpointStore,
   Projection,
   ProjectionWakeup,
   StateTable,
   type StateTableBackend,
-  Transaction,
   type ProjectionFault,
 } from "@streamsy/projection";
 
@@ -77,11 +75,9 @@ export type Checks = [
     >
   >,
   Assert<Same<Effect.Services<typeof get>, StateTableBackend>>,
-  Assert<
-    Same<Effect.Services<typeof run>, Workspace | CheckpointStore | Transaction | StateTableBackend>
-  >,
+  Assert<Same<Effect.Services<typeof run>, Workspace | StorageOwner | StateTableBackend>>,
   Assert<Same<Effect.Services<typeof sync>, Workspace | StateTableBackend>>,
-  Assert<Same<Effect.Services<typeof rebuild>, Workspace | Transaction | StateTableBackend>>,
+  Assert<Same<Effect.Services<typeof rebuild>, Workspace | StorageOwner | StateTableBackend>>,
   Assert<Same<Effect.Success<typeof sync>, void>>,
   Assert<Same<Effect.Error<typeof sync>, ProjectionFault>>,
   Assert<Same<Effect.Error<typeof rebuild>, ProjectionFault>>,

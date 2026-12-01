@@ -66,8 +66,6 @@ export {
   UnsupportedComposition,
 } from "./fault.ts";
 
-export { Transaction } from "./transaction.ts";
-
 export { StateTableBackend } from "./state-table-backend.ts";
 
 export * as Commit from "./commit.ts";

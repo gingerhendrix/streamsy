@@ -19,7 +19,7 @@ import {
   Schema,
 } from "effect";
 import { SqlClient } from "effect/sql";
-import { DurableState, MemoryStorage, Streamsy, ZERO_OFFSET, StorageFault } from "@streamsy/core";
+import { DurableState, MemoryStorage, Streamsy, ZERO_OFFSET, StorageOwner } from "@streamsy/core";
 import { SqlStorage } from "@streamsy/storage";
 import { BunStorage } from "@streamsy/storage/bun";
 import {
@@ -30,7 +30,6 @@ import {
   ProjectionFault,
   StateTable,
   StateTableBackend,
-  Transaction,
 } from "@streamsy/projection";
 import { byCodePoint } from "../../src/state-table-memory.ts";
 import { Facts, Table as SumTable, Workspace, fold } from "./fold-by-key.ts";
@@ -39,6 +38,7 @@ import {
   sqlDialects,
   type SqlDialect,
 } from "../../../storage/test/dialects/support.ts";
+import { failCheckpointWrites } from "./owner-parts.ts";
 
 const TIMEOUT_MS = 60_000;
 
@@ -55,11 +55,7 @@ type Entry = DurableState.Entry<typeof Board.collections>;
 
 const group = Streamsy.group(Board, Facts, Workspace);
 
-const commits = Layer.mergeAll(
-  CheckpointStore.layer,
-  Transaction.layer,
-  StateTableBackend.layerSql,
-);
+const commits = Layer.mergeAll(CheckpointStore.layer, StateTableBackend.layerSql);
 
 const migrated = <A, E, R>(layer: Layer.Layer<A, E, R>) =>
   Layer.effectDiscard(Effect.flatMap(SqlClient.SqlClient, StateTable.migrate)).pipe(
@@ -88,7 +84,7 @@ const sqliteHost = () =>
 
 // The memory host needs no migration: its rows live in the heap of the storage owner.
 const memoryHost = () =>
-  Layer.mergeAll(CheckpointStore.layer, Transaction.layer, StateTableBackend.layerMemory).pipe(
+  Layer.mergeAll(CheckpointStore.layer, StateTableBackend.layerMemory).pipe(
     Layer.provideMerge(MemoryStorage.layer(group, { readLimit: 3 })),
   );
 
@@ -135,7 +131,7 @@ const onTarget = <A, E>(
 };
 
 const transaction = <A, E, R>(body: Effect.Effect<A, E, R>) =>
-  Effect.flatMap(Transaction, (tx) => tx.withTransaction(body));
+  Effect.flatMap(StorageOwner, (owner) => owner.withTransaction(body));
 
 const upsert = (id: string, count: number): Entry => DurableState.upsert("issue", { id, count });
 
@@ -259,19 +255,6 @@ const pages = (id: string, limit: number) =>
 
     return keys;
   });
-
-const failingCheckpoints = Effect.map(CheckpointStore, (owner) =>
-  CheckpointStore.of({
-    ...owner,
-    compareAndSet: () =>
-      Effect.fail(
-        new ProjectionFault({
-          phase: "checkpoint",
-          reason: new StorageFault({ operation: "test", message: "forced", isRetryable: true }),
-        }),
-      ),
-  }),
-);
 
 /** A key or collection each server dialect cannot store, with the fault message it gives. */
 const unstorable = {
@@ -462,7 +445,7 @@ export const registerStateTableDialects = () => {
               yield* append(id, [DurableState.snapshotStart(), upsert("b", 2), upsert("é", 3)]);
 
               const failed = yield* Projection.run(table).pipe(
-                Effect.provideService(CheckpointStore, yield* failingCheckpoints),
+                failCheckpointWrites("storage", "forced"),
                 Effect.flip,
               );
 

@@ -1,15 +1,14 @@
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Context, Deferred, Effect, Exit, Layer, Option, Ref, Schema, Scope } from "effect";
-import { MemoryStorage, Streamsy, ZERO_OFFSET } from "@streamsy/core";
 import {
-  CheckpointStore,
-  Commit,
-  Projection,
-  ProjectionFault,
-  ProjectionWakeup,
-  UnsupportedComposition,
-} from "@streamsy/projection";
+  MemoryStorage,
+  StorageFault,
+  type StorageOwner,
+  Streamsy,
+  ZERO_OFFSET,
+} from "@streamsy/core";
+import { CheckpointStore, Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
 import { CheckpointRecord, recordKey, type Loaded } from "@streamsy/projection/checkpoint";
 import { canonicalParams, encodeKey } from "../src/unit.ts";
 import { AlarmSlot } from "../../serve/src/cloudflare/alarm.ts";
@@ -25,14 +24,17 @@ import {
   output,
 } from "./support/generation-outputs.ts";
 import { layerSqlite } from "./support/sqlite.ts";
-import { currentRecords } from "./support/owner-parts.ts";
+import { currentRecords, withRecords } from "./support/owner-parts.ts";
+import { OWNER_RECORDS_LIST_UNSUPPORTED } from "@streamsy/core/internal";
 
 const host = withFamilies(layerSqlite(1), Facts, Numbers, Accepted);
 
 const numbers = (
   id: string,
   generation: number,
-  commit: typeof Commit.transaction | typeof Commit.producer = Commit.transaction,
+  commit: typeof Commit.producer extends Commit.Commit<infer A, never, infer Q>
+    ? Commit.Commit<A, never, Q | StorageOwner>
+    : never = Commit.transaction,
 ) =>
   Projection.emit({
     ...declaration,
@@ -335,26 +337,24 @@ layer(host)((it) => {
       const old = numbers("unsupported", 1);
       const next = numbers(old.id, 2);
       yield* Projection.run(old.at(params));
-      const store = yield* CheckpointStore;
+      const records = yield* currentRecords;
 
-      const unsupported = {
-        ...store,
+      // The legacy MySQL hashed-key range: the owner's records cannot list it.
+      const unsupported = withRecords({
+        ...records,
         list: () =>
           Effect.fail(
-            new ProjectionFault({
-              phase: "load",
-              reason: new UnsupportedComposition({ message: "Cannot decode hashed keys" }),
+            new StorageFault({
+              operation: OWNER_RECORDS_LIST_UNSUPPORTED,
+              message: "Cannot decode hashed keys",
+              isRetryable: false,
             }),
           ),
-      };
+      });
 
-      const wakeup = yield* ProjectionWakeup.attach(next).pipe(
-        Effect.provideService(CheckpointStore, unsupported),
-      );
+      const wakeup = yield* ProjectionWakeup.attach(next).pipe(unsupported);
 
-      expect(yield* wakeup.next.pipe(Effect.provideService(CheckpointStore, unsupported))).toEqual(
-        Option.none(),
-      );
+      expect(yield* wakeup.next.pipe(unsupported)).toEqual(Option.none());
       yield* (yield* Facts).append(params, [{ id: "c", n: 7 }]);
       yield* wakeup.run;
       expect(yield* items(params.workspace, 2)).toEqual([3, 5, 7]);
@@ -363,11 +363,7 @@ layer(host)((it) => {
         bindings: Effect.succeed([params]),
       });
 
-      expect(
-        Option.isSome(
-          yield* explicit.next.pipe(Effect.provideService(CheckpointStore, unsupported)),
-        ),
-      ).toBe(true);
+      expect(Option.isSome(yield* explicit.next.pipe(unsupported))).toBe(true);
       yield* explicit.run;
       expect(yield* items(params.workspace, 3)).toEqual([3, 5, 7]);
     }),

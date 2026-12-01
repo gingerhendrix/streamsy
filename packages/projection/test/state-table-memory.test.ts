@@ -1,14 +1,8 @@
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Array, Deferred, Effect, Fiber, Layer, Schema } from "effect";
-import { DurableState, MemoryStorage, Streamsy, ZERO_OFFSET } from "@streamsy/core";
-import {
-  CheckpointStore,
-  Projection,
-  StateTable,
-  StateTableBackend,
-  Transaction,
-} from "@streamsy/projection";
+import { DurableState, MemoryStorage, Streamsy, ZERO_OFFSET, StorageOwner } from "@streamsy/core";
+import { CheckpointStore, Projection, StateTable, StateTableBackend } from "@streamsy/projection";
 import { compareCodePoints } from "../src/state-table-memory.ts";
 
 const Row = Schema.Struct({ id: Schema.String, count: Schema.Finite });
@@ -20,11 +14,9 @@ class Board extends Streamsy.state<Board>()("StateTableMemory/Board", "state-mem
 
 const BoardTable = StateTable.define(Board);
 
-const host = Layer.mergeAll(
-  CheckpointStore.layer,
-  Transaction.layer,
-  StateTableBackend.layerMemory,
-).pipe(Layer.provideMerge(MemoryStorage.layer(Streamsy.group(Board))));
+const host = Layer.mergeAll(CheckpointStore.layer, StateTableBackend.layerMemory).pipe(
+  Layer.provideMerge(MemoryStorage.layer(Streamsy.group(Board))),
+);
 
 const params = { id: "main" };
 
@@ -54,7 +46,7 @@ const seed = Effect.gen(function* () {
 });
 
 const inTransaction = <A, E, R>(body: Effect.Effect<A, E, R>) =>
-  Effect.flatMap(Transaction, (tx) => tx.withTransaction(body));
+  Effect.flatMap(StorageOwner, (owner) => owner.withTransaction(body));
 
 layer(host, { buildPerTest: true })((it) => {
   it.effect("a read outside a suspended unit sees committed rows, then the commit", () =>

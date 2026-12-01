@@ -4,13 +4,7 @@ import { SqlClient } from "effect/sql";
 import { Streamsy } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
-import {
-  CheckpointStore,
-  Projection,
-  StateTable,
-  StateTableBackend,
-  Transaction,
-} from "@streamsy/projection";
+import { CheckpointStore, Projection, StateTable, StateTableBackend } from "@streamsy/projection";
 import { Facts, Workspace, Table, sums } from "./fold-by-key.ts";
 
 interface Env {
@@ -33,11 +27,7 @@ export class FoldObject {
   }
 
   fetch(): Promise<Response> {
-    const local = Layer.mergeAll(
-      CheckpointStore.layer,
-      Transaction.layer,
-      StateTableBackend.layerSql,
-    ).pipe(
+    const local = Layer.mergeAll(CheckpointStore.layer, StateTableBackend.layerSql).pipe(
       Layer.provideMerge(
         DurableObjectStorage.layerProtocol({
           client: { storage: this.#ctx.storage },

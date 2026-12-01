@@ -7,13 +7,7 @@ import type {
 import { Effect, Layer, Option, Schema } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { DurableState, Offset, StorageFault, Streamsy, ZERO_OFFSET } from "@streamsy/core";
-import {
-  CheckpointStore,
-  Commit,
-  Projection,
-  ProjectionWakeup,
-  Transaction,
-} from "@streamsy/projection";
+import { CheckpointStore, Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
 import { StreamsyObject } from "@streamsy/serve/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import { SqlClient } from "effect/sql";
@@ -60,12 +54,7 @@ const initialise = Layer.effectDiscard(
 );
 
 const layer = (state: DurableObjectState) =>
-  Layer.mergeAll(
-    initialise,
-    CheckpointStore.layer,
-    Transaction.layer,
-    Projection.Registry.layer,
-  ).pipe(
+  Layer.mergeAll(initialise, CheckpointStore.layer, Projection.Registry.layer).pipe(
     Layer.provideMerge(
       DurableObjectStorage.layer(Streamsy.group(Files, Frontier), {
         client: { storage: state.storage },

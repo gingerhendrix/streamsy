@@ -1,14 +1,10 @@
 import { Commit } from "@streamsy/projection";
 import * as FamilyFixture from "./families.ts";
 import { Array, Effect, Schema, Stream } from "effect";
-import { Batch, StreamAddress, StorageFault } from "@streamsy/core";
+import { Batch, StreamAddress, type StorageOwner } from "@streamsy/core";
 import { Streams, type StreamsReader, type StreamsWriter } from "@streamsy/core/protocol";
-import {
-  CheckpointStore,
-  Projection,
-  ProjectionFault,
-  type Transaction,
-} from "@streamsy/projection";
+import { CheckpointStore, Projection } from "@streamsy/projection";
+import { failCheckpointWrites } from "./owner-parts.ts";
 
 export const input = FamilyFixture.json("projection-input", { schema: Schema.Finite });
 
@@ -30,7 +26,7 @@ export const positives = Projection.process({
 
 export type Services =
   | CheckpointStore
-  | Transaction
+  | StorageOwner
   | import("@streamsy/core").Streamsy.Wildcard
   | StreamsReader
   | StreamsWriter;
@@ -54,29 +50,10 @@ export const inspect = Effect.gen(function* () {
 });
 
 /** Fault injected after the handler's real append, at the checkpoint save. */
-export const failAtSave = Effect.gen(function* () {
-  const owner = yield* CheckpointStore;
-
-  const failing = CheckpointStore.of({
-    ...owner,
-    compareAndSet: () =>
-      Effect.fail(
-        new ProjectionFault({
-          phase: "checkpoint",
-          reason: new StorageFault({
-            operation: "test",
-            message: "after-handler",
-            isRetryable: true,
-          }),
-        }),
-      ),
-  });
-
-  return yield* Projection.run(positives).pipe(
-    Effect.provideService(CheckpointStore, failing),
-    Effect.result,
-  );
-});
+export const failAtSave = Projection.run(positives).pipe(
+  failCheckpointWrites("storage", "after-handler"),
+  Effect.result,
+);
 
 /** Same composition scenario on Bun SQLite and local Durable Object SQLite. */
 export const composition = Effect.gen(function* () {

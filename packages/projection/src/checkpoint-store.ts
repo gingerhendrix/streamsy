@@ -183,30 +183,76 @@ const isUnlistable = (fault: ProjectionFault) =>
  */
 const OWNER_RECORD_CONFLICT = "records.conflict";
 
-/** The load that `loadLatest` uses for a store, keyed by its `load` like the owner metadata. */
+/** The load that `loadLatest` uses for a store, keyed by its `load`. */
 const latestLoads = new WeakMap<CheckpointStoreApi["load"], CheckpointStoreApi["load"]>();
 
 /**
- * The storage owner of a checkpoint store built by `CheckpointStore.layer`, kept on its
- * `load` under a shared symbol, so copies of this module agree. A wrapper that replaces
- * `load` drops it. Bridge until `Commit.transaction` reads checkpoints through the owner.
+ * The owner whose records hold a store built on a storage owner, keyed by the store's
+ * `load` like `latestLoads`. Only `Commit.producer` reads it, to create a missing output
+ * on that owner.
  */
-const CheckpointOwner = Symbol.for("@streamsy/projection/internal/CheckpointOwner");
+const storeOwners = new WeakMap<CheckpointStoreApi["load"], OwnerId>();
 
-/** The owner whose records hold this store's checkpoints, if it has one. */
-export const checkpointOwner = (store: CheckpointStoreApi): OwnerId | undefined => {
-  const owner: unknown = Predicate.hasProperty(store.load, CheckpointOwner)
-    ? store.load[CheckpointOwner]
-    : undefined;
-
-  // SAFETY: only CheckpointStore.layer writes this property, with the owner's id.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: the shared symbol holds an OwnerId.
-  return owner as OwnerId | undefined;
-};
+/** The storage owner whose records hold this store's checkpoints, if it has one. */
+export const checkpointOwner = (store: CheckpointStoreApi): OwnerId | undefined =>
+  storeOwners.get(store.load);
 
 /** Load the latest committed record in a transaction whose snapshot can be older. */
 export const loadLatest = (store: CheckpointStoreApi, key: ProjectionKey) =>
   (latestLoads.get(store.load) ?? store.load)(key);
+
+/** One checkpoint store for each owner value, so the store's `load` keeps its identity. */
+const ownerStores = new WeakMap<typeof StorageOwner.Service, CheckpointStoreApi>();
+
+/**
+ * The checkpoints on a storage owner's records, in its transaction. `Commit.transaction`
+ * and `CheckpointStore.layer` both use it, so they share one place on the owner.
+ */
+export const ownerCheckpoints = (owner: typeof StorageOwner.Service): CheckpointStoreApi => {
+  const cached = ownerStores.get(owner);
+
+  if (cached !== undefined) return cached;
+  const { records } = ownerParts(owner);
+
+  const checkpoints = fromStore({
+    list: (prefix) =>
+      records.list(prefix).pipe(
+        Effect.mapError(
+          (cause) =>
+            new ProjectionFault({
+              phase: "load",
+              reason:
+                cause.operation === OWNER_RECORDS_LIST_UNSUPPORTED
+                  ? new UnsupportedComposition({ message: cause.message, cause })
+                  : cause,
+            }),
+        ),
+      ),
+    read: (key) => records.read(key).pipe(Effect.mapError(storageFailure("load"))),
+    write: (key, value) =>
+      records.write(key, value).pipe(
+        Effect.mapError((cause) =>
+          cause.operation === OWNER_RECORD_CONFLICT
+            ? new ProjectionFault({
+                phase: "checkpoint",
+                reason: new TokenConflict({
+                  message:
+                    "A second writer on the same key likely created the checkpoint first. Use one writer per key: the follower or one run at a time.",
+                  cause,
+                }),
+              })
+            : storageFailure("checkpoint")(cause),
+        ),
+      ),
+    remove: (key) => records.remove(key).pipe(Effect.mapError(storageFailure("checkpoint"))),
+    withTransaction: inOwnerTransaction(owner),
+  });
+
+  storeOwners.set(checkpoints.load, owner.id);
+  ownerStores.set(owner, checkpoints);
+
+  return checkpoints;
+};
 
 type EncodedEntries = ReadonlyArray<readonly [key: string, encoded: string]>;
 
@@ -220,51 +266,7 @@ export class CheckpointStore extends Context.Service<CheckpointStore, Checkpoint
    */
   static readonly layer: Layer.Layer<CheckpointStore, never, StorageOwner> = Layer.effect(
     this,
-    Effect.gen(function* () {
-      const boundary = yield* StorageOwner;
-      const { records } = ownerParts(boundary);
-
-      const checkpoints = fromStore({
-        list: (prefix) =>
-          records.list(prefix).pipe(
-            Effect.mapError(
-              (cause) =>
-                new ProjectionFault({
-                  phase: "load",
-                  reason:
-                    cause.operation === OWNER_RECORDS_LIST_UNSUPPORTED
-                      ? new UnsupportedComposition({ message: cause.message, cause })
-                      : cause,
-                }),
-            ),
-          ),
-        read: (key) => records.read(key).pipe(Effect.mapError(storageFailure("load"))),
-        write: (key, value) =>
-          records.write(key, value).pipe(
-            Effect.mapError((cause) =>
-              cause.operation === OWNER_RECORD_CONFLICT
-                ? new ProjectionFault({
-                    phase: "checkpoint",
-                    reason: new TokenConflict({
-                      message:
-                        "A second writer on the same key likely created the checkpoint first. Use one writer per key: the follower or one run at a time.",
-                      cause,
-                    }),
-                  })
-                : storageFailure("checkpoint")(cause),
-            ),
-          ),
-        remove: (key) => records.remove(key).pipe(Effect.mapError(storageFailure("checkpoint"))),
-        withTransaction: inOwnerTransaction(boundary),
-      });
-
-      Object.defineProperty(checkpoints.load, CheckpointOwner, {
-        value: boundary.id,
-        enumerable: false,
-      });
-
-      return checkpoints;
-    }),
+    Effect.map(StorageOwner, ownerCheckpoints),
   );
   /** An independent store for rebuilt values and tests. It shares no owner with streams. */
   static readonly layerMemory = Layer.effect(

@@ -1,5 +1,5 @@
 import { it as baseIt, layer } from "@effect/vitest";
-import { Commit, Transaction } from "@streamsy/projection";
+import { Commit } from "@streamsy/projection";
 import { Protocol } from "@streamsy/core/protocol";
 import { expect } from "vitest";
 import { Array, Context, Deferred, Effect, Fiber, Layer, Option, Schema, Stream } from "effect";
@@ -21,7 +21,7 @@ class Output extends Streamsy.json<Output>()("OwnerComposition/Output", "sqlite/
 
 const memory = memoryHost();
 
-const sqlite = Layer.mergeAll(CheckpointStore.layer, Transaction.layer).pipe(
+const sqlite = CheckpointStore.layer.pipe(
   Layer.provideMerge(BunStorage.layerProtocol({ client: { filename: ":memory:" } })),
 );
 

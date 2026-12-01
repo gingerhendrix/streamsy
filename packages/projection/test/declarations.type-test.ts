@@ -1,13 +1,12 @@
 import { Commit } from "@streamsy/projection";
 import { Protocol } from "@streamsy/core/protocol";
 import { Layer, Effect, Schema, Stream } from "effect";
-import { Streamsy, StreamAddress, MemoryStorage } from "@streamsy/core";
+import { Streamsy, StreamAddress, MemoryStorage, type StorageOwner } from "@streamsy/core";
 import { type StreamsReader, type StreamsWriter } from "@streamsy/core/protocol";
 import {
   CheckpointStore,
   Projection,
   StateTable,
-  Transaction,
   type ProjectionFault,
 } from "@streamsy/projection";
 
@@ -184,7 +183,7 @@ export type Checks = [
   Assert<Same<ElementOf<typeof namedFollow>["state"], undefined>>,
   Assert<Same<Effect.Services<typeof foldedRead>, CheckpointStore>>,
   Assert<Same<Extract<keyof typeof statefulOutputs, "state">, never>>,
-  Assert<Same<Effect.Services<typeof processRun>, Input | Transaction | CheckpointStore>>,
+  Assert<Same<Effect.Services<typeof processRun>, Input | StorageOwner>>,
   Assert<Same<Effect.Services<typeof namedRun>, Input | Other | Result | CheckpointStore>>,
   Assert<Same<StreamServices<typeof namedFollow>, Input | Other | Result | CheckpointStore>>,
   Assert<Same<Extract<Effect.Services<typeof namedRun>, StreamsReader | StreamsWriter>, never>>,
@@ -202,7 +201,7 @@ const missing = Effect.gen(function* () {
 
 // oxlint-disable effecttsgo/missing-effect-context -- This negative test deliberately omits Result.
 // @ts-expect-error the declared output stream must be provided.
-const incomplete: Effect.Effect<unknown, ProjectionFault, CheckpointStore | Transaction> = missing;
+const incomplete: Effect.Effect<unknown, ProjectionFault, StorageOwner> = missing;
 
 void incomplete;
 

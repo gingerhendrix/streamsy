@@ -2,8 +2,8 @@ import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Array, Effect, Exit, Layer, Option, Order, Result } from "effect";
 import { SqlClient } from "effect/sql";
-import { MemoryStorage, Streamsy } from "@streamsy/core";
-import { CheckpointStore, Commit, Projection, Transaction } from "@streamsy/projection";
+import { MemoryStorage, StorageOwner, Streamsy } from "@streamsy/core";
+import { CheckpointStore, Commit, Projection } from "@streamsy/projection";
 import { BunStorage } from "@streamsy/storage/bun";
 import { recordKey, type CheckpointRecord } from "@streamsy/projection/checkpoint";
 import { currentOwner } from "./support/owner-parts.ts";
@@ -70,11 +70,11 @@ layer(CheckpointStore.layerMemory)((it) => {
   );
 
   it.effect(
-    "standalone memory checkpoints compare tokens and keep state without a Transaction",
+    "standalone memory checkpoints compare tokens and keep state without a StorageOwner",
     () =>
       Effect.gen(function* () {
         const store = yield* CheckpointStore;
-        expect(Option.isNone(yield* Effect.serviceOption(Transaction))).toBe(true);
+        expect(Option.isNone(yield* Effect.serviceOption(StorageOwner))).toBe(true);
         expect(yield* store.load(key)).toEqual({ record: Option.none(), token: "0" });
 
         const results = yield* Effect.all(
@@ -105,7 +105,7 @@ layer(CheckpointStore.layerMemory)((it) => {
   );
 });
 
-const sqlite = Layer.mergeAll(CheckpointStore.layer, Transaction.layer).pipe(
+const sqlite = CheckpointStore.layer.pipe(
   Layer.provideMerge(BunStorage.layer(Streamsy.group(), { client: { filename: ":memory:" } })),
 );
 
@@ -113,12 +113,10 @@ layer(sqlite)((it) => {
   it.effect("SQL owner checkpoints join the owner transaction and roll back as one row", () =>
     Effect.gen(function* () {
       const store = yield* CheckpointStore;
-      const transaction = yield* Transaction;
       const boundary = yield* currentOwner;
-      expect(transaction.owner).toBe(boundary.id);
       const client = yield* SqlClient.SqlClient;
 
-      const failed = yield* transaction
+      const failed = yield* boundary
         .withTransaction(
           Effect.gen(function* () {
             yield* store.compareAndSet(key, "0", record);
@@ -158,7 +156,6 @@ layer(CheckpointStore.layer.pipe(Layer.provideMerge(MemoryStorage.layer(Streamsy
         expect(Result.isFailure(failed)).toBe(true);
         expect((yield* store.load(key)).token).toBe("0");
         expect(yield* store.compareAndSet(key, "0", record)).toBe("1");
-        expect(Option.isNone(yield* Effect.serviceOption(Transaction))).toBe(true);
       }),
     );
   },

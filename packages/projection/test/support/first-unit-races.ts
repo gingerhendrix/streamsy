@@ -18,13 +18,7 @@ import { Streamsy, StorageFault } from "@streamsy/core";
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
 import { recordKey } from "@streamsy/projection/checkpoint";
 import { SqlStorage } from "@streamsy/storage";
-import {
-  CheckpointStore,
-  Commit,
-  Projection,
-  ProjectionFault,
-  Transaction,
-} from "@streamsy/projection";
+import { CheckpointStore, Commit, Projection, ProjectionFault } from "@streamsy/projection";
 import {
   freshDatabase,
   holdStatements,
@@ -52,7 +46,7 @@ class Output extends Streamsy.json<Output>()(
 const group = Streamsy.group(Source, Output);
 
 const hostLayer = (dialect: (typeof sqlDialects)["pg" | "mysql"], url: string) =>
-  Layer.mergeAll(CheckpointStore.layer, Transaction.layer).pipe(
+  CheckpointStore.layer.pipe(
     Layer.provideMerge(
       SqlStorage.layer(group, { client: dialect.client(url, { maxConnections: 1 }) }),
     ),

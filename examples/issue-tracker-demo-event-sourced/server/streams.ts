@@ -1,6 +1,6 @@
 import { Streamsy } from "@streamsy/core";
 import { Comment, Issue, Project } from "@streamsy/issue-tracker-demo-contract/state-schema";
-import { CheckpointStore, StateTable, StateTableBackend, Transaction } from "@streamsy/projection";
+import { CheckpointStore, StateTable, StateTableBackend } from "@streamsy/projection";
 import { BunStorage } from "@streamsy/storage/bun";
 import { Effect, Layer, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
@@ -49,14 +49,14 @@ export const streams = Streamsy.group(WorkspaceEvents, Workspaces, WorkspaceRegi
  * SQLite in `ISSUE_TRACKER_DB` when it is set, otherwise an in-memory SQLite
  * database. The read model reads its rows back from a `StateTable`.
  * `StateTableBackend.layerSql` keeps those rows in the same database.
- * `CheckpointStore.layer` and `Transaction.layer` keep the projection
+ * `CheckpointStore.layer` and `Commit.transaction` keep the projection
  * checkpoints on the same owner, so a checkpoint and the State rows it wrote
  * commit together, and a restart with a database path resumes each projection
  * where it stopped.
  */
 export const StorageLive = Layer.unwrap(
   Effect.map(ServerConfig, ({ databasePath }) =>
-    Layer.mergeAll(CheckpointStore.layer, Transaction.layer).pipe(
+    CheckpointStore.layer.pipe(
       Layer.provideMerge(storage(Option.getOrElse(databasePath, () => ":memory:"))),
     ),
   ),

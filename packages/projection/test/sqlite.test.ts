@@ -1,5 +1,4 @@
-import { StorageFault } from "@streamsy/core";
-import { Commit, Transaction } from "@streamsy/projection";
+import { Commit } from "@streamsy/projection";
 import { Database } from "bun:sqlite";
 import { recordKey } from "@streamsy/projection/checkpoint";
 import * as FamilyFixture from "./support/families.ts";
@@ -10,11 +9,12 @@ import { FileSystem, Path, Deferred, Effect, Exit, Fiber, Layer, Option, Schema 
 import { SqlClient } from "effect/sql";
 import { Streams } from "@streamsy/core/protocol";
 import { BunStorage } from "@streamsy/storage/bun";
-import { CheckpointStore, Projection, ProjectionFault } from "@streamsy/projection";
+import { CheckpointStore, Projection } from "@streamsy/projection";
 import { composition, initialize, input, inspect, positives } from "./support/scenarios.ts";
+import { failCheckpointWrites } from "./support/owner-parts.ts";
 
 const protocolHost = (filename: string, readLimit = 1000) =>
-  Layer.mergeAll(CheckpointStore.layer, Transaction.layer).pipe(
+  CheckpointStore.layer.pipe(
     Layer.provideMerge(BunStorage.layerProtocol({ client: { filename }, readLimit })),
   );
 
@@ -75,19 +75,8 @@ layer(BunServices.layer, { excludeTestServices: true })((it) => {
 
             const owner = yield* CheckpointStore;
 
-            const failing = CheckpointStore.of({
-              ...owner,
-              compareAndSet: () =>
-                Effect.fail(
-                  new ProjectionFault({
-                    phase: "checkpoint",
-                    reason: new StorageFault({ operation: "test", message: "", isRetryable: true }),
-                  }),
-                ),
-            });
-
             const failed = yield* Projection.run(projection).pipe(
-              Effect.provideService(CheckpointStore, failing),
+              failCheckpointWrites("storage"),
               Effect.result,
             );
 
@@ -189,9 +178,9 @@ layer(BunServices.layer, { excludeTestServices: true })((it) => {
       import { Layer, ManagedRuntime, Option } from "effect";
       import { Streams } from "@streamsy/core/protocol";
       import { BunStorage } from "@streamsy/storage/bun";
-      import { CheckpointStore, Projection, Transaction } from "./src/index.ts";
+      import { CheckpointStore, Projection } from "./src/index.ts";
       import { input, inspect, positives } from "./test/support/scenarios.ts";
-      const host = Layer.mergeAll(CheckpointStore.layer, Transaction.layer).pipe(
+      const host = CheckpointStore.layer.pipe(
         Layer.provideMerge(BunStorage.layerProtocol({ client: { filename: Bun.argv.at(-1) } })),
       );
       const runtime = ManagedRuntime.make(FamilyFixture.withFamilies(host));

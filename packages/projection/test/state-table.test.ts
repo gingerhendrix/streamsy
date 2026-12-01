@@ -2,20 +2,14 @@ import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Array, Effect, Exit, Layer, Option, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
-import { Batch, DurableState, Offset, Streamsy, ZERO_OFFSET, StorageFault } from "@streamsy/core";
+import { Batch, DurableState, Offset, Streamsy, ZERO_OFFSET, StorageOwner } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import { bindingOf } from "../src/runner.ts";
 import { Change, message } from "../src/state-table-message.ts";
-import {
-  CheckpointStore,
-  Commit,
-  Projection,
-  ProjectionFault,
-  StateTable,
-  Transaction,
-} from "@streamsy/projection";
+import { CheckpointStore, Commit, Projection, StateTable } from "@streamsy/projection";
 import { layerSqlite } from "./support/sqlite.ts";
 import { eventually } from "./support/eventually.ts";
+import { failCheckpointWrites } from "./support/owner-parts.ts";
 
 const Row = Schema.Struct({ id: Schema.String, count: Schema.Finite });
 
@@ -66,7 +60,7 @@ const host = () => {
 };
 
 const transaction = <A, E, R>(body: Effect.Effect<A, E, R>) =>
-  Effect.flatMap(Transaction, (tx) => tx.withTransaction(body));
+  Effect.flatMap(StorageOwner, (owner) => owner.withTransaction(body));
 
 const upsert = (id: string, count: number): Entry => DurableState.upsert("issue", { id, count });
 
@@ -500,18 +494,10 @@ layer(host())((it) => {
       expect(yield* store.load(table)).toEqual(checkpoint);
       yield* sql.unsafe("DROP TRIGGER fail_state_row");
 
-      const failure = new ProjectionFault({
-        phase: "checkpoint",
-        reason: new StorageFault({ operation: "test", message: "save failed", isRetryable: true }),
-      });
-
       expect(
         Exit.isFailure(
           yield* Projection.run(table).pipe(
-            Effect.provideService(CheckpointStore, {
-              ...store,
-              compareAndSet: () => Effect.fail(failure),
-            }),
+            failCheckpointWrites("storage", "save failed"),
             Effect.exit,
           ),
         ),

@@ -1,6 +1,6 @@
 import { BunServices } from "@effect/platform-bun";
 import { layer } from "@effect/vitest";
-import { Commit, Transaction } from "@streamsy/projection";
+import { Commit } from "@streamsy/projection";
 import * as FamilyFixture from "./support/families.ts";
 import { expect } from "vitest";
 import { Array, Effect, FileSystem, Path, Layer, Option, Schema } from "effect";
@@ -39,7 +39,7 @@ const tailOf = (address: StreamAddress.StreamAddress<unknown, unknown, unknown>)
 
 const sqlite = (filename = ":memory:") =>
   FamilyFixture.withFamilies(
-    Layer.mergeAll(CheckpointStore.layer, Transaction.layer).pipe(
+    CheckpointStore.layer.pipe(
       Layer.provideMerge(BunStorage.layerProtocol({ client: { filename } })),
     ),
   );

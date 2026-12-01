@@ -17,13 +17,7 @@ import { SqlClient, Statement } from "effect/sql";
 import { Streamsy, StorageOwner } from "@streamsy/core";
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
 import { SqlStorage } from "@streamsy/storage";
-import {
-  CheckpointStore,
-  Commit,
-  Projection,
-  ProjectionWakeup,
-  Transaction,
-} from "@streamsy/projection";
+import { CheckpointStore, Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
 import {
   type ClientOptions,
   forkWaiting,
@@ -103,7 +97,7 @@ const url = dialect.url;
 const group = Streamsy.group(Source, Output, LongSource);
 
 const projectionLayers = (database: string, options?: ClientOptions) =>
-  Layer.mergeAll(CheckpointStore.layer, Transaction.layer).pipe(
+  CheckpointStore.layer.pipe(
     Layer.provideMerge(SqlStorage.layer(group, { client: dialect.client(database, options) })),
   );
 

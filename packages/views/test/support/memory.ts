@@ -1,5 +1,5 @@
 import { MemoryStorage, Streamsy } from "@streamsy/core";
-import { CheckpointStore, StateTable, StateTableBackend, Transaction } from "@streamsy/projection";
+import { CheckpointStore, StateTable, StateTableBackend } from "@streamsy/projection";
 import { Array, Effect, Layer, Option, Order } from "effect";
 import { SqlClient } from "effect/sql";
 import type { Backend } from "../../src/backend.ts";
@@ -19,7 +19,6 @@ export const memoryHost = <const Keys extends readonly Streamsy.Any[]>(
 ) =>
   Layer.mergeAll(
     CheckpointStore.layer,
-    Transaction.layer,
     ViewBackend.layerMemory,
     StateTableBackend.layerMemory,
   ).pipe(Layer.provideMerge(MemoryStorage.layer(group, { readLimit: 200 })));

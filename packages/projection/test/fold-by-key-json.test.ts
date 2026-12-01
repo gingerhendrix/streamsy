@@ -2,9 +2,9 @@ import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Effect, Layer, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { Streamsy } from "@streamsy/core";
+import { Streamsy, StorageOwner } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
-import { Commit, FoldByKey, Projection, StateTable, Transaction } from "@streamsy/projection";
+import { Commit, FoldByKey, Projection, StateTable } from "@streamsy/projection";
 import { layerSqlite } from "./support/sqlite.ts";
 
 class Facts extends Streamsy.json<Facts>()("FoldJson/Facts", "fold-json-facts", {
@@ -74,7 +74,7 @@ layer(host)((it) => {
         yield* source.append({}, [0]);
         yield* Projection.run(binding);
         expect((yield* stream.collect(values)).items).toHaveLength(2);
-        yield* Effect.flatMap(Transaction, (tx) => tx.withTransaction(table.sync()));
+        yield* Effect.flatMap(StorageOwner, (owner) => owner.withTransaction(table.sync()));
         expect((yield* table.get("count", "a")).value).toEqual({ id: "a", count: 5, date });
         const sql = yield* SqlClient.SqlClient;
         expect(

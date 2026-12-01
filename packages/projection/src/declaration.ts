@@ -1,7 +1,7 @@
 /* oxlint-disable effecttsgo/any-unknown-in-error-context, anti-slop/no-unknown-parameters -- This internal binding implementation erases the handler and prepared-value types already checked by the constructor overloads. */
 /* oxlint-disable typescript/no-explicit-any, anti-slop/no-unsafe-dictionary-type, typescript/no-unsafe-type-assertion, anti-slop/require-safety-comment-for-type-assertion -- Declarations are the checked bridge between stream declarations and their mapped projection inputs; each assertion is documented at its use. */
 import { Array, Option, Record, Schema, type Effect, type Schedule } from "effect";
-import { InvalidStreamParams, type Streamsy } from "@streamsy/core";
+import { InvalidStreamParams, type OwnerId, type Streamsy } from "@streamsy/core";
 import { resolveParams, throwInvalidStreamParams } from "@streamsy/core/internal";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import { resolveOutputs, type RoutedMap, type Services } from "./outputs.ts";
@@ -134,6 +134,37 @@ export interface Declaration<
   readonly parse: (id: string) => Option.Option<Partial<StreamRoute.Params<Codecs>>>;
 }
 
+/** A declared output and the effect that gives its stream service. */
+export interface DeclaredOutput {
+  readonly name: string;
+  /** The output service is in the attach layer's requirements through its declaration. */
+  readonly stream: Effect.Effect<{ readonly owner: OwnerId }>;
+}
+
+/** What `Projection.attach` reads from a declaration at layer build, before any binding. */
+export interface Declared {
+  /** The commit of every binding. */
+  readonly commit: Commit.Commit<any, never, any>;
+  /** Outputs that must share the transaction's storage owner, for a transactional commit. */
+  readonly ownedOutputs: ReadonlyArray<DeclaredOutput>;
+}
+
+const DeclaredKey = Symbol.for("@streamsy/projection/internal/Declared");
+
+/** The commit and owned outputs that `declare` recorded, if it built this declaration. */
+export const declaredOf = (declaration: { readonly id: string }): Declared | undefined =>
+  DeclaredKey in declaration ? (declaration[DeclaredKey] as Declared) : undefined;
+
+/** The stream service of a declared output, a stream class, an address or a per-generation route. */
+export const outputService = (output: any): DeclaredOutput["stream"] =>
+  // A stream class is the Context key of its service; an address carries its service effect.
+  // The requirement is erased: the output's service is already in the binding's requirements.
+  (isPerGeneration(output)
+    ? generationBinding(output).route
+    : isDeclaration(output)
+      ? output
+      : output.stream) as DeclaredOutput["stream"];
+
 export const bindAtGeneration = <C extends StreamRoute.ParamCodecs, Bound>(
   declaration: Pick<Declaration<C, Bound>, "at" | "params"> & {
     readonly [BindGeneration]?: (params: StreamRoute.Params<C>, generation: number) => Bound;
@@ -248,6 +279,7 @@ export const declare = <C extends StreamRoute.ParamCodecs, Bound, HE = never, HR
     readonly params: Record<string, string>;
     readonly decoded: StreamRoute.Params<C>;
   }) => Bound,
+  declared?: Declared,
 ): Declaration<C, Bound, HE, HR> => {
   const generation = definition.generation ?? 1;
 
@@ -278,6 +310,8 @@ export const declare = <C extends StreamRoute.ParamCodecs, Bound, HE = never, HR
       return Option.none();
     },
   };
+
+  if (declared !== undefined) Object.defineProperty(declaration, DeclaredKey, { value: declared });
 
   return Object.defineProperty(declaration, BindGeneration, { value: atGeneration });
 };
@@ -477,61 +511,78 @@ export const build = (
   if (definition.prepare !== undefined && !supportsPrepare(commit))
     throw new RangeError("prepare requires Commit.transaction");
 
-  const declaration = declare(definition, ({ decoded, ...key }) => {
-    const state = definition.state === undefined ? undefined : bindState(definition.state, decoded);
-    const inputs = addressesOf(definition.inputs, decoded);
+  const declaration = declare(
+    definition,
+    ({ decoded, ...key }) => {
+      const state =
+        definition.state === undefined ? undefined : bindState(definition.state, decoded);
 
-    const { streams, accepted, generationOutputs, routed, handlerOutputs } = resolveOutputs(
-      outputs,
-      stream,
-      decoded,
-      key,
-      inputs,
-    );
+      const inputs = addressesOf(definition.inputs, decoded);
 
-    const bound = {
-      ...key,
-      inputs,
-      state,
-      streams,
-      accepted,
+      const { streams, accepted, generationOutputs, routed, handlerOutputs } = resolveOutputs(
+        outputs,
+        stream,
+        decoded,
+        key,
+        inputs,
+      );
+
+      const bound = {
+        ...key,
+        inputs,
+        state,
+        streams,
+        accepted,
+        commit,
+        prepare:
+          definition.prepare === undefined
+            ? undefined
+            : (batch: Slices<InputMap>, unit: Unit) =>
+                definition.prepare!(batch, withParams(unit, decoded), { outputs: handlerOutputs }),
+        process: (
+          batch: Slices<InputMap>,
+          unit: Unit,
+          encoded?: string,
+          prepared?: unknown,
+          attempt = 1,
+        ) =>
+          adapt(
+            kind,
+            key,
+            state,
+            streams,
+            handlerOutputs,
+            definition[kind]!,
+            batch,
+            withParams(unit, decoded),
+            encoded,
+            prepared,
+            attempt,
+          ),
+      };
+
+      if (generationOutputs.size > 0)
+        Object.assign(bound, { [GenerationOutputs]: generationOutputs });
+
+      if (routed.size > 0) Object.assign(bound, { [RoutedOutputs]: routed });
+
+      if (frontier !== undefined) Object.assign(bound, { [FrontierOutputs]: frontier });
+
+      return bound;
+    },
+    {
       commit,
-      prepare:
-        definition.prepare === undefined
-          ? undefined
-          : (batch: Slices<InputMap>, unit: Unit) =>
-              definition.prepare!(batch, withParams(unit, decoded), { outputs: handlerOutputs }),
-      process: (
-        batch: Slices<InputMap>,
-        unit: Unit,
-        encoded?: string,
-        prepared?: unknown,
-        attempt = 1,
-      ) =>
-        adapt(
-          kind,
-          key,
-          state,
-          streams,
-          handlerOutputs,
-          definition[kind]!,
-          batch,
-          withParams(unit, decoded),
-          encoded,
-          prepared,
-          attempt,
-        ),
-    };
-
-    if (generationOutputs.size > 0)
-      Object.assign(bound, { [GenerationOutputs]: generationOutputs });
-
-    if (routed.size > 0) Object.assign(bound, { [RoutedOutputs]: routed });
-
-    if (frontier !== undefined) Object.assign(bound, { [FrontierOutputs]: frontier });
-
-    return bound;
-  });
+      ownedOutputs: supportsPrepare(commit)
+        ? [
+            ...Array.map(Record.toEntries(outputs), ([name, output]) => ({
+              name,
+              stream: outputService(output),
+            })),
+            ...(stream === undefined ? [] : [{ name: "frontier", stream: outputService(stream) }]),
+          ]
+        : [],
+    },
+  );
 
   return declaration;
 };

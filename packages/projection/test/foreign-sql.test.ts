@@ -3,14 +3,13 @@ import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { expect } from "vitest";
 import { Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
-import { DurableState, MemoryStorage, Streamsy } from "@streamsy/core";
+import { DurableState, MemoryStorage, StorageOwner, Streamsy } from "@streamsy/core";
 import {
   CheckpointStore,
   Projection,
   ProjectionFault,
   StateTable,
   StateTableBackend,
-  Transaction,
   TokenConflict,
 } from "@streamsy/projection";
 import { Facts, Table, Workspace, sums } from "./support/fold-by-key.ts";
@@ -18,7 +17,7 @@ import { Facts, Table, Workspace, sums } from "./support/fold-by-key.ts";
 // The streams and checkpoints live in memory, so the SQL client is not the storage owner's.
 const host = Layer.effectDiscard(Effect.flatMap(SqlClient.SqlClient, StateTable.migrate)).pipe(
   Layer.provideMerge(
-    Layer.mergeAll(CheckpointStore.layer, Transaction.layer).pipe(
+    CheckpointStore.layer.pipe(
       Layer.provideMerge(MemoryStorage.layer(Streamsy.group(Facts, Workspace))),
       Layer.merge(
         StateTableBackend.layerSql.pipe(
@@ -100,7 +99,7 @@ layer(host, { buildPerTest: true })((it) => {
     it.effect(`StateTable rejects ${name} without a transaction on its client`, () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        const tx = yield* Transaction;
+        const tx = yield* StorageOwner;
 
         yield* seedRow;
         yield* sql.withTransaction(Table.at(workspace).sync());

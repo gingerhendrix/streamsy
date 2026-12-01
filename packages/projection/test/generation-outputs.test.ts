@@ -2,7 +2,13 @@ import { layer } from "@effect/vitest";
 import { expect, test } from "vitest";
 import { Effect, Fiber, Option, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
-import { DurableState, Streamsy, ZERO_OFFSET, StorageFault } from "@streamsy/core";
+import {
+  DurableState,
+  Streamsy,
+  ZERO_OFFSET,
+  StorageFault,
+  type StorageOwner,
+} from "@streamsy/core";
 import {
   CheckpointStore,
   Commit,
@@ -42,7 +48,14 @@ const seed = (workspace: string) =>
     return yield* facts.append({ workspace }, [first, second]);
   });
 
-for (const commit of [Commit.transaction, Commit.producer]) {
+// Widen both commits to the services of either.
+const commits: ReadonlyArray<
+  typeof Commit.producer extends Commit.Commit<infer A, never, infer Q>
+    ? Commit.Commit<A, never, Q | StorageOwner>
+    : never
+> = [Commit.transaction, Commit.producer];
+
+for (const commit of commits) {
   layer(host)((it) => {
     it.effect(`${commit.name}: JSON generations replay into separate streams`, () =>
       Effect.gen(function* () {

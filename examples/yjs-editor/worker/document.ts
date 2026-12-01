@@ -1,5 +1,5 @@
-import { CreateResult } from "@streamsy/core";
-import { Projection, Transaction } from "@streamsy/projection";
+import { CreateResult, StorageOwner } from "@streamsy/core";
+import { Projection } from "@streamsy/projection";
 import { Array, Effect, Option } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import { awarenessRequest, createAwareness } from "./awareness.ts";
@@ -143,9 +143,9 @@ const removeDocument = Effect.fn("Yjs.removeDocument")(function* (document: stri
 
 /** One transaction, so the compaction alarm never sees a half-deleted document. */
 const deleteDocument = Effect.fn("Yjs.deleteDocument")(function* (id: string) {
-  const tx = yield* Transaction;
+  const owner = yield* StorageOwner;
 
-  return yield* tx.withTransaction(removeDocument(id));
+  return yield* owner.withTransaction(removeDocument(id));
 });
 
 /** The router cannot dispatch on a query string, so one dispatcher does. */

@@ -1,4 +1,4 @@
-import { CheckpointStore, Transaction } from "@streamsy/projection";
+import { CheckpointStore } from "@streamsy/projection";
 import * as FamilyFixture from "./families.ts";
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import { Effect, Layer } from "effect";
@@ -27,7 +27,7 @@ export class ProjectionObject {
   fetch(request: Request): Promise<Response> {
     const offsets = new URL(request.url).pathname === "/offsets";
 
-    const host = Layer.mergeAll(CheckpointStore.layer, Transaction.layer).pipe(
+    const host = CheckpointStore.layer.pipe(
       Layer.provideMerge(
         DurableObjectStorage.layerProtocol({
           client: { storage: this.#ctx.storage },

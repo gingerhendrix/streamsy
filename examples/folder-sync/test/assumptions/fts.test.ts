@@ -1,10 +1,11 @@
-import { StorageFault } from "@streamsy/core";
+import { StorageOwner } from "@streamsy/core";
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
-import { CheckpointStore, Commit, Projection, ProjectionFault } from "@streamsy/projection";
+import { CheckpointStore, Commit, Projection } from "@streamsy/projection";
 import { Effect, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { Files, host } from "./fixtures.ts";
+import { failCheckpointWrites } from "../checkpoint-faults.ts";
 
 const search = Projection.process({
   id: "assumption-fts",
@@ -30,20 +31,7 @@ layer(host(":memory:"))((it) => {
       const store = yield* CheckpointStore;
 
       const failed = yield* Projection.run(search).pipe(
-        Effect.provideService(CheckpointStore, {
-          ...store,
-          compareAndSet: () =>
-            Effect.fail(
-              new ProjectionFault({
-                phase: "checkpoint",
-                reason: new StorageFault({
-                  operation: "test.injected",
-                  message: "rollback",
-                  isRetryable: true,
-                }),
-              }),
-            ),
-        }),
+        failCheckpointWrites(yield* StorageOwner, "rollback"),
         Effect.result,
       );
 

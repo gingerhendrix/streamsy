@@ -1,7 +1,7 @@
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Array, Cause, Effect, Exit, Schema, Stream } from "effect";
-import { DurableState, Offset, Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import { DurableState, Offset, type StorageOwner, Streamsy, ZERO_OFFSET } from "@streamsy/core";
 import { Commit, Projection } from "@streamsy/projection";
 import { layerSqlite } from "./support/sqlite.ts";
 import { memoryHost } from "./support/memory-host.ts";
@@ -23,7 +23,14 @@ class Board extends Streamsy.state<Board>()("multi/Board", "multi/board/:id", {
   },
 }) {}
 
-for (const commit of [Commit.transaction, Commit.producer]) {
+// Widen both commits to the services of either.
+const commits: ReadonlyArray<
+  typeof Commit.producer extends Commit.Commit<infer A, never, infer Q>
+    ? Commit.Commit<A, never, Q | StorageOwner>
+    : never
+> = [Commit.transaction, Commit.producer];
+
+for (const commit of commits) {
   layer(Families.withFamilies(layerSqlite(), Input, Board))((it) => {
     it.effect(`${commit.name}: one output routes ordered changes to two collections`, () =>
       Effect.gen(function* () {

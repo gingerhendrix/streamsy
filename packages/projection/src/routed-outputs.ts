@@ -1,12 +1,7 @@
 import { Array, Context, Effect, Option, Predicate, Record, Semaphore } from "effect";
 import { InvalidStreamParams, ZERO_OFFSET, type Streamsy } from "@streamsy/core";
 import { CurrentOwner, resolveParams } from "@streamsy/core/internal";
-import {
-  CheckpointStore,
-  recordKey,
-  type CheckpointStoreApi,
-  type ProjectionKey,
-} from "./checkpoint-store.ts";
+import { recordKey, type CheckpointStoreApi, type ProjectionKey } from "./checkpoint-store.ts";
 import type { DecodedParams, StreamDeclaration } from "./declaration.ts";
 import {
   OutputRejected,
@@ -52,9 +47,16 @@ export const requireRouteRecords = (
       )
     : Effect.succeed(store.routes);
 
-export const currentRouteRecords = Effect.serviceOption(CheckpointStore).pipe(
-  Effect.flatMap((store) => requireRouteRecords(Option.getOrUndefined(store), "checkpoint")),
+/** The checkpoint store of the commit whose retire runs the current cleanup. */
+export const CleanupCheckpoints = Context.Reference<CheckpointStoreApi | undefined>(
+  "@streamsy/projection/internal/CleanupCheckpoints",
+  { defaultValue: () => undefined },
 );
+
+/** The route records of the store whose retire runs the current cleanup. */
+export const currentRouteRecords = Effect.gen(function* () {
+  return yield* requireRouteRecords(yield* CleanupCheckpoints, "checkpoint");
+});
 
 export const routedUnit = (key: ProjectionKey, store: CheckpointStoreApi) => ({
   key: recordKey(key),
@@ -130,10 +132,10 @@ export const routedHandle = <R>(
       const owner = yield* CurrentOwner;
 
       if (service.owner !== owner)
-        return yield* processFault(
-          new UnsupportedComposition({
-            message: `Output ${address.id} does not share the transaction owner`,
-          }),
+        return yield* Effect.die(
+          new Error(
+            `Projection ${key.id}: routed output ${name} at ${address.id} is on storage owner ${service.owner}, but Commit.transaction runs on storage owner ${String(owner)}. Provide the output stream from the storage layer that provides the projection's StorageOwner.`,
+          ),
         );
 
       return yield* unit.lock.withPermits(1)(

@@ -176,35 +176,41 @@ it.effect(
     }),
 );
 
-it.effect("a checkpoint store on another SQL client is rejected before the handler runs", () =>
-  Effect.gen(function* () {
-    const left = yield* buildHost();
-    const right = yield* buildHost();
-    const leftSql = Context.get(left, SqlClient.SqlClient);
-    const rightStore = Context.get(right, CheckpointStore);
+it.effect(
+  "Commit.transaction keeps its checkpoint on its owner, not a CheckpointStore in context",
+  () =>
+    Effect.gen(function* () {
+      const left = yield* buildHost();
+      const right = yield* buildHost();
+      const leftSql = Context.get(left, SqlClient.SqlClient);
+      const leftStore = Context.get(left, CheckpointStore);
+      const rightStore = Context.get(right, CheckpointStore);
 
-    const projection = Projection.process({
-      ...declaration,
-      id: "separate-checkpoint-client",
-      commit: Commit.transaction,
-      process: () =>
-        SqlClient.SqlClient.use((sql) => sql`INSERT INTO app_rows VALUES (1)`.pipe(Effect.asVoid)),
-    });
+      const projection = Projection.process({
+        ...declaration,
+        id: "separate-checkpoint-client",
+        commit: Commit.transaction,
+        process: () =>
+          SqlClient.SqlClient.use((sql) =>
+            sql`INSERT INTO app_rows VALUES (1)`.pipe(Effect.asVoid),
+          ),
+      });
 
-    const bound = projection.at(params);
-    const split = Context.add(left, CheckpointStore, rightStore);
-    const rejected = { reason: { _tag: "UnsupportedComposition" } };
+      const bound = projection.at(params);
+      // A store on another owner cannot join the transaction, so the commit does not read it.
+      const split = Context.add(left, CheckpointStore, rightStore);
 
-    for (const operation of [
-      Projection.run(bound),
-      Projection.forget(bound),
-      Projection.retire(projection, params, { generation: 1 }),
-    ])
-      expect(
-        yield* operation.pipe(Effect.provideContext(split), Effect.asVoid, Effect.flip),
-      ).toMatchObject(rejected);
+      yield* Projection.run(bound).pipe(Effect.provideContext(split));
+      expect(yield* leftSql`SELECT id FROM app_rows`).toEqual([{ id: 1 }]);
+      expect((yield* leftStore.load(bound)).token).toBe("1");
+      expect((yield* rightStore.load(bound)).token).toBe("0");
 
-    expect(yield* leftSql`SELECT id FROM app_rows`).toEqual([]);
-    expect((yield* rightStore.load(bound)).token).toBe("0");
-  }),
+      yield* Projection.retire(projection, params, { generation: 1 }).pipe(
+        Effect.provideContext(split),
+      );
+      expect(yield* leftStore.load(bound).pipe(Effect.flip)).toMatchObject({
+        reason: { _tag: "RetiredGeneration" },
+      });
+      expect((yield* rightStore.load(bound)).token).toBe("0");
+    }),
 );

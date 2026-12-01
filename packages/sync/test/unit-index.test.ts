@@ -1,11 +1,5 @@
-import { Streamsy } from "@streamsy/core";
-import {
-  CheckpointStore,
-  Projection,
-  StateTable,
-  StateTableBackend,
-  Transaction,
-} from "@streamsy/projection";
+import { StorageOwner, Streamsy } from "@streamsy/core";
+import { CheckpointStore, Projection, StateTable, StateTableBackend } from "@streamsy/projection";
 import { BunStorage } from "@streamsy/storage/bun";
 import { Array, Effect, Layer, Record } from "effect";
 import { SqlClient } from "effect/sql";
@@ -28,7 +22,7 @@ import { issue } from "./support/fixtures.ts";
 
 const host = () =>
   Layer.merge(Layer.effectDiscard(migrateReadModel), StateTableBackend.layerSql).pipe(
-    Layer.provideMerge(Layer.mergeAll(CheckpointStore.layer, Transaction.layer)),
+    Layer.provideMerge(CheckpointStore.layer),
     Layer.provideMerge(
       BunStorage.layer(Streamsy.group(Workspaces, Events), { client: { filename: ":memory:" } }),
     ),
@@ -93,7 +87,7 @@ const wip = (generation: number) =>
 const stored = Effect.gen(function* () {
   const table = WorkspaceTable.at(params);
   // The table's head lags the last append until the next unit's sync, so sync it here.
-  yield* (yield* Transaction).withTransaction(table.sync());
+  yield* (yield* StorageOwner).withTransaction(table.sync());
   const issues = yield* table.list("issue");
   const frontier = yield* table.get("frontier", Events.at(params).id);
   const tail = yield* (yield* Events).head(params);

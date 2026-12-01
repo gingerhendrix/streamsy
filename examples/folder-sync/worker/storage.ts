@@ -1,7 +1,7 @@
 import { Digest, SecureRandom } from "effect/crypto";
 import { Streamsy } from "@streamsy/core";
 import { Effect, Layer, Stream } from "effect";
-import { CheckpointStore, Transaction } from "@streamsy/projection";
+import { CheckpointStore } from "@streamsy/projection";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import { BlobFailure, BlobStore } from "../server/blob-store.ts";
@@ -42,7 +42,7 @@ export const r2Blobs = (env: Env) =>
 
 /** Each object owns only the streams in `group`. */
 export const objectStorage = (state: DurableObjectState, env: Env, group: Streamsy.Group) =>
-  Layer.mergeAll(CheckpointStore.layer, Transaction.layer, r2Blobs(env)).pipe(
+  Layer.mergeAll(CheckpointStore.layer, r2Blobs(env)).pipe(
     Layer.provideMerge(DurableObjectStorage.layer(group, { client: { storage: state.storage } })),
     Layer.provideMerge(webCrypto),
   );

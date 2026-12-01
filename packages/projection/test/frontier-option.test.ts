@@ -8,7 +8,6 @@ import {
   Projection,
   StateTable,
   StateTableBackend,
-  Transaction,
 } from "@streamsy/projection";
 import * as Family from "./support/families.ts";
 
@@ -51,7 +50,7 @@ const values = (
   );
 
 const host = Family.withFamilies(
-  Layer.mergeAll(CheckpointStore.layer, Transaction.layer, StateTableBackend.layerMemory).pipe(
+  Layer.mergeAll(CheckpointStore.layer, StateTableBackend.layerMemory).pipe(
     Layer.provideMerge(MemoryStorage.layerProtocol()),
   ),
   Progress,

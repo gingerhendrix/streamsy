@@ -1,6 +1,6 @@
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import { Http } from "@streamsy/core";
-import { CheckpointStore, ProjectionWakeup, Transaction } from "@streamsy/projection";
+import { CheckpointStore, ProjectionWakeup } from "@streamsy/projection";
 import { StreamsyObject } from "@streamsy/serve/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import { Digest, SecureRandom } from "effect/crypto";
@@ -14,7 +14,7 @@ import { parseDocumentRoute } from "./route.ts";
 import { streams } from "./streams.ts";
 
 const storage = (state: DurableObjectState) =>
-  Layer.mergeAll(CheckpointStore.layer, Transaction.layer).pipe(
+  CheckpointStore.layer.pipe(
     Layer.provideMerge(DurableObjectStorage.layer(streams, { client: { storage: state.storage } })),
     Layer.provideMerge(Layer.merge(Digest.layerWebCrypto, SecureRandom.layerWebCrypto)),
   );

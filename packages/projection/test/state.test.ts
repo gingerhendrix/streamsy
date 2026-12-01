@@ -1,4 +1,4 @@
-import { Commit, Transaction } from "@streamsy/projection";
+import { Commit } from "@streamsy/projection";
 import { BunServices } from "@effect/platform-bun";
 import { restore } from "../src/checkpoint-store.ts";
 import * as FamilyFixture from "./support/families.ts";
@@ -30,7 +30,7 @@ const total = Projection.fold({
 }).at({});
 
 const sqliteProtocol = (filename = ":memory:") =>
-  Layer.mergeAll(CheckpointStore.layer, Transaction.layer).pipe(
+  CheckpointStore.layer.pipe(
     Layer.provideMerge(BunStorage.layerProtocol({ client: { filename } })),
   );
 

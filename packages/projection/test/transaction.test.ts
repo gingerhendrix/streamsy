@@ -16,20 +16,19 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { SqlClient } from "effect/sql";
-import { MemoryStorage, Streamsy, StorageFault } from "@streamsy/core";
-import { CurrentOwner, newOwnerId } from "@streamsy/core/internal";
+import { MemoryStorage, type OwnerId, Streamsy, StorageOwner } from "@streamsy/core";
+import { buildStorageOwner, CurrentOwner, newOwnerId, ownerParts } from "@streamsy/core/internal";
 import { Protocol, Streams, StreamsWriter } from "@streamsy/core/protocol";
 import { BunStorage } from "@streamsy/storage/bun";
 import {
   CheckpointStore,
   Commit,
-  Transaction,
   Projection,
   ProjectionFault,
   TokenConflict,
 } from "@streamsy/projection";
 import { withFamilies } from "./support/families.ts";
-import { currentOwner, currentRecords } from "./support/owner-parts.ts";
+import { currentOwner, currentRecords, failCheckpointWrites } from "./support/owner-parts.ts";
 
 class Input extends Streamsy.json<Input>()("owner/Input", "owner/input", {
   params: {},
@@ -54,7 +53,7 @@ class Accepted extends Streamsy.frontierStream<Accepted>()(
   },
 ) {}
 
-const services = Layer.mergeAll(CheckpointStore.layer, Transaction.layer);
+const services = CheckpointStore.layer;
 
 const sqlite = withFamilies(
   services.pipe(Layer.provideMerge(BunStorage.layerProtocol({ client: { filename: ":memory:" } }))),
@@ -108,15 +107,9 @@ const conflict = new ProjectionFault({
   reason: new TokenConflict({ message: "lost compare-and-set" }),
 });
 
-const rejectSettle = <A, E, R>(body: Effect.Effect<A, E, CheckpointStore | R>) =>
-  CheckpointStore.use((store) =>
-    body.pipe(
-      Effect.provideService(CheckpointStore, {
-        ...store,
-        compareAndSet: () => Effect.fail(conflict),
-      }),
-    ),
-  );
+const rejectSettle = failCheckpointWrites("conflict");
+
+const conflicted = { phase: "checkpoint", reason: { _tag: "TokenConflict" } };
 
 for (const [name, host] of [
   ["memory", memory],
@@ -182,7 +175,9 @@ for (const [name, host] of [
               }),
           }).at({});
 
-          expect(yield* rejectSettle(Projection.run(projection)).pipe(Effect.flip)).toBe(conflict);
+          expect(yield* rejectSettle(Projection.run(projection)).pipe(Effect.flip)).toMatchObject(
+            conflicted,
+          );
           expect((yield* store.load(projection)).token).toBe("0");
           expect((yield* Projection.read(projection)).state).toBe(10);
           expect(yield* records.read("handler")).toEqual(Option.none());
@@ -196,12 +191,17 @@ for (const [name, host] of [
         }),
     );
 
-    it.effect("rejects a checkpointer or declared output owned by another transaction", () =>
+    it.effect("keeps checkpoints on the owner and dies on a declared output on another owner", () =>
       Effect.gen(function* () {
         yield* seed;
         const store = yield* CheckpointStore;
         const sink = yield* Sink;
         let calls = 0;
+
+        const separate = Context.get(
+          yield* Layer.build(CheckpointStore.layerMemory),
+          CheckpointStore,
+        );
 
         const handler = () =>
           Effect.sync(() => {
@@ -223,20 +223,24 @@ for (const [name, host] of [
           process: handler,
         }).at({});
 
-        expect(
-          yield* Projection.run(noOutputs).pipe(
-            Effect.provideService(CheckpointStore, { ...store, load: (key) => store.load(key) }),
-            Effect.flip,
-          ),
-        ).toMatchObject({ phase: "checkpoint", reason: { _tag: "UnsupportedComposition" } });
-        expect(
-          yield* Projection.run(withOutput).pipe(
-            Effect.provideService(Sink, { ...sink, owner: newOwnerId("foreign") }),
-            Effect.flip,
-          ),
-        ).toMatchObject({ phase: "load", reason: { _tag: "UnsupportedComposition" } });
-        expect(calls).toBe(0);
-        expect((yield* store.load(noOutputs)).token).toBe("0");
+        // A CheckpointStore in context is not the transaction's: the owner keeps the record.
+        yield* Projection.run(noOutputs).pipe(Effect.provideService(CheckpointStore, separate));
+        expect(calls).toBe(1);
+        expect((yield* store.load(noOutputs)).token).toBe("1");
+        expect((yield* separate.load(noOutputs)).token).toBe("0");
+
+        const foreign = newOwnerId("foreign");
+
+        const exit = yield* Projection.run(withOutput).pipe(
+          Effect.provideService(Sink, { ...sink, owner: foreign }),
+          Effect.exit,
+        );
+
+        expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true);
+        expect(String(Cause.squash(Exit.isFailure(exit) ? exit.cause : Cause.empty))).toContain(
+          foreign,
+        );
+        expect(calls).toBe(1);
         expect((yield* store.load(withOutput)).token).toBe("0");
       }),
     );
@@ -305,7 +309,9 @@ for (const [name, host] of [
 
         const projection = declaration.at({});
 
-        expect(yield* rejectSettle(Projection.run(projection)).pipe(Effect.flip)).toBe(conflict);
+        expect(yield* rejectSettle(Projection.run(projection)).pipe(Effect.flip)).toMatchObject(
+          conflicted,
+        );
         expect((yield* store.load(projection)).token).toBe("0");
         expect(yield* routed.head(params).pipe(Effect.flip)).toMatchObject(missing);
         expect(yield* wakes.head(outputParams).pipe(Effect.flip)).toMatchObject(missing);
@@ -560,12 +566,12 @@ layer(sqlite)((it) => {
 
         const run = Projection.run(projection).pipe(
           Effect.updateContext(
-            (context: Context.Context<CheckpointStore | Transaction | Input | Sink>) =>
+            (context: Context.Context<CheckpointStore | StorageOwner | Input | Sink>) =>
               Context.omit(SqlClient.SqlClient)(context),
           ),
         );
 
-        expect(yield* rejectSettle(run).pipe(Effect.flip)).toBe(conflict);
+        expect(yield* rejectSettle(run).pipe(Effect.flip)).toMatchObject(conflicted);
         expect(yield* sql`SELECT * FROM effects`).toEqual([]);
         const store = yield* CheckpointStore;
         expect((yield* store.load(projection)).token).toBe("0");
@@ -580,9 +586,9 @@ layer(sqlite, { buildPerTest: true })((it) => {
   it.effect("retire cleanup sees the transaction owner over the ambient owner", () =>
     Effect.gen(function* () {
       yield* seed;
-      const tx = yield* Transaction;
-      const ambient = {};
-      let cleanupOwner: object | undefined;
+      const tx = yield* StorageOwner;
+      const ambient = newOwnerId("ambient");
+      let cleanupOwner: OwnerId | undefined;
 
       const declaration = Projection.process({
         ...common,
@@ -600,7 +606,7 @@ layer(sqlite, { buildPerTest: true })((it) => {
           Effect.provideService(CurrentOwner, ambient),
         ),
       ).toMatchObject({ record: "retired" });
-      expect(cleanupOwner).toBe(tx.owner);
+      expect(cleanupOwner).toBe(tx.id);
     }),
   );
 
@@ -705,7 +711,7 @@ layer(sqlite, { buildPerTest: true })((it) => {
       }),
     );
 
-    it.effect(`${operation} rejects a foreign checkpoint store`, () =>
+    it.effect(`${operation} ignores a CheckpointStore in context`, () =>
       Effect.gen(function* () {
         yield* seed;
         const store = yield* CheckpointStore;
@@ -739,16 +745,11 @@ layer(sqlite, { buildPerTest: true })((it) => {
             ? Projection.forget(projection)
             : Projection.retire(declaration, {}, { generation }).pipe(Effect.asVoid);
 
-        expect(
-          yield* cleanup.pipe(Effect.provideService(CheckpointStore, foreign), Effect.flip),
-        ).toMatchObject({
-          phase: "checkpoint",
-          reason: { _tag: "UnsupportedComposition" },
-          message: `The checkpoint store for ${projection.id} does not share the transaction owner`,
-        });
-        expect(called).toBe(false);
+        yield* cleanup.pipe(Effect.provideService(CheckpointStore, foreign));
+        expect(called).toBe(true);
         expect(yield* foreign.load(projection)).toEqual(foreignBefore);
-        expect(yield* store.load(projection)).toEqual(before);
+        const after = yield* store.load(projection).pipe(Effect.exit);
+        expect(Exit.isSuccess(after) && after.value.token === before.token).toBe(false);
       }),
     );
 
@@ -863,17 +864,25 @@ layer(sqlite, { buildPerTest: true })((it) => {
           }),
       }).at({});
 
-      const tx = yield* Transaction;
+      const owner = yield* StorageOwner;
+      const { storage, records, hooks, marks, backend } = ownerParts(owner);
 
-      const result = yield* Projection.run({ ...base, commit: Commit.transaction }).pipe(
-        Effect.provideService(Transaction, { ...tx, owner: newOwnerId("foreign") }),
-        Effect.result,
+      const foreign = buildStorageOwner({
+        label: "foreign",
+        storage,
+        records,
+        hooks,
+        marks,
+        backend,
+        withTransaction: owner.withTransaction,
+      });
+
+      const exit = yield* Projection.run({ ...base, commit: Commit.transaction }).pipe(
+        Effect.provideService(StorageOwner, foreign),
+        Effect.exit,
       );
 
-      expect(result).toMatchObject({
-        _tag: "Failure",
-        failure: { phase: "load", reason: { _tag: "UnsupportedComposition" } },
-      });
+      expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true);
       expect(calls).toBe(0);
       expect((yield* (yield* CheckpointStore).load(base)).token).toBe("0");
     }),
@@ -902,21 +911,8 @@ layer(sqlite, { buildPerTest: true })((it) => {
         }).at({});
 
         const projection = { ...base, commit: Commit.transaction };
-        const store = yield* CheckpointStore;
 
-        const failed = yield* Projection.run(projection).pipe(
-          Effect.provideService(CheckpointStore, {
-            ...store,
-            compareAndSet: () =>
-              Effect.fail(
-                new ProjectionFault({
-                  phase: "checkpoint",
-                  reason: new TokenConflict({ message: "lost compare-and-set" }),
-                }),
-              ),
-          }),
-          Effect.result,
-        );
+        const failed = yield* Projection.run(projection).pipe(rejectSettle, Effect.result);
 
         expect(failed).toMatchObject({
           _tag: "Failure",
@@ -940,7 +936,7 @@ baseIt.effect("SQL from the host rolls back with the checkpoint", () =>
     const sqlLayer = BunStorage.layer(Streamsy.group(), { client: { filename: ":memory:" } });
 
     const host = Layer.merge(
-      Layer.mergeAll(CheckpointStore.layer, Transaction.layer).pipe(Layer.provideMerge(sqlLayer)),
+      CheckpointStore.layer.pipe(Layer.provideMerge(sqlLayer)),
       Protocol.bind(MemoryStorage.layerProtocol(), Streamsy.group(Input)),
     );
 
@@ -952,24 +948,15 @@ baseIt.effect("SQL from the host rolls back with the checkpoint", () =>
       yield* sql.unsafe("CREATE TABLE effects (value INTEGER NOT NULL)");
       const store = yield* CheckpointStore;
 
-      const failure = new ProjectionFault({
-        phase: "checkpoint",
-        reason: new StorageFault({
-          operation: "test",
-          message: "before checkpoint",
-          isRetryable: true,
-        }),
-      });
-
       const result = yield* Projection.run(sqlProcess).pipe(
-        Effect.provideService(CheckpointStore, {
-          ...store,
-          compareAndSet: () => Effect.fail(failure),
-        }),
+        failCheckpointWrites("storage"),
         Effect.result,
       );
 
-      expect(result).toMatchObject({ _tag: "Failure", failure });
+      expect(result).toMatchObject({
+        _tag: "Failure",
+        failure: { phase: "checkpoint", reason: { _tag: "StorageFault", isRetryable: true } },
+      });
       expect(yield* sql.unsafe("SELECT * FROM effects")).toEqual([]);
       expect((yield* store.load(sqlProcess)).token).toBe("0");
       yield* Projection.run(sqlProcess);
@@ -991,14 +978,14 @@ baseIt.effect("SQL from the host rolls back with the checkpoint", () =>
       }).at({});
 
       const failedFold = yield* Projection.run(folded).pipe(
-        Effect.provideService(CheckpointStore, {
-          ...store,
-          compareAndSet: () => Effect.fail(failure),
-        }),
+        failCheckpointWrites("storage"),
         Effect.result,
       );
 
-      expect(failedFold).toMatchObject({ _tag: "Failure", failure });
+      expect(failedFold).toMatchObject({
+        _tag: "Failure",
+        failure: { phase: "checkpoint", reason: { _tag: "StorageFault" } },
+      });
       expect((yield* Projection.read(folded)).state).toBe(10);
       expect(yield* sql.unsafe("SELECT * FROM effects")).toEqual([{ value: 1 }]);
       yield* Projection.run(folded);

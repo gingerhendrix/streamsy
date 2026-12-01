@@ -1,5 +1,6 @@
 import type { Effect, Layer } from "effect";
-import type { Transaction, CheckpointStore } from "@streamsy/projection";
+import type { StorageOwner } from "@streamsy/core";
+import type { CheckpointStore } from "@streamsy/projection";
 import type { HttpRouter } from "effect/http";
 import type { SqlClient } from "effect/sql";
 import type { app, outputRoutes } from "../server/app.ts";
@@ -30,7 +31,12 @@ export type Checks = [
   Assert<
     Same<
       AppR,
-      HttpRouter.HttpRouter | Inputs | Outputs | Transaction | SqlClient.SqlClient | CheckpointStore
+      | HttpRouter.HttpRouter
+      | Inputs
+      | Outputs
+      | StorageOwner
+      | SqlClient.SqlClient
+      | CheckpointStore
     >
   >,
   Assert<Same<OutputR, HttpRouter.HttpRouter | Outputs | CheckpointStore>>,

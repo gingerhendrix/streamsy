@@ -1,7 +1,7 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each test entry point provisions its own isolated SQLite host. */
 import { expect, test } from "vitest";
 import { it } from "@effect/vitest";
-import { Array, Effect, Layer, Option, Result, Schedule, Schema } from "effect";
+import { Array, Effect, Layer, Option, Schedule, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { StorageFault, Streamsy, ZERO_OFFSET } from "@streamsy/core";
@@ -19,7 +19,7 @@ import { eventually } from "./support/eventually.ts";
 import { withFamilies } from "./support/families.ts";
 import { Accepted, Numbers, Rows, accepted, output } from "./support/generation-outputs.ts";
 import { layerSqlite } from "./support/sqlite.ts";
-import { currentRecords, recordsLayer } from "./support/owner-parts.ts";
+import { currentRecords, defectMessage, withRecords } from "./support/owner-parts.ts";
 
 class Source extends Streamsy.json<Source>()("Routed/Source", "routed/source/:workspace", {
   params: { workspace: Schema.String },
@@ -88,22 +88,23 @@ it.live("absent routed forget skips removal when owner-record listing is unsuppo
       isRetryable: false,
     });
 
-    const noListing = recordsLayer({ ...owner, list: () => Effect.fail(fault) });
+    const noListing = withRecords({ ...owner, list: () => Effect.fail(fault) });
 
-    const store = yield* CheckpointStore.pipe(
-      Effect.provide(CheckpointStore.layer.pipe(Layer.fresh, Layer.provide(noListing))),
-    );
+    // An absent checkpoint has nothing to remove.
+    const absent = withRecords({
+      ...owner,
+      list: () => Effect.fail(fault),
+      remove: (key) =>
+        key.startsWith('["streamsy.projection.v1"')
+          ? Effect.die("Unexpected checkpoint removal")
+          : owner.remove(key),
+    });
 
-    const absentStore = { ...store, remove: () => Effect.die("Unexpected checkpoint removal") };
     let cleaned = 0;
     const cleanup = Commit.transactionWithCleanup(() => Effect.sync(() => void (cleaned += 1)));
 
-    yield* Projection.forget(declaration().at(params)).pipe(
-      Effect.provideService(CheckpointStore, absentStore),
-    );
-    yield* Projection.forget(declaration(1, cleanup).at(params)).pipe(
-      Effect.provideService(CheckpointStore, absentStore),
-    );
+    yield* Projection.forget(declaration().at(params)).pipe(absent);
+    yield* Projection.forget(declaration(1, cleanup).at(params)).pipe(absent);
     expect(cleaned).toBe(1);
 
     const binding = declaration().at(params);
@@ -111,12 +112,10 @@ it.live("absent routed forget skips removal when owner-record listing is unsuppo
     yield* Projection.run(binding);
     const source = yield* Source;
     yield* source.wire.remove(Source.at(params).id);
-    expect(
-      yield* Projection.run(binding).pipe(
-        Effect.provideService(CheckpointStore, store),
-        Effect.flip,
-      ),
-    ).toMatchObject({ reason: { _tag: "UnsupportedComposition" } });
+    expect(yield* Projection.run(binding).pipe(noListing, Effect.flip)).toMatchObject({
+      reason: { _tag: "UnsupportedComposition" },
+    });
+    const store = yield* CheckpointStore;
     expect(Option.getOrThrow((yield* store.load(binding)).record).ended).toBe(true);
     expect(yield* store.routes!.state(binding, "out", Output.at(at("one")).id)).toBe("live");
   }).pipe(Effect.provide(host)),
@@ -134,16 +133,13 @@ it.live(
         isRetryable: true,
       });
 
-      const failedListing = recordsLayer({
+      const failedListing = withRecords({
         ...owner,
         list: () => Effect.fail(fault),
       });
 
       expect(
-        yield* Projection.forget(declaration().at(params)).pipe(
-          Effect.provide(CheckpointStore.layer.pipe(Layer.fresh, Layer.provide(failedListing))),
-          Effect.flip,
-        ),
+        yield* Projection.forget(declaration().at(params)).pipe(failedListing, Effect.flip),
       ).toMatchObject({ reason: { _tag: "StorageFault" }, cause: fault });
     }).pipe(Effect.provide(host)),
 );
@@ -814,7 +810,7 @@ it.live("sorts a mixed retirement by output and id and cleans routes in that ord
   }).pipe(Effect.provide(withFamilies(layerSqlite(), Source, Output, Numbers, Rows, Accepted))),
 );
 
-it.live("requires a process transaction and shares the checkpoint owner", () =>
+it.live("requires a process transaction and dies on a routed output on another owner", () =>
   Effect.gen(function* () {
     const target = yield* Output;
     yield* seed([{ date: "one", n: 1 }]);
@@ -832,16 +828,13 @@ it.live("requires a process transaction and shares the checkpoint owner", () =>
       },
     });
     expect(
-      yield* Projection.run(declaration().at(params)).pipe(
-        Effect.provideService(Output, { ...target, owner: newOwnerId("foreign") }),
-        Effect.result,
+      defectMessage(
+        yield* Projection.run(declaration().at(params)).pipe(
+          Effect.provideService(Output, { ...target, owner: newOwnerId("foreign") }),
+          Effect.exit,
+        ),
       ),
-    ).toMatchObject({
-      failure: {
-        reason: { _tag: "UnsupportedComposition" },
-        message: expect.stringContaining("transaction owner"),
-      },
-    });
+    ).toContain("routed output out at");
   }).pipe(Effect.provide(host)),
 );
 
@@ -852,25 +845,31 @@ it.live("fails retirement without listing support and rolls back its tombstone",
     const store = yield* CheckpointStore;
     yield* seed([{ date: "one", n: 1 }]);
 
-    const unsupported = new ProjectionFault({
-      phase: "load",
-      reason: new UnsupportedComposition({ message: "Owner cannot list records" }),
+    const records = yield* currentRecords;
+
+    const limited = withRecords({
+      ...records,
+      list: () =>
+        Effect.fail(
+          new StorageFault({
+            operation: OWNER_RECORDS_LIST_UNSUPPORTED,
+            message: "Owner cannot list records",
+            isRetryable: false,
+          }),
+        ),
     });
 
-    const limited = {
-      ...store,
-      routes: { ...store.routes!, list: () => Effect.fail(unsupported) },
-    };
-
-    yield* Projection.run(binding).pipe(Effect.provideService(CheckpointStore, limited));
+    yield* Projection.run(binding);
     const before = yield* store.load(binding);
 
     const failed = yield* Projection.retire(spec, params, { generation: 1 }).pipe(
-      Effect.provideService(CheckpointStore, limited),
-      Effect.result,
+      limited,
+      Effect.flip,
     );
 
-    expect(failed).toEqual(Result.fail(unsupported));
+    expect(failed).toMatchObject({
+      reason: { _tag: "UnsupportedComposition", message: "Owner cannot list records" },
+    });
     expect(yield* store.load(binding)).toEqual(before);
     expect((yield* (yield* Output).collect(at("one"))).items).toEqual([1]);
   }).pipe(Effect.provide(host)),

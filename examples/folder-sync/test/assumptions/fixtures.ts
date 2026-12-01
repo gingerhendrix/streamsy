@@ -1,7 +1,7 @@
 import { testDirectory } from "../../scripts/test-directory.ts";
 import { Streamsy } from "@streamsy/core";
 import { BunStorage } from "@streamsy/storage/bun";
-import { CheckpointStore, Commit, Projection, Transaction } from "@streamsy/projection";
+import { CheckpointStore, Commit, Projection } from "@streamsy/projection";
 import { Layer, Schema } from "effect";
 
 export class Files extends Streamsy.json<Files>()("Assumptions/Files", "folders/:folderId/files", {
@@ -24,7 +24,7 @@ export const emitted = Projection.emit({
 });
 
 export const host = (filename: string) =>
-  Layer.mergeAll(CheckpointStore.layer, Transaction.layer).pipe(
+  CheckpointStore.layer.pipe(
     Layer.provideMerge(
       BunStorage.layer(Streamsy.group(Files, Shared), {
         client: { filename },

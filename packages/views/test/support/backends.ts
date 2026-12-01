@@ -1,6 +1,6 @@
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import type { Streamsy } from "@streamsy/core";
-import { CheckpointStore, StateTableBackend, Transaction } from "@streamsy/projection";
+import { CheckpointStore, StateTableBackend } from "@streamsy/projection";
 import { SqlStorage } from "@streamsy/storage";
 import { BunStorage } from "@streamsy/storage/bun";
 import { Context, Effect, Layer } from "effect";
@@ -43,7 +43,6 @@ export const client = (fixture: SqlFixture): Layer.Layer<SqlClient.SqlClient, Sq
 const commits = Layer.mergeAll(
   CheckpointStore.layer,
   ViewBackend.layerSql,
-  Transaction.layer,
   StateTableBackend.layerSql,
 );
 

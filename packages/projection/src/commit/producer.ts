@@ -24,6 +24,7 @@ import { canonicalParams } from "../unit.ts";
 import {
   beforeRecord,
   detailsOf,
+  list,
   load,
   remove,
   retire,
@@ -89,6 +90,7 @@ export const producer = pin(
     guarantee: "effectively-once",
     remove,
     retire,
+    list,
     load: (key) =>
       Effect.gen(function* () {
         const loaded = yield* load(key);

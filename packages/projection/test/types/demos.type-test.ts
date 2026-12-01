@@ -1,13 +1,7 @@
 import { Array, Context, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { DurableState, Streamsy } from "@streamsy/core";
-import {
-  CheckpointStore,
-  Commit,
-  Projection,
-  ProjectionFault,
-  Transaction,
-} from "@streamsy/projection";
+import { DurableState, Streamsy, type StorageOwner } from "@streamsy/core";
+import { Commit, Projection, ProjectionFault } from "@streamsy/projection";
 
 // The issue tracker and minimal declarations from the design spike, using the actual package API.
 const params = { workspaceId: Schema.String };
@@ -95,9 +89,7 @@ type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 type Assert<T extends true> = T;
 
 export type Checks = [
-  Assert<
-    Same<Effect.Services<typeof minimalRun>, Numbers | Doubled | CheckpointStore | Transaction>
-  >,
+  Assert<Same<Effect.Services<typeof minimalRun>, Numbers | Doubled | StorageOwner>>,
   Assert<Same<Effect.Error<typeof trackerRun>, CatalogMismatch | ProjectionFault>>,
 ];
 
@@ -177,7 +169,7 @@ export type PreparedChecks = [
   Assert<
     Same<
       Effect.Services<typeof preparedRun>,
-      Numbers | Catalog | SqlClient.SqlClient | CheckpointStore | Transaction
+      Numbers | Catalog | SqlClient.SqlClient | StorageOwner
     >
   >,
 ];
@@ -200,10 +192,5 @@ const sqlFold = Projection.fold({
 const sqlFoldRun = Projection.run(sqlFold.at({}));
 
 export type SqlFoldChecks = [
-  Assert<
-    Same<
-      Effect.Services<typeof sqlFoldRun>,
-      Numbers | CheckpointStore | Transaction | SqlClient.SqlClient
-    >
-  >,
+  Assert<Same<Effect.Services<typeof sqlFoldRun>, Numbers | StorageOwner | SqlClient.SqlClient>>,
 ];

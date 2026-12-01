@@ -1,6 +1,6 @@
 import { MemoryStorage } from "@streamsy/core";
 import { BunStorage } from "@streamsy/storage/bun";
-import { CheckpointStore, Transaction } from "@streamsy/projection";
+import { CheckpointStore } from "@streamsy/projection";
 import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { Effect, FileSystem, Layer, Option } from "effect";
 import { BlobStore, memoryBlobs } from "./blob-store.ts";
@@ -28,7 +28,7 @@ export const sqliteHost = <E = never, R = never>(
 
   const storage = BunStorage.layer(streams, { client: { filename } });
 
-  return Layer.mergeAll(CheckpointStore.layer, Transaction.layer, blobs).pipe(
+  return Layer.mergeAll(CheckpointStore.layer, blobs).pipe(
     Layer.provideMerge(storage),
     Layer.provideMerge(BunCrypto.layer),
   );

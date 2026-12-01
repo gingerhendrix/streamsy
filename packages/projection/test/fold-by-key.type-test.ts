@@ -1,3 +1,4 @@
+import type { StorageOwner } from "@streamsy/core";
 import { Effect, Schema } from "effect";
 import {
   FoldByKey,
@@ -5,10 +6,8 @@ import {
   Projection,
   Commit,
   type Unit,
-  type CheckpointStore,
   type ProjectionFault,
   type StateTableBackend,
-  type Transaction,
 } from "@streamsy/projection";
 import { Facts, Workspace, Table, fold, sums, type Fact } from "./support/fold-by-key.ts";
 
@@ -106,10 +105,7 @@ export type ErrorChecks = [
   // The error class has one public path.
   Assert<"FoldByKeyError" extends keyof typeof FoldByKey ? false : true>,
   Assert<
-    Same<
-      Effect.Services<typeof namedRun>,
-      CheckpointStore | Transaction | Facts | Workspace | StateTableBackend
-    >
+    Same<Effect.Services<typeof namedRun>, StorageOwner | Facts | Workspace | StateTableBackend>
   >,
 ];
 

@@ -3,6 +3,7 @@ import { Data, type Effect, Pipeable, Schema } from "effect";
 import type { StreamAddress } from "@streamsy/core";
 import type {
   CheckpointRecord,
+  ListedBinding,
   Loaded,
   ProjectionKey,
   RetirementStatus,
@@ -29,6 +30,14 @@ export interface Commit<in Result, in Provides = never, out Requires = never>
     pending: Pending<Result, Provides>,
   ) => Effect.Effect<void, ProjectionFault | HandlerFailed, Requires>;
   readonly remove?: (key: ProjectionKey) => Effect.Effect<void, ProjectionFault, Requires>;
+  /**
+   * The generations and params with a live checkpoint for an id, from the store `load`
+   * reads. `Projection.attach` uses it for startup replay. Without it, or when it fails
+   * with `UnsupportedComposition`, startup replay needs explicit `bindings`.
+   */
+  readonly list?: (
+    id: string,
+  ) => Effect.Effect<ReadonlyArray<ListedBinding>, ProjectionFault, Requires>;
   /** Fence future checkpoint writes, then run cleanup even if the key was already retired. */
   readonly retire?: (
     request: RetireRequest,

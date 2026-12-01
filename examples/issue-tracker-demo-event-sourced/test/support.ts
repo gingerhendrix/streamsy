@@ -1,6 +1,6 @@
 import { BunCrypto } from "@effect/platform-bun";
 import { DurableState } from "@streamsy/core";
-import { CheckpointStore, Transaction } from "@streamsy/projection";
+import { CheckpointStore } from "@streamsy/projection";
 import { Array, Effect, Layer, Schedule, Schema } from "effect";
 import type { Stamp } from "../server/decide.ts";
 import { IssueTrackerLive } from "../server/issue-tracker.ts";
@@ -28,9 +28,7 @@ export const stamp = (id: string, now = createdAt, txid = fixtureTxid()): Stamp 
 
 /** A Bun SQLite store in `filename`, with the checkpoint store on the same owner, as the server builds it. */
 export const fileHost = (filename: string) =>
-  Layer.mergeAll(CheckpointStore.layer, Transaction.layer).pipe(
-    Layer.provideMerge(storage(filename)),
-  );
+  CheckpointStore.layer.pipe(Layer.provideMerge(storage(filename)));
 
 /**
  * An in-memory SQLite store, as the server builds it without `ISSUE_TRACKER_DB`.

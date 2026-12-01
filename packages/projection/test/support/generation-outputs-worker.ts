@@ -14,7 +14,6 @@ import {
   Projection,
   StateTable,
   StateTableBackend,
-  Transaction,
 } from "@streamsy/projection";
 import { Placement, router, rule, StreamsyObject } from "@streamsy/serve/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
@@ -51,7 +50,7 @@ const streams = router<Env>({
 });
 
 const layer = (state: DurableObjectState) =>
-  Layer.mergeAll(CheckpointStore.layer, Transaction.layer, StateTableBackend.layerSql).pipe(
+  Layer.mergeAll(CheckpointStore.layer, StateTableBackend.layerSql).pipe(
     Layer.provideMerge(DurableObjectStorage.layer(group, { client: { storage: state.storage } })),
   );
 

@@ -1,7 +1,13 @@
 // The accepted storage contract explicitly names StorageShape.
 /* oxlint-disable anti-slop/no-shape-in-symbol-names */
-import { Context, Effect, Layer } from "effect";
-import { StorageOwner, type StorageOwnerApi, type StorageShape } from "@streamsy/core";
+import { Cause, Context, Effect, Exit, Layer, Option } from "effect";
+import {
+  StorageFault,
+  StorageOwner,
+  type StorageOwnerApi,
+  type StorageShape,
+} from "@streamsy/core";
+import { CheckpointStore, ProjectionFault, TokenConflict } from "@streamsy/projection";
 import {
   decorateOwner,
   ownerParts,
@@ -57,3 +63,75 @@ export const recordsLayer = (records: OwnerRecordsApi) =>
     StorageOwner,
     Effect.map(currentOwner, (owner) => decorateOwner(owner, { records })),
   );
+
+/** Checkpoint record keys are JSON arrays that start with the checkpoint namespace. */
+const CHECKPOINT_PREFIX = '["streamsy.projection.v1"';
+
+/**
+ * Run with every checkpoint write failing: through a `CheckpointStore` in context, for the
+ * commits that read it, and through the owner's records, for `Commit.transaction`. A
+ * `conflict` failure is a `TokenConflict`; a `storage` failure is a retryable `StorageFault`.
+ * `remove` fails each checkpoint removal with a retryable `StorageFault` instead.
+ */
+export const failCheckpointWrites =
+  (
+    kind: "conflict" | "storage" | "remove",
+    message = kind === "remove" ? "checkpoint remove failed" : "checkpoint write failed",
+  ) =>
+  <A, E, R>(body: Effect.Effect<A, E, R>) =>
+    Effect.gen(function* () {
+      const owner = yield* currentOwner;
+      const records = ownerParts(owner).records;
+      const store = yield* Effect.serviceOption(CheckpointStore);
+
+      const fault = new StorageFault({
+        operation: kind === "conflict" ? "records.conflict" : "test",
+        message: kind === "conflict" ? "lost compare-and-set" : message,
+        isRetryable: true,
+      });
+
+      const failing = decorateOwner(owner, {
+        records: {
+          ...records,
+          write: (key, value) =>
+            kind !== "remove" && key.startsWith(CHECKPOINT_PREFIX)
+              ? Effect.fail(fault)
+              : records.write(key, value),
+          remove: (key) =>
+            kind === "remove" && key.startsWith(CHECKPOINT_PREFIX)
+              ? Effect.fail(fault)
+              : records.remove(key),
+        },
+      });
+
+      const withOwner = body.pipe(Effect.provideService(StorageOwner, failing));
+
+      if (Option.isNone(store)) return yield* withOwner;
+
+      const failed = new ProjectionFault({
+        phase: "checkpoint",
+        reason:
+          kind === "conflict" ? new TokenConflict({ message: fault.message, cause: fault }) : fault,
+      });
+
+      return yield* withOwner.pipe(
+        Effect.provideService(
+          CheckpointStore,
+          CheckpointStore.of(
+            kind === "remove"
+              ? { ...store.value, remove: () => Effect.fail(failed) }
+              : { ...store.value, compareAndSet: () => Effect.fail(failed) },
+          ),
+        ),
+      );
+    });
+
+/** The message of the defect an exit died with, if it died. */
+export const defectMessage = (exit: Exit.Exit<unknown, unknown>): string | undefined => {
+  if (Exit.isSuccess(exit)) return undefined;
+  const defect = Cause.findDefect(exit.cause);
+
+  return defect._tag === "Success" && defect.success instanceof Error
+    ? defect.success.message
+    : undefined;
+};

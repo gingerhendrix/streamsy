@@ -1,7 +1,7 @@
-import { DurableState, StorageFault } from "@streamsy/core";
+import { DurableState, StorageOwner } from "@streamsy/core";
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
-import { CheckpointStore, Projection, ProjectionFault } from "@streamsy/projection";
+import { CheckpointStore, Projection } from "@streamsy/projection";
 import { Array, Effect, Layer, Logger, Result, Schedule, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 import { FolderStore, FolderStoreLive, Initialise } from "../server/folder-store.ts";
@@ -21,6 +21,7 @@ import { Files, FolderFrontier } from "../server/streams.ts";
 import { sqliteHost } from "../server/storage.ts";
 import { filesFrontier, FrontierLive } from "../server/frontier.ts";
 import { storedText } from "./content.ts";
+import { failCheckpointWrites } from "./checkpoint-faults.ts";
 
 class NotReady extends Schema.TaggedError<NotReady, { readonly brand: unique symbol }>()(
   "NotReady",
@@ -347,7 +348,6 @@ layer(graph, { excludeTestServices: true })((it) => {
       yield* initialiseSearch;
       const store = yield* FolderStore;
       const index = yield* FileIndex;
-      const checkpoints = yield* CheckpointStore;
       yield* store.create("rollback-index", "Rollback", "folder");
       yield* store.commit("rollback-index", "a", {
         ...(yield* storedText("rollbackneedle")),
@@ -358,20 +358,7 @@ layer(graph, { excludeTestServices: true })((it) => {
       const projection = search.at({ folderId: "rollback-index" });
 
       const failed = yield* Projection.run(projection).pipe(
-        Effect.provideService(CheckpointStore, {
-          ...checkpoints,
-          compareAndSet: () =>
-            Effect.fail(
-              new ProjectionFault({
-                phase: "checkpoint",
-                reason: new StorageFault({
-                  operation: "test.injected",
-                  message: "injected",
-                  isRetryable: true,
-                }),
-              }),
-            ),
-        }),
+        failCheckpointWrites(yield* StorageOwner, "injected"),
         Effect.result,
       );
 

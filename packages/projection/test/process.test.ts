@@ -2,10 +2,11 @@
 import { expect, test } from "vitest";
 import { Array, Cause, Effect, Exit, Schema } from "effect";
 import { Protocol, Streams, StreamsWriter } from "@streamsy/core/protocol";
-import { Streamsy, MemoryStorage } from "@streamsy/core";
+import { Streamsy, MemoryStorage, StorageOwner } from "@streamsy/core";
 import { Layer } from "effect";
-import { CheckpointStore, Commit, Projection, Transaction } from "@streamsy/projection";
+import { CheckpointStore, Commit, Projection } from "@streamsy/projection";
 import { layerSqlite } from "./support/sqlite.ts";
+import { defectMessage, withBoundary } from "./support/owner-parts.ts";
 import * as Family from "./support/families.ts";
 
 const input = Family.json("prepare-input", { schema: Schema.Finite });
@@ -73,10 +74,9 @@ test("process checks a declared output on another owner before invoking the hand
           }),
       }).at({});
 
-      expect(yield* Projection.run(projection).pipe(Effect.result)).toMatchObject({
-        _tag: "Failure",
-        failure: { phase: "load", reason: { _tag: "UnsupportedComposition" } },
-      });
+      expect(defectMessage(yield* Projection.run(projection).pipe(Effect.exit))).toContain(
+        "output process/sink/foreign is on storage owner memory:",
+      );
       expect(called).toBe(false);
       expect((yield* (yield* CheckpointStore).load(projection)).token).toBe("0");
     }).pipe(
@@ -91,7 +91,7 @@ test("prepare runs outside the transaction and passes its result into process", 
     Effect.gen(function* () {
       yield* Streams.create(input);
       yield* Streams.append(input, [2, 3]);
-      const transaction = yield* Transaction;
+      const transaction = yield* StorageOwner;
       let inside = false;
       let preparedKey = "";
       let calls = 0;
@@ -118,8 +118,7 @@ test("prepare runs outside the transaction and passes its result into process", 
       }).at({});
 
       yield* Projection.run(projection).pipe(
-        Effect.provideService(Transaction, {
-          ...transaction,
+        withBoundary({
           withTransaction: (body) =>
             transaction.withTransaction(
               Effect.sync(() => {
@@ -168,7 +167,7 @@ test("a prepare failure preserves the handler error and never enters the transac
     Effect.gen(function* () {
       yield* Streams.create(input);
       yield* Streams.append(input, [1]);
-      const transaction = yield* Transaction;
+      const transaction = yield* StorageOwner;
       let entered = false;
       let processed = false;
 
@@ -185,8 +184,7 @@ test("a prepare failure preserves the handler error and never enters the transac
       }).at({});
 
       const result = yield* Projection.run(projection).pipe(
-        Effect.provideService(Transaction, {
-          ...transaction,
+        withBoundary({
           withTransaction: (body) => {
             entered = true;
 
@@ -208,7 +206,6 @@ for (const extended of [false, true]) {
       Effect.gen(function* () {
         yield* Streams.create(input);
         yield* Streams.append(input, [1]);
-        const transaction = yield* Transaction;
         const store = yield* CheckpointStore;
         const keys: string[] = [];
         const batches: number[][] = [];
@@ -235,8 +232,7 @@ for (const extended of [false, true]) {
         const crash = new Error("crash after prepare, before transaction");
 
         const exit = yield* Projection.run(declaration.at({})).pipe(
-          Effect.provideService(Transaction, {
-            ...transaction,
+          withBoundary({
             withTransaction: () => Effect.die(crash),
           }),
           Effect.exit,

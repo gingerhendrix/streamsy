@@ -13,14 +13,7 @@ import { Streams, StreamsWriter } from "@streamsy/core/protocol";
 import { BunStorage } from "@streamsy/storage/bun";
 import { SqlStorage } from "@streamsy/storage";
 import type { CheckpointRecord } from "@streamsy/projection/checkpoint";
-import {
-  CheckpointStore,
-  Commit,
-  Projection,
-  ProjectionFault,
-  ProjectionWakeup,
-  Transaction,
-} from "@streamsy/projection";
+import { CheckpointStore, Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
 import * as FamilyFixture from "./support/families.ts";
 import {
   registerFirstUnitRaces,
@@ -38,7 +31,12 @@ import {
   type ClientOptions,
   type SqlDialect,
 } from "../../storage/test/dialects/support.ts";
-import { currentStorage } from "./support/owner-parts.ts";
+import {
+  currentRecords,
+  currentStorage,
+  failCheckpointWrites,
+  withRecords,
+} from "./support/owner-parts.ts";
 
 const dialects: ReadonlyArray<SqlDialect> = [sqlDialects.pg, sqlDialects.mysql];
 
@@ -94,7 +92,7 @@ class RoutedResult extends Streamsy.json<RoutedResult>()(
 const host = (dialect: SqlDialect, url: string, options?: ClientOptions) =>
   Layer.build(
     FamilyFixture.withFamilies(
-      Layer.mergeAll(CheckpointStore.layer, Transaction.layer).pipe(
+      CheckpointStore.layer.pipe(
         Layer.provideMerge(SqlStorage.layerProtocol({ client: dialect.client(url, options) })),
       ),
       RoutedResult,
@@ -121,20 +119,6 @@ const count = (sql: SqlClient.SqlClient) =>
   sql<{ readonly n: unknown }>`SELECT COUNT(*) AS n FROM seen`.pipe(
     Effect.map((rows) => Number(rows[0]?.n)),
   );
-
-/** Fails at the checkpoint save, after the handler's SQL and append ran. */
-const failingCheckpoints = Effect.map(CheckpointStore, (owner) =>
-  CheckpointStore.of({
-    ...owner,
-    compareAndSet: () =>
-      Effect.fail(
-        new ProjectionFault({
-          phase: "checkpoint",
-          reason: new StorageFault({ operation: "test", message: "forced", isRetryable: true }),
-        }),
-      ),
-  }),
-);
 
 for (const dialect of dialects) {
   const url = dialect.url;
@@ -428,7 +412,7 @@ for (const dialect of dialects) {
               const owner = yield* CheckpointStore;
 
               const failed = yield* Projection.run(projection).pipe(
-                Effect.provideService(CheckpointStore, yield* failingCheckpoints),
+                failCheckpointWrites("storage", "forced"),
                 Effect.result,
               );
 
@@ -576,21 +560,27 @@ test.skipIf(sqlDialects.pg.url === undefined)(
 
         yield* Effect.gen(function* () {
           yield* initialize;
+          const records = yield* currentRecords;
+          let interleaved = false;
 
-          const interleaved = {
-            ...store,
-            routes: {
-              ...routes,
-              forget: (...args: Parameters<typeof routes.forget>) =>
-                routes.forget(...args).pipe(Effect.andThen(commitFromOtherPool), Effect.asVoid),
-            },
-          };
+          // Commit.transaction lists the routes through the owner's records; commit the
+          // binding from the other pool once that listing returns.
+          const afterRouteListing = withRecords({
+            ...records,
+            list: (prefix) =>
+              records.list(prefix).pipe(
+                Effect.tap(() => {
+                  if (interleaved || !prefix.startsWith('["streamsy.projection.routed.v1"'))
+                    return Effect.void;
+                  interleaved = true;
+
+                  return commitFromOtherPool;
+                }),
+              ),
+          });
 
           expect(
-            yield* Projection.forget(binding).pipe(
-              Effect.provideService(CheckpointStore, interleaved),
-              Effect.flip,
-            ),
+            yield* Projection.forget(binding).pipe(afterRouteListing, Effect.flip),
           ).toMatchObject({
             phase: "checkpoint",
             reason: { _tag: "TokenConflict" },
@@ -620,9 +610,7 @@ const concurrentHost = <A, E, R>(
   base: Layer.Layer<A | StreamsWriter | import("@streamsy/core/protocol").StreamsReader, E, R>,
 ) =>
   FamilyFixture.withFamilies(
-    Layer.mergeAll(CheckpointStore.layer, Transaction.layer, Projection.Registry.layer).pipe(
-      Layer.provideMerge(base),
-    ),
+    Layer.mergeAll(CheckpointStore.layer, Projection.Registry.layer).pipe(Layer.provideMerge(base)),
     ConcurrentSource,
   );
 

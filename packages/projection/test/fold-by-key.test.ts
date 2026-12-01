@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { Array, Cause, Effect, Exit, Layer, Option, Schema, Schedule } from "effect";
 import { TestClock } from "effect/testing";
 import { SqlClient } from "effect/sql";
-import { DurableState, StorageFault, Streamsy } from "@streamsy/core";
+import { DurableState, StorageFault, Streamsy, StorageOwner } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import {
   CheckpointStore,
@@ -11,15 +11,14 @@ import {
   FoldByKey,
   FoldByKeyError,
   Projection,
-  ProjectionFault,
   StateTable,
-  Transaction,
   type ProjectionKey,
 } from "@streamsy/projection";
 import { Facts, Workspace, Table, fold, sums, type Row, type Fact } from "./support/fold-by-key.ts";
 import { layerSqlite } from "./support/sqlite.ts";
 import { eventually } from "./support/eventually.ts";
 import { currentMarks } from "./support/owner-parts.ts";
+import { failCheckpointWrites } from "./support/owner-parts.ts";
 
 const host = (readLimit = 1000) => {
   const local = layerSqlite(readLimit);
@@ -69,7 +68,7 @@ test("FoldByKey-based projections reject explicit legacy versions with migration
 });
 
 const transaction = <A, E, R>(body: Effect.Effect<A, E, R>) =>
-  Effect.flatMap(Transaction, (tx) => tx.withTransaction(body));
+  Effect.flatMap(StorageOwner, (owner) => owner.withTransaction(body));
 
 const sync = (workspace = "main") => transaction(Table.at({ workspace }).sync());
 
@@ -443,22 +442,12 @@ for (const step of [
           const address = Workspace.at(values);
           const stream = yield* Workspace;
           const sql = yield* SqlClient.SqlClient;
-          const store = yield* CheckpointStore;
           let broken = true;
 
           const storageFailure = new StorageFault({
             operation: "fold-test",
             message: "injected wire failure",
             isRetryable: true,
-          });
-
-          const checkpointFailure = new ProjectionFault({
-            phase: "checkpoint",
-            reason: new StorageFault({
-              operation: "test",
-              message: "injected save failure",
-              isRetryable: true,
-            }),
           });
 
           const binding = Projection.process({
@@ -536,13 +525,10 @@ for (const step of [
 
           const exit = yield* Projection.run(binding).pipe(
             Effect.provideService(Workspace, patched),
-            Effect.provideService(CheckpointStore, {
-              ...store,
-              compareAndSet: (...args) =>
-                broken && step === "checkpoint"
-                  ? Effect.fail(checkpointFailure)
-                  : store.compareAndSet(...args),
-            }),
+            (run) =>
+              broken && step === "checkpoint"
+                ? failCheckpointWrites("storage", "injected save failure")(run)
+                : run,
             Effect.exit,
           );
 

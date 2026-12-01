@@ -8,7 +8,6 @@ import {
   Projection,
   StateTable,
   StateTableBackend,
-  Transaction,
 } from "@streamsy/projection";
 import {
   Injected,
@@ -23,11 +22,9 @@ import {
 
 // StateTable.unit on the memory host: the rows live in the heap of the MemoryStorage owner,
 // and the unit joins the owner's transaction instead of a SQL client's.
-const host = Layer.mergeAll(
-  CheckpointStore.layer,
-  Transaction.layer,
-  StateTableBackend.layerMemory,
-).pipe(Layer.provideMerge(MemoryStorage.layer(Streamsy.group(Ops, Notes))));
+const host = Layer.mergeAll(CheckpointStore.layer, StateTableBackend.layerMemory).pipe(
+  Layer.provideMerge(MemoryStorage.layer(Streamsy.group(Ops, Notes))),
+);
 
 const set = (txid: string, id: string, n: number): Op => ({ txid, op: "set", id, n });
 

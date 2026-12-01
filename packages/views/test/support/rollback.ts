@@ -1,7 +1,7 @@
-import { StorageOwner } from "@streamsy/core";
+import { StorageFault, StorageOwner } from "@streamsy/core";
 /* oxlint-disable effecttsgo/strict-effect-provide -- This probe replaces only the failing checkpoint write. */
 import { expect, it } from "@effect/vitest";
-import { CheckpointStore, Projection, ProjectionFault, TokenConflict } from "@streamsy/projection";
+import { CheckpointStore, Projection } from "@streamsy/projection";
 import { Effect } from "effect";
 import { ViewBackend } from "../../src/index.ts";
 import {
@@ -14,7 +14,7 @@ import {
 } from "../circuit/support/layout.ts";
 import { logicalDump } from "./layout-dump.ts";
 import { circuitHost, type Fixture } from "./memory.ts";
-import { currentOwner } from "./owner-parts.ts";
+import { currentOwner, currentRecords, withRecords } from "./owner-parts.ts";
 
 const dump = logicalDump(layoutNamespace);
 
@@ -30,9 +30,12 @@ export function registerRollback(fixture: Fixture) {
       const output = yield* layoutOutput;
       const token = yield* checkpoint.load(layoutBinding);
 
-      const rejected = new ProjectionFault({
-        phase: "checkpoint",
-        reason: new TokenConflict({ message: "reject test checkpoint after the operator writes" }),
+      const records = yield* currentRecords;
+
+      const rejected = new StorageFault({
+        operation: "records.conflict",
+        message: "reject test checkpoint after the operator writes",
+        isRetryable: true,
       });
 
       const duringSettle = dump.pipe(
@@ -42,15 +45,22 @@ export function registerRollback(fixture: Fixture) {
         Effect.tap((during) => Effect.sync(() => expect(during).not.toEqual(before))),
       );
 
+      // Commit.transaction writes its checkpoint to the owner's records.
       const failure = yield* Projection.run(layoutBinding).pipe(
-        Effect.provideService(CheckpointStore, {
-          ...checkpoint,
-          compareAndSet: () => duringSettle.pipe(Effect.andThen(rejected)),
+        withRecords({
+          ...records,
+          write: (key, value) =>
+            key.startsWith('["streamsy.projection.v1"')
+              ? duringSettle.pipe(Effect.andThen(Effect.fail(rejected)))
+              : records.write(key, value),
         }),
         Effect.flip,
       );
 
-      expect(failure).toBe(rejected);
+      expect(failure).toMatchObject({
+        phase: "checkpoint",
+        reason: { _tag: "TokenConflict", cause: rejected },
+      });
       expect(yield* dump).toEqual(before);
       expect(yield* checkpoint.load(layoutBinding)).toEqual(token);
       expect(yield* layoutOutput).toEqual(output);

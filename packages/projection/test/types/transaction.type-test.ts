@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { Streamsy } from "@streamsy/core";
-import { CheckpointStore, Commit, Projection, Transaction } from "@streamsy/projection";
+import { Streamsy, type StorageOwner } from "@streamsy/core";
+import { Commit, Projection } from "@streamsy/projection";
 
 class Input extends Streamsy.json<Input>()("transaction-types/Input", "transaction-types/input", {
   params: {},
@@ -57,7 +57,7 @@ type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 
 type Assert<T extends true> = T;
 
-type MemoryRequirements = Input | Output | CheckpointStore | Transaction;
+type MemoryRequirements = Input | Output | StorageOwner;
 
 export type TransactionCommitChecks = [
   Assert<Same<Effect.Services<typeof transactionRun>, MemoryRequirements>>,

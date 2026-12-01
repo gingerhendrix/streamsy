@@ -3,16 +3,15 @@ import {
   DurableState,
   EncodeFault,
   StorageFault,
+  type StorageOwner,
   StreamBusy,
   isStreamsFault,
   type Streamsy,
 } from "@streamsy/core";
 import { Streams, StreamsWriter, type StreamRoute } from "@streamsy/core/protocol";
 import {
-  CheckpointStore,
   Commit,
   NonRetryable,
-  Transaction,
   OutputRejected,
   Projection,
   ProjectionFault,
@@ -361,10 +360,7 @@ export interface CircuitBinding<
     Streamsy.FrontierEvent,
     StreamServices<CircuitStreams<V, O>> | FR
   >;
-  readonly commit: Commit.TransactionCommit<
-    void | WakeAt,
-    CheckpointStore | Transaction | ViewBackend
-  >;
+  readonly commit: Commit.TransactionCommit<void | WakeAt, StorageOwner | ViewBackend>;
   readonly process: (
     batch: Slices<CircuitBinding<V, O>["inputs"]>,
     unit: Unit,
@@ -566,7 +562,7 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
     OutputMap,
     CircuitError,
     ViewBackend | Input["Identifier"],
-    CheckpointStore | Transaction | ViewBackend,
+    StorageOwner | ViewBackend,
     void,
     never,
     never,

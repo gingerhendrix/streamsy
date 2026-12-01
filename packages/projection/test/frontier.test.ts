@@ -1,14 +1,8 @@
 import { expect, layer, it as test } from "@effect/vitest";
 import { Array, Effect, Layer, Match, Schema } from "effect";
-import { DurableState, MemoryStorage, Streamsy } from "@streamsy/core";
+import { DurableState, MemoryStorage, Streamsy, type StorageOwner } from "@streamsy/core";
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
-import {
-  CheckpointStore,
-  Commit,
-  Projection,
-  type ProjectionFault,
-  Transaction,
-} from "@streamsy/projection";
+import { CheckpointStore, Commit, Projection, type ProjectionFault } from "@streamsy/projection";
 import * as Family from "./support/families.ts";
 
 const row = { schema: Schema.Struct({ id: Schema.String }), key: "id" } as const;
@@ -46,9 +40,7 @@ const progress = (offset: string) => ({
 });
 
 const host = Family.withFamilies(
-  Layer.mergeAll(CheckpointStore.layer, Transaction.layer).pipe(
-    Layer.provideMerge(MemoryStorage.layerProtocol()),
-  ),
+  CheckpointStore.layer.pipe(Layer.provideMerge(MemoryStorage.layerProtocol())),
   Output,
 );
 
@@ -70,7 +62,7 @@ for (const kind of ["emit", "mapAccum", "mapAccumBatch"] as const) {
         const run: Effect.Effect<
           { readonly units: number; readonly items: number },
           ProjectionFault,
-          CheckpointStore | Transaction | Streamsy.Wildcard
+          StorageOwner | Streamsy.Wildcard
         > = Match.value(kind).pipe(
           Match.when("emit", () =>
             Projection.run(

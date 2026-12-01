@@ -1,5 +1,5 @@
 import { DurableState, StorageFault } from "@streamsy/core";
-import { Commit, Transaction } from "@streamsy/projection";
+import { Commit } from "@streamsy/projection";
 import * as FamilyFixture from "./support/families.ts";
 /* oxlint-disable effecttsgo/strict-effect-provide -- Tests own the runtime boundary and complete host graph. */
 import { expect, test } from "vitest";
@@ -25,7 +25,7 @@ const hosts: ReadonlyArray<
   ["memory", memoryHost()],
   [
     "SQLite",
-    Layer.mergeAll(CheckpointStore.layer, Transaction.layer).pipe(
+    CheckpointStore.layer.pipe(
       Layer.provideMerge(BunStorage.layerProtocol({ client: { filename: ":memory:" } })),
     ),
   ],

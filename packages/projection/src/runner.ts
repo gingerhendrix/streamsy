@@ -13,18 +13,26 @@ import {
   Semaphore,
   Predicate,
 } from "effect";
-import { StorageFault, StorageOwner, type StreamId } from "@streamsy/core";
+import { type OwnerId, StorageFault, StorageOwner, type StreamId } from "@streamsy/core";
 import {
   compileSegments,
   ownerParts,
   memoryProjectionMarks,
+  type OwnerParts,
   type ProjectionMarksApi,
 } from "@streamsy/core/internal";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import { inputEntries, type InputMap } from "./batch.ts";
-import { isDeclaration, type DecodedParams, type Inputs } from "./declaration.ts";
+import {
+  declaredOf,
+  isDeclaration,
+  type DecodedParams,
+  type Declared,
+  type Inputs,
+} from "./declaration.ts";
 import type { Executable } from "./executable.ts";
 import { InvalidBinding, ProjectionFault } from "./fault.ts";
+import { foreignOutput } from "./commit/internal.ts";
 import { canonicalParams, withParams, type Unit } from "./unit.ts";
 import { catchUp, progressOf, type RunContext } from "./run.ts";
 import { bindingDelay } from "./binding-retry.ts";
@@ -40,7 +48,7 @@ import {
 import { triggersOf } from "./triggers.ts";
 import { storageFault } from "./storage-fault.ts";
 import type { FrontierStream } from "./frontier-projection.ts";
-import { CheckpointStore } from "./checkpoint-store.ts";
+import type { ListedBinding } from "./checkpoint-store.ts";
 import { createOutputs } from "./outputs.ts";
 import { GenerationOutputs } from "./per-generation.ts";
 import { tails } from "./catch-up.ts";
@@ -188,8 +196,12 @@ const startupInventory = Effect.fn("Projection.startupInventory")(function* <
     readonly params: Readonly<Record<string, string>>;
   },
 >(declaration: Omit<Attachable<B>, "retry">) {
-  const store = yield* Effect.serviceOption(CheckpointStore);
-  const list = Option.getOrUndefined(store)?.list;
+  // SAFETY: the declared commit's requirements are the binding's Q, which the runner's caller provides.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion, effecttsgo/unsafe-effect-type-assertion -- The declared commit is erased; see SAFETY.
+  const list = declaredOf(declaration)?.commit.list as
+    | ((id: string) => Effect.Effect<ReadonlyArray<ListedBinding>, ProjectionFault>)
+    | undefined;
+
   const id = declaration.id;
 
   const discover = Effect.gen(function* () {
@@ -268,31 +280,14 @@ const sourceGone = <I extends InputMap, E>(inputs: I, cause: Cause.Cause<E | Pro
     );
   });
 
-/**
- * Register the commit hook that marks each binding a transaction writes, in
- * that transaction. Dies when the storage layer has no marks, for example
- * over remote storage.
- */
+/** Register the commit hook that marks each binding a transaction writes, in that transaction. */
 const durableMarks = (
   projection: string,
   match: (id: StreamId) => Option.Option<readonly [string, unknown]>,
-  marks: Option.Option<ProjectionMarksApi>,
+  owner: OwnerParts,
 ) =>
   Effect.gen(function* () {
-    // Bridge for batch B: the hooks of the owner in context.
-    const hooks = Option.map(
-      yield* Effect.serviceOption(StorageOwner),
-      (owner) => ownerParts(owner).hooks,
-    );
-
-    if (Option.isNone(hooks) || Option.isNone(marks))
-      return yield* Effect.die(
-        new Error(
-          `Projection ${projection} cannot attach durably: the storage layer keeps no projection marks. Use a local memory or SQL storage layer, or pass durable: false.`,
-        ),
-      );
-
-    yield* hooks.value.beforeCommit((ids) => {
+    yield* owner.hooks.beforeCommit((ids) => {
       const keys = new Set<string>();
 
       for (const id of ids) {
@@ -301,11 +296,27 @@ const durableMarks = (
         if (Option.isSome(found)) keys.add(found.value[0]);
       }
 
-      return keys.size === 0 ? Effect.void : marks.value.mark(projection, [...keys]);
+      return keys.size === 0 ? Effect.void : owner.marks.mark(projection, [...keys]);
     });
 
-    return marks.value;
+    return owner.marks;
   });
+
+/**
+ * A transactional output on another storage owner can never commit. Check each declared
+ * output once at layer build, so the app does not start with that wiring.
+ */
+const checkOwnedOutputs = (projection: string, owner: OwnerId, outputs: Declared["ownedOutputs"]) =>
+  Effect.forEach(
+    outputs,
+    ({ name, stream }) =>
+      Effect.flatMap(stream, (service) =>
+        service.owner === owner
+          ? Effect.void
+          : Effect.die(foreignOutput(projection, name, owner, service.owner)),
+      ),
+    { discard: true },
+  );
 
 /**
  * One scoped commit subscription and pending set, shared by the two host
@@ -346,11 +357,9 @@ export const runnerOf = <I extends InputMap, E, R, Q, Result, P, OR, HE, HR, BE,
   type Binding = Executable<I, E, R, Q, Result, P, unknown, OR>;
 
   return Effect.gen(function* () {
-    // Bridge for batch B: the owner's marks in place of the removed ProjectionMarks tag.
     const storage = yield* StorageOwner;
-
-    const storedMarks = durable ? Option.some(ownerParts(storage).marks) : Option.none();
-    const maxIdLength = Option.getOrUndefined(storedMarks)?.maxProjectionIdLength;
+    const parts = ownerParts(storage);
+    const maxIdLength = durable ? parts.marks.maxProjectionIdLength : undefined;
 
     // An invalid declaration fails at acquisition, like other attach configuration errors.
     if (maxIdLength !== undefined && Array.fromIterable(declaration.id).length > maxIdLength)
@@ -408,8 +417,14 @@ export const runnerOf = <I extends InputMap, E, R, Q, Result, P, OR, HE, HR, BE,
           }),
       );
 
+    yield* checkOwnedOutputs(
+      declaration.id,
+      storage.id,
+      declaredOf(declaration)?.ownedOutputs ?? [],
+    );
+
     const marks: ProjectionMarksApi = durable
-      ? yield* durableMarks(declaration.id, match, storedMarks)
+      ? yield* durableMarks(declaration.id, match, parts)
       : memoryProjectionMarks();
 
     let failure = Option.none<RunnerFailure>();

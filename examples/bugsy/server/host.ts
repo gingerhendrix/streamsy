@@ -1,10 +1,10 @@
 import { Streamsy } from "@streamsy/core";
-import { CheckpointStore, Projection, Transaction, type ProjectionKey } from "@streamsy/projection";
+import { CheckpointStore, Projection, type ProjectionKey } from "@streamsy/projection";
 import { SqlStorage } from "@streamsy/storage";
 import { BunStorage } from "@streamsy/storage/bun";
-import { Cause, Context, Effect, Exit, Layer, Record, Stream, type Scope } from "effect";
+import { Cause, Effect, Exit, Layer, Record, Stream, type Scope } from "effect";
 import type { Reactivity } from "effect/reactivity";
-import { SqlClient } from "effect/sql";
+import type { SqlClient } from "effect/sql";
 import { tracker, outputStreams } from "./outputs.ts";
 import { issueRows } from "./projection.ts";
 import { prepareSchema } from "./schema.ts";
@@ -24,21 +24,8 @@ export type HostStorage = Layer.Success<ReturnType<typeof sqlStorage>>;
 export const sqliteStorage = (filename: string) =>
   BunStorage.layer(streams, { client: { filename } });
 
-export const hostLayer = <E>(storage: Layer.Layer<HostStorage, E>) => {
-  const host = Layer.mergeAll(CheckpointStore.layer, Transaction.layer).pipe(
-    Layer.provideMerge(storage),
-  );
-
-  return Layer.effectContext(
-    Effect.context<
-      CheckpointStore | Transaction | SqlClient.SqlClient | Streamsy.Services<typeof streams>
-    >().pipe(
-      Effect.map(
-        Context.pick(CheckpointStore, Transaction, SqlClient.SqlClient, ...streams.streams),
-      ),
-    ),
-  ).pipe(Layer.provide(host));
-};
+export const hostLayer = <E>(storage: Layer.Layer<HostStorage, E>) =>
+  CheckpointStore.layer.pipe(Layer.provideMerge(storage));
 
 /** Log a startup failure with its projection key. Interruption still stops startup. */
 const startupFailed =

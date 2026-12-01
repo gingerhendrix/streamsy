@@ -9,6 +9,7 @@ import { SqlClient } from "effect/sql";
 import { CheckpointStore, Projection, ProjectionFault } from "@streamsy/projection";
 import { recordKey } from "@streamsy/projection/checkpoint";
 import { layerSqlite } from "./support/sqlite.ts";
+import { currentRecords, failCheckpointWrites, withRecords } from "./support/owner-parts.ts";
 import { minimal, Numbers, Doubled } from "../src/examples/minimal.ts";
 import {
   failAtSave,
@@ -456,7 +457,6 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
     () =>
       Effect.gen(function* () {
         yield* initialize;
-        const owner = yield* CheckpointStore;
         const inside = yield* Deferred.make<void>();
         const release = yield* Deferred.make<void>();
         const loaded = yield* Deferred.make<void>();
@@ -476,19 +476,13 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
         const first = yield* Effect.forkChild(Projection.pass(gated));
         yield* Deferred.await(inside);
 
-        // Without the owner on the wrapper, the commit rejects the store before it compares tokens.
-        const observedLoad: typeof owner.load = (key) =>
-          owner.load(key).pipe(Effect.tap(() => Deferred.succeed(loaded, undefined)));
+        // Observe the second runner's load through the owner's records, which hold its checkpoint.
+        const records = yield* currentRecords;
 
-        // Batch A bridge: copy the checkpoint owner that CheckpointStore.layer puts on load.
-        const checkpointOwner = Symbol.for("@streamsy/projection/internal/CheckpointOwner");
-        Object.defineProperty(observedLoad, checkpointOwner, {
-          value: Object.getOwnPropertyDescriptor(owner.load, checkpointOwner)?.value,
-        });
-
-        const observing = CheckpointStore.of({
-          ...owner,
-          load: observedLoad,
+        const observing = withRecords({
+          ...records,
+          read: (key) =>
+            records.read(key).pipe(Effect.tap(() => Deferred.succeed(loaded, undefined))),
         });
 
         const second = yield* Effect.forkChild(
@@ -501,7 +495,7 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
               prepare: () => Deferred.await(firstDone),
               process: (batch, unit) => positives.process(batch, unit),
             }).at({}),
-          ).pipe(Effect.provideService(CheckpointStore, observing)),
+          ).pipe(observing),
         );
 
         yield* Deferred.await(loaded);
@@ -622,30 +616,16 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
 
       yield* Projection.run(bound);
       yield* Streams.remove(input);
-      const store = yield* CheckpointStore;
       expect(
         (yield* Projection.run(bound).pipe(
-          Effect.provideService(CheckpointStore, {
-            ...store,
-            remove: () =>
-              Effect.fail(
-                new ProjectionFault({
-                  phase: "checkpoint",
-                  reason: new StorageFault({
-                    operation: "test",
-                    message: "forget failed",
-                    isRetryable: true,
-                  }),
-                }),
-              ),
-          }),
+          failCheckpointWrites("remove", "forget failed"),
           Effect.result,
         ))._tag,
       ).toBe("Failure");
       expect(calls).toBe(2);
       expect((yield* Projection.run(bound)).units).toBe(0);
       expect(calls).toBe(2);
-      expect((yield* store.load(bound)).token).toBe("0");
+      expect((yield* (yield* CheckpointStore).load(bound)).token).toBe("0");
     }),
   );
 });

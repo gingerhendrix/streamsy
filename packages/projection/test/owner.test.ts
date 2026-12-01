@@ -3,8 +3,8 @@ import { Commit } from "@streamsy/projection";
 import { Protocol } from "@streamsy/core/protocol";
 import { expect } from "vitest";
 import { Array, Context, Effect, Layer, Option, Schema, Stream } from "effect";
-import { Streamsy, StorageFault } from "@streamsy/core";
-import { CheckpointStore, Projection, ProjectionFault, Transaction } from "@streamsy/projection";
+import { Streamsy, StorageFault, StorageOwner } from "@streamsy/core";
+import { CheckpointStore, Projection, ProjectionFault } from "@streamsy/projection";
 import { layerSqlite } from "./support/sqlite.ts";
 import { memoryHost } from "./support/memory-host.ts";
 
@@ -194,7 +194,7 @@ layer(host)((it) => {
 
 layer(host)((it) => {
   it.effect(
-    "producer settles a foreign append once after a failed checkpoint without Transaction",
+    "producer settles a foreign append once after a failed checkpoint without StorageOwner",
     () =>
       Effect.gen(function* () {
         yield* seed;
@@ -244,7 +244,7 @@ layer(host)((it) => {
       }).pipe(
         Effect.updateContext(
           (context: Context.Context<Input | Local | Foreign | CheckpointStore>) =>
-            Context.omit(Transaction)(context),
+            Context.omit(StorageOwner)(context),
         ),
       ),
   );

@@ -9,7 +9,7 @@ import { CurrentOwner } from "@streamsy/core/internal";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import type { ProjectionKey, RetirementStatus } from "./checkpoint-store.ts";
 import type { Commit } from "./commit.ts";
-import type { ResolvedOutput } from "./commit/internal.ts";
+import { foreignOutput, type ResolvedOutput } from "./commit/internal.ts";
 import { bindAtGeneration, type Declaration } from "./declaration.ts";
 import { ProjectionFault, InvalidRecord, UnsupportedComposition, outputReason } from "./fault.ts";
 import { boundOutputs, type BoundOutputs } from "./outputs.ts";
@@ -123,14 +123,7 @@ export const retire = <C extends StreamRoute.ParamCodecs, R, Q, HE, HR>(
           service: ResolvedOutput["service"],
         ) => {
           if (owner !== undefined && service.owner !== owner)
-            return Effect.fail(
-              new ProjectionFault({
-                phase: "checkpoint",
-                reason: new UnsupportedComposition({
-                  message: `Output ${address.id} does not share the transaction owner`,
-                }),
-              }),
-            );
+            return Effect.die(foreignOutput(bound.id, address.id, owner, service.owner));
 
           return cleanStream(address, service.wire, mode).pipe(
             Effect.map((result): RetiredStream => ({ output, id: address.id, result })),

@@ -15,6 +15,7 @@ import {
 import { memoryHost } from "./support/memory-host.ts";
 import { layerSqlite } from "./support/sqlite.ts";
 import { unitOf } from "../src/unit.ts";
+import { failCheckpointWrites } from "./support/owner-parts.ts";
 
 class Input extends Streamsy.json<Input>()("timers/Input", "timers/input", {
   params: {},
@@ -313,10 +314,7 @@ layer(Protocol.bind(sqlite, Streamsy.group(Input, Accepted)).pipe(Layer.provideM
         });
 
         const result = yield* Projection.run(timer).pipe(
-          Effect.provideService(CheckpointStore, {
-            ...store,
-            compareAndSet: () => Effect.fail(failure),
-          }),
+          failCheckpointWrites("storage", "checkpoint failed"),
           Effect.result,
         );
 

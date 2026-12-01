@@ -2,7 +2,7 @@ import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Context, Deferred, Effect, Fiber, Layer, Option, Ref, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { StreamBusy, ZERO_OFFSET, StorageFault } from "@streamsy/core";
+import { StreamBusy, ZERO_OFFSET, StorageFault, type StorageOwner } from "@streamsy/core";
 import {
   CheckpointRecord,
   CheckpointStore,
@@ -28,6 +28,7 @@ import {
 } from "./support/generation-outputs.ts";
 import { layerSqlite } from "./support/sqlite.ts";
 import { currentRecords } from "./support/owner-parts.ts";
+import { defectMessage } from "./support/owner-parts.ts";
 
 const host = withFamilies(layerSqlite(), Facts, Numbers, Rows, Accepted);
 
@@ -193,7 +194,14 @@ layer(host)((it) => {
     }),
   );
 
-  for (const commit of [Commit.transaction, Commit.producer]) {
+  // Widen both commits to the services of either.
+  const commits: ReadonlyArray<
+    typeof Commit.producer extends Commit.Commit<infer A, never, infer Q>
+      ? Commit.Commit<A, never, Q | StorageOwner>
+      : never
+  > = [Commit.transaction, Commit.producer];
+
+  for (const commit of commits) {
     it.effect(
       `${commit.name}: retire isolates generations, fences load and CAS, and survives forget`,
       () =>
@@ -514,7 +522,7 @@ layer(host)((it) => {
   );
 
   it.effect(
-    "transaction retirement rejects a foreign output and producer retirement can remove it",
+    "transaction retirement dies on a foreign output and producer retirement can remove it",
     () =>
       Effect.gen(function* () {
         const { params, rev, epoch } = binding("foreign-owner");
@@ -535,11 +543,13 @@ layer(host)((it) => {
         yield* foreign.create(epoch);
 
         expect(
-          yield* Projection.retire(transaction, params, { generation: 1 }).pipe(
-            Effect.provideService(Accepted, foreign),
-            Effect.flip,
+          defectMessage(
+            yield* Projection.retire(transaction, params, { generation: 1 }).pipe(
+              Effect.provideService(Accepted, foreign),
+              Effect.exit,
+            ),
           ),
-        ).toMatchObject(unsupported);
+        ).toContain("is on storage owner");
         expect(yield* store.load(bound)).toEqual(live);
         expect((yield* local.collect(rev)).items).toEqual([2]);
         expect((yield* foreign.head(epoch)).closed).toBe(false);

@@ -3,13 +3,12 @@ import { BunStorage } from "@streamsy/storage/bun";
 import { Protocol } from "@streamsy/core/protocol";
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { Streamsy } from "@streamsy/core";
+import { Streamsy, type StorageOwner } from "@streamsy/core";
 import {
   CheckpointStore,
   type CheckpointRecord,
   Commit,
   Projection,
-  Transaction,
   type Folded,
   type WakeAt,
   type Emitted,
@@ -71,16 +70,11 @@ const foldRead = Projection.read(folded);
 const foldForget = Projection.forget(folded);
 
 export type Checks = [
-  Assert<
-    Same<
-      Effect.Services<typeof run>,
-      Input | Extra | SqlClient.SqlClient | CheckpointStore | Transaction
-    >
-  >,
+  Assert<Same<Effect.Services<typeof run>, Input | Extra | SqlClient.SqlClient | StorageOwner>>,
   Assert<
     Same<
       Effect.Services<typeof compensated>,
-      Input | Extra | Audit | SqlClient.SqlClient | CheckpointStore | Transaction
+      Input | Extra | Audit | SqlClient.SqlClient | StorageOwner
     >
   >,
   Assert<Same<Effect.Services<typeof foldRun>, Input | CheckpointStore>>,
@@ -89,7 +83,7 @@ export type Checks = [
 ];
 
 // oxlint-disable effecttsgo/missing-effect-context -- These negative assignments prove the host and result requirements remain visible.
-// @ts-expect-error a host without Transaction cannot execute transactional work
+// @ts-expect-error a host without StorageOwner cannot execute transactional work
 const noTransaction: Effect.Effect<
   unknown,
   Effect.Error<typeof run>,
@@ -100,7 +94,7 @@ const noTransaction: Effect.Effect<
 const noExtra: Effect.Effect<
   unknown,
   Effect.Error<typeof run>,
-  Input | SqlClient.SqlClient | CheckpointStore | Transaction
+  Input | SqlClient.SqlClient | StorageOwner
 > = run;
 
 // @ts-expect-error checkpoint cannot land a process result
@@ -193,7 +187,7 @@ const hostProcess = Projection.process({
   process: () => Effect.asVoid(SqlClient.SqlClient),
 }).at({});
 
-const memoryGraph = Transaction.layer.pipe(Layer.provideMerge(memoryHost()));
+const memoryGraph = memoryHost();
 
 const memoryRun = Effect.gen(function* () {
   return yield* Projection.run(hostProcess).pipe(
@@ -207,7 +201,7 @@ const memoryRun = Effect.gen(function* () {
 
 const sqlHost = Layer.merge(
   Protocol.bind(memoryGraph, Streamsy.group(Input)),
-  Layer.mergeAll(CheckpointStore.layer, Transaction.layer).pipe(
+  CheckpointStore.layer.pipe(
     Layer.provideMerge(BunStorage.layer(Streamsy.group(), { client: { filename: ":memory:" } })),
   ),
 );

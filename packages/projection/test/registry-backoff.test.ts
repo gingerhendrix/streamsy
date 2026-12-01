@@ -2,20 +2,12 @@ import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Effect, Exit, Layer, Option, Schedule, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
-import {
-  CheckpointStore,
-  Commit,
-  Projection,
-  ProjectionWakeup,
-  Transaction,
-} from "@streamsy/projection";
+import { CheckpointStore, Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
 import { Source, host, only } from "./support/registry.ts";
 import { eventually } from "./support/eventually.ts";
 import { currentMarks } from "./support/owner-parts.ts";
 
-layer(
-  Projection.Registry.layer.pipe(Layer.provideMerge(Transaction.layer), Layer.provideMerge(host)),
-)((it) => {
+layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
   it.effect(
     "commits preserve durable backoff and schedule makes the binding due across restart",
     () =>

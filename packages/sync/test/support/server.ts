@@ -1,7 +1,7 @@
 import { Array, Context, Effect, Layer, Predicate, Schema, type Scope, Stream } from "effect";
 import { HttpServer } from "effect/http";
 import { DurableState, Http, Streamsy } from "@streamsy/core";
-import { CheckpointStore, Projection, StateTableBackend, Transaction } from "@streamsy/projection";
+import { CheckpointStore, Projection, StateTableBackend } from "@streamsy/projection";
 import { Serve } from "@streamsy/serve";
 import { listener } from "@streamsy/serve/bun";
 import { BunStorage } from "@streamsy/storage/bun";
@@ -55,7 +55,7 @@ export const startServer = Effect.fn("Spike.startServer")(function* (scope: Scop
       disableLogger: true,
       disableListenLog: true,
     }).pipe(
-      Layer.provideMerge(Layer.mergeAll(CheckpointStore.layer, Transaction.layer)),
+      Layer.provideMerge(CheckpointStore.layer),
       Layer.provideMerge(storage),
       Layer.provideMerge(listener({ port: 0 })),
     ),

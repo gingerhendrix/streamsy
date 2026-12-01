@@ -7,6 +7,7 @@ import {
   compare,
   DurableState,
   EncodeFault,
+  StorageOwner,
   StreamAddress,
   type Streamsy,
   type StreamsFault,
@@ -17,6 +18,7 @@ import type { Slice, Slices } from "./batch.ts";
 import * as Commit from "./commit.ts";
 import {
   declare,
+  outputService,
   rejectProjectionVersion,
   type Declaration as ProjectionDeclaration,
 } from "./declaration.ts";
@@ -29,9 +31,8 @@ import {
   outputReason,
   type ProjectionFaultReason,
 } from "./fault.ts";
-import { storageFault } from "./storage-fault.ts";
+import { inOwnerTransaction, storageFault } from "./storage-fault.ts";
 import { storedOffset } from "./stored-offset.ts";
-import { Transaction } from "./transaction.ts";
 import { Change, message } from "./state-table-message.ts";
 import { decodeRow, encodeRow, storedValues } from "./state-table-rows.ts";
 import { currentStore, StateTableBackend } from "./state-table-backend.ts";
@@ -496,6 +497,13 @@ export function define<
       // Hidden, so that the bound table's shape and equality stay as they were.
       return Object.defineProperty(bound, TableCollections, { value: state.collections });
     },
+    {
+      commit: Commit.transaction,
+      ownedOutputs:
+        options.frontier === undefined
+          ? []
+          : [{ name: "frontier", stream: outputService(options.frontier) }],
+    },
   );
 
   return Object.assign(declaration, { inputs: { state }, parse: state.parse });
@@ -513,9 +521,9 @@ export const clear = Effect.fn("StateTable.clear")(function* <
   C extends DurableState.Collections,
   R,
 >(table: Bound<C, R>) {
-  const tx = yield* Transaction;
+  const owner = yield* StorageOwner;
 
-  yield* tx.withTransaction(clearIndex(table.inputs.state.id));
+  yield* inOwnerTransaction(owner)(clearIndex(table.inputs.state.id));
 });
 
 /** Discard the index and replay the State stream atomically, retaining the binding checkpoint. */
@@ -523,9 +531,11 @@ export const rebuild = Effect.fn("StateTable.rebuild")(function* <
   C extends DurableState.Collections,
   R,
 >(table: Bound<C, R>) {
-  const tx = yield* Transaction;
+  const owner = yield* StorageOwner;
 
-  yield* tx.withTransaction(clearIndex(table.inputs.state.id).pipe(Effect.andThen(table.sync())));
+  yield* inOwnerTransaction(owner)(
+    clearIndex(table.inputs.state.id).pipe(Effect.andThen(table.sync())),
+  );
 });
 
 /** Append a reset to the State stream. The next table run applies it. */
