@@ -19,6 +19,7 @@ import { memoryHost } from "./support/memory-host.ts";
 import { eventually } from "./support/eventually.ts";
 import type { Executable } from "../src/executable.ts";
 import type { Attachable, AttachOptions } from "@streamsy/projection";
+import type { DecodedParams } from "../src/declaration.ts";
 import { encodeKey } from "../src/unit.ts";
 import { currentRecords, currentMarks, withMarks } from "./support/owner-parts.ts";
 
@@ -57,7 +58,9 @@ for (const [storageName, local] of [
   layer(host)((it) => {
     for (const alarm of [false, true]) {
       // Both adapters use the same storage graph; the alarm adapter exercises makeWakeups.
-      const launch = (
+      const launch = <
+        const T extends ReadonlyArray<typeof Frontier | typeof OtherFrontier> = readonly [],
+      >(
         declaration: Attachable<
           Executable<
             { files: ReturnType<typeof Files.at> },
@@ -67,7 +70,7 @@ for (const [storageName, local] of [
             void
           >
         >,
-        options: AttachOptions,
+        options: AttachOptions<DecodedParams, never, never, T>,
       ) =>
         Effect.gen(function* () {
           if (!alarm) {
@@ -78,7 +81,7 @@ for (const [storageName, local] of [
 
           const context = yield* Effect.context<Layer.Success<typeof host>>();
 
-          const scheduler = yield* makeWakeups(
+          const scheduler = yield* makeWakeups<Layer.Success<typeof host>>(
             Context.add(context, AlarmSlot, {
               current: Effect.succeedNone,
               arm: () => Effect.void,

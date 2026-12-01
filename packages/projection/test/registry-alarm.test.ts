@@ -69,7 +69,7 @@ for (const durable of [false, true]) {
         let armed = Option.none<number>();
         const context = yield* Effect.context<Layer.Success<typeof host> | Projection.Registry>();
 
-        const scheduler = yield* makeWakeups(
+        const scheduler = yield* makeWakeups<Layer.Success<typeof host> | Projection.Registry>(
           Context.add(context, AlarmSlot, {
             current: Effect.sync(() => armed),
             arm: (at) =>

@@ -40,6 +40,12 @@ const decodeFrontierMessage = Schema.decodeEffect(Schema.fromJsonString(Streamsy
 
 const decoder = new TextDecoder();
 
+/** The parts of a trigger's stream service that the runner reads. */
+interface TriggerService {
+  readonly owner: OwnerId;
+  readonly wire: Reader<StreamsFault>;
+}
+
 interface RemoteTrigger {
   readonly wire: Reader<StreamsFault>;
   ahead: boolean;
@@ -68,7 +74,6 @@ export const triggersOf = <B>(
   host: "process" | "wakeup" = "process",
 ) =>
   Effect.gen(function* () {
-    // Bridge for batch B: the local owner's parts in place of the removed storage tags.
     const transaction = yield* StorageOwner;
     const { storage, records: owner } = ownerParts(transaction);
     const permit = yield* Semaphore.make(1);
@@ -78,14 +83,17 @@ export const triggersOf = <B>(
     const streams = new Map<StreamId, string>();
     const remote = new Map<StreamId, RemoteTrigger>();
 
-    const isRemote = (service: Option.Option<{ readonly owner: OwnerId }>) =>
-      Option.isSome(service) && service.value.owner !== transaction.id;
-
     for (const declaration of declarations) {
       const { id } = declaration.address({});
-      const service = yield* Effect.serviceOption(declaration);
 
-      if (Option.isSome(service) && isRemote(service)) {
+      // SAFETY: the attach signatures add each trigger class to their requirements.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion, effecttsgo/unsafe-effect-type-assertion, anti-slop/no-chained-type-assertions -- The trigger class is erased here; see SAFETY.
+      const service = yield* Effect.service(
+        declaration,
+      ) as unknown as Effect.Effect<TriggerService>;
+
+      // A mode, not a mistake: a trigger on another owner is followed over its wire.
+      if (service.owner !== transaction.id) {
         if (host === "wakeup")
           return yield* Effect.die(
             new RangeError(
@@ -93,7 +101,7 @@ export const triggersOf = <B>(
             ),
           );
         remote.set(id, {
-          wire: service.value.wire,
+          wire: service.wire,
           ahead: true,
           changed: yield* Deferred.make<void>(),
         });

@@ -11,7 +11,23 @@ import type { FrontierStream } from "./frontier-projection.ts";
 
 export type { Attachable } from "./runner.ts";
 
-export interface AttachOptions<Params = DecodedParams, E = never, R = never> {
+/** The stream services of the trigger classes in `triggers`. */
+export type TriggerServices<T extends ReadonlyArray<FrontierStream<{}>>> = T[number]["Identifier"];
+
+/** Look up each trigger class's service, with each class in the requirements. */
+export const requireTriggers = <T extends ReadonlyArray<FrontierStream<{}>>>(
+  triggers: T | undefined,
+): Effect.Effect<void, never, TriggerServices<T>> =>
+  Effect.forEach(triggers ?? [], (trigger: T[number]) => Effect.service(trigger), {
+    discard: true,
+  });
+
+export interface AttachOptions<
+  Params = DecodedParams,
+  E = never,
+  R = never,
+  T extends ReadonlyArray<FrontierStream<{}>> = ReadonlyArray<FrontierStream<{}>>,
+> {
   /**
    * Decoded params to consider for startup replay. Defaults to the checkpoint
    * inventory when it is available. An explicit list uses this declaration's
@@ -19,13 +35,13 @@ export interface AttachOptions<Params = DecodedParams, E = never, R = never> {
    */
   readonly bindings?: Effect.Effect<ReadonlyArray<Params>, E, R>;
   /**
-   * Fixed-address frontier stream classes whose source ids request binding runs. A provided
-   * stream service on another storage owner is remote; an absent service or a
-   * matching owner is local. Provide the remote class through Protocol.bind.
+   * Fixed-address frontier stream classes whose source ids request binding runs. Each class
+   * is a requirement of the attach layer. Its service on this storage owner is local; on
+   * another owner it is remote, so provide that class through Protocol.bind.
    * Projection.attach follows remote triggers in scope; ProjectionWakeup.attach
    * accepts only triggers on its own owner. Cursors persist in both modes.
    */
-  readonly triggers?: ReadonlyArray<FrontierStream<{}>>;
+  readonly triggers?: T;
   /** Units for each binding in one run. Default 100. */
   readonly limit?: number;
   /**
@@ -104,13 +120,14 @@ export const attach = <
   Params extends DecodedParams = DecodedParams,
   BE = never,
   BR = never,
+  const T extends ReadonlyArray<FrontierStream<{}>> = readonly [],
 >(
   projection: Attachable<Executable<I, E, R, Q, Result, P, unknown, OR>, HE, HR, Params>,
-  options: AttachOptions<NoInfer<Params>, BE, BR> = {},
+  options: AttachOptions<NoInfer<Params>, BE, BR, T> = {},
 ): Layer.Layer<
   never,
   never,
-  StorageOwner | Exclude<R, P> | Q | OR | HR | InputServices<I> | BR
+  StorageOwner | Exclude<R, P> | Q | OR | HR | InputServices<I> | BR | TriggerServices<T>
 > => {
   const runner = runnerOf(projection, options);
 

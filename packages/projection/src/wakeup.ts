@@ -5,7 +5,8 @@ import type { Executable } from "./executable.ts";
 import { runnerOf, type Attachable } from "./runner.ts";
 import { retryable } from "./failure.ts";
 import { ProjectionRetry } from "./retry.ts";
-import type { AttachOptions } from "./attach.ts";
+import { requireTriggers, type AttachOptions } from "./attach.ts";
+import type { FrontierStream } from "./frontier-projection.ts";
 import { registerRunner, type RunnerStatus } from "./registry.ts";
 import { StorageOwner } from "@streamsy/core";
 
@@ -49,13 +50,17 @@ const attach = <
   Params extends DecodedParams = DecodedParams,
   BE = never,
   BR = never,
+  const T extends ReadonlyArray<FrontierStream<{}>> = readonly [],
 >(
   projection: Attachable<Executable<I, E, R, Q, Result, P, unknown, OR>, HE, HR, Params>,
-  options: AttachOptions<NoInfer<Params>, BE, BR> = {},
+  options: AttachOptions<NoInfer<Params>, BE, BR, T> = {},
 ) => {
   const runner = runnerOf(projection, options, true, "wakeup");
 
   return Effect.gen(function* () {
+    // Each trigger class is a requirement; the runner then checks it is on this owner.
+    yield* requireTriggers(options.triggers);
+
     const { next, drain, deferred, status, schedule, rescan, retry, failed } = yield* runner;
     let host: WakeupHost | undefined;
     let running = false;
