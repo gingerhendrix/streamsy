@@ -53,6 +53,9 @@ interface Declaration<Codecs extends StreamRoute.ParamCodecs, Bound, HE = never,
   readonly params: Codecs;
   readonly inputs: Inputs;
   readonly at: (params: StreamRoute.Params<Codecs>) => Bound;
+  readonly resolve: (
+    params: StreamRoute.Params<Codecs>,
+  ) => import("effect").Effect.Effect<Bound, import("@streamsy/core").InvalidStreamParams>;
   readonly parse: (id: string) => Option.Option<Partial<StreamRoute.Params<Codecs>>>;
 }
 
@@ -75,9 +78,10 @@ A `Declaration` is the inert value that a constructor returns. It reads no strea
 | `retry`      | Optional [binding retry policy](/docs/reference/projection/runners#binding-retry), used by both attach hosts |
 | `inputs`     | The declared inputs, before `at` binds them                                                                  |
 | `at`         | The method that binds the params and returns the bound projection                                            |
+| `resolve`    | The same binding in an Effect that fails with `InvalidStreamParams` and never throws                         |
 | `parse`      | The method that returns the params of a stream id that one of the inputs owns                                |
 
-`at` encodes each param with its codec, and throws a `RangeError` when a param does not encode. For a declaration with outputs, `at` also checks the outputs. See [`Projection.emit`](/docs/reference/projection/constructors#projectionemit).
+`at` encodes each param with its codec, and throws a `RangeError` when a param does not encode or cannot form an input or output stream id. The `cause` of the `RangeError` is an [`InvalidStreamParams`](/docs/reference/core/faults#invalidstreamparams). For params from a request, use `resolve`, which fails with `InvalidStreamParams` instead. For a declaration with outputs, `at` also checks the outputs. See [`Projection.emit`](/docs/reference/projection/constructors#projectionemit).
 
 `parse` tries the stream declarations in `inputs` in order, and returns the params from the first one whose route parses `id`. An input that declares fewer params than the projection gives only its own params. `parse` skips fixed addresses, and returns `None` when no input parses `id`.
 

@@ -300,8 +300,9 @@ same<
 | An Effect service | `yield* Notes` returns the [`Streamsy.Api`](#streamsyapi) of the class `Notes` |
 | The route `R`     | `template`, `match(id)`, and `parse(id)`                                       |
 | `at(params)`      | The address of one stream, with the `stream` key of the class                  |
+| `resolve(params)` | The same address in an Effect, which fails with `InvalidStreamParams`          |
 
-`at` throws a `RangeError` when a param does not encode to a valid id segment. [Templates and addresses](/docs/streams/declare#templates-and-addresses) lists the id rules.
+`at` throws a `RangeError` when a param does not encode to a valid id segment. The `cause` of the `RangeError` is an [`InvalidStreamParams`](/docs/reference/core/faults#invalidstreamparams). Use `at` for params that your code chooses. For a value from a request or a user, use `resolve`, which never throws and fails with `InvalidStreamParams`. [Templates and addresses](/docs/streams/declare#templates-and-addresses) lists the id rules.
 
 `RD` is the set of services that the codec needs to decode, and `RE` is the set of services that it needs to encode. Both are `never` for most schemas.
 
@@ -316,6 +317,7 @@ import type {
   CreateOptions,
   CreateResult,
   HeadResult,
+  InvalidStreamParams,
   Offset,
   ReadNextOptions,
   ReadOptions,
@@ -332,49 +334,54 @@ interface Api<P, A, RD = never, RE = never> {
   readonly create: (
     params: P,
     options?: Omit<CreateOptions, "contentType">,
-  ) => Effect.Effect<CreateResult, Streams.CreateFailure>;
+  ) => Effect.Effect<CreateResult, Streams.CreateFailure | InvalidStreamParams>;
   readonly append: <const O extends AppendCallOptions = {}>(
     params: P,
     items: Streams.AppendItems<A, O>,
     options?: O,
-  ) => Effect.Effect<AppendResult, Streams.AppendFailure<O>, RE>;
+  ) => Effect.Effect<AppendResult, Streams.AppendFailure<O> | InvalidStreamParams, RE>;
   readonly read: (
     params: P,
     options?: ReadOptions,
-  ) => Stream.Stream<Streams.Batch<A>, Streams.ReadFailure, RD>;
+  ) => Stream.Stream<Streams.Batch<A>, Streams.ReadFailure | InvalidStreamParams, RD>;
   readonly fold: <S>(
     params: P,
     initial: Function.LazyArg<S>,
     f: (state: S, item: A) => S,
     options?: ReadOptions,
-  ) => Effect.Effect<Streams.Folded<S>, Streams.ReadFailure, RD>;
+  ) => Effect.Effect<Streams.Folded<S>, Streams.ReadFailure | InvalidStreamParams, RD>;
   readonly collect: (
     params: P,
     options?: ReadOptions,
-  ) => Effect.Effect<Streams.Collected<A>, Streams.ReadFailure, RD>;
+  ) => Effect.Effect<Streams.Collected<A>, Streams.ReadFailure | InvalidStreamParams, RD>;
   readonly decide: <S, B, E, R>(
     params: P,
     spec: Streams.DecideSpec<A, S, B, E, R>,
   ) => Effect.Effect<
     Streams.Decided<B>,
-    Streams.ReadFailure | Streams.AppendFailure<{ expectedOffset: Offset }> | E,
+    | Streams.ReadFailure
+    | Streams.AppendFailure<{ expectedOffset: Offset }>
+    | InvalidStreamParams
+    | E,
     RD | RE | R
   >;
   readonly follow: (
     params: P,
     options?: Streams.FollowOptions,
-  ) => Stream.Stream<Streams.Batch<A>, Streams.FollowFailure, RD>;
+  ) => Stream.Stream<Streams.Batch<A>, Streams.FollowFailure | InvalidStreamParams, RD>;
   readonly readNext: (
     params: P,
     options: ReadNextOptions,
-  ) => Effect.Effect<Streams.LiveBatch<A>, Streams.FollowFailure, RD>;
-  readonly head: (params: P) => Effect.Effect<HeadResult, Streams.HeadFailure>;
-  readonly remove: (params: P) => Effect.Effect<void, Streams.RemoveFailure>;
+  ) => Effect.Effect<Streams.LiveBatch<A>, Streams.FollowFailure | InvalidStreamParams, RD>;
+  readonly head: (
+    params: P,
+  ) => Effect.Effect<HeadResult, Streams.HeadFailure | InvalidStreamParams>;
+  readonly remove: (params: P) => Effect.Effect<void, Streams.RemoveFailure | InvalidStreamParams>;
   readonly fork: (
     params: P,
     source: P,
     options?: Omit<CreateOptions, "contentType" | "forkedFrom">,
-  ) => Effect.Effect<CreateResult, Streams.CreateFailure>;
+  ) => Effect.Effect<CreateResult, Streams.CreateFailure | InvalidStreamParams>;
 }
 // ---cut-after---
 interface Item {
@@ -408,6 +415,8 @@ same<Api<P, Item, Decoding, Encoding>, Streamsy.Api<P, Item, Decoding, Encoding>
 | `head`     | Returns the tail and the configuration, without messages                           | [Head](/docs/streams/read#head)                            |
 
 `append` takes a non-empty list of items, unless `options` has `close: true`. Its error type lists only the rejections that `options` make possible. See [`AppendErrorFor`](/docs/reference/core/errors#appenderrorfor).
+
+Each method binds `params` inside the Effect or Stream that it returns, so a call never throws. When a param value cannot form a stream id, for example a value that contains `/` or is empty, the method fails with [`InvalidStreamParams`](/docs/reference/core/faults#invalidstreamparams). A value typed by a user can reach this path, so catch the tag with `Effect.catchTag("InvalidStreamParams", ...)` where your app answers a request.
 
 `fork` fails with `ForkSourceNotFound` when `source` is outside the class. `head` and `remove` do not decode items, so their error types have no `DecodeFault`.
 

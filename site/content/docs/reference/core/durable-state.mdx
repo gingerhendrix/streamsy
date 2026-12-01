@@ -79,7 +79,7 @@ For each change, `changes` does four things:
 
 A control message in `entries`, such as `StreamAddress.reset()`, passes through unchanged, except that it gets `options.offset` when it has no offset of its own.
 
-A change to a collection that the address does not declare does not compile. At run time, `changes` throws a `TypeError` when a key is `null`, `undefined`, or empty.
+A change to a collection that the address does not declare does not compile. `changes` does not throw on a key. A key that is `null`, `undefined`, or empty becomes `""`, which the State codec rejects when the change is encoded, so the `append` fails with [`EncodeFault`](/docs/reference/core/faults#encodefault).
 
 ## `DurableState.materialized`
 

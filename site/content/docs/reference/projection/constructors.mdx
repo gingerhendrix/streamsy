@@ -218,12 +218,36 @@ type OutputDeclaration<
   OR = never,
   HE = never,
   HR = never,
-> = Omit<RunningDeclaration<C, I, E, R, Result, P, Q, A, Services<O> | OR, HE, HR>, "at"> & {
-  readonly at: (params: StreamRoute.Params<C>) => ReturnType<
-    RunningDeclaration<C, I, E, R, Result, P, Q, A, Services<O> | OR, HE, HR>["at"]
-  > & {
-    readonly streams: Readonly<Record<string, Streamsy.Address<unknown, Services<O> | OR>>>;
-  };
+> = Omit<
+  RunningDeclaration<C, I, E, R, Result, P, Q, A, Services<O> | OR, HE, HR>,
+  "at" | "resolve"
+> & {
+  readonly at: (
+    params: StreamRoute.Params<C>,
+  ) => OutputBound<C, I, O, E, R, Result, P, Q, A, OR, HE, HR>;
+  readonly resolve: (
+    params: StreamRoute.Params<C>,
+  ) => Effect.Effect<
+    OutputBound<C, I, O, E, R, Result, P, Q, A, OR, HE, HR>,
+    import("@streamsy/core").InvalidStreamParams
+  >;
+};
+// The bound projection of a declaration with outputs.
+type OutputBound<
+  C extends StreamRoute.ParamCodecs,
+  I extends Inputs,
+  O extends RoutedMap,
+  E,
+  R,
+  Result,
+  P,
+  Q,
+  A,
+  OR,
+  HE,
+  HR,
+> = ReturnType<RunningDeclaration<C, I, E, R, Result, P, Q, A, Services<O> | OR, HE, HR>["at"]> & {
+  readonly streams: Readonly<Record<string, Streamsy.Address<unknown, Services<O> | OR>>>;
 };
 type AccumulatingDeclaration<
   C extends StreamRoute.ParamCodecs,
@@ -517,12 +541,36 @@ type OutputDeclaration<
   OR = never,
   HE = never,
   HR = never,
-> = Omit<RunningDeclaration<C, I, E, R, Result, P, Q, A, Services<O> | OR, HE, HR>, "at"> & {
-  readonly at: (params: StreamRoute.Params<C>) => ReturnType<
-    RunningDeclaration<C, I, E, R, Result, P, Q, A, Services<O> | OR, HE, HR>["at"]
-  > & {
-    readonly streams: Readonly<Record<string, Streamsy.Address<unknown, Services<O> | OR>>>;
-  };
+> = Omit<
+  RunningDeclaration<C, I, E, R, Result, P, Q, A, Services<O> | OR, HE, HR>,
+  "at" | "resolve"
+> & {
+  readonly at: (
+    params: StreamRoute.Params<C>,
+  ) => OutputBound<C, I, O, E, R, Result, P, Q, A, OR, HE, HR>;
+  readonly resolve: (
+    params: StreamRoute.Params<C>,
+  ) => Effect.Effect<
+    OutputBound<C, I, O, E, R, Result, P, Q, A, OR, HE, HR>,
+    import("@streamsy/core").InvalidStreamParams
+  >;
+};
+// The bound projection of a declaration with outputs.
+type OutputBound<
+  C extends StreamRoute.ParamCodecs,
+  I extends Inputs,
+  O extends RoutedMap,
+  E,
+  R,
+  Result,
+  P,
+  Q,
+  A,
+  OR,
+  HE,
+  HR,
+> = ReturnType<RunningDeclaration<C, I, E, R, Result, P, Q, A, Services<O> | OR, HE, HR>["at"]> & {
+  readonly streams: Readonly<Record<string, Streamsy.Address<unknown, Services<O> | OR>>>;
 };
 type AccumulatingDeclaration<
   C extends StreamRoute.ParamCodecs,
@@ -668,11 +716,17 @@ declare function process<
 type TransactionBrand = Omit<Commit.TransactionCommit<never, never>, keyof Commit.Commit<never>>;
 type WithTransactionCommit<D extends { readonly at: (...args: never[]) => object }> = Omit<
   D,
-  "at"
+  "at" | "resolve"
 > & {
-  readonly at: (...args: Parameters<D["at"]>) => ReturnType<D["at"]> & {
-    readonly commit: TransactionBrand;
-  };
+  readonly at: (...args: Parameters<D["at"]>) => TransactionBound<D>;
+  readonly resolve: (
+    ...args: Parameters<D["at"]>
+  ) => Effect.Effect<TransactionBound<D>, import("@streamsy/core").InvalidStreamParams>;
+};
+type TransactionBound<D extends { readonly at: (...args: never[]) => object }> = ReturnType<
+  D["at"]
+> & {
+  readonly commit: TransactionBrand;
 };
 // With `outputs`.
 declare function process<
@@ -932,12 +986,36 @@ type OutputDeclaration<
   OR = never,
   HE = never,
   HR = never,
-> = Omit<RunningDeclaration<C, I, E, R, Result, P, Q, A, Services<O> | OR, HE, HR>, "at"> & {
-  readonly at: (params: StreamRoute.Params<C>) => ReturnType<
-    RunningDeclaration<C, I, E, R, Result, P, Q, A, Services<O> | OR, HE, HR>["at"]
-  > & {
-    readonly streams: Readonly<Record<string, Streamsy.Address<unknown, Services<O> | OR>>>;
-  };
+> = Omit<
+  RunningDeclaration<C, I, E, R, Result, P, Q, A, Services<O> | OR, HE, HR>,
+  "at" | "resolve"
+> & {
+  readonly at: (
+    params: StreamRoute.Params<C>,
+  ) => OutputBound<C, I, O, E, R, Result, P, Q, A, OR, HE, HR>;
+  readonly resolve: (
+    params: StreamRoute.Params<C>,
+  ) => Effect.Effect<
+    OutputBound<C, I, O, E, R, Result, P, Q, A, OR, HE, HR>,
+    import("@streamsy/core").InvalidStreamParams
+  >;
+};
+// The bound projection of a declaration with outputs.
+type OutputBound<
+  C extends StreamRoute.ParamCodecs,
+  I extends Inputs,
+  O extends RoutedMap,
+  E,
+  R,
+  Result,
+  P,
+  Q,
+  A,
+  OR,
+  HE,
+  HR,
+> = ReturnType<RunningDeclaration<C, I, E, R, Result, P, Q, A, Services<O> | OR, HE, HR>["at"]> & {
+  readonly streams: Readonly<Record<string, Streamsy.Address<unknown, Services<O> | OR>>>;
 };
 type AccumulatingDeclaration<
   C extends StreamRoute.ParamCodecs,
@@ -1230,12 +1308,36 @@ type OutputDeclaration<
   OR = never,
   HE = never,
   HR = never,
-> = Omit<RunningDeclaration<C, I, E, R, Result, P, Q, A, Services<O> | OR, HE, HR>, "at"> & {
-  readonly at: (params: StreamRoute.Params<C>) => ReturnType<
-    RunningDeclaration<C, I, E, R, Result, P, Q, A, Services<O> | OR, HE, HR>["at"]
-  > & {
-    readonly streams: Readonly<Record<string, Streamsy.Address<unknown, Services<O> | OR>>>;
-  };
+> = Omit<
+  RunningDeclaration<C, I, E, R, Result, P, Q, A, Services<O> | OR, HE, HR>,
+  "at" | "resolve"
+> & {
+  readonly at: (
+    params: StreamRoute.Params<C>,
+  ) => OutputBound<C, I, O, E, R, Result, P, Q, A, OR, HE, HR>;
+  readonly resolve: (
+    params: StreamRoute.Params<C>,
+  ) => Effect.Effect<
+    OutputBound<C, I, O, E, R, Result, P, Q, A, OR, HE, HR>,
+    import("@streamsy/core").InvalidStreamParams
+  >;
+};
+// The bound projection of a declaration with outputs.
+type OutputBound<
+  C extends StreamRoute.ParamCodecs,
+  I extends Inputs,
+  O extends RoutedMap,
+  E,
+  R,
+  Result,
+  P,
+  Q,
+  A,
+  OR,
+  HE,
+  HR,
+> = ReturnType<RunningDeclaration<C, I, E, R, Result, P, Q, A, Services<O> | OR, HE, HR>["at"]> & {
+  readonly streams: Readonly<Record<string, Streamsy.Address<unknown, Services<O> | OR>>>;
 };
 type AccumulatingDeclaration<
   C extends StreamRoute.ParamCodecs,
@@ -1548,12 +1650,36 @@ type OutputDeclaration<
   OR = never,
   HE = never,
   HR = never,
-> = Omit<RunningDeclaration<C, I, E, R, Result, P, Q, A, Services<O> | OR, HE, HR>, "at"> & {
-  readonly at: (params: StreamRoute.Params<C>) => ReturnType<
-    RunningDeclaration<C, I, E, R, Result, P, Q, A, Services<O> | OR, HE, HR>["at"]
-  > & {
-    readonly streams: Readonly<Record<string, Streamsy.Address<unknown, Services<O> | OR>>>;
-  };
+> = Omit<
+  RunningDeclaration<C, I, E, R, Result, P, Q, A, Services<O> | OR, HE, HR>,
+  "at" | "resolve"
+> & {
+  readonly at: (
+    params: StreamRoute.Params<C>,
+  ) => OutputBound<C, I, O, E, R, Result, P, Q, A, OR, HE, HR>;
+  readonly resolve: (
+    params: StreamRoute.Params<C>,
+  ) => Effect.Effect<
+    OutputBound<C, I, O, E, R, Result, P, Q, A, OR, HE, HR>,
+    import("@streamsy/core").InvalidStreamParams
+  >;
+};
+// The bound projection of a declaration with outputs.
+type OutputBound<
+  C extends StreamRoute.ParamCodecs,
+  I extends Inputs,
+  O extends RoutedMap,
+  E,
+  R,
+  Result,
+  P,
+  Q,
+  A,
+  OR,
+  HE,
+  HR,
+> = ReturnType<RunningDeclaration<C, I, E, R, Result, P, Q, A, Services<O> | OR, HE, HR>["at"]> & {
+  readonly streams: Readonly<Record<string, Streamsy.Address<unknown, Services<O> | OR>>>;
 };
 type AccumulatingDeclaration<
   C extends StreamRoute.ParamCodecs,
@@ -1866,12 +1992,36 @@ type OutputDeclaration<
   OR = never,
   HE = never,
   HR = never,
-> = Omit<RunningDeclaration<C, I, E, R, Result, P, Q, A, Services<O> | OR, HE, HR>, "at"> & {
-  readonly at: (params: StreamRoute.Params<C>) => ReturnType<
-    RunningDeclaration<C, I, E, R, Result, P, Q, A, Services<O> | OR, HE, HR>["at"]
-  > & {
-    readonly streams: Readonly<Record<string, Streamsy.Address<unknown, Services<O> | OR>>>;
-  };
+> = Omit<
+  RunningDeclaration<C, I, E, R, Result, P, Q, A, Services<O> | OR, HE, HR>,
+  "at" | "resolve"
+> & {
+  readonly at: (
+    params: StreamRoute.Params<C>,
+  ) => OutputBound<C, I, O, E, R, Result, P, Q, A, OR, HE, HR>;
+  readonly resolve: (
+    params: StreamRoute.Params<C>,
+  ) => Effect.Effect<
+    OutputBound<C, I, O, E, R, Result, P, Q, A, OR, HE, HR>,
+    import("@streamsy/core").InvalidStreamParams
+  >;
+};
+// The bound projection of a declaration with outputs.
+type OutputBound<
+  C extends StreamRoute.ParamCodecs,
+  I extends Inputs,
+  O extends RoutedMap,
+  E,
+  R,
+  Result,
+  P,
+  Q,
+  A,
+  OR,
+  HE,
+  HR,
+> = ReturnType<RunningDeclaration<C, I, E, R, Result, P, Q, A, Services<O> | OR, HE, HR>["at"]> & {
+  readonly streams: Readonly<Record<string, Streamsy.Address<unknown, Services<O> | OR>>>;
 };
 type AccumulatingDeclaration<
   C extends StreamRoute.ParamCodecs,
@@ -2173,12 +2323,36 @@ type OutputDeclaration<
   OR = never,
   HE = never,
   HR = never,
-> = Omit<RunningDeclaration<C, I, E, R, Result, P, Q, A, Services<O> | OR, HE, HR>, "at"> & {
-  readonly at: (params: StreamRoute.Params<C>) => ReturnType<
-    RunningDeclaration<C, I, E, R, Result, P, Q, A, Services<O> | OR, HE, HR>["at"]
-  > & {
-    readonly streams: Readonly<Record<string, Streamsy.Address<unknown, Services<O> | OR>>>;
-  };
+> = Omit<
+  RunningDeclaration<C, I, E, R, Result, P, Q, A, Services<O> | OR, HE, HR>,
+  "at" | "resolve"
+> & {
+  readonly at: (
+    params: StreamRoute.Params<C>,
+  ) => OutputBound<C, I, O, E, R, Result, P, Q, A, OR, HE, HR>;
+  readonly resolve: (
+    params: StreamRoute.Params<C>,
+  ) => Effect.Effect<
+    OutputBound<C, I, O, E, R, Result, P, Q, A, OR, HE, HR>,
+    import("@streamsy/core").InvalidStreamParams
+  >;
+};
+// The bound projection of a declaration with outputs.
+type OutputBound<
+  C extends StreamRoute.ParamCodecs,
+  I extends Inputs,
+  O extends RoutedMap,
+  E,
+  R,
+  Result,
+  P,
+  Q,
+  A,
+  OR,
+  HE,
+  HR,
+> = ReturnType<RunningDeclaration<C, I, E, R, Result, P, Q, A, Services<O> | OR, HE, HR>["at"]> & {
+  readonly streams: Readonly<Record<string, Streamsy.Address<unknown, Services<O> | OR>>>;
 };
 type AccumulatingDeclaration<
   C extends StreamRoute.ParamCodecs,

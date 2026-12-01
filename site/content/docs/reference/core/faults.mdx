@@ -7,6 +7,7 @@ description: Reference for the faults in @streamsy/core. A fault reports a failu
 import {
   DecodeFault,
   EncodeFault,
+  InvalidStreamParams,
   StorageFault,
   StreamsFault,
   TransportFault,
@@ -25,6 +26,8 @@ Each fault is a `Schema.TaggedError`, like the protocol errors, so it is an `Err
 | `TransportFault` | The remote Layer            |
 | `EncodeFault`    | The codec, before an append |
 | `DecodeFault`    | The codec, during a read    |
+
+`InvalidStreamParams` is on this page too. It is not a fault of the store or the network: it reports a param value that cannot form a stream id.
 
 ## Fault classes
 
@@ -106,6 +109,24 @@ same<DecodeFault, Fields<Core.DecodeFault>>(true);
 ```
 
 A read fails with `DecodeFault` when a stored message fails the address codec, unless it is a well-formed change to an undeclared collection on a State address that allows skipping. `message` names the stream and the index of the message in its batch, and `cause` holds the schema error. After a fault, the application chooses the offset to continue from. See [Read › Errors](/docs/streams/read#errors).
+
+### `InvalidStreamParams`
+
+```ts
+// ---cut-start---
+import type * as Core from "@streamsy/core";
+import { same, type Fields } from "./reference-check.ts";
+// ---cut-end---
+interface InvalidStreamParams {
+  readonly _tag: "InvalidStreamParams";
+  readonly stream: string;
+  readonly parameter: string;
+}
+// ---cut-after---
+same<InvalidStreamParams, Fields<Core.InvalidStreamParams>>(true);
+```
+
+Every method of a [stream service](/docs/reference/core/streamsy#streamsyapi) fails with `InvalidStreamParams` when a param value cannot form a stream id, for example a value that contains `/`, `%`, `?`, `#` or `\`, or a value that is empty, `.` or `..`. `stream` is the route template, such as `notes/:user`, and `parameter` names the param. The call never throws, so catch the tag where a request supplies the value. `resolve(params)` on a stream class or a projection declaration fails with it too, and `at(params)` throws a `RangeError` whose `cause` is this error.
 
 ## Unions and guards
 
