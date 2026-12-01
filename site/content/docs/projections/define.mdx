@@ -61,7 +61,7 @@ The order of the record is the declaration order. A pass reads the inputs in dec
 
 An input is a stream class, such as `Orders`, or a fixed address. `at` binds a stream class with the projection parameters, and leaves a fixed address as it is.
 
-The checkpoint record stores the name, stream id, and content type of each input. A change to any of them makes the next pass fail with `identity-mismatch`. See [Checkpoints and generations](/docs/projections/checkpoints).
+The checkpoint record stores the name, stream id, and content type of each input. A change to any of them makes the next pass fail with `IdentityMismatch`. See [Checkpoints and generations](/docs/projections/checkpoints).
 
 ## Parameters and binding
 

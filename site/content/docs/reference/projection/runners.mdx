@@ -30,7 +30,7 @@ import type { Effect, Layer, Option, Schedule, Scope, Stream } from "effect";
 
 A runner takes the bound projection that [`declaration.at(params)`](/docs/reference/projection/declarations#declaration) returns. It reads each input after its checkpoint offset, runs the handler over the unit, and lets the Commit write the checkpoint. See [Running](/docs/projections/run) and [Read, decide, append](/docs/projections/state#read-decide-append).
 
-The signatures use types that have no exported name, such as `Executable`. [Types with no exported name](#types-with-no-exported-name) shows each one. Use one writer for each projection key: one `follow` stream, one attached runner, or one `run` at a time. A second writer fails with a `ProjectionFault` with reason `token-conflict`.
+The signatures use types that have no exported name, such as `Executable`. [Types with no exported name](#types-with-no-exported-name) shows each one. Use one writer for each projection key: one `follow` stream, one attached runner, or one `run` at a time. A second writer fails with a `ProjectionFault` with reason `TokenConflict`.
 
 ## Runners
 
@@ -125,7 +125,7 @@ same<typeof pass, typeof Projection.pass>(true);
 `pass` runs at most one unit and returns a [`PassResult`](/docs/reference/projection/units#passresult). It loads the checkpoint through the Commit, reads one page of each input in declaration order, runs the handler, and passes the unit to the Commit.
 
 - When no input has items, no input reached a new close or removal, and no timer is due, `pass` commits nothing. Its status is `source-closed` when every input is closed, and `caught-up` otherwise.
-- When the checkpoint holds a pinned unit, `pass` reads the pinned ranges again and runs that unit first. A Commit that does not pin fails with reason `invalid-record`.
+- When the checkpoint holds a pinned unit, `pass` reads the pinned ranges again and runs that unit first. A Commit that does not pin fails with reason `InvalidRecord`.
 - When an input is gone, `pass` runs one final unit with `gone` on its slice, then forgets the binding. Its status is `source-closed`.
 - A handler failure fails `pass` with the error of the handler. `pass` does not wrap it.
 - The Effect requires the handler services `R` minus the services `P` that the Commit provides, and also the Commit services `Q`, the output services `OR`, and the services of the input streams.
@@ -222,7 +222,7 @@ same<typeof run, typeof Projection.run>(true);
 `run` repeats [`pass`](#projectionpass) until a pass commits nothing, or until it has committed `options.limit` units. It returns a [`Progress`](/docs/reference/projection/units#progress) with the state and offsets that the last pass left, and decodes the state once. It handles recorded wakes when due but does not wait for a future deadline. A cycle commits at most one due unit without input; return a time after `unit.due` for the next wake.
 
 - With no `limit`, `run` continues until the inputs are caught up or closed.
-- When `limit` is not a positive safe integer, `run` fails with a `ProjectionFault` with phase `load` and reason `invalid-options`.
+- When `limit` is not a positive safe integer, `run` dies with a `RangeError`.
 - `run` does not retry a fault.
 - After a gone input, the result holds the state that the final unit committed, although the runner then deletes the record.
 
@@ -321,7 +321,7 @@ same<typeof follow, typeof Projection.follow>(true);
 - After a caught-up cycle, `follow` waits for a change on any input, for at most `repairIntervalMs`. A wait that ends with no change emits nothing.
 - The next cycle runs only when the consumer pulls. A slow consumer gets one element for all the input that arrived while it worked.
 - `follow` retries a `ProjectionFault` whose `retryable` is `true`, and logs a warning for each retry. It uses `options.retry`, then [`ProjectionRetry`](/docs/reference/projection/faults#projectionretry). Other failures fail the stream.
-- `follow` checks `limit` and `repairIntervalMs` at the first pull. A bad value fails the stream with reason `invalid-options`.
+- `follow` checks `limit` and `repairIntervalMs` at the first pull. A bad value is a defect: the stream dies with a `RangeError`.
 
 ### `Projection.attach`
 
@@ -437,7 +437,7 @@ same<typeof attach, typeof Projection.attach>(true);
 
 A trigger is local when its stream service is absent or its owner matches any of the ambient `Storage`, `OwnerRecords` and `CommitBoundary` services; otherwise it is remote. These three services share an owner; wrappers must keep at least one unwrapped so its owner metadata survives. Provide a remote class at runtime, such as `Protocol.bind(RemoteStreams.layerProtocol(...), Streamsy.group(Wake))` or another owner's protocol layer. `Projection.attach` follows each remote trigger with a scoped live-read fiber, which signals new data and ends with the layer scope. `ProjectionWakeup.attach` rejects a remote trigger at acquisition with a `RangeError` naming its stream: it accepts only triggers on its own storage owner.
 
-A pass reads local triggers, drains local bindings, then reads one page per remote trigger outside the local transaction. It commits the page's `nextOffset` with its durable marks in one local transaction; it does not derive per-message offsets. `StreamNotFound` and `StreamGone` leave the cursor unchanged without a fault. `InvalidReadRequest`, invalid wake data or an invalid page cursor stops only that trigger as `invalid-source`. Remote `TransportFault` and `StorageFault` failures are retryable pass failures; all remote triggers are attempted before the first failure is returned. Local commits during pass backoff wait until it ends (default cap 30 s). The follower retries with its own `passRetry` schedule steps and never signals a read failure. See [Trigger streams](/docs/projections/run#trigger-streams) for cursor recovery and rescan.
+A pass reads local triggers, drains local bindings, then reads one page per remote trigger outside the local transaction. It commits the page's `nextOffset` with its durable marks in one local transaction; it does not derive per-message offsets. `StreamNotFound` and `StreamGone` leave the cursor unchanged without a fault. `InvalidReadRequest` stops only that trigger as `InvalidSource`, and invalid wake data or an invalid page cursor stops it as `DecodeFault`. Remote `TransportFault` and `StorageFault` failures are retryable pass failures; all remote triggers are attempted before the first failure is returned. Local commits during pass backoff wait until it ends (default cap 30 s). The follower retries with its own `passRetry` schedule steps and never signals a read failure. See [Trigger streams](/docs/projections/run#trigger-streams) for cursor recovery and rescan.
 
 `Projection.attach` wakes a sleeping binding at its recorded deadline. Its process
 wait re-reads the wall clock at least every 30 seconds while a deadline exists,
@@ -748,7 +748,7 @@ same<typeof read, typeof Projection.read>(true);
 
 - Before the first unit, the state is the declared initial value, and each offset is the start of its input.
 - For a projection with no `state:`, the state is `undefined`.
-- When the stored inputs differ from the declaration, `read` fails with reason `identity-mismatch`. When the stored state does not decode, it fails with reason `invalid-record`.
+- When the stored inputs differ from the declaration, `read` fails with reason `IdentityMismatch`. When the stored state does not decode, it fails with reason `InvalidRecord`.
 
 ### `Projection.current`
 
@@ -1035,11 +1035,11 @@ same<typeof forget, typeof Projection.forget>(true);
 
 `forget` deletes checkpoint progress through the `remove` of the binding's Commit. It preserves retirement tombstones and leaves streams in place.
 
-- When the Commit has no `remove`, `forget` fails with phase `checkpoint` and reason `unsupported-composition`. Every built-in Commit has `remove`.
+- When the Commit has no `remove`, `forget` fails with phase `checkpoint` and reason `UnsupportedComposition`. Every built-in Commit has `remove`.
 - Stop and drain the binding's runners before calling `forget`. To rebuild, raise `generation`.
 - For a routed binding, pass the bound declaration from `declaration.at(params)`. This marks route records forgotten so the next open checks that the stream is empty and open. A bare key leaves route records live. [Forget](/docs/projections/checkpoints#forget)
-- Routed forget for an existing checkpoint, including automatic forget after a gone input, requires owner-record listing. MySQL supports listing. A legacy hashed route key in the listing range fails `forget` with `unsupported-composition`. Forgetting an absent checkpoint tolerates unsupported listing and leaves the route records as they are. See [MySQL owner record listing](/docs/reference/storage/sql-storage#mysql-owner-record-listing).
-- Forgetting an absent checkpoint with a transaction Commit fails with a retryable `token-conflict` if another host commits the binding's first unit or retires it before the forget finishes. The transaction rolls back. Inside your own owner transaction, let the fault fail that transaction. [Forget](/docs/projections/checkpoints#forget)
+- Routed forget for an existing checkpoint, including automatic forget after a gone input, requires owner-record listing. MySQL supports listing. A legacy hashed route key in the listing range fails `forget` with `UnsupportedComposition`. Forgetting an absent checkpoint tolerates unsupported listing and leaves the route records as they are. See [MySQL owner record listing](/docs/reference/storage/sql-storage#mysql-owner-record-listing).
+- Forgetting an absent checkpoint with a transaction Commit fails with a retryable `TokenConflict` if another host commits the binding's first unit or retires it before the forget finishes. The transaction rolls back. Inside your own owner transaction, let the fault fail that transaction. [Forget](/docs/projections/checkpoints#forget)
 - Forget can delete an undecodable tombstone and allow the generation to run again.
 
 ### `Projection.retire`
@@ -1050,9 +1050,9 @@ same<typeof forget, typeof Projection.forget>(true);
 
 Each `Projection.RetiredStream` in `streams` has `output`, `id`, and `result`. The array includes fixed, routed, and shared wrapped outputs, with `"@streamsy/accepted"` as the name of a wrapped frontier stream. Entries sort by output name and then stream id in code-unit order. `result` is `"removed"`, `"closed"`, `"absent"`, or `"shared"`.
 
-A declaration, Commit, or checkpoint store without retirement support fails with phase `checkpoint` and reason `unsupported-composition`. See [Retire a generation](/docs/projections/checkpoints#retire-a-generation).
+A declaration, Commit, or checkpoint store without retirement support fails with phase `checkpoint` and reason `UnsupportedComposition`. See [Retire a generation](/docs/projections/checkpoints#retire-a-generation).
 
-Retirement uses live and forgotten route records to find routed streams. Pass a declaration with the original routed outputs. A renamed output fails with `invalid-record`. A declaration without routed outputs leaves those streams in place. Closing keeps the route records so a later call can remove the closed streams. Removal clears the route records along with the streams. Routed retirement fails with `unsupported-composition` if the owner store lacks listing or if the MySQL listing range contains a legacy hashed route key without its full key. See [MySQL owner record listing](/docs/reference/storage/sql-storage#mysql-owner-record-listing).
+Retirement uses live and forgotten route records to find routed streams. Pass a declaration with the original routed outputs. A renamed output fails with `InvalidRecord`. A declaration without routed outputs leaves those streams in place. Closing keeps the route records so a later call can remove the closed streams. Removal clears the route records along with the streams. Routed retirement fails with `UnsupportedComposition` if the owner store lacks listing or if the MySQL listing range contains a legacy hashed route key without its full key. See [MySQL owner record listing](/docs/reference/storage/sql-storage#mysql-owner-record-listing).
 
 ## Helpers
 
@@ -1402,9 +1402,9 @@ A bound projection from any constructor is an `Executable`. The runner uses its 
 
 ## `Projection.Registry`
 
-`RunnerStatus` reports the pass `failure`, stopped binding count and each trigger stream's optional failure, alongside `state`, `failures`, `retryAt`, `active`, `queued`, `lastPassAt` and the mark summary in both modes. `RunnerFailure` holds `at`, `retryable`, optional projection-fault `reason` and a message capped at 1,000 characters. A good drain clears the pass failure. Its five disjoint `marks` counts include `sleeping`, which has a recorded wake and no failure and is excluded from deferred work.
+`RunnerStatus` reports the pass `failure`, stopped binding count and each trigger stream's optional failure, alongside `state`, `failures`, `retryAt`, `active`, `queued`, `lastPassAt` and the mark summary in both modes. `RunnerFailure` holds `at`, `retryable`, an optional `reason` and a message capped at 1,000 characters. `reason` is the `_tag` of the projection fault's reason, such as `TokenConflict`. See [Reasons](/docs/reference/projection/faults#reasons). A good drain clears the pass failure. Its five disjoint `marks` counts include `sleeping`, which has a recorded wake and no failure and is excluded from deferred work.
 
-`registry.failed(target, { limit })` lists failed bindings, stopped first and then by deadline. Targets are projection ids, declarations or bindings. Each result has encoded `params`, `attempts`, optional `dueAt`, `stopped`, `exhausted` and the stored failure (`at`, optional `reason`, `message`). The limit defaults to 100 and must be an integer from 1 to 1,000; an invalid limit dies with `RangeError`. Durable failures survive eviction.
+`registry.failed(target, { limit })` lists failed bindings, stopped first and then by deadline. Targets are projection ids, declarations or bindings. Each result has encoded `params`, `attempts`, optional `dueAt`, `stopped`, `exhausted` and the stored failure (`at`, optional `reason`, `message`). The stored `reason` is a reason tag, or `NonRetryableHandler` when a handler error marked `NonRetryable` stopped the binding. A reason that an older release stored, such as `token-conflict`, reads as `None`. The limit defaults to 100 and must be an integer from 1 to 1,000; an invalid limit dies with `RangeError`. Durable failures survive eviction.
 
 Provide `Projection.Registry.layer` below attach layers to share one in-process registry. Its `status` effect reads the attached runners and `changes` streams full snapshots, starting with the current snapshot. A slow consumer retains at most one pending notification and reads the latest snapshot when it resumes. Runners unregister when their attach scope closes.
 
@@ -1494,4 +1494,4 @@ export const rescanMembers = Effect.gen(function* () {
 
 `registry.events` streams future `RunnerEvent` observations. The exported `RunnerEvent` value provides constructors, `$is` and `$match`. `Ran`, `Failed` and `Dropped` all carry `projection: string` and `params: Readonly<Record<string, string>>`. `Projection.Registry.isFor(binding)` matches both the id and encoded params, regardless of key order. `Ran` adds status, units, offsets and `wakeAt: Option<number>` from the completed run; `Failed` adds attempts, `dueAt`, `failure` and `stopped`. A backoff has `Some(dueAt)` in both modes; a stop has `None`. Events use unbounded buffering; scope subscriptions to release them.
 
-`registry.awaitOffset(binding, input, offset)` waits until the binding's checkpoint for the named input reaches or exceeds the offset. It subscribes before calling `Projection.read`, then consumes matching `Ran` events and rereads the checkpoint on matching `Failed` events to include progress committed before a later unit failed. A binding whose generation differs from the attached runner fails with `ProjectionFault` (phase `load`, reason `identity-mismatch`) before the checkpoint read. It requires the checkpoint read's services and fails with `NotAttached` or `ProjectionFault`. It has no timeout: callers add `Effect.timeout`. Its subscription closes on completion or interruption. This observes one live process or object instance.
+`registry.awaitOffset(binding, input, offset)` waits until the binding's checkpoint for the named input reaches or exceeds the offset. It subscribes before calling `Projection.read`, then consumes matching `Ran` events and rereads the checkpoint on matching `Failed` events to include progress committed before a later unit failed. A binding whose generation differs from the attached runner fails with `ProjectionFault` (phase `load`, reason `IdentityMismatch`) before the checkpoint read. It requires the checkpoint read's services and fails with `NotAttached` or `ProjectionFault`. It has no timeout: callers add `Effect.timeout`. Its subscription closes on completion or interruption. This observes one live process or object instance.

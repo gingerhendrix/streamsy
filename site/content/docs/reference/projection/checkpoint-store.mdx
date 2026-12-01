@@ -127,27 +127,27 @@ same<CheckpointStoreApi, Checkpoint.CheckpointStoreApi>(true);
 
 `CheckpointStoreApi` is the service of [`CheckpointStore`](#checkpointstore). Each record has a token, which changes with each write.
 
-- `load` returns the record of `key` and its token. When no record exists, the record is `None` and the token is `"0"`. A record that does not decode fails with phase `load` and reason `invalid-record`. A retirement tombstone fails with phase `load` and reason `retired-generation`.
-- `list`, when available, returns each generation and encoded params with a live checkpoint for the id, including entries in legacy version slots. Each pair appears once. A record that does not decode fails with phase `load` and reason `invalid-record`. On MySQL, a listing range that contains a legacy hashed key without its full key fails with phase `load` and reason `unsupported-composition`. In a MySQL transaction, `Projection.bindings` locks every record it lists until the transaction ends. See [MySQL owner record listing](/docs/reference/storage/sql-storage#mysql-owner-record-listing).
+- `load` returns the record of `key` and its token. When no record exists, the record is `None` and the token is `"0"`. A record that does not decode fails with phase `load` and reason `InvalidRecord`. A retirement tombstone fails with phase `load` and reason `RetiredGeneration`.
+- `list`, when available, returns each generation and encoded params with a live checkpoint for the id, including entries in legacy version slots. Each pair appears once. A record that does not decode fails with phase `load` and reason `InvalidRecord`. On MySQL, a listing range that contains a legacy hashed key without its full key fails with phase `load` and reason `UnsupportedComposition`. In a MySQL transaction, `Projection.bindings` locks every record it lists until the transaction ends. See [MySQL owner record listing](/docs/reference/storage/sql-storage#mysql-owner-record-listing).
 - `routes` is the optional [route inventory](#routerecords). The kernel requires it to open a routed output.
-- `compareAndSet` writes `record` when the stored token is `ifToken`, and returns the new token. When the stored token differs, it fails with phase `checkpoint` and reason `token-conflict`. The likely cause is a second writer on the same key. A retirement tombstone fails with phase `load` and reason `retired-generation`.
+- `compareAndSet` writes `record` when the stored token is `ifToken`, and returns the new token. When the stored token differs, it fails with phase `checkpoint` and reason `TokenConflict`. The likely cause is a second writer on the same key. A retirement tombstone fails with phase `load` and reason `RetiredGeneration`.
 - `remove` deletes a live or undecodable record of `key`. It ignores absent records and retirement tombstones.
 - `retire` is optional. It writes a tombstone for a live, absent, or undecodable record and returns `"retired"`. If the tombstone already exists, it returns `"already-retired"`.
 
-A storage failure fails each call with reason `storage-failure`.
+A storage failure fails each call with the `StorageFault` as the reason. A SQL failure becomes a `StorageFault` that keeps the retry flag of the SQL error.
 
 ### `RouteRecords`
 
 `RouteRecords` tracks the streams opened by a routed projection. All six methods are required when a store provides `routes`.
 
-| Method                         | Behavior                                                                                                                                                      |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `has(key, output, streamId)`   | Checks whether the output has a live or forgotten record for the stream.                                                                                      |
-| `state(key, output, streamId)` | Returns `"absent"`, `"live"`, or `"forgotten"`. An undecodable value fails with `invalid-record`.                                                             |
-| `add(key, output, streamId)`   | Writes a live record for the stream.                                                                                                                          |
-| `list(key)`                    | Returns live and forgotten records for the binding in unspecified order.                                                                                      |
-| `forget(key, options?)`        | Marks every route record for the binding as forgotten. With `ignoreUnsupportedList: true`, it treats `unsupported-composition` from listing as an empty list. |
-| `clear(key)`                   | Deletes every route record for the binding.                                                                                                                   |
+| Method                         | Behavior                                                                                                                                                     |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `has(key, output, streamId)`   | Checks whether the output has a live or forgotten record for the stream.                                                                                     |
+| `state(key, output, streamId)` | Returns `"absent"`, `"live"`, or `"forgotten"`. An undecodable value fails with `InvalidRecord`.                                                             |
+| `add(key, output, streamId)`   | Writes a live record for the stream.                                                                                                                         |
+| `list(key)`                    | Returns live and forgotten records for the binding in unspecified order.                                                                                     |
+| `forget(key, options?)`        | Marks every route record for the binding as forgotten. With `ignoreUnsupportedList: true`, it treats `UnsupportedComposition` from listing as an empty list. |
+| `clear(key)`                   | Deletes every route record for the binding.                                                                                                                  |
 
 Routed lifecycle operations use these methods in the checkpoint owner's transaction. `fromStore` uses a separate key prefix for route records. Its route keys keep the constant `"1"` in the former version slot. It requires `EncodedStore.list` for `list`, `forget`, and `clear`.
 
@@ -339,7 +339,7 @@ A `CheckpointRecord` is the stored progress of a projection key. `CheckpointReco
 
 | Field      | Meaning                                                                                                                                        |
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `identity` | The stream id and content type of each input. A change stops the projection with reason `identity-mismatch`                                    |
+| `identity` | The stream id and content type of each input. A change stops the projection with reason `IdentityMismatch`                                     |
 | `inputs`   | The accepted offset of each input. The next pass reads after it                                                                                |
 | `pending`  | A pinned unit: its optional recorded `due` time, the range and item count of each input, and the sequence of each output for `Commit.producer` |
 | `wakeAt`   | Next process deadline in epoch milliseconds; absent when no timer is recorded                                                                  |
@@ -348,4 +348,4 @@ A `CheckpointRecord` is the stored progress of a projection key. `CheckpointReco
 | `state`    | The state as JSON                                                                                                                              |
 | `adapters` | The producer epoch and the next sequence of each output of `Commit.producer`                                                                   |
 
-A change to an input name, stream id, or content type fails the next load with phase `load` and reason `identity-mismatch`. A codec change with the same content type is not detected. Declare a new `generation` to start again.
+A change to an input name, stream id, or content type fails the next load with phase `load` and reason `IdentityMismatch`. A codec change with the same content type is not detected. Declare a new `generation` to start again.

@@ -97,7 +97,7 @@ For local storage inputs, `offsets` has one storage offset for each decoded item
 | `closed`     | `true` when the input is closed                                                   |
 | `gone`       | `true` when the input was removed or expired. The runner then forgets the binding |
 
-A closed input with no new items still makes one unit, with `closed` on its slice. The checkpoint records the close, so the next pass does not repeat the empty unit. A removed input with a checkpoint makes one final unit with `gone`. When an input is missing and has no checkpoint, the pass fails with reason `history-unavailable`.
+A closed input with no new items still makes one unit, with `closed` on its slice. The checkpoint records the close, so the next pass does not repeat the empty unit. A removed input with a checkpoint makes one final unit with `gone`. When an input is missing and has no checkpoint, the pass fails with reason `HistoryUnavailable`.
 
 ### `Slices`
 
@@ -318,7 +318,7 @@ interface RunOptions {
 same<RunOptions, Real.RunOptions>(true);
 ```
 
-`RunOptions` holds the options of [`Projection.run`](/docs/reference/projection/runners#projectionrun). `limit` is the most units that a call commits. It has no default: with no `limit`, `run` continues until the inputs are caught up or closed. A `limit` that is not a positive safe integer fails the call with reason `invalid-options`.
+`RunOptions` holds the options of [`Projection.run`](/docs/reference/projection/runners#projectionrun). `limit` is the most units that a call commits. It has no default: with no `limit`, `run` continues until the inputs are caught up or closed. A `limit` that is not a positive safe integer is a defect: the call dies with a `RangeError`.
 
 ### `FollowOptions`
 

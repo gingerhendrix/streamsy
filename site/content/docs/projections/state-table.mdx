@@ -54,7 +54,7 @@ Call `StateTable.migrate(sql)` once at host start, before any table runs. It cre
 | `streamsy_state_heads` | One head for each stream: the offset that the rows reflect, and snapshot state |
 | `streamsy_state_rows`  | One row for each stream, collection and key, with the value as canonical JSON  |
 
-The table migration sits outside the storage migrations and does not change their schema version. Opening SQL storage upgrades SQLite and Postgres to schema version 3 and MySQL to version 4. A release that supports only schema version 2 cannot reopen an upgraded database. See [Storage migrations](/docs/reference/storage/sql-storage#sqlstoragelayer). `migrate` supports the dialects of Streamsy storage: SQLite (Bun, Durable Objects, or another SQLite `SqlClient`), Postgres and MySQL. On another dialect it fails with a `ProjectionFault` with phase `load` and reason `unsupported-composition`. Postgres and MySQL limit what a key can hold. See [Postgres and MySQL](#postgres-and-mysql). A memory host has no tables to create and does not call `migrate`. See [Memory hosts](#memory-hosts).
+The table migration sits outside the storage migrations and does not change their schema version. Opening SQL storage upgrades SQLite and Postgres to schema version 3 and MySQL to version 4. A release that supports only schema version 2 cannot reopen an upgraded database. See [Storage migrations](/docs/reference/storage/sql-storage#sqlstoragelayer). `migrate` supports the dialects of Streamsy storage: SQLite (Bun, Durable Objects, or another SQLite `SqlClient`), Postgres and MySQL. On another dialect it fails with a `ProjectionFault` with phase `load` and reason `UnsupportedComposition`. Postgres and MySQL limit what a key can hold. See [Postgres and MySQL](#postgres-and-mysql). A memory host has no tables to create and does not call `migrate`. See [Memory hosts](#memory-hosts).
 
 ## Keep the table current
 
@@ -182,13 +182,13 @@ const allIssues = Effect.gen(function* () {
 
 Pages are not a snapshot. A unit can commit between two pages, so a later page can reflect a newer offset than the first. To follow the stream after a paged read, follow from the offset of the first page. Every later page is at least that new.
 
-`list` with no `limit` reads the whole collection in one call. Bun SQLite is synchronous, so that call holds the event loop for the whole read. On a request path or a running host, read in pages. A `limit` that is not a positive safe integer fails with a `ProjectionFault` with phase `load` and reason `invalid-options`.
+`list` with no `limit` reads the whole collection in one call. Bun SQLite is synchronous, so that call holds the event loop for the whole read. On a request path or a running host, read in pages. A `limit` that is not a positive safe integer is a defect: the call dies with a `RangeError`.
 
 The first release has no filter and no secondary index. To find rows by a field other than the key, read pages and filter them in your code.
 
 ## Sync
 
-`table.sync()` applies the stream from the head of the table to the tail of the stream, in the caller's transaction. It writes through the host's `StateTableBackend`: the storage owner's `SqlClient`, or the memory owner's heap. Call `sync` inside a `Commit.transaction` unit or wrap it in `Transaction.withTransaction`; without an open transaction on that owner (or on a forked fiber on a memory host), `sync` fails with phase `process` and reason `unsupported-composition`. Table runs, `rebuild`, and `clear` open `Transaction` themselves, and hit `unsupported-composition` only if `StateTableBackend` does not share that transaction's owner (or on a forked memory fiber). `sync` moves the head of the table and never writes the checkpoint of the table binding, so it can run beside an attached table. A read after `sync` in the same transaction sees every write that came before it:
+`table.sync()` applies the stream from the head of the table to the tail of the stream, in the caller's transaction. It writes through the host's `StateTableBackend`: the storage owner's `SqlClient`, or the memory owner's heap. Call `sync` inside a `Commit.transaction` unit or wrap it in `Transaction.withTransaction`; without an open transaction on that owner (or on a forked fiber on a memory host), `sync` fails with phase `process` and reason `UnsupportedComposition`. Table runs, `rebuild`, and `clear` open `Transaction` themselves, and hit `UnsupportedComposition` only if `StateTableBackend` does not share that transaction's owner (or on a forked memory fiber). `sync` moves the head of the table and never writes the checkpoint of the table binding, so it can run beside an attached table. A read after `sync` in the same transaction sees every write that came before it:
 
 ```ts
 // @filename: streams.ts
@@ -217,7 +217,7 @@ const current = Effect.gen(function* () {
 
 A [keyed fold](/docs/projections/fold-by-key) calls `sync` before it reads rows, so it also moves the head. When the table binding gets a slice that starts at the head, it applies the slice items. Otherwise it calls `sync`.
 
-`sync` fails only with a `ProjectionFault`. A stream that does not exist gives reason `history-unavailable`, and a storage, transport or SQL failure gives reason `storage-failure`, retryable unless its underlying stream fault is non-retryable. See [`StateTable.Bound`](/docs/reference/projection/state-table#statetablebound) for each case. Do not use the fault to test whether a stream exists. Read `head` on the stream, or keep a registry.
+`sync` fails only with a `ProjectionFault`. A stream that does not exist gives reason `HistoryUnavailable`, and a storage, transport or SQL failure gives a `StorageFault` or `TransportFault` reason, retryable when its own `retryable` is `true`. See [`StateTable.Bound`](/docs/reference/projection/state-table#statetablebound) for each case. Do not use the fault to test whether a stream exists. Read `head` on the stream, or keep a registry.
 
 `sync` has no limit. It holds the write lock for the whole gap, and on Bun it also holds the event loop. In normal use the gap is one or a few appends. A bulk append by another writer, a rebuild, or a first run over a stream with history makes a large gap. On a laptop with in-memory SQLite, `sync` took 9 ms for 1,000 changes and 89 ms for 10,000 changes, the median of 5 runs with no disk I/O.
 
@@ -248,7 +248,7 @@ const start = Layer.effectDiscard(
 const tables = Projection.attach(WorkspaceTable, { durable: true }).pipe(Layer.provideMerge(start));
 ```
 
-Create the State stream before the start run. A run or a `sync` over a stream that does not exist fails with reason `history-unavailable`, and `create` succeeds when the stream already exists with the same content type. Build the fold Layers over `tables`, so they attach after the start run. This is a startup order, not a mechanism. Streamsy does not check it.
+Create the State stream before the start run. A run or a `sync` over a stream that does not exist fails with reason `HistoryUnavailable`, and `create` succeeds when the stream already exists with the same content type. Build the fold Layers over `tables`, so they attach after the start run. This is a startup order, not a mechanism. Streamsy does not check it.
 
 ## Rebuild and reset
 
@@ -279,9 +279,9 @@ Postgres and MySQL cannot store every key:
 | Postgres | A collection name or key must not contain NUL (`\u0000`). Postgres `text` cannot store it                                                                   |
 | MySQL    | A collection name holds at most 64 characters and a key at most 192. InnoDB limits a primary key to 3,072 bytes, and the 512-character stream id uses 2,048 |
 
-MySQL counts characters as Unicode code points, so a key of 192 emoji fits. A table run that meets an upsert past a limit fails before it writes, with a `ProjectionFault` with phase `process` and reason `invalid-record`. The fault is not retryable, so an attached binding stops at that message. `StateTable.rebuild` does not help, because it replays the same message. Keep keys within the limit where you write the stream.
+MySQL counts characters as Unicode code points, so a key of 192 emoji fits. A table run that meets an upsert past a limit fails before it writes, with a `ProjectionFault` with phase `process` and reason `InvalidRecord`. The fault is not retryable, so an attached binding stops at that message. `StateTable.rebuild` does not help, because it replays the same message. Keep keys within the limit where you write the stream.
 
-A delete of such a key does nothing, and `get` and `getMany` find no row for it. On Postgres, a `list` whose `after` contains NUL fails with a `SqlError`. `FoldByKey.process` checks every row it would write, and fails with reason `invalid-output` before it appends. The State stream then never holds a row that the table rejects.
+A delete of such a key does nothing, and `get` and `getMany` find no row for it. On Postgres, a `list` whose `after` contains NUL fails with a `SqlError`. `FoldByKey.process` checks every row it would write, and fails with reason `OutputRejected` before it appends. The State stream then never holds a row that the table rejects.
 
 ## Memory hosts
 
@@ -320,7 +320,7 @@ The rows behave as on SQL:
 - The memory host stores every key. Reads decode with the collection schema, as on SQL.
 - Every `layerMemory` over one storage owner shares its rows. They last as long as the owner. `clear` and `rebuild` work as on SQL.
 
-A read inside a unit on a fiber that the unit forked cannot join the owner's transaction, so it sees the committed rows and misses the unit's own writes. Read on the unit's fiber. A write on such a fiber fails with reason `unsupported-composition`. The same fiber rule applies to [`ViewBackend.layerMemory`](/docs/storage/memory#transaction-and-fiber-rules).
+A read inside a unit on a fiber that the unit forked cannot join the owner's transaction, so it sees the committed rows and misses the unit's own writes. Read on the unit's fiber. A write on such a fiber fails with reason `UnsupportedComposition`. The same fiber rule applies to [`ViewBackend.layerMemory`](/docs/storage/memory#transaction-and-fiber-rules).
 
 The memory host is not a fast host. Each outer transaction of `MemoryStorage` copies the stream state of the owner, so units cost more as the streams grow. See [Memory storage](/docs/storage/memory). For a heap-only table on Bun, use SQLite with `filename: ":memory:"` and `StateTableBackend.layerSql`.
 

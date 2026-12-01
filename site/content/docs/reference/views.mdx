@@ -209,7 +209,7 @@ Declaration-time checks:
 | `snapshots`  | `Stream<LiveSnapshot<V>, CircuitError>`        | Starts with the latest snapshot and emits after commits and when initial catch-up succeeds. Slow subscribers can skip intermediate snapshots |
 | `caughtUp`   | `Effect<void, CircuitError>`                   | Waits for the first snapshot that reaches the startup tails. Interrupts its caller if the reader ends without a fault before that            |
 
-Open a reader outside any transaction. A terminal startup or follower fault fails `snapshots`, including `ViewDataFault` from a bad input row and `ProjectionFault` with reason `history-unavailable` when required history is missing. A `caughtUp` wait that is still waiting for the first caught-up snapshot gets the same fault. Offsets are scoped to their input streams. A follower parked when an input closes without data can take up to 30 seconds to notice the close. See [Live Views snapshots](/docs/sync/live).
+Open a reader outside any transaction. A terminal startup or follower fault fails `snapshots`, including `ViewDataFault` from a bad input row and `ProjectionFault` with reason `HistoryUnavailable` when required history is missing. A `caughtUp` wait that is still waiting for the first caught-up snapshot gets the same fault. Offsets are scoped to their input streams. A follower parked when an input closes without data can take up to 30 seconds to notice the close. See [Live Views snapshots](/docs/sync/live).
 
 ### `View.local`
 
@@ -411,7 +411,7 @@ Methods available on `TypedExpression<T>` depend on `T`:
 
 `layerMemory` requires an active memory owner transaction on the running fiber when the circuit uses the store. If the transaction is absent or belongs to another owner, the fault message is `Views memory state requires the active memory owner transaction on this fiber`.
 
-For either transaction check, a circuit unit fails with a non-retryable `ViewFault`. During `Projection.forget` or `Projection.retire`, the same check fails cleanup with a `ProjectionFault` with phase `checkpoint` and reason `unsupported-composition`. The cleanup fault keeps the same message.
+For either transaction check, a circuit unit fails with a non-retryable `ViewFault`. During `Projection.forget` or `Projection.retire`, the same check fails cleanup with a `ProjectionFault` with phase `checkpoint` and reason `UnsupportedComposition`. The cleanup fault keeps the same message.
 
 ## Faults
 

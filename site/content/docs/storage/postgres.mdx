@@ -109,9 +109,9 @@ Equality lookups use SHA-256 digests of the UTF-8 namespace and keys while retai
 Postgres `text` columns cannot store NUL (`\u0000`) characters:
 
 - A `StateTable` collection name or key must not contain `\u0000`.
-- A table run that encounters an upsert with NUL fails before writing with a non-retryable `ProjectionFault` (`phase: "process"`, `reason: "invalid-record"`). `StateTable.rebuild` cannot fix it because it replays the same message; keep keys NUL-free when writing.
+- A table run that encounters an upsert with NUL fails before writing with a non-retryable `ProjectionFault` (`phase: "process"`, `reason: "InvalidRecord"`). `StateTable.rebuild` cannot fix it because it replays the same message; keep keys NUL-free when writing.
 - Deletes of a NUL key are no-ops, `get` and `getMany` find no row, and `list` with a NUL `after` cursor fails with a `SqlError`.
-- `FoldByKey.process` pre-checks rows before appending and fails with `invalid-output` so invalid rows never enter the State stream.
+- `FoldByKey.process` pre-checks rows before appending and fails with `OutputRejected` so invalid rows never enter the State stream.
 
 ### Views key and identifier limits
 

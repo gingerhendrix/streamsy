@@ -160,9 +160,9 @@ const orderTotals = Projection.fold({
 
 `Commit.transaction` needs a memory or SQL host with `CheckpointStore` and `Transaction` (plus the storage owner's `SqlClient` when the handler runs SQL statements, as above). See [Layers](/docs/projections/checkpoints#layers).
 
-Before the handler runs, the Commit loads the record again inside the transaction. When another writer changed the record after the unit was read, the unit fails with a `ProjectionFault` with phase `checkpoint` and reason `token-conflict`, and nothing commits. A failed handler rolls back its rows.
+Before the handler runs, the Commit loads the record again inside the transaction. When another writer changed the record after the unit was read, the unit fails with a `ProjectionFault` with phase `checkpoint` and reason `TokenConflict`, and nothing commits. A failed handler rolls back its rows.
 
-An append that the handler makes to a stream on the same storage commits with the rows. An append to a stream on other storage fails with phase `process` and reason `unsupported-composition`. To write declared output streams in the same transaction, see [Transaction outputs](/docs/projections/outputs#transaction-outputs).
+An append that the handler makes to a stream on the same storage commits with the rows. An append to a stream on other storage fails with phase `process` and reason `UnsupportedComposition`. To write declared output streams in the same transaction, see [Transaction outputs](/docs/projections/outputs#transaction-outputs).
 
 ## Declared outputs
 
@@ -197,7 +197,7 @@ const copyTotals = Projection.process({
 });
 ```
 
-- Before `prepare` and the handler run, the Commit checks that every output shares the transaction owner. An output on other storage fails the unit with phase `load` and reason `unsupported-composition`, and the handler does not run.
+- Before `prepare` and the handler run, the Commit checks that every output shares the transaction owner. An output on other storage fails the unit with phase `load` and reason `UnsupportedComposition`, and the handler does not run.
 - The appends commit with the checkpoint, or roll back with it.
 - The Commit does not create the outputs. Create each output first, or create it in the handler.
 - `prepare` gets the same addresses in its `context.outputs`.

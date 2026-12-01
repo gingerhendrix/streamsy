@@ -199,7 +199,7 @@ same<StateSchema<number, string>, Real.StateSchema<number, string>>(true);
 same<StateSchema<number>, Real.StateSchema<number>>(true);
 ```
 
-`StateSchema` is the codec of a state value. It needs no services to decode or encode. The runner stores the value as `Schema.fromJsonString(schema)` encodes it. A stored value that does not decode fails the run with a `ProjectionFault` with phase `load` and reason `invalid-record`.
+`StateSchema` is the codec of a state value. It needs no services to decode or encode. The runner stores the value as `Schema.fromJsonString(schema)` encodes it. A stored value that does not decode fails the run with a `ProjectionFault` with phase `load` and reason `InvalidRecord`.
 
 ### `Initial`
 

@@ -4,7 +4,12 @@ description: Reference for ProjectionFault and ProjectionRetry in @streamsy/proj
 ---
 
 ```ts
-import { ProjectionFault, ProjectionRetry } from "@streamsy/projection";
+import {
+  ProjectionFault,
+  ProjectionFaultReason,
+  ProjectionRetry,
+  TokenConflict,
+} from "@streamsy/projection";
 import type { Context, Schedule } from "effect";
 ```
 
@@ -15,59 +20,114 @@ A runner fails with a `ProjectionFault`, or with the error of the handler itself
 ```ts
 // ---cut-start---
 import type * as Real from "@streamsy/projection";
+import type {
+  DecodeFault,
+  EncodeFault,
+  InvalidStreamParams,
+  StorageFault,
+  StreamBusy,
+  TransportFault,
+} from "@streamsy/core";
+import type {
+  GenerationMismatch,
+  HistoryUnavailable,
+  IdentityMismatch,
+  InvalidRecord,
+  InvalidSource,
+  OutputRejected,
+  RangeUnreproducible,
+  RetiredGeneration,
+  SupersededGeneration,
+  TokenConflict,
+  UnsupportedComposition,
+} from "@streamsy/projection";
 import { same, type Fields, type Flat } from "./reference-check.ts";
 // ---cut-end---
 interface ProjectionFault {
   readonly _tag: "ProjectionFault";
   readonly phase: "load" | "read" | "pin" | "process" | "checkpoint";
-  readonly reason:
-    | "history-unavailable"
-    | "identity-mismatch"
-    | "invalid-record"
-    | "invalid-source"
-    | "invalid-options"
-    | "invalid-output"
-    | "token-conflict"
-    | "output-busy"
-    | "range-unreproducible"
-    | "stale-epoch"
-    | "retired-generation"
-    | "storage-failure"
-    | "unsupported-composition";
   readonly input?: string;
+  readonly reason:
+    | TokenConflict
+    | HistoryUnavailable
+    | RetiredGeneration
+    | RangeUnreproducible
+    | IdentityMismatch
+    | GenerationMismatch
+    | SupersededGeneration
+    | InvalidRecord
+    | InvalidSource
+    | OutputRejected
+    | UnsupportedComposition
+    | StorageFault
+    | TransportFault
+    | StreamBusy
+    | DecodeFault
+    | EncodeFault
+    | InvalidStreamParams;
   readonly retryable: boolean;
 }
 // ---cut-after---
 same<ProjectionFault, Flat<Fields<Real.ProjectionFault>>>(true);
 ```
 
-`ProjectionFault` is a `Schema.TaggedError`, so it is an `Error` with a `_tag` that you can `yield*`. `phase` says where the run stopped, and `reason` says why. `input` names the input when one input caused the fault. The fault also has a `message` string and an optional `cause` that holds the underlying failure, such as a `StorageFault`.
+`ProjectionFault` is a `Schema.TaggedError`, so it is an `Error` with a `_tag` that you can `yield*`. `phase` says where the run stopped, and `reason` says why. `input` names the input when one input caused the fault. `reason` is itself a tagged error. `message` is the message of the reason, and `cause` is the reason.
 
 | Phase        | Where the run stopped                                          |
 | ------------ | -------------------------------------------------------------- |
-| `load`       | The record, the input identity, or the options                 |
+| `load`       | The record or the input identity                               |
 | `read`       | An input read                                                  |
 | `pin`        | The pin write, the read of a pinned range, or an output append |
 | `process`    | The handler result, or a write while the handler ran           |
 | `checkpoint` | The checkpoint write after the handler. The handler has run    |
 
-| Reason                    | Meaning                                                                                           |
-| ------------------------- | ------------------------------------------------------------------------------------------------- |
-| `history-unavailable`     | An input does not have the history after its checkpoint offset                                    |
-| `identity-mismatch`       | An input differs from the stored identity, or `awaitOffset` names a different attached generation |
-| `invalid-record`          | The stored record or state does not decode, or a pinned unit does not fit the Commit              |
-| `invalid-source`          | An input read is invalid, does not advance, or does not decode                                    |
-| `invalid-options`         | `limit` or `repairIntervalMs` is not a positive safe integer                                      |
-| `invalid-output`          | An output item does not encode, or an output stream is missing, closed, or refused the append     |
-| `output-busy`             | An output stream is busy; retry later                                                             |
-| `token-conflict`          | Another writer changed the record first                                                           |
-| `range-unreproducible`    | A pinned range cannot be read again                                                               |
-| `stale-epoch`             | A newer generation has written to an output                                                       |
-| `retired-generation`      | The checkpoint is a retirement tombstone                                                          |
-| `storage-failure`         | Storage, transport, or SQL failed                                                                 |
-| `unsupported-composition` | The Commit or the storage cannot do what the projection asks                                      |
+Catch every projection fault with `Effect.catchTag("ProjectionFault", ...)`. Narrow one reason with `Effect.catchReason`, or several with `Effect.catchReasons`. The handler gets the reason and the fault:
 
-`retryable` is `true` for `token-conflict` and `output-busy`. It is also `true` for `storage-failure`, unless `cause` is a [`StreamsFault`](/docs/reference/core/faults#streamsfault) whose `retryable` is `false`. Every other reason is non-retryable. Attached runners stop the binding, trigger stream or runner that hit a non-retryable fault; handler errors and defects retry. `follow` fails its stream on handler errors, defects and non-retryable faults. `run` retries no fault. After `history-unavailable` or `range-unreproducible`, recover with a new generation.
+```ts
+import { Effect } from "effect";
+import type { ProjectionFault } from "@streamsy/projection";
+
+declare const run: Effect.Effect<void, ProjectionFault>;
+
+const handled = run.pipe(
+  Effect.catchReasons("ProjectionFault", {
+    RetiredGeneration: () => Effect.succeed("retired" as const),
+    HistoryUnavailable: (reason, fault) => Effect.fail(`${fault.input}: ${reason.message}`),
+  }),
+);
+```
+
+`catchReason` and `catchReasons` skip a cause that also holds a defect. Use `Effect.catchTag("ProjectionFault", ...)` and `Predicate.isTagged(fault.reason, "...")` when you must also see such a cause.
+
+### Reasons
+
+Each reason is a `Schema.TaggedError` with a `message` and an optional `cause`. `HistoryUnavailable` also has an optional `stream`. The reasons that `@streamsy/projection` exports have an `isRetryable` getter. The reasons from `@streamsy/core` are the core errors themselves.
+
+| Reason                   | From                   | Meaning                                                                                                                             |
+| ------------------------ | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `TokenConflict`          | `@streamsy/projection` | Another writer changed the record first                                                                                             |
+| `HistoryUnavailable`     | `@streamsy/projection` | An input does not have the history after its checkpoint offset                                                                      |
+| `RetiredGeneration`      | `@streamsy/projection` | The checkpoint is a retirement tombstone                                                                                            |
+| `RangeUnreproducible`    | `@streamsy/projection` | A pinned range cannot be read again                                                                                                 |
+| `IdentityMismatch`       | `@streamsy/projection` | An input or a tail differs from the stored identity                                                                                 |
+| `GenerationMismatch`     | `@streamsy/projection` | `awaitOffset` names a generation other than the attached one                                                                        |
+| `SupersededGeneration`   | `@streamsy/projection` | A newer generation has written to an output                                                                                         |
+| `InvalidRecord`          | `@streamsy/projection` | The stored record or state does not decode, or a pinned unit does not fit the Commit                                                |
+| `InvalidSource`          | `@streamsy/projection` | An input read is invalid, has an invalid offset, or does not advance                                                                |
+| `OutputRejected`         | `@streamsy/projection` | An output stream is missing, closed, not empty when it must be, refused the append, or cannot hold a row                            |
+| `UnsupportedComposition` | `@streamsy/projection` | The Commit or the storage cannot do what the projection asks                                                                        |
+| `StorageFault`           | `@streamsy/core`       | Storage or SQL failed. A SQL failure takes its retry flag from the SQL error                                                        |
+| `TransportFault`         | `@streamsy/core`       | The remote transport failed                                                                                                         |
+| `StreamBusy`             | `@streamsy/core`       | An output stream is busy; retry later                                                                                               |
+| `DecodeFault`            | `@streamsy/core`       | An input message, a trigger message or a tails vector does not decode                                                               |
+| `EncodeFault`            | `@streamsy/core`       | An output item, a row or a state value does not encode                                                                              |
+| `InvalidStreamParams`    | `@streamsy/core`       | A routed output's route value cannot form a stream id. See [`InvalidStreamParams`](/docs/reference/core/faults#invalidstreamparams) |
+
+`ProjectionFaultReason` is the `Schema.Union` of these classes, and `ProjectionFaultReasonTag` is the union of their tags, which [`RunnerFailure.reason`](/docs/reference/projection/runners#projectionregistry) holds.
+
+`retryable` is the retry flag of the reason. It is `true` for `TokenConflict` and `StreamBusy`, and for a `StorageFault` or `TransportFault` whose own flag is `true`. Every other reason is non-retryable. Attached runners stop the binding, trigger stream or runner that hit a non-retryable fault; handler errors and defects retry. `follow` fails its stream on handler errors, defects and non-retryable faults. `run` retries no fault. After `HistoryUnavailable` or `RangeUnreproducible`, recover with a new generation.
+
+A bad `limit` or `repairIntervalMs`, a list `limit` of a `StateTable`, an undeclared output and an output item that the handler type does not allow are defects: the effect dies with a `RangeError` that names the option or output.
 
 ## `ProjectionRetry`
 

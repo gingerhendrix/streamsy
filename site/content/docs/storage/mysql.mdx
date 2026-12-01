@@ -42,7 +42,7 @@ The storage boundary opens MySQL transactions at **`READ COMMITTED`** (sending `
 Keep this default `READ COMMITTED` isolation when running multiple hosts or Views circuits:
 
 - At `READ COMMITTED`, a circuit reads operator state consistent with its checkpoint if another host advances an existing binding during the transaction.
-- At `REPEATABLE READ`, MySQL can take gap locks when a Views unit deletes nonexistent operator entries, causing units of two unrelated bindings to deadlock (the losing unit fails with a retryable `storage-failure` and retries).
+- At `REPEATABLE READ`, MySQL can take gap locks when a Views unit deletes nonexistent operator entries, causing units of two unrelated bindings to deadlock (the losing unit fails with a retryable `StorageFault` and retries).
 - To protect an absent key or range against concurrent inserts under `READ COMMITTED`, enforce a unique constraint or lock an existing parent row (`FOR UPDATE` alone does not lock gaps).
 
 See [MySQL transactions](/docs/reference/storage/sql-storage#mysql-transactions) for full details. For committing your own SQL tables with stream writes, see [Commit with your own tables](/docs/storage/sqlite#commit-with-your-own-tables).
@@ -108,9 +108,9 @@ InnoDB caps primary keys at 3,072 bytes, and the 512-character stream id uses 2,
 
 - **Collection names:** at most **64 Unicode code points**.
 - **Row keys:** at most **192 Unicode code points** (192 emoji fit).
-- A table run that encounters an upsert past either limit fails before writing with a non-retryable `ProjectionFault` (`phase: "process"`, `reason: "invalid-record"`). `StateTable.rebuild` cannot recover because it replays the same message; enforce limits at write time.
+- A table run that encounters an upsert past either limit fails before writing with a non-retryable `ProjectionFault` (`phase: "process"`, `reason: "InvalidRecord"`). `StateTable.rebuild` cannot recover because it replays the same message; enforce limits at write time.
 - Deletes of overlong keys are no-ops, and `get` / `getMany` return absent.
-- `FoldByKey.process` validates keys before appending and fails with `invalid-output` so invalid rows never enter the State stream.
+- `FoldByKey.process` validates keys before appending and fails with `OutputRejected` so invalid rows never enter the State stream.
 
 ### Views key and identifier limits
 

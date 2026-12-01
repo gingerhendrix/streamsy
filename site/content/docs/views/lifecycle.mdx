@@ -95,7 +95,7 @@ export const overlap = Layer.mergeAll(
 Why both `id` and `generation` must differ:
 
 - **Distinct `id`:** `Projection.Registry` rejects two attachments with the same `id`, and pending marks and retry backoff are keyed by `(id, params)`. Separate IDs prevent a fault in the new circuit from stalling the serving circuit.
-- **Distinct `generation`:** `generation` determines the `Projection.perGeneration` output stream address. Two IDs targeting the same generation collide on the same output stream and fail the second writer with non-retryable `invalid-output`.
+- **Distinct `generation`:** `generation` determines the `Projection.perGeneration` output stream address. Two IDs targeting the same generation collide on the same output stream and fail the second writer with non-retryable `OutputRejected`.
 
 ### Three-deploy cutover
 
@@ -122,8 +122,8 @@ Always **stop and drain all runners** for a binding before calling `Projection.f
 
 | Operation                                            | Checkpoint                                                   | Operator state                   | Owned output streams | Route records                                      | Later run of same generation                                   |
 | ---------------------------------------------------- | ------------------------------------------------------------ | -------------------------------- | -------------------- | -------------------------------------------------- | -------------------------------------------------------------- |
-| `Projection.forget(bound)`                           | Deleted (tombstone stays if already retired)                 | Cleared in the owner transaction | Kept                 | Marked forgotten (tombstoned bindings keep theirs) | Exclusive output fails empty-and-open check (`invalid-output`) |
-| `Projection.retire(circuit, params, { generation })` | Fenced by a tombstone (even if checkpoint cannot be decoded) | Cleared in the owner transaction | Removed or closed    | Cleared on removal, kept on close                  | Fails at `load` with `retired-generation`                      |
+| `Projection.forget(bound)`                           | Deleted (tombstone stays if already retired)                 | Cleared in the owner transaction | Kept                 | Marked forgotten (tombstoned bindings keep theirs) | Exclusive output fails empty-and-open check (`OutputRejected`) |
+| `Projection.retire(circuit, params, { generation })` | Fenced by a tombstone (even if checkpoint cannot be decoded) | Cleared in the owner transaction | Removed or closed    | Cleared on removal, kept on close                  | Fails at `load` with `RetiredGeneration`                       |
 
 ### Forget
 
@@ -169,7 +169,7 @@ Both `forget` and `retire` clear the binding's operator state using the active b
 
 When a downstream circuit reads an upstream circuit's generation-addressed output stream, pin the upstream generation in a dedicated input State class for the downstream circuit.
 
-Because checkpoints record each input's stream ID, repinning a downstream circuit to upstream generation `2` without raising the downstream circuit's own `generation` fails at `load` with `identity-mismatch`. Raise the downstream `generation` at the same time so it replays from the start of the new upstream stream into its own new output:
+Because checkpoints record each input's stream ID, repinning a downstream circuit to upstream generation `2` without raising the downstream circuit's own `generation` fails at `load` with `IdentityMismatch`. Raise the downstream `generation` at the same time so it replays from the start of the new upstream stream into its own new output:
 
 ```ts
 // @filename: streams.ts

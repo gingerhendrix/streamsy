@@ -17,7 +17,7 @@ A runner works through the inputs one unit at a time. For each unit it does thes
 
 What the next pass reads depends on the Commit:
 
-- `Commit.producer` and `Commit.atLeastOnce` pin the unit. They save its input ranges in the record before the first write that a retry could repeat. `Commit.atLeastOnce` saves them before it runs the handler, and `Commit.producer` saves them before it appends outputs. A retry reads the same items and gets the same `unit.key`. When a pinned range cannot be read again, the unit fails with reason `range-unreproducible`.
+- `Commit.producer` and `Commit.atLeastOnce` pin the unit. They save its input ranges in the record before the first write that a retry could repeat. `Commit.atLeastOnce` saves them before it runs the handler, and `Commit.producer` saves them before it appends outputs. A retry reads the same items and gets the same `unit.key`. When a pinned range cannot be read again, the unit fails with reason `RangeUnreproducible`.
 - `Commit.checkpoint`, `Commit.transaction` and every Commit from `Commit.make` read again from the saved offsets. When new items arrived, a retry reads a longer range, and `unit.key` changes.
 
 ## Fit table
@@ -44,15 +44,15 @@ The result type of the handler decides which Commit fits a constructor.
 
 The checkpoint store must share the transaction owner on every unit. Use the `load` function supplied by `CheckpointStore.layer`. Wrapping it drops the owner metadata and the transaction rejects the store. Every stream write of the unit must also be on the transaction owner. The writes on that owner commit or roll back with the checkpoint. The rule covers the declared outputs, and the `append`, `create`, `fork` and `remove` calls of the handler, through a stream service or through its `wire`.
 
-| Case                                                             | Phase        | Reason                                                         |
-| ---------------------------------------------------------------- | ------------ | -------------------------------------------------------------- |
-| A declared output is on another owner. The handler does not run  | `load`       | `unsupported-composition`                                      |
-| The handler writes to a stream on another owner                  | `process`    | `unsupported-composition`                                      |
-| Forget or retire cleanup writes to a stream on another owner     | `checkpoint` | `unsupported-composition`                                      |
-| An output append fails                                           | `process`    | `storage-failure`, `output-busy` or `invalid-output`, by cause |
-| The checkpoint store’s load function lacks the transaction owner | `checkpoint` | `unsupported-composition`                                      |
-| Another writer saved the record after the runner loaded it       | `checkpoint` | `token-conflict`                                               |
-| The SQL transaction fails                                        | `checkpoint` | `storage-failure`                                              |
+| Case                                                             | Phase        | Reason                                                                            |
+| ---------------------------------------------------------------- | ------------ | --------------------------------------------------------------------------------- |
+| A declared output is on another owner. The handler does not run  | `load`       | `UnsupportedComposition`                                                          |
+| The handler writes to a stream on another owner                  | `process`    | `UnsupportedComposition`                                                          |
+| Forget or retire cleanup writes to a stream on another owner     | `checkpoint` | `UnsupportedComposition`                                                          |
+| An output append fails                                           | `process`    | `StorageFault`, `TransportFault`, `StreamBusy`, `EncodeFault` or `OutputRejected` |
+| The checkpoint store’s load function lacks the transaction owner | `checkpoint` | `UnsupportedComposition`                                                          |
+| Another writer saved the record after the runner loaded it       | `checkpoint` | `TokenConflict`                                                                   |
+| The SQL transaction fails                                        | `checkpoint` | `StorageFault`                                                                    |
 
 In each case the transaction rolls back, with the earlier writes of the unit. External calls in the handler, such as HTTP requests, are outside the transaction and run at least once.
 
@@ -126,14 +126,14 @@ The wrapped Commit keeps its name, its guarantee, its pinning and its `prepare` 
 A custom Commit must follow these rules:
 
 1. Never store `next` when `run` fails.
-2. Make the write conditional on `loaded.token`. When the token moved, fail with phase `checkpoint` and reason `token-conflict`.
+2. Make the write conditional on `loaded.token`. When the token moved, fail with phase `checkpoint` and reason `TokenConflict`.
 3. Return the token `"0"` from `load` when no record exists.
 4. Return the stored `state` from `load`, so that `Projection.read` can read it.
 5. Declare the guarantee of the actual write. When `run` and the write are not atomic, declare `"at-least-once"`.
 
-A custom Commit reads the inputs again from the saved offsets on a retry. Pinning is internal to the built-in Commits. A custom Commit does not accept `prepare` or support timer handlers in this release. It cannot finish a unit that a pinned Commit left in the record, and the pass fails with phase `load` and reason `invalid-record`.
+A custom Commit reads the inputs again from the saved offsets on a retry. Pinning is internal to the built-in Commits. A custom Commit does not accept `prepare` or support timer handlers in this release. It cannot finish a unit that a pinned Commit left in the record, and the pass fails with phase `load` and reason `InvalidRecord`.
 
-This bucket Commit stores the value and offsets of a pure fold in one conditional object write. The bucket adapter must make `put` atomic, treat the token `"0"` as create-if-absent, and fail with phase `checkpoint` and reason `token-conflict` when the precondition fails.
+This bucket Commit stores the value and offsets of a pure fold in one conditional object write. The bucket adapter must make `put` atomic, treat the token `"0"` as create-if-absent, and fail with phase `checkpoint` and reason `TokenConflict` when the precondition fails.
 
 ```ts
 import { Context, Effect, Option, Schema } from "effect";
@@ -177,7 +177,7 @@ const bucket = Commit.make({
           (cause) =>
             new ProjectionFault({
               phase: "load",
-              reason: "invalid-record",
+              reason: "InvalidRecord",
               message: "Bad bucket snapshot",
               cause,
             }),
@@ -196,7 +196,7 @@ const bucket = Commit.make({
           (cause) =>
             new ProjectionFault({
               phase: "checkpoint",
-              reason: "invalid-record",
+              reason: "InvalidRecord",
               message: "Bad snapshot encoding",
               cause,
             }),

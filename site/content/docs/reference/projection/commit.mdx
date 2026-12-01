@@ -78,11 +78,11 @@ same<typeof transaction, typeof Commit.transaction>(true);
 
 `transaction` runs the handler, the output appends, and the checkpoint write, including any returned wake request, in one transaction on a memory or SQL storage owner. It fits every constructor. SQL handlers get `SqlClient` from context. Keep the storage owner’s exact client available where the handlers run so their SQL joins the transaction.
 
-- The checkpoint store must share the transaction owner. The commit checks this on every unit. A replacement `CheckpointStore.load` function without the storage owner metadata fails with phase `checkpoint` and reason `unsupported-composition`, even if it delegates to the same store.
-- Every declared output must be on the storage owner of the transaction. When one is not, the unit fails with phase `load` and reason `unsupported-composition`.
-- A stream append in the handler to a stream on another owner fails with phase `process` and reason `unsupported-composition`.
-- When the checkpoint changed after the runner read it, the unit fails with phase `checkpoint` and reason `token-conflict`.
-- An output append failure has phase `process`: storage or transport faults use `storage-failure`, a busy output uses `output-busy`, and other rejections or encoding failures use `invalid-output`.
+- The checkpoint store must share the transaction owner. The commit checks this on every unit. A replacement `CheckpointStore.load` function without the storage owner metadata fails with phase `checkpoint` and reason `UnsupportedComposition`, even if it delegates to the same store.
+- Every declared output must be on the storage owner of the transaction. When one is not, the unit fails with phase `load` and reason `UnsupportedComposition`.
+- A stream append in the handler to a stream on another owner fails with phase `process` and reason `UnsupportedComposition`.
+- When the checkpoint changed after the runner read it, the unit fails with phase `checkpoint` and reason `TokenConflict`.
+- An output append failure has phase `process`: a storage or transport fault is the reason itself, a busy output uses `StreamBusy`, an encoding failure uses `EncodeFault`, and other rejections use `OutputRejected`.
 - `transaction` and `transactionWithCleanup` accept `prepare`, including when wrapped by `withCompensation`. They run `prepare` before opening the transaction.
 - A retry reads the inputs again, so a longer tail can change `unit.key`. An external call in the handler happens at least once.
 
@@ -115,7 +115,7 @@ same<typeof transactionWithCleanup, typeof Commit.transactionWithCleanup>(true);
 
 `transactionWithCleanup` returns a [`transaction`](#committransaction) Commit that also runs `cleanup` during `Projection.forget` and `Projection.retire`. The callback receives the binding's checkpoint key and reads additional services from context. On a SQL host, use the storage owner's `SqlClient` for SQL that must join the transaction. The Commit supports `prepare` and frontier streams.
 
-- `Projection.forget` removes the checkpoint before it runs `cleanup`. For a routed binding, it also marks its route records forgotten when called with the bound declaration. An existing retirement tombstone stays in place. If a checkpoint for the binding exists after `cleanup`, including one that `cleanup` wrote, the transaction rolls back with a retryable `token-conflict`.
+- `Projection.forget` removes the checkpoint before it runs `cleanup`. For a routed binding, it also marks its route records forgotten when called with the bound declaration. An existing retirement tombstone stays in place. If a checkpoint for the binding exists after `cleanup`, including one that `cleanup` wrote, the transaction rolls back with a retryable `TokenConflict`.
 - `Projection.retire` writes the tombstone and removes or closes the owned generation outputs before it runs `cleanup`. If the checkpoint already has a tombstone, it skips the tombstone write and runs output cleanup and `cleanup` again.
 
 If `cleanup` fails, the lifecycle call returns that fault. The transaction rolls back the checkpoint deletion or tombstone write, any owned output changes, and any SQL run with the storage owner's client. A nested memory transaction joins its outer transaction and has no savepoint.
@@ -152,9 +152,9 @@ same<typeof producer, typeof Commit.producer>(true);
 Storage refuses a producer id over 255 code points. When the `producerId` above is longer, `producer` appends under `<id>/v1/#` and the SHA-256 hex of the full id instead. When the projection id itself is long, `producer` cuts the part before `#` by code point, so the whole id is 255 code points. A retry computes the same id, and a `producerId` of at most 255 code points is used as it is.
 
 - `producer` creates a missing output on the storage owner of the checkpoint. An output on another owner must exist before the first append.
-- A closed output fails the unit with phase `pin` and reason `invalid-output`.
-- When the stored epoch of an output is not the generation, or a newer generation has appended to the output, the unit fails with reason `stale-epoch`.
-- When a pinned unit runs again and an output that was pinned has no items, or an output that was not pinned has items, the unit fails with phase `process` and reason `invalid-output`.
+- A closed output fails the unit with phase `pin` and reason `OutputRejected`.
+- When the stored epoch of an output is not the generation, or a newer generation has appended to the output, the unit fails with reason `SupersededGeneration`.
+- When a pinned unit runs again and an output that was pinned has no items, or an output that was not pinned has items, the unit fails with phase `process` and reason `OutputRejected`.
 - The appends to several outputs do not commit together.
 
 ### `Commit.atLeastOnce`
@@ -192,7 +192,7 @@ Custom Commits do not support timer handlers in this release. A typed `WakeAt` r
 A custom Commit must follow these rules:
 
 1. Never store `next` when `run` fails.
-2. Make the write conditional on `loaded.token`. When the token moved, fail with phase `checkpoint` and reason `token-conflict`.
+2. Make the write conditional on `loaded.token`. When the token moved, fail with phase `checkpoint` and reason `TokenConflict`.
 3. Return the token `"0"` from `load` when no record exists.
 4. Return the stored `state` from `load`, so that `Projection.read` reads it.
 5. Declare the guarantee of the actual write. When `run` and the write are not atomic, declare `at-least-once`.
@@ -532,4 +532,4 @@ same<typeof Transaction, typeof Real.Transaction>(true);
 same<Transaction, Real.Transaction>(true);
 ```
 
-`Transaction.layer` builds the service from a memory or SQL host's `CommitBoundary`. `owner` identifies the storage owner. `withTransaction` runs the effect in that owner's transaction and maps `SqlError` to a `ProjectionFault` with phase `checkpoint` and reason `storage-failure`. See [Checkpoints and generations](/docs/projections/checkpoints).
+`Transaction.layer` builds the service from a memory or SQL host's `CommitBoundary`. `owner` identifies the storage owner. `withTransaction` runs the effect in that owner's transaction and maps `SqlError` to a `ProjectionFault` with phase `checkpoint` and reason `StorageFault`. See [Checkpoints and generations](/docs/projections/checkpoints).

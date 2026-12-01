@@ -48,7 +48,7 @@ Declaration time can throw `ViewFault`, `PlanCheckFailed`, or `RangeError`. Runn
 | `PlanCheckFailed` | `"PlanCheckFailed"` | No (declaration time)                                            | Invalid compiled plan IR (`issues` with `code`, `view`, optional `nodeId`, `path`, `message`)                                                                                                                                                      |
 | `ProjectionFault` | `"ProjectionFault"` | By reason                                                        | Storage, checkpoint, output, identity, or retirement faults from `@streamsy/projection`. See [`ProjectionFault`](/docs/reference/projection/faults)                                                                                                |
 
-Under `Projection.attach` and `ProjectionWakeup.attach`, non-retryable faults (`PlanChanged`, `ViewDataFault`, non-retryable `ViewFault`, and non-retryable `ProjectionFault` reasons such as `identity-mismatch`, `invalid-output`, or `retired-generation`) stop only the affected binding and record the failure in `Projection.Registry`; other bindings keep running.
+Under `Projection.attach` and `ProjectionWakeup.attach`, non-retryable faults (`PlanChanged`, `ViewDataFault`, non-retryable `ViewFault`, and non-retryable `ProjectionFault` reasons such as `IdentityMismatch`, `OutputRejected`, or `RetiredGeneration`) stop only the affected binding and record the failure in `Projection.Registry`; other bindings keep running.
 
 ## Pre-1.0 storage layout rule
 

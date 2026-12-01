@@ -49,7 +49,7 @@ Routed outputs are exclusively owned by their generation. Declare them in `Proje
 
 A live route record is the ownership proof. On later opens, Projection trusts the record and returns the address without checking the stream again. Removing or recreating a routed stream outside Projection is unsupported. To recover, raise `generation`, rebuild, and retire the old generation.
 
-A hand-written handler gets the stream error from its own append, such as `StreamNotFound`. Attached runners retry that error. Map a missing owned stream to a non-retryable fault such as `ProjectionFault` with reason `invalid-output`. [Projection faults](/docs/reference/projection/faults)
+A hand-written handler gets the stream error from its own append, such as `StreamNotFound`. Attached runners retry that error. Map a missing owned stream to a non-retryable fault such as `ProjectionFault` with reason `OutputRejected`. [Projection faults](/docs/reference/projection/faults)
 
 Routed outputs appear in the handler's `outputs`. A bound projection's `streams` and `Projection.createOutputs` handle the outputs with a single fixed address.
 
@@ -370,7 +370,7 @@ same<
 
 - `state` sets the schema and the initial value. See [`StateDefinition`](/docs/reference/projection/declarations#statedefinition).
 - `commit` is required when `frontier` is set. Use `Commit.transaction` or `Commit.producer`. Otherwise `commit` defaults to `Commit.checkpoint`, which saves the encoded value and input offsets in one compare-and-set write.
-- After each unit, the runner encodes the value with `state.schema`. When the value does not encode, the unit fails with a `ProjectionFault` with phase `process` and reason `invalid-output`.
+- After each unit, the runner encodes the value with `state.schema`. When the value does not encode, the unit fails with a `ProjectionFault` with phase `process` and reason `EncodeFault`.
 - When the runner retries a unit, it calls the handler again for each entry. Keep the handler free of external effects. With `Commit.transaction`, the SQL of the handler commits with the checkpoint.
 
 ### `Projection.process`
@@ -1141,7 +1141,7 @@ same<Flat<ReturnType<Shown>>, Flat<ReturnType<Real>>>(true);
 - `commit` is required. `Commit.producer` appends each output with its own producer position. `Commit.transaction` appends in the checkpoint owner’s transaction.
 - `frontier: true` adds [frontier rows](/docs/projections/outputs#frontier-rows) after the handler's rows in the same append. It requires at least one fixed State output with a frontier collection and an output-writing Commit.
 - `at` throws a `RangeError` when two outputs name the same stream, when an output names an input stream, or when an output is not a JSON or State stream.
-- When the value of an output name is not an array, or a change does not fit its collection, the unit fails with a `ProjectionFault` with phase `process` and reason `invalid-output`.
+- When the value of an output name is not an array, or a change names a collection that the output does not declare, the unit dies with a `RangeError`. A change whose value does not encode fails with a `ProjectionFault` with phase `process` and reason `EncodeFault`.
 
 The bound projection also has `streams`, which holds the address of each output after `at` binds the params.
 

@@ -61,7 +61,7 @@ The three constructors that keep a value differ in their step:
 
 The record holds the encoded value and the offsets together, so a value always matches its offsets. Each save replaces the value, and the record keeps no history. See [`StateDefinition`](/docs/reference/projection/declarations#statedefinition).
 
-A value that does not encode fails the unit with a `ProjectionFault` with phase `process` and reason `invalid-output`, and nothing is saved. A stored value that does not decode fails the load with phase `load` and reason `invalid-record`. To change the schema of a stored value, declare a new generation. See [Generations](/docs/projections/checkpoints#generations).
+A value that does not encode fails the unit with a `ProjectionFault` with phase `process` and reason `EncodeFault`, and nothing is saved. A stored value that does not decode fails the load with phase `load` and reason `InvalidRecord`. To change the schema of a stored value, declare a new generation. See [Generations](/docs/projections/checkpoints#generations).
 
 ## Read
 
@@ -74,7 +74,7 @@ A value that does not encode fails the unit with a `ProjectionFault` with phase 
 
 A declaration with no `state` reads as `{ state: undefined, offsets }`.
 
-`read` needs the services of the Commit's `load`, for example `CheckpointStore`. It fails with a `ProjectionFault`, for example `identity-mismatch` when the stored inputs differ from the declaration.
+`read` needs the services of the Commit's `load`, for example `CheckpointStore`. It fails with a `ProjectionFault`, for example `IdentityMismatch` when the stored inputs differ from the declaration.
 
 `run` returns a `Progress` with the same `state` and `offsets`. After `run` returns, `read` gives the same offsets, unless another runner committed a unit between the two calls. See [Run a projection](/docs/projections/run#runners).
 

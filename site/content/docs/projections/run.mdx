@@ -46,7 +46,7 @@ const program = Projection.run(orderTotalsProjection, { limit: 10 });
 const progress = await Effect.runPromise(program.pipe(Effect.provide(host)));
 ```
 
-`limit` is the most units that a `run` call commits. With no `limit`, `run` continues until the inputs are caught up or closed. A `limit` that is not a positive safe integer fails the call with a `ProjectionFault` with phase `load` and reason `invalid-options`. See [`RunOptions`](/docs/reference/projection/units#runoptions).
+`limit` is the most units that a `run` call commits. With no `limit`, `run` continues until the inputs are caught up or closed. A `limit` that is not a positive safe integer is a defect: the call dies with a `RangeError`. See [`RunOptions`](/docs/reference/projection/units#runoptions).
 
 ### Recorded wakes
 
@@ -129,13 +129,13 @@ const consumer = Effect.gen(function* () {
 
 A wait that ends with no new input or due timer emits nothing. `limit` applies to each cycle. After a cycle that reaches `limit`, the next cycle starts at the next pull, with no wait.
 
-After a cycle that is caught up, `follow` makes one long-poll read on each input from its offset. The first input with new items, or an input that is removed, ends the wait, and the next cycle runs. A close with no new items does not end the wait. `repairIntervalMs` bounds each wait. When the interval ends with no change, `follow` runs a cycle anyway, and that cycle sees any close. The default is 30000 ms. A value that is not a positive safe integer fails the stream with reason `invalid-options`. `follow` checks its options at the first pull, not when you call it.
+After a cycle that is caught up, `follow` makes one long-poll read on each input from its offset. The first input with new items, or an input that is removed, ends the wait, and the next cycle runs. A close with no new items does not end the wait. `repairIntervalMs` bounds each wait. When the interval ends with no change, `follow` runs a cycle anyway, and that cycle sees any close. The default is 30000 ms. A value that is not a positive safe integer is a defect: the stream dies with a `RangeError`. `follow` checks its options at the first pull, not when you call it.
 
 The stream is pull based. The next cycle runs only when the consumer pulls. A slow consumer gets one element for all the input that arrived while it worked, so the consumer's pace sets the follower's pace. To decouple them, add `Stream.buffer({ capacity: 1, strategy: "sliding" })`. A consumer failure stops the follower, so catch render errors in the consumer. To stop the follower, interrupt its fiber.
 
-`follow` retries a retryable `ProjectionFault`: reasons `token-conflict` and `output-busy`, and `storage-failure` unless its cause is a `StorageFault` or `TransportFault` whose `retryable` is `false`. It logs a warning for each retry. The schedule is `options.retry` when you pass one, else the `ProjectionRetry` reference. The default `ProjectionRetry` is exponential from 200 ms, jittered, with each wait capped at 30 s, and has no limit. Provide your own `ProjectionRetry` to change it for every follower and attached runner. Every other fault, and every handler error, fails the stream. See [`FollowOptions`](/docs/reference/projection/units#followoptions) and [`ProjectionRetry`](/docs/reference/projection/faults#projectionretry).
+`follow` retries a retryable `ProjectionFault`: reasons `TokenConflict` and `StreamBusy`, and a `StorageFault` or `TransportFault` reason whose `retryable` is `true`. It logs a warning for each retry. The schedule is `options.retry` when you pass one, else the `ProjectionRetry` reference. The default `ProjectionRetry` is exponential from 200 ms, jittered, with each wait capped at 30 s, and has no limit. Provide your own `ProjectionRetry` to change it for every follower and attached runner. Every other fault, and every handler error, fails the stream. See [`FollowOptions`](/docs/reference/projection/units#followoptions) and [`ProjectionRetry`](/docs/reference/projection/faults#projectionretry).
 
-Create every input before you start the follower. An input that does not exist and has no checkpoint fails the first cycle with reason `history-unavailable`.
+Create every input before you start the follower. An input that does not exist and has no checkpoint fails the first cycle with reason `HistoryUnavailable`.
 
 ## Attach
 
@@ -243,7 +243,7 @@ At layer build, the runner resolves each trigger's stream service if provided. A
 
 For each remote trigger, a scoped fiber waits with `wire.readNext` from the locally committed cursor and signals new data without an input commit on the runner's owner. Closing the attachment scope stops the follower. Only a drain pass ingests rows: it reads one remote page outside the local transaction, then commits marks and the page's `nextOffset` together locally. Remote messages have no per-message offsets. A page with `upToDate: false` keeps the trigger ahead so the next pass reads another page; `next` itself makes no network request. The follower retries read failures with its own steps of `passRetry` and never signals a failure.
 
-A missing or deleted remote frontier stream (`StreamNotFound` or `StreamGone`) leaves the cursor unchanged without failing the pass. `InvalidReadRequest`, invalid frontier row data or an invalid page cursor stops only that trigger with `invalid-source`. Remote `TransportFault` and `StorageFault` failures become retryable pass failures. The pass drains local bindings first and attempts every remote trigger before returning the first failure. Local commits during pass backoff wait for it to end, up to 30 seconds under the default `passRetry`; they do not shorten that wait. A failing remote owner does not make `next` report immediate work.
+A missing or deleted remote frontier stream (`StreamNotFound` or `StreamGone`) leaves the cursor unchanged without failing the pass. `InvalidReadRequest` stops only that trigger with `InvalidSource`, and invalid frontier row data or an invalid page cursor stops it with `DecodeFault`. Remote `TransportFault` and `StorageFault` failures become retryable pass failures. The pass drains local bindings first and attempts every remote trigger before returning the first failure. Local commits during pass backoff wait for it to end, up to 30 seconds under the default `passRetry`; they do not shorten that wait. A failing remote owner does not make `next` report immediate work.
 
 Each drain reads local trigger messages before running bindings and one page per remote trigger after running bindings, from the saved cursor. With no saved cursor, the first attach reads from the start, so a new family needs no rescan. Each upsert's `row.stream` is parsed by the projection's inputs to choose one binding, just as a local input commit does. A State delete requests a run for its key, so removed sources can clear their outputs. State controls advance the cursor without requesting a binding. Several requests for one binding coalesce. An unmatched source id is skipped and logged, and the cursor still advances past it. The row's `offset` is never compared: even a repeated or smaller offset requests work. Triggered bindings share the ordinary queue, registry events, and failure and retry paths. A failed binding keeps its own backoff or stop when another trigger row or a local input commit requests it. Use `registry.retry` or `registry.schedule` to run it sooner.
 
@@ -376,7 +376,7 @@ These methods resolve the runner by projection id and fail with `NotAttached`, e
 
 Events have no replay or initial snapshot: a subscriber sees only events published after subscription. The stream uses unbounded in-memory buffering so a slow subscriber never blocks or fails a projection pass. A consumer that falls behind can retain an increasing amount of memory. Close subscriptions when finished; the wait above does this automatically. Without a registry, runners construct and publish no events.
 
-For in-process read-your-writes, call `registry.awaitOffset(binding, input, receipt.offset)` while the attachment is alive. It subscribes to events before reading the checkpoint with `Projection.read`, then waits for the matching binding's input offset to reach or exceed the receipt under core `compare`. A completed run cannot fall between the subscription and the read. On a matching `Failed` event it rereads the checkpoint, so progress committed before a later unit failed can satisfy the wait. The helper fails with `NotAttached` for an unregistered id, `ProjectionFault` with phase `load` and reason `identity-mismatch` if the binding's generation differs from the attached runner, or the checkpoint read's own error. `schedule` and `retry` continue to resolve by id and params alone. It has no timeout; add `Effect.timeout` as above. The subscription closes when the wait completes or is interrupted. A metrics fold over `events` is left to the host.
+For in-process read-your-writes, call `registry.awaitOffset(binding, input, receipt.offset)` while the attachment is alive. It subscribes to events before reading the checkpoint with `Projection.read`, then waits for the matching binding's input offset to reach or exceed the receipt under core `compare`. A completed run cannot fall between the subscription and the read. On a matching `Failed` event it rereads the checkpoint, so progress committed before a later unit failed can satisfy the wait. The helper fails with `NotAttached` for an unregistered id, `ProjectionFault` with phase `load` and reason `IdentityMismatch` if the binding's generation differs from the attached runner, or the checkpoint read's own error. `schedule` and `retry` continue to resolve by id and params alone. It has no timeout; add `Effect.timeout` as above. The subscription closes when the wait completes or is interrupted. A metrics fold over `events` is left to the host.
 
 ### Registry on a Durable Object
 
@@ -396,11 +396,11 @@ When an input with a checkpoint is gone, and a head read of it answers `StreamNo
 
 These cases stay faults:
 
-- an input that does not exist and has no checkpoint fails with reason `history-unavailable`,
-- missing history on an input that still exists fails with reason `history-unavailable`,
-- a storage failure fails with reason `storage-failure`.
+- an input that does not exist and has no checkpoint fails with reason `HistoryUnavailable`,
+- missing history on an input that still exists fails with reason `HistoryUnavailable`,
+- a storage or transport failure fails with that `StorageFault` or `TransportFault` as the reason.
 
-A pending unit replays its pinned ranges. When an input is removed between the pin and the settle, the replay fails with reason `range-unreproducible`, and the pin stays. The final gone unit does not run for that binding. Keep input history until pending work settles, or use `Projection.forget(bound)` to discard the pinned progress. Raise `generation` if you need to replay into fresh output streams. See [Forget](/docs/projections/checkpoints#forget).
+A pending unit replays its pinned ranges. When an input is removed between the pin and the settle, the replay fails with reason `RangeUnreproducible`, and the pin stays. The final gone unit does not run for that binding. Keep input history until pending work settles, or use `Projection.forget(bound)` to discard the pinned progress. Raise `generation` if you need to replay into fresh output streams. See [Forget](/docs/projections/checkpoints#forget).
 
 `Projection.follow` ends when every input is closed and read. A later removal needs an attached projection or another `run`.
 
@@ -416,7 +416,7 @@ A runner does nothing until something calls it. Pick the trigger by host.
 | Cloudflare Durable Object | [`ProjectionWakeup.attach`](/docs/servers/cloudflare/alarms#projections), or `run` in request middleware or a wakeup | The object's storage                    |
 | CLI or scheduled job      | `Projection.run`                                                                                                     | Any stream Layer                        |
 
-`run` reads pages only, so it works over every stream Layer, including the remote Layer. `follow` also makes live reads. Over the remote Layer, a server that refuses the live read with a `stream-not-supported` header fails the stream with reason `unsupported-composition`. `attach` needs the `Storage` service of a local storage Layer, because it subscribes to local commits.
+`run` reads pages only, so it works over every stream Layer, including the remote Layer. `follow` also makes live reads. Over the remote Layer, a server that refuses the live read with a `stream-not-supported` header fails the stream with reason `UnsupportedComposition`. `attach` needs the `Storage` service of a local storage Layer, because it subscribes to local commits.
 
 Bounded work before a request answers:
 
@@ -456,6 +456,6 @@ Use one writer for each projection key: one running `follow` stream, one attache
 
 To give one follower to several consumers, use `Stream.share`. It starts the follower for the first consumer and stops it after the last consumer exits. To keep a projection up with no consumer, drain the follower and publish each element to a `SubscriptionRef`. A scheduled `run` must not overlap the one before it.
 
-A second writer is a deployment fault. The checkpoint token detects it when the record moves, and the write fails with reason `token-conflict`. See [One writer](/docs/projections/checkpoints#one-writer).
+A second writer is a deployment fault. The checkpoint token detects it when the record moves, and the write fails with reason `TokenConflict`. See [One writer](/docs/projections/checkpoints#one-writer).
 
 The [Bugsy example](/docs/examples/bugsy) uses request and change triggers on one key.

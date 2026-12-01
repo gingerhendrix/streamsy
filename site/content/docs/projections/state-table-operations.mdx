@@ -63,13 +63,13 @@ A fold's `id`, `generation`, and encoded binding params identify its checkpoint.
 | Append a `reset`, or a snapshot that omits a fold's rows, only as part of a fold fix | An operator or another writer appends one                                    | The fold continues on empty rows and loses history                    |
 | Stop the old runners before a fold fix                                               | A deploy that overlaps two processes                                         | Old fold output lands on the rows of the fix                          |
 | One writer per collection                                                            | Two projections, or a projection and an outside writer, write one collection | Rows from the two writers interleave                                  |
-| One writer per projection key, the table binding included                            | A table under both `attach` and `follow`                                     | The slower writer fails with reason `token-conflict`                  |
+| One writer per projection key, the table binding included                            | A table under both `attach` and `follow`                                     | The slower writer fails with reason `TokenConflict`                   |
 
 A checkpoint that an operator moves by hand, to skip a bad record, needs no step. The fold skips that record, which is the intent.
 
 ## Faults and recovery
 
-The table binding, `sync` and `rebuild` report storage, history and message failures as `ProjectionFault`. A `storage-failure` is retryable unless its underlying stream fault is non-retryable. Missing history (`history-unavailable`), rejected reads (`invalid-source`) and invalid stored State messages (`invalid-record`) are non-retryable. A row that Postgres or MySQL cannot store is also `invalid-record`. A write outside the storage owner's transaction fails with `unsupported-composition`, on SQL and memory hosts alike. See [Postgres and MySQL](/docs/projections/state-table#postgres-and-mysql). An attached binding backs off alone on a retryable failure and stops on a non-retryable fault. You can also fix the cause and call `StateTable.rebuild`. See [Faults](/docs/projections/checkpoints#faults).
+The table binding, `sync` and `rebuild` report storage, history and message failures as `ProjectionFault`. A `StorageFault` or `TransportFault` reason is retryable when its own `retryable` is `true`. Missing history (`HistoryUnavailable`), rejected reads (`InvalidSource`) and invalid stored State messages (`InvalidRecord`) are non-retryable. A row that Postgres or MySQL cannot store is also `InvalidRecord`. A write outside the storage owner's transaction fails with `UnsupportedComposition`, on SQL and memory hosts alike. See [Postgres and MySQL](/docs/projections/state-table#postgres-and-mysql). An attached binding backs off alone on a retryable failure and stops on a non-retryable fault. You can also fix the cause and call `StateTable.rebuild`. See [Faults](/docs/projections/checkpoints#faults).
 
 A fault in the table also fails every fold that writes the stream with the same fault, because each fold calls `sync` before it reads rows.
 
@@ -80,7 +80,7 @@ Recovery and health checks need to account for failed marks:
 
 ## Supported hosts
 
-`StateTable` runs on SQLite, Postgres and MySQL, the dialects of Streamsy storage, with `StateTableBackend.layerSql`, and on `MemoryStorage` with `StateTableBackend.layerMemory`. `StateTable.migrate` fails on other dialects with reason `unsupported-composition`. A memory host does not call it.
+`StateTable` runs on SQLite, Postgres and MySQL, the dialects of Streamsy storage, with `StateTableBackend.layerSql`, and on `MemoryStorage` with `StateTableBackend.layerMemory`. `StateTable.migrate` fails on other dialects with reason `UnsupportedComposition`. A memory host does not call it.
 
 | Host     | Backend                         | Key limits                                                |
 | -------- | ------------------------------- | --------------------------------------------------------- |

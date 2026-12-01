@@ -113,11 +113,11 @@ Both addresses for `doubled` in the example are `doubled/u1/g/2`. Choose a deter
 
 - `Commit.transaction` creates wrapped outputs with fixed addresses, including a wrapped frontier stream, inside the first unit's transaction before the handler. An existing stream must have compatible create options and start empty and open. Creation rolls back if the unit fails. Later units use the existing streams.
 - `Commit.producer` creates a missing wrapped stream on the checkpoint owner when an unpinned unit has items for that stream. Before the first pin for an output, an open head at the initial offset passes the check. The head exposes no fork metadata, so an empty fork can pass that check. A pinned retry uses its saved producer position.
-- These built-in output commits report a failed first-write check as non-retryable `invalid-output`. Use one writer per derived stream by default. An empty stream can pass the check for multiple writers, and producer writers can race between checking and appending. Use `{ shared: true }` only when you intend to share a stream and coordinate which data each writer owns. This option skips the empty-stream check. A replay can append duplicate items or fold over existing rows. Ordinary stream write and create rules still apply.
+- These built-in output commits report a failed first-write check as non-retryable `OutputRejected`. Use one writer per derived stream by default. An empty stream can pass the check for multiple writers, and producer writers can race between checking and appending. Use `{ shared: true }` only when you intend to share a stream and coordinate which data each writer owns. This option skips the empty-stream check. A replay can append duplicate items or fold over existing rows. Ordinary stream write and create rules still apply.
 - These commits need a unit before they can create an output. Call `Projection.createOutputs(bound)` when a pinned reader needs to see an empty stream early or when a producer output lives on another owner. It creates each wrapped stream through its own service, including a wrapped frontier stream. Repeating the call succeeds for compatible existing streams. Creation across owners can succeed for some streams before another fails.
 - A custom Commit that handles writes itself can read `pending.generationOutputs` for the bound addresses and their sharing flags. It is responsible for creating and checking those streams.
 
-After the final unit for a gone input commits, the runner forgets the checkpoint and marks any route records forgotten. On replay, the empty-and-open check rejects populated exclusive outputs and wrapped frontier streams with non-retryable `invalid-output`. A routed stream is checked when the handler first opens it. Raise `generation` to replay into fresh streams. See [Forget](/docs/projections/checkpoints#forget).
+After the final unit for a gone input commits, the runner forgets the checkpoint and marks any route records forgotten. On replay, the empty-and-open check rejects populated exclusive outputs and wrapped frontier streams with non-retryable `OutputRejected`. A routed stream is checked when the handler first opens it. Raise `generation` to replay into fresh streams. See [Forget](/docs/projections/checkpoints#forget).
 
 On Cloudflare, use `Placement.byRoute` and choose the same Durable Object as the checkpoint for each wrapped route written by `Commit.transaction`. For example, a placement rule for `Doubled` can use `owner: ({ user }) => user` when that is the checkpoint owner. Leave the generation out of the placement key so each generation reaches that object. The default `Placement.byStream()` uses the entire path, so it sends different generations to different objects.
 
@@ -147,7 +147,7 @@ A `producerId` longer than 255 code points becomes `<id>/v1/`, cut to fit, then 
 
 When a pass stops after step 3, the next pass reads the same input ranges again, runs the handler, and appends with the same positions. An output that already has the append answers `Duplicate` and writes nothing.
 
-The handler must give the same outputs for the same entries. A retry that has items for another set of outputs fails with a `ProjectionFault` with phase `process` and reason `invalid-output`. A retry with other items for the same output writes nothing, because the stream compares positions and not items. When a pinned range cannot be read again in full, the pass fails with phase `pin` and reason `range-unreproducible`.
+The handler must give the same outputs for the same entries. A retry that has items for another set of outputs fails with a `ProjectionFault` with phase `process` and reason `OutputRejected`. A retry with other items for the same output writes nothing, because the stream compares positions and not items. When a pinned range cannot be read again in full, the pass fails with phase `pin` and reason `RangeUnreproducible`.
 
 ## State outputs
 
@@ -156,7 +156,7 @@ A `Streamsy.state` output takes `DurableState.Entry` items for its collections:
 - `DurableState.upsert("card", row)` and `DurableState.remove("card", key)` make row changes. Each change names its collection.
 - `StreamAddress.reset()`, `StreamAddress.snapshotStart()` and `StreamAddress.snapshotEnd()` make State controls. The output writes them unchanged, in order with the row changes.
 
-A row that does not fit its collection fails the unit with phase `process` and reason `invalid-output`. To declare, read and fold a State stream, see [Durable State](/docs/streams/durable-state).
+A row value that does not encode fails the unit with phase `process` and reason `EncodeFault`. A change to a collection that the output does not declare does not compile, and at run time it is a defect: the unit dies with a `RangeError`. To declare, read and fold a State stream, see [Durable State](/docs/streams/durable-state).
 
 Keep a large read model out of projection checkpoint state: re-encoding every row on every unit adds noticeable latency (around 33 ms per confirmation at 10,000 rows in benchmarks). Use [StateTable](/docs/projections/state-table) or [FoldByKey](/docs/projections/fold-by-key) for the read model. To publish [frontier rows](#frontier-rows) from a table-backed read model, see [Publish frontier rows from a fold](/docs/projections/fold-by-key#publish-frontier-rows-from-a-fold).
 
@@ -286,14 +286,14 @@ In the per-entry steps `fold`, `emit` and `mapAccum`, read the parameters from `
 - The parameters of each output route must be parameters of the projection, with the same type, except for the route parameter bound by `Projection.perGeneration`. The compiler checks this.
 - An output must be a `Streamsy.json` or `Streamsy.state` stream. Two outputs cannot name the same stream, and an output cannot name an input stream. `at(params)` throws a `RangeError` for each of these.
 - An output uses a `producerSeq` only when the unit appends items to it.
-- A route name that `outputs` does not declare is a compile error. At run time it fails the unit with phase `process` and reason `invalid-output`.
-- An item that does not encode with the output's schema fails with reason `invalid-output`.
+- A route name that `outputs` does not declare is a compile error. At run time it is a defect: the unit dies with a `RangeError` that names the output.
+- An item that does not encode with the output's schema fails with reason `EncodeFault`.
 
 These rules apply to `Commit.producer`:
 
-- It can write to outputs on other storage than its checkpoint. It creates a missing output only on its checkpoint's storage. A missing output elsewhere fails with phase `pin` and reason `invalid-output`.
-- A closed or gone output fails with phase `pin` and reason `invalid-output`.
-- An output whose producer state has a higher epoch fails with phase `pin` and reason `stale-epoch`. A newer generation wrote to it.
+- It can write to outputs on other storage than its checkpoint. It creates a missing output only on its checkpoint's storage. A missing output elsewhere fails with phase `pin` and reason `OutputRejected`.
+- A closed or gone output fails with phase `pin` and reason `OutputRejected`.
+- An output whose producer state has a higher epoch fails with phase `pin` and reason `SupersededGeneration`. A newer generation wrote to it.
 - The outputs do not commit atomically with each other or with the checkpoint. A reader can see the items of one output before the items of another. To commit same-owner writes and outputs together, use `Commit.transaction`.
 
 A Commit controls one projection. To combine SQL writes with outputs that commit on their own, chain two projections through a stream. A producer projection can declare several outputs.
@@ -302,9 +302,9 @@ A Commit controls one projection. To combine SQL writes with outputs that commit
 
 With `Commit.transaction`, output appends commit with the checkpoint and its value in the owner’s transaction. The appends carry no producer position. SQL handlers read the storage owner’s `SqlClient` from context so their statements join the transaction.
 
-- Every output must use the transaction owner’s storage. Before it runs the handler, the Commit checks each output and fails with phase `load` and reason `unsupported-composition` for an output on other storage.
-- Create ordinary outputs before the first write. The Commit creates [generation-addressed outputs](#generation-addressed-outputs) in the first unit. A write to a missing or closed output fails with phase `process` and reason `invalid-output`. A busy output uses `output-busy`, and storage or transport faults use `storage-failure`. Each failure rolls back the transaction.
-- An append that the handler makes itself, to a stream on other storage, fails with phase `process` and reason `unsupported-composition`.
+- Every output must use the transaction owner’s storage. Before it runs the handler, the Commit checks each output and fails with phase `load` and reason `UnsupportedComposition` for an output on other storage.
+- Create ordinary outputs before the first write. The Commit creates [generation-addressed outputs](#generation-addressed-outputs) in the first unit. A write to a missing or closed output fails with phase `process` and reason `OutputRejected`. A busy output uses `StreamBusy`, and a storage or transport fault is the reason itself. Each failure rolls back the transaction.
+- An append that the handler makes itself, to a stream on other storage, fails with phase `process` and reason `UnsupportedComposition`.
 
 For the host Layers, see [Layers](/docs/projections/checkpoints#layers).
 
