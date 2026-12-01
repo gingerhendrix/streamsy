@@ -1,4 +1,5 @@
 import { DurableState, Streamsy } from "@streamsy/core";
+import { bindDeclaration } from "@streamsy/core/internal";
 import { Streams, StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import { type Array, Context, Effect, Layer, Option, Predicate, Schema } from "effect";
 import type { Collections, Resolved } from "./options.ts";
@@ -73,7 +74,7 @@ export const recordPosition = (record: SlotRecord) =>
   });
 
 const makeOutput = (resolved: Resolved, data: Bound, slots: Bound): typeof CdcOutput.Service => {
-  const recordAddress = Slots.at({ slot: resolved.slot });
+  const recordAddress = bindDeclaration(Slots, { slot: resolved.slot });
 
   const output: DataOutput = {
     address: resolved.output,
