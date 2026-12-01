@@ -26,7 +26,7 @@ import {
   type WakeAt,
 } from "@streamsy/projection";
 import type { SqlError } from "effect/sql";
-import { OwnerBackend, ownerParts } from "@streamsy/core/internal";
+import { bindDeclaration, OwnerBackend, ownerParts } from "@streamsy/core/internal";
 import { compilePlan, type RelationExpression } from "./relation.ts";
 import {
   keyExpression,
@@ -41,6 +41,7 @@ import type { Backend } from "./backend.ts";
 import { migrateBackend } from "./sql/backend.ts";
 import { currentBackend, memoryEnlistFault } from "./owner-backend.ts";
 import { ViewFault } from "./view-fault.ts";
+import type { AddressOf } from "./bound-input.ts";
 import type { Input, Relation } from "./view.ts";
 import { dataFault, ViewDataFault } from "./sql/data-fault.ts";
 import { circuitErrors, normalizeUnit } from "./circuit-engine.ts";
@@ -172,7 +173,8 @@ type Common<
 > = {
   readonly id: string;
   readonly generation?: number;
-  readonly params: C;
+  /** The param codecs. Omit them, or pass `{}`, for a circuit without params. */
+  readonly params?: C;
   readonly retry?: CircuitDeclaration<C, V, O, HE, HR>["retry"];
   /**
    * Publish reflected input offsets as frontier rows. `true` appends them to each fixed State
@@ -357,7 +359,7 @@ export interface CircuitBinding<
   O extends OutputMap,
   FR = never,
 > extends ProjectionKey {
-  readonly inputs: { readonly [name: string]: ReturnType<InputsOf<V>[string]["at"]> };
+  readonly inputs: { readonly [name: string]: AddressOf<InputsOf<V>[string]> };
   readonly state: undefined;
   // Both carry the same services, so a runner infers the outputs and the frontier stream.
   readonly streams: Readonly<
@@ -380,20 +382,24 @@ export interface CircuitBinding<
   >;
 }
 
-export interface CircuitDeclaration<
+/**
+ * A circuit declaration. A circuit without params has `singleton`, its bound circuit. One with
+ * params has `at(params)` and `resolve(params)`.
+ */
+export type CircuitDeclaration<
   C extends StreamRoute.ParamCodecs,
   V extends ViewMap,
   O extends OutputMap,
   HE = never,
   HR = never,
   FR = never,
-> extends Declaration<C, CircuitBinding<V, O, FR>, HE, HR> {}
+> = Declaration<C, CircuitBinding<V, O, FR>, HE, HR>;
 
 /** A group of views is one transactional Projection.process declaration. */
 export function circuit<
-  C extends StreamRoute.ParamCodecs,
-  const V extends Views,
-  O extends Output,
+  C extends StreamRoute.ParamCodecs = {},
+  const V extends Views = Views,
+  O extends Output = Output,
   HE = never,
   HR = never,
   W extends FrontierOption = undefined,
@@ -402,9 +408,9 @@ export function circuit<
 ): CircuitDeclaration<C, { output: V }, { output: O }, HE, HR, Projection.FrontierServices<W>>;
 
 export function circuit<
-  C extends StreamRoute.ParamCodecs,
-  const V extends ViewMap,
-  const O extends OutputMap,
+  C extends StreamRoute.ParamCodecs = {},
+  const V extends ViewMap = ViewMap,
+  const O extends OutputMap = OutputMap,
   HE = never,
   HR = never,
   W extends FrontierOption = undefined,
@@ -428,13 +434,17 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
     ),
 ): CircuitDeclaration<C, ViewMap, OutputMap, HE, HR, unknown> {
   const parameterized = Predicate.isFunction(definition.views);
+  // SAFETY: an omitted record is the empty record. The public overloads default `C` to `{}`
+  // when `params` is omitted, so the circuit is a singleton.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: `C` is `{}` when `params` is omitted.
+  const codecs: C = definition.params ?? ({} as C);
 
-  const refs = Record.map(definition.params, (_codec, name) => parameterReference(name));
+  const refs = Record.map(codecs, (_codec, name) => parameterReference(name));
   // SAFETY: each selector has the decoded type of the matching parameter codec.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Record.map preserves the named keys; their expression types are phantom.
   const params = refs as ParameterExpressions<C>;
 
-  const parameters = parameterized ? Array.sort(Record.keys(definition.params), Order.String) : [];
+  const parameters = parameterized ? Array.sort(Record.keys(codecs), Order.String) : [];
 
   const { frontier, ...processDefinition } = definition;
   const { output: singleOutput } = definition;
@@ -443,7 +453,7 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
   // `true` is written by the circuit's own appends. Projection.process writes a frontier stream.
   const frontiers =
     frontier === true
-      ? validateFrontier(true, { commit, params: definition.params, outputs: routedOutputs })
+      ? validateFrontier(true, { commit, params: codecs, outputs: routedOutputs })
       : undefined;
 
   const frontierStream = frontier === true ? undefined : frontier;
@@ -473,11 +483,7 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
 
   const checkParams = (state: Input, generationParam?: string, routeBy?: readonly string[]) => {
     for (const name of Record.keys(state.paramCodecs))
-      if (
-        name !== generationParam &&
-        !routeBy?.includes(name) &&
-        !Record.has(definition.params, name)
-      )
+      if (name !== generationParam && !routeBy?.includes(name) && !Record.has(codecs, name))
         throw new RangeError(`Missing circuit parameter ${name}`);
   };
 
@@ -594,7 +600,7 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
         const prepareNamespace = Effect.gen(function* () {
           const boundParams: Record<string, string> = {};
 
-          for (const [name, codec] of Record.toEntries(definition.params))
+          for (const [name, codec] of Record.toEntries(codecs))
             boundParams[name] = yield* Schema.encodeEffect(codec)(unit.params[name]);
 
           return yield* guard(
@@ -699,7 +705,7 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
         }
 
         if (frontiers !== undefined) {
-          const addresses = Record.map(inputs, (state) => state.at(unit.params));
+          const addresses = Record.map(inputs, (state) => bindDeclaration(state, unit.params));
           const rows = unitFrontiers(addresses, unit, batch);
 
           if (rows.length > 0) {

@@ -11,6 +11,7 @@ import { normalize } from "./sql/normalize.ts";
 import type { MemoryEnlistFailure } from "./store.ts";
 import { memoryEnlistFault } from "./owner-backend.ts";
 import { ViewFault } from "./view-fault.ts";
+import type { AddressOf } from "./bound-input.ts";
 import type { Input } from "./view.ts";
 
 export const normalizeUnit = <E>(
@@ -18,7 +19,7 @@ export const normalizeUnit = <E>(
   backend: Backend,
   prepareNamespace: Effect.Effect<string, E>,
   sources: ReadonlyMap<string, { readonly state: Input; readonly collection: string }>,
-  batch: Slices<Readonly<Record<string, ReturnType<Input["at"]>>>>,
+  batch: Slices<Readonly<Record<string, AddressOf<Input>>>>,
 ) =>
   Effect.gen(function* () {
     if (backend.validateSource !== undefined)

@@ -1,6 +1,8 @@
 import { Array } from "effect";
 import type { DurableState, StreamAddress, Streamsy } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
+import type { Bindable } from "@streamsy/core/internal";
+import type { InputCore } from "./bound-input.ts";
 import { deepFreeze, type RelationExpression } from "./relation.ts";
 import {
   aggregate,
@@ -17,7 +19,10 @@ import {
 } from "./expression.ts";
 import type { Expression, JsonObject, JsonValue, RowKeyPart, SortTerm } from "./ir/contracts.ts";
 
-/** A State declaration, with the same structural contract as StateTable.define. */
+/**
+ * A State declaration, with the same structural contract as StateTable.define: a singleton
+ * State stream with `singleton`, or one with params and `at(params)`.
+ */
 export type State<
   Codecs extends StreamRoute.ParamCodecs,
   C extends DurableState.Collections,
@@ -26,23 +31,17 @@ export type State<
   Streamsy.Any & {
     readonly collections: C;
     readonly paramCodecs: Codecs;
-    readonly at: (
-      params: StreamRoute.Params<Codecs>,
-    ) => StreamAddress.StateAddress<C, never, never> &
-      Streamsy.Address<DurableState.CollectionsEvent<C>, R>;
-  };
+  } & Bindable<
+    StreamRoute.Params<Codecs>,
+    StreamAddress.StateAddress<C, never, never> &
+      Streamsy.Address<DurableState.CollectionsEvent<C>, R>
+  >;
 
 // The existential declaration boundary mirrors Streamsy's Inputs type. Exact
 // declarations survive in Relation's Inputs parameter and the circuit signature.
 /* oxlint-disable typescript/no-explicit-any -- Existential State classes retain exact param, collection, and service types at the generic boundary. */
-export type Input = StreamRoute.StreamRoute<any, any> &
-  Streamsy.Any & {
-    readonly collections: DurableState.Collections;
-    readonly paramCodecs: StreamRoute.ParamCodecs;
-    readonly at: (
-      params: any,
-    ) => StreamAddress.StateAddress<any, never, never> & Streamsy.Address<any, any>;
-  };
+export type Input = InputCore &
+  Bindable<any, StreamAddress.StateAddress<any, never, never> & Streamsy.Address<any, any>>;
 /* oxlint-enable typescript/no-explicit-any */
 
 export interface Relation<Row, Inputs extends Input = Input> {
