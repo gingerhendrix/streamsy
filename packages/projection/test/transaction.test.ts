@@ -631,7 +631,7 @@ layer(sqlite, { buildPerTest: true })((it) => {
         .pipe(Effect.exit);
 
       expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toMatchObject({
-        message: "Commit boundary cannot enter an unowned ambient SQL transaction",
+        message: "The StorageOwner cannot enter an unowned ambient SQL transaction",
       });
       expect(called).toBe(false);
     }),

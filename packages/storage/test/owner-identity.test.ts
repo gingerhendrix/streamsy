@@ -224,10 +224,10 @@ for (const interrupted of [false, true]) {
         const { entered, mutated } = yield* Fiber.join(child);
         expect(
           Exit.isFailure(entered) && Cause.hasDies(entered.cause) && Cause.squash(entered.cause),
-        ).toEqual(new Error("Commit boundary cannot enter an unowned ambient SQL transaction"));
+        ).toEqual(new Error("The StorageOwner cannot enter an unowned ambient SQL transaction"));
         expect(
           Exit.isFailure(mutated) && Cause.hasDies(mutated.cause) && Cause.squash(mutated.cause),
-        ).toEqual(new Error("Ambient SQL transaction is not owned by CommitBoundary"));
+        ).toEqual(new Error("Ambient SQL transaction is not owned by a StorageOwner"));
         expect(yield* storage.record(written)).toEqual(Option.none());
         expect(yield* storage.record(stale)).toEqual(Option.none());
       }),
@@ -333,12 +333,12 @@ it.effect("a raw ambient transaction cannot use a different client's pending own
       Exit.isFailure(boundaryExit) &&
         Cause.hasDies(boundaryExit.cause) &&
         Cause.squash(boundaryExit.cause),
-    ).toEqual(new Error("Commit boundary cannot enter an unowned ambient SQL transaction"));
+    ).toEqual(new Error("The StorageOwner cannot enter an unowned ambient SQL transaction"));
     expect(
       Exit.isFailure(mutationExit) &&
         Cause.hasDies(mutationExit.cause) &&
         Cause.squash(mutationExit.cause),
-    ).toEqual(new Error("Ambient SQL transaction is not owned by CommitBoundary"));
+    ).toEqual(new Error("Ambient SQL transaction is not owned by a StorageOwner"));
   }),
 );
 

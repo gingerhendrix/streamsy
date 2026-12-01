@@ -268,7 +268,7 @@ const makeBoundary = (
         return Effect.flatMap(ambientTransaction, (ambient) => {
           if (Option.isSome(ambient))
             return Effect.die(
-              new Error("Commit boundary cannot enter an unowned ambient SQL transaction"),
+              new Error("The StorageOwner cannot enter an unowned ambient SQL transaction"),
             );
 
           return ownedTransaction(body);
@@ -280,12 +280,12 @@ const makeBoundary = (
         Effect.flatMap(ownedPending, (pendingBefore) => {
           // A mutation joins an owned ambient transaction or opens its own.
           if (Option.isSome(ambient) && Option.isNone(pendingBefore))
-            return Effect.die(new Error("Ambient SQL transaction is not owned by CommitBoundary"));
+            return Effect.die(new Error("Ambient SQL transaction is not owned by a StorageOwner"));
 
           const run = Effect.tap(effect, () =>
             Effect.flatMap(ownedPending, (pending) => {
               if (Option.isNone(pending))
-                return Effect.die(new Error("CommitBoundary owner context disappeared"));
+                return Effect.die(new Error("StorageOwner transaction context disappeared"));
 
               return Effect.sync(() => {
                 // A mutation that succeeds is applied: a rejection travels on the error

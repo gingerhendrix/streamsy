@@ -81,7 +81,7 @@ export const rejectsMalformedPrefixes = Effect.gen(function* () {
   }
 });
 
-/** Explain the statement actually used by OwnerRecords.list. */
+/** Explain the statement actually used to list owner records. */
 export const explainList = Effect.fnUntraced(function* (prefix: string) {
   const records = yield* currentRecords;
   const sql = yield* SqlClient.SqlClient;
