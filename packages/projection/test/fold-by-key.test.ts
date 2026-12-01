@@ -27,9 +27,7 @@ const host = (readLimit = 1000) => {
     Layer.provideMerge(local),
   );
 
-  return Layer.effectDiscard(Effect.flatMap(SqlClient.SqlClient, StateTable.migrate)).pipe(
-    Layer.provideMerge(streams),
-  );
+  return Layer.effectDiscard(StateTable.migrate).pipe(Layer.provideMerge(streams));
 };
 
 const params = { workspace: "main", source: "events" };

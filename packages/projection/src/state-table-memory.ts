@@ -1,9 +1,4 @@
-import {
-  memoryEnlist,
-  OwnerSlot,
-  type MemoryBackend,
-  type OwnerParts,
-} from "@streamsy/core/internal";
+import type { MemoryBackend } from "@streamsy/core/internal";
 import { Array as Arr, Effect, Option, type Order } from "effect";
 import { ProjectionFault, UnsupportedComposition } from "./fault.ts";
 import type { Head, ListOptions, Store } from "./state-table-store.ts";
@@ -109,7 +104,7 @@ const page = (
  * the unit sees committed rows only. A read inside the transaction but on a forked
  * fiber cannot enlist either, so it also sees committed rows only.
  */
-const makeStore = (
+export const memoryStore = (
   enlist: MemoryBackend["enlist"],
 ): Store & {
   readonly [MemoryRows]: (id: string) => {
@@ -349,12 +344,3 @@ const makeStore = (
     }),
   };
 };
-
-/**
- * The one store of each owner, so that every layer built over the owner shares its rows.
- * Over a SQL owner no unit can enlist, so its rows are never writable, as before.
- */
-const storeSlot = new OwnerSlot(({ backend }) => makeStore(memoryEnlist(backend)));
-
-/** The one store of the owner. */
-export const memoryStore = (parts: OwnerParts) => parts.slot(storeSlot);

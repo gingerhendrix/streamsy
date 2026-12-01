@@ -1,9 +1,4 @@
-import {
-  CheckpointStore,
-  Projection,
-  ProjectionRetry,
-  StateTableBackend,
-} from "@streamsy/projection";
+import { CheckpointStore, Projection, ProjectionRetry } from "@streamsy/projection";
 import { Cause, Context, Effect, FiberMap, Layer, Stream } from "effect";
 import type { StorageOwner } from "@streamsy/core";
 import { readModel } from "./read-model.ts";
@@ -25,7 +20,7 @@ export const ProjectionWatchersLive = Layer.effect(
     const runners = yield* FiberMap.make<string>();
 
     const context = yield* Effect.context<
-      CheckpointStore | StorageOwner | StateTableBackend | WorkspaceEvents | Workspaces
+      CheckpointStore | StorageOwner | WorkspaceEvents | Workspaces
     >();
 
     const retry = yield* ProjectionRetry;

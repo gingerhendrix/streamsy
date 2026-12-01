@@ -4,6 +4,7 @@ import {
   type CreateError,
   type DurableState,
   EncodeFault,
+  type StorageOwner,
   type StreamAddress,
   type StreamsFault,
   type Streamsy,
@@ -23,7 +24,7 @@ import { items } from "./read.ts";
 import type * as StateTable from "./state-table.ts";
 import { deleteJson, upsertJson } from "./state-table-message.ts";
 import { decodeRow, encodeRow, storedValues } from "./state-table-rows.ts";
-import { currentStore, type StateTableBackend } from "./state-table-backend.ts";
+import { currentStore } from "./state-table-owner.ts";
 import type { Step } from "./step.ts";
 import type { Unit } from "./unit.ts";
 import { TransactionGenerationOutputs } from "./per-generation.ts";
@@ -62,7 +63,7 @@ export type Handler<
   E | FoldByKeyError | ProjectionFault,
   | R
   | TR
-  | StateTableBackend
+  | StorageOwner
   | DurableState.CollectionsDecodingServices<C>
   | DurableState.CollectionsEncodingServices<C>
 >;

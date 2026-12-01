@@ -72,7 +72,7 @@ export const WorkspaceTable = StateTable.define(Workspaces);
 /** Create the StateTable index and the wip table. Run once at host startup. */
 export const migrateReadModel = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  yield* StateTable.migrate(sql);
+  yield* StateTable.migrate;
   yield* sql`CREATE TABLE IF NOT EXISTS sync_test_wip (
     generation INTEGER NOT NULL,
     workspace_id TEXT NOT NULL,

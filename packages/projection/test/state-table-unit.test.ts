@@ -45,7 +45,7 @@ const host = () => {
   return Layer.effectDiscard(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      yield* StateTable.migrate(sql);
+      yield* StateTable.migrate;
       yield* sql`CREATE TABLE IF NOT EXISTS unit_test_index (id TEXT PRIMARY KEY) WITHOUT ROWID`;
     }),
   ).pipe(Layer.provideMerge(streams));

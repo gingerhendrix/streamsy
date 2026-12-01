@@ -29,7 +29,6 @@ import {
   Projection,
   ProjectionFault,
   StateTable,
-  StateTableBackend,
 } from "@streamsy/projection";
 import { byCodePoint } from "../../src/state-table-memory.ts";
 import { Facts, Table as SumTable, Workspace, fold } from "./fold-by-key.ts";
@@ -55,12 +54,10 @@ type Entry = DurableState.Entry<typeof Board.collections>;
 
 const group = Streamsy.group(Board, Facts, Workspace);
 
-const commits = Layer.mergeAll(CheckpointStore.layer, StateTableBackend.layerSql);
+const commits = CheckpointStore.layer;
 
 const migrated = <A, E, R>(layer: Layer.Layer<A, E, R>) =>
-  Layer.effectDiscard(Effect.flatMap(SqlClient.SqlClient, StateTable.migrate)).pipe(
-    Layer.provideMerge(layer),
-  );
+  Layer.effectDiscard(StateTable.migrate).pipe(Layer.provideMerge(layer));
 
 // A read limit of 3 splits every history below into several pages and units.
 const serverHost = (dialect: SqlDialect, url: string) =>
@@ -84,9 +81,7 @@ const sqliteHost = () =>
 
 // The memory host needs no migration: its rows live in the heap of the storage owner.
 const memoryHost = () =>
-  Layer.mergeAll(CheckpointStore.layer, StateTableBackend.layerMemory).pipe(
-    Layer.provideMerge(MemoryStorage.layer(group, { readLimit: 3 })),
-  );
+  CheckpointStore.layer.pipe(Layer.provideMerge(MemoryStorage.layer(group, { readLimit: 3 })));
 
 /** What every target provides. SQL targets also provide a `SqlClient`. */
 type Services = Extract<
@@ -176,9 +171,11 @@ interface DumpRow {
 
 /** The committed rows and head of a memory table, in the shape of the SQL dump. */
 const memoryDatabase = (stream: string) =>
-  Effect.map(StateTableBackend, (backend) => {
-    // The memory store exposes its committed rows under private registry symbols.
-    const store = Predicate.hasProperty(backend, StoreKey) ? backend[StoreKey] : undefined;
+  Effect.map(StorageOwner, (owner) => {
+    // A bound table and the memory store expose the rows under private registry symbols.
+    const bound: unknown = BoardTable.at({ id: "dump" });
+    const storeOf = Predicate.hasProperty(bound, StoreKey) ? bound[StoreKey] : undefined;
+    const store = Predicate.isFunction(storeOf) ? storeOf(owner) : undefined;
 
     if (!Predicate.hasProperty(store, MemoryRows) || !Predicate.isFunction(store[MemoryRows]))
       throw new Error("Expected the memory StateTable store");
@@ -278,9 +275,8 @@ export const registerStateTableDialects = () => {
           onTarget(
             target,
             Effect.gen(function* () {
-              const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
-
-              if (Option.isSome(sql)) yield* StateTable.migrate(sql.value);
+              // A memory owner has no tables, so migrate does nothing there.
+              yield* StateTable.migrate;
               const table = BoardTable.at({ id: "empty" });
               expect(yield* table.offset()).toBe(ZERO_OFFSET);
               expect(yield* table.get("issue", "missing")).toEqual({

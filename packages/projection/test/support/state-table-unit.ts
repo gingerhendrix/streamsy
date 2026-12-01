@@ -1,13 +1,7 @@
 import { Array, Effect, Schema } from "effect";
 import type { SqlError } from "effect/sql";
-import { Streamsy } from "@streamsy/core";
-import {
-  Commit,
-  Projection,
-  type ProjectionFault,
-  StateTable,
-  type StateTableBackend,
-} from "@streamsy/projection";
+import { type StorageOwner, Streamsy } from "@streamsy/core";
+import { Commit, Projection, type ProjectionFault, StateTable } from "@streamsy/projection";
 
 // The fields are out of alphabetical order, one is optional and one is an array, so that a
 // stored row and an encoded row compare equal only if both keep the schema's key order.
@@ -86,7 +80,7 @@ export class Injected extends Schema.TaggedError<Injected, { readonly brand: uni
 export type Handle<R = never> = (
   rows: Rows,
   ops: ReadonlyArray<Op>,
-) => Effect.Effect<void, ProjectionFault | Injected | SqlError.SqlError, StateTableBackend | R>;
+) => Effect.Effect<void, ProjectionFault | Injected | SqlError.SqlError, StorageOwner | R>;
 
 /** A frontier read model on `StateTable.unit`, as the docs show it. */
 export const notes = <R = never>(id = "unit-notes", handle: Handle<R> = applyOps) =>

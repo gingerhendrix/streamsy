@@ -6,15 +6,8 @@ import type {
 } from "@cloudflare/workers-types";
 import { Effect, Layer, Option } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
-import { SqlClient } from "effect/sql";
 import { Http, StreamBusy, Streamsy } from "@streamsy/core";
-import {
-  CheckpointStore,
-  Commit,
-  Projection,
-  StateTable,
-  StateTableBackend,
-} from "@streamsy/projection";
+import { CheckpointStore, Commit, Projection, StateTable } from "@streamsy/projection";
 import { Placement, router, rule, StreamsyObject } from "@streamsy/serve/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import {
@@ -50,7 +43,7 @@ const streams = router<Env>({
 });
 
 const layer = (state: DurableObjectState) =>
-  Layer.mergeAll(CheckpointStore.layer, StateTableBackend.layerSql).pipe(
+  CheckpointStore.layer.pipe(
     Layer.provideMerge(DurableObjectStorage.layer(group, { client: { storage: state.storage } })),
   );
 
@@ -106,7 +99,7 @@ const run = HttpRouter.add(
         checkpoint: Option.isSome(record.record),
       });
 
-    yield* StateTable.migrate(yield* SqlClient.SqlClient);
+    yield* StateTable.migrate;
     yield* Projection.run(sums(generation).at(params));
     const materialized = table.at({ ...params, rev: generation });
     yield* Projection.run(materialized);

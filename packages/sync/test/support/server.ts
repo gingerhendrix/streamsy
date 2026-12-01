@@ -1,7 +1,7 @@
 import { Array, Context, Effect, Layer, Predicate, Schema, type Scope, Stream } from "effect";
 import { HttpServer } from "effect/http";
 import { DurableState, Http, Streamsy } from "@streamsy/core";
-import { CheckpointStore, Projection, StateTableBackend } from "@streamsy/projection";
+import { CheckpointStore, Projection } from "@streamsy/projection";
 import { Serve } from "@streamsy/serve";
 import { listener } from "@streamsy/serve/bun";
 import { BunStorage } from "@streamsy/storage/bun";
@@ -41,10 +41,7 @@ const changeOf = (entry: Entry): EventChange => {
 
 export const startServer = Effect.fn("Spike.startServer")(function* (scope: Scope.Scope) {
   // A private in-memory SQLite database per server: the projection's StateTable and wip table need SQLite.
-  const storage = Layer.merge(
-    Layer.effectDiscard(migrateReadModel),
-    StateTableBackend.layerSql,
-  ).pipe(
+  const storage = Layer.effectDiscard(migrateReadModel).pipe(
     Layer.provideMerge(
       BunStorage.layer(group, { client: { filename: ":memory:" }, longPollTimeoutMs: 30_000 }),
     ),

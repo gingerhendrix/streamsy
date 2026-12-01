@@ -2,7 +2,7 @@ import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Array, Deferred, Effect, Fiber, Layer, Schema } from "effect";
 import { DurableState, MemoryStorage, Streamsy, ZERO_OFFSET, StorageOwner } from "@streamsy/core";
-import { CheckpointStore, Projection, StateTable, StateTableBackend } from "@streamsy/projection";
+import { CheckpointStore, Projection, StateTable } from "@streamsy/projection";
 import { compareCodePoints } from "../src/state-table-memory.ts";
 
 const Row = Schema.Struct({ id: Schema.String, count: Schema.Finite });
@@ -14,7 +14,7 @@ class Board extends Streamsy.state<Board>()("StateTableMemory/Board", "state-mem
 
 const BoardTable = StateTable.define(Board);
 
-const host = Layer.mergeAll(CheckpointStore.layer, StateTableBackend.layerMemory).pipe(
+const host = CheckpointStore.layer.pipe(
   Layer.provideMerge(MemoryStorage.layer(Streamsy.group(Board))),
 );
 
@@ -141,12 +141,15 @@ layer(host, { buildPerTest: true })((it) => {
     }),
   );
 
-  it.effect("layers over one owner share its rows", () =>
+  it.effect("tables over one owner share its rows", () =>
     Effect.gen(function* () {
       yield* seed;
-      // A second backend layer over the same storage owner.
-      const again = yield* Layer.build(StateTableBackend.layerMemory);
-      expect(yield* keys.pipe(Effect.provideContext(again))).toEqual(["a"]);
+      // A second host layer over the same storage owner.
+      const owner = yield* StorageOwner;
+      const again = yield* Layer.build(CheckpointStore.layer);
+      expect(
+        yield* keys.pipe(Effect.provideContext(again), Effect.provideService(StorageOwner, owner)),
+      ).toEqual(["a"]);
     }),
   );
 });

@@ -1,5 +1,5 @@
 import { StorageOwner, Streamsy } from "@streamsy/core";
-import { CheckpointStore, Projection, StateTable, StateTableBackend } from "@streamsy/projection";
+import { CheckpointStore, Projection, StateTable } from "@streamsy/projection";
 import { BunStorage } from "@streamsy/storage/bun";
 import { Array, Effect, Layer, Record } from "effect";
 import { SqlClient } from "effect/sql";
@@ -21,7 +21,7 @@ import { issue } from "./support/fixtures.ts";
 // private in-memory SQLite host, so no runner is left over between the steps.
 
 const host = () =>
-  Layer.merge(Layer.effectDiscard(migrateReadModel), StateTableBackend.layerSql).pipe(
+  Layer.effectDiscard(migrateReadModel).pipe(
     Layer.provideMerge(CheckpointStore.layer),
     Layer.provideMerge(
       BunStorage.layer(Streamsy.group(Workspaces, Events), { client: { filename: ":memory:" } }),

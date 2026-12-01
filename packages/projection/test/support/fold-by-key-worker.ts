@@ -1,10 +1,9 @@
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import { Array, Effect, Layer, Stream } from "effect";
-import { SqlClient } from "effect/sql";
 import { Streamsy } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
-import { CheckpointStore, Projection, StateTable, StateTableBackend } from "@streamsy/projection";
+import { CheckpointStore, Projection, StateTable } from "@streamsy/projection";
 import { Facts, Workspace, Table, sums } from "./fold-by-key.ts";
 
 interface Env {
@@ -27,7 +26,7 @@ export class FoldObject {
   }
 
   fetch(): Promise<Response> {
-    const local = Layer.mergeAll(CheckpointStore.layer, StateTableBackend.layerSql).pipe(
+    const local = CheckpointStore.layer.pipe(
       Layer.provideMerge(
         DurableObjectStorage.layerProtocol({
           client: { storage: this.#ctx.storage },
@@ -46,8 +45,7 @@ export class FoldObject {
           const services = yield* Layer.build(host);
 
           return yield* Effect.gen(function* () {
-            const sql = yield* SqlClient.SqlClient;
-            yield* StateTable.migrate(sql);
+            yield* StateTable.migrate;
             const values = { workspace: "workerd", source: "source" };
             const facts = yield* Facts;
             yield* facts.create(values);

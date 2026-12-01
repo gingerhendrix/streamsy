@@ -2,13 +2,7 @@ import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Array, Cause, Effect, Exit, Layer, Option, Schema } from "effect";
 import { DurableState, MemoryStorage, Streamsy } from "@streamsy/core";
-import {
-  CheckpointStore,
-  Commit,
-  Projection,
-  StateTable,
-  StateTableBackend,
-} from "@streamsy/projection";
+import { CheckpointStore, Commit, Projection, StateTable } from "@streamsy/projection";
 import {
   Injected,
   Notes,
@@ -22,7 +16,7 @@ import {
 
 // StateTable.unit on the memory host: the rows live in the heap of the MemoryStorage owner,
 // and the unit joins the owner's transaction instead of a SQL client's.
-const host = Layer.mergeAll(CheckpointStore.layer, StateTableBackend.layerMemory).pipe(
+const host = CheckpointStore.layer.pipe(
   Layer.provideMerge(MemoryStorage.layer(Streamsy.group(Ops, Notes))),
 );
 

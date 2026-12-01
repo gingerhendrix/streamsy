@@ -5,7 +5,6 @@ import {
   Projection,
   ProjectionWakeup,
   StateTable,
-  type StateTableBackend,
   type ProjectionFault,
 } from "@streamsy/projection";
 
@@ -74,10 +73,10 @@ export type Checks = [
       { readonly id: string; readonly count: number }
     >
   >,
-  Assert<Same<Effect.Services<typeof get>, StateTableBackend>>,
-  Assert<Same<Effect.Services<typeof run>, Workspace | StorageOwner | StateTableBackend>>,
-  Assert<Same<Effect.Services<typeof sync>, Workspace | StateTableBackend>>,
-  Assert<Same<Effect.Services<typeof rebuild>, Workspace | StorageOwner | StateTableBackend>>,
+  Assert<Same<Effect.Services<typeof get>, StorageOwner>>,
+  Assert<Same<Effect.Services<typeof run>, Workspace | StorageOwner>>,
+  Assert<Same<Effect.Services<typeof sync>, Workspace | StorageOwner>>,
+  Assert<Same<Effect.Services<typeof rebuild>, Workspace | StorageOwner>>,
   Assert<Same<Effect.Success<typeof sync>, void>>,
   Assert<Same<Effect.Error<typeof sync>, ProjectionFault>>,
   Assert<Same<Effect.Error<typeof rebuild>, ProjectionFault>>,

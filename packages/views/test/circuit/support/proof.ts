@@ -26,7 +26,7 @@ const unmeasured: Measure = { reset: () => {}, read: () => ({ rowsRead: 0, rowsW
 export const proof = Effect.fn("ViewsTest.proof")(function* (measure: Measure = unmeasured) {
   const sql = yield* SqlClient.SqlClient;
   yield* View.migrate(sql);
-  yield* StateTable.migrate(sql);
+  yield* StateTable.migrate;
   const input = yield* Shop;
   const output = yield* Results;
   const params = { shop: "proof" };

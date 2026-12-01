@@ -1,5 +1,5 @@
 import { MemoryStorage, Streamsy } from "@streamsy/core";
-import { CheckpointStore, StateTable, StateTableBackend } from "@streamsy/projection";
+import { CheckpointStore, StateTable } from "@streamsy/projection";
 import { Array, Effect, Layer, Option, Order } from "effect";
 import { SqlClient } from "effect/sql";
 import type { Backend } from "../../src/backend.ts";
@@ -17,11 +17,9 @@ export type Fixture = SqlFixture | typeof memory;
 export const memoryHost = <const Keys extends readonly Streamsy.Any[]>(
   group: Streamsy.Group<Keys>,
 ) =>
-  Layer.mergeAll(
-    CheckpointStore.layer,
-    ViewBackend.layerMemory,
-    StateTableBackend.layerMemory,
-  ).pipe(Layer.provideMerge(MemoryStorage.layer(group, { readLimit: 200 })));
+  Layer.mergeAll(CheckpointStore.layer, ViewBackend.layerMemory).pipe(
+    Layer.provideMerge(MemoryStorage.layer(group, { readLimit: 200 })),
+  );
 
 export const circuitHost = <const Keys extends readonly Streamsy.Any[]>(
   fixture: Fixture,
@@ -89,6 +87,4 @@ export const migrateViews = Effect.flatMap(Effect.serviceOption(SqlClient.SqlCli
   Option.isSome(sql) ? View.migrate(sql.value) : Effect.void,
 );
 
-export const migrateReader = Effect.flatMap(Effect.serviceOption(SqlClient.SqlClient), (sql) =>
-  Option.isSome(sql) ? StateTable.migrate(sql.value) : Effect.void,
-);
+export const migrateReader = StateTable.migrate;

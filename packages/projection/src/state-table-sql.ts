@@ -150,7 +150,7 @@ const unstorable = (
 
 /** The store over the storage owner's SQL client. Statements are unchanged per dialect. */
 export const sqlStore = (sql: SqlClient.SqlClient): Store => ({
-  // Statements of a client without an open transaction would outlive a rolled-back unit.
+  // Statements outside the owner's transaction would outlive a rolled-back unit.
   writer: (id) =>
     Effect.flatMap(Effect.serviceOption(sql.transactionService), (transaction) =>
       Option.isSome(transaction)
@@ -159,7 +159,7 @@ export const sqlStore = (sql: SqlClient.SqlClient): Store => ({
             new ProjectionFault({
               phase: "process",
               reason: new UnsupportedComposition({
-                message: `The SqlClient for the rows of ${id} has no open transaction. Use the storage owner's client inside its transaction.`,
+                message: `The rows of ${id} have no open transaction on the storage owner's SQL client. Write them inside the storage owner's transaction.`,
               }),
             }),
           ),

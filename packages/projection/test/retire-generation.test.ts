@@ -668,7 +668,7 @@ layer(host)((it) => {
       Effect.gen(function* () {
         const { params, rev } = binding("state-table");
         yield* seed(params);
-        yield* StateTable.migrate(yield* SqlClient.SqlClient);
+        yield* StateTable.migrate;
         yield* Projection.run(sums(1).at(params));
         yield* Projection.run(sums(2).at(params));
         const old = table.at(rev);

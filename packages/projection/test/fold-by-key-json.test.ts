@@ -27,9 +27,7 @@ const local = layerSqlite();
 
 const streams = Protocol.bind(local, Streamsy.group(Facts, Output)).pipe(Layer.provideMerge(local));
 
-const host = Layer.effectDiscard(Effect.flatMap(SqlClient.SqlClient, StateTable.migrate)).pipe(
-  Layer.provideMerge(streams),
-);
+const host = Layer.effectDiscard(StateTable.migrate).pipe(Layer.provideMerge(streams));
 
 layer(host)((it) => {
   it.effect(

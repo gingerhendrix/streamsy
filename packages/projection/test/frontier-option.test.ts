@@ -2,13 +2,7 @@ import { expect, layer } from "@effect/vitest";
 import { Array, Effect, Layer, Schema } from "effect";
 import { DurableState, MemoryStorage, Streamsy } from "@streamsy/core";
 import { Streams } from "@streamsy/core/protocol";
-import {
-  CheckpointStore,
-  Commit,
-  Projection,
-  StateTable,
-  StateTableBackend,
-} from "@streamsy/projection";
+import { CheckpointStore, Commit, Projection, StateTable } from "@streamsy/projection";
 import * as Family from "./support/families.ts";
 
 const row = { schema: Schema.Struct({ id: Schema.String }), key: "id" } as const;
@@ -50,9 +44,7 @@ const values = (
   );
 
 const host = Family.withFamilies(
-  Layer.mergeAll(CheckpointStore.layer, StateTableBackend.layerMemory).pipe(
-    Layer.provideMerge(MemoryStorage.layerProtocol()),
-  ),
+  CheckpointStore.layer.pipe(Layer.provideMerge(MemoryStorage.layerProtocol())),
   Progress,
   Rows,
   Table,

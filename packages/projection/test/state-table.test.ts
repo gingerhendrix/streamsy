@@ -54,9 +54,7 @@ const host = () => {
     Layer.provideMerge(local),
   );
 
-  return Layer.effectDiscard(Effect.flatMap(SqlClient.SqlClient, StateTable.migrate)).pipe(
-    Layer.provideMerge(streams),
-  );
+  return Layer.effectDiscard(StateTable.migrate).pipe(Layer.provideMerge(streams));
 };
 
 const transaction = <A, E, R>(body: Effect.Effect<A, E, R>) =>
@@ -315,8 +313,7 @@ layer(host())((it) => {
 
   it.effect("migrate is idempotent, declarations bind params, and missing heads read empty", () =>
     Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* StateTable.migrate(sql);
+      yield* StateTable.migrate;
       const table = WorkspaceTable.at({ id: "empty" });
       expect(WorkspaceTable.inputs.state).toBe(Workspace);
       expect(table.id).toBe(`state-table/${Workspace.key}`);

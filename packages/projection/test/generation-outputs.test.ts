@@ -1,7 +1,6 @@
 import { layer } from "@effect/vitest";
 import { expect, test } from "vitest";
 import { Effect, Fiber, Option, Schema, Stream } from "effect";
-import { SqlClient } from "effect/sql";
 import {
   DurableState,
   Streamsy,
@@ -87,7 +86,7 @@ for (const commit of commits) {
       Effect.gen(function* () {
         const params = { workspace: "state" };
         yield* seed(params.workspace);
-        yield* StateTable.migrate(yield* SqlClient.SqlClient);
+        yield* StateTable.migrate;
 
         const changed = (generation: number) =>
           Projection.emit({
@@ -318,7 +317,7 @@ layer(host)((it) => {
         const facts = yield* Facts;
         yield* facts.create(params);
         yield* facts.append(params, [first]);
-        yield* StateTable.migrate(yield* SqlClient.SqlClient);
+        yield* StateTable.migrate;
         const one = sums(1).at(params);
         const two = sums(2).at(params);
         const old = { ...params, rev: 1 };

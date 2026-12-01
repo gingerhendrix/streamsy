@@ -1,5 +1,5 @@
-import { compare, DurableState, ZERO_OFFSET } from "@streamsy/core";
-import { CheckpointStore, Projection, StateTable, StateTableBackend } from "@streamsy/projection";
+import { compare, DurableState, type StorageOwner, ZERO_OFFSET } from "@streamsy/core";
+import { CheckpointStore, Projection, StateTable } from "@streamsy/projection";
 import { BunStorage } from "@streamsy/storage/bun";
 import {
   Array,
@@ -15,7 +15,6 @@ import {
   Stream,
 } from "effect";
 import { type Row, Table } from "../src/table.ts";
-import { SqlClient } from "effect/sql";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { Workspaces } from "./support/schema.ts";
 import { startServer } from "./support/server.ts";
@@ -64,8 +63,8 @@ type Entry = DurableState.Entry<C>;
 const WorkspaceTable = StateTable.define(Workspaces);
 
 /** A client host: in-memory SQLite that owns no stream, with the table's two SQL tables. */
-const sqlHost = Layer.effectDiscard(Effect.flatMap(SqlClient.SqlClient, StateTable.migrate)).pipe(
-  Layer.provideMerge(Layer.mergeAll(CheckpointStore.layer, StateTableBackend.layerSql)),
+const sqlHost = Layer.effectDiscard(StateTable.migrate).pipe(
+  Layer.provideMerge(CheckpointStore.layer),
   Layer.provideMerge(BunStorage.layerProtocol({ client: { filename: ":memory:" } })),
 );
 
@@ -91,7 +90,7 @@ const openSqlTable = (workspaceId: string) =>
       Effect.forkScoped,
     );
 
-    const inHost = <A, E>(effect: Effect.Effect<A, E, StateTableBackend>) =>
+    const inHost = <A, E>(effect: Effect.Effect<A, E, StorageOwner>) =>
       effect.pipe(Effect.provideContext(host), Effect.orDie);
 
     const offset = () => inHost(table.offset());

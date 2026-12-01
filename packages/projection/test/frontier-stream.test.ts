@@ -2,7 +2,6 @@ import { failCheckpointWrites } from "./support/owner-parts.ts";
 import { layer } from "@effect/vitest";
 import { describe, expect, test } from "vitest";
 import { Effect, Layer, Schema, Stream } from "effect";
-import { SqlClient } from "effect/sql";
 import { DurableState, Streamsy, StorageFault } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import {
@@ -175,7 +174,7 @@ layer(host)((it) => {
     Effect.gen(function* () {
       const params = { id: "case-6" };
       const table = StateTable.define(Rows, { frontier: Accepted }).at(params);
-      yield* StateTable.migrate(yield* SqlClient.SqlClient);
+      yield* StateTable.migrate;
       const rows = yield* Rows;
       yield* rows.create(params);
       yield* (yield* Accepted).create(params);

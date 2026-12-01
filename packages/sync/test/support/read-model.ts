@@ -2,7 +2,7 @@
 //
 // Every model runs on the same host: Bun SQLite in memory, as startServer uses, with the
 // Views operator state in the same database (ViewBackend.layerSql), and the table model's
-// StateTable rows there too (StateTableBackend.layerSql).
+// StateTable rows there too (on the storage owner).
 //
 // "projection": Events -> checkpointProjection (Projection.mapAccumBatch, frontier: true,
 // every row in checkpoint state) -> Workspaces. The sync tests' fixture before the table.
@@ -21,7 +21,7 @@ import { Array, Context, Effect, Layer, Predicate, Schema, type Scope, Stream } 
 import { SqlClient } from "effect/sql";
 import { DurableState, Streamsy, StorageOwner } from "@streamsy/core";
 import { decorateOwner, ownerParts } from "@streamsy/core/internal";
-import { CheckpointStore, Commit, Projection, StateTableBackend } from "@streamsy/projection";
+import { CheckpointStore, Commit, Projection } from "@streamsy/projection";
 import { BunStorage } from "@streamsy/storage/bun";
 import { View, ViewBackend } from "@streamsy/views";
 import { Sync } from "../../src/index.ts";
@@ -256,7 +256,7 @@ export const startReadModelServer = Effect.fn("SyncBench.startServer")(function*
   );
 
   const context = yield* Layer.buildWithScope(
-    Layer.mergeAll(CheckpointStore.layer, ViewBackend.layerSql, StateTableBackend.layerSql).pipe(
+    Layer.mergeAll(CheckpointStore.layer, ViewBackend.layerSql).pipe(
       Layer.provideMerge(timedOwner),
       Layer.provideMerge(migrations),
       Layer.provideMerge(

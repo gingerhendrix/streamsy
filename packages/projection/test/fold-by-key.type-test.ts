@@ -7,7 +7,6 @@ import {
   Commit,
   type Unit,
   type ProjectionFault,
-  type StateTableBackend,
 } from "@streamsy/projection";
 import { Facts, Workspace, Table, fold, sums, type Fact } from "./support/fold-by-key.ts";
 
@@ -104,9 +103,7 @@ export type ErrorChecks = [
   Assert<Same<Effect.Success<ReturnType<typeof handler>>, void>>,
   // The error class has one public path.
   Assert<"FoldByKeyError" extends keyof typeof FoldByKey ? false : true>,
-  Assert<
-    Same<Effect.Services<typeof namedRun>, StorageOwner | Facts | Workspace | StateTableBackend>
-  >,
+  Assert<Same<Effect.Services<typeof namedRun>, StorageOwner | Facts | Workspace>>,
 ];
 
 Projection.process({

@@ -2,7 +2,7 @@ import { RawCollections, rejectAccepted, validateFrontier } from "./frontier.ts"
 import type { FrontierStream } from "./frontier-projection.ts";
 import type { FrontierServices, OneWithin } from "./declaration.ts";
 import { Array, Effect, Option, Predicate, Schema } from "effect";
-import type { SqlClient, SqlError } from "effect/sql";
+import type { SqlError } from "effect/sql";
 import {
   compare,
   DurableState,
@@ -35,7 +35,8 @@ import { inOwnerTransaction, storageFault } from "./storage-fault.ts";
 import { storedOffset } from "./stored-offset.ts";
 import { Change, message } from "./state-table-message.ts";
 import { decodeRow, encodeRow, storedValues } from "./state-table-rows.ts";
-import { currentStore, StateTableBackend } from "./state-table-backend.ts";
+import { currentStore, ownerStore } from "./state-table-owner.ts";
+import { OwnerBackend, ownerParts } from "@streamsy/core/internal";
 import { createTables } from "./state-table-sql.ts";
 import type { Head, Store } from "./state-table-store.ts";
 import { TransactionGenerationOutputs } from "./per-generation.ts";
@@ -137,19 +138,20 @@ const apply = Effect.fn("StateTable.apply")(
 );
 
 /**
- * Create the row index on SQLite, Postgres or MySQL at host startup, outside storage
- * migrations. A host with `StateTableBackend.layerSql` runs it with the same client.
+ * Create the row index on a SQL storage owner (SQLite, Postgres or MySQL) at host
+ * startup, outside storage migrations. A memory owner needs none, so it does nothing.
  */
-export const migrate = Effect.fn("StateTable.migrate")(function* (sql: SqlClient.SqlClient) {
-  yield* createTables(sql);
-});
+export const migrate: Effect.Effect<void, ProjectionFault | SqlError.SqlError, StorageOwner> =
+  Effect.gen(function* () {
+    const { backend } = ownerParts(yield* StorageOwner);
+
+    if (OwnerBackend.$is("Sql")(backend)) yield* createTables(backend.client);
+  }).pipe(Effect.withSpan("StateTable.migrate"));
 
 /** The State stream as stored JSON text, so that apply never needs a collection schema. */
 type Raw<R> = Streamsy.Address<string, R>;
 
-const synchronize = <R>(
-  address: Raw<R>,
-): Effect.Effect<void, ProjectionFault, StateTableBackend | R> =>
+const synchronize = <R>(address: Raw<R>): Effect.Effect<void, ProjectionFault, StorageOwner | R> =>
   Effect.gen(function* () {
     const store = yield* writer(address.id);
     const { wire } = yield* address.stream;
@@ -224,7 +226,7 @@ const synchronize = <R>(
 const applySlice = <R>(
   address: Raw<R>,
   slice: Slice<string>,
-): Effect.Effect<void, ProjectionFault, StateTableBackend | R> =>
+): Effect.Effect<void, ProjectionFault, StorageOwner | R> =>
   Effect.gen(function* () {
     const store = yield* writer(address.id);
     const stored = yield* store.head(address.id, true);
@@ -270,7 +272,7 @@ export interface Bound<C extends DurableState.Collections, R> {
   readonly commit: typeof Commit.transaction;
   readonly process: (
     batch: Slices<{ readonly state: Streamsy.Address<string, R> }>,
-  ) => Effect.Effect<void, ProjectionFault, StateTableBackend | R>;
+  ) => Effect.Effect<void, ProjectionFault, StorageOwner | R>;
   /** The row of `key`. `value` is undefined when the row is absent. */
   readonly get: <K extends keyof C & string>(
     collection: K,
@@ -278,7 +280,7 @@ export interface Bound<C extends DurableState.Collections, R> {
   ) => Effect.Effect<
     { readonly offset: string; readonly value: C[K]["schema"]["Type"] | undefined },
     Schema.SchemaError | ReadError,
-    StateTableBackend | C[K]["schema"]["DecodingServices"]
+    StorageOwner | C[K]["schema"]["DecodingServices"]
   >;
   /** The rows of `keys` that exist, by key. */
   readonly getMany: <K extends keyof C & string>(
@@ -287,7 +289,7 @@ export interface Bound<C extends DurableState.Collections, R> {
   ) => Effect.Effect<
     { readonly offset: string; readonly rows: ReadonlyMap<string, C[K]["schema"]["Type"]> },
     Schema.SchemaError | ReadError,
-    StateTableBackend | C[K]["schema"]["DecodingServices"]
+    StorageOwner | C[K]["schema"]["DecodingServices"]
   >;
   /** The rows in key order. `next` is the last key of a full page. */
   readonly list: <K extends keyof C & string>(
@@ -303,14 +305,14 @@ export interface Bound<C extends DurableState.Collections, R> {
       readonly next: string | undefined;
     },
     ProjectionFault | Schema.SchemaError | ReadError,
-    StateTableBackend | C[K]["schema"]["DecodingServices"]
+    StorageOwner | C[K]["schema"]["DecodingServices"]
   >;
   /** The stream offset that the rows reflect. */
   // oxlint-disable-next-line effecttsgo/lazy-effect -- Every member of a bound table is a call, so each call gets its own span.
-  readonly offset: () => Effect.Effect<string, ReadError, StateTableBackend>;
+  readonly offset: () => Effect.Effect<string, ReadError, StorageOwner>;
   /** Apply the stream from the head of the table to its tail, in the caller's transaction. */
   // oxlint-disable-next-line effecttsgo/lazy-effect -- Every member of a bound table is a call, so each call gets its own span.
-  readonly sync: () => Effect.Effect<void, ProjectionFault, StateTableBackend | R>;
+  readonly sync: () => Effect.Effect<void, ProjectionFault, StorageOwner | R>;
 }
 
 /** The declaration of a State table. Runners and `attach` take it like any declaration. */
@@ -437,6 +439,9 @@ const reads = <C extends DurableState.Collections>(
 /** The collections of a bound table, for `unit`. */
 const TableCollections = Symbol.for("@streamsy/projection/internal/StateTableCollections");
 
+/** Private: tests read a memory store's committed rows through the owner's row store. */
+const TableStore = Symbol.for("@streamsy/projection/internal/StateTableStore");
+
 /** A State stream's declaration, kept current by the ordinary projection runners. */
 export function define<
   Codecs extends StreamRoute.ParamCodecs,
@@ -495,7 +500,10 @@ export function define<
       };
 
       // Hidden, so that the bound table's shape and equality stay as they were.
-      return Object.defineProperty(bound, TableCollections, { value: state.collections });
+      return Object.defineProperties(bound, {
+        [TableCollections]: { value: state.collections },
+        [TableStore]: { value: ownerStore },
+      });
     },
     {
       commit: Commit.transaction,
@@ -559,7 +567,7 @@ export interface UnitRows<C extends DurableState.Collections> {
   readonly load: (
     collection: keyof C & string,
     keys: Iterable<string>,
-  ) => Effect.Effect<void, ProjectionFault, StateTableBackend>;
+  ) => Effect.Effect<void, ProjectionFault, StorageOwner>;
   /** The unit's own last write of the key, or else the stored row. A removed key gives undefined. */
   readonly get: <K extends keyof C & string>(
     collection: K,
@@ -567,24 +575,20 @@ export interface UnitRows<C extends DurableState.Collections> {
   ) => Effect.Effect<
     C[K]["schema"]["Type"] | undefined,
     ProjectionFault,
-    StateTableBackend | C[K]["schema"]["DecodingServices"]
+    StorageOwner | C[K]["schema"]["DecodingServices"]
   >;
   /** Record an upsert. False when the row equals what `get` returns, and then nothing is recorded. */
   readonly upsert: <K extends keyof C & string>(
     collection: K,
     row: C[K]["schema"]["Type"],
     options?: { readonly headers?: DurableState.ChangeHeaders },
-  ) => Effect.Effect<
-    boolean,
-    ProjectionFault,
-    StateTableBackend | C[K]["schema"]["EncodingServices"]
-  >;
+  ) => Effect.Effect<boolean, ProjectionFault, StorageOwner | C[K]["schema"]["EncodingServices"]>;
   /** Record a delete. False when the key has no row, and then nothing is recorded. */
   readonly remove: (
     collection: keyof C & string,
     key: string,
     options?: { readonly headers?: DurableState.ChangeHeaders },
-  ) => Effect.Effect<boolean, ProjectionFault, StateTableBackend>;
+  ) => Effect.Effect<boolean, ProjectionFault, StorageOwner>;
   /** The recorded changes in call order. Return them under the output's name. */
   readonly changes: () => ReadonlyArray<DurableState.Entry<C>>;
 }
