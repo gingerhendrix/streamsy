@@ -65,7 +65,7 @@ interface ProjectionFault {
     | DecodeFault
     | EncodeFault
     | InvalidStreamParams;
-  readonly retryable: boolean;
+  readonly isRetryable: boolean;
 }
 // ---cut-after---
 same<ProjectionFault, Flat<Fields<Real.ProjectionFault>>>(true);
@@ -125,7 +125,7 @@ Each reason is a `Schema.TaggedError` with a `message` and an optional `cause`. 
 
 `ProjectionFaultReason` is the `Schema.Union` of these classes, and `ProjectionFaultReasonTag` is the union of their tags, which [`RunnerFailure.reason`](/docs/reference/projection/runners#projectionregistry) holds.
 
-`retryable` is the retry flag of the reason. It is `true` for `TokenConflict` and `StreamBusy`, and for a `StorageFault` or `TransportFault` whose own flag is `true`. Every other reason is non-retryable. Attached runners stop the binding, trigger stream or runner that hit a non-retryable fault; handler errors and defects retry. `follow` fails its stream on handler errors, defects and non-retryable faults. `run` retries no fault. After `HistoryUnavailable` or `RangeUnreproducible`, recover with a new generation.
+The fault's `isRetryable` is the retry flag of its reason. It is `true` for `TokenConflict` and `StreamBusy`, and for a `StorageFault` or `TransportFault` whose own flag is `true`. Every other reason is non-retryable. Attached runners stop the binding, trigger stream or runner that hit a non-retryable fault; handler errors and defects retry. `follow` fails its stream on handler errors, defects and non-retryable faults. `run` retries no fault. After `HistoryUnavailable` or `RangeUnreproducible`, recover with a new generation.
 
 A bad `limit` or `repairIntervalMs`, a list `limit` of a `StateTable`, an undeclared output and an output item that the handler type does not allow are defects: the effect dies with a `RangeError` that names the option or output.
 

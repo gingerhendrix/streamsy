@@ -18,7 +18,7 @@ Transient failures move the connector into `retrying` with jittered exponential 
 | Streamsy fault where `isRetryableFault` is `true` (e.g. transient `StorageFault` or `TransportFault`)                        | Yes     |
 | Every other `PostgresCdcError`                                                                                               | No      |
 
-Postgres and driver failures are wrapped in `PostgresFault`, carrying the failing `operation`, a `message` (including the SQLSTATE when present), and `retryable`.
+Postgres and driver failures are wrapped in `PostgresFault`, carrying the failing `operation`, a `message` (including the SQLSTATE when present), and `isRetryable`.
 
 ## Failures that stop the connector
 

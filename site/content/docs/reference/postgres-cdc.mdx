@@ -24,7 +24,7 @@ Install with `bun add @streamsy/postgres-cdc @streamsy/core @effect/sql-pg effec
 | Export                | Kind                         | Purpose                                                                           |
 | --------------------- | ---------------------------- | --------------------------------------------------------------------------------- |
 | `PostgresCdc`         | Namespace                    | `run`, `layer`, `Service`, `Slots`, `SlotRecord`, and the option and status types |
-| `PostgresFault`       | Class (`Schema.TaggedError`) | A Postgres or driver failure, with `operation` and `retryable`                    |
+| `PostgresFault`       | Class (`Schema.TaggedError`) | A Postgres or driver failure, with `operation` and `isRetryable`                  |
 | `PublicationMismatch` | Class (`Schema.TaggedError`) | The publication does not match the declaration                                    |
 | `UnsupportedKey`      | Class (`Schema.TaggedError`) | A table key the connector cannot map to one State key                             |
 | `RelationChanged`     | Class (`Schema.TaggedError`) | A relation message no longer matches the inspected table                          |
@@ -189,7 +189,7 @@ interface Status {
 
 interface Failure {
   readonly at: number;
-  readonly retryable: boolean;
+  readonly isRetryable: boolean;
   readonly tag: PostgresCdcError["_tag"];
   readonly message: string;
 }
@@ -269,7 +269,7 @@ interface PostgresFault {
   readonly operation:
     "inspect" | "drop-slot" | "export-snapshot" | "copy" | "connect" | "stream" | "acknowledge";
   readonly message: string;
-  readonly retryable: boolean;
+  readonly isRetryable: boolean;
   readonly cause?: unknown;
 }
 // ---cut-after---
@@ -278,7 +278,7 @@ same<Omit<PostgresFault, "message" | "cause">, Flat<Omit<Fields<Real.PostgresFau
 );
 ```
 
-A Postgres or driver failure. `operation` names the connector step. `message` includes the SQLSTATE when the failure has one. `retryable` is set where the failure is classified, by the rule in [Retries](/docs/postgres-cdc/recovery#retries).
+A Postgres or driver failure. `operation` names the connector step. `message` includes the SQLSTATE when the failure has one. `isRetryable` is set where the failure is classified, by the rule in [Retries](/docs/postgres-cdc/recovery#retries).
 
 ### `PublicationMismatch`
 

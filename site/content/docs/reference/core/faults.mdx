@@ -41,13 +41,13 @@ import { same, type Fields } from "./reference-check.ts";
 interface StorageFault {
   readonly _tag: "StorageFault";
   readonly operation: string;
-  readonly retryable: boolean;
+  readonly isRetryable: boolean;
 }
 // ---cut-after---
 same<StorageFault, Fields<Core.StorageFault>>(true);
 ```
 
-A storage adapter fails with `StorageFault` when its store fails. `operation` names the storage call that failed. The adapter sets `retryable` to `true` when the same call can succeed later.
+A storage adapter fails with `StorageFault` when its store fails. `operation` names the storage call that failed. The adapter sets `isRetryable` to `true` when the same call can succeed later.
 
 ### `TransportFault`
 
@@ -61,7 +61,7 @@ interface TransportFault {
   readonly operation: string;
   readonly reason: "request" | "response" | "decode" | "configuration";
   readonly status?: number;
-  readonly retryable: boolean;
+  readonly isRetryable: boolean;
 }
 // ---cut-after---
 same<TransportFault, Fields<Core.TransportFault>>(true);
@@ -76,7 +76,7 @@ The remote Layer fails with `TransportFault` when it cannot complete a call. Whe
 | `decode`        | The client cannot read or decode the response body                                  |
 | `configuration` | The remote configuration is not valid, or the client cannot build the request       |
 
-`status` is the HTTP status of the response, when a response arrived. `retryable` is a getter. It returns `true` when `reason` is `request`, or when `status` is `429` or `500` and above.
+`status` is the HTTP status of the response, when a response arrived. `isRetryable` is a getter. It returns `true` when `reason` is `request`, or when `status` is `429` or `500` and above.
 
 ### `EncodeFault`
 
@@ -165,15 +165,14 @@ same<typeof isStreamsFault, typeof Core.isStreamsFault>(true);
 ```ts
 // ---cut-start---
 import type * as Core from "@streamsy/core";
-import type { StreamsFault } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare function isRetryableFault(error: unknown): error is StreamsFault;
+declare function isRetryableFault(error: unknown): boolean;
 // ---cut-after---
 same<typeof isRetryableFault, typeof Core.isRetryableFault>(true);
 ```
 
-`isRetryableFault` returns `true` for a `StreamsFault` whose `retryable` is `true`. `follow` retries only the faults that pass this check, and it resumes from the offset it had reached.
+`isRetryableFault` returns `true` for any error whose `isRetryable` is `true`: a retryable `StorageFault` or `TransportFault`, and also a `ProjectionFault`, a `PostgresFault` or your own error with a boolean `isRetryable`. It returns `false` for every other value. `follow` retries only the faults that pass this check, and it resumes from the offset it had reached.
 
 A retried append can write its items twice. When the reply to an append is lost, the items can already be in the stream. To make a retry safe, send a [producer position](/docs/reference/core/producer) with the append. The example below retries a read:
 

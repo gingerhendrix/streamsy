@@ -217,7 +217,7 @@ const current = Effect.gen(function* () {
 
 A [keyed fold](/docs/projections/fold-by-key) calls `sync` before it reads rows, so it also moves the head. When the table binding gets a slice that starts at the head, it applies the slice items. Otherwise it calls `sync`.
 
-`sync` fails only with a `ProjectionFault`. A stream that does not exist gives reason `HistoryUnavailable`, and a storage, transport or SQL failure gives a `StorageFault` or `TransportFault` reason, retryable when its own `retryable` is `true`. See [`StateTable.Bound`](/docs/reference/projection/state-table#statetablebound) for each case. Do not use the fault to test whether a stream exists. Read `head` on the stream, or keep a registry.
+`sync` fails only with a `ProjectionFault`. A stream that does not exist gives reason `HistoryUnavailable`, and a storage, transport or SQL failure gives a `StorageFault` or `TransportFault` reason, retryable when its own `isRetryable` is `true`. See [`StateTable.Bound`](/docs/reference/projection/state-table#statetablebound) for each case. Do not use the fault to test whether a stream exists. Read `head` on the stream, or keep a registry.
 
 `sync` has no limit. It holds the write lock for the whole gap, and on Bun it also holds the event loop. In normal use the gap is one or a few appends. A bulk append by another writer, a rebuild, or a first run over a stream with history makes a large gap. On a laptop with in-memory SQLite, `sync` took 9 ms for 1,000 changes and 89 ms for 10,000 changes, the median of 5 runs with no disk I/O.
 

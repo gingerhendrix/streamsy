@@ -151,7 +151,7 @@ const consumer = Effect.gen(function* () {
 
 `follow` gives an empty batch when a State page contains only skipped changes or when a stream closes without new messages. The stream of batches ends after a batch whose `closed` is `true`. To stop earlier, interrupt the fiber, which also ends a parked wait, or use `Stream.take` to stop after a number of batches.
 
-When a read fails with a retryable `StorageFault` or `TransportFault`, `follow` logs a warning and retries the read from the same offset, so it gives each item once. A `TransportFault` is retryable when the request failed or the server answered 429 or 5xx. A `StorageFault` is retryable when its `retryable` field is `true`. Any other failure ends the stream.
+When a read fails with a retryable `StorageFault` or `TransportFault`, `follow` logs a warning and retries the read from the same offset, so it gives each item once. A `TransportFault` is retryable when the request failed or the server answered 429 or 5xx. A `StorageFault` is retryable when its `isRetryable` field is `true`. Any other failure ends the stream.
 
 | Option   | Effect                                                                                                                        |
 | -------- | ----------------------------------------------------------------------------------------------------------------------------- |

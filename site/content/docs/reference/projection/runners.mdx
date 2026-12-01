@@ -320,7 +320,7 @@ same<typeof follow, typeof Projection.follow>(true);
 - The stream emits after the first cycle, even when it commits nothing. Then it emits after each cycle that commits a unit or reaches `limit`, and after the last cycle when every input is closed or an input is gone. Then it ends.
 - After a caught-up cycle, `follow` waits for a change on any input, for at most `repairIntervalMs`. A wait that ends with no change emits nothing.
 - The next cycle runs only when the consumer pulls. A slow consumer gets one element for all the input that arrived while it worked.
-- `follow` retries a `ProjectionFault` whose `retryable` is `true`, and logs a warning for each retry. It uses `options.retry`, then [`ProjectionRetry`](/docs/reference/projection/faults#projectionretry). Other failures fail the stream.
+- `follow` retries a `ProjectionFault` whose `isRetryable` is `true`, and logs a warning for each retry. It uses `options.retry`, then [`ProjectionRetry`](/docs/reference/projection/faults#projectionretry). Other failures fail the stream.
 - `follow` checks `limit` and `repairIntervalMs` at the first pull. A bad value is a defect: the stream dies with a `RangeError`.
 
 ### `Projection.attach`
@@ -1402,7 +1402,7 @@ A bound projection from any constructor is an `Executable`. The runner uses its 
 
 ## `Projection.Registry`
 
-`RunnerStatus` reports the pass `failure`, stopped binding count and each trigger stream's optional failure, alongside `state`, `failures`, `retryAt`, `active`, `queued`, `lastPassAt` and the mark summary in both modes. `RunnerFailure` holds `at`, `retryable`, an optional `reason` and a message capped at 1,000 characters. `reason` is the `_tag` of the projection fault's reason, such as `TokenConflict`. See [Reasons](/docs/reference/projection/faults#reasons). A good drain clears the pass failure. Its five disjoint `marks` counts include `sleeping`, which has a recorded wake and no failure and is excluded from deferred work.
+`RunnerStatus` reports the pass `failure`, stopped binding count and each trigger stream's optional failure, alongside `state`, `failures`, `retryAt`, `active`, `queued`, `lastPassAt` and the mark summary in both modes. `RunnerFailure` holds `at`, `isRetryable`, an optional `reason` and a message capped at 1,000 characters. `reason` is the `_tag` of the projection fault's reason, such as `TokenConflict`. See [Reasons](/docs/reference/projection/faults#reasons). A good drain clears the pass failure. Its five disjoint `marks` counts include `sleeping`, which has a recorded wake and no failure and is excluded from deferred work.
 
 `registry.failed(target, { limit })` lists failed bindings, stopped first and then by deadline. Targets are projection ids, declarations or bindings. Each result has encoded `params`, `attempts`, optional `dueAt`, `stopped`, `exhausted` and the stored failure (`at`, optional `reason`, `message`). The stored `reason` is a reason tag, or `NonRetryableHandler` when a handler error marked `NonRetryable` stopped the binding. A reason that an older release stored, such as `token-conflict`, reads as `None`. The limit defaults to 100 and must be an integer from 1 to 1,000; an invalid limit dies with `RangeError`. Durable failures survive eviction.
 

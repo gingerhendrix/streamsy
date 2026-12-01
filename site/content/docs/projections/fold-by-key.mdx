@@ -152,7 +152,7 @@ An interruption stays an interruption. For the reason of each `ProjectionFault`,
 
 `FoldByKeyError` is a handler error, not a `ProjectionFault`. The runners treat it like any handler failure. `run` fails with it. Under `attach` in either durability mode, the runner logs it and the binding waits on its own backoff while its neighbours run. A key mismatch is a bug in the fold, so it fails again on every retry until you fix the code.
 
-A `ProjectionFault` whose reason is a `StorageFault` or `TransportFault` is retryable when that fault's `retryable` is `true`. `StreamBusy` is also retryable. `Projection.follow` retries these faults; other faults and handler errors end its stream. See [Faults](/docs/projections/checkpoints#faults).
+A `ProjectionFault` whose reason is a `StorageFault` or `TransportFault` is retryable when that fault's `isRetryable` is `true`. `StreamBusy` is also retryable. `Projection.follow` retries these faults; other faults and handler errors end its stream. See [Faults](/docs/projections/checkpoints#faults).
 
 ### Attach folds durably
 

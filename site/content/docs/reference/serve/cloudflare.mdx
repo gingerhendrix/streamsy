@@ -399,7 +399,7 @@ same<typeof Wakeup, typeof Cloudflare.Wakeup>(true);
 
 The host runs stream expiry first, and then the other wakeups in declaration order. Two wakeups with the same name fail the acquisition. When one wakeup fails in `next` or `run`, the others still run.
 
-Without `retry`, the backoff after each failure doubles from 1 second, up to 1 hour. A run that reports no more work also backs off when work that was due before it started is still due. When a finite `retry` schedule ends or its step dies, the host stops retrying. A dying step is logged. A `retryable` predicate returning `false`, or a `next` failure with `StorageFault.retryable: false`, also stops automatic retries without stepping the schedule. `WakeupHost.retry` or a new acquisition resumes the wakeup. A run that makes progress resets the failure count. The backoff state is in memory, so an eviction clears it.
+Without `retry`, the backoff after each failure doubles from 1 second, up to 1 hour. A run that reports no more work also backs off when work that was due before it started is still due. When a finite `retry` schedule ends or its step dies, the host stops retrying. A dying step is logged. A `isRetryable` predicate returning `false`, or a `next` failure with `StorageFault.isRetryable: false`, also stops automatic retries without stepping the schedule. `WakeupHost.retry` or a new acquisition resumes the wakeup. A run that makes progress resets the failure count. The backoff state is in memory, so an eviction clears it.
 
 ### `Cloudflare.WakeupHost`
 

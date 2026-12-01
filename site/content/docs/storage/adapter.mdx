@@ -97,7 +97,7 @@ Check every precondition before the mutation, in the same transaction. On the fi
 | `fork-source-gone` | A create named a removed fork source                     |
 | `expiry-mismatch`  | An expiry delete found a renewed deadline                |
 
-The protocol maps each reason to a typed error. An I/O failure is `StorageFault`, with `retryable`.
+The protocol maps each reason to a typed error. An I/O failure is `StorageFault`, with `isRetryable`.
 
 ## Wakes
 

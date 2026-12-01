@@ -15,7 +15,7 @@ packages:
 
 **Breaking change:** `RunnerFailure.reason` and the stored failure reason of a binding hold the reason's tag, such as `TokenConflict`. A binding that a `NonRetryable` handler error stopped stores `NonRetryableHandler`. A reason that an older release stored, such as `token-conflict`, reads as `None`.
 
-SQL storage now fails a read of a corrupt persisted message row with a `StorageFault` whose `retryable` is `false`, where it died before.
+SQL storage now fails a read of a corrupt persisted message row with a `StorageFault` whose `isRetryable` is `false`, where it died before.
 
 | Before                                                              | After                                                                    |
 | ------------------------------------------------------------------- | ------------------------------------------------------------------------ |
