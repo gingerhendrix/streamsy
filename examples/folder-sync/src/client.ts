@@ -1,4 +1,4 @@
-import { StreamAddress } from "@streamsy/core";
+import { DurableState } from "@streamsy/core";
 import { Array, Option, Schema } from "effect";
 import { decodeText, hex } from "../server/bytes.ts";
 import { CommitFile, File, Head } from "../server/domain.ts";
@@ -88,7 +88,7 @@ export async function history(
 
     for (const change of messages) {
       if (isReset(change)) rows = [];
-      else if (StreamAddress.isChange(change) && change.key === path) rows.push(change);
+      else if (DurableState.isChange(change) && change.key === path) rows.push(change);
     }
 
     if (response.headers.get("stream-up-to-date") === "true") return rows;

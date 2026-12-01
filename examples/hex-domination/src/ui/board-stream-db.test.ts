@@ -1,7 +1,7 @@
 /* oxlint-disable effecttsgo/async-function -- Vitest owns these Promise-native test callbacks; application workflows are exercised through their existing Effect runtimes or Promise facades. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createStreamDB } from "@durable-streams/state/db";
-import { StreamAddress } from "@streamsy/core";
+import { DurableState } from "@streamsy/core";
 import { memoryStreams, BoardStream } from "../../server/game/streams.ts";
 import { materializeBoard } from "../../server/game/board.ts";
 import { appendRecordedEvents, readBoardRows } from "../../test/stream-fixtures.ts";
@@ -152,8 +152,8 @@ it("registers every declared projection collection and accepts every emitted row
     const { items } = await readBoardRows(streams, gameId);
     expect(items.length).toBeGreaterThan(0);
     for (const item of items) {
-      expect(StreamAddress.isChange(item)).toBe(true);
-      if (StreamAddress.isChange(item)) expect(types).toContain(item.type);
+      expect(DurableState.isChange(item)).toBe(true);
+      if (DurableState.isChange(item)) expect(types).toContain(item.type);
     }
   } finally {
     await streams.dispose();

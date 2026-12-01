@@ -1,6 +1,6 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each case opens its own dialect host. */
 import { describe, expect, it } from "@effect/vitest";
-import { DurableState, StreamAddress, Streamsy } from "@streamsy/core";
+import { DurableState, Streamsy } from "@streamsy/core";
 import { NonRetryable, Projection } from "@streamsy/projection";
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
@@ -61,7 +61,7 @@ for (const fixture of serverFixtures) {
 
           const events =
             kind === "snapshot mark"
-              ? ([StreamAddress.snapshotStart(), entry] as const)
+              ? ([DurableState.snapshotStart(), entry] as const)
               : ([entry] as const);
 
           yield* source.append({}, DurableState.changes(Input.at({}), {}, events));

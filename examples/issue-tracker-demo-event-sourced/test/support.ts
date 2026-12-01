@@ -1,5 +1,5 @@
 import { BunCrypto } from "@effect/platform-bun";
-import { StreamAddress } from "@streamsy/core";
+import { DurableState } from "@streamsy/core";
 import { CheckpointStore, Transaction } from "@streamsy/projection";
 import { Array, Effect, Layer, Schedule, Schema } from "effect";
 import type { Stamp } from "../server/decide.ts";
@@ -58,7 +58,7 @@ class NotYet extends Schema.TaggedError<NotYet, { readonly brand: unique symbol 
 export const stateChanges = (workspaceId: string) =>
   Effect.map(
     Effect.flatMap(Workspaces, (rows) => rows.collect({ workspaceId })),
-    ({ items }) => Array.filter(items, StreamAddress.isChange),
+    ({ items }) => Array.filter(items, DurableState.isChange),
   );
 
 /**

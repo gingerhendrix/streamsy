@@ -50,7 +50,7 @@ export type StaticOutputMap = Readonly<
 >;
 
 export type Item<T> =
-  AddressOf<T> extends { readonly collections: infer C extends StreamAddress.Collections }
+  AddressOf<T> extends { readonly collections: infer C extends DurableState.Collections }
     ? DurableState.Entry<C>
     : AddressOf<T> extends { readonly codec: Schema.Codec<infer A, any, any, any> }
       ? A
@@ -231,7 +231,7 @@ export const collect = (
               ? // SAFETY: state addresses carry their collections; constructor signatures check each change against them. Controls pass through.
                 DurableState.changes(
                   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The address's state marker establishes this collection shape.
-                  output as StreamAddress.StateAddress<StreamAddress.Collections, any, any>,
+                  output as StreamAddress.StateAddress<DurableState.Collections, any, any>,
                   {},
                   entries,
                 )

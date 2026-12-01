@@ -65,14 +65,14 @@ class Slice2Added extends Streamsy.state<Slice2Added>()(
   },
 ) {}
 
-type Event = StreamAddress.CollectionsEvent<typeof Slice2Added.collections>;
+type Event = DurableState.CollectionsEvent<typeof Slice2Added.collections>;
 
 const integration = describe.skipIf(!sourceUrl);
 
 const brackets = (items: ReadonlyArray<Event>) =>
   Array.filter(
     items,
-    (event) => StreamAddress.isControl(event) && event.headers.control === "snapshot-end",
+    (event) => DurableState.isControl(event) && event.headers.control === "snapshot-end",
   ).length;
 
 const until = <A>(read: () => Promise<A>, done: (value: A) => boolean) =>
@@ -134,7 +134,7 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
                           if (
                             !gated &&
                             seq.includes("-0-") &&
-                            Array.some(items, StreamAddress.isUpsert)
+                            Array.some(items, DurableState.isUpsert)
                           ) {
                             gated = true;
 
@@ -250,7 +250,7 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
         const slots = yield* Slots;
         const items = (yield* slots.collect({ slot })).items;
 
-        return Option.getOrThrow(Array.findLast(items, StreamAddress.isUpsert)).value;
+        return Option.getOrThrow(Array.findLast(items, DurableState.isUpsert)).value;
       }),
     );
 
@@ -342,7 +342,7 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
     const recovered = await compare(current);
     expect(brackets(recovered)).toBe(2);
     expect(
-      Array.map(Array.filter(recovered, StreamAddress.isControl).slice(-2), (event) =>
+      Array.map(Array.filter(recovered, DurableState.isControl).slice(-2), (event) =>
         event.headers.offset?.slice(0, 6),
       ),
     ).toEqual(["000002", "000002"]);
@@ -394,7 +394,7 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
     expect(brackets(recovered)).toBe(2);
     expect(recovered.at(-1)?.headers.offset?.startsWith("000003-")).toBe(true);
     expect(
-      Array.some(recovered, (event) => StreamAddress.isUpsert(event) && event.value.id === 3),
+      Array.some(recovered, (event) => DurableState.isUpsert(event) && event.value.id === 3),
     ).toBe(true);
   });
 
@@ -412,7 +412,7 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
     await pageDurable;
     const partial = await events(current);
     expect(brackets(partial)).toBe(0);
-    expect(Array.some(partial, StreamAddress.isUpsert)).toBe(true);
+    expect(Array.some(partial, DurableState.isUpsert)).toBe(true);
     await stop();
     await sql.query(
       "DELETE FROM slice2_labels WHERE id = 1; INSERT INTO slice2_projects VALUES (3, 'after interruption')",
@@ -423,7 +423,7 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
     expect(brackets(recovered)).toBe(1);
     expect(recovered.at(-1)?.headers.offset?.startsWith("000002-")).toBe(true);
     expect(
-      Array.map(Array.filter(recovered, StreamAddress.isControl), (event) => event.headers.control),
+      Array.map(Array.filter(recovered, DurableState.isControl), (event) => event.headers.control),
     ).toEqual(["snapshot-start", "snapshot-start", "snapshot-end"]);
   });
 
@@ -444,7 +444,7 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
     const reset = Option.getOrThrow(
       Array.findFirstIndex(
         recovered,
-        (event) => StreamAddress.isControl(event) && event.headers.control === "reset",
+        (event) => DurableState.isControl(event) && event.headers.control === "reset",
       ),
     );
 

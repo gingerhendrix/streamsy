@@ -324,7 +324,7 @@ integration("real Postgres snapshot, live changes, persistent restart and reconn
     await waitForCount(runtime, 19);
     const restarted = await compareDatabase(runtime);
     expect(restarted).toHaveLength(19);
-    expect(Array.filter(restarted, (event) => StreamAddress.isControl(event))).toHaveLength(2);
+    expect(Array.filter(restarted, (event) => DurableState.isControl(event))).toHaveLength(2);
   }, 60000);
 
   // Restarts the postgres-logical container. Runs after the test above, on its runtime.
@@ -563,9 +563,9 @@ integration("HTTP redelivery of a commit that Postgres sends again", () => {
 
       const resumed = await second.runPromise(items);
       expect(resumed).toHaveLength(3);
-      expect(Array.filter(resumed, (item) => StreamAddress.isControl(item))).toHaveLength(2);
+      expect(Array.filter(resumed, (item) => DurableState.isControl(item))).toHaveLength(2);
       expect(
-        Array.filter(resumed, (item) => !StreamAddress.isControl(item) && item.type === "items"),
+        Array.filter(resumed, (item) => !DurableState.isControl(item) && item.type === "items"),
       ).toMatchObject([{ key: "1", value: { id: 1, name: "once" } }]);
 
       // The connector keeps streaming after the duplicate.

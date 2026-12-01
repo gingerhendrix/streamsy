@@ -1,4 +1,4 @@
-import { compare, DurableState, StreamAddress, ZERO_OFFSET } from "@streamsy/core";
+import { compare, DurableState, ZERO_OFFSET } from "@streamsy/core";
 import {
   CheckpointStore,
   Projection,
@@ -238,7 +238,7 @@ test("B1: random histories with reset and snapshot controls agree across SQL tab
         // The same generator as packages/projection/test/state-table.test.ts.
         const groups: Entry[][] = [
           [issueEntry(issue("old", "p1"), "seed")],
-          [StreamAddress.snapshotStart()],
+          [DurableState.snapshotStart()],
         ];
 
         for (let i = 0; i < 100; i++) {
@@ -250,13 +250,13 @@ test("B1: random histories with reset and snapshot controls agree across SQL tab
 
             switch (next(12)) {
               case 0:
-                entries.push(StreamAddress.reset());
+                entries.push(DurableState.reset());
                 break;
               case 1:
-                entries.push(StreamAddress.snapshotStart());
+                entries.push(DurableState.snapshotStart());
                 break;
               case 2:
-                entries.push(StreamAddress.snapshotEnd());
+                entries.push(DurableState.snapshotEnd());
                 break;
               case 3:
                 entries.push(DurableState.remove(collection, key));
@@ -282,7 +282,7 @@ test("B1: random histories with reset and snapshot controls agree across SQL tab
           groups.push(entries);
         }
 
-        groups.push([StreamAddress.snapshotEnd()]);
+        groups.push([DurableState.snapshotEnd()]);
         let last: string = ZERO_OFFSET;
 
         for (const [index, group] of groups.entries()) {
@@ -325,7 +325,7 @@ test("B2: a table opened late catches up to the same rows, and an empty stream r
       yield* server.workspaces.create({ workspaceId: "b2" }).pipe(Effect.orDie);
 
       for (let i = 0; i < 50; i++) yield* append("b2", [issueEntry(issue(`i${i}`, "p1"), "seed")]);
-      yield* append("b2", [StreamAddress.reset(), issueEntry(issue("kept", "p1"), "seed")]);
+      yield* append("b2", [DurableState.reset(), issueEntry(issue("kept", "p1"), "seed")]);
       const want = yield* expected("b2");
       const memory = yield* openMemory("b2");
       const sql = yield* openSqlTable("b2");

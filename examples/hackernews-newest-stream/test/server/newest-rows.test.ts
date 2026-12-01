@@ -1,6 +1,6 @@
 /* oxlint-disable effecttsgo/async-function -- Bun tests own the runtime lifetime. */
 import { expect, test } from "vitest";
-import { DurableState, StreamAddress, ZERO_OFFSET } from "@streamsy/core";
+import { DurableState, ZERO_OFFSET } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
 import { applyChange, newestRows } from "../../src/server/newest-rows.ts";
 import { demoHarness, story } from "../../src/server/test-support.ts";
@@ -58,10 +58,10 @@ test("fold clears the rows at a stored reset and keeps the changes after it", as
     await h.append([DurableState.upsert("hn-story", first)]);
 
     const ack = await h.append([
-      StreamAddress.snapshotStart(),
-      StreamAddress.reset(),
+      DurableState.snapshotStart(),
+      DurableState.reset(),
       DurableState.upsert("hn-story", second),
-      StreamAddress.snapshotEnd(),
+      DurableState.snapshotEnd(),
     ]);
 
     await h.runtime.runPromise(Projection.run(newestRows));
@@ -71,8 +71,8 @@ test("fold clears the rows at a stored reset and keeps the changes after it", as
     });
 
     const rows = { "101": first };
-    expect(applyChange(rows, StreamAddress.reset())).toEqual({});
-    expect(applyChange(rows, StreamAddress.snapshotEnd())).toBe(rows);
+    expect(applyChange(rows, DurableState.reset())).toEqual({});
+    expect(applyChange(rows, DurableState.snapshotEnd())).toBe(rows);
   } finally {
     await h.close();
   }

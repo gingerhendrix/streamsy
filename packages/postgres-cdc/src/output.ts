@@ -1,4 +1,4 @@
-import { DurableState, StreamAddress, Streamsy } from "@streamsy/core";
+import { DurableState, Streamsy } from "@streamsy/core";
 import { Streams, StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import { type Array, Context, Effect, Layer, Option, Predicate, Schema } from "effect";
 import type { Collections, Resolved } from "./options.ts";
@@ -28,7 +28,7 @@ export class Slots extends Streamsy.state<Slots>()(
   },
 ) {}
 
-export type Event = StreamAddress.CollectionsEvent<Collections>;
+export type Event = DurableState.CollectionsEvent<Collections>;
 
 /** The service that `yield* address.stream` gives: a wire with the route and owner checks. */
 export interface Bound {
@@ -95,7 +95,7 @@ const makeOutput = (resolved: Resolved, data: Bound, slots: Bound): typeof CdcOu
     readRecord: Streams.fold(
       recordAddress,
       (): Option.Option<SlotRecord> => Option.none(),
-      (state, event) => (StreamAddress.isUpsert(event) ? Option.some(event.value) : state),
+      (state, event) => (DurableState.isUpsert(event) ? Option.some(event.value) : state),
     ).pipe(
       Effect.map((result) => result.state),
       Effect.catchTag("StreamNotFound", () => Effect.succeedNone),

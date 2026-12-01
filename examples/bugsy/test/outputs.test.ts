@@ -4,7 +4,7 @@ import { FetchHttpClient } from "effect/http";
 
 import * as Addresses from "./support/addresses.ts";
 import { expect } from "vitest";
-import { StreamAddress, TransportFault } from "@streamsy/core";
+import { DurableState, TransportFault } from "@streamsy/core";
 import { CheckpointStore, Projection } from "@streamsy/projection";
 import { Array, Effect, Layer } from "effect";
 import { HttpRouter } from "effect/http";
@@ -136,10 +136,10 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
           };
 
           yield* (yield* Users).append({ workspaceId: "live" }, [
-            StreamAddress.snapshotStart(),
-            StreamAddress.reset(),
+            DurableState.snapshotStart(),
+            DurableState.reset(),
             grace,
-            StreamAddress.snapshotEnd(),
+            DurableState.snapshotEnd(),
           ]);
           yield* Projection.run(issueRows.at({ workspaceId: "live" }));
           yield* Projection.run(tracker.at({ workspaceId: "live" }));

@@ -1,4 +1,4 @@
-import { MemoryStorage, Offset, Streamsy, type StreamAddress } from "@streamsy/core";
+import { type DurableState, MemoryStorage, Offset, Streamsy } from "@streamsy/core";
 import { enlist } from "@streamsy/core/internal";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import {
@@ -44,7 +44,7 @@ type InputServices<V extends Views> = ReturnType<InputOf<V[keyof V]>["at"]>["str
 type LiveInput<V extends Views> = Omit<Input, "at"> & {
   readonly at: (
     params: Readonly<Record<string, unknown>>,
-  ) => Streamsy.Address<StreamAddress.CollectionsEvent<Input["collections"]>, InputServices<V>>;
+  ) => Streamsy.Address<DurableState.CollectionsEvent<Input["collections"]>, InputServices<V>>;
 };
 
 /** The rows of every view and the input offsets committed with them. */

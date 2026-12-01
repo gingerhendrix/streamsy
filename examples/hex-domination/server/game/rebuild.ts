@@ -1,5 +1,5 @@
 /* oxlint-disable effecttsgo/async-function, effecttsgo/global-date -- The offline Bun CLI coordinates the storage runtime and the synchronous metadata transaction. */
-import { CreateResult, DurableState, StreamAddress } from "@streamsy/core";
+import { CreateResult, DurableState } from "@streamsy/core";
 import { Effect } from "effect";
 import { foldAggregate } from "../../src/domain/aggregate.ts";
 import {
@@ -78,11 +78,11 @@ async function verifyOutput(
   const rows = new Map<string, string>();
   let meta;
   for (const item of actual.items) {
-    if (!StreamAddress.isChange(item)) return { rowsEqual: false, watermarkEqual: false };
+    if (!DurableState.isChange(item)) return { rowsEqual: false, watermarkEqual: false };
     const key = `${item.type}\0${item.key}`;
     if (item.type === "projectionMeta") {
-      meta = StreamAddress.isUpsert(item) ? item.value : undefined;
-    } else if (StreamAddress.isUpsert(item)) {
+      meta = DurableState.isUpsert(item) ? item.value : undefined;
+    } else if (DurableState.isUpsert(item)) {
       rows.set(key, canonicalJson(item.value));
     } else rows.delete(key);
   }
@@ -95,7 +95,7 @@ async function verifyOutput(
     rows.size === expected.length &&
     expected.every(
       (row) =>
-        StreamAddress.isUpsert(row) &&
+        DurableState.isUpsert(row) &&
         rows.get(`${row.type}\0${row.key}`) === canonicalJson(row.value),
     );
   const watermarkEqual =

@@ -1,4 +1,4 @@
-import { StreamAddress } from "@streamsy/core";
+import { DurableState } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
 import { Schema } from "effect";
 import { File, Head, isTombstone } from "./domain.ts";
@@ -98,7 +98,7 @@ const remember = (recent: FolderView["recent"], txid: string, landed: Landed) =>
  * the reset does not land again.
  */
 export const applyFileMessage = (view: FolderView, message: FileMessage): FolderView => {
-  if (StreamAddress.isControl(message))
+  if (DurableState.isControl(message))
     return isReset(message)
       ? { last: view.last, files: new Map(), removed: new Map(), recent: view.recent }
       : view;

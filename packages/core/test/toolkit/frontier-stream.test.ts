@@ -3,15 +3,7 @@ import { expect, it as baseIt, layer } from "@effect/vitest";
 import { Array, Context, Effect, Fiber, Layer, Option, Record, Schema, Stream } from "effect";
 import { HttpRouter } from "effect/http";
 import { Protocol } from "@streamsy/core/protocol";
-import {
-  DurableState,
-  Http,
-  MemoryStorage,
-  Offset,
-  StreamAddress,
-  StreamId,
-  Streamsy,
-} from "../../src/index.ts";
+import { DurableState, Http, MemoryStorage, Offset, StreamId, Streamsy } from "../../src/index.ts";
 import { Streams, StreamsReader, StreamsWriter } from "../../src/protocol/index.ts";
 
 const FolderKey = Schema.String;
@@ -207,15 +199,15 @@ layer(Protocol.bind(protocol, streams).pipe(Layer.provideMerge(protocol)))((it) 
         );
 
       yield* write([
-        StreamAddress.reset(),
-        StreamAddress.snapshotStart(),
+        DurableState.reset(),
+        DurableState.snapshotStart(),
         {
           type: "stream",
           key: kept,
           value: { stream: kept, offset: tail.offset },
           headers: { operation: "upsert" },
         },
-        StreamAddress.snapshotEnd(),
+        DurableState.snapshotEnd(),
       ]);
 
       const batches = yield* Streamsy.followFrontier(
@@ -260,7 +252,7 @@ baseIt.effect("frontierActions turns decoded wake pages into actions and carries
       rawRow("a", 1),
       rawRow("b", 2),
       rawRow("a", 3),
-      StreamAddress.snapshotStart(),
+      DurableState.snapshotStart(),
       rawRow("c", 1),
     ]);
 
@@ -283,7 +275,7 @@ baseIt.effect("frontierActions turns decoded wake pages into actions and carries
     ]);
     expect(one.snapshot).toEqual(new Set(["c"]));
 
-    const second = yield* decodePage([rawRow("b", 2, true), StreamAddress.snapshotEnd()]);
+    const second = yield* decodePage([rawRow("b", 2, true), DurableState.snapshotEnd()]);
 
     const two = Streamsy.frontierActions(second, {
       cursors: saved,
@@ -457,15 +449,15 @@ baseIt.effect("materialize folds upserts, deletes, reset and a snapshot over two
     expect([...one.rows.stream.keys()]).toEqual(["b"]);
     expect(empty.rows.stream.size).toBe(0);
 
-    const open = DurableState.materialize(one, [StreamAddress.snapshotStart(), row("c")]);
+    const open = DurableState.materialize(one, [DurableState.snapshotStart(), row("c")]);
     expect(open.snapshot?.size).toBe(1);
     expect([...open.rows.stream.keys()]).toEqual(["b", "c"]);
 
-    const closed = DurableState.materialize(open, [StreamAddress.snapshotEnd()]);
+    const closed = DurableState.materialize(open, [DurableState.snapshotEnd()]);
     expect([...closed.rows.stream.keys()]).toEqual(["c"]);
     expect(closed.snapshot).toBeUndefined();
 
-    const cleared = DurableState.materialize(closed, [StreamAddress.reset(), row("d")]);
+    const cleared = DurableState.materialize(closed, [DurableState.reset(), row("d")]);
     expect([...cleared.rows.stream.keys()]).toEqual(["d"]);
     expect([...closed.rows.stream.keys()]).toEqual(["c"]);
   }),
@@ -504,7 +496,7 @@ baseIt.live("awaitFrontier waits for the requested source and accepts equal or l
 baseIt.live("awaitFrontier respects a reset on a later history page", () =>
   Effect.gen(function* () {
     yield* writeWake("ann", [upsert(annId, offsetAt(3))]);
-    yield* writeWake("ann", [StreamAddress.reset(), upsert("other", offsetAt(3))]);
+    yield* writeWake("ann", [DurableState.reset(), upsert("other", offsetAt(3))]);
 
     const absent = yield* Streamsy.awaitFrontier(
       UserFrontier,

@@ -1,6 +1,12 @@
 import { Array, Effect, Order, Record, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
-import { Http, StreamsyOffset, type StreamAddress, type Streamsy } from "@streamsy/core";
+import {
+  type DurableState,
+  Http,
+  type StreamAddress,
+  type Streamsy,
+  StreamsyOffset,
+} from "@streamsy/core";
 import { StreamsReader, type StreamRoute } from "@streamsy/core/protocol";
 import * as Contract from "./contract.ts";
 import {
@@ -123,9 +129,9 @@ export function stream<A, K, RD, RE>(
 }
 
 /** Durable State response with replay-from-start recovery. Stored controls pass through. */
-export function state<C extends StreamAddress.Collections, K, RD, RE>(
+export function state<C extends DurableState.Collections, K, RD, RE>(
   address: StreamAddress.StateAddress<C, RD, RE> &
-    Streamsy.Address<StreamAddress.CollectionsEvent<C>, K, RD, RE>,
+    Streamsy.Address<DurableState.CollectionsEvent<C>, K, RD, RE>,
   options: ReadOptions = {},
 ) {
   return read(address, options, "state", collectionDescriptor(address.collections));

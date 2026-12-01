@@ -1,4 +1,4 @@
-import { StreamAddress } from "@streamsy/core";
+import { DurableState } from "@streamsy/core";
 import { Record } from "effect";
 import type { LocalInputChange } from "@streamsy/views";
 
@@ -18,7 +18,7 @@ export type SeedRow = Extract<LocalInputChange, { readonly kind: "upsert" }>;
 
 export type Row = SeedRow["value"];
 
-export type StateItem = StreamAddress.StateEvent<Row>;
+export type StateItem = DurableState.Event<Row>;
 
 export const collectionKey = (type: string, key: string) => `${type}\u0000${key}`;
 
@@ -31,7 +31,7 @@ export class Table {
   constructor(
     readonly state: {
       readonly key: string;
-      readonly collections: StreamAddress.Collections;
+      readonly collections: DurableState.Collections;
     },
   ) {
     for (const type of Record.keys(state.collections)) this.#rows.set(type, new Map());
@@ -81,7 +81,7 @@ export class Table {
     let cleared = false;
 
     for (const item of items) {
-      if (StreamAddress.isControl(item)) {
+      if (DurableState.isControl(item)) {
         const control = item.headers.control;
 
         if (control === "reset") {
@@ -108,7 +108,7 @@ export class Table {
       if (table === undefined) continue;
       const id = collectionKey(type, key);
 
-      if (StreamAddress.isUpsert(item)) {
+      if (DurableState.isUpsert(item)) {
         table.set(key, item.value);
         this.#snapshot?.add(id);
       } else {

@@ -1,7 +1,7 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each test allocates an isolated memory owner. */
 import { expect, it } from "@effect/vitest";
 import { Array, Effect, Option, Schema } from "effect";
-import { DurableState, StreamAddress, Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import { DurableState, Streamsy, ZERO_OFFSET } from "@streamsy/core";
 import { Commit, Projection } from "@streamsy/projection";
 import { View } from "../../src/index.ts";
 import { memoryDump, memoryHost } from "../support/memory.ts";
@@ -142,7 +142,7 @@ it.live(
       expect(appends).toBe(1);
       const { items } = yield* output.collect({ generation: 1 });
 
-      const txid = Option.getOrUndefined(Array.findFirst(items, StreamAddress.isUpsert))?.headers
+      const txid = Option.getOrUndefined(Array.findFirst(items, DurableState.isUpsert))?.headers
         .txid;
 
       expect(txid).toBeTruthy();
@@ -190,7 +190,7 @@ it.live(
       yield* Projection.run(downstream);
       const { items } = yield* (yield* Results).collect({ generation: 1 });
 
-      const txid = Option.getOrUndefined(Array.findFirst(items, StreamAddress.isUpsert))?.headers
+      const txid = Option.getOrUndefined(Array.findFirst(items, DurableState.isUpsert))?.headers
         .txid;
 
       expect(txid).toBeTruthy();
@@ -254,7 +254,7 @@ it.live("publishes the rows covered by every forwarded frontier in a seeded chai
     for (const item of items) {
       folded = DurableState.materialize(folded, [item]);
 
-      if (!StreamAddress.isUpsert(item) || item.type !== "position") continue;
+      if (!DurableState.isUpsert(item) || item.type !== "position") continue;
       const { stream, offset } = item.value;
 
       if (stream !== events.id) continue;
@@ -330,8 +330,7 @@ it.live("keeps ordinary circuit output and the relation plan hash when the optio
     yield* Projection.run(ordinary);
     const { items } = yield* (yield* Plain).collect({ generation: 1 });
 
-    const txid = Option.getOrUndefined(Array.findFirst(items, StreamAddress.isUpsert))?.headers
-      .txid;
+    const txid = Option.getOrUndefined(Array.findFirst(items, DurableState.isUpsert))?.headers.txid;
 
     expect(items).toEqual(
       DurableState.changes(plain, {}, [
@@ -387,10 +386,7 @@ it.live("writes forwarded and direct frontier rows to a frontier stream", () =>
       value(rows.id, head.nextOffset),
     ]);
     expect(
-      Array.filter(
-        (yield* (yield* Plain).collect({ generation: 1 })).items,
-        StreamAddress.isUpsert,
-      ),
+      Array.filter((yield* (yield* Plain).collect({ generation: 1 })).items, DurableState.isUpsert),
     ).toEqual([expect.objectContaining({ type: "row", value: { id: "a", score: 6 } })]);
   }).pipe(Effect.provide(memoryHost(Streamsy.group(Events, Rows, Results, Plain, Progress)))),
 );

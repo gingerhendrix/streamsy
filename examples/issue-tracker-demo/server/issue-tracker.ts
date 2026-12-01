@@ -1,17 +1,17 @@
 import { SecureRandom } from "effect/crypto";
 import { MaterializedState } from "@durable-streams/state";
 import {
-  StreamAddress,
-  Streamsy,
-  ZERO_OFFSET,
-  type Offset,
-  type ReadFailure,
   type AppendFailure,
   type CreateFailure,
+  DurableState,
   type InvalidStreamParams,
-  type StreamNotFound,
-  type StreamGone,
+  type Offset,
   type OffsetMismatch,
+  type ReadFailure,
+  type StreamGone,
+  type StreamNotFound,
+  Streamsy,
+  ZERO_OFFSET,
 } from "@streamsy/core";
 import {
   Array,
@@ -115,7 +115,7 @@ export class IssueTracker extends Context.Service<
 
 /** Apply one item. A `reset` clears the state. Snapshot markers change nothing. */
 const fold = (materialized: MaterializedState, event: WorkspaceEvent) => {
-  if (StreamAddress.isChange(event)) materialized.apply(event);
+  if (DurableState.isChange(event)) materialized.apply(event);
   else if (event.headers.control === "reset") materialized.clear();
 
   return materialized;

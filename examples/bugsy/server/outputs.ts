@@ -1,5 +1,5 @@
 import { Array, Schema } from "effect";
-import { DurableState, StreamAddress } from "@streamsy/core";
+import { DurableState } from "@streamsy/core";
 import { Commit } from "@streamsy/projection";
 import { Streamsy } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
@@ -51,9 +51,9 @@ export const outputStreams = [Board, LabelCounts, Transitions] as const;
 const applyCatalog = <V>(
   rows: Map<string, V>,
   touched: Set<string>,
-  event: StreamAddress.StateEvent<V>,
+  event: DurableState.Event<V>,
 ) => {
-  if (StreamAddress.isControl(event)) {
+  if (DurableState.isControl(event)) {
     if (event.headers.control !== "reset") return;
 
     for (const key of rows.keys()) touched.add(key);
@@ -138,7 +138,7 @@ export const tracker = Projection.mapAccumBatch({
       }
 
       for (const change of [...batch.projects.items, ...batch.users.items, ...batch.labels.items]) {
-        if (StreamAddress.isChange(change) && "value" in change)
+        if (DurableState.isChange(change) && "value" in change)
           yield* checkCatalogWorkspace(
             previous.workspaceId,
             change.value.workspaceId,

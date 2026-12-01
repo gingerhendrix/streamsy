@@ -13,7 +13,7 @@ import {
   Stream,
 } from "effect";
 import { TestClock } from "effect/testing";
-import { DurableState, StorageFault, StreamAddress, Streamsy } from "@streamsy/core";
+import { DurableState, StorageFault, Streamsy } from "@streamsy/core";
 import { Protocol, Streams, StreamsWriter } from "@streamsy/core/protocol";
 import { CheckpointStore, Projection, ProjectionFault } from "@streamsy/projection";
 import { layerSqlite } from "./support/sqlite.ts";
@@ -76,9 +76,9 @@ const changes = Effect.gen(function* () {
   const { items } = yield* wake.collect({ user: "ann" });
 
   return Array.flatMap(items, (item) =>
-    StreamAddress.isChange(item)
+    DurableState.isChange(item)
       ? [
-          StreamAddress.isUpsert(item)
+          DurableState.isUpsert(item)
             ? { op: item.headers.operation, key: item.key, value: item.value }
             : { op: item.headers.operation, key: item.key },
         ]
@@ -436,8 +436,8 @@ layer(sqliteSameOwner(), { excludeTestServices: true })((it) => {
           Stream.flatMap((batch) => Stream.fromIterable(batch.items)),
           Stream.filter(
             (item) =>
-              StreamAddress.isChange(item) &&
-              StreamAddress.isUpsert(item) &&
+              DurableState.isChange(item) &&
+              DurableState.isUpsert(item) &&
               item.value.offset === tail.offset,
           ),
           Stream.take(1),

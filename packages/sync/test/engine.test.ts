@@ -1,4 +1,4 @@
-import { DurableState, StreamAddress } from "@streamsy/core";
+import { DurableState } from "@streamsy/core";
 import { Array, Config, Effect, Exit, Option, Order, Record, Scope } from "effect";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { compare } from "@streamsy/core";
@@ -157,7 +157,7 @@ const setup = (workspaceId: string) =>
         .pipe(
           Effect.map(
             (r) =>
-              Array.filter(r.items, (i) => StreamAddress.isChange(i) && i.headers.txid === txid)
+              Array.filter(r.items, (i) => DurableState.isChange(i) && i.headers.txid === txid)
                 .length,
           ),
         );
@@ -718,7 +718,7 @@ test("14: a reset or a snapshot on the server stream removes rows it does not na
       ]);
 
       const a = yield* rebuild([
-        StreamAddress.reset(),
+        DurableState.reset(),
         project("p1"),
         issueEntry(issue("i2", "p1", "in_progress"), "rebuild"),
       ]);
@@ -737,10 +737,10 @@ test("14: a reset or a snapshot on the server stream removes rows it does not na
       expect(summary(s.now().rows).issues).toContain("o1:o1:open");
 
       const b = yield* rebuild([
-        StreamAddress.snapshotStart(),
+        DurableState.snapshotStart(),
         project("p1"),
         issueEntry(issue("i2", "p1", "in_progress"), "rebuild"),
-        StreamAddress.snapshotEnd(),
+        DurableState.snapshotEnd(),
       ]);
 
       expect(summary(b.rows).issues).toEqual(["i2:i2:in_progress", "i3:i3:open"]);

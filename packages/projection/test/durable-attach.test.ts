@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { expect } from "vitest";
 import { Array, Cause, Context, Effect, Exit, Layer, Option, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
-import { Storage, StreamAddress, Streamsy } from "@streamsy/core";
+import { DurableState, Storage, Streamsy } from "@streamsy/core";
 import { ProjectionMarks } from "@streamsy/core/internal";
 import { Protocol } from "@streamsy/core/protocol";
 import { BunStorage } from "@streamsy/storage/bun";
@@ -61,7 +61,7 @@ const rows = Effect.gen(function* () {
   const { items } = yield* (yield* Frontier).collect({});
 
   return Array.flatMap(items, (item) =>
-    StreamAddress.isChange(item) ? [[item.headers.operation, item.key] as const] : [],
+    DurableState.isChange(item) ? [[item.headers.operation, item.key] as const] : [],
   );
 }).pipe(Effect.catchTag("StreamNotFound", () => Effect.succeed([])));
 

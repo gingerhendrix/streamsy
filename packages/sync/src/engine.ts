@@ -1,7 +1,7 @@
 import {
   compare,
+  DurableState,
   isRetryableFault,
-  StreamAddress,
   type Streamsy,
   ZERO_OFFSET,
 } from "@streamsy/core";
@@ -413,7 +413,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
 
       if (pending.length > 0)
         for (const item of batch.items)
-          if (StreamAddress.isChange(item) && item.headers.txid !== undefined)
+          if (DurableState.isChange(item) && item.headers.txid !== undefined)
             replica.seen.set(item.headers.txid, stamp);
 
       for (const key of applied.changes)

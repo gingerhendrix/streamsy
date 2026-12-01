@@ -19,14 +19,7 @@ import {
   Schema,
 } from "effect";
 import { SqlClient } from "effect/sql";
-import {
-  DurableState,
-  MemoryStorage,
-  StreamAddress,
-  Streamsy,
-  ZERO_OFFSET,
-  StorageFault,
-} from "@streamsy/core";
+import { DurableState, MemoryStorage, Streamsy, ZERO_OFFSET, StorageFault } from "@streamsy/core";
 import { SqlStorage } from "@streamsy/storage";
 import { BunStorage } from "@streamsy/storage/bun";
 import {
@@ -351,9 +344,9 @@ export const registerStateTableDialects = () => {
               const kept = Array.filter(SHUFFLED, (key) => key !== "Z" && key !== "a");
 
               const synced = yield* append(id, [
-                StreamAddress.snapshotStart(),
+                DurableState.snapshotStart(),
                 ...Array.map(kept, (key, i) => upsert(key, 100 + i)),
-                StreamAddress.snapshotEnd(),
+                DurableState.snapshotEnd(),
               ]);
 
               yield* transaction(table.sync());
@@ -393,7 +386,7 @@ export const registerStateTableDialects = () => {
               expect(new Set(many.rows.keys())).toEqual(new Set(ORDERED.slice(2)));
 
               // An open snapshot keeps the old rows until it ends; a reset clears them.
-              yield* append(id, [StreamAddress.snapshotStart(), upsert("open", 1)]);
+              yield* append(id, [DurableState.snapshotStart(), upsert("open", 1)]);
               yield* Projection.run(table);
               expect((yield* database(id)).heads[0]).toMatchObject({
                 epoch: 2,
@@ -427,11 +420,11 @@ export const registerStateTableDialects = () => {
               yield* create(id);
               yield* append(id, [
                 ...Array.map(SHUFFLED, (key, i) => upsert(key, i)),
-                StreamAddress.reset(),
+                DurableState.reset(),
                 upsert("a", 1),
-                StreamAddress.snapshotStart(),
+                DurableState.snapshotStart(),
                 upsert("b", 2),
-                StreamAddress.snapshotEnd(),
+                DurableState.snapshotEnd(),
                 upsert("😀", 3),
                 DurableState.remove("issue", "b"),
               ]);
@@ -468,7 +461,7 @@ export const registerStateTableDialects = () => {
               yield* Projection.run(table);
               const before = yield* database(id);
               const checkpoint = yield* store.load(table);
-              yield* append(id, [StreamAddress.snapshotStart(), upsert("b", 2), upsert("é", 3)]);
+              yield* append(id, [DurableState.snapshotStart(), upsert("b", 2), upsert("é", 3)]);
 
               const failed = yield* Projection.run(table).pipe(
                 Effect.provideService(CheckpointStore, yield* failingCheckpoints),
@@ -655,11 +648,11 @@ export const registerStateTableDialects = () => {
                 yield* append(id, [upsert("a", 1)]);
                 yield* Projection.run(table);
                 yield* append(id, [
-                  StreamAddress.snapshotStart(),
+                  DurableState.snapshotStart(),
                   upsert("b", 2),
                   upsert("c", 3),
-                  StreamAddress.snapshotEnd(),
-                  StreamAddress.snapshotStart(),
+                  DurableState.snapshotEnd(),
+                  DurableState.snapshotStart(),
                   upsert("😀", 4),
                 ]);
               }).pipe(Effect.provide(first));

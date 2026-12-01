@@ -1,4 +1,4 @@
-import { Streamsy, type StreamAddress } from "@streamsy/core";
+import { type DurableState, type StreamAddress, Streamsy } from "@streamsy/core";
 import { Array, type Effect, Predicate, Record, type Redacted, Schema } from "effect";
 
 export type Json = Schema.Json;
@@ -11,7 +11,7 @@ export type PgRow = Readonly<Record<string, unknown>>;
 
 /** The output declaration's collections. Their schemas need no services. */
 export type Collections = Readonly<
-  Record<string, StreamAddress.Collection<any, any, never, never, any>>
+  Record<string, DurableState.Collection<any, any, never, never, any>>
 >;
 
 /**
@@ -19,7 +19,7 @@ export type Collections = Readonly<
  * services, for example `AppDb.at({})`.
  */
 export type Output<Self, C extends Collections> = StreamAddress.StateAddress<C, never, never> &
-  Streamsy.Address<StreamAddress.CollectionsEvent<C>, Self>;
+  Streamsy.Address<DurableState.CollectionsEvent<C>, Self>;
 
 export interface TableOptions {
   /** `"name"` or `"schema.name"`. Default: `public.<collection>`. */

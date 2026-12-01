@@ -1,6 +1,6 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each test provides its own memory host and fixtures. */
 import { expect, it } from "@effect/vitest";
-import { DurableState, StreamAddress } from "@streamsy/core";
+import { DurableState } from "@streamsy/core";
 import { Array, Deferred, Effect, Fiber, Layer, Option, Stream, String } from "effect";
 import { PgAdmin } from "../src/admin.ts";
 import { CdcOutput, type DataOutput, type SlotRecord } from "../src/output.ts";
@@ -136,7 +136,7 @@ for (const boundary of ["reset", "marker", "reset-ack", "snapshot-start", "page"
                   Effect.tap(() => {
                     const first = items[0];
 
-                    return pause(StreamAddress.isControl(first) ? first.headers.control : "page");
+                    return pause(DurableState.isControl(first) ? first.headers.control : "page");
                   }),
                 ),
             })),
@@ -180,7 +180,7 @@ for (const boundary of ["reset", "marker", "reset-ack", "snapshot-start", "page"
         const state = materialize(items);
         expect([...(state.rows.projects?.values() ?? [])]).toEqual([...fixture.projects]);
         expect([...(state.rows.labels?.values() ?? [])]).toEqual([...fixture.labels]);
-        const controls = Array.filter(items, StreamAddress.isControl);
+        const controls = Array.filter(items, DurableState.isControl);
         expect(Array.filter(controls, (event) => event.headers.control === "reset")).toHaveLength(
           1,
         );

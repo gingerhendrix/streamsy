@@ -1,14 +1,151 @@
-import { Array, Data, Predicate, Record, type Types } from "effect";
-import { isControl, isUpsert } from "./address.ts";
-import type {
-  Collections,
-  CollectionsChange,
-  CollectionsEvent,
-  StateControl,
-  StateHeaders,
-  StateKey,
-  StateAddress,
-} from "./address.ts";
+import { Array, Data, Predicate, Record, Schema, type Types } from "effect";
+import type { StartOffset } from "../protocol/options.ts";
+import { wireChangeCodec, wireControlCodec } from "./state-wire.ts";
+
+/** Omit `offset` and `txid` rather than setting them to `undefined`. */
+export interface EventHeaders {
+  readonly operation: "upsert" | "delete";
+  readonly offset?: string;
+  readonly txid?: string;
+  readonly timestamp?: string;
+  readonly from?: string;
+}
+
+export interface UpsertEvent<A, Type extends string = string> {
+  readonly type: Type;
+  readonly key: string;
+  readonly value: A;
+  readonly headers: EventHeaders & { readonly operation: "upsert" };
+}
+
+export interface DeleteEvent<A, Type extends string = string> {
+  readonly type: Type;
+  readonly key: string;
+  readonly old_value?: A;
+  readonly headers: EventHeaders & { readonly operation: "delete" };
+}
+
+/** A change event consumed by `@durable-streams/state`, narrowed by its `type`. */
+export type ChangeEvent<A, Type extends string = string> =
+  | UpsertEvent<A, Type>
+  | DeleteEvent<A, Type>;
+
+type EncodedChangeEvent<A, Type extends string = string> =
+  | (Omit<UpsertEvent<A, Type>, "headers"> & {
+      readonly headers: Omit<EventHeaders, "operation"> & {
+        readonly operation: "insert" | "update" | "upsert";
+      };
+    })
+  | DeleteEvent<A, Type>;
+
+/** The control signals of the Durable State protocol (STATE-PROTOCOL.md section 4.2). */
+export type ControlName = "snapshot-start" | "snapshot-end" | "reset";
+
+/**
+ * A control message of a Durable State stream. It has no `type` or `key`.
+ * `snapshot-start` and `snapshot-end` mark a run of changes that is a complete
+ * snapshot. `reset` tells a reader to clear its materialized state. Omit
+ * `offset` rather than setting it to `undefined`.
+ */
+export interface Control {
+  readonly headers: {
+    readonly control: ControlName;
+    readonly offset?: string;
+  };
+}
+
+/** One item of a Durable State stream: a change of one collection or a control. */
+export type Event<A, Type extends string = string> = ChangeEvent<A, Type> | Control;
+
+/** The value fields that may serve as a Durable State key. */
+export type Key<A> = {
+  [K in keyof A]-?: A[K] extends string | number ? K : never;
+}[keyof A];
+
+/** One collection of a Durable State stream: its value schema and the value field used as the key. */
+export interface Collection<A, I, RD, RE, KeyField extends Key<A> = Key<A>> {
+  readonly schema: Schema.Codec<A, I, RD, RE>;
+  readonly key: KeyField;
+}
+
+/** Collections keyed by the `type` that names them on the wire. */
+export type Collections = Record<string, Collection<any, any, any, any, any>>;
+
+/**
+ * Each `key` must name a string or number field of its own collection's value.
+ * A mismatch reports on the `key` property of the offending collection.
+ */
+export type ValidCollections<C extends Collections> = {
+  readonly [K in keyof C]: C[K]["key"] extends Key<C[K]["schema"]["Type"]>
+    ? C[K]
+    : { readonly key: Key<C[K]["schema"]["Type"]> };
+};
+
+/** The union of change events across every collection, discriminated by `type`. */
+export type CollectionsChange<C extends Collections> = {
+  [K in keyof C & string]: ChangeEvent<C[K]["schema"]["Type"], K>;
+}[keyof C & string];
+
+export type CollectionsEncodedChange<C extends Collections> = {
+  [K in keyof C & string]: EncodedChangeEvent<C[K]["schema"]["Encoded"], K>;
+}[keyof C & string];
+
+/** The items of a State address: the change events of its collections, plus controls. */
+export type CollectionsEvent<C extends Collections> = CollectionsChange<C> | Control;
+
+export type CollectionsEncodedEvent<C extends Collections> = CollectionsEncodedChange<C> | Control;
+
+export type CollectionsDecodingServices<C extends Collections> =
+  C[keyof C]["schema"]["DecodingServices"];
+
+export type CollectionsEncodingServices<C extends Collections> =
+  C[keyof C]["schema"]["EncodingServices"];
+
+/**
+ * A codec for the upsert and delete change events of one collection.
+ * `StreamAddress.state` composes one of these per collection. Omit optional
+ * headers instead of setting them to `undefined`.
+ */
+export function changeCodec<A, I, RD, RE, const Type extends string>(options: {
+  readonly schema: Schema.Codec<A, I, RD, RE>;
+  readonly type: Type;
+}): Schema.Codec<ChangeEvent<A, Type>, EncodedChangeEvent<I, Type>, RD, RE> {
+  return wireChangeCodec(Schema.Literal(options.type), options.schema, options.type);
+}
+
+/** The codec for a State control message. It needs no services. */
+export const controlCodec: Schema.Codec<Control> = wireControlCodec;
+
+/** True for a control message. A change has `headers.operation` and no `headers.control`. */
+export const isControl = <E extends Event<unknown>>(event: E): event is Extract<E, Control> =>
+  Predicate.hasProperty(event.headers, "control");
+
+/** True for an upsert or delete change. */
+export const isChange = <E extends Event<unknown>>(event: E): event is Exclude<E, Control> =>
+  !isControl(event);
+
+/** True for an upsert change, with its value available. */
+export const isUpsert = <E extends Event<unknown>>(
+  event: E,
+): event is Extract<E, UpsertEvent<unknown>> =>
+  isChange(event) && event.headers.operation === "upsert";
+
+const makeControl = (name: ControlName, options: { readonly offset?: StartOffset }): Control => ({
+  headers:
+    options.offset === undefined ? { control: name } : { control: name, offset: options.offset },
+});
+
+/** A `reset` control. A reader should clear its materialized state and apply what follows. */
+export const reset = (options: { readonly offset?: StartOffset } = {}): Control =>
+  makeControl("reset", options);
+
+/** A `snapshot-start` control. The changes up to `snapshot-end` form a complete snapshot. */
+export const snapshotStart = (options: { readonly offset?: StartOffset } = {}): Control =>
+  makeControl("snapshot-start", options);
+
+/** A `snapshot-end` control. It closes the snapshot that `snapshot-start` opened. */
+export const snapshotEnd = (options: { readonly offset?: StartOffset } = {}): Control =>
+  makeControl("snapshot-end", options);
 
 export interface ChangeHeaders {
   readonly txid?: string;
@@ -49,9 +186,9 @@ export type Change<C extends Collections> = {
 
 /**
  * One entry for `changes`: a pending change, or a State control such as
- * `StreamAddress.reset()`.
+ * `DurableState.reset()`.
  */
-export type Entry<C extends Collections> = Change<C> | StateControl;
+export type Entry<C extends Collections> = Change<C> | Control;
 
 const isOperation = <C extends Collections>(entry: Entry<C>): entry is Change<C> =>
   Predicate.isTagged(entry, "Upsert") || Predicate.isTagged(entry, "Delete");
@@ -77,26 +214,26 @@ export const remove = <const Type extends string, A = never>(
 const keyOf = (raw: string | number | null | undefined): string =>
   raw === null || raw === undefined ? "" : String(raw);
 
-/** Read the key field of a value. `StateKey` limits the field to strings and numbers. */
-const readKey = <A>(field: StateKey<A>, value: A): string => String(value[field] ?? "");
+/** Read the key field of a value. `Key` limits the field to strings and numbers. */
+const readKey = <A>(field: Key<A>, value: A): string => String(value[field] ?? "");
 
 /**
  * Stamp Durable State changes with their key and headers. With an `offset`, each
  * change gets that offset and a default txid of `<offset>:<index>`. A control
  * entry passes through. It gets the `offset` only when it has none of its own.
  */
-export function changes<C extends Collections, RD, RE>(
-  address: StateAddress<C, RD, RE>,
+export function changes<C extends Collections>(
+  source: { readonly collections: C },
   options: { readonly offset?: string },
   entries: Array.NonEmptyReadonlyArray<Entry<C>>,
 ): Array.NonEmptyReadonlyArray<CollectionsEvent<C>>;
-export function changes<C extends Collections, RD, RE>(
-  address: StateAddress<C, RD, RE>,
+export function changes<C extends Collections>(
+  source: { readonly collections: C },
   options: { readonly offset?: string },
   entries: ReadonlyArray<Entry<C>>,
 ): ReadonlyArray<CollectionsEvent<C>>;
-export function changes<C extends Collections, RD, RE>(
-  address: StateAddress<C, RD, RE>,
+export function changes<C extends Collections>(
+  source: { readonly collections: C },
   options: { readonly offset?: string },
   entries: ReadonlyArray<Entry<C>>,
 ): ReadonlyArray<CollectionsEvent<C>> {
@@ -104,7 +241,7 @@ export function changes<C extends Collections, RD, RE>(
 
   return Array.map(entries, (entry, index): CollectionsEvent<C> =>
     isOperation(entry)
-      ? stampChange(address.collections, entry, offset, index)
+      ? stampChange(source.collections, entry, offset, index)
       : stampControl(entry, offset),
   );
 }
@@ -122,7 +259,7 @@ const stampChange = <C extends Collections>(
   // value cannot replace `offset` and an explicit `undefined` cannot drop `txid`.
   const override = entry.headers ?? {};
   const txid = override.txid ?? (offset === undefined ? undefined : `${offset}:${index}`);
-  const headers: Types.Mutable<Omit<StateHeaders, "operation">> = {};
+  const headers: Types.Mutable<Omit<EventHeaders, "operation">> = {};
 
   if (offset !== undefined) headers.offset = offset;
 
@@ -155,7 +292,7 @@ const stampChange = <C extends Collections>(
       };
 };
 
-const stampControl = (entry: StateControl, offset: string | undefined): StateControl =>
+const stampControl = (entry: Control, offset: string | undefined): Control =>
   offset === undefined || entry.headers.offset !== undefined
     ? entry
     : { headers: { control: entry.headers.control, offset } };

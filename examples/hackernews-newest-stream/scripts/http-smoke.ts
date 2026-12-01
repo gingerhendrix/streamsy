@@ -1,5 +1,5 @@
 import { BunHttpServer, BunRuntime, BunServices } from "@effect/platform-bun";
-import { StreamAddress } from "@streamsy/core";
+import { DurableState } from "@streamsy/core";
 import { spawnServer } from "@streamsy/test-support/server";
 import {
   Array,
@@ -107,7 +107,7 @@ const fixtureApp = Effect.gen(function* () {
   return HttpServerResponse.text("not found", { status: 404 });
 });
 
-const StoryChange = StreamAddress.stateChange({
+const StoryChange = DurableState.changeCodec({
   type: "hn-story",
   schema: storiesAddress.collections["hn-story"].schema,
 });
@@ -115,7 +115,7 @@ const StoryChange = StreamAddress.stateChange({
 const StoryEvents = Schema.Array(StoryChange);
 
 /** A served State page may also hold controls. The checks below count changes only. */
-const StoryItems = Schema.Array(Schema.Union([StoryChange, StreamAddress.stateControl]));
+const StoryItems = Schema.Array(Schema.Union([StoryChange, DurableState.controlCodec]));
 
 const smoke = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -175,7 +175,7 @@ const smoke = Effect.gen(function* () {
 
     const items = yield* HttpClientResponse.schemaBodyJson(StoryItems)(response);
 
-    return Array.filter(items, StreamAddress.isChange);
+    return Array.filter(items, DurableState.isChange);
   });
 
   const poll = Effect.gen(function* () {

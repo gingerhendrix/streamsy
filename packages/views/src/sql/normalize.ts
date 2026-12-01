@@ -1,5 +1,5 @@
 import { Array as Arr, Effect, Predicate, Record, Schema } from "effect";
-import { StreamAddress } from "@streamsy/core";
+import { DurableState } from "@streamsy/core";
 import { encodeRowKey } from "../runtime/key.ts";
 import { type DataFault } from "./data-fault.ts";
 import type { StateChange } from "./engine.ts";
@@ -74,7 +74,7 @@ export const normalize = Effect.fn("View.normalize")(function* (
   relation: string,
   collection: string,
   fault: DataFault,
-  events: readonly StreamAddress.CollectionsEvent<StreamAddress.Collections>[],
+  events: readonly DurableState.CollectionsEvent<DurableState.Collections>[],
   snapshotOpen: boolean,
 ) {
   const pending = new Map<string, StateChange>();
@@ -103,7 +103,7 @@ export const normalize = Effect.fn("View.normalize")(function* (
   });
 
   for (const event of events) {
-    if (StreamAddress.isControl(event)) {
+    if (DurableState.isControl(event)) {
       if (event.headers.control === "reset") {
         for (const key of yield* keys) pending.set(key, { kind: "delete", sourceId, key });
         yield* close;
@@ -124,7 +124,7 @@ export const normalize = Effect.fn("View.normalize")(function* (
     if (event.type !== collection) continue;
     const key = event.key;
 
-    if (StreamAddress.isUpsert(event)) {
+    if (DurableState.isUpsert(event)) {
       const value = yield* Schema.decodeUnknownEffect(Schema.JsonObject)(
         omitUndefinedMembers(event.value),
       ).pipe(Effect.mapError((error) => fault(key, error.message)));

@@ -258,7 +258,7 @@ export interface ListOptions {
 type ReadError = SqlError.SqlError;
 
 /** A State stream bound to its params: a bound projection, plus the row reads and `sync`. */
-export interface Bound<C extends StreamAddress.Collections, R> {
+export interface Bound<C extends DurableState.Collections, R> {
   readonly id: string;
   readonly generation: number;
   readonly params: Record<string, string>;
@@ -315,7 +315,7 @@ export interface Bound<C extends StreamAddress.Collections, R> {
 /** The declaration of a State table. Runners and `attach` take it like any declaration. */
 export interface Declaration<
   Codecs extends StreamRoute.ParamCodecs,
-  C extends StreamAddress.Collections,
+  C extends DurableState.Collections,
   R,
 > extends Omit<ProjectionDeclaration<Codecs, Bound<C, R>>, "inputs" | "parse"> {
   readonly inputs: { readonly state: State<Codecs, C, R> };
@@ -325,7 +325,7 @@ export interface Declaration<
 /** A `Streamsy.state` class with param codecs `Codecs` and collections `C`, served by `R`. */
 type State<
   Codecs extends StreamRoute.ParamCodecs,
-  C extends StreamAddress.Collections,
+  C extends DurableState.Collections,
   R,
 > = StreamRoute.StateRoute<StreamRoute.Params<Codecs>, C> &
   Streamsy.Any & {
@@ -334,14 +334,14 @@ type State<
       params: StreamRoute.Params<Codecs>,
     ) => StreamAddress.StateAddress<C> &
       Streamsy.Address<
-        StreamAddress.CollectionsEvent<C>,
+        DurableState.CollectionsEvent<C>,
         R,
-        StreamAddress.CollectionsDecodingServices<C>,
-        StreamAddress.CollectionsEncodingServices<C>
+        DurableState.CollectionsDecodingServices<C>,
+        DurableState.CollectionsEncodingServices<C>
       >;
   };
 
-const reads = <C extends StreamAddress.Collections>(
+const reads = <C extends DurableState.Collections>(
   id: string,
   collections: C,
 ): Pick<Bound<C, never>, "get" | "getMany" | "list" | "offset"> => {
@@ -439,7 +439,7 @@ const TableCollections = Symbol.for("@streamsy/projection/internal/StateTableCol
 /** A State stream's declaration, kept current by the ordinary projection runners. */
 export function define<
   Codecs extends StreamRoute.ParamCodecs,
-  C extends StreamAddress.Collections,
+  C extends DurableState.Collections,
   R,
   W extends FrontierStream | undefined = undefined,
 >(
@@ -510,7 +510,7 @@ const clearIndex = (id: string) =>
 
 /** Delete cached rows and their applied offset, even if the State stream has been removed. */
 export const clear = Effect.fn("StateTable.clear")(function* <
-  C extends StreamAddress.Collections,
+  C extends DurableState.Collections,
   R,
 >(table: Bound<C, R>) {
   const tx = yield* Transaction;
@@ -520,7 +520,7 @@ export const clear = Effect.fn("StateTable.clear")(function* <
 
 /** Discard the index and replay the State stream atomically, retaining the binding checkpoint. */
 export const rebuild = Effect.fn("StateTable.rebuild")(function* <
-  C extends StreamAddress.Collections,
+  C extends DurableState.Collections,
   R,
 >(table: Bound<C, R>) {
   const tx = yield* Transaction;
@@ -530,7 +530,7 @@ export const rebuild = Effect.fn("StateTable.rebuild")(function* <
 
 /** Append a reset to the State stream. The next table run applies it. */
 export const reset = Effect.fn("StateTable.reset")(function* <
-  C extends StreamAddress.Collections,
+  C extends DurableState.Collections,
   R,
 >(table: Bound<C, R>) {
   const address = table.inputs.state;
@@ -538,13 +538,13 @@ export const reset = Effect.fn("StateTable.reset")(function* <
   // The table's input codec is raw JSON; a control-only State address uses core's encoder.
   const state = StreamAddress.state(address.id, { collections: {} });
 
-  return yield* Streams.append(state, [StreamAddress.reset()]).pipe(
+  return yield* Streams.append(state, [DurableState.reset()]).pipe(
     Effect.provideService(StreamsWriter, wire),
   );
 });
 
 /** The rows of one State stream as one unit sees them, and the changes the unit makes. */
-export interface UnitRows<C extends StreamAddress.Collections> {
+export interface UnitRows<C extends DurableState.Collections> {
   /** Read the stored rows of these keys into the unit, 50 keys for each query. */
   readonly load: (
     collection: keyof C & string,
@@ -591,7 +591,7 @@ const unitFault = (reason: ProjectionFaultReason) =>
 /** The unit's map key for one row. */
 const rowId = (collection: string, key: string) => `${collection}\u0000${key}`;
 
-const isBoundTable = <C extends StreamAddress.Collections, R>(
+const isBoundTable = <C extends DurableState.Collections, R>(
   table: Bound<C, R>,
 ): table is Bound<C, R> & { readonly [TableCollections]: C } =>
   Predicate.hasProperty(table, TableCollections);
@@ -600,7 +600,7 @@ const isBoundTable = <C extends StreamAddress.Collections, R>(
  * Create a missing unwrapped output, call `sync`, and open the unit's rows. Call it once
  * for each unit, inside a `Commit.transaction` handler, and return `changes()`.
  */
-export const unit = Effect.fn("StateTable.unit")(function* <C extends StreamAddress.Collections, R>(
+export const unit = Effect.fn("StateTable.unit")(function* <C extends DurableState.Collections, R>(
   table: Bound<C, R>,
 ) {
   // The compiler accepts only bound tables, so a hand-built one is a defect.

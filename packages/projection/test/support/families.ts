@@ -1,6 +1,6 @@
 import { Protocol } from "@streamsy/core/protocol";
 import { Effect, Layer } from "effect";
-import { Streamsy, StreamAddress } from "@streamsy/core";
+import { type DurableState, StreamAddress, Streamsy } from "@streamsy/core";
 import { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 
 /** Protocol-focused fixtures use one explicit catch-all stream. */
@@ -9,9 +9,9 @@ export const json = <A, I>(
   options: Parameters<typeof StreamAddress.json<A, I, never, never>>[1],
 ) => Object.assign(StreamAddress.json(id, options), { stream: Streamsy.Wildcard });
 
-export const state = <const C extends StreamAddress.Collections>(
+export const state = <const C extends DurableState.Collections>(
   id: string,
-  options: { readonly collections: C & StreamAddress.ValidCollections<C> },
+  options: { readonly collections: C & DurableState.ValidCollections<C> },
 ) => Object.assign(StreamAddress.state(id, options), { stream: Streamsy.Wildcard });
 
 export const bytes = (id: string) => Streamsy.Wildcard.at({ id });

@@ -1,5 +1,5 @@
 import { BunRuntime, BunServices } from "@effect/platform-bun";
-import { DurableState, StreamAddress, ZERO_OFFSET } from "@streamsy/core";
+import { DurableState, ZERO_OFFSET } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
 import { Array, Console, Effect, Layer, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
@@ -21,8 +21,8 @@ import {
 /** The label-counts State page: its changes and any State controls. */
 const LabelCountChanges = Schema.Array(
   Schema.Union([
-    StreamAddress.stateChange({ type: "labelCounts", schema: LabelCountRow }),
-    StreamAddress.stateControl,
+    DurableState.changeCodec({ type: "labelCounts", schema: LabelCountRow }),
+    DurableState.controlCodec,
   ]),
 );
 
@@ -108,7 +108,7 @@ const smoke = Effect.gen(function* () {
         Array.some(
           changes,
           (change) =>
-            StreamAddress.isChange(change) &&
+            DurableState.isChange(change) &&
             change.key === "remove" &&
             change.headers.operation === "delete" &&
             !("old_value" in change),
@@ -118,7 +118,7 @@ const smoke = Effect.gen(function* () {
       const counts = new Map<string, LabelCountRow>();
 
       for (const change of changes) {
-        if (StreamAddress.isControl(change)) {
+        if (DurableState.isControl(change)) {
           if (change.headers.control === "reset") counts.clear();
         } else if ("value" in change) counts.set(change.key, change.value);
         else counts.delete(change.key);

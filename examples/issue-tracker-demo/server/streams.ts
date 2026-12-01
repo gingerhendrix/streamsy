@@ -1,10 +1,4 @@
-import {
-  DurableState,
-  MemoryStorage,
-  Streamsy,
-  type StorageFault,
-  type StreamAddress,
-} from "@streamsy/core";
+import { DurableState, MemoryStorage, Streamsy, type StorageFault } from "@streamsy/core";
 import { BunStorage } from "@streamsy/storage/bun";
 import { type Array, Effect, Layer, Option, Schema } from "effect";
 import { Comment, Issue, Project } from "@streamsy/issue-tracker-demo-contract/state-schema";
@@ -27,7 +21,7 @@ export class Workspaces extends Streamsy.state<Workspaces>()(
 export type WorkspaceChange = DurableState.Change<typeof Workspaces.collections>;
 
 /** One stamped item on a workspace stream: a change or a State control. */
-export type WorkspaceEvent = StreamAddress.CollectionsEvent<typeof Workspaces.collections>;
+export type WorkspaceEvent = DurableState.CollectionsEvent<typeof Workspaces.collections>;
 
 /**
  * Stamp changes for one workspace. The tracker writes its own events, so the

@@ -16,7 +16,7 @@ import type { StartOffset } from "../protocol/options.ts";
 import type { InvalidStreamParams } from "../fault.ts";
 import { Frontier, frontier } from "./frontier.ts";
 import * as Route from "./route.ts";
-import * as StreamAddress from "./address.ts";
+import * as DurableState from "./durable-state.ts";
 import type * as Streams from "./streams.ts";
 import { state, type Api } from "./streamsy.ts";
 
@@ -31,7 +31,7 @@ export const frontierStreamCollections = { stream: frontier } as const;
 export type FrontierStreamCollections = typeof frontierStreamCollections;
 
 /** One item of a frontier stream. */
-export type FrontierEvent = StreamAddress.CollectionsEvent<FrontierStreamCollections>;
+export type FrontierEvent = DurableState.CollectionsEvent<FrontierStreamCollections>;
 
 /**
  * The codec of one frontier stream message: a `stream` change or a State control.
@@ -39,10 +39,10 @@ export type FrontierEvent = StreamAddress.CollectionsEvent<FrontierStreamCollect
  */
 export const FrontierMessage: Schema.Codec<
   FrontierEvent,
-  StreamAddress.CollectionsEncodedEvent<FrontierStreamCollections>
+  DurableState.CollectionsEncodedEvent<FrontierStreamCollections>
 > = Schema.Union([
-  StreamAddress.stateChange({ type: "stream", schema: Frontier }),
-  StreamAddress.stateControl,
+  DurableState.changeCodec({ type: "stream", schema: Frontier }),
+  DurableState.controlCodec,
 ]);
 
 /**
@@ -160,7 +160,7 @@ export function frontierActions(
   };
 
   for (const event of events) {
-    if (StreamAddress.isControl(event)) {
+    if (DurableState.isControl(event)) {
       const control = event.headers.control;
 
       if (control === "reset") {
@@ -184,7 +184,7 @@ export function frontierActions(
     // Re-inserting moves the stream to the end, so items keep write order.
     pending.delete(stream);
 
-    if (!StreamAddress.isUpsert(event)) {
+    if (!DurableState.isUpsert(event)) {
       pending.set(stream, { removed: true, dirty: Option.none() });
       open?.delete(stream);
       continue;
@@ -246,13 +246,13 @@ export function followFrontier<Self, P>(
 }
 
 /** A State class: a service key that also lists its collections. */
-export type FrontierSource<Self, P, C extends StreamAddress.Collections> = Context.Key<
+export type FrontierSource<Self, P, C extends DurableState.Collections> = Context.Key<
   Self,
-  Api<P, StreamAddress.CollectionsEvent<C>>
+  Api<P, DurableState.CollectionsEvent<C>>
 > & { readonly collections: C };
 
 /** The name of the collection declared with `Streamsy.frontier`, found by schema identity. */
-const frontierCollection = (collections: StreamAddress.Collections): string => {
+const frontierCollection = (collections: DurableState.Collections): string => {
   const names = Array.filter(
     Record.keys(collections),
     (name) => collections[name]?.schema === Frontier && collections[name]?.key === "stream",
@@ -276,7 +276,7 @@ const frontierCollection = (collections: StreamAddress.Collections): string => {
  * reused; a new generation needs a new stream or a State reset. Without
  * `options.from`, each call reads the history from the start.
  */
-export const awaitFrontier = <Self, P, C extends StreamAddress.Collections>(
+export const awaitFrontier = <Self, P, C extends DurableState.Collections>(
   declaration: FrontierSource<Self, P, C>,
   params: P,
   target: { readonly stream: string; readonly offset: string },
@@ -296,7 +296,7 @@ export const awaitFrontier = <Self, P, C extends StreamAddress.Collections>(
             const events = Array.filter(
               batch.items,
               (event): event is FrontierEvent =>
-                StreamAddress.isControl(event) || event.type === type,
+                DurableState.isControl(event) || event.type === type,
             );
 
             const next = frontierActions(events, { cursors: new Map(), snapshot });

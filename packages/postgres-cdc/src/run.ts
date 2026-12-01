@@ -1,5 +1,5 @@
 import { PgClient } from "@effect/sql-pg";
-import { DurableState, isRetryableFault, StreamAddress } from "@streamsy/core";
+import { DurableState, isRetryableFault } from "@streamsy/core";
 import {
   Array,
   Clock,
@@ -123,7 +123,7 @@ export const pass = Effect.fn("PostgresCdc.pass")(function* (resolved: Resolved,
         const start = encodePosition({ generation, lsn: snapshot.lsn, phase: 0 });
         yield* data.append(
           start,
-          DurableState.changes(data.address, { offset: start }, [StreamAddress.snapshotStart()]),
+          DurableState.changes(data.address, { offset: start }, [DurableState.snapshotStart()]),
         );
         let page = 0;
         yield* snapshots.copy(
@@ -164,8 +164,8 @@ export const pass = Effect.fn("PostgresCdc.pass")(function* (resolved: Resolved,
 
         // The frontier row closes the snapshot in the same append as snapshot-end.
         const closing: Array.NonEmptyReadonlyArray<DurableState.Entry<Collections>> = frontier
-          ? [frontierRow(frontier, snapshot.lsn), StreamAddress.snapshotEnd()]
-          : [StreamAddress.snapshotEnd()];
+          ? [frontierRow(frontier, snapshot.lsn), DurableState.snapshotEnd()]
+          : [DurableState.snapshotEnd()];
 
         yield* data.append(end, DurableState.changes(data.address, { offset: end }, closing));
         yield* sink((status) => ({ ...status, lsn: Option.some(lsnHex(snapshot.lsn)) }));

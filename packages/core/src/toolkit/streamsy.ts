@@ -17,6 +17,7 @@ import type {
 import { templatesOverlap } from "./route-internal.ts";
 import * as Route from "./route.ts";
 import * as StreamAddress from "./address.ts";
+import * as DurableState from "./durable-state.ts";
 import * as Streams from "./streams.ts";
 
 /** The protocol wires that `bind` gives each declaration. */
@@ -301,14 +302,14 @@ export type StateClass<
   Name extends string,
   T extends string,
   C extends Route.ParamCodecs,
-  Collections extends StreamAddress.Collections,
+  Collections extends DurableState.Collections,
 > = Class<
   Self,
   Name,
   Route.Params<C>,
-  StreamAddress.CollectionsEvent<Collections>,
-  StreamAddress.CollectionsDecodingServices<Collections>,
-  StreamAddress.CollectionsEncodingServices<Collections>,
+  DurableState.CollectionsEvent<Collections>,
+  DurableState.CollectionsDecodingServices<Collections>,
+  DurableState.CollectionsEncodingServices<Collections>,
   ReturnType<typeof Route.state<T, C, Collections>>
 >;
 
@@ -318,7 +319,7 @@ export const state =
     const Name extends string,
     const T extends string,
     C extends Route.ParamCodecs,
-    const Collections extends StreamAddress.Collections,
+    const Collections extends DurableState.Collections,
   >(
     name: Name,
     ...args: Parameters<typeof Route.state<T, C, Collections>>

@@ -1,4 +1,4 @@
-import { StreamAddress } from "@streamsy/core";
+import { DurableState } from "@streamsy/core";
 import { Array, Effect, Schema } from "effect";
 import type { FileValue } from "../server/domain.ts";
 import {
@@ -135,7 +135,7 @@ export const puller = (context: SyncContext, { observe, install }: Install) => {
     const last = new Map<string, FileChange>();
 
     for (const change of rows) {
-      if (StreamAddress.isControl(change) || ignoredPath(change.key)) continue;
+      if (DurableState.isControl(change) || ignoredPath(change.key)) continue;
       last.delete(change.key);
       last.set(change.key, change);
     }

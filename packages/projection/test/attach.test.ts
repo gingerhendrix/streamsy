@@ -1,7 +1,7 @@
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Array, Deferred, Effect, Layer, Option, Schedule, Schema } from "effect";
-import { StreamAddress, Streamsy } from "@streamsy/core";
+import { DurableState, Streamsy } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import { Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
 import { TestClock } from "effect/testing";
@@ -58,7 +58,7 @@ const rows = Effect.gen(function* () {
   const { items } = yield* (yield* Frontier).collect({});
 
   return Array.flatMap(items, (item) =>
-    StreamAddress.isChange(item) ? [[item.headers.operation, item.key] as const] : [],
+    DurableState.isChange(item) ? [[item.headers.operation, item.key] as const] : [],
   );
 }).pipe(Effect.catchTag("StreamNotFound", () => Effect.succeed([])));
 

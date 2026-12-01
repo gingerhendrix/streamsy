@@ -13,7 +13,7 @@ const stories = StreamAddress.state("stories", {
 
 const Wire = Schema.fromJsonString(Schema.Unknown);
 
-const wire = (item: StreamAddress.CollectionsEvent<typeof stories.collections>) =>
+const wire = (item: DurableState.CollectionsEvent<typeof stories.collections>) =>
   Schema.decodeSync(Wire)(
     Schema.decodeUnknownSync(Schema.String)(Schema.encodeSync(stories.codec)(item)),
   );
@@ -32,13 +32,13 @@ baseIt("decodes and encodes each State control with and without an offset", () =
 });
 
 baseIt("builds each control with the constructors", () => {
-  expect(StreamAddress.reset()).toEqual({ headers: { control: "reset" } });
-  expect(StreamAddress.snapshotStart({ offset: Offset.make("9") })).toEqual({
+  expect(DurableState.reset()).toEqual({ headers: { control: "reset" } });
+  expect(DurableState.snapshotStart({ offset: Offset.make("9") })).toEqual({
     headers: { control: "snapshot-start", offset: "9" },
   });
-  expect(StreamAddress.snapshotEnd()).toEqual({ headers: { control: "snapshot-end" } });
+  expect(DurableState.snapshotEnd()).toEqual({ headers: { control: "snapshot-end" } });
   // An explicit `undefined` offset is omitted, so the wire has no `offset` key.
-  expect(StreamAddress.reset({ offset: undefined })).toStrictEqual({
+  expect(DurableState.reset({ offset: undefined })).toStrictEqual({
     headers: { control: "reset" },
   });
 });
@@ -54,23 +54,23 @@ baseIt("rejects a message with an unknown or missing control name", () => {
 });
 
 baseIt("tells controls and changes apart", () => {
-  const items: ReadonlyArray<StreamAddress.CollectionsEvent<typeof stories.collections>> = [
-    StreamAddress.reset(),
+  const items: ReadonlyArray<DurableState.CollectionsEvent<typeof stories.collections>> = [
+    DurableState.reset(),
     { type: "story", key: "1", value: { id: 1, title: "a" }, headers: { operation: "upsert" } },
     { type: "story", key: "1", headers: { operation: "delete" } },
-    StreamAddress.snapshotEnd(),
+    DurableState.snapshotEnd(),
   ];
 
-  expect(Array.map(items, StreamAddress.isControl)).toEqual([true, false, false, true]);
-  expect(Array.map(items, StreamAddress.isChange)).toEqual([false, true, true, false]);
-  expect(Array.map(items, StreamAddress.isUpsert)).toEqual([false, true, false, false]);
+  expect(Array.map(items, DurableState.isControl)).toEqual([true, false, false, true]);
+  expect(Array.map(items, DurableState.isChange)).toEqual([false, true, true, false]);
+  expect(Array.map(items, DurableState.isUpsert)).toEqual([false, true, false, false]);
 });
 
 baseIt("passes controls through DurableState.changes and stamps a missing offset", () => {
   const events = DurableState.changes(stories, { offset: "source:3" }, [
-    StreamAddress.reset(),
+    DurableState.reset(),
     DurableState.upsert("story", { id: 1, title: "a" }),
-    StreamAddress.snapshotStart({ offset: Offset.make("own") }),
+    DurableState.snapshotStart({ offset: Offset.make("own") }),
     DurableState.remove("story", 2),
   ]);
 
@@ -90,7 +90,7 @@ baseIt("passes controls through DurableState.changes and stamps a missing offset
     },
   ]);
 
-  const reset = StreamAddress.reset();
+  const reset = DurableState.reset();
   expect(DurableState.changes(stories, {}, [reset])[0]).toBe(reset);
 });
 
@@ -98,10 +98,10 @@ layer(MemoryStorage.layerProtocol())((it) => {
   it.effect("a typed append writes a mixed batch of changes and controls", () =>
     Effect.gen(function* () {
       const batch = DurableState.changes(stories, {}, [
-        StreamAddress.reset(),
-        StreamAddress.snapshotStart(),
+        DurableState.reset(),
+        DurableState.snapshotStart(),
         DurableState.upsert("story", { id: 1, title: "a" }),
-        StreamAddress.snapshotEnd(),
+        DurableState.snapshotEnd(),
         DurableState.remove("story", 1),
       ]);
 
@@ -151,7 +151,7 @@ layer(MemoryStorage.layerProtocol())((it) => {
 
       // A reader that folds the stream clears its rows at the reset.
       const rows = Array.reduce(items, new Map<string, string>(), (acc, item) => {
-        if (StreamAddress.isControl(item)) {
+        if (DurableState.isControl(item)) {
           if (item.headers.control === "reset") acc.clear();
         } else if ("value" in item) acc.set(item.key, item.value.title);
         else acc.delete(item.key);

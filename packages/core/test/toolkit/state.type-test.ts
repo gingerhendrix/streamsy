@@ -66,26 +66,23 @@ export type FrontierChecks = [
   Assert<Same<typeof Report.collections.reflected.key, "stream">>,
   Assert<
     Same<
-      StreamAddress.CollectionsChange<typeof Report.collections>,
-      StreamAddress.StateChange<Streamsy.Frontier, "reflected">
+      DurableState.CollectionsChange<typeof Report.collections>,
+      DurableState.ChangeEvent<Streamsy.Frontier, "reflected">
     >
   >,
 ];
 
 export type ItemChecks = [
-  Assert<Same<Item, StreamAddress.CollectionsEvent<typeof workspace.collections>>>,
+  Assert<Same<Item, DurableState.CollectionsEvent<typeof workspace.collections>>>,
   Assert<
-    Same<
-      Item,
-      StreamAddress.CollectionsChange<typeof workspace.collections> | StreamAddress.StateControl
-    >
+    Same<Item, DurableState.CollectionsChange<typeof workspace.collections> | DurableState.Control>
   >,
-  Assert<Same<Extract<Item, StreamAddress.StateControl>, StreamAddress.StateControl>>,
+  Assert<Same<Extract<Item, DurableState.Control>, DurableState.Control>>,
 ];
 
 export const describe = (item: Item): string => {
-  if (StreamAddress.isControl(item)) {
-    const control: StreamAddress.StateControlName = item.headers.control;
+  if (DurableState.isControl(item)) {
+    const control: DurableState.ControlName = item.headers.control;
 
     // @ts-expect-error a control has no collection type
     const missing: unknown = item.type;
@@ -101,7 +98,7 @@ export const describe = (item: Item): string => {
 };
 
 export const changesOnly = (items: ReadonlyArray<Item>) => {
-  const changes = Array.filter(items, StreamAddress.isChange);
+  const changes = Array.filter(items, DurableState.isChange);
   const first: "entry" | "note" | undefined = changes[0]?.type;
 
   return first;
@@ -112,20 +109,20 @@ declare const item: Item;
 // @ts-expect-error a change needs its `type` narrowed away from controls first
 export const unnarrowed = item.key;
 
-const mixed: ReadonlyArray<StreamAddress.CollectionsEvent<typeof workspace.collections>> =
+const mixed: ReadonlyArray<DurableState.CollectionsEvent<typeof workspace.collections>> =
   DurableState.changes(workspace, { offset: "0" }, [
-    StreamAddress.reset(),
+    DurableState.reset(),
     DurableState.upsert("note", { noteId: 3, text: "v" }),
-    StreamAddress.snapshotStart({ offset: Offset.make("0") }),
-    StreamAddress.snapshotEnd(),
+    DurableState.snapshotStart({ offset: Offset.make("0") }),
+    DurableState.snapshotEnd(),
   ]);
 
 export const entries: ReadonlyArray<DurableState.Entry<typeof workspace.collections>> = [
-  StreamAddress.reset(),
+  DurableState.reset(),
   DurableState.remove("entry", "a"),
 ];
 
 export { mixed };
 
 // @ts-expect-error a control name must be one of the three protocol controls
-export const truncate: StreamAddress.StateControl = { headers: { control: "truncate" } };
+export const truncate: DurableState.Control = { headers: { control: "truncate" } };

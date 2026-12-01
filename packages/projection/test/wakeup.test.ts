@@ -1,7 +1,7 @@
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Array, Effect, Exit, Layer, Option, Schema, Scope } from "effect";
-import { MemoryStorage, Storage, StreamAddress, Streamsy } from "@streamsy/core";
+import { DurableState, MemoryStorage, Storage, Streamsy } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import type { Wakeup } from "@streamsy/serve/cloudflare";
 import { Projection, ProjectionWakeup } from "@streamsy/projection";
@@ -40,7 +40,7 @@ const ops = Effect.gen(function* () {
   const { items } = yield* (yield* UserFrontier).collect({ user: "ann" });
 
   return Array.flatMap(items, (item) =>
-    StreamAddress.isChange(item) ? [item.headers.operation] : [],
+    DurableState.isChange(item) ? [item.headers.operation] : [],
   );
 });
 

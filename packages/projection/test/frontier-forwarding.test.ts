@@ -1,6 +1,6 @@
 import { expect, layer } from "@effect/vitest";
 import { Effect, Schema } from "effect";
-import { DurableState, StreamAddress, Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import { DurableState, Streamsy, ZERO_OFFSET } from "@streamsy/core";
 import { Streams } from "@streamsy/core/protocol";
 import { Commit, Projection } from "@streamsy/projection";
 import { memoryHost } from "./support/memory-host.ts";
@@ -52,11 +52,11 @@ const second = Projection.emit({
   commit: Commit.producer,
   frontier: true,
   emit: ({ item }) => {
-    if (StreamAddress.isControl(item) || item.type !== "row") return {};
+    if (DurableState.isControl(item) || item.type !== "row") return {};
 
     return {
       view: [
-        StreamAddress.isUpsert(item)
+        DurableState.isUpsert(item)
           ? DurableState.upsert("view", { id: item.value.id, score: item.value.score * 2 })
           : DurableState.remove("view", item.key),
       ],
@@ -114,7 +114,7 @@ layer(Family.withFamilies(memoryHost()))((it) => {
       for (const item of items) {
         folded = DurableState.materialize(folded, [item]);
 
-        if (!StreamAddress.isUpsert(item) || item.type !== "position") continue;
+        if (!DurableState.isUpsert(item) || item.type !== "position") continue;
         const { stream, offset } = item.value;
 
         if (stream !== events.id) continue;

@@ -14,14 +14,14 @@ import {
 import {
   CommitBoundary,
   DecodeFault,
+  DurableState,
   type InvalidReadRequest,
-  StreamsyOffset,
   Storage,
   StorageFault,
-  StreamAddress,
   StreamId,
-  Streamsy,
   type StreamsFault,
+  Streamsy,
+  StreamsyOffset,
   ZERO_OFFSET,
 } from "@streamsy/core";
 import type { Reader } from "@streamsy/core/protocol";
@@ -222,11 +222,11 @@ export const triggersOf = <B>(
                         );
 
                         // Deletes request cleanup too (Projection.frontier emits them for removed sources).
-                        if (!StreamAddress.isChange(event)) continue;
+                        if (!DurableState.isChange(event)) continue;
 
                         const binding = match(
                           StreamId.make(
-                            StreamAddress.isUpsert(event) ? event.value.stream : event.key,
+                            DurableState.isUpsert(event) ? event.value.stream : event.key,
                           ),
                         );
 
@@ -349,11 +349,11 @@ export const triggersOf = <B>(
                         ),
                       );
 
-                      if (!StreamAddress.isChange(event)) continue;
+                      if (!DurableState.isChange(event)) continue;
 
                       const binding = match(
                         StreamId.make(
-                          StreamAddress.isUpsert(event) ? event.value.stream : event.key,
+                          DurableState.isUpsert(event) ? event.value.stream : event.key,
                         ),
                       );
 

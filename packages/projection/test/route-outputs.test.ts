@@ -1,7 +1,7 @@
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Array, Cause, Effect, Exit, Schema, Stream } from "effect";
-import { DurableState, Offset, StreamAddress, Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import { DurableState, Offset, Streamsy, ZERO_OFFSET } from "@streamsy/core";
 import { Commit, Projection } from "@streamsy/projection";
 import { layerSqlite } from "./support/sqlite.ts";
 import { memoryHost } from "./support/memory-host.ts";
@@ -91,10 +91,10 @@ for (const commit of [Commit.transaction, Commit.producer]) {
           commit,
           emit: ({ item }) => ({
             board: [
-              StreamAddress.reset(),
-              StreamAddress.snapshotStart(),
+              DurableState.reset(),
+              DurableState.snapshotStart(),
               DurableState.upsert("count", { number: item, total: item }),
-              StreamAddress.snapshotEnd({ offset: Offset.make("own") }),
+              DurableState.snapshotEnd({ offset: Offset.make("own") }),
             ],
           }),
         });

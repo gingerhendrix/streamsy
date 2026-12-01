@@ -1,4 +1,4 @@
-import type { StreamAddress } from "@streamsy/core";
+import type { DurableState } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import type { Input } from "@streamsy/views";
 import type { Effect, Schema } from "effect";
@@ -15,7 +15,7 @@ export interface CollectionTx<Row> {
   readonly delete: (key: string) => void;
 }
 
-export type Collections<C extends StreamAddress.Collections> = {
+export type Collections<C extends DurableState.Collections> = {
   readonly [K in keyof C]: CollectionTx<C[K]["schema"]["Type"]>;
 };
 

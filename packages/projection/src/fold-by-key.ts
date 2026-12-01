@@ -1,11 +1,12 @@
 import { Array, Effect, Option, Predicate } from "effect";
 import {
-  EncodeFault,
   type AppendError,
   type CreateError,
+  type DurableState,
+  EncodeFault,
   type StreamAddress,
-  type Streamsy,
   type StreamsFault,
+  type Streamsy,
 } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import type { InputMap, ItemOf, Slices } from "./batch.ts";
@@ -32,12 +33,12 @@ export const remove = Symbol("@streamsy/projection/FoldByKey.remove");
 
 export type Remove = typeof remove;
 
-type Output<C extends StreamAddress.Collections, R> = StreamAddress.StateAddress<C> &
+type Output<C extends DurableState.Collections, R> = StreamAddress.StateAddress<C> &
   Streamsy.Address<
-    StreamAddress.CollectionsEvent<C>,
+    DurableState.CollectionsEvent<C>,
     R,
-    StreamAddress.CollectionsDecodingServices<C>,
-    StreamAddress.CollectionsEncodingServices<C>
+    DurableState.CollectionsDecodingServices<C>,
+    DurableState.CollectionsEncodingServices<C>
   >;
 
 /**
@@ -45,7 +46,7 @@ type Output<C extends StreamAddress.Collections, R> = StreamAddress.StateAddress
  * of the table in `outputs`, under the key `O`.
  */
 export type Handler<
-  C extends StreamAddress.Collections,
+  C extends DurableState.Collections,
   O extends string,
   I extends InputMap,
   P,
@@ -62,12 +63,12 @@ export type Handler<
   | R
   | TR
   | StateTableBackend
-  | StreamAddress.CollectionsDecodingServices<C>
-  | StreamAddress.CollectionsEncodingServices<C>
+  | DurableState.CollectionsDecodingServices<C>
+  | DurableState.CollectionsEncodingServices<C>
 >;
 
 interface Spec<
-  C extends StreamAddress.Collections,
+  C extends DurableState.Collections,
   K extends keyof C & string,
   O extends string,
   A,
@@ -86,7 +87,7 @@ interface Spec<
 }
 
 type Expanded<
-  C extends StreamAddress.Collections,
+  C extends DurableState.Collections,
   K extends keyof C & string,
   O extends string,
   I extends InputMap,
@@ -110,7 +111,7 @@ const writeFault = (id: string) => (cause: StreamsFault | CreateError | AppendEr
 const make =
   <
     Codecs extends StreamRoute.ParamCodecs,
-    C extends StreamAddress.Collections,
+    C extends DurableState.Collections,
     TR,
     K extends keyof C & string,
     O extends string,
@@ -264,7 +265,7 @@ const make =
 /** Build a transaction process handler for one collection, grouping records in first-seen order. */
 export function process<
   Codecs extends StreamRoute.ParamCodecs,
-  C extends StreamAddress.Collections,
+  C extends DurableState.Collections,
   TR,
   K extends keyof C & string,
   O extends string,
@@ -279,7 +280,7 @@ export function process<
 ): Handler<C, O, I, P, E, R, TR>;
 export function process<
   Codecs extends StreamRoute.ParamCodecs,
-  C extends StreamAddress.Collections,
+  C extends DurableState.Collections,
   TR,
   K extends keyof C & string,
   O extends string,
@@ -293,7 +294,7 @@ export function process<
 ): Handler<C, O, I, P, E, R, TR>;
 export function process<
   Codecs extends StreamRoute.ParamCodecs,
-  C extends StreamAddress.Collections,
+  C extends DurableState.Collections,
   TR,
   K extends keyof C & string,
   O extends string,

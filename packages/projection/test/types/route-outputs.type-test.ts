@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { DurableState, StreamAddress, Streamsy } from "@streamsy/core";
+import { DurableState, Streamsy } from "@streamsy/core";
 import { Commit, Projection, type Emits } from "@streamsy/projection";
 
 class Numbers extends Streamsy.json<Numbers>()("routes/Numbers", "numbers/:id", {
@@ -56,12 +56,12 @@ export const wrongOld: Emits<typeof outputs> = {
 };
 
 export const control: Emits<typeof outputs> = {
-  board: [StreamAddress.reset(), DurableState.upsert("card", { id: "a", title: "A" })],
+  board: [DurableState.reset(), DurableState.upsert("card", { id: "a", title: "A" })],
 };
 
 export const controlOnJson: Emits<typeof outputs> = {
   // @ts-expect-error a JSON output does not take a State control
-  numbers: [StreamAddress.reset()],
+  numbers: [DurableState.reset()],
 };
 
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;

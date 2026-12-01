@@ -1,4 +1,4 @@
-import { DurableState, StreamAddress } from "@streamsy/core";
+import { DurableState } from "@streamsy/core";
 import { Array, DateTime, Effect, Predicate, Schema, Stream } from "effect";
 import { mapChange, type Change } from "./changes.ts";
 import { PostgresFault, transactionTooLarge, type PostgresCdcError } from "./errors.ts";
@@ -78,7 +78,7 @@ export const consume = Effect.fn("PostgresCdc.consume")(function* (
     // A reset stands alone: the stream has no frontier until the new snapshot ends.
     // Otherwise the frontier row is last, with the default txid, even with no change.
     const entries: ReadonlyArray<DurableState.Entry<Collections>> = truncated
-      ? [StreamAddress.reset()]
+      ? [DurableState.reset()]
       : options.frontier
         ? [...changed, frontierRow(options.frontier, lsn)]
         : changed;

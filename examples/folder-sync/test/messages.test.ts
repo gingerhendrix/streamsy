@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { StreamAddress } from "@streamsy/core";
+import { DurableState } from "@streamsy/core";
 import { Array, Schema } from "effect";
 import { applyFileMessage } from "../server/folder-view.ts";
 import {
@@ -26,11 +26,11 @@ const remove = (key: string): StateMessage<number> => ({
   headers: { operation: "delete" },
 });
 
-const reset: StateMessage<number> = StreamAddress.reset();
+const reset: StateMessage<number> = DurableState.reset();
 
-const snapshotStart: StateMessage<number> = StreamAddress.snapshotStart();
+const snapshotStart: StateMessage<number> = DurableState.snapshotStart();
 
-const snapshotEnd: StateMessage<number> = StreamAddress.snapshotEnd();
+const snapshotEnd: StateMessage<number> = DurableState.snapshotEnd();
 
 test("applyChanges sets, deletes and clears on reset", () => {
   const rows = applyChanges(new Map([["old", 0]]), [upsert("a", 1), upsert("b", 2), remove("a")]);
@@ -54,9 +54,9 @@ test("the folder view skips snapshot markers and clears its files at a reset", (
   const live = { txid: "t", version: 3, parent: 2, hash: "0".repeat(64), size: 1, author: "t" };
   const recent = new Map([["t", { path: "a.md", version: 3, parent: 2, hash: live.hash }]]);
   const view = { last: 3, files: new Map([["a.md", live]]), removed: new Map([["b", 2]]), recent };
-  expect(applyFileMessage(view, StreamAddress.snapshotStart())).toBe(view);
-  expect(applyFileMessage(view, StreamAddress.snapshotEnd())).toBe(view);
-  expect(applyFileMessage(view, StreamAddress.reset())).toEqual({
+  expect(applyFileMessage(view, DurableState.snapshotStart())).toBe(view);
+  expect(applyFileMessage(view, DurableState.snapshotEnd())).toBe(view);
+  expect(applyFileMessage(view, DurableState.reset())).toEqual({
     last: 3,
     files: new Map(),
     removed: new Map(),
@@ -103,7 +103,7 @@ test("FileMessage decodes a file change and each State control, with the offset 
     "0000000000000001_0000000000000000",
   );
   expect(control !== undefined && isReset(control)).toBe(true);
-  expect([start, end]).toEqual([StreamAddress.snapshotStart(), StreamAddress.snapshotEnd()]);
+  expect([start, end]).toEqual([DurableState.snapshotStart(), DurableState.snapshotEnd()]);
 });
 
 test("a tombstone decodes as a file change; isLive and applyFileChanges treat it as a delete", () => {

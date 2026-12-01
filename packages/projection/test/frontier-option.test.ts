@@ -1,6 +1,6 @@
 import { expect, layer } from "@effect/vitest";
 import { Array, Effect, Layer, Schema } from "effect";
-import { DurableState, MemoryStorage, StreamAddress, Streamsy } from "@streamsy/core";
+import { DurableState, MemoryStorage, Streamsy } from "@streamsy/core";
 import { Streams } from "@streamsy/core/protocol";
 import {
   CheckpointStore,
@@ -43,11 +43,11 @@ const frontierRow = (type: string, value: Streamsy.Frontier) => ({
 
 /** The frontier rows of collection `type`, in write order. */
 const values = (
-  items: ReadonlyArray<StreamAddress.StateEvent<unknown>>,
+  items: ReadonlyArray<DurableState.Event<unknown>>,
   type: string,
 ): ReadonlyArray<unknown> =>
   Array.flatMap(items, (item) =>
-    StreamAddress.isUpsert(item) && item.type === type ? [item.value] : [],
+    DurableState.isUpsert(item) && item.type === type ? [item.value] : [],
   );
 
 const host = Family.withFamilies(

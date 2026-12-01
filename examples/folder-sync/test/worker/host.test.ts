@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { StreamAddress } from "@streamsy/core";
+import { DurableState } from "@streamsy/core";
 import { BunServices } from "@effect/platform-bun";
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
@@ -151,7 +151,7 @@ const changes = (url: string, folderId: string) =>
     Effect.flatMap((response) => response.json),
     Effect.flatMap(
       Schema.decodeUnknownEffect(
-        Schema.Array(StreamAddress.stateChange({ type: "file", schema: FileValue })),
+        Schema.Array(DurableState.changeCodec({ type: "file", schema: FileValue })),
       ),
     ),
   );

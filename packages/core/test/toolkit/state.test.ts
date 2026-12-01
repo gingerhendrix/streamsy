@@ -223,7 +223,7 @@ layer(MemoryStorage.layerProtocol())((it) => {
         DurableState.remove("project", "p1"),
       ]);
 
-      const changes = Array.filter(facts, StreamAddress.isChange);
+      const changes = Array.filter(facts, DurableState.isChange);
 
       expect(Array.map(changes, (fact) => [fact.type, fact.key, fact.headers.operation])).toEqual([
         ["project", "p1", "upsert"],
@@ -237,7 +237,7 @@ layer(MemoryStorage.layerProtocol())((it) => {
       const items = yield* Streams.read(workspace).pipe(Batch.items, Stream.runCollect);
       expect(items).toEqual([...facts]);
 
-      const stored = Array.filter(items, StreamAddress.isChange);
+      const stored = Array.filter(items, DurableState.isChange);
 
       const names = Array.flatMap(stored, (item) =>
         item.type === "project" && "value" in item ? [item.value.name] : [],
@@ -269,7 +269,7 @@ layer(MemoryStorage.layerProtocol({ readLimit: 1 }))((it) => {
       yield* Streams.create(writer);
       const skipped = yield* Streams.append(writer, [comment]);
       const visible = yield* Streams.append(writer, [story]);
-      const reset = StreamAddress.reset();
+      const reset = DurableState.reset();
       const end = yield* Streams.append(writer, [reset]);
 
       for (const batches of [Streams.read(reader), Streams.follow(reader).pipe(Stream.take(3))]) {

@@ -1,4 +1,4 @@
-import { Streamsy, type StreamAddress } from "@streamsy/core";
+import { type DurableState, Streamsy } from "@streamsy/core";
 import { Schema } from "effect";
 import { FileValue, FolderId, Identifier } from "./domain.ts";
 
@@ -28,8 +28,8 @@ export class FolderFrontier extends Streamsy.frontierStream<FolderFrontier>()(
   },
 ) {}
 
-export type FileChange = StreamAddress.CollectionsChange<typeof Files.collections>;
+export type FileChange = DurableState.CollectionsChange<typeof Files.collections>;
 
-export type FolderChange = StreamAddress.CollectionsChange<typeof Folders.collections>;
+export type FolderChange = DurableState.CollectionsChange<typeof Folders.collections>;
 
 export const streams = Streamsy.group(Folders, Files, FolderFrontier);

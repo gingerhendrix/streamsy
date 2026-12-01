@@ -2,15 +2,7 @@ import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Array, Effect, Exit, Layer, Option, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
-import {
-  Batch,
-  DurableState,
-  Offset,
-  StreamAddress,
-  Streamsy,
-  ZERO_OFFSET,
-  StorageFault,
-} from "@streamsy/core";
+import { Batch, DurableState, Offset, Streamsy, ZERO_OFFSET, StorageFault } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import { bindingOf } from "../src/runner.ts";
 import { Change, message } from "../src/state-table-message.ts";
@@ -57,7 +49,7 @@ const WorkspaceTable = StateTable.define(Workspace);
 
 const DateTable = StateTable.define(Dates);
 
-type Event = StreamAddress.CollectionsEvent<typeof Workspace.collections>;
+type Event = DurableState.CollectionsEvent<typeof Workspace.collections>;
 
 type Entry = DurableState.Entry<typeof Workspace.collections>;
 
@@ -100,7 +92,7 @@ const history = (seed: number): ReadonlyArray<ReadonlyArray<Entry>> => {
     return random % n;
   };
 
-  const groups: Entry[][] = [[upsert("old", 1)], [StreamAddress.snapshotStart()]];
+  const groups: Entry[][] = [[upsert("old", 1)], [DurableState.snapshotStart()]];
 
   for (let i = 0; i < 100; i += 1) {
     const entries: Entry[] = [];
@@ -111,13 +103,13 @@ const history = (seed: number): ReadonlyArray<ReadonlyArray<Entry>> => {
 
       switch (next(12)) {
         case 0:
-          entries.push(StreamAddress.reset());
+          entries.push(DurableState.reset());
           break;
         case 1:
-          entries.push(StreamAddress.snapshotStart());
+          entries.push(DurableState.snapshotStart());
           break;
         case 2:
-          entries.push(StreamAddress.snapshotEnd());
+          entries.push(DurableState.snapshotEnd());
           break;
         case 3:
           entries.push(DurableState.remove(collection, key));
@@ -130,7 +122,7 @@ const history = (seed: number): ReadonlyArray<ReadonlyArray<Entry>> => {
     groups.push(entries);
   }
 
-  groups.push([StreamAddress.snapshotEnd()]);
+  groups.push([DurableState.snapshotEnd()]);
 
   return groups;
 };
@@ -221,18 +213,18 @@ layer(host())((it) => {
         let expected = DurableState.materialized(address);
 
         const groups = [
-          [upsert("old", 1), upsert("kept", 2), StreamAddress.snapshotStart()],
+          [upsert("old", 1), upsert("kept", 2), DurableState.snapshotStart()],
           [
             upsert("kept", 3),
             DurableState.upsert("note", { id: "note", count: 4 }),
             upsert("deleted", 5),
           ],
-          [DurableState.remove("issue", "deleted"), StreamAddress.snapshotEnd()],
-          [StreamAddress.snapshotEnd()],
-          [StreamAddress.snapshotStart(), upsert("discarded", 6), StreamAddress.snapshotStart()],
-          [upsert("final", 7), StreamAddress.snapshotEnd()],
-          [StreamAddress.snapshotStart(), upsert("reset", 8), StreamAddress.reset()],
-          [upsert("after-reset", 9), StreamAddress.snapshotEnd()],
+          [DurableState.remove("issue", "deleted"), DurableState.snapshotEnd()],
+          [DurableState.snapshotEnd()],
+          [DurableState.snapshotStart(), upsert("discarded", 6), DurableState.snapshotStart()],
+          [upsert("final", 7), DurableState.snapshotEnd()],
+          [DurableState.snapshotStart(), upsert("reset", 8), DurableState.reset()],
+          [upsert("after-reset", 9), DurableState.snapshotEnd()],
         ] as const;
 
         for (const entries of groups) {
@@ -518,7 +510,7 @@ layer(host())((it) => {
       yield* stream.append(
         params,
         DurableState.changes(Workspace.at(params), {}, [
-          StreamAddress.snapshotStart(),
+          DurableState.snapshotStart(),
           upsert("b", 2),
           upsert("c", 3),
         ]),
@@ -566,13 +558,13 @@ layer(host())((it) => {
 
         const entries = [
           upsert("a", 1),
-          StreamAddress.reset(),
+          DurableState.reset(),
           upsert("a", 2),
           upsert("b", 3),
           DurableState.remove("issue", "b"),
-          StreamAddress.snapshotStart(),
+          DurableState.snapshotStart(),
           upsert("c", 4),
-          StreamAddress.snapshotEnd(),
+          DurableState.snapshotEnd(),
         ] as const;
 
         yield* stream.append(params, DurableState.changes(Workspace.at(params), {}, entries));

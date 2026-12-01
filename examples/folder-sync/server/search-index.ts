@@ -1,4 +1,4 @@
-import { StreamAddress } from "@streamsy/core";
+import { DurableState } from "@streamsy/core";
 import { Commit, Projection } from "@streamsy/projection";
 import { Array, Effect, Option, Stream } from "effect";
 import { SqlClient } from "effect/sql";
@@ -72,7 +72,7 @@ export const applyIndexChanges = Effect.fn("Search.apply")(function* (
   const sql = yield* SqlClient.SqlClient;
 
   for (const [position, change] of prepared.entries()) {
-    if (StreamAddress.isControl(change)) {
+    if (DurableState.isControl(change)) {
       if (isReset(change)) yield* clearIndexFolder(folderId);
       continue;
     }

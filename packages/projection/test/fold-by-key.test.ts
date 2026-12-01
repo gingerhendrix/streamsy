@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { Array, Cause, Effect, Exit, Layer, Option, Schema, Schedule } from "effect";
 import { TestClock } from "effect/testing";
 import { SqlClient } from "effect/sql";
-import { DurableState, StreamAddress, StorageFault, Streamsy } from "@streamsy/core";
+import { DurableState, StorageFault, Streamsy } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import { ProjectionMarks } from "@streamsy/core/internal";
 import {
@@ -147,7 +147,7 @@ layer(host())((it) => {
         const events = (yield* (yield* Workspace).collect(params)).items;
         expect(events).toHaveLength(2);
         expect(
-          Array.map(events, (event) => (StreamAddress.isChange(event) ? event.key : "control")),
+          Array.map(events, (event) => (DurableState.isChange(event) ? event.key : "control")),
         ).toEqual(["b", "a"]);
         // S2: the fold created a head at zero, but did not apply its own append.
         expect((yield* rows()).rows).toEqual([]);

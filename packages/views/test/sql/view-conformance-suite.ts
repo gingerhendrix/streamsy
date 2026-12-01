@@ -2,7 +2,7 @@
 /* oxlint-disable anti-slop-effect/no-service-constructor-imports -- The suite constructs its isolated engine or test scheduler. */
 import { expect, it } from "@effect/vitest";
 import { backendFor } from "../support/backends.ts";
-import { CommitBoundary, DurableState, StreamAddress, Streamsy } from "@streamsy/core";
+import { CommitBoundary, DurableState, Streamsy } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
 import {
   D2,
@@ -445,7 +445,7 @@ export function registerViewConformance(fixture: Fixture) {
 
           let serving = build();
           yield* inputStream.create(params);
-          yield* appendOrders([StreamAddress.reset()]);
+          yield* appendOrders([DurableState.reset()]);
 
           for (let unit = 0; unit < 30; unit++) {
             const input: StateChange[] = [];
@@ -674,11 +674,11 @@ export function registerViewConformance(fixture: Fixture) {
           for (let step = 0; step < 20; step++) {
             const edits = editNodes(state.rows, size, random);
 
-            if (step === 5 && seed % 2 === 0) edits.unshift(StreamAddress.snapshotStart());
+            if (step === 5 && seed % 2 === 0) edits.unshift(DurableState.snapshotStart());
 
-            if (step === 7 && state.snapshot !== undefined) edits.push(StreamAddress.snapshotEnd());
+            if (step === 7 && state.snapshot !== undefined) edits.push(DurableState.snapshotEnd());
 
-            if (step === 12 && seed % 3 === 0) edits.unshift(StreamAddress.reset());
+            if (step === 12 && seed % 3 === 0) edits.unshift(DurableState.reset());
             yield* apply(edits);
           }
         }

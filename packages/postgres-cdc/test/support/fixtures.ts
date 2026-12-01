@@ -68,7 +68,7 @@ export const wire = Effect.gen(function* () {
 });
 
 export const materialize = (
-  items: ReadonlyArray<StreamAddress.CollectionsEvent<typeof TestDb.collections>>,
+  items: ReadonlyArray<DurableState.CollectionsEvent<typeof TestDb.collections>>,
 ) => DurableState.materialize(DurableState.materialized(output), items);
 
 /** The slot record stream's items. */

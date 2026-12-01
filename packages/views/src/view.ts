@@ -1,5 +1,5 @@
 import { Array } from "effect";
-import type { StreamAddress, Streamsy } from "@streamsy/core";
+import type { DurableState, StreamAddress, Streamsy } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import { deepFreeze, type RelationExpression } from "./relation.ts";
 import {
@@ -20,16 +20,16 @@ import type { Expression, JsonObject, JsonValue, RowKeyPart, SortTerm } from "./
 /** A State declaration, with the same structural contract as StateTable.define. */
 export type State<
   Codecs extends StreamRoute.ParamCodecs,
-  C extends StreamAddress.Collections,
+  C extends DurableState.Collections,
   R,
-> = StreamRoute.StreamRoute<StreamRoute.Params<Codecs>, StreamAddress.CollectionsEvent<C>> &
+> = StreamRoute.StreamRoute<StreamRoute.Params<Codecs>, DurableState.CollectionsEvent<C>> &
   Streamsy.Any & {
     readonly collections: C;
     readonly paramCodecs: Codecs;
     readonly at: (
       params: StreamRoute.Params<Codecs>,
     ) => StreamAddress.StateAddress<C, never, never> &
-      Streamsy.Address<StreamAddress.CollectionsEvent<C>, R>;
+      Streamsy.Address<DurableState.CollectionsEvent<C>, R>;
   };
 
 // The existential declaration boundary mirrors Streamsy's Inputs type. Exact
@@ -37,7 +37,7 @@ export type State<
 /* oxlint-disable typescript/no-explicit-any -- Existential State classes retain exact param, collection, and service types at the generic boundary. */
 export type Input = StreamRoute.StreamRoute<any, any> &
   Streamsy.Any & {
-    readonly collections: StreamAddress.Collections;
+    readonly collections: DurableState.Collections;
     readonly paramCodecs: StreamRoute.ParamCodecs;
     readonly at: (
       params: any,
@@ -242,7 +242,7 @@ function relation<Row, Inputs extends Input>(
 
 export function from<
   Codecs extends StreamRoute.ParamCodecs,
-  C extends StreamAddress.Collections,
+  C extends DurableState.Collections,
   R,
   K extends keyof C & string,
 >(

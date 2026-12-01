@@ -1,4 +1,4 @@
-import { Streamsy, type DurableState, type StreamAddress } from "@streamsy/core";
+import { Streamsy, type DurableState } from "@streamsy/core";
 import { HackerNewsStory } from "../state-schema.ts";
 
 export class HackerNewsStories extends Streamsy.state<HackerNewsStories>()(
@@ -12,4 +12,4 @@ export const storiesAddress = HackerNewsStories.at({});
 export type StoryChange = DurableState.Change<typeof storiesAddress.collections>;
 
 /** One item of the stories stream: a story change or a State control. */
-export type StoryEvent = StreamAddress.CollectionsEvent<typeof storiesAddress.collections>;
+export type StoryEvent = DurableState.CollectionsEvent<typeof storiesAddress.collections>;

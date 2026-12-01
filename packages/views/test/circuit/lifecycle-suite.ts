@@ -10,7 +10,7 @@ import {
   migrateViews,
   type Fixture,
 } from "../support/memory.ts";
-import { DurableState, StreamAddress, Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import { DurableState, Streamsy, ZERO_OFFSET } from "@streamsy/core";
 import { NonRetryable, Projection, StateTable } from "@streamsy/projection";
 import { PlanChanged, View, ViewBackend } from "../../src/index.ts";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- Inject a failure after the real memory backend clears its state.
@@ -646,16 +646,13 @@ export function registerLifecycle(fixture: Fixture) {
         row: { id: 1, n: 10 },
       });
       expect(
-        yield* append([
-          StreamAddress.snapshotStart(),
-          DurableState.upsert("row", { id: 1, n: 11 }),
-        ]),
+        yield* append([DurableState.snapshotStart(), DurableState.upsert("row", { id: 1, n: 11 })]),
       ).toEqual([1, 2]);
       expect(
-        yield* append([DurableState.upsert("row", { id: 3, n: 30 }), StreamAddress.snapshotEnd()]),
+        yield* append([DurableState.upsert("row", { id: 3, n: 30 }), DurableState.snapshotEnd()]),
       ).toEqual([1, 3]);
       expect(
-        yield* append([StreamAddress.reset(), DurableState.upsert("row", { id: 5, n: 50 })]),
+        yield* append([DurableState.reset(), DurableState.upsert("row", { id: 5, n: 50 })]),
       ).toEqual([5]);
       expect(yield* append([DurableState.remove("row", 5)])).toEqual([]);
     }).pipe(Effect.provide(numericHost));
@@ -707,11 +704,11 @@ export function registerLifecycle(fixture: Fixture) {
         yield* append([numericUpsert(1, 11), numericUpsert(2, 2), numericUpsert(3, 30)]),
       ).toEqual([1, 3]);
       expect(yield* integralKeys).toEqual(["1", "3"]);
-      expect(yield* append([StreamAddress.snapshotStart(), numericUpsert(3, 31)])).toEqual([1, 3]);
-      expect(yield* append([numericUpsert(4, 4), StreamAddress.snapshotEnd()])).toEqual([3]);
+      expect(yield* append([DurableState.snapshotStart(), numericUpsert(3, 31)])).toEqual([1, 3]);
+      expect(yield* append([numericUpsert(4, 4), DurableState.snapshotEnd()])).toEqual([3]);
       expect(yield* integralKeys).toEqual(["3"]);
       expect(
-        yield* append([StreamAddress.reset(), numericUpsert(5, 50), numericUpsert(6, 6)]),
+        yield* append([DurableState.reset(), numericUpsert(5, 50), numericUpsert(6, 6)]),
       ).toEqual([5]);
       expect(yield* append([DurableState.remove("row", 5)])).toEqual([]);
       expect(yield* integralKeys).toEqual([]);

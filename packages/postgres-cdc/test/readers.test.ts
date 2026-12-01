@@ -96,7 +96,7 @@ it.effect("a reader that declares a subset of the collections reads only its own
 
     expect(
       Array.map(items, (item) =>
-        StreamAddress.isControl(item) ? item.headers.control : `${item.type}:${item.key}`,
+        DurableState.isControl(item) ? item.headers.control : `${item.type}:${item.key}`,
       ),
     ).toEqual(["snapshot-start", "projects:1", "snapshot-end", "projects:2"]);
     expect(
@@ -135,7 +135,7 @@ it.effect("a projection with frontier: true forwards the connector's frontier ro
       commit: Commit.producer,
       frontier: true,
       emit: ({ item }) =>
-        StreamAddress.isUpsert(item) && item.type === "projects"
+        DurableState.isUpsert(item) && item.type === "projects"
           ? { mirror: [DurableState.upsert("project", item.value)] }
           : {},
     }).at({});

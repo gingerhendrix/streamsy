@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { CommitBoundary, DurableState, StreamAddress, Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import { CommitBoundary, DurableState, Streamsy, ZERO_OFFSET } from "@streamsy/core";
 import { Projection, ProjectionFault } from "@streamsy/projection";
 import {
   Array,
@@ -378,9 +378,9 @@ describe.skipIf(mysql.url === undefined)("MySQL Views concurrency", () => {
           input.append(
             params,
             DurableState.changes(Shop.at(params), {}, [
-              StreamAddress.snapshotStart(),
+              DurableState.snapshotStart(),
               DurableState.upsert("order", row),
-              StreamAddress.snapshotEnd(),
+              DurableState.snapshotEnd(),
             ]),
           );
 

@@ -30,7 +30,7 @@ const changeKey = (type: string) =>
     }),
   );
 
-export const changeCodec = <Type extends string, A, I, RD, RE>(
+export const wireChangeCodec = <Type extends string, A, I, RD, RE>(
   type: Schema.Codec<Type>,
   value: Schema.Codec<A, I, RD, RE>,
   name = "*",
@@ -50,16 +50,16 @@ export const changeCodec = <Type extends string, A, I, RD, RE>(
     }),
   ]);
 
-export const controlCodec = Schema.Struct({
+export const wireControlCodec = Schema.Struct({
   headers: Schema.Struct({
     control: Schema.Literals(["snapshot-start", "snapshot-end", "reset"]),
     offset: Schema.optionalKey(Schema.String),
   }),
 });
 
-export const rawChange = changeCodec(Schema.String, Schema.Unknown);
+export const rawChange = wireChangeCodec(Schema.String, Schema.Unknown);
 
 /** Decode the State envelope while keeping row values in their wire form. */
 export const decodeStateWire = Schema.decodeEffect(
-  Schema.fromJsonString(Schema.Union([controlCodec, rawChange])),
+  Schema.fromJsonString(Schema.Union([wireControlCodec, rawChange])),
 );

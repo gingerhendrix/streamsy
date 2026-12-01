@@ -1,6 +1,6 @@
 /* oxlint-disable effecttsgo/async-function -- Vitest owns these Promise-native test callbacks; application workflows are exercised through their existing Effect runtimes or Promise facades. */
 import { afterEach, describe, expect, it } from "vitest";
-import { StreamAddress } from "@streamsy/core";
+import { DurableState } from "@streamsy/core";
 import { CheckpointStore, Projection } from "@streamsy/projection";
 import { BoardState, boardProjection, materializeBoard } from "../../server/game/board.ts";
 import { memoryStreams, type GameStreams } from "../../server/game/streams.ts";
@@ -318,12 +318,12 @@ describe("Hex Domination board projection materializer", () => {
     const moves = new Map<string, (typeof state.moves)[number]>();
     const seen = new Map<string, string[]>();
     for (const row of items) {
-      if (!StreamAddress.isChange(row)) continue;
+      if (!DurableState.isChange(row)) continue;
       if (row.type === "move") {
-        if (StreamAddress.isUpsert(row)) moves.set(row.key, row.value);
+        if (DurableState.isUpsert(row)) moves.set(row.key, row.value);
         else moves.delete(row.key);
       }
-      if (row.type !== "projectionMeta" || !StreamAddress.isUpsert(row)) {
+      if (row.type !== "projectionMeta" || !DurableState.isUpsert(row)) {
         expect(row.headers.txid ?? "").not.toMatch(/^risk-board:/);
         continue;
       }

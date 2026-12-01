@@ -1,4 +1,4 @@
-import { StreamAddress } from "@streamsy/core";
+import { DurableState } from "@streamsy/core";
 import { Commit } from "@streamsy/projection";
 import { Projection } from "@streamsy/projection";
 import { Effect, Schema } from "effect";
@@ -198,7 +198,7 @@ export const issueRows = Projection.process({
           const item = entry.item;
           const workspaceId = unit.params.workspaceId;
 
-          if (StreamAddress.isControl(item)) {
+          if (DurableState.isControl(item)) {
             // Snapshot markers need no work. A reset replaces the catalog with what follows.
             if (item.headers.control === "reset")
               yield* clearCatalog(sql, entry.input, workspaceId);

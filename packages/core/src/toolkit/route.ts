@@ -11,6 +11,7 @@ import { StreamId } from "../schema/index.ts";
 import { InvalidStreamParams } from "../fault.ts";
 import { throwInvalidStreamParams } from "../internal/stream-params.ts";
 import * as StreamAddress from "./address.ts";
+import * as DurableState from "./durable-state.ts";
 import { compileSegments, isCanonicalIdSegment, type Segment } from "./route-internal.ts";
 
 /**
@@ -61,14 +62,14 @@ function pathSchema<C extends ParamCodecs>(codecs: C): PathSchema<Params<C>> {
 /** A route whose address refs retain their declared State collections. */
 export type StateRoute<
   P,
-  C extends StreamAddress.Collections,
+  C extends DurableState.Collections,
   Template extends string = string,
 > = Omit<
   StreamRoute<
     P,
-    StreamAddress.CollectionsEvent<C>,
-    StreamAddress.CollectionsDecodingServices<C>,
-    StreamAddress.CollectionsEncodingServices<C>,
+    DurableState.CollectionsEvent<C>,
+    DurableState.CollectionsDecodingServices<C>,
+    DurableState.CollectionsEncodingServices<C>,
     Template
   >,
   "address"
@@ -242,12 +243,12 @@ export function json<const Template extends string, Codecs extends ParamCodecs, 
 export function state<
   const Template extends string,
   Codecs extends ParamCodecs,
-  const C extends StreamAddress.Collections,
+  const C extends DurableState.Collections,
 >(
   template: Template,
   options: {
     readonly params: Codecs & ExactTemplateParams<Template, Codecs>;
-    readonly collections: C & StreamAddress.ValidCollections<C>;
+    readonly collections: C & DurableState.ValidCollections<C>;
     readonly strict?: boolean;
   },
 ): StateRoute<Params<Codecs>, C, Template> &

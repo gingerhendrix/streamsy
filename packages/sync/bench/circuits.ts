@@ -1,4 +1,4 @@
-import { compare, DurableState, StreamAddress } from "@streamsy/core";
+import { compare, DurableState } from "@streamsy/core";
 import { Array, Deferred, Effect, Option, Order, Record, Scope, Schema, Stream } from "effect";
 import { Sync } from "../src/index.ts";
 import type { TransitionStat } from "../src/engine.ts";
@@ -72,7 +72,7 @@ const seed = Effect.fn("SyncBench.seed")(function* (
       Array.some(
         batch.items,
         (change) =>
-          StreamAddress.isUpsert(change) &&
+          DurableState.isUpsert(change) &&
           change.type === "frontier" &&
           change.key === token.stream &&
           compare(change.value.offset, token.offset) >= 0,
