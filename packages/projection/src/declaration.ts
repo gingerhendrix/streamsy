@@ -2,7 +2,12 @@
 /* oxlint-disable typescript/no-explicit-any, anti-slop/no-unsafe-dictionary-type, typescript/no-unsafe-type-assertion, anti-slop/require-safety-comment-for-type-assertion -- Declarations are the checked bridge between stream declarations and their mapped projection inputs; each assertion is documented at its use. */
 import { Array, Option, Record, Schema, type Effect, type Schedule } from "effect";
 import { InvalidStreamParams, type OwnerId, type Streamsy } from "@streamsy/core";
-import { resolveParams, throwInvalidStreamParams } from "@streamsy/core/internal";
+import {
+  bindDeclaration,
+  resolveParams,
+  throwInvalidStreamParams,
+  type Bindable,
+} from "@streamsy/core/internal";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import { resolveOutputs, type RoutedMap, type Services } from "./outputs.ts";
 import {
@@ -32,22 +37,31 @@ import {
 } from "./per-generation.ts";
 import { RoutedOutputs, type RoutedHandle, type RoutedOutputBindings } from "./routed-outputs.ts";
 
-/** A stream declaration. `.at(params)` resolves it with the projection params. */
+/**
+ * A stream declaration. A singleton stream gives its `singleton` address; a stream with params
+ * is bound with the projection params through `at(params)`.
+ */
 export type StreamDeclaration = StreamRoute.StreamRoute<any, any> &
-  Streamsy.Any & {
-    readonly at: (params: any) => Streamsy.Address<any, any>;
-  };
+  Streamsy.Any &
+  Bindable<any, Streamsy.Address<any, any>>;
 
-/** A stream declaration, or a fixed address that `.at` does not rebind. */
+/** A stream declaration, or a fixed address that binding does not change. */
 export type Input = StreamDeclaration | Streamsy.Address<any, any>;
 
 export type Inputs = Readonly<Record<string, Input>>;
 
+/** The value a declaration binds to: its `singleton`, or the result of its `at(params)`. */
+export type BoundOf<D> = D extends { readonly singleton: infer B }
+  ? B
+  : D extends { readonly at: (...args: any) => infer B }
+    ? B
+    : never;
+
 export type AddressOf<X> =
   X extends PerGeneration<infer D, string, string>
-    ? ReturnType<D["at"]>
+    ? BoundOf<D>
     : X extends StreamDeclaration
-      ? ReturnType<X["at"]>
+      ? BoundOf<X>
       : X extends Streamsy.Address<any, any>
         ? X
         : never;
@@ -108,31 +122,54 @@ export type OutputsWithin<C extends StreamRoute.ParamCodecs, D extends RoutedMap
 /** Internal access to the same binding at a chosen generation. */
 const BindGeneration = Symbol.for("@streamsy/projection/internal/BindGeneration");
 
-/** Inert: `at` binds the params and returns the value runners take. */
-export interface Declaration<
-  Codecs extends StreamRoute.ParamCodecs,
-  Bound,
-  HE = never,
-  HR = never,
-> {
+/** True when a param codec record names no parameter: the declaration is a singleton. */
+export type IsSingletonParams<Codecs> = [keyof Codecs] extends [never] ? true : false;
+
+/**
+ * The binding members of a declaration. A declaration without params has `singleton`, its bound
+ * value. A declaration with params has `at(params)` and `resolve(params)`.
+ */
+export type DeclarationBindings<Codecs extends StreamRoute.ParamCodecs, Bound> =
+  IsSingletonParams<Codecs> extends true
+    ? {
+        /** The bound value of this declaration without params. One cached object. */
+        readonly singleton: Bound;
+      }
+    : {
+        /**
+         * Bind the params. Throws a `RangeError` when a param does not encode or cannot form an
+         * input or output stream id; its `cause` is the `InvalidStreamParams`. Use `resolve` for
+         * request values.
+         */
+        readonly at: (params: StreamRoute.Params<Codecs>) => Bound;
+        /** Bind the params, or fail with `InvalidStreamParams`. Never throws. */
+        readonly resolve: (
+          params: StreamRoute.Params<Codecs>,
+        ) => Effect.Effect<Bound, InvalidStreamParams>;
+      };
+
+/** The members of a declaration other than its binding. */
+export interface DeclarationCore<Codecs extends StreamRoute.ParamCodecs, HE = never, HR = never> {
   readonly retry?: BindingRetry<StreamRoute.Params<Codecs>, HE, HR> | undefined;
   readonly id: string;
   readonly generation: number;
   readonly params: Codecs;
-  /** The declared inputs, before `at` binds them. */
+  /** The declared inputs, before binding. */
   readonly inputs: Inputs;
-  /**
-   * Bind the params. Throws a `RangeError` when a param does not encode or cannot form an input
-   * or output stream id; its `cause` is the `InvalidStreamParams`. Use `resolve` for request values.
-   */
-  readonly at: (params: StreamRoute.Params<Codecs>) => Bound;
-  /** Bind the params, or fail with `InvalidStreamParams`. Never throws. */
-  readonly resolve: (
-    params: StreamRoute.Params<Codecs>,
-  ) => Effect.Effect<Bound, InvalidStreamParams>;
   /** Tries declaration inputs in order. Shared inputs return only their declared subset. */
   readonly parse: (id: string) => Option.Option<Partial<StreamRoute.Params<Codecs>>>;
 }
+
+/**
+ * Inert: `singleton`, or `at(params)` for a declaration with params, gives the bound value that
+ * runners take.
+ */
+export type Declaration<
+  Codecs extends StreamRoute.ParamCodecs,
+  Bound,
+  HE = never,
+  HR = never,
+> = DeclarationCore<Codecs, HE, HR> & DeclarationBindings<Codecs, Bound>;
 
 /** A declared output and the effect that gives its stream service. */
 export interface DeclaredOutput {
@@ -166,7 +203,7 @@ export const outputService = (output: any): DeclaredOutput["stream"] =>
       : output.stream) as DeclaredOutput["stream"];
 
 export const bindAtGeneration = <C extends StreamRoute.ParamCodecs, Bound>(
-  declaration: Pick<Declaration<C, Bound>, "at" | "params"> & {
+  declaration: Pick<DeclarationCore<C>, "params"> & {
     readonly [BindGeneration]?: (params: StreamRoute.Params<C>, generation: number) => Bound;
   },
   params: StreamRoute.Params<C>,
@@ -213,7 +250,8 @@ export interface Common<
   readonly retry?: BindingRetry<StreamRoute.Params<C>, HE, HR>;
   readonly id: string;
   readonly generation?: number;
-  readonly params: C;
+  /** The param codecs. Omit them, or pass `{}`, for a declaration without params. */
+  readonly params?: C;
   readonly inputs: I & Within<C, I>;
   /**
    * Publish the input offsets each unit accepted as frontier rows. `true` appends them to each
@@ -226,7 +264,9 @@ export interface Common<
 /** Decoded params, keyed by name. */
 export type DecodedParams = Readonly<Record<string, unknown>>;
 
-export const isDeclaration = (input: Input): input is StreamDeclaration => "at" in input;
+/** A stream declaration, with or without params, as opposed to a fixed address. */
+export const isDeclaration = (input: Input): input is StreamDeclaration =>
+  "singleton" in input || "at" in input;
 
 const encodeParams = <C extends StreamRoute.ParamCodecs>(
   id: string,
@@ -257,7 +297,7 @@ export const addressesOf = <I extends Inputs>(inputs: I, params: DecodedParams):
   const built: unknown = Record.fromEntries(
     Array.map(Record.toEntries(inputs), ([name, input]) => [
       name,
-      isDeclaration(input) ? input.at(params) : input,
+      isDeclaration(input) ? bindDeclaration(input, params) : input,
     ]),
   );
 
@@ -265,11 +305,27 @@ export const addressesOf = <I extends Inputs>(inputs: I, params: DecodedParams):
   return built as Addresses<I>;
 };
 
+/**
+ * Add `singleton` to a declaration without params. It binds on first read, so a binding that
+ * throws still throws where the value is used, and then returns the same object every time.
+ */
+const withSingleton = <T extends object, Bound>(
+  target: T,
+  bind: () => Bound,
+): T & { readonly singleton: Bound } => {
+  let cached: { readonly value: Bound } | undefined;
+
+  return Object.defineProperty(target, "singleton", {
+    enumerable: true,
+    get: () => (cached ??= { value: bind() }).value,
+  }) as T & { readonly singleton: Bound };
+};
+
 export const declare = <C extends StreamRoute.ParamCodecs, Bound, HE = never, HR = never>(
   definition: {
     readonly id: string;
     readonly generation?: number;
-    readonly params: C;
+    readonly params?: C | undefined;
     readonly inputs: Inputs;
     readonly retry?: BindingRetry<StreamRoute.Params<C>, HE, HR>;
   },
@@ -282,23 +338,23 @@ export const declare = <C extends StreamRoute.ParamCodecs, Bound, HE = never, HR
   declared?: Declared,
 ): Declaration<C, Bound, HE, HR> => {
   const generation = definition.generation ?? 1;
+  // An omitted record is the empty record: the declaration is a singleton.
+  const codecs = definition.params ?? ({} as C);
 
   const atGeneration = (params: StreamRoute.Params<C>, selected: number) =>
     bind({
       id: definition.id,
       generation: selected,
-      params: encodeParams(definition.id, definition.params, params),
+      params: encodeParams(definition.id, codecs, params),
       decoded: params,
     });
 
-  const declaration: Declaration<C, Bound, HE, HR> = {
+  const core: DeclarationCore<C, HE, HR> = {
     retry: definition.retry,
     id: definition.id,
     generation,
-    params: definition.params,
+    params: codecs,
     inputs: definition.inputs,
-    at: (params) => atGeneration(params, generation),
-    resolve: (params) => resolveParams(() => atGeneration(params, generation)),
     parse: (id) => {
       for (const input of Record.values<string, Input>(definition.inputs)) {
         if (!isDeclaration(input)) continue;
@@ -311,6 +367,16 @@ export const declare = <C extends StreamRoute.ParamCodecs, Bound, HE = never, HR
     },
   };
 
+  // The codec record decides, as `DeclarationBindings` does from the same record: `singleton`
+  // when it names no param, `at` and `resolve` otherwise. An empty record decodes to `{}`.
+  const declaration: Declaration<C, Bound, HE, HR> = Record.isEmptyRecord(codecs)
+    ? (withSingleton(core, () => atGeneration({} as StreamRoute.Params<C>, generation)) as any)
+    : (Object.assign(core, {
+        at: (params: StreamRoute.Params<C>) => atGeneration(params, generation),
+        resolve: (params: StreamRoute.Params<C>) =>
+          resolveParams(() => atGeneration(params, generation)),
+      }) as any);
+
   if (declared !== undefined) Object.defineProperty(declaration, DeclaredKey, { value: declared });
 
   return Object.defineProperty(declaration, BindGeneration, { value: atGeneration });
@@ -319,6 +385,19 @@ export const declare = <C extends StreamRoute.ParamCodecs, Bound, HE = never, HR
 export interface Committing<Result, P, Q> {
   readonly commit: Commit.Commit<Result, P, Q>;
 }
+
+/** The bound value of a running declaration. */
+export type RunningBound<I extends Inputs, E, R, Result, P, Q, S = never, OR = never> = Omit<
+  Executable<Addresses<I>, E | ProjectionFault, R, Q, Result, P, S, OR>,
+  "process" | "prepare" | "state"
+> & {
+  readonly state: [S] extends [never] ? undefined : BoundState<S>;
+  readonly process: (
+    batch: Slices<Addresses<I>>,
+    unit: Unit,
+    encoded?: string,
+  ) => Effect.Effect<Result, E | ProjectionFault, R>;
+};
 
 export type RunningDeclaration<
   C extends StreamRoute.ParamCodecs,
@@ -332,22 +411,7 @@ export type RunningDeclaration<
   OR = never,
   HE = never,
   HR = never,
-> = Declaration<
-  C,
-  Omit<
-    Executable<Addresses<I>, E | ProjectionFault, R, Q, Result, P, S, OR>,
-    "process" | "prepare" | "state"
-  > & {
-    readonly state: [S] extends [never] ? undefined : BoundState<S>;
-    readonly process: (
-      batch: Slices<Addresses<I>>,
-      unit: Unit,
-      encoded?: string,
-    ) => Effect.Effect<Result, E | ProjectionFault, R>;
-  },
-  HE,
-  HR
->;
+> = Declaration<C, RunningBound<I, E, R, Result, P, Q, S, OR>, HE, HR>;
 
 export type StatefulDeclaration<
   C extends StreamRoute.ParamCodecs,
@@ -376,20 +440,10 @@ export type OutputDeclaration<
   OR = never,
   HE = never,
   HR = never,
-> = Omit<
-  RunningDeclaration<C, I, E, R, Result, P, Q, A, Services<O> | OR, HE, HR>,
-  "at" | "resolve"
-> & {
-  readonly at: (
-    params: StreamRoute.Params<C>,
-  ) => OutputBound<C, I, O, E, R, Result, P, Q, A, OR, HE, HR>;
-  readonly resolve: (
-    params: StreamRoute.Params<C>,
-  ) => Effect.Effect<OutputBound<C, I, O, E, R, Result, P, Q, A, OR, HE, HR>, InvalidStreamParams>;
-};
+> = Declaration<C, OutputBound<I, O, E, R, Result, P, Q, A, OR>, HE, HR>;
 
-type OutputBound<
-  C extends StreamRoute.ParamCodecs,
+/** The bound value of a declaration with outputs: a running binding plus its output streams. */
+export type OutputBound<
   I extends Inputs,
   O extends RoutedMap,
   E,
@@ -397,11 +451,9 @@ type OutputBound<
   Result,
   P,
   Q,
-  A,
-  OR,
-  HE,
-  HR,
-> = ReturnType<RunningDeclaration<C, I, E, R, Result, P, Q, A, Services<O> | OR, HE, HR>["at"]> & {
+  A = never,
+  OR = never,
+> = RunningBound<I, E, R, Result, P, Q, A, Services<O> | OR> & {
   readonly streams: Readonly<Record<string, Streamsy.Address<unknown, Services<O> | OR>>>;
 };
 
@@ -481,10 +533,11 @@ export const build = (
   const commit = definition.commit ?? Commit.checkpoint;
   const outputs = definition.outputs ?? {};
   const stream = definition.frontier === true ? undefined : definition.frontier;
+  const params = definition.params ?? {};
 
   const frontier = validateFrontier(definition.frontier, {
     commit,
-    params: definition.params,
+    params,
     outputs,
     inputTemplates: Array.map(
       Array.filter(Record.values(definition.inputs), isDeclaration),
@@ -498,7 +551,7 @@ export const build = (
     );
 
   for (const output of Record.values(outputs)) {
-    validateGenerationParam(output, definition.params);
+    validateGenerationParam(output, params);
 
     if (isPerGeneration(output) && generationBinding(output).routeBy !== undefined) {
       if (kind !== "process") throw new RangeError("Routed outputs require Projection.process");

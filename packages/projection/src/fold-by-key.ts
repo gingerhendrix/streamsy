@@ -9,6 +9,7 @@ import {
   type StreamsFault,
   type Streamsy,
 } from "@streamsy/core";
+import { bindDeclaration } from "@streamsy/core/internal";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import type { InputMap, ItemOf, Slices } from "./batch.ts";
 import {
@@ -146,8 +147,7 @@ const make =
           .create(output.id, { contentType: output.contentType })
           .pipe(Effect.mapError(writeFault(output.id)));
 
-      yield* table
-        .at(params.value)
+      yield* bindDeclaration(table, params.value)
         .sync()
         .pipe(
           Effect.mapError((cause) =>

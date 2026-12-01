@@ -2,6 +2,7 @@
 import { Schema } from "effect";
 import { DurableState, StreamId, Streamsy } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
+import { bindDeclaration } from "@streamsy/core/internal";
 import { CheckpointStore } from "./checkpoint-store.ts";
 import * as Commit from "./commit.ts";
 import {
@@ -26,7 +27,8 @@ export type FrontierStream<P = any> = StreamDeclaration &
 export interface FrontierDefinition<C extends StreamRoute.ParamCodecs, I extends Input, O> {
   readonly id: string;
   readonly generation?: number;
-  readonly params: C;
+  /** The param codecs. Omit them, or pass `{}`, for a projection without params. */
+  readonly params?: C;
   /** The one source stream. Its params must be projection params. */
   readonly input: I & OneWithin<C, I>;
   /** The State declaration with frontier stream collections that gets the row. Its params must be projection params. */
@@ -73,9 +75,9 @@ type Change = DurableState.Change<Streamsy.FrontierStreamCollections>;
  * ```
  */
 export function frontier<
-  C extends StreamRoute.ParamCodecs,
-  const I extends Input,
-  const O extends FrontierStream,
+  C extends StreamRoute.ParamCodecs = {},
+  const I extends Input = Input,
+  const O extends FrontierStream = FrontierStream,
 >(definition: FrontierDefinition<C, I, O>): FrontierDeclaration<C, I, O> {
   rejectProjectionVersion(definition.id, definition);
   rejectAccepted(definition.id, definition);
@@ -101,7 +103,7 @@ export function frontier<
       },
       unit: { readonly params: DecodedParams; readonly ranges: Record<string, Range> },
     ) => {
-      const source = isDeclaration(input) ? input.at(unit.params) : input;
+      const source = isDeclaration(input) ? bindDeclaration(input, unit.params) : input;
       const stream = StreamId.make(source.id);
 
       if (batch.source.gone === true)

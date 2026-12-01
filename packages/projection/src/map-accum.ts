@@ -37,12 +37,12 @@ type Definition<
 
 /** Thread the value and collect outputs, once per entry. */
 export function mapAccum<
-  C extends StreamRoute.ParamCodecs,
-  I extends Inputs,
-  const O extends StaticOutputMap,
-  A,
-  SI,
-  X extends Emits<O>,
+  C extends StreamRoute.ParamCodecs = {},
+  I extends Inputs = Inputs,
+  const O extends StaticOutputMap = StaticOutputMap,
+  A = never,
+  SI = never,
+  X extends Emits<O> = Emits<O>,
   E = never,
   R = never,
   P = never,
@@ -68,12 +68,12 @@ export function mapAccum(definition: Parameters<typeof build>[1]): unknown {
 
 /** Compute the next value and outputs once for the whole unit batch. */
 export function mapAccumBatch<
-  C extends StreamRoute.ParamCodecs,
-  I extends Inputs,
-  const O extends StaticOutputMap,
-  A,
-  SI,
-  X extends Emits<O>,
+  C extends StreamRoute.ParamCodecs = {},
+  I extends Inputs = Inputs,
+  const O extends StaticOutputMap = StaticOutputMap,
+  A = never,
+  SI = never,
+  X extends Emits<O> = Emits<O>,
   E = never,
   R = never,
   P = never,

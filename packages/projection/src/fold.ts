@@ -20,10 +20,10 @@ import type { Unit } from "./unit.ts";
 
 /** Fold one entry at a time. The default Commit saves state and offsets in one write. */
 export function fold<
-  C extends StreamRoute.ParamCodecs,
-  I extends Inputs,
-  A,
-  SI,
+  C extends StreamRoute.ParamCodecs = {},
+  I extends Inputs = Inputs,
+  A = never,
+  SI = never,
   E = never,
   R = never,
   P = never,

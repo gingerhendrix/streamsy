@@ -19,10 +19,10 @@ import type { Unit } from "./unit.ts";
 
 /** Emit zero or more output items for each input entry, in entry order. */
 export function emit<
-  C extends StreamRoute.ParamCodecs,
-  I extends Inputs,
-  const O extends StaticOutputMap,
-  X extends Emits<O>,
+  C extends StreamRoute.ParamCodecs = {},
+  I extends Inputs = Inputs,
+  const O extends StaticOutputMap = StaticOutputMap,
+  X extends Emits<O> = Emits<O>,
   E = never,
   R = never,
   P = never,

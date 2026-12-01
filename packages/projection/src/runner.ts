@@ -15,6 +15,7 @@ import {
 } from "effect";
 import { type OwnerId, StorageFault, StorageOwner, type StreamId } from "@streamsy/core";
 import {
+  bindDeclaration,
   compileSegments,
   ownerParts,
   memoryProjectionMarks,
@@ -82,8 +83,28 @@ export interface RunnerOptions<BE, BR> {
   readonly concurrency?: number | undefined;
 }
 
+/**
+ * The binding of a declaration: `singleton` without params, `at(params)` otherwise. Method
+ * syntax: a declaration with typed params is assignable here.
+ */
+export type AttachableBinding<B, Params = DecodedParams> =
+  | { readonly singleton: B }
+  | { at(params: Params): B };
+
+/** The part of a projection declaration that a runner reads to match and bind ids. */
+export interface Matchable {
+  readonly id: string;
+  readonly generation: number;
+  readonly params: StreamRoute.ParamCodecs;
+  readonly inputs: Inputs;
+}
+
 /** The part of a projection declaration that the attach runner reads. */
-export interface Attachable<B, HE = never, HR = never, Params = DecodedParams> {
+export type Attachable<B, HE = never, HR = never, Params = DecodedParams> = Matchable &
+  AttachableBinding<B, Params> &
+  RetryOptions<HE, HR>;
+
+interface RetryOptions<HE, HR> {
   readonly retry?:
     | {
         readonly schedule?: Schedule.Schedule<unknown>;
@@ -96,12 +117,6 @@ export interface Attachable<B, HE = never, HR = never, Params = DecodedParams> {
         ): Effect.Effect<void, HE, HR>;
       }
     | undefined;
-  readonly id: string;
-  readonly generation: number;
-  readonly params: StreamRoute.ParamCodecs;
-  readonly inputs: Inputs;
-  // Method syntax: a declaration with typed params is assignable here.
-  at(params: Params): B;
 }
 
 /**
@@ -113,7 +128,7 @@ export interface Attachable<B, HE = never, HR = never, Params = DecodedParams> {
  * param is skipped. A fixed address triggers only a projection with no params.
  */
 export const matcher = <B extends { readonly params: Readonly<Record<string, string>> }>(
-  declaration: Omit<Attachable<B>, "retry">,
+  declaration: Matchable & AttachableBinding<B>,
 ): ((id: StreamId) => Option.Option<readonly [string, B]>) => {
   const names = Record.keys(declaration.params);
   const inputs = Record.toEntries(declaration.inputs);
@@ -134,7 +149,7 @@ export const matcher = <B extends { readonly params: Readonly<Record<string, str
   }
 
   const bound = (params: Readonly<Record<string, unknown>>) => {
-    const binding = declaration.at(params);
+    const binding = bindDeclaration(declaration, params);
 
     return Option.some([canonicalParams(binding.params), binding] as const);
   };
@@ -166,7 +181,7 @@ const ParamsJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Str
  * projection's param codecs and encode back to the same key.
  */
 export const bindingOf = <B extends { readonly params: Readonly<Record<string, string>> }>(
-  declaration: Omit<Attachable<B>, "retry">,
+  declaration: Matchable & AttachableBinding<B>,
   key: string,
 ): Option.Option<B> =>
   Option.flatMap(Schema.decodeOption(ParamsJson)(key), (encoded) => {
@@ -183,7 +198,7 @@ export const bindingOf = <B extends { readonly params: Readonly<Record<string, s
     }
 
     try {
-      const binding = declaration.at(decoded);
+      const binding = bindDeclaration(declaration, decoded);
 
       return canonicalParams(binding.params) === key ? Option.some(binding) : Option.none();
     } catch {
@@ -195,7 +210,7 @@ const startupInventory = Effect.fn("Projection.startupInventory")(function* <
   B extends {
     readonly params: Readonly<Record<string, string>>;
   },
->(declaration: Omit<Attachable<B>, "retry">) {
+>(declaration: Matchable & AttachableBinding<B>) {
   // SAFETY: the declared commit's requirements are the binding's Q, which the runner's caller provides.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion, effecttsgo/unsafe-effect-type-assertion -- The declared commit is erased; see SAFETY.
   const list = declaredOf(declaration)?.commit.list as
@@ -448,7 +463,7 @@ export const runnerOf = <I extends InputMap, E, R, Q, Result, P, OR, HE, HR, BE,
         options.bindings === undefined
           ? yield* startupInventory(declaration)
           : yield* options.bindings.pipe(
-              Effect.map(Array.map((params) => declaration.at(params))),
+              Effect.map(Array.map((params) => bindDeclaration(declaration, params))),
               // As with an unreadable inventory, live commits still run without startup replay.
               Effect.catch((error) =>
                 Effect.logError(
@@ -780,7 +795,7 @@ export const runnerOf = <I extends InputMap, E, R, Q, Result, P, OR, HE, HR, BE,
         requested.pipe(Effect.timeoutOrElse({ duration, orElse: () => Effect.succeed(false) })),
       schedule: (bindings: ReadonlyArray<{ readonly params: Readonly<Record<string, string>> }>) =>
         Effect.gen(function* () {
-          const validated = new Map<string, ReturnType<typeof declaration.at>>();
+          const validated = new Map<string, Executable<I, E, R, Q, Result, P, unknown, OR>>();
 
           for (const binding of bindings) {
             const key = canonicalParams(binding.params);

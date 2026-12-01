@@ -20,7 +20,8 @@ import {
   declare,
   outputService,
   rejectProjectionVersion,
-  type Declaration as ProjectionDeclaration,
+  type DeclarationBindings,
+  type DeclarationCore,
 } from "./declaration.ts";
 import {
   ProjectionFault,
@@ -36,7 +37,7 @@ import { storedOffset } from "./stored-offset.ts";
 import { Change, message } from "./state-table-message.ts";
 import { decodeRow, encodeRow, storedValues } from "./state-table-rows.ts";
 import { currentStore, ownerStore } from "./state-table-owner.ts";
-import { OwnerBackend, ownerParts } from "@streamsy/core/internal";
+import { bindDeclaration, OwnerBackend, ownerParts, type Bindable } from "@streamsy/core/internal";
 import { createTables } from "./state-table-sql.ts";
 import type { Head, Store } from "./state-table-store.ts";
 import { TransactionGenerationOutputs } from "./per-generation.ts";
@@ -315,17 +316,32 @@ export interface Bound<C extends DurableState.Collections, R> {
   readonly sync: () => Effect.Effect<void, ProjectionFault, StorageOwner | R>;
 }
 
-/** The declaration of a State table. Runners and `attach` take it like any declaration. */
-export interface Declaration<
+/**
+ * The declaration of a State table. Runners and `attach` take it like any declaration. A table
+ * of a singleton State stream has `singleton`; one with params has `at(params)` and `resolve`.
+ */
+export type Declaration<
   Codecs extends StreamRoute.ParamCodecs,
   C extends DurableState.Collections,
   R,
-> extends Omit<ProjectionDeclaration<Codecs, Bound<C, R>>, "inputs" | "parse"> {
+> = Omit<DeclarationCore<Codecs>, "inputs" | "parse"> & {
   readonly inputs: { readonly state: State<Codecs, C, R> };
   readonly parse: (id: string) => Option.Option<StreamRoute.Params<Codecs>>;
-}
+} & DeclarationBindings<Codecs, Bound<C, R>>;
 
-/** A `Streamsy.state` class with param codecs `Codecs` and collections `C`, served by `R`. */
+/** The address of a `Streamsy.state` class with collections `C`, served by `R`. */
+type StateBound<C extends DurableState.Collections, R> = StreamAddress.StateAddress<C> &
+  Streamsy.Address<
+    DurableState.CollectionsEvent<C>,
+    R,
+    DurableState.CollectionsDecodingServices<C>,
+    DurableState.CollectionsEncodingServices<C>
+  >;
+
+/**
+ * A `Streamsy.state` class with param codecs `Codecs` and collections `C`, served by `R`: a
+ * singleton State stream with `singleton`, or one with params and `at(params)`.
+ */
 type State<
   Codecs extends StreamRoute.ParamCodecs,
   C extends DurableState.Collections,
@@ -333,16 +349,7 @@ type State<
 > = StreamRoute.StateRoute<StreamRoute.Params<Codecs>, C> &
   Streamsy.Any & {
     readonly paramCodecs: Codecs;
-    readonly at: (
-      params: StreamRoute.Params<Codecs>,
-    ) => StreamAddress.StateAddress<C> &
-      Streamsy.Address<
-        DurableState.CollectionsEvent<C>,
-        R,
-        DurableState.CollectionsDecodingServices<C>,
-        DurableState.CollectionsEncodingServices<C>
-      >;
-  };
+  } & Bindable<StreamRoute.Params<Codecs>, StateBound<C, R>>;
 
 const reads = <C extends DurableState.Collections>(
   id: string,
@@ -473,7 +480,7 @@ export function define<
   const declaration = declare(
     { id, params: state.paramCodecs, inputs: {} },
     ({ decoded, ...key }): Bound<C, R | FrontierServices<W>> => {
-      const address = state.at(decoded);
+      const address = bindDeclaration(state, decoded);
 
       // Keep the same State stream and service, but retain raw JSON for schema-independent apply.
       const raw = Object.assign(StreamAddress.json(address.id, { schema: Schema.String }), {
@@ -484,7 +491,8 @@ export function define<
       // Hidden, so that a frontier stream forwards the frontier rows of the raw State stream.
       Object.defineProperty(raw, RawCollections, { value: state.collections });
 
-      const accepted = options.frontier?.at(decoded);
+      const accepted =
+        options.frontier === undefined ? undefined : bindDeclaration(options.frontier, decoded);
 
       if (accepted?.id === address.id)
         throw new RangeError("A frontier stream may not name an input stream");

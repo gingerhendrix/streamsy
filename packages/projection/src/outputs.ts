@@ -14,6 +14,7 @@ import {
   type Input,
   type StreamDeclaration,
 } from "./declaration.ts";
+import { bindDeclaration } from "@streamsy/core/internal";
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
 import type { ResolvedOutput } from "./commit/internal.ts";
 import type { InputMap } from "./batch.ts";
@@ -90,10 +91,10 @@ export const resolveOutputs = (
 
       generationOutputs.set(name, { shared });
 
-      return route.at({ ...params, [param]: key.generation });
+      return bindDeclaration(route, { ...params, [param]: key.generation });
     }
 
-    return isDeclaration(output) ? output.at(params) : output;
+    return isDeclaration(output) ? bindDeclaration(output, params) : output;
   };
 
   const routed = new Map<string, ReturnType<typeof routedDefinition>>();

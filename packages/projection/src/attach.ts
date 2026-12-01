@@ -80,7 +80,8 @@ class PassDefect extends Schema.TaggedError<PassDefect, { readonly brand: unique
  * Run a projection whenever a local commit writes one of its inputs. The layer
  * subscribes to `StorageOwner.committed` when it is built, so build it with the
  * storage layer and before the app writes. For each written id, the input's
- * `parse` gives the params, and the runner runs `projection.at(params)`.
+ * `parse` gives the params, and the runner runs `projection.at(params)`, or
+ * `projection.singleton` for a projection without params.
  * The background runner also queues startup replays from the checkpoint
  * inventory or `options.bindings`.
  *

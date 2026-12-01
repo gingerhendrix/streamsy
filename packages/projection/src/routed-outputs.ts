@@ -1,6 +1,6 @@
 import { Array, Context, Effect, Option, Predicate, Record, Semaphore } from "effect";
 import { InvalidStreamParams, ZERO_OFFSET, type Streamsy } from "@streamsy/core";
-import { CurrentOwner, resolveParams } from "@streamsy/core/internal";
+import { bindDeclaration, CurrentOwner, resolveParams } from "@streamsy/core/internal";
 import { recordKey, type CheckpointStoreApi, type ProjectionKey } from "./checkpoint-store.ts";
 import type { DecodedParams, StreamDeclaration } from "./declaration.ts";
 import {
@@ -77,7 +77,7 @@ export const routedDefinition = (
     const parsed = route.parse(id);
 
     if (Option.isNone(parsed)) return undefined;
-    const address = route.at(parsed.value);
+    const address = bindDeclaration(route, parsed.value);
 
     return address.id === id ? address : undefined;
   },
@@ -117,7 +117,7 @@ export const routedHandle = <R>(
                 message: `Expected route parameters ${Array.join(names, ", ")}`,
               }),
             )
-          : resolveParams(() => route.at({ ...params, ...values }))
+          : resolveParams(() => bindDeclaration(route, { ...params, ...values }))
       ).pipe(Effect.mapError(processFault));
 
       if (occupied.has(address.id))

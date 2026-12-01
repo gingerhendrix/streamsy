@@ -75,7 +75,7 @@ export const retire = <C extends StreamRoute.ParamCodecs, R, Q, HE, HR>(
   params: StreamRoute.Params<C>,
   options: { readonly generation: number; readonly streams?: StreamMode },
 ): Effect.Effect<Retired, ProjectionFault, R | Q> => {
-  const bound = bindAtGeneration(declaration, params, options.generation);
+  const bound = bindAtGeneration<C, Retirable<R, Q>>(declaration, params, options.generation);
   const mode = options.streams ?? "remove";
 
   return Effect.gen(function* () {

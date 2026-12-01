@@ -7,8 +7,8 @@ import { assertCheckpointKeyVersion, type ProjectionKey } from "./checkpoint-sto
  * Deletes a live checkpoint and marks its routed outputs as forgotten so retirement
  * can still find them. Preserves retirement tombstones. Stop the follower first,
  * or use a new generation.
- * Pass the binding from `declaration.at(params)` for a routed projection. A bare
- * key deletes the checkpoint and leaves the route records live.
+ * Pass the binding from `declaration.at(params)`, or `declaration.singleton`, for a
+ * routed projection. A bare key deletes the checkpoint and leaves the route records live.
  * Delete stream outputs first, because forgetting restarts their producer sequences.
  */
 export const forget = <R>(

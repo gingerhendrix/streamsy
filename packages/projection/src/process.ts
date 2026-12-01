@@ -3,7 +3,6 @@ import type { Effect } from "effect";
 import type { FrontierOutput } from "./frontier.ts";
 import type { Commit, TransactionCommit } from "./commit.ts";
 import type { StreamRoute } from "@streamsy/core/protocol";
-import type { InvalidStreamParams } from "@streamsy/core";
 import type { Slices } from "./batch.ts";
 import {
   build,
@@ -15,7 +14,8 @@ import {
   type HandlerOutputs,
   type RunningDeclaration,
   type Committing,
-  type OutputDeclaration,
+  type OutputBound,
+  type Declaration,
   type OutputsWithin,
 } from "./declaration.ts";
 import type { RoutedMap } from "./outputs.ts";
@@ -43,28 +43,20 @@ export interface OutputsContext<O extends RoutedMap> {
 
 type TransactionBrand = Omit<TransactionCommit<never, never>, keyof Commit<never>>;
 
-type WithTransactionCommit<D extends { readonly at: (...args: never[]) => object }> = Omit<
-  D,
-  "at" | "resolve"
-> & {
-  readonly at: (...args: Parameters<D["at"]>) => TransactionBound<D>;
-  readonly resolve: (
-    ...args: Parameters<D["at"]>
-  ) => Effect.Effect<TransactionBound<D>, InvalidStreamParams>;
-};
-
-type TransactionBound<D extends { readonly at: (...args: never[]) => object }> = ReturnType<
-  D["at"]
-> & {
-  readonly commit: TransactionBrand;
-};
+/** A declaration whose bound value carries the transaction commit brand. */
+type TransactionDeclaration<C extends StreamRoute.ParamCodecs, B, HE, HR> = Declaration<
+  C,
+  B & { readonly commit: TransactionBrand },
+  HE,
+  HR
+>;
 
 /** Run side effects once per unit, including recorded wakes. Return wakeAt(time) to
  * replace the timer, or void to clear it. Timers require atLeastOnce or transaction.
  * prepare runs at least once, outside the transaction. */
 export function process<
-  C extends StreamRoute.ParamCodecs,
-  I extends Inputs,
+  C extends StreamRoute.ParamCodecs = {},
+  I extends Inputs = Inputs,
   E = never,
   R = never,
   P = never,
@@ -104,9 +96,9 @@ export function process<
   HR
 >;
 export function process<
-  C extends StreamRoute.ParamCodecs,
-  I extends Inputs,
-  const O extends RoutedMap,
+  C extends StreamRoute.ParamCodecs = {},
+  I extends Inputs = Inputs,
+  const O extends RoutedMap = RoutedMap,
   E = never,
   R = never,
   Q = never,
@@ -133,21 +125,11 @@ export function process<
         context: ProcessContext<Prepared> & OutputsContext<O>,
       ) => Effect.Effect<A, E, R>;
     },
-): WithTransactionCommit<
-  OutputDeclaration<
-    C,
-    I,
-    O,
-    E | PE,
-    R,
-    TimerResult<A>,
-    never,
-    Q | PR,
-    never,
-    FrontierServices<W>,
-    HE,
-    HR
-  >
+): TransactionDeclaration<
+  C,
+  OutputBound<I, O, E | PE, R, TimerResult<A>, never, Q | PR, never, FrontierServices<W>>,
+  HE,
+  HR
 >;
 export function process(definition: Parameters<typeof build>[1]): unknown {
   return build("process", definition);

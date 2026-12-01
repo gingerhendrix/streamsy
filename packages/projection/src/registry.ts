@@ -30,13 +30,17 @@ import {
 } from "./fault.ts";
 import type { Identity } from "./checkpoint-store.ts";
 import type { FrontierStream } from "./frontier-projection.ts";
-import type { Attachable } from "./runner.ts";
+import type { AttachableBinding, Matchable } from "./runner.ts";
 import type { Progress } from "./run.ts";
 
 /** Only identity and encoded params are needed; execution uses the runner's binding. */
 type Binding = Pick<Identity, "id" | "params">;
 
-type Declaration = Omit<Attachable<Binding>, "retry">;
+type Declaration = Matchable & AttachableBinding<Binding>;
+
+/** A declaration, as opposed to one of its bindings. */
+const isDeclarationTarget = (target: Declaration | Binding): target is Declaration =>
+  "singleton" in target || "at" in target;
 
 /** Last failure of a binding, trigger stream or runner pass. */
 export interface RunnerFailure {
@@ -311,7 +315,7 @@ const RegistrySlot = new OwnerSlot<Registration>(() => {
 
       return yield* runner.failed(
         limit,
-        Predicate.isString(target) || "at" in target ? undefined : target,
+        Predicate.isString(target) || isDeclarationTarget(target) ? undefined : target,
       );
     }),
     retry: Effect.fn("Projection.Registry.retry")(function* (
@@ -319,7 +323,9 @@ const RegistrySlot = new OwnerSlot<Registration>(() => {
     ) {
       const runner = yield* find(target);
 
-      return yield* runner.retry(Predicate.isString(target) || "at" in target ? undefined : target);
+      return yield* runner.retry(
+        Predicate.isString(target) || isDeclarationTarget(target) ? undefined : target,
+      );
     }),
     changes: Stream.unwrap(
       Effect.gen(function* () {
