@@ -53,3 +53,9 @@ export { decodeStateWire } from "../toolkit/state-wire.ts";
 
 /** Typed failures for stream params bound inside an Effect. */
 export { resolveParams, throwInvalidStreamParams } from "./stream-params.ts";
+
+/** Bind a stream, projection, State table or view declaration: `singleton` or `at(params)`. */
+export { bindDeclaration, type Bindable } from "./bind-declaration.ts";
+
+/** True when a stream route is a template route whose template names no parameter. */
+export { isSingletonRoute } from "../toolkit/route-internal.ts";

@@ -1,0 +1,298 @@
+/** Singleton streams and the stream handle: optional `params`, `singleton`, and `at(params)`. */
+import { Array, Effect, Schema, Stream } from "effect";
+
+import { DurableState, Offset, Streamsy } from "../../src/index.ts";
+
+import type { InvalidStreamParams } from "../../src/fault.ts";
+
+import type { AppendResult } from "../../src/protocol/results.ts";
+
+import type { AppendFailure, ReadFailure } from "../../src/index.ts";
+
+import type { Batch } from "../../src/toolkit/streams.ts";
+
+import { bindDeclaration } from "../../src/internal/index.ts";
+
+type Equal<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+
+// ---------- singleton declarations without `params` ----------
+
+class Events extends Streamsy.json<Events>()("Singleton/Events", "events", {
+  schema: Schema.String,
+}) {}
+
+class Counters extends Streamsy.state<Counters>()("Singleton/Counters", "counters", {
+  collections: { counter: { schema: Schema.Struct({ id: Schema.String }), key: "id" } },
+}) {}
+
+class Blob extends Streamsy.bytes<Blob>()("Singleton/Blob", "blob") {}
+
+class TypedBlob extends Streamsy.bytes<TypedBlob>()("Singleton/TypedBlob", "typed-blob", {
+  contentType: "text/plain",
+}) {}
+
+class Frontiers extends Streamsy.frontierStream<Frontiers>()(
+  "Singleton/Frontiers",
+  "frontiers",
+  {},
+) {}
+
+// `params: {}` stays legal.
+class Legacy extends Streamsy.json<Legacy>()("Singleton/Legacy", "legacy", {
+  params: {},
+  schema: Schema.Finite,
+}) {}
+
+class LegacyBlob extends Streamsy.bytes<LegacyBlob>()("Singleton/LegacyBlob", "legacy-blob", {
+  params: {},
+}) {}
+
+// `singleton` is the address. `at` and `resolve` are absent.
+export const eventsAddress: Streamsy.Address<string, Events> = Events.singleton;
+
+export const countersCollections = Counters.singleton.collections.counter;
+
+export const blobAddress: Streamsy.Address<Uint8Array, Blob> = Blob.singleton;
+
+export const singletons = [TypedBlob.singleton, Frontiers.singleton, Legacy.singleton] as const;
+
+export const legacyBlob: Streamsy.Address<Uint8Array, LegacyBlob> = LegacyBlob.singleton;
+
+// @ts-expect-error a singleton stream has no `at`
+Events.at({});
+
+// @ts-expect-error a singleton stream has no `resolve`
+Events.resolve({});
+
+// @ts-expect-error a singleton State stream has no `at`
+Counters.at({});
+
+// @ts-expect-error a singleton bytes stream has no `at`
+Blob.at({});
+
+// The route's own address function keeps its params argument.
+export const routeAddress = Events.address({});
+
+// ---------- streams with params ----------
+
+class Journal extends Streamsy.json<Journal>()("Singleton/Journal", "journal/:user", {
+  params: { user: Schema.String },
+  schema: Schema.Finite,
+}) {}
+
+class Blobs extends Streamsy.bytes<Blobs>()("Singleton/Blobs", "blobs/:id", {
+  params: { id: Schema.String },
+}) {}
+
+export const journalAddress: Streamsy.Address<number, Journal> = Journal.at({ user: "ada" });
+
+export const journalResolved: Effect.Effect<
+  Streamsy.Address<number, Journal>,
+  InvalidStreamParams
+> = Journal.resolve({ user: "ada" });
+
+export const blobsAddress = Blobs.at({ id: "one" });
+
+// @ts-expect-error a stream with params has no `singleton`
+export const noSingleton = Journal.singleton;
+
+// Custom and Wildcard streams are never singletons.
+export const wildcard = Streamsy.Wildcard.at({ id: "any" });
+
+// @ts-expect-error Wildcard has no `singleton`
+export const wildcardSingleton = Streamsy.Wildcard.singleton;
+
+// ---------- wrong declarations fail ----------
+
+// @ts-expect-error the template names `user`, so `params` is required
+export class Missing extends Streamsy.json<Missing>()("Singleton/Missing", "missing/:user", {
+  schema: Schema.Finite,
+}) {}
+
+export class Extra extends Streamsy.json<Extra>()("Singleton/Extra", "extra", {
+  // @ts-expect-error `user` is not in the template
+  params: { user: Schema.String },
+  schema: Schema.Finite,
+}) {}
+
+// @ts-expect-error a bytes template with a name needs options with `params`
+export class MissingBlob extends Streamsy.bytes<MissingBlob>()("Singleton/MissingBlob", "mb/:id") {}
+
+export class MissingState extends Streamsy.state<MissingState>()(
+  "Singleton/MissingState",
+  "ms/:id",
+  // @ts-expect-error the template names `id`, so `params` is required
+  { collections: { row: { schema: Schema.Struct({ id: Schema.String }), key: "id" } } },
+) {}
+
+// ---------- services ----------
+
+export const singletonService = Effect.gen(function* () {
+  const events = yield* Events;
+
+  yield* events.create();
+
+  const receipt = yield* events.append(["hello"]);
+
+  const batches = yield* events.read().pipe(Stream.runCollect);
+
+  const collected = yield* events.collect();
+
+  const folded = yield* events.fold(
+    () => 0,
+    (n, item) => n + item.length,
+  );
+
+  yield* events.head();
+
+  yield* events.readNext({ offset: "now" });
+
+  yield* events.remove();
+
+  const address = yield* events.address;
+
+  return [receipt, batches, collected, folded, address] as const;
+});
+
+// No `InvalidStreamParams` in a singleton method's error channel.
+export const singletonErrors: Equal<
+  Extract<Effect.Error<typeof singletonService>, InvalidStreamParams>,
+  never
+> = true;
+
+declare const events: Streamsy.StreamHandle<string>;
+
+export const singletonRead: Equal<
+  ReturnType<typeof events.read>,
+  Stream.Stream<Batch<string>, ReadFailure>
+> = true;
+
+// `const O` inference on `append` through the handle.
+const conditional = events.append(["x"], { expectedOffset: Offset.make("0") });
+
+export const conditionalType: Equal<
+  typeof conditional,
+  Effect.Effect<AppendResult, AppendFailure<{ expectedOffset: Offset }>>
+> = true;
+
+// @ts-expect-error `expectedOffset` takes an `Offset`, not any string
+export const unbranded = events.append(["x"], { expectedOffset: "tail" });
+
+export const paramsService = Effect.gen(function* () {
+  const journal = yield* Journal;
+
+  const ada = journal.at({ user: "ada" });
+
+  yield* ada.create();
+
+  yield* ada.append([1, 2]);
+
+  yield* ada.fork({ user: "bob" });
+
+  const address = yield* ada.address;
+
+  return address;
+});
+
+declare const eventsService: Effect.Success<typeof Events>;
+
+declare const journalService: Effect.Success<typeof Journal>;
+
+const adaHandle = journalService.at({ user: "ada" });
+
+// @ts-expect-error a singleton service method takes no params argument
+export const singletonParams = eventsService.append({}, ["hello"]);
+
+// @ts-expect-error a singleton handle has no `fork`
+eventsService.fork({});
+
+// @ts-expect-error a singleton service has no `at`
+eventsService.at({});
+
+// @ts-expect-error the handle's methods take no params argument
+export const handleParams = adaHandle.append({ user: "ada" }, [1]);
+
+// @ts-expect-error the service of a stream with params has no params-first methods
+journalService.append({ user: "ada" }, [1]);
+
+// @ts-expect-error `fork` takes the source params of the same declaration
+export const wrongFork = adaHandle.fork({ id: "x" });
+
+// `at` on the service never throws: a bad value fails each method instead.
+export const badParams = journalService.at({ user: "" }).create();
+
+// `InvalidStreamParams` is in a params handle's error channel.
+export const paramsErrors: Equal<
+  Extract<Effect.Error<typeof paramsService>, InvalidStreamParams>,
+  InvalidStreamParams
+> = true;
+
+declare const journal: Streamsy.StreamFamily<{ readonly user: string }, number>;
+
+export const handleRead: Equal<
+  ReturnType<ReturnType<typeof journal.at>["read"]>,
+  Stream.Stream<Batch<number>, ReadFailure | InvalidStreamParams>
+> = true;
+
+export const handleAddress: Equal<
+  ReturnType<typeof journal.at>["address"],
+  Effect.Effect<import("../../src/toolkit/address.ts").StreamAddress<number>, InvalidStreamParams>
+> = true;
+
+// ---------- generic helpers take a handle from either kind ----------
+
+const total = <E, RD, RE>(stream: Streamsy.StreamHandle<number, E, RD, RE>) =>
+  stream.read().pipe(
+    Stream.runFold(
+      () => 0,
+      (sum, batch) => Array.reduce(batch.items, sum, (a, b) => a + b),
+    ),
+  );
+
+const count = <A, E, RD, RE>(stream: Streamsy.StreamHandle<A, E, RD, RE>) =>
+  stream.read().pipe(
+    Stream.runFold(
+      () => 0,
+      (n, batch) => n + batch.items.length,
+    ),
+  );
+
+export const generic = Effect.gen(function* () {
+  const sum = yield* total((yield* Journal).at({ user: "ada" }));
+
+  const n = yield* count(yield* Events);
+
+  const legacy = yield* total(yield* Legacy);
+
+  const counters = yield* count(yield* Counters);
+
+  return sum + n + legacy + counters;
+});
+
+export const genericErrors: Equal<
+  Extract<Effect.Error<typeof generic>, InvalidStreamParams>,
+  InvalidStreamParams
+> = true;
+
+// ---------- frontier helpers take a handle ----------
+
+export const frontier = Effect.gen(function* () {
+  const frontiers = yield* Frontiers;
+
+  yield* Streamsy.awaitFrontier(frontiers, { stream: "a", offset: "1" });
+
+  return Streamsy.followFrontier(frontiers, { cursors: new Map() });
+});
+
+// ---------- the internal binding helper ----------
+
+export const boundSingleton: Streamsy.Address<string, Events> = bindDeclaration(Events, {});
+
+export const boundParams: Streamsy.Address<number, Journal> = bindDeclaration(Journal, {
+  user: "ada",
+});
+
+// `DurableState.changes` takes the class of a singleton too.
+export const changes = DurableState.changes(Counters, [
+  DurableState.upsert("counter", { id: "one" }),
+]);

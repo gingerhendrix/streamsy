@@ -9,16 +9,16 @@
  * frontier stream on another owner must exist first: its owner creates it at start.
  * The typed service is the normal State service.
  */
-import { Array, Data, Effect, Option, Record, Schema, Stream, type Context } from "effect";
+import { Array, Data, Effect, Option, Predicate, Record, Schema, Stream } from "effect";
 import { compare } from "../offset/index.ts";
 import { type Offset, StreamId } from "../schema/index.ts";
 import type { StartOffset } from "../protocol/options.ts";
-import type { InvalidStreamParams } from "../fault.ts";
 import { Frontier, frontier } from "./frontier.ts";
 import * as Route from "./route.ts";
+import type * as StreamAddress from "./address.ts";
 import * as DurableState from "./durable-state.ts";
 import type * as Streams from "./streams.ts";
-import { state, type Api } from "./streamsy.ts";
+import { state, type StreamHandle } from "./streamsy.ts";
 
 /**
  * The one collection of every frontier stream. Its State `type` is `stream`, and each row is a
@@ -54,18 +54,19 @@ export const FrontierMessage: Schema.Codec<
  * }) {}
  * ```
  *
+ * A template without `:name` declares a singleton frontier stream and may omit `params`.
  * The declaration names no sources. A `Projection.frontier` binding links one
  * source stream to one frontier stream, with params of its own.
  */
 export const frontierStream =
   <Self>() =>
-  <const Name extends string, const Template extends string, C extends Route.ParamCodecs>(
+  <const Name extends string, const Template extends string, C extends Route.ParamCodecs = {}>(
     name: Name,
     template: Template,
-    options: { readonly params: C & Route.ExactTemplateParams<Template, C> },
+    options: Route.ParamsOption<Template, C>,
   ) =>
     state<Self>()<Name, Template, C, FrontierStreamCollections>(name, template, {
-      params: options.params,
+      ...options,
       collections: frontierStreamCollections,
     });
 
@@ -216,40 +217,44 @@ export function frontierActions(
  * last; a stop between the two reads the same rows again, and the offset check
  * skips the streams that were already read.
  */
-export function followFrontier<Self, P>(
-  declaration: Context.Key<Self, Api<P, FrontierEvent>>,
-  params: P,
+export function followFrontier<E, RD, RE>(
+  stream: StreamHandle<FrontierEvent, E, RD, RE>,
   options: FollowFrontierOptions,
-): Stream.Stream<FrontierBatch, Streams.FollowFailure | InvalidStreamParams, Self> {
+): Stream.Stream<FrontierBatch, Streams.FollowFailure | E, RD> {
   const { from, cursors, ...follow } = options;
 
-  return Stream.unwrap(
-    Effect.map(Effect.service(declaration), (service) =>
-      service.follow(params, { ...follow, offset: from }).pipe(
-        Stream.mapAccum(
-          (): ReadonlySet<StreamId> | undefined => undefined,
-          (snapshot, batch) => {
-            const next = frontierActions(batch.items, { cursors, snapshot });
+  return stream.follow({ ...follow, offset: from }).pipe(
+    Stream.mapAccum(
+      (): ReadonlySet<StreamId> | undefined => undefined,
+      (snapshot, batch) => {
+        const next = frontierActions(batch.items, { cursors, snapshot });
 
-            const out: FrontierBatch = {
-              items: next.items,
-              offset: batch.offset,
-              upToDate: batch.upToDate,
-            };
+        const out: FrontierBatch = {
+          items: next.items,
+          offset: batch.offset,
+          upToDate: batch.upToDate,
+        };
 
-            return [next.snapshot, [out]] as const;
-          },
-        ),
-      ),
+        return [next.snapshot, [out]] as const;
+      },
     ),
   );
 }
 
-/** A State class: a service key that also lists its collections. */
-export type FrontierSource<Self, P, C extends DurableState.Collections> = Context.Key<
-  Self,
-  Api<P, DurableState.CollectionsEvent<C>>
-> & { readonly collections: C };
+/**
+ * The collections of a State address. The handle types its address as a plain stream address,
+ * so the collections are read from the value. A stream that is not State has none.
+ */
+const collectionsOf = (
+  address: StreamAddress.StreamAddress<unknown, unknown, unknown>,
+): DurableState.Collections => {
+  if (!Predicate.hasProperty(address, "collections") || !Predicate.isObject(address.collections))
+    return {};
+
+  // SAFETY: a State route builds every address with its declared collections record.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: `collections` on a stream address is always the State route's record.
+  return address.collections as DurableState.Collections;
+};
 
 /** The name of the collection declared with `Streamsy.frontier`, found by schema identity. */
 const frontierCollection = (collections: DurableState.Collections): string => {
@@ -269,26 +274,27 @@ const frontierCollection = (collections: DurableState.Collections): string => {
 };
 
 /**
- * Wait until the frontier row for `stream` reaches `offset`. `declaration` is a
- * frontier stream or any State class with one `Streamsy.frontier` collection; the
- * other collections are read and skipped. Works with local and remote
- * services. Callers choose their own timeout. Removed source ids must not be
- * reused; a new generation needs a new stream or a State reset. Without
+ * Wait until the frontier row for `stream` reaches `offset`. `stream` is the handle of a
+ * frontier stream or of any State stream with one `Streamsy.frontier` collection; the
+ * other collections are read and skipped. Another stream dies with a `RangeError`. Works
+ * with local and remote services. Callers choose their own timeout. Removed source ids
+ * must not be reused; a new generation needs a new stream or a State reset. Without
  * `options.from`, each call reads the history from the start.
  */
-export const awaitFrontier = <Self, P, C extends DurableState.Collections>(
-  declaration: FrontierSource<Self, P, C>,
-  params: P,
+export const awaitFrontier = <C extends DurableState.Collections, E, RD, RE>(
+  stream: StreamHandle<DurableState.CollectionsEvent<C>, E, RD, RE>,
   target: { readonly stream: string; readonly offset: string },
   options: AwaitFrontierOptions = {},
-): Effect.Effect<void, Streams.FollowFailure | InvalidStreamParams, Self> => {
-  const type = frontierCollection(declaration.collections);
-  const stream = StreamId.make(target.stream);
+): Effect.Effect<void, Streams.FollowFailure | E, RD> => {
+  const source = StreamId.make(target.stream);
   const { from, ...follow } = options;
 
   return Stream.unwrap(
-    Effect.map(Effect.service(declaration), (service) =>
-      service.follow(params, { ...follow, offset: from }).pipe(
+    Effect.map(stream.address, (address) => {
+      // A stream without one frontier collection is a caller bug: the throw is a defect.
+      const type = frontierCollection(collectionsOf(address));
+
+      return stream.follow({ ...follow, offset: from }).pipe(
         Stream.mapAccum(
           (): ReadonlySet<StreamId> | undefined => undefined,
           (snapshot, batch) => {
@@ -304,8 +310,8 @@ export const awaitFrontier = <Self, P, C extends DurableState.Collections>(
             return [next.snapshot, [{ items: next.items, upToDate: batch.upToDate }]] as const;
           },
         ),
-      ),
-    ),
+      );
+    }),
   ).pipe(
     Stream.mapAccum(
       () => Option.none<string>(),
@@ -315,11 +321,11 @@ export const awaitFrontier = <Self, P, C extends DurableState.Collections>(
         for (const item of batch.items) {
           if (
             FrontierItem.$is("Reset")(item) ||
-            (FrontierItem.$is("Removed")(item) && item.stream === stream) ||
-            (FrontierItem.$is("Snapshot")(item) && !item.streams.has(stream))
+            (FrontierItem.$is("Removed")(item) && item.stream === source) ||
+            (FrontierItem.$is("Snapshot")(item) && !item.streams.has(source))
           )
             current = Option.none();
-          else if (FrontierItem.$is("Dirty")(item) && item.stream === stream)
+          else if (FrontierItem.$is("Dirty")(item) && item.stream === source)
             current = Option.some(item.offset);
         }
 

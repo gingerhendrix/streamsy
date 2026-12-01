@@ -97,17 +97,49 @@ type TemplateNames<Template extends string> =
       ? Name
       : never;
 
-/** Every `:name` must have a codec, and every codec must appear in the template. */
+/** The compile error for a template parameter without a codec: the message names it. */
+type MissingCodecs<Names extends PropertyKey> = {
+  readonly [Name in Names]: "Add a codec for this template parameter to `params`";
+};
+
+/** The compile error for a codec that names no template parameter: the message names it. */
+type ExtraCodecs<Names extends PropertyKey> = {
+  readonly [Name in Names]: "This codec names no `:name` in the template";
+};
+
+/**
+ * Every `:name` must have a codec, and every codec must appear in the template. A mismatch
+ * resolves to a record whose keys are the wrong names and whose values say what to fix.
+ */
 export type ExactTemplateParams<
   Template extends string,
   Codecs extends ParamCodecs,
 > = string extends Template
   ? unknown
-  : Exclude<TemplateNames<Template>, keyof Codecs> extends never
-    ? Exclude<keyof Codecs, TemplateNames<Template>> extends never
+  : [Exclude<TemplateNames<Template>, keyof Codecs>] extends [never]
+    ? [Exclude<keyof Codecs, TemplateNames<Template>>] extends [never]
       ? unknown
-      : never
-    : never;
+      : ExtraCodecs<Exclude<keyof Codecs, TemplateNames<Template>>>
+    : MissingCodecs<Exclude<TemplateNames<Template>, keyof Codecs>>;
+
+/**
+ * True when the template is known and names no parameter: a singleton stream. A widened
+ * `string` template is never a singleton, and neither is a custom route.
+ */
+export type IsSingleton<Template extends string> = string extends Template
+  ? false
+  : [TemplateNames<Template>] extends [never]
+    ? true
+    : false;
+
+/**
+ * The `params` option of a template route. It is optional for a singleton template and
+ * required when the template names a parameter. `params: {}` stays legal on a singleton.
+ */
+export type ParamsOption<Template extends string, Codecs extends ParamCodecs> =
+  IsSingleton<Template> extends true
+    ? { readonly params?: Codecs & ExactTemplateParams<Template, Codecs> }
+    : { readonly params: Codecs & ExactTemplateParams<Template, Codecs> };
 
 function decodeParams<Codecs extends ParamCodecs>(
   codecs: Codecs,
@@ -218,15 +250,37 @@ function checkTemplateParams(
       throw new RangeError(`stream route codec is absent from the template: ${name}`);
 }
 
-export function json<const Template extends string, Codecs extends ParamCodecs, A, I, RD, RE>(
+/** The options of `bytes`. A singleton template needs no options, so the argument is optional. */
+export type BytesOptions<Template extends string, Codecs extends ParamCodecs> =
+  IsSingleton<Template> extends true
+    ? [options?: ParamsOption<Template, Codecs> & { readonly contentType?: string }]
+    : [options: ParamsOption<Template, Codecs> & { readonly contentType?: string }];
+
+/**
+ * The codec record of a route. A singleton template may omit `params`, which is then the
+ * empty record. `checkTemplateParams` still rejects a missing codec at run time.
+ */
+function codecsOf<Codecs extends ParamCodecs>(params: Codecs | undefined): Codecs {
+  // An omitted record is the empty record. The type allows it only for a singleton
+  // template, so `Codecs` is `{}` there.
+  return params ?? ({} as Codecs);
+}
+
+export function json<
+  const Template extends string,
+  Codecs extends ParamCodecs = {},
+  A = never,
+  I = never,
+  RD = never,
+  RE = never,
+>(
   template: Template,
-  options: {
-    readonly params: Codecs & ExactTemplateParams<Template, Codecs>;
+  options: ParamsOption<Template, Codecs> & {
     readonly schema: Schema.Codec<A, I, RD, RE>;
   },
 ): StreamRoute<Params<Codecs>, A, RD, RE, Template> & WithPathSchema<Params<Codecs>> {
   const { segments, names } = compileSegments(template);
-  const codecs = options.params;
+  const codecs = codecsOf<Codecs>(options.params);
   checkTemplateParams(template, names, codecs);
 
   return new Route<
@@ -242,12 +296,11 @@ export function json<const Template extends string, Codecs extends ParamCodecs, 
 
 export function state<
   const Template extends string,
-  Codecs extends ParamCodecs,
-  const C extends DurableState.Collections,
+  Codecs extends ParamCodecs = {},
+  const C extends DurableState.Collections = {},
 >(
   template: Template,
-  options: {
-    readonly params: Codecs & ExactTemplateParams<Template, Codecs>;
+  options: ParamsOption<Template, Codecs> & {
     readonly collections: C & DurableState.ValidCollections<C>;
     readonly strict?: boolean;
   },
@@ -255,7 +308,7 @@ export function state<
   WithPathSchema<Params<Codecs>> &
   WithParamCodecs<Codecs> {
   const { segments, names } = compileSegments(template);
-  const codecs = options.params;
+  const codecs = codecsOf<Codecs>(options.params);
   checkTemplateParams(template, names, codecs);
 
   return new Route<
@@ -276,16 +329,13 @@ export function state<
   });
 }
 
-export function bytes<const Template extends string, Codecs extends ParamCodecs>(
+export function bytes<const Template extends string, Codecs extends ParamCodecs = {}>(
   template: Template,
-  options: {
-    readonly params: Codecs & ExactTemplateParams<Template, Codecs>;
-    readonly contentType?: string;
-  },
+  ...[options]: BytesOptions<Template, Codecs>
 ): StreamRoute<Params<Codecs>, Uint8Array, never, never, Template> &
   WithPathSchema<Params<Codecs>> {
   const { segments, names } = compileSegments(template);
-  const codecs = options.params;
+  const codecs = codecsOf<Codecs>(options?.params);
   checkTemplateParams(template, names, codecs);
 
   return new Route<
@@ -301,7 +351,7 @@ export function bytes<const Template extends string, Codecs extends ParamCodecs>
     parse: (id) => matchTemplate(segments, codecs, id),
     address: (params) =>
       StreamAddress.bytes(buildId(template, segments, codecs, params), {
-        contentType: options.contentType ?? "application/octet-stream",
+        contentType: options?.contentType ?? "application/octet-stream",
       }),
   });
 }

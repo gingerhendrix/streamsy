@@ -15,7 +15,7 @@ import type {
   ReadNextOptions,
 } from "../protocol/options.ts";
 
-import { templatesOverlap } from "./route-internal.ts";
+import { isSingletonRoute, templatesOverlap } from "./route-internal.ts";
 import * as Route from "./route.ts";
 import * as StreamAddress from "./address.ts";
 import * as DurableState from "./durable-state.ts";
@@ -53,11 +53,15 @@ function checkNoOverlap(routes: ReadonlyArray<Route.Matcher>): void {
         throw new RangeError(`stream route templates overlap: ${template} and ${other}`);
 }
 
-/** Build a stream service over one protocol graph's wires, with the ownership guard on writes. */
-function wireApi<P, A, RD, RE>(
-  route: Route.StreamRoute<P, A, RD, RE>,
-  services: Wires,
-): Api<P, A, RD, RE> {
+/** The guarded wire of one declaration over one protocol graph, and the Context that holds it. */
+interface Wired {
+  readonly owner: OwnerId;
+  readonly wire: Reader<StreamsFault> & Writer<StreamsFault>;
+  readonly context: Context.Context<StreamsReader | StreamsWriter>;
+}
+
+/** Guard a protocol graph's wires for one route, with the ownership guard on writes. */
+function wireRoute<P, A, RD, RE>(route: Route.StreamRoute<P, A, RD, RE>, services: Wires): Wired {
   const { owner, knownOwner } = services;
 
   const write = <Value, E>(id: string, run: () => Effect.Effect<Value, E>) =>
@@ -100,116 +104,154 @@ function wireApi<P, A, RD, RE>(
 
   const context = Context.make(StreamsReader, wire).pipe(Context.add(StreamsWriter, wire));
 
-  /** Bind params inside the Effect, so a bad value fails with `InvalidStreamParams`. */
-  const addressOf = (params: P) => resolveParams(() => route.address(params));
+  return { owner, wire, context };
+}
 
-  const run = <Value, E, R>(
-    params: P,
-    f: (address: StreamAddress.StreamAddress<A, RD, RE>) => Effect.Effect<Value, E, R>,
-  ): Effect.Effect<Value, E | InvalidStreamParams, Exclude<R, StreamsReader | StreamsWriter>> =>
-    addressOf(params).pipe(Effect.flatMap(f), Effect.provide(context));
+/** Build the handle of one stream. `address` fails with `E` when its params cannot form an id. */
+function wireHandle<A, E, RD, RE>(
+  wired: Wired,
+  address: Effect.Effect<StreamAddress.StreamAddress<A, RD, RE>, E>,
+): StreamHandle<A, E, RD, RE> {
+  const { owner, wire, context } = wired;
 
-  const stream = <Value, E, R>(
-    params: P,
-    f: (address: StreamAddress.StreamAddress<A, RD, RE>) => Stream.Stream<Value, E, R>,
-  ): Stream.Stream<Value, E | InvalidStreamParams, Exclude<R, StreamsReader | StreamsWriter>> =>
-    Stream.unwrap(addressOf(params).pipe(Effect.map(f))).pipe(Stream.provideContext(context));
+  const run = <Value, E2, R>(
+    f: (address: StreamAddress.StreamAddress<A, RD, RE>) => Effect.Effect<Value, E2, R>,
+  ): Effect.Effect<Value, E2 | E, Exclude<R, StreamsReader | StreamsWriter>> =>
+    address.pipe(Effect.flatMap(f), Effect.provide(context));
+
+  const stream = <Value, E2, R>(
+    f: (address: StreamAddress.StreamAddress<A, RD, RE>) => Stream.Stream<Value, E2, R>,
+  ): Stream.Stream<Value, E2 | E, Exclude<R, StreamsReader | StreamsWriter>> =>
+    Stream.unwrap(address.pipe(Effect.map(f))).pipe(Stream.provideContext(context));
 
   return {
     owner,
-    route,
     wire,
-    create: (params: P, options?: Omit<CreateOptions, "contentType">) =>
-      run(params, (address) => Streams.create(address, options)),
+    address,
+    create: (options?: Omit<CreateOptions, "contentType">) =>
+      run((bound) => Streams.create(bound, options)),
     append: <const O extends AppendCallOptions = {}>(
-      params: P,
       items: Streams.AppendItems<A, O>,
       options?: O,
-    ) => run(params, (address) => Streams.append(address, items, options)),
-    read: (params: P, options?: ReadOptions) =>
-      stream(params, (address) => Streams.read(address, options)),
-    fold: <S>(
-      params: P,
-      initial: Function.LazyArg<S>,
-      f: (state: S, item: A) => S,
-      options?: ReadOptions,
-    ) => run(params, (address) => Streams.fold(address, initial, f, options)),
-    collect: (params: P, options?: ReadOptions) =>
-      run(params, (address) => Streams.collect(address, options)),
-    decide: <S, B, E, R>(params: P, spec: Streams.DecideSpec<A, S, B, E, R>) =>
-      run(params, (address) => Streams.decide(address, spec)),
-    follow: (params: P, options?: Streams.FollowOptions) =>
-      stream(params, (address) => Streams.follow(address, options)),
-    readNext: (params: P, options: ReadNextOptions) =>
-      run(params, (address) => Streams.readNext(address, options)),
-    head: (params: P) => addressOf(params).pipe(Effect.flatMap(({ id }) => wire.head(id))),
-    remove: (params: P) => addressOf(params).pipe(Effect.flatMap(({ id }) => wire.remove(id))),
-    fork: (params: P, source: P, options?: Omit<CreateOptions, "contentType" | "forkedFrom">) =>
-      Effect.all([addressOf(params), addressOf(source)]).pipe(
-        Effect.flatMap(([target, from]) =>
-          wire.fork(target.id, from.id, { ...options, contentType: target.contentType }),
-        ),
-      ),
-  } satisfies Api<P, A, RD, RE>;
+    ) => run((bound) => Streams.append(bound, items, options)),
+    read: (options?: ReadOptions) => stream((bound) => Streams.read(bound, options)),
+    fold: <S>(initial: Function.LazyArg<S>, f: (state: S, item: A) => S, options?: ReadOptions) =>
+      run((bound) => Streams.fold(bound, initial, f, options)),
+    collect: (options?: ReadOptions) => run((bound) => Streams.collect(bound, options)),
+    decide: <S, B, E2, R>(spec: Streams.DecideSpec<A, S, B, E2, R>) =>
+      run((bound) => Streams.decide(bound, spec)),
+    follow: (options?: Streams.FollowOptions) => stream((bound) => Streams.follow(bound, options)),
+    readNext: (options: ReadNextOptions) => run((bound) => Streams.readNext(bound, options)),
+    head: () => address.pipe(Effect.flatMap(({ id }) => wire.head(id))),
+    remove: () => address.pipe(Effect.flatMap(({ id }) => wire.remove(id))),
+  } satisfies StreamHandle<A, E, RD, RE>;
 }
 
-/** A stream service with named failures for each toolkit call. */
-export interface Api<P, A, RD = never, RE = never> {
+/** Build the service of a stream with params: `at(params)` gives the handle of one stream. */
+function wireFamily<P, A, RD, RE>(
+  route: Route.StreamRoute<P, A, RD, RE>,
+  wired: Wired,
+  bindAddress: (params: P) => StreamAddress.StreamAddress<A, RD, RE>,
+): StreamFamily<P, A, RD, RE> {
+  const { owner, wire } = wired;
+
+  return {
+    owner,
+    wire,
+    at: (params: P) => {
+      // Bind inside the Effect, so a bad value fails with `InvalidStreamParams` and `at` never throws.
+      const address = resolveParams(() => bindAddress(params));
+
+      return {
+        ...wireHandle(wired, address),
+        fork: (source: P, options?: Omit<CreateOptions, "contentType" | "forkedFrom">) =>
+          Effect.all([address, resolveParams(() => route.address(source))]).pipe(
+            Effect.flatMap(([target, from]) =>
+              wire.fork(target.id, from.id, { ...options, contentType: target.contentType }),
+            ),
+          ),
+      } satisfies ForkableStreamHandle<P, A, RD, RE>;
+    },
+  } satisfies StreamFamily<P, A, RD, RE>;
+}
+
+/**
+ * One stream, with named failures for each toolkit call. No method takes params: the handle
+ * already names its stream. `E` is `never` for a singleton stream and `InvalidStreamParams`
+ * for the handle from `at(params)` of a stream with params.
+ */
+export interface StreamHandle<A, E = never, RD = never, RE = never> {
   readonly owner: OwnerId;
-  readonly route: Route.StreamRoute<P, A, RD, RE>;
   readonly wire: Reader<StreamsFault> & Writer<StreamsFault>;
+  /** The address of this stream. Fails with `E` when its params cannot form a stream id. */
+  readonly address: Effect.Effect<StreamAddress.StreamAddress<A, RD, RE>, E>;
   readonly create: (
-    params: P,
     options?: Omit<CreateOptions, "contentType">,
-  ) => Effect.Effect<CreateResult, Streams.CreateFailure | InvalidStreamParams>;
+  ) => Effect.Effect<CreateResult, Streams.CreateFailure | E>;
   readonly append: <const O extends AppendCallOptions = {}>(
-    params: P,
     items: Streams.AppendItems<A, O>,
     options?: O,
-  ) => Effect.Effect<AppendResult, Streams.AppendFailure<O> | InvalidStreamParams, RE>;
+  ) => Effect.Effect<AppendResult, Streams.AppendFailure<O> | E, RE>;
   readonly read: (
-    params: P,
     options?: ReadOptions,
-  ) => Stream.Stream<Streams.Batch<A>, Streams.ReadFailure | InvalidStreamParams, RD>;
+  ) => Stream.Stream<Streams.Batch<A>, Streams.ReadFailure | E, RD>;
   readonly fold: <S>(
-    params: P,
     initial: Function.LazyArg<S>,
     f: (state: S, item: A) => S,
     options?: ReadOptions,
-  ) => Effect.Effect<Streams.Folded<S>, Streams.ReadFailure | InvalidStreamParams, RD>;
+  ) => Effect.Effect<Streams.Folded<S>, Streams.ReadFailure | E, RD>;
   readonly collect: (
-    params: P,
     options?: ReadOptions,
-  ) => Effect.Effect<Streams.Collected<A>, Streams.ReadFailure | InvalidStreamParams, RD>;
-  readonly decide: <S, B, E, R>(
-    params: P,
-    spec: Streams.DecideSpec<A, S, B, E, R>,
+  ) => Effect.Effect<Streams.Collected<A>, Streams.ReadFailure | E, RD>;
+  readonly decide: <S, B, E2, R>(
+    spec: Streams.DecideSpec<A, S, B, E2, R>,
   ) => Effect.Effect<
     Streams.Decided<B>,
-    | Streams.ReadFailure
-    | Streams.AppendFailure<{ expectedOffset: Offset }>
-    | InvalidStreamParams
-    | E,
+    Streams.ReadFailure | Streams.AppendFailure<{ expectedOffset: Offset }> | E | E2,
     RD | RE | R
   >;
   readonly follow: (
-    params: P,
     options?: Streams.FollowOptions,
-  ) => Stream.Stream<Streams.Batch<A>, Streams.FollowFailure | InvalidStreamParams, RD>;
+  ) => Stream.Stream<Streams.Batch<A>, Streams.FollowFailure | E, RD>;
   readonly readNext: (
-    params: P,
     options: ReadNextOptions,
-  ) => Effect.Effect<Streams.LiveBatch<A>, Streams.FollowFailure | InvalidStreamParams, RD>;
-  readonly head: (
-    params: P,
-  ) => Effect.Effect<HeadResult, Streams.HeadFailure | InvalidStreamParams>;
-  readonly remove: (params: P) => Effect.Effect<void, Streams.RemoveFailure | InvalidStreamParams>;
+  ) => Effect.Effect<Streams.LiveBatch<A>, Streams.FollowFailure | E, RD>;
+  // oxlint-disable-next-line effecttsgo/lazy-effect -- Every handle operation is a call, as on the service before it.
+  readonly head: () => Effect.Effect<HeadResult, Streams.HeadFailure | E>;
+  // oxlint-disable-next-line effecttsgo/lazy-effect -- Every handle operation is a call, as on the service before it.
+  readonly remove: () => Effect.Effect<void, Streams.RemoveFailure | E>;
+}
+
+/** The handle from `at(params)`: one stream of a declaration with params, which can fork. */
+export interface ForkableStreamHandle<P, A, RD = never, RE = never> extends StreamHandle<
+  A,
+  InvalidStreamParams,
+  RD,
+  RE
+> {
+  /** Create this stream as a fork of `source`, another stream of the same declaration. */
   readonly fork: (
-    params: P,
     source: P,
     options?: Omit<CreateOptions, "contentType" | "forkedFrom">,
   ) => Effect.Effect<CreateResult, Streams.CreateFailure | InvalidStreamParams>;
 }
+
+/**
+ * The service of a stream with params. `at(params)` gives the handle of one stream and never
+ * throws: each method of the handle fails with `InvalidStreamParams` when `params` cannot form
+ * a stream id.
+ */
+export interface StreamFamily<P, A, RD = never, RE = never> {
+  readonly owner: OwnerId;
+  readonly wire: Reader<StreamsFault> & Writer<StreamsFault>;
+  readonly at: (params: P) => ForkableStreamHandle<P, A, RD, RE>;
+}
+
+/** The service of a stream: a handle for a singleton stream, `at(params)` otherwise. */
+export type StreamService<P, A, RD, RE, Template extends string> =
+  Route.IsSingleton<Template> extends true
+    ? StreamHandle<A, never, RD, RE>
+    : StreamFamily<P, A, RD, RE>;
 
 /** An address names one stream. It holds no data. It is not an Effect `Ref`. */
 export type Address<A, R, RD = never, RE = never> = StreamAddress.StreamAddress<A, RD, RE> & {
@@ -219,6 +261,34 @@ export type Address<A, R, RD = never, RE = never> = StreamAddress.StreamAddress<
   >;
 };
 
+/** The address type a declaration binds to: its route's address plus the service key. */
+type Bound<Self, P, A, RD, RE, R extends Route.StreamRoute<P, A, RD, RE>> = ReturnType<
+  R["address"]
+> &
+  Address<A, Self, RD, RE>;
+
+/**
+ * The binding statics of a stream class. A singleton stream has `singleton`, its address.
+ * A stream with params has `at(params)` and `resolve(params)`.
+ */
+export type Bindings<Self, P, A, RD, RE, R extends Route.StreamRoute<P, A, RD, RE>> =
+  Route.IsSingleton<R["template"]> extends true
+    ? {
+        /** The address of this singleton stream. One cached object per declaration. */
+        readonly singleton: Bound<Self, P, A, RD, RE, R>;
+      }
+    : {
+        /**
+         * Build the address for `params`. Throws a `RangeError` when a param value cannot form a
+         * stream id; its `cause` is the `InvalidStreamParams`. Use `resolve` for request values.
+         */
+        readonly at: (params: P) => Bound<Self, P, A, RD, RE, R>;
+        /** Build the address for `params`, or fail with `InvalidStreamParams`. Never throws. */
+        readonly resolve: (
+          params: P,
+        ) => Effect.Effect<Bound<Self, P, A, RD, RE, R>, InvalidStreamParams>;
+      };
+
 export type Class<
   Self,
   Name extends string,
@@ -227,18 +297,13 @@ export type Class<
   RD,
   RE,
   R extends Route.StreamRoute<P, A, RD, RE>,
-> = Context.ServiceClass<Self, `@streamsy/core/Stream/${Name}`, Api<P, A, RD, RE>> &
-  R & {
-    /**
-     * Build the address for `params`. Throws a `RangeError` when a param value cannot form a
-     * stream id; its `cause` is the `InvalidStreamParams`. Use `resolve` for request values.
-     */
-    readonly at: (params: P) => ReturnType<R["address"]> & Address<A, Self, RD, RE>;
-    /** Build the address for `params`, or fail with `InvalidStreamParams`. Never throws. */
-    readonly resolve: (
-      params: P,
-    ) => Effect.Effect<ReturnType<R["address"]> & Address<A, Self, RD, RE>, InvalidStreamParams>;
-  };
+> = Context.ServiceClass<
+  Self,
+  `@streamsy/core/Stream/${Name}`,
+  StreamService<P, A, RD, RE, R["template"]>
+> &
+  R &
+  Bindings<Self, P, A, RD, RE, R>;
 
 /**
  * Names are global Context identities, including across separate providers.
@@ -252,24 +317,45 @@ function define<Self>() {
     route: R & Route.StreamRoute<P, A, RD, RE>,
   ): Class<Self, Name, P, A, RD, RE, R> => {
     const key: `@streamsy/core/Stream/${Name}` = `@streamsy/core/Stream/${name}`;
-    const service = Context.Service<Self, Api<P, A, RD, RE>>()(key);
+    const service = Context.Service<Self, StreamService<P, A, RD, RE, R["template"]>>()(key);
 
-    const declared = Object.defineProperty(service, metadataKey, {
-      value: { route, make: (services: Wires) => wireApi(route, services) },
-    });
-
-    const at = (params: P): ReturnType<R["address"]> & Address<A, Self, RD, RE> => {
+    const at = (params: P): Bound<Self, P, A, RD, RE, R> => {
       const address: unknown = Object.assign(route.address(params), { stream: service });
 
       // SAFETY: the route returns its declared address, including State collections; only its key is added.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: the generic route retains its exact address subtype at runtime.
-      return address as ReturnType<R["address"]> & Address<A, Self, RD, RE>;
+      return address as Bound<Self, P, A, RD, RE, R>;
     };
 
-    return Object.assign(declared, route, {
-      at,
-      resolve: (params: P) => resolveParams(() => at(params)),
+    // The compiled template decides, never an argument: a template route without `:name`.
+    const singleton = isSingletonRoute(route)
+      ? // SAFETY: a template without `:name` has no codecs, so its params are the empty record.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: the route of a singleton template reads no param.
+        Option.some(at({} as P))
+      : Option.none<Bound<Self, P, A, RD, RE, R>>();
+
+    const make = (services: Wires) => {
+      const wired = wireRoute(route, services);
+
+      return Option.match(singleton, {
+        onNone: () => wireFamily(route, wired, at),
+        onSome: (address) => wireHandle(wired, Effect.succeed(address)),
+      });
+    };
+
+    const declared = Object.defineProperty(service, metadataKey, { value: { route, make } });
+
+    const statics = Option.match(singleton, {
+      onNone: () => ({ at, resolve: (params: P) => resolveParams(() => at(params)) }),
+      onSome: (address) => ({ singleton: address }),
     });
+
+    const value: unknown = Object.assign(declared, route, statics);
+
+    // SAFETY: `statics` holds `singleton` exactly when the template names no parameter, which is
+    // the case `Bindings` and `StreamService` select from the same template.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: the conditional statics follow the compiled template, as stated above.
+    return value as Class<Self, Name, P, A, RD, RE, R>;
   };
 }
 
@@ -294,7 +380,15 @@ export type JsonClass<
 
 export const json =
   <Self>() =>
-  <const Name extends string, const T extends string, C extends Route.ParamCodecs, A, I, RD, RE>(
+  <
+    const Name extends string,
+    const T extends string,
+    C extends Route.ParamCodecs = {},
+    A = never,
+    I = never,
+    RD = never,
+    RE = never,
+  >(
     name: Name,
     ...args: Parameters<typeof Route.json<T, C, A, I, RD, RE>>
   ): JsonClass<Self, Name, T, C, A, I, RD, RE> =>
@@ -321,8 +415,8 @@ export const state =
   <
     const Name extends string,
     const T extends string,
-    C extends Route.ParamCodecs,
-    const Collections extends DurableState.Collections,
+    C extends Route.ParamCodecs = {},
+    const Collections extends DurableState.Collections = {},
   >(
     name: Name,
     ...args: Parameters<typeof Route.state<T, C, Collections>>
@@ -346,7 +440,7 @@ export type BytesClass<
 
 export const bytes =
   <Self>() =>
-  <const Name extends string, const T extends string, C extends Route.ParamCodecs>(
+  <const Name extends string, const T extends string, C extends Route.ParamCodecs = {}>(
     name: Name,
     ...args: Parameters<typeof Route.bytes<T, C>>
   ): BytesClass<Self, Name, T, C> =>

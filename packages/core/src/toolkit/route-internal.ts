@@ -97,3 +97,11 @@ export function templatesOverlap(left: string, right: string): boolean {
 
   return true;
 }
+
+/**
+ * True when a route is a singleton: a template route whose template names no parameter.
+ * A custom route has an empty template and is never a singleton.
+ */
+export function isSingletonRoute(route: { readonly template: string }): boolean {
+  return route.template.length > 0 && compileSegments(route.template).names.length === 0;
+}
