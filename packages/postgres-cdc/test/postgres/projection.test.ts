@@ -27,8 +27,13 @@ const Counts = Schema.Struct({
   byStatus: Schema.Record(Schema.String, Schema.Int),
 });
 
+const publication = "slice3_counts_publication";
+
+/** A literal template, so the types see the singleton stream that the runtime builds. */
+const streamId = `pg/${publication}` as const;
+
 /** A Projection that counts projects by status. Projects is the connector's output declaration. */
-const projectCounts = (streamId: string, collection = "projects") => {
+const projectCounts = (collection = "projects") => {
   class Projects extends Streamsy.state<Projects>()(`Example/Projects/${streamId}`, streamId, {
     params: {},
     collections: { [collection]: { schema: Project, key: "id" } },
@@ -75,18 +80,16 @@ it.skipIf(!sourceUrl)(
     assertLogicalUrl(url);
     const sql = new Client({ connectionString: sourceUrl });
     await sql.connect();
-    const publication = "slice3_counts_publication";
     const slot = "slice3_counts_slot";
     const name = "slice3_count_projects";
 
-    const streamId = `pg/${publication}`;
-    const example = projectCounts(streamId, name);
+    const example = projectCounts(name);
 
     const options = {
       url: Redacted.make(url.toString()),
       publication,
       slot,
-      output: example.Projects.at({}),
+      output: example.Projects.singleton,
       pageSize: 1,
     };
 
