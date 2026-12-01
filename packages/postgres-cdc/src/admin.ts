@@ -1,5 +1,6 @@
 import { PgClient } from "@effect/sql-pg";
 import { Array, Context, Effect, Layer, Option, Record, Schema, String } from "effect";
+import { dropSlotStatement } from "./drop-slot.ts";
 import { tableName, type Resolved, type Table } from "./options.ts";
 import {
   malformedResult,
@@ -141,10 +142,12 @@ export const adminLayer = (resolved: Resolved) =>
       const sql = yield* PgClient.PgClient;
 
       return PgAdmin.of({
-        dropSlot: sql.unsafe("SELECT pg_drop_replication_slot($1)", [resolved.slot]).pipe(
+        // Drops the old slot before a new snapshot replaces it. `PostgresCdc.dropSlot` is the
+        // operator's drop on its own connection.
+        dropSlot: sql.unsafe(dropSlotStatement, [resolved.slot]).pipe(
           Effect.asVoid,
           Effect.mapError((cause) => postgresFault("drop-slot", cause)),
-          Effect.withSpan("PostgresCdc.dropSlot"),
+          Effect.withSpan("PostgresCdc.replaceSlot"),
         ),
         inspect: Effect.gen(function* () {
           const rows = yield* sql

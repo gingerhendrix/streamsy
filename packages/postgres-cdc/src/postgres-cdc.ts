@@ -10,6 +10,8 @@ export { Service, type Failure, type Interface, type Status } from "./run.ts";
 
 export { Slots, SlotRecord } from "./output.ts";
 
+export { dropSlot } from "./drop-slot.ts";
+
 /**
  * Copy the publication into `options.output`, then append each committed transaction.
  * Retries the failures that can pass. Fails with `PostgresCdcError` when the connector

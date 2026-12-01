@@ -33,7 +33,7 @@ for (const [code, retryable] of [
 ] as const) {
   it(`SQLSTATE ${code} is ${retryable ? "" : "not "}retried`, () => {
     const fault = postgresFault("connect", serverError(code));
-    expect(fault).toMatchObject({ operation: "connect", isRetryable: retryable });
+    expect(fault).toMatchObject({ operation: "connect", isRetryable: retryable, sqlState: code });
     expect(fault.message).toContain(code);
     expect(isRetryable(fault)).toBe(retryable);
   });
@@ -43,13 +43,17 @@ it("a socket failure without a SQLSTATE is retried", () => {
   const socket = Object.assign(new Error("write EPIPE"), { code: "EPIPE" });
   expect(findSqlState(socket)).toBeUndefined();
   expect(postgresFault("stream", socket).isRetryable).toBe(true);
+  expect(postgresFault("stream", socket)).not.toHaveProperty("sqlState");
   expect(postgresFault("stream", "Connection terminated").isRetryable).toBe(true);
 });
 
 it("the SQLSTATE is found inside wrapping errors", () => {
   const wrapped = { _tag: "SqlError", reason: { cause: serverError("28P01") } };
   expect(findSqlState(wrapped)).toBe("28P01");
-  expect(postgresFault("inspect", wrapped).isRetryable).toBe(false);
+  expect(postgresFault("inspect", wrapped)).toMatchObject({
+    isRetryable: false,
+    sqlState: "28P01",
+  });
 });
 
 it("a catalog result that does not decode is not retried", () => {
@@ -110,6 +114,30 @@ it.effect("layer exposes the failed status and await fails with the error", () =
       isRetryable: false,
       message: "Publication changes is empty",
     });
+  }).pipe(Effect.provide(layerWith(options, services(failingAdmin)).pipe(Layer.provide(storage)))),
+);
+
+const denied = postgresFault("inspect", serverError("42501"));
+
+const deniedAdmin = Layer.succeed(
+  PgAdmin,
+  PgAdmin.of({ inspect: Effect.fail(denied), dropSlot: Effect.void }),
+);
+
+it.effect("the status failure carries the SQLSTATE of a PostgresFault", () =>
+  Effect.gen(function* () {
+    const cdc = yield* Service;
+    expect(yield* Effect.flip(cdc.await)).toBe(denied);
+    const failure = Option.getOrThrow((yield* cdc.status).failure);
+    expect(failure).toMatchObject({ tag: "PostgresFault", isRetryable: false, sqlState: "42501" });
+  }).pipe(Effect.provide(layerWith(options, services(deniedAdmin)).pipe(Layer.provide(storage)))),
+);
+
+it.effect("a failure without a SQLSTATE has no sqlState", () =>
+  Effect.gen(function* () {
+    const cdc = yield* Service;
+    yield* Effect.flip(cdc.await);
+    expect(Option.getOrThrow((yield* cdc.status).failure)).not.toHaveProperty("sqlState");
   }).pipe(Effect.provide(layerWith(options, services(failingAdmin)).pipe(Layer.provide(storage)))),
 );
 

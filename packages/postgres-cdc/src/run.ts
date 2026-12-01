@@ -39,6 +39,8 @@ export interface Failure {
   readonly isRetryable: boolean;
   readonly tag: PostgresCdcError["_tag"];
   readonly message: string;
+  /** The SQLSTATE of a `PostgresFault` that has one. */
+  readonly sqlState?: string;
 }
 
 export interface Status {
@@ -226,12 +228,17 @@ const streamEnded = new PostgresFault({
 });
 
 const failure = Effect.fnUntraced(function* (error: PostgresCdcError) {
-  return {
+  const failed: Failure = {
     at: yield* Clock.currentTimeMillis,
     isRetryable: isRetryable(error),
     tag: error._tag,
     message: error.message,
-  } satisfies Failure;
+  };
+
+  if (Predicate.isTagged(error, "PostgresFault") && error.sqlState !== undefined)
+    return { ...failed, sqlState: error.sqlState };
+
+  return failed;
 });
 
 /**

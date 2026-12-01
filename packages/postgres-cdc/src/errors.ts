@@ -14,7 +14,10 @@ export const Operation = Schema.Literals([
 
 export type Operation = typeof Operation.Type;
 
-/** A Postgres or driver failure. `isRetryable` is set where the failure is classified. */
+/**
+ * A Postgres or driver failure. `isRetryable` is set where the failure is classified.
+ * `sqlState` is the Postgres SQLSTATE when the server reported one.
+ */
 export class PostgresFault extends Schema.TaggedError<
   PostgresFault,
   { readonly brand: unique symbol }
@@ -22,6 +25,7 @@ export class PostgresFault extends Schema.TaggedError<
   operation: Operation,
   message: Schema.String,
   isRetryable: Schema.Boolean,
+  sqlState: Schema.optionalKey(Schema.String),
   cause: Schema.optionalKey(Schema.Defect()),
 }) {}
 
@@ -139,10 +143,19 @@ const describe = (cause: unknown) => {
 export const postgresFault = (operation: Operation, cause: unknown) => {
   const code = findSqlState(cause);
 
+  if (code === undefined)
+    return new PostgresFault({
+      operation,
+      message: describe(cause),
+      isRetryable: isRetryableCause(cause),
+      cause,
+    });
+
   return new PostgresFault({
     operation,
-    message: code === undefined ? describe(cause) : `${describe(cause)} (SQLSTATE ${code})`,
+    message: `${describe(cause)} (SQLSTATE ${code})`,
     isRetryable: isRetryableCause(cause),
+    sqlState: code,
     cause,
   });
 };
