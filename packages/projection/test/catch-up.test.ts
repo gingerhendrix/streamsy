@@ -167,7 +167,7 @@ layer(host)((it) => {
       );
 
       yield* Deferred.await(appended);
-      expect((yield* output.at(params).head()).nextOffset).not.toBe(ZERO_OFFSET);
+      expect((yield* output.at(params).head()).offset).not.toBe(ZERO_OFFSET);
       expect(yield* Projection.lag(bound, fixed)).toMatchObject({
         caughtUp: false,
         inputs: { source: { committed: ZERO_OFFSET, behind: true } },

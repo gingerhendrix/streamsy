@@ -615,7 +615,7 @@ it.live("forget and retire keep route records of a and ab separate", () =>
     yield* Projection.retire(a, params, { generation: 1 });
     expect(yield* routes!.list(shorter)).toEqual([]);
     expect(yield* routes!.list(longer)).toEqual([{ output: "out", streamId }]);
-    expect((yield* (yield* Output).at(at("two")).head()).nextOffset).toBe(ZERO_OFFSET);
+    expect((yield* (yield* Output).at(at("two")).head()).offset).toBe(ZERO_OFFSET);
   }).pipe(Effect.provide(host)),
 );
 
@@ -805,7 +805,7 @@ it.live("sorts a mixed retirement by output and id and cleans routes in that ord
       ],
     });
     expect(removed).toEqual([mid, alpha, zeta, first]);
-    expect((yield* nums.at(plainParams).head()).nextOffset).toBe(ZERO_OFFSET);
+    expect((yield* nums.at(plainParams).head()).offset).toBe(ZERO_OFFSET);
     expect((yield* (yield* Rows).at({ ...params, rev: 1 }).head()).closed).toBe(false);
   }).pipe(Effect.provide(withFamilies(layerSqlite(), Source, Output, Numbers, Rows, Accepted))),
 );

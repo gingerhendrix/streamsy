@@ -125,9 +125,7 @@ layer(Family.withFamilies(memoryHost()))((it) => {
 
       expect(forwarded).toBeGreaterThan(1);
       expect(lastForwarded).toBe(lastWrite);
-      expect(folded.rows.position.get(rows.id)?.offset).toBe(
-        (yield* Streams.head(rows)).nextOffset,
-      );
+      expect(folded.rows.position.get(rows.id)?.offset).toBe((yield* Streams.head(rows)).offset);
     }),
   );
 });

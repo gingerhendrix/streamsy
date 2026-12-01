@@ -125,7 +125,7 @@ layer(MemoryStorage.layer(streams))((it) => {
         const { items, offset } = yield* wake.at({ user: "cy" }).collect();
         const state = DurableState.materialize(DurableState.materialized(UserFrontier), items);
         expect(state.rows.stream.size).toBe(0);
-        expect(offset).toBe((yield* wake.at({ user: "cy" }).head()).nextOffset);
+        expect(offset).toBe((yield* wake.at({ user: "cy" }).head()).offset);
 
         // A projection's create on the same stream later also answers Exists.
         const created = yield* Streams.create(UserFrontier.at({ user: "cy" })).pipe(
@@ -178,9 +178,7 @@ layer(MemoryStorage.layer(streams))((it) => {
         }),
         Streamsy.FrontierItem.Removed({ stream: Files.at(a).id }),
       ]);
-      expect(cold?.offset).toBe(
-        (yield* (yield* UserFrontier).at({ user: "ann" }).head()).nextOffset,
-      );
+      expect(cold?.offset).toBe((yield* (yield* UserFrontier).at({ user: "ann" }).head()).offset);
     }),
   );
 });

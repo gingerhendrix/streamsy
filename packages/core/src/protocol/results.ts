@@ -9,13 +9,15 @@ export interface ReadMessage {
 export type CreateResult =
   | {
       readonly _tag: "Created";
-      readonly nextOffset: Offset;
+      /** The tail of the stream; an after-exclusive read cursor. */
+      readonly offset: Offset;
       readonly contentType: string;
       readonly closed: boolean;
     }
   | {
       readonly _tag: "Exists";
-      readonly nextOffset: Offset;
+      /** The tail of the stream; an after-exclusive read cursor. */
+      readonly offset: Offset;
       readonly contentType: string;
       readonly closed: boolean;
     };
@@ -56,7 +58,8 @@ export interface ReadNextResult extends ReadResult {
 
 export interface HeadResult {
   readonly contentType: string;
-  readonly nextOffset: Offset;
+  /** The tail of the stream; an after-exclusive read cursor. */
+  readonly offset: Offset;
   readonly ttlSeconds?: number;
   readonly expiresAt?: string;
   readonly closed: boolean;

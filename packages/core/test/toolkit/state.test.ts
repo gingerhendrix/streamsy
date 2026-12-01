@@ -320,7 +320,7 @@ layer(MemoryStorage.layerProtocol({ readLimit: 1 }))((it) => {
       const address = StreamAddress.state("state-malformed", options);
       const raw = StreamAddress.json(address.id, { schema: Schema.Unknown });
       yield* Streams.create(raw);
-      let { nextOffset: offset } = yield* Streams.head(raw);
+      let { offset } = yield* Streams.head(raw);
 
       for (const item of [
         { ...story, value: { id: "bad", title: "visible" } },

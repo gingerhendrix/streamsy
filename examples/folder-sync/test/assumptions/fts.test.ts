@@ -43,7 +43,7 @@ layer(host(":memory:"))((it) => {
         { text: "durable filesystem" },
       ]);
       expect((yield* Projection.read(search)).offsets.input).toBe(
-        (yield* files.at({ folderId: "a" }).head()).nextOffset,
+        (yield* files.at({ folderId: "a" }).head()).offset,
       );
       yield* Projection.run(search);
       expect(yield* sql`SELECT count(*) AS n FROM search`).toEqual([{ n: 2 }]);

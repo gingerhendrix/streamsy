@@ -185,7 +185,7 @@ export class ForkPlanBuilder {
       plan,
       toResult: (record) =>
         CreateResult.Created({
-          nextOffset: record.currentOffset,
+          offset: record.currentOffset,
           contentType,
           closed: record.lifecycle.closed,
         }),

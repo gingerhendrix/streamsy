@@ -87,7 +87,7 @@ const snapshot = Effect.gen(function* () {
 
 const read = Effect.gen(function* () {
   const { state, offsets, checkpoint, encoded } = yield* snapshot;
-  const tail = (yield* (yield* GameEvents).at(params).head()).nextOffset;
+  const tail = (yield* (yield* GameEvents).at(params).head()).offset;
   expect(offsets.input).toBe(tail);
   expect(Option.getOrThrow(checkpoint.record).inputs.input).toBe(tail);
   expect(state.board.sourceThroughOffset).toBe(tail);

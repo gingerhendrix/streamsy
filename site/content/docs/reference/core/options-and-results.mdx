@@ -73,13 +73,13 @@ import { same } from "./reference-check.ts";
 type CreateResult =
   | {
       readonly _tag: "Created";
-      readonly nextOffset: Offset;
+      readonly offset: Offset;
       readonly contentType: string;
       readonly closed: boolean;
     }
   | {
       readonly _tag: "Exists";
-      readonly nextOffset: Offset;
+      readonly offset: Offset;
       readonly contentType: string;
       readonly closed: boolean;
     };
@@ -87,7 +87,7 @@ type CreateResult =
 same<CreateResult, Core.CreateResult>(true);
 ```
 
-`create` returns `Created` when it made a new stream, and `Exists` when a stream with the same id and options was already there. In both cases `nextOffset` is the tail of the stream.
+`create` returns `Created` when it made a new stream, and `Exists` when a stream with the same id and options was already there. In both cases `offset` is the tail of the stream.
 
 The value `CreateResult` is an Effect `Data.taggedEnum`. To handle both cases, call its matcher:
 
@@ -327,7 +327,7 @@ import { same } from "./reference-check.ts";
 // ---cut-end---
 interface HeadResult {
   readonly contentType: string;
-  readonly nextOffset: Offset;
+  readonly offset: Offset;
   readonly ttlSeconds?: number;
   readonly expiresAt?: string;
   readonly closed: boolean;
@@ -336,4 +336,4 @@ interface HeadResult {
 same<HeadResult, Core.HeadResult>(true);
 ```
 
-`head` returns a `HeadResult`: the tail of the stream as `nextOffset`, and its configuration, without any messages. Unlike a read, a `head` does not restart the time to live.
+`head` returns a `HeadResult`: the tail of the stream as `offset`, and its configuration, without any messages. Unlike a read, a `head` does not restart the time to live.

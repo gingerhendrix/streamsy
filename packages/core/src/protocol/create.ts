@@ -64,7 +64,7 @@ const existingResult = Effect.fn("Protocol.existingResult")(function* (
     });
 
   return CreateResult.Exists({
-    nextOffset: record.currentOffset,
+    offset: record.currentOffset,
     contentType: record.config.contentType,
     closed: record.lifecycle.closed,
   });
@@ -144,7 +144,7 @@ export const create = Effect.fn("Protocol.create")(function* (
       const record = result.results[0].record;
 
       return CreateResult.Created({
-        nextOffset: record.currentOffset,
+        offset: record.currentOffset,
         contentType: record.config.contentType,
         closed: record.lifecycle.closed,
       });

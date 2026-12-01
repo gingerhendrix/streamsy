@@ -96,7 +96,7 @@ const stored = Effect.gen(function* () {
     status: Record.fromEntries(
       Array.map(issues.rows, (row) => [row.key, row.value.status] as const),
     ),
-    frontierAtTail: frontier?.value?.offset === tail.nextOffset,
+    frontierAtTail: frontier?.value?.offset === tail.offset,
   };
 });
 

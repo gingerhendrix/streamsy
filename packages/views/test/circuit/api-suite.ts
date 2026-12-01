@@ -320,12 +320,12 @@ export function registerApi(fixture: Fixture) {
         expect(wake).toMatchObject({ units: 1, items: 0, wakeAt: Option.none() });
         expect((yield* Projection.run(declaration.at(params))).units).toBe(0);
 
-        const tail = (yield* mirror.at({ ...params, generation: 1 }).head()).nextOffset;
+        const tail = (yield* mirror.at({ ...params, generation: 1 }).head()).offset;
         const checkpoint = yield* Projection.read(declaration.at(params));
         yield* (yield* Results).at({ ...params, generation: 1 }).append([], { close: true });
         yield* append([DurableState.upsert("item", { id: "new", value: { score: 5 } })]);
         yield* Projection.run(declaration.at(params)).pipe(Effect.flip);
-        expect((yield* mirror.at({ ...params, generation: 1 }).head()).nextOffset).toBe(tail);
+        expect((yield* mirror.at({ ...params, generation: 1 }).head()).offset).toBe(tail);
         expect(yield* Projection.read(declaration.at(params))).toEqual(checkpoint);
       }).pipe(Effect.provide(host)),
   );
@@ -354,7 +354,7 @@ export function registerApi(fixture: Fixture) {
         yield* Projection.run(binding);
         const selected = yield* Results;
         const original = yield* Mirror;
-        expect((yield* selected.at(outputParams).head()).nextOffset).toBe(ZERO_OFFSET);
+        expect((yield* selected.at(outputParams).head()).offset).toBe(ZERO_OFFSET);
         const checkpoint = yield* Projection.read(binding);
         yield* original.at(outputParams).remove();
         yield* append([DurableState.upsert("item", { id: "new", value: { score: 5 } })]);
@@ -364,7 +364,7 @@ export function registerApi(fixture: Fixture) {
           reason: { _tag: "OutputRejected" },
         });
         expect(yield* Projection.read(binding)).toEqual(checkpoint);
-        expect((yield* selected.at(outputParams).head()).nextOffset).toBe(ZERO_OFFSET);
+        expect((yield* selected.at(outputParams).head()).offset).toBe(ZERO_OFFSET);
         expect(yield* original.at(outputParams).head().pipe(Effect.flip)).toMatchObject({
           _tag: "StreamNotFound",
         });

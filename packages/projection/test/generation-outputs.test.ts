@@ -275,11 +275,11 @@ for (const commit of commits) {
           expect(yield* target.at(address).head().pipe(Effect.flip)).toMatchObject({
             _tag: "StreamNotFound",
           });
-        else expect((yield* target.at(address).head()).nextOffset).toBe(ZERO_OFFSET);
+        else expect((yield* target.at(address).head()).offset).toBe(ZERO_OFFSET);
 
         yield* Projection.createOutputs(bound);
         yield* Projection.createOutputs(bound);
-        expect((yield* target.at(address).head()).nextOffset).toBe(ZERO_OFFSET);
+        expect((yield* target.at(address).head()).offset).toBe(ZERO_OFFSET);
         expect((yield* wake.at(frontierParams).collect()).items).toHaveLength(1);
         expect(
           yield* target
@@ -298,10 +298,8 @@ for (const commit of commits) {
         const bound = numbers(commit, 2).at(params);
         yield* Projection.createOutputs(bound);
         yield* Projection.createOutputs(bound);
-        expect((yield* (yield* Numbers).at({ ...params, rev: 2 }).head()).nextOffset).toBe(
-          ZERO_OFFSET,
-        );
-        expect((yield* (yield* Accepted).at({ ...params, epoch: 2 }).head()).nextOffset).toBe(
+        expect((yield* (yield* Numbers).at({ ...params, rev: 2 }).head()).offset).toBe(ZERO_OFFSET);
+        expect((yield* (yield* Accepted).at({ ...params, epoch: 2 }).head()).offset).toBe(
           ZERO_OFFSET,
         );
         expect((yield* commit.load(bound)).record).toEqual(Option.none());
@@ -375,8 +373,8 @@ layer(host)((it) => {
         frontier: accepted,
         process: () =>
           Effect.gen(function* () {
-            expect((yield* target.at(address).head()).nextOffset).toBe(ZERO_OFFSET);
-            expect((yield* wake.at(frontierParams).head()).nextOffset).toBe(ZERO_OFFSET);
+            expect((yield* target.at(address).head()).offset).toBe(ZERO_OFFSET);
+            expect((yield* wake.at(frontierParams).head()).offset).toBe(ZERO_OFFSET);
             inside = true;
 
             return yield* Effect.fail(failedHandler);
@@ -459,7 +457,7 @@ layer(host)((it) => {
         ),
       ).toBe(failedPin);
       expect((yield* store.load(bound)).record).toEqual(Option.none());
-      expect((yield* target.at(address).head()).nextOffset).toBe(ZERO_OFFSET);
+      expect((yield* target.at(address).head()).offset).toBe(ZERO_OFFSET);
       yield* Projection.run(bound);
       expect((yield* target.at(address).collect()).items).toEqual([3, 5]);
     }),

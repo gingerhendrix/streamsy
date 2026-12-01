@@ -33,7 +33,7 @@ export const head = Effect.fn("Protocol.head")(function* (
 
   return {
     contentType: record.config.contentType,
-    nextOffset: record.currentOffset,
+    offset: record.currentOffset,
     ttlSeconds: record.config.ttlSeconds,
     expiresAt: record.config.expiresAt,
     closed: record.lifecycle.closed,

@@ -153,7 +153,7 @@ it.effect("a projection with frontier: true forwards the connector's frontier ro
     // The projection's own row for its direct input, at the input's Streamsy offset.
     expect(state.rows.reflected.get(SourceDb.singleton.id)).toEqual({
       stream: SourceDb.singleton.id,
-      offset: (yield* (yield* SourceDb).head()).nextOffset,
+      offset: (yield* (yield* SourceDb).head()).offset,
     });
   }).pipe(Effect.provide(host)),
 );

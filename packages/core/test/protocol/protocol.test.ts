@@ -173,7 +173,7 @@ for (const constrained of [false, true]) {
         expect(closed).toMatchObject({
           _tag: "Created",
           closed: true,
-          nextOffset: next(ZERO_OFFSET),
+          offset: next(ZERO_OFFSET),
         });
       }),
       constrained,

@@ -70,14 +70,14 @@ const head = Effect.fn("Projection.catchUp.head")(function* <R>(
     }),
   );
 
-  if (!isOffset(result.nextOffset))
+  if (!isOffset(result.offset))
     return yield* new ProjectionFault({
       phase: "read",
       input: name,
       reason: new InvalidSource({ message: `Head of ${address.id} has an invalid offset` }),
     });
 
-  return { stream: address.id, offset: result.nextOffset, closed: result.closed };
+  return { stream: address.id, offset: result.offset, closed: result.closed };
 });
 
 /** Capture each resolved input head once. The vector can be reused while producers keep writing. */

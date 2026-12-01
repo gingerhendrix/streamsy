@@ -93,7 +93,7 @@ const fixture = Effect.gen(function* () {
   results.push(yield* Streams.append(address, [{ id: 4 }], { producer }));
   const tail = yield* Streams.head(address);
   results.push(
-    yield* Streams.readNext(address, { offset: tail.nextOffset }).pipe(
+    yield* Streams.readNext(address, { offset: tail.offset }).pipe(
       Effect.map((result) => ({ ...result, cursor: "cursor" })),
     ),
   );
@@ -482,7 +482,7 @@ baseIt.live("accepts another Durable Streams server's opaque offset", () =>
             headers: { "content-type": "text/plain", "stream-next-offset": "0/16B3748" },
           }),
       ),
-    ).toMatchObject({ nextOffset: "0/16B3748" });
+    ).toMatchObject({ offset: "0/16B3748" });
   }),
 );
 
@@ -503,7 +503,7 @@ baseIt.live("reads the head outcome from standard headers", () =>
       ),
     ).toEqual({
       contentType: "text/plain",
-      nextOffset: ZERO_OFFSET,
+      offset: ZERO_OFFSET,
       ttlSeconds: 60,
       expiresAt: "2030-01-01T00:00:00.000Z",
       closed: true,

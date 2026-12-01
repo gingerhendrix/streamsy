@@ -211,7 +211,7 @@ export const transaction: TransactionCommit<TransactionResult, StorageOwner> = O
                   if (generation === undefined) continue;
                   const created = yield* createOutput(address, service.wire);
 
-                  if (!generation.shared && (created.closed || created.nextOffset !== ZERO_OFFSET))
+                  if (!generation.shared && (created.closed || created.offset !== ZERO_OFFSET))
                     return yield* new ProjectionFault({
                       phase: "process",
                       reason: new OutputRejected({

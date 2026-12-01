@@ -178,7 +178,7 @@ layer(host())((it) => {
       const before = yield* stream.at(params).head();
       yield* (yield* Facts).at(params).append([{ id: "000", n: 0 }]);
       yield* Projection.run(binding);
-      expect((yield* stream.at(params).head()).nextOffset).toBe(before.nextOffset);
+      expect((yield* stream.at(params).head()).offset).toBe(before.offset);
     }),
   );
 
@@ -397,7 +397,7 @@ layer(host())((it) => {
             .rows,
         ).toHaveLength(2);
         const stream = yield* Workspace;
-        const tail = (yield* stream.at(params).head()).nextOffset;
+        const tail = (yield* stream.at(params).head()).offset;
         expect(yield* eventually(Table.at(params).offset(), (offset) => offset === tail)).toBe(
           tail,
         );

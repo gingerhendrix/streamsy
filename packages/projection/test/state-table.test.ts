@@ -680,8 +680,8 @@ layer(host())((it) => {
       yield* Projection.run(emitted);
       const stream = yield* Workspace;
       const tail = yield* stream.at(params).head();
-      expect(yield* eventually(table.offset(), (offset) => offset === tail.nextOffset)).toBe(
-        tail.nextOffset,
+      expect(yield* eventually(table.offset(), (offset) => offset === tail.offset)).toBe(
+        tail.offset,
       );
       const events = yield* stream.at(params).collect();
       const expected = DurableState.materialize(DurableState.materialized(output), events.items);

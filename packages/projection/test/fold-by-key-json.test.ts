@@ -79,10 +79,10 @@ layer(host)((it) => {
           }>`SELECT value FROM streamsy_state_rows WHERE stream_id = ${Output.at(values).id}`)[0]
             ?.value,
         ).toBe('{"id":"a","count":"5","date":"2026-11-09T00:00:00.000Z"}');
-        const before = (yield* stream.at(values).head()).nextOffset;
+        const before = (yield* stream.at(values).head()).offset;
         yield* source.append([0]);
         yield* Projection.run(binding);
-        expect((yield* stream.at(values).head()).nextOffset).toBe(before);
+        expect((yield* stream.at(values).head()).offset).toBe(before);
       }),
   );
 });

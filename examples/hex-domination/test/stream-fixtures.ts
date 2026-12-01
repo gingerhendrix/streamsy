@@ -20,7 +20,7 @@ export function appendRecordedEvents(
         else batches.push([event]);
       }
       for (const batch of batches) yield* stream.at(params).append([{ events: batch }]);
-      return (yield* stream.at(params).head()).nextOffset;
+      return (yield* stream.at(params).head()).offset;
     }),
   );
 }

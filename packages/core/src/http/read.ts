@@ -42,7 +42,7 @@ const drainReply = Effect.fn("Http.drainReply")(function* (
 
   // A parked read has nothing after its offset; `-1` names this server's first position.
   const nextOffset = Match.value(offset).pipe(
-    Match.when("now", () => head.nextOffset),
+    Match.when("now", () => head.offset),
     Match.when("-1", () => ZERO_OFFSET),
     Match.orElse((at) => at),
   );
@@ -121,7 +121,7 @@ export const read = Effect.fn("Http.read")(function* (
       reader,
       id,
       meta.contentType,
-      offset === "now" ? meta.nextOffset : offset,
+      offset === "now" ? meta.offset : offset,
       query.cursor,
       sseDeadlineMs,
       Option.getOrUndefined(signal),

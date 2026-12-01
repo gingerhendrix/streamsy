@@ -300,7 +300,7 @@ export function registerLifecycle(fixture: Fixture) {
       expect(fault).toBeInstanceOf(PlanChanged);
       expect(yield* state).toEqual(before);
       expect(yield* Projection.read(circuit().at(params))).toEqual(checkpoint);
-      expect((yield* (yield* Results).at(first).head()).nextOffset).toBe(head.nextOffset);
+      expect((yield* (yield* Results).at(first).head()).offset).toBe(head.offset);
       yield* Projection.run(circuit().at(params));
       expect((yield* resultRows(first, "customerTotals")).get("c1")?.revenue).toBe(20);
     }).pipe(Effect.provide(host));
@@ -344,7 +344,7 @@ export function registerLifecycle(fixture: Fixture) {
         });
         expect(yield* state).toEqual(before);
         expect(yield* Projection.read(limited)).toEqual(checkpoint);
-        expect((yield* output.at(first).head()).nextOffset).toBe(head.nextOffset);
+        expect((yield* output.at(first).head()).offset).toBe(head.offset);
 
         expect((yield* Projection.run(circuit(1, false, 100).at(params))).units).toBe(1);
         expect((yield* resultRows(first, "goldOrder")).get("o1")?.customerName).toBe("Renamed");
@@ -397,7 +397,7 @@ export function registerLifecycle(fixture: Fixture) {
 
       expect(yield* Projection.run(old)).toMatchObject({ units: 1, items: 1 });
       expect((yield* Projection.read(old)).offsets[Shop.key]).toBe(
-        (yield* (yield* Shop).at(params).head()).nextOffset,
+        (yield* (yield* Shop).at(params).head()).offset,
       );
       yield* checkRecompute(first, [{ ...order, total: 20 }], views);
       expect(yield* output.at(second).collect()).toEqual(current);
@@ -766,7 +766,7 @@ export function registerLifecycle(fixture: Fixture) {
           reason: "duplicate output key",
         });
         expect(yield* Projection.read(declaration)).toEqual(before);
-        expect((yield* stream.at({ generation: 1 }).head()).nextOffset).toBe(head.nextOffset);
+        expect((yield* stream.at({ generation: 1 }).head()).offset).toBe(head.offset);
       }).pipe(Effect.provide(local));
     },
   );

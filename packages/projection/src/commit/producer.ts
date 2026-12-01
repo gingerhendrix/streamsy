@@ -220,7 +220,7 @@ export const producer = pin(
             if (
               output.generation?.shared === false &&
               positions[name] === undefined &&
-              head.nextOffset !== ZERO_OFFSET
+              head.offset !== ZERO_OFFSET
             )
               return yield* new ProjectionFault({
                 phase: "pin",

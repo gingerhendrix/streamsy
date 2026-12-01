@@ -588,9 +588,7 @@ export const registerStateTableDialects = () => {
               });
               expect(failed.message).toContain(bad.message);
               // The fault comes before the append, so the State stream is unchanged.
-              expect((yield* workspace.at({ workspace: "fold" }).head()).nextOffset).toBe(
-                tail.nextOffset,
-              );
+              expect((yield* workspace.at({ workspace: "fold" }).head()).offset).toBe(tail.offset);
             }),
           ),
         TIMEOUT_MS,
@@ -693,7 +691,7 @@ export const registerStateTableDialects = () => {
                   ["😀", 2],
                 ]);
                 const tail = yield* (yield* Board).at({ id }).head();
-                expect(stored.heads[0]?.applied_offset).toBe(tail.nextOffset);
+                expect(stored.heads[0]?.applied_offset).toBe(tail.offset);
               }).pipe(Effect.provide(first));
             }).pipe(Effect.scoped),
           );

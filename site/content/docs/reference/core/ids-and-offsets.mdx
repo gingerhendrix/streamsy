@@ -78,7 +78,7 @@ same<Offset, Core.Offset>(true);
 
 `Offset` is a position in a stream, as any Durable Streams server issues it. The `Offset` schema accepts any non-empty string except the read sentinels `-1` and `now`. `Offset.make` throws for any other value.
 
-Every result types its position as an `Offset`, for example `Batch.offset`, `AppendResult.offset`, and `HeadResult.nextOffset`. The `offset` read option and `expectedOffset` take one back. Treat an offset as an opaque value: compare offsets of one stream with [`compare`](#compare), but do not parse one or build one from parts.
+Every result types its position as an `Offset`, for example `Batch.offset`, `AppendResult.offset`, and `HeadResult.offset`. The `offset` read option and `expectedOffset` take one back. Treat an offset as an opaque value: compare offsets of one stream with [`compare`](#compare), but do not parse one or build one from parts.
 
 To pass a cursor that you stored as a string, decode it with the schema. The decode does not throw:
 

@@ -177,7 +177,7 @@ export const proof = Effect.fn("ViewsTest.proof")(function* (measure: Measure = 
   const noop = yield* Projection.run(binding);
   const after = yield* output.at(outputParams).head();
 
-  if (before.nextOffset !== after.nextOffset || noop.units !== 1)
+  if (before.offset !== after.offset || noop.units !== 1)
     throw new Error("No-op output was appended");
 
   // Replay the retained inputs, including the reparent and its later retraction.

@@ -148,7 +148,7 @@ for (const [name, storage] of [
           yield* store.create("retry", "Retry", "create-retry");
 
           const tail = () =>
-            Effect.map(files.at({ folderId: "retry" }).head(), (head) => head.nextOffset);
+            Effect.map(files.at({ folderId: "retry" }).head(), (head) => head.offset);
 
           const one = yield* body("one", "first");
           const accepted = yield* store.commit("retry", "a", one);
@@ -361,7 +361,7 @@ for (const [name, storage] of [
         for (let index = 1; index <= writes; index++)
           yield* store.commit("lag", `f${index}`, yield* body(`text ${index}`, `t${index}`));
         const saved = yield* Projection.read(view);
-        const tail = (yield* files.at({ folderId: "lag" }).head()).nextOffset;
+        const tail = (yield* files.at({ folderId: "lag" }).head()).offset;
         expect(saved.offsets.files).not.toBe(tail);
         expect(saved.state.last).toBeLessThan(writes);
         expect((yield* store.read("lag", `f${writes}`)).head).toMatchObject({
@@ -441,7 +441,7 @@ for (const [name, storage] of [
         yield* store.create("rollback", "Rollback", "create");
         const one = yield* body("one", "first");
         expect((yield* store.commit("rollback", "a", one)).version).toBe(1);
-        const before = (yield* files.at({ folderId: "rollback" }).head()).nextOffset;
+        const before = (yield* files.at({ folderId: "rollback" }).head()).offset;
         const boundary = yield* StorageOwner;
         yield* Effect.flip(
           boundary.withTransaction(
@@ -450,7 +450,7 @@ for (const [name, storage] of [
               .pipe(Effect.andThen(Effect.fail("abort"))),
           ),
         );
-        expect((yield* files.at({ folderId: "rollback" }).head()).nextOffset).toBe(before);
+        expect((yield* files.at({ folderId: "rollback" }).head()).offset).toBe(before);
         // The aborted txid did not land, so the retry memory does not know it.
         expect((yield* store.commit("rollback", "b", { ...one, txid: "aborted" })).version).toBe(2);
 

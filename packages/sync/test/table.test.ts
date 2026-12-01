@@ -116,8 +116,8 @@ const openMemory = (workspaceId: string) =>
     const seen = { units: 0, cleared: 0, changes: 0, caughtUp: false, applyMs: 0 };
     const head = yield* state.at(params).head();
 
-    if (head.nextOffset === ZERO_OFFSET) {
-      table.apply([], head.nextOffset);
+    if (head.offset === ZERO_OFFSET) {
+      table.apply([], head.offset);
       seen.caughtUp = true;
       seen.units++;
     }

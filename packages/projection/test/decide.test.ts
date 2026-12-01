@@ -37,7 +37,7 @@ const seed = Effect.gen(function* () {
 });
 
 const tailOf = (stream: typeof Numbers.Service | typeof Words.Service) =>
-  stream.head().pipe(Effect.map((head) => head.nextOffset));
+  stream.head().pipe(Effect.map((head) => head.offset));
 
 layer(Layer.merge(host, CheckpointStore.layerMemory))((it) => {
   it.effect("decide appends to the named input with that input's offset", () =>

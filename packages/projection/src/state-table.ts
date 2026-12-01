@@ -178,12 +178,12 @@ const synchronize = <R>(address: Raw<R>): Effect.Effect<void, ProjectionFault, S
 
     let state = Option.getOrElse(stored, () => empty);
 
-    if (Option.isNone(stored) || compare(state.applied_offset, tail.nextOffset) > 0) {
+    if (Option.isNone(stored) || compare(state.applied_offset, tail.offset) > 0) {
       yield* store.clearRows(address.id);
       state = empty;
     }
 
-    while (compare(state.applied_offset, tail.nextOffset) < 0) {
+    while (compare(state.applied_offset, tail.offset) < 0) {
       const start = yield* storedOffset(state.applied_offset, {
         phase: "read",
         what: `The applied offset of ${address.id}`,

@@ -440,7 +440,7 @@ layer(host)((it) => {
         });
         yield* Deferred.succeed(resume, undefined);
         expect(yield* Fiber.join(run).pipe(Effect.flip)).toMatchObject(retired);
-        expect((yield* target.at(rev).head()).nextOffset).toBe(ZERO_OFFSET);
+        expect((yield* target.at(rev).head()).offset).toBe(ZERO_OFFSET);
         expect(yield* Projection.retire(spec, params, { generation: 1 })).toMatchObject({
           record: "already-retired",
           streams: expect.arrayContaining([{ output: "numbers", id: numberId, result: "removed" }]),
@@ -591,7 +591,7 @@ layer(host)((it) => {
           ]),
         });
         yield* Projection.createOutputs(bound);
-        expect((yield* target.at(rev).head()).nextOffset).toBe(ZERO_OFFSET);
+        expect((yield* target.at(rev).head()).offset).toBe(ZERO_OFFSET);
         expect(yield* Projection.run(bound).pipe(Effect.flip)).toMatchObject(retired);
       }),
   );

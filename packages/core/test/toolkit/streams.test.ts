@@ -49,7 +49,7 @@ layer(MemoryStorage.layerProtocol({ readLimit: 1 }))((it) => {
     Effect.gen(function* () {
       yield* Streams.create(address);
       yield* Streams.append(address, [{ n: 1 }, { n: 2 }, { n: 3 }]);
-      const { nextOffset } = yield* Streams.head(address);
+      const { offset: nextOffset } = yield* Streams.head(address);
 
       const folded = yield* Streams.fold(
         address,
@@ -63,7 +63,7 @@ layer(MemoryStorage.layerProtocol({ readLimit: 1 }))((it) => {
         expectedOffset: folded.offset,
       });
 
-      expect(appended.offset).toBe((yield* Streams.head(address)).nextOffset);
+      expect(appended.offset).toBe((yield* Streams.head(address)).offset);
     }),
   );
 });
@@ -85,7 +85,7 @@ layer(MemoryStorage.layerProtocol({ readLimit: 1 }))((it) => {
 
       expect(next).toEqual({
         state: [1, 2, 3, 4],
-        offset: (yield* Streams.head(address)).nextOffset,
+        offset: (yield* Streams.head(address)).offset,
       });
     }),
   );
@@ -137,7 +137,7 @@ layer(MemoryStorage.layerProtocol({ readLimit: 1 }))((it) => {
       const collected = yield* Streams.collect(child);
       expect(collected.items).toEqual([{ n: 1 }, { n: 2 }]);
       expect(collected.offset).not.toBe(ZERO_OFFSET);
-      expect(collected.offset).toBe((yield* Streams.head(child)).nextOffset);
+      expect(collected.offset).toBe((yield* Streams.head(child)).offset);
       yield* Streams.append(child, [{ n: 3 }], { expectedOffset: collected.offset });
     }),
   );
@@ -248,7 +248,7 @@ layer(MemoryStorage.layerProtocol({ readLimit: 1 }))((it) => {
           ),
       }).pipe(Effect.provideService(StreamsWriter, counted));
 
-      const tail = (yield* Streams.head(address)).nextOffset;
+      const tail = (yield* Streams.head(address)).offset;
       expect(decided.appended).toBe(false);
       expect(decided.value).toBe(`3@${decided.offset}`);
       expect(decided.offset).not.toBe(tail);
@@ -296,7 +296,7 @@ layer(MemoryStorage.layerProtocol({ readLimit: 1 }))((it) => {
       expect(folded).toBe(4);
       expect(decided).toEqual({
         value: 16,
-        offset: (yield* Streams.head(address)).nextOffset,
+        offset: (yield* Streams.head(address)).offset,
         appended: true,
       });
       expect(Array.map((yield* Streams.collect(address)).items, ({ n }) => n)).toEqual([

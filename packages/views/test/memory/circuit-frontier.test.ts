@@ -149,7 +149,7 @@ it.live(
           DurableState.upsert("position", { stream: events.id, offset }, { headers: { txid } }),
           DurableState.upsert(
             "position",
-            { stream: rows.id, offset: head.nextOffset },
+            { stream: rows.id, offset: head.offset },
             { headers: { txid } },
           ),
         ]),
@@ -263,9 +263,7 @@ it.live("publishes the rows covered by every forwarded frontier in a seeded chai
 
     expect(forwarded).toBeGreaterThan(1);
     expect(lastForwarded).toBe(lastWrite);
-    expect(folded.rows.position.get(rows.id)?.offset).toBe(
-      (yield* (yield* Rows).head()).nextOffset,
-    );
+    expect(folded.rows.position.get(rows.id)?.offset).toBe((yield* (yield* Rows).head()).offset);
   }).pipe(Effect.provide(host)),
 );
 
@@ -376,7 +374,7 @@ it.live("writes forwarded and direct frontier rows to a frontier stream", () =>
 
     expect((yield* (yield* Progress).collect()).items).toEqual([
       value(events.id, offset),
-      value(rows.id, head.nextOffset),
+      value(rows.id, head.offset),
     ]);
     expect(
       Array.filter(

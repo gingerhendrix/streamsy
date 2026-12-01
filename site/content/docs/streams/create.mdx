@@ -20,7 +20,7 @@ import { Notes } from "./streams.ts";
 const ensure = Effect.gen(function* () {
   const notes = yield* Notes;
   const result = yield* notes.create({ ttlSeconds: 3600 });
-  return result.nextOffset;
+  return result.offset;
 });
 ```
 
@@ -29,7 +29,7 @@ const ensure = Effect.gen(function* () {
 | `Created` | `create` made a new stream                                                           |
 | `Exists`  | A stream with this id and the same options was already there. `create` wrote nothing |
 
-Both results have `nextOffset`, `contentType`, and `closed`. `nextOffset` is the tail of the stream. Because an equal call succeeds with `Exists`, you can call `create` each time a program starts.
+Both results have `offset`, `contentType`, and `closed`. `offset` is the tail of the stream. Because an equal call succeeds with `Exists`, you can call `create` each time a program starts.
 
 | Option        | Effect                                                                        |
 | ------------- | ----------------------------------------------------------------------------- |
@@ -79,7 +79,7 @@ const branch = Effect.gen(function* () {
   const empty = yield* drafts
     .at({ draftId: "empty" })
     .fork({ draftId: "main" }, { forkOffset: ZERO_OFFSET });
-  return [copy.nextOffset, empty.nextOffset];
+  return [copy.offset, empty.offset];
 });
 ```
 

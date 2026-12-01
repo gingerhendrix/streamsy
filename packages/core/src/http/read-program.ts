@@ -38,7 +38,7 @@ export function read(id: StreamId, options: ReadOptions = {}) {
 
       const headers = new Headers({
         "content-type": meta.contentType,
-        "stream-next-offset": meta.nextOffset,
+        "stream-next-offset": meta.offset,
         "cache-control": "no-store",
       });
 

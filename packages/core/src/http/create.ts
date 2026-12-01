@@ -111,7 +111,7 @@ export function toResponse(result: CreateResult, location: string): Response {
 
   const headers = new Headers({
     "content-type": result.contentType,
-    "stream-next-offset": result.nextOffset,
+    "stream-next-offset": result.offset,
   });
 
   if (created) headers.set("location", location);

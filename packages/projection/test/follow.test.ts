@@ -221,7 +221,7 @@ test("a write to the second input wakes a two-input follower", () =>
       const [first, second] = yield* Fiber.join(fiber);
       expect(first).toMatchObject({ status: "caught-up", units: 1, items: 1 });
       expect(second).toMatchObject({ status: "caught-up", units: 1, items: 1 });
-      expect(second?.offsets.b).toBe((yield* Streams.head(b)).nextOffset);
+      expect(second?.offsets.b).toBe((yield* Streams.head(b)).offset);
       const owner = yield* CheckpointStore;
       expect((yield* owner.load(Projection.key(projection))).token).toBe("2");
       expect(yield* readAll(target)).toEqual(["a:1", "b:2"]);
@@ -426,7 +426,7 @@ test("follow emits the first cycle, each commit and the close, and skips idle wa
         { status: "caught-up", units: 1, items: 1, state: 7 },
         { status: "source-closed", units: 1, items: 1, state: 15 },
       ]);
-      expect(cycles[2]?.offsets.input).toBe((yield* Streams.head(input)).nextOffset);
+      expect(cycles[2]?.offsets.input).toBe((yield* Streams.head(input)).offset);
     }),
   ));
 
@@ -881,13 +881,13 @@ layer(FamilyFixture.withFamilies(memoryHost(), FollowRoute1, FollowRoute2))((it)
       yield* Streams.append(source, [4]);
       yield* Deferred.succeed(release, undefined);
       yield* Deferred.await(second);
-      const end = (yield* Streams.head(source)).nextOffset;
+      const end = (yield* Streams.head(source)).offset;
       yield* follower.until((progress) => progress.offsets.input === end);
       expect(calls).toBe(2);
       expect(yield* readAll(target)).toEqual([1, 2, 3, 4]);
       const tail = yield* Streams.head(source);
       const loaded = yield* (yield* CheckpointStore).load(Projection.key(projection));
-      expect(Option.getOrThrow(loaded.record).inputs.input).toBe(tail.nextOffset);
+      expect(Option.getOrThrow(loaded.record).inputs.input).toBe(tail.offset);
       yield* Fiber.interrupt(follower.fiber);
     }),
   );
@@ -919,7 +919,7 @@ layer(FamilyFixture.withFamilies(memoryHost({ readLimit: 1 })))((it) => {
 
       const follower = yield* observe(Projection.follow(projection, { limit: 1 }));
       yield* Deferred.await(drained);
-      const end = (yield* Streams.head(source)).nextOffset;
+      const end = (yield* Streams.head(source)).offset;
       const cycles = yield* follower.until((progress) => progress.offsets.input === end);
       // Each limited cycle emits; the empty cycle that finds the backlog drained does not.
       expect(Array.map(cycles, ({ status, units }) => [status, units])).toEqual([
@@ -930,7 +930,7 @@ layer(FamilyFixture.withFamilies(memoryHost({ readLimit: 1 })))((it) => {
       expect(seen).toEqual([1, 2, 3]);
       const tail = yield* Streams.head(source);
       const loaded = yield* (yield* CheckpointStore).load(Projection.key(projection));
-      expect(Option.getOrThrow(loaded.record).inputs.input).toBe(tail.nextOffset);
+      expect(Option.getOrThrow(loaded.record).inputs.input).toBe(tail.offset);
       yield* Fiber.interrupt(follower.fiber);
     }),
   );

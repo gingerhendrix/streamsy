@@ -34,7 +34,7 @@ const seed = Effect.gen(function* () {
 });
 
 const tailOf = (address: StreamAddress.StreamAddress<unknown, unknown, unknown>) =>
-  Streams.head(address).pipe(Effect.map((head) => head.nextOffset));
+  Streams.head(address).pipe(Effect.map((head) => head.offset));
 
 const sqlite = (filename = ":memory:") =>
   FamilyFixture.withFamilies(

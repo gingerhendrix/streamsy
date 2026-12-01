@@ -43,7 +43,7 @@ const write = Effect.fn("FrontierTest.write")(function* (folderId: string, path:
     parent: null,
   });
 
-  return (yield* (yield* Files).at({ folderId }).head()).nextOffset;
+  return (yield* (yield* Files).at({ folderId }).head()).offset;
 });
 
 layer(graph, { excludeTestServices: true })((it) => {

@@ -77,9 +77,7 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
               assigneeId: "ada",
               sequence: 5,
             });
-            expect(assigned.offset).toBe(
-              (yield* events.at({ workspaceId: "live" }).head()).nextOffset,
-            );
+            expect(assigned.offset).toBe((yield* events.at({ workspaceId: "live" }).head()).offset);
 
             for (const issueId of ["nope", "constructor", "toString"]) {
               const unknown = yield* Effect.flip(

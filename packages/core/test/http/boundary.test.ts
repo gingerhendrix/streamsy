@@ -149,7 +149,7 @@ it("keeps long-poll transport-neutral and forwards a valid cursor", () =>
 
       const reader = StreamsReader.of({
         head: () =>
-          Effect.succeed({ closed: false, contentType: "text/plain", nextOffset: ZERO_OFFSET }),
+          Effect.succeed({ closed: false, contentType: "text/plain", offset: ZERO_OFFSET }),
         read: () => Effect.die("unexpected catch-up"),
         readNext: (_id, options) =>
           Effect.sync(() => {

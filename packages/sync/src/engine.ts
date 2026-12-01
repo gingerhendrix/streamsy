@@ -314,8 +314,8 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
         Effect.retry({ schedule: followRetry, while: isRetryableFault }),
       );
 
-      if (head.nextOffset === ZERO_OFFSET)
-        yield* transition(events.Ready({ replica, offset: head.nextOffset }));
+      if (head.offset === ZERO_OFFSET)
+        yield* transition(events.Ready({ replica, offset: head.offset }));
 
       yield* (diagnostics?.follow?.(replica.source) ?? replica.source.follow).pipe(
         Stream.runForEach((batch) => transition(events.Server({ replica, batch }))),
@@ -969,8 +969,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
                       Option.isNone(head) ||
                       replicas.get(replica.id) !== replica ||
                       replica.failure !== undefined ||
-                      (replica.caughtUp &&
-                        compare(replica.table.offset, head.value.nextOffset) >= 0),
+                      (replica.caughtUp && compare(replica.table.offset, head.value.offset) >= 0),
                   ),
               ),
             );

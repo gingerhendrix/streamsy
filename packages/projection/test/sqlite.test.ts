@@ -185,7 +185,7 @@ layer(BunServices.layer, { excludeTestServices: true })((it) => {
       try {
         const resumed = await runtime.runPromise(Projection.run(positives));
         const stored = await runtime.runPromise(inspect);
-        const tail = (await runtime.runPromise(Streams.head(input))).nextOffset;
+        const tail = (await runtime.runPromise(Streams.head(input))).offset;
         console.log(JSON.stringify({ status: resumed.status, items: resumed.items,
           output: stored.output, token: stored.loaded.token,
           accepted: Option.getOrThrow(stored.loaded.record).inputs.input, tail }));

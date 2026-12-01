@@ -19,7 +19,7 @@ test("public root exposes fault schemas, guards and result matchers", () => {
   expect(
     Root.CreateResult.$is("Exists")(
       Root.CreateResult.Exists({
-        nextOffset: Root.ZERO_OFFSET,
+        offset: Root.ZERO_OFFSET,
         contentType: "application/json",
         closed: false,
       }),

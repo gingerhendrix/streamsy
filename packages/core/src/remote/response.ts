@@ -65,7 +65,7 @@ export const head = (
 
     if (response.status !== 200) return yield* Wire.unexpected(operation, response);
     const contentType = yield* Wire.contentType(operation, response);
-    const nextOffset = yield* Wire.offset(operation, response);
+    const offset = yield* Wire.offset(operation, response);
 
     const ttlSeconds = yield* Wire.integer(
       operation,
@@ -85,7 +85,7 @@ export const head = (
       );
     const closed = yield* Wire.closedHeader(operation, response);
 
-    return { contentType, nextOffset, ttlSeconds, expiresAt, closed };
+    return { contentType, offset, ttlSeconds, expiresAt, closed };
   });
 
 export const create = (
@@ -96,9 +96,9 @@ export const create = (
   Effect.gen(function* () {
     if (response.status === 200 || response.status === 201) {
       const contentType = yield* Wire.contentType(operation, response);
-      const nextOffset = yield* Wire.offset(operation, response);
+      const offset = yield* Wire.offset(operation, response);
       const closed = yield* Wire.closedHeader(operation, response);
-      const fields = { nextOffset, contentType, closed };
+      const fields = { offset, contentType, closed };
 
       return response.status === 201 ? CreateResult.Created(fields) : CreateResult.Exists(fields);
     }

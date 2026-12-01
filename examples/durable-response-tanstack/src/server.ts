@@ -112,7 +112,7 @@ const routes = (port: number, owner: ReturnType<typeof nativeRuns>) =>
               if (!stored)
                 return json({ error: "Prepare the response before sending" }, { status: 404 });
 
-              if (owner.running.has(id) || stored.closed || stored.nextOffset !== ZERO_OFFSET)
+              if (owner.running.has(id) || stored.closed || stored.offset !== ZERO_OFFSET)
                 return json({ error: "Response already started" }, { status: 409 });
 
               const run: Running = {

@@ -110,7 +110,7 @@ it("Schema encode failure is typed and performs no append", () =>
       yield* Streams.create(restricted);
       const exit = yield* Streams.append(restricted, [-1]).pipe(Effect.exit);
       expect(Exit.isFailure(exit) && Schema.is(EncodeFault)(Cause.squash(exit.cause))).toBe(true);
-      expect(yield* Streams.head(restricted)).toMatchObject({ nextOffset: ZERO_OFFSET });
+      expect(yield* Streams.head(restricted)).toMatchObject({ offset: ZERO_OFFSET });
     }),
   ));
 
@@ -497,7 +497,7 @@ it("an append without items dies on the malformed append rejection", () =>
         message: "Empty append",
       });
       expect(yield* Streams.head(address)).toMatchObject({
-        nextOffset: ZERO_OFFSET,
+        offset: ZERO_OFFSET,
         closed: false,
       });
     }),

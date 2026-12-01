@@ -98,8 +98,8 @@ layer(host)((it) => {
         const wake = yield* Accepted;
 
         for (const workspace of workspaces) {
-          expect((yield* target.at({ workspace, rev: 2 }).head()).nextOffset).toBe(ZERO_OFFSET);
-          expect((yield* wake.at({ workspace, epoch: 2 }).head()).nextOffset).toBe(ZERO_OFFSET);
+          expect((yield* target.at({ workspace, rev: 2 }).head()).offset).toBe(ZERO_OFFSET);
+          expect((yield* wake.at({ workspace, epoch: 2 }).head()).offset).toBe(ZERO_OFFSET);
         }
 
         yield* Deferred.succeed(release, undefined);
@@ -140,8 +140,8 @@ layer(host)((it) => {
           yield* eventually(items(historical.workspace, 2), (rows) => rows.length === 2),
         ).toEqual([6, 10]);
         const target = yield* Numbers;
-        expect((yield* target.at({ ...empty, rev: 2 }).head()).nextOffset).toBe(ZERO_OFFSET);
-        expect((yield* (yield* Accepted).at({ ...empty, epoch: 2 }).head()).nextOffset).toBe(
+        expect((yield* target.at({ ...empty, rev: 2 }).head()).offset).toBe(ZERO_OFFSET);
+        expect((yield* (yield* Accepted).at({ ...empty, epoch: 2 }).head()).offset).toBe(
           ZERO_OFFSET,
         );
         expect(
@@ -268,7 +268,7 @@ layer(host)((it) => {
           version: 1,
           record: {
             identity: { inputs: { facts: encodeKey([source.id, source.contentType]) } },
-            inputs: { facts: head.nextOffset },
+            inputs: { facts: head.offset },
             adapters: {},
           },
         }),

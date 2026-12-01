@@ -200,7 +200,7 @@ const scenario = Effect.gen(function* () {
 
   yield* (yield* Users).at({ workspaceId: "live" }).append(
     DurableState.changes(users, [DurableState.remove("user", ada.userId)], {
-      offset: (yield* (yield* Users).at({ workspaceId: "live" }).head()).nextOffset,
+      offset: (yield* (yield* Users).at({ workspaceId: "live" }).head()).offset,
     }),
   );
   yield* Projection.run(rows);

@@ -163,7 +163,7 @@ export const routedHandle = <R>(
 
             const created = yield* createOutput(address, service.wire);
 
-            if (created.closed || created.nextOffset !== ZERO_OFFSET)
+            if (created.closed || created.offset !== ZERO_OFFSET)
               return yield* rejected(
                 `Generation-bound output ${address.id} must start empty and open`,
               );
