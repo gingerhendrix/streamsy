@@ -34,6 +34,7 @@ import {
 } from "../circuit/support/shop.ts";
 import { fixtureDatabase, hostAt } from "../support/backends.ts";
 import { fullRecompute } from "../support/full-recompute.ts";
+import { migrateBackend } from "../../src/sql/backend.ts";
 
 type OrderRow = typeof Order.Type;
 
@@ -307,7 +308,7 @@ for (const level of levels) {
                 kind === "routed" &&
                 (race.id === "a1" || race.id === "c.mid");
 
-              yield* View.migrate(sql);
+              yield* migrateBackend(sql);
               yield* seed(shop).pipe(Effect.provide(unitHost));
 
               const on =

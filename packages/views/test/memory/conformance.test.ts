@@ -3,7 +3,7 @@ import { describe, it } from "@effect/vitest";
 import { Streamsy } from "@streamsy/core";
 import { Array as Arr, Effect, Predicate, Record } from "effect";
 import type { Backend } from "../../src/backend.ts";
-import { currentBackend } from "../../src/view-backend.ts";
+import { currentBackend } from "../../src/owner-backend.ts";
 import { engineConformance } from "../sql/conformance-suite.ts";
 import { registerViewConformance } from "../sql/view-conformance-suite.ts";
 import { memory, memoryHost } from "../support/memory.ts";

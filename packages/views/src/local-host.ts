@@ -6,7 +6,7 @@ import type { Backend } from "./backend.ts";
 import type { ViewDataFault } from "./sql/data-fault.ts";
 import type { MemoryEnlistFailure } from "./store.ts";
 import type { SqlEngineFault } from "./sql/engine.ts";
-import { currentBackend, ViewBackend } from "./view-backend.ts";
+import { ownerMemoryBackend } from "./owner-backend.ts";
 import { ViewFault } from "./view-fault.ts";
 
 /** A scoped memory host shared by independent local circuits. */
@@ -27,9 +27,7 @@ interface DraftCallbacks {
   rollback?: () => void;
 }
 
-const localLayer = ViewBackend.layerMemory.pipe(
-  Layer.provideMerge(MemoryStorage.layer(Streamsy.group())),
-);
+const localLayer = MemoryStorage.layer(Streamsy.group());
 
 // Circuits and callers can outlive their scope without retaining the backend.
 export const localHosts = new WeakMap<LocalHost, HostState>();
@@ -38,8 +36,8 @@ export const localHosts = new WeakMap<LocalHost, HostState>();
 export const localHost: Effect.Effect<LocalHost, never, Scope.Scope> = Effect.acquireRelease(
   Effect.gen(function* () {
     const context = yield* Layer.build(Layer.fresh(localLayer));
-    const backend = yield* currentBackend.pipe(Effect.provideContext(context), Effect.orDie);
     const boundary = Context.get(context, StorageOwner);
+    const backend = ownerMemoryBackend(boundary);
 
     const host: LocalHost = {
       // SAFETY: Only a SQL owner can add StorageFault. This layer is always memory.

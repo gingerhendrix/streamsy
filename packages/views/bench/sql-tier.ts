@@ -3,13 +3,12 @@
  * Timings include the Effect SQL transaction and generating output changes.
  * The consumer Map applies changes outside the timed window.
  */
-import { Array as Arr, Effect, Layer } from "effect";
+import { Array as Arr, Effect } from "effect";
 import { StorageOwner } from "@streamsy/core";
 import { BunStorage } from "@streamsy/storage/bun";
 import { join } from "node:path";
-import { SqlClient } from "effect/sql";
-import { View, ViewBackend } from "../src/index.ts";
-import { currentBackend } from "../src/view-backend.ts";
+import { View } from "../src/index.ts";
+import { currentBackend } from "../src/owner-backend.ts";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- This is a pure compiler, not an Effect service constructor.
 import { makeEngine, type StateChange, type OutputChange } from "../src/sql/engine.ts";
 import { canonicalJson, encodeRowKey } from "../src/runtime/key.ts";
@@ -40,9 +39,7 @@ const customerCount = count / 10;
 
 const database = join(scratch, `views-sql-${count}-${Date.now()}.sqlite`);
 
-const host = ViewBackend.layerSql.pipe(
-  Layer.provideMerge(BunStorage.layerProtocol({ client: { filename: database } })),
-);
+const host = BunStorage.layerProtocol({ client: { filename: database } });
 
 const order = (i: number): Order => ({
   orderId: `o-${i}`,
@@ -90,8 +87,7 @@ function consume(changes: readonly OutputChange[]) {
 
 await Effect.runPromise(
   Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    yield* View.migrate(sql);
+    yield* View.migrate;
     const owner = yield* StorageOwner;
     const engine = yield* makeEngine(shopPlans());
 

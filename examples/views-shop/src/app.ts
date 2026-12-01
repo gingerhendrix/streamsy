@@ -1,21 +1,17 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- The smoke composes its complete local host. */
-import { Array, Effect, Equal, Formatter, Layer, Predicate } from "effect";
-import { SqlClient } from "effect/sql";
+import { Array, Effect, Equal, Formatter, Predicate } from "effect";
 import { DurableState, Streamsy } from "@streamsy/core";
-import { CheckpointStore, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 import { BunStorage } from "@streamsy/storage/bun";
-import { View, ViewBackend } from "@streamsy/views";
+import { View } from "@streamsy/views";
 import { Orders, ShopViews, shopCircuit } from "./streams.ts";
 
-const host = Layer.mergeAll(CheckpointStore.layer, ViewBackend.layerSql).pipe(
-  Layer.provideMerge(
-    BunStorage.layer(Streamsy.group(Orders, ShopViews), { client: { filename: ":memory:" } }),
-  ),
-);
+const host = BunStorage.layer(Streamsy.group(Orders, ShopViews), {
+  client: { filename: ":memory:" },
+});
 
 export const smoke = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  yield* View.migrate(sql);
+  yield* View.migrate;
 
   const params = { shopId: "main" };
   const input = yield* Orders;

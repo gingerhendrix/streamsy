@@ -1,5 +1,4 @@
 import { Array, Effect, Order as EffectOrder, Record, Stream } from "effect";
-import { SqlClient } from "effect/sql";
 import { DurableState, type Offset } from "@streamsy/core";
 import { Projection, StateTable } from "@streamsy/projection";
 import { View } from "../../../src/index.ts";
@@ -24,8 +23,7 @@ const unmeasured: Measure = { reset: () => {}, read: () => ({ rowsRead: 0, rowsW
 
 /** Identical proof on Bun and DO SQLite; only the host Layer changes. */
 export const proof = Effect.fn("ViewsTest.proof")(function* (measure: Measure = unmeasured) {
-  const sql = yield* SqlClient.SqlClient;
-  yield* View.migrate(sql);
+  yield* View.migrate;
   yield* StateTable.migrate;
   const input = yield* Shop;
   const output = yield* Results;

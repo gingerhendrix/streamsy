@@ -4,7 +4,7 @@ import { Streamsy } from "@streamsy/core";
 import { Effect } from "effect";
 import type { JsonObject, RowKey } from "../../src/ir/contracts.ts";
 import { makeEngine, type StateChange } from "../../src/sql/engine.ts";
-import { currentBackend } from "../../src/view-backend.ts";
+import { currentBackend } from "../../src/owner-backend.ts";
 import { plan, ref, source } from "../sql/fixtures.ts";
 import { memoryHost } from "../support/memory.ts";
 import { currentOwner } from "../support/owner-parts.ts";

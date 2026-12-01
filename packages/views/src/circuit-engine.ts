@@ -9,7 +9,7 @@ import { dataFault } from "./sql/data-fault.ts";
 import { type SqlEngine, type SqlEngineFault, type StateChange } from "./sql/engine.ts";
 import { normalize } from "./sql/normalize.ts";
 import type { MemoryEnlistFailure } from "./store.ts";
-import { memoryEnlistFault } from "./view-backend.ts";
+import { memoryEnlistFault } from "./owner-backend.ts";
 import { ViewFault } from "./view-fault.ts";
 import type { Input } from "./view.ts";
 

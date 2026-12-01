@@ -3,7 +3,6 @@ import { StorageFault, StorageOwner } from "@streamsy/core";
 import { expect, it } from "@effect/vitest";
 import { CheckpointStore, Projection } from "@streamsy/projection";
 import { Effect } from "effect";
-import { ViewBackend } from "../../src/index.ts";
 import {
   editLayout,
   layoutBinding,
@@ -40,7 +39,6 @@ export function registerRollback(fixture: Fixture) {
 
       const duringSettle = dump.pipe(
         Effect.provideService(StorageOwner, yield* currentOwner),
-        Effect.provideService(ViewBackend, yield* ViewBackend),
         Effect.orDie,
         Effect.tap((during) => Effect.sync(() => expect(during).not.toEqual(before))),
       );

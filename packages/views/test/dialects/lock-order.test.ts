@@ -4,9 +4,9 @@ import { Projection } from "@streamsy/projection";
 import { Array, Context, Deferred, Effect, Fiber, Layer } from "effect";
 import { SqlClient, Statement } from "effect/sql";
 import { sqlDialects, withRepeatableRead } from "../../../storage/test/dialects/support.ts";
-import { View } from "../../src/index.ts";
 import { circuit, group, Results, Shop } from "../circuit/support/shop.ts";
 import { fixtureDatabase, hostAt } from "../support/backends.ts";
+import { migrateBackend } from "../../src/sql/backend.ts";
 
 const levels = [
   { name: "Postgres", dialect: sqlDialects.pg, repeatableRead: false },
@@ -47,7 +47,7 @@ for (const { name, dialect, repeatableRead } of levels)
           const writer = yield* open;
           const reader = yield* open;
           const sql = Context.get(reader, SqlClient.SqlClient);
-          yield* View.migrate(sql);
+          yield* migrateBackend(sql);
 
           yield* Context.get(writer, Shop).create(params);
           const run = Projection.run(circuit().at(params), { limit: 1 });

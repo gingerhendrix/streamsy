@@ -10,6 +10,7 @@ import { canonicalJson, encodeRowKey } from "../../src/runtime/key.ts";
 import { ViewDataFault } from "../../src/sql/data-fault.ts";
 import { makeEngine } from "../../src/sql/engine.ts";
 import { createBackend, hostFor, serverFixtures } from "../support/backends.ts";
+import { migrateBackend } from "../../src/sql/backend.ts";
 
 const collections = {
   row: { key: "id", schema: Schema.Struct({ id: Schema.String, target: Schema.String }) },
@@ -43,7 +44,7 @@ for (const fixture of serverFixtures) {
       it.live(`surfaces a lone surrogate from ${kind} as non-retryable to Projection`, () =>
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* View.migrate(sql);
+          yield* migrateBackend(sql);
           const source = yield* Input;
           yield* source.create({});
           const own = kind === "owner output key";
@@ -117,7 +118,7 @@ for (const fixture of serverFixtures) {
     it.live("rejects an overlong UTF-8 identifier in the first unit and names the source", () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* View.migrate(sql);
+        yield* migrateBackend(sql);
         const source = yield* WideSource;
         yield* source.create({});
         yield* source.append(

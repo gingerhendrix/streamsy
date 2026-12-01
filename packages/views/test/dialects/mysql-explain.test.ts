@@ -1,9 +1,9 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Array, Context, Effect, Layer } from "effect";
 import { SqlClient, Statement } from "effect/sql";
-import { View } from "../../src/index.ts";
 import { encodeRowKey } from "../../src/runtime/key.ts";
 import { backendFor, client, mysql } from "../support/backends.ts";
+import { migrateBackend } from "../../src/sql/backend.ts";
 
 interface Plan {
   readonly key: string | null;
@@ -15,7 +15,7 @@ describe.skipIf(mysql.server.url === undefined)("MySQL Views plans", () => {
   it.live("uses the primary key for ordered lookups, range removal, getMany and clear", () =>
     Effect.gen(function* () {
       const sql = Context.get(yield* Layer.build(client(mysql)), SqlClient.SqlClient);
-      yield* View.migrate(sql);
+      yield* migrateBackend(sql);
       const backend = yield* backendFor(sql);
       const store = backend.store("target");
 

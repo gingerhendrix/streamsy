@@ -11,8 +11,8 @@ import {
   sqlDialects,
   type SqlDialect,
 } from "../../../storage/test/dialects/support.ts";
-import { View, ViewBackend } from "../../src/index.ts";
 import { backendFactoryFor } from "../../src/sql/backend.ts";
+import { migrateBackend } from "../../src/sql/backend.ts";
 
 export interface SqlFixture {
   readonly name: string;
@@ -40,7 +40,7 @@ export const client = (fixture: SqlFixture): Layer.Layer<SqlClient.SqlClient, Sq
     ? SqliteClient.layer({ filename: ":memory:" })
     : fixtureClient(fixture.server);
 
-const commits = Layer.mergeAll(CheckpointStore.layer, ViewBackend.layerSql);
+const commits = CheckpointStore.layer;
 
 const sqlHost = <const Keys extends readonly Streamsy.Any[], E>(
   group: Streamsy.Group<Keys>,
@@ -77,7 +77,7 @@ export const backendFor = (sql: SqlClient.SqlClient) =>
 export const createBackend = (fixture: SqlFixture) =>
   Effect.gen(function* () {
     const sql = Context.get(yield* Layer.build(client(fixture)), SqlClient.SqlClient);
-    yield* View.migrate(sql);
+    yield* migrateBackend(sql);
 
     return yield* backendFor(sql);
   });

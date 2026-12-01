@@ -4,10 +4,11 @@ import { SqlClient, Statement } from "effect/sql";
 import { DurableState } from "@streamsy/core";
 import { NonRetryable, Projection } from "@streamsy/projection";
 import { dialectClient, sqlDialects } from "../../../storage/test/dialects/support.ts";
-import { View, ViewFault } from "../../src/index.ts";
+import { ViewFault } from "../../src/index.ts";
 import { postgres } from "../../src/sql/postgres.ts";
 import { circuit, group, Results, Shop } from "../circuit/support/shop.ts";
 import { fixtureDatabase, hostAt } from "../support/backends.ts";
+import { migrateBackend } from "../../src/sql/backend.ts";
 
 const pg = sqlDialects.pg;
 
@@ -88,8 +89,8 @@ describe.skipIf(pg.url === undefined)("Postgres Views concurrency", () => {
       const [first, second] = yield* twoClients;
       expect(yield* first.unsafe(pg.tables)).toEqual([]);
 
-      yield* Effect.all([View.migrate(first), View.migrate(second)], { concurrency: 2 });
-      yield* View.migrate(first);
+      yield* Effect.all([migrateBackend(first), migrateBackend(second)], { concurrency: 2 });
+      yield* migrateBackend(first);
       expect(yield* first`SELECT id, version FROM streamsy_view_layout`).toEqual([
         { id: 1, version: 1 },
       ]);
@@ -104,7 +105,7 @@ describe.skipIf(pg.url === undefined)("Postgres Views concurrency", () => {
       yield* sql`INSERT INTO streamsy_view_layout (id, version) VALUES (1, 2)`;
       const statements: string[] = [];
 
-      const fault = yield* View.migrate(sql).pipe(
+      const fault = yield* migrateBackend(sql).pipe(
         Effect.provideService(Statement.CurrentTransformer, (statement) => {
           statements.push(statement.compile()[0]);
 
@@ -139,7 +140,7 @@ describe.skipIf(pg.url === undefined)("Postgres Views concurrency", () => {
 
       const migrate = sql.withTransaction(
         sql`SET LOCAL search_path TO absent_schema, views_host, public`.pipe(
-          Effect.andThen(View.migrate(sql)),
+          Effect.andThen(migrateBackend(sql)),
         ),
       );
 
@@ -172,7 +173,7 @@ describe.skipIf(pg.url === undefined)("Postgres Views concurrency", () => {
         Effect.gen(function* () {
           yield* sql`CREATE TEMP TABLE streamsy_view_layout (id SMALLINT PRIMARY KEY, version INTEGER NOT NULL) ON COMMIT DROP`;
           yield* sql`INSERT INTO streamsy_view_layout (id, version) VALUES (1, 4)`;
-          const fault = yield* View.migrate(sql).pipe(Effect.flip);
+          const fault = yield* migrateBackend(sql).pipe(Effect.flip);
 
           expect(fault).toMatchObject({
             message: "Unsupported Views layout version 4. Supported version is 1",
@@ -190,7 +191,7 @@ describe.skipIf(pg.url === undefined)("Postgres Views concurrency", () => {
       Effect.gen(function* () {
         const [left, right] = yield* twoHosts;
         const sql = Context.get(left, SqlClient.SqlClient);
-        yield* View.migrate(sql);
+        yield* migrateBackend(sql);
         yield* seed("a").pipe(Effect.provide(left));
         // Empty before either runner so output creation does not serialize the race.
         yield* Results.use((output) => output.create({ shop: "a", generation: 1 })).pipe(
@@ -240,7 +241,7 @@ describe.skipIf(pg.url === undefined)("Postgres Views concurrency", () => {
       Effect.gen(function* () {
         const [left, right] = yield* twoHosts;
         const sql = Context.get(left, SqlClient.SqlClient);
-        yield* View.migrate(sql);
+        yield* migrateBackend(sql);
         const declaration = circuit();
         const retired = declaration.at({ shop: "a" });
         const neighbour = declaration.at({ shop: "b" });

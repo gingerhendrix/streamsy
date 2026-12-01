@@ -3,7 +3,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { Streamsy } from "@streamsy/core";
 import { Array as Arr, Cause, Effect, Exit, Fiber } from "effect";
 import { encodeRowKey } from "../../src/runtime/key.ts";
-import { currentBackend } from "../../src/view-backend.ts";
+import { currentBackend } from "../../src/owner-backend.ts";
 import { inBackend, memoryHost } from "../support/memory.ts";
 import { storeContract } from "../support/store-contract.ts";
 import { currentOwner } from "../support/owner-parts.ts";

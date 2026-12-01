@@ -1,7 +1,7 @@
 // Bench only: the test-11 server with a switchable read model and timing probes.
 //
 // Every model runs on the same host: Bun SQLite in memory, as startServer uses, with the
-// Views operator state in the same database (ViewBackend.layerSql), and the table model's
+// Views operator state in the same database (on the storage owner), and the table model's
 // StateTable rows there too (on the storage owner).
 //
 // "projection": Events -> checkpointProjection (Projection.mapAccumBatch, frontier: true,
@@ -18,12 +18,11 @@
 // numeric workspace id: both classes address the same stream id, and the client engine reads
 // it through Workspaces unchanged. The bench therefore uses numeric workspace ids.
 import { Array, Context, Effect, Layer, Predicate, Schema, type Scope, Stream } from "effect";
-import { SqlClient } from "effect/sql";
 import { DurableState, Streamsy, StorageOwner } from "@streamsy/core";
 import { decorateOwner, ownerParts } from "@streamsy/core/internal";
 import { CheckpointStore, Commit, Projection } from "@streamsy/projection";
 import { BunStorage } from "@streamsy/storage/bun";
-import { View, ViewBackend } from "@streamsy/views";
+import { View } from "@streamsy/views";
 import { Sync } from "../../src/index.ts";
 import { checkpointProjection } from "./checkpoint-projection.ts";
 import { migrateReadModel, projectionStats, workspaceProjection } from "./projection.ts";
@@ -251,12 +250,12 @@ export const startReadModelServer = Effect.fn("SyncBench.startServer")(function*
   const migrations = Layer.effectDiscard(
     Effect.gen(function* () {
       yield* migrateReadModel;
-      yield* View.migrate(yield* SqlClient.SqlClient);
+      yield* View.migrate;
     }),
   );
 
   const context = yield* Layer.buildWithScope(
-    Layer.mergeAll(CheckpointStore.layer, ViewBackend.layerSql).pipe(
+    CheckpointStore.layer.pipe(
       Layer.provideMerge(timedOwner),
       Layer.provideMerge(migrations),
       Layer.provideMerge(

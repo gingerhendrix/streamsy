@@ -3,11 +3,10 @@ import { expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { CheckpointStore } from "@streamsy/projection";
-import { ViewBackend } from "../../src/index.ts";
 import { BunStorage } from "@streamsy/storage/bun";
 import { layoutGroup, layoutNamespace, runLayoutUnits } from "./support/layout.ts";
 
-const host = Layer.mergeAll(CheckpointStore.layer, ViewBackend.layerSql).pipe(
+const host = CheckpointStore.layer.pipe(
   Layer.provideMerge(BunStorage.layer(layoutGroup, { client: { filename: ":memory:" } })),
 );
 

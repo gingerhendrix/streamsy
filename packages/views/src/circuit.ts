@@ -3,7 +3,7 @@ import {
   DurableState,
   EncodeFault,
   StorageFault,
-  type StorageOwner,
+  StorageOwner,
   StreamBusy,
   isStreamsFault,
   type Streamsy,
@@ -25,7 +25,8 @@ import {
   type Unit,
   type WakeAt,
 } from "@streamsy/projection";
-import type { SqlClient } from "effect/sql";
+import type { SqlError } from "effect/sql";
+import { OwnerBackend, ownerParts } from "@streamsy/core/internal";
 import { compilePlan, type RelationExpression } from "./relation.ts";
 import {
   keyExpression,
@@ -38,7 +39,7 @@ import { circuitPlanHash, orderPlanFields } from "./plan.ts";
 import { makeEngine } from "./sql/engine.ts";
 import type { Backend } from "./backend.ts";
 import { migrateBackend } from "./sql/backend.ts";
-import { currentBackend, memoryEnlistFault, type ViewBackend } from "./view-backend.ts";
+import { currentBackend, memoryEnlistFault } from "./owner-backend.ts";
 import { ViewFault } from "./view-fault.ts";
 import type { Input, Relation } from "./view.ts";
 import { dataFault, ViewDataFault } from "./sql/data-fault.ts";
@@ -292,10 +293,17 @@ export function namespaceOf(key: ProjectionKey) {
   return JSON.stringify([projectionKey, key.generation]);
 }
 
-/** Create operator tables at host startup, like StateTable.migrate(sql). */
-export const migrate = Effect.fn("View.migrate")(function* (sql: SqlClient.SqlClient) {
-  yield* migrateBackend(sql);
-});
+/**
+ * Create operator tables on a SQL storage owner at host startup, like StateTable.migrate.
+ * A memory owner needs none, so it does nothing.
+ */
+export const migrate: Effect.Effect<void, SqlError.SqlError | ViewFault, StorageOwner> = Effect.gen(
+  function* () {
+    const { backend } = ownerParts(yield* StorageOwner);
+
+    if (OwnerBackend.$is("Sql")(backend)) yield* migrateBackend(backend.client);
+  },
+).pipe(Effect.withSpan("View.migrate"));
 
 const guard = Effect.fn("View.guard")(function* (
   backend: Backend,
@@ -360,7 +368,7 @@ export interface CircuitBinding<
     Streamsy.FrontierEvent,
     StreamServices<CircuitStreams<V, O>> | FR
   >;
-  readonly commit: Commit.TransactionCommit<void | WakeAt, StorageOwner | ViewBackend>;
+  readonly commit: Commit.TransactionCommit<void | WakeAt, StorageOwner>;
   readonly process: (
     batch: Slices<CircuitBinding<V, O>["inputs"]>,
     unit: Unit,
@@ -368,7 +376,7 @@ export interface CircuitBinding<
   ) => Effect.Effect<
     void | WakeAt,
     CircuitError,
-    ViewBackend | OutputState<O[keyof O]>["Identifier"]
+    StorageOwner | OutputState<O[keyof O]>["Identifier"]
   >;
 }
 
@@ -561,8 +569,8 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
     Record<string, Input>,
     OutputMap,
     CircuitError,
-    ViewBackend | Input["Identifier"],
-    StorageOwner | ViewBackend,
+    StorageOwner | Input["Identifier"],
+    StorageOwner,
     void,
     never,
     never,

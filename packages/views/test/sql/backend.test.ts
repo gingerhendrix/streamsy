@@ -1,11 +1,12 @@
 import { expect, it } from "@effect/vitest";
 import { backendFor } from "../support/backends.ts";
-import { Effect, Layer } from "effect";
+import { Effect } from "effect";
 import { Reactivity } from "effect/reactivity";
 import { SqlClient, Statement } from "effect/sql";
-import { View, ViewBackend, ViewFault } from "../../src/index.ts";
+import { ViewFault } from "../../src/index.ts";
+import { migrateBackend } from "../../src/sql/backend.ts";
 
-it.live("rejects unsupported SQL dialects in backend selection and the public migration", () =>
+it.live("rejects unsupported SQL dialects in backend selection and migration", () =>
   Effect.gen(function* () {
     for (const dialect of ["mssql", "clickhouse"] as const) {
       const sql = yield* SqlClient.make({
@@ -17,11 +18,7 @@ it.live("rejects unsupported SQL dialects in backend selection and the public mi
 
       for (const fault of [
         yield* backendFor(sql).pipe(Effect.flip),
-        yield* Layer.build(ViewBackend.layerSql).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-          Effect.flip,
-        ),
-        yield* View.migrate(sql).pipe(Effect.flip),
+        yield* migrateBackend(sql).pipe(Effect.flip),
       ]) {
         expect(fault).toBeInstanceOf(ViewFault);
         expect(fault.message).toContain(dialect);

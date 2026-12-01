@@ -4,7 +4,6 @@ import { Streamsy } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import { CheckpointStore } from "@streamsy/projection";
-import { ViewBackend } from "../../../src/index.ts";
 import { Shop, Results } from "./shop.ts";
 import { proof } from "./proof.ts";
 import { routedGroup, routedProof } from "./routed-proof.ts";
@@ -61,7 +60,7 @@ export class ShopObject {
     });
 
     // oxlint-enable anti-slop/no-reflect-get
-    const local = Layer.mergeAll(CheckpointStore.layer, ViewBackend.layerSql).pipe(
+    const local = CheckpointStore.layer.pipe(
       Layer.provideMerge(
         DurableObjectStorage.layerProtocol({ client: { storage }, readLimit: 200 }),
       ),

@@ -4,7 +4,7 @@ import { DurableState, Streamsy } from "@streamsy/core";
 import { Projection, ProjectionWakeup } from "@streamsy/projection";
 import { View } from "../../../src/index.ts";
 import { namespaceOf } from "../../../src/circuit.ts";
-import { currentBackend } from "../../../src/view-backend.ts";
+import { currentBackend } from "../../../src/owner-backend.ts";
 import { canonicalJson } from "../../../src/runtime/key.ts";
 import { currentOwner } from "../../support/owner-parts.ts";
 
@@ -63,8 +63,7 @@ function compare<A>(actual: A, expected: NoInfer<A>, message: string) {
 /** Same routed oracle under a direct Bun run and a workerd wakeup. */
 export const routedProof = Effect.fn("ViewsTest.routedProof")(function* (wakeup: boolean) {
   const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
-
-  if (Option.isSome(sql)) yield* View.migrate(sql.value);
+  yield* View.migrate;
   const input = yield* RoutedFacts;
   const output = yield* RoutedRows;
   const spec = declaration();

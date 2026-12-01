@@ -22,7 +22,7 @@ import { makeLiveOutputs } from "./live-output.ts";
 import { compilePlan } from "./relation.ts";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- makeEngine compiles an inert plan.
 import { makeEngine } from "./sql/engine.ts";
-import { currentBackend, ViewBackend } from "./view-backend.ts";
+import { ownerMemoryBackend } from "./owner-backend.ts";
 import {
   assertInputParameters,
   resolveViews,
@@ -67,9 +67,7 @@ type LiveDefinition<C extends StreamRoute.ParamCodecs, V extends Views> = {
   readonly retry?: Schedule.Schedule<unknown>;
 };
 
-const memoryHost = ViewBackend.layerMemory.pipe(
-  Layer.provideMerge(MemoryStorage.layer(Streamsy.group())),
-);
+const memoryHost = MemoryStorage.layer(Streamsy.group());
 
 /** Run views in a scoped follower. Open the reader outside any transaction. */
 export function live<C extends StreamRoute.ParamCodecs, const V extends Views>(
@@ -114,8 +112,9 @@ export function live<C extends StreamRoute.ParamCodecs, const V extends Views>(
   ): Effect.Effect<LiveReader<V>, CircuitError, Scope.Scope | InputServices<V>> =>
     Effect.gen(function* () {
       const host = yield* Layer.build(Layer.fresh(memoryHost));
-      const backend = yield* currentBackend.pipe(Effect.provideContext(host));
-      const enlist = memoryEnlist(Context.get(host, StorageOwner));
+      const owner = Context.get(host, StorageOwner);
+      const backend = ownerMemoryBackend(owner);
+      const enlist = memoryEnlist(owner);
       const outputs = yield* makeLiveOutputs<V>(names, Record.keys(inputs));
 
       const binding = Projection.process<

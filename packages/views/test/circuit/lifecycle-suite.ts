@@ -12,9 +12,9 @@ import {
 } from "../support/memory.ts";
 import { DurableState, Streamsy, ZERO_OFFSET } from "@streamsy/core";
 import { NonRetryable, Projection, StateTable } from "@streamsy/projection";
-import { PlanChanged, View, ViewBackend } from "../../src/index.ts";
+import { PlanChanged, View } from "../../src/index.ts";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- Inject a failure after the real memory backend clears its state.
-import { currentBackend, makeViewBackend } from "../../src/view-backend.ts";
+import { currentBackend } from "../../src/owner-backend.ts";
 import { compilePlan } from "../../src/relation.ts";
 import { keyExpression } from "../../src/expression.ts";
 import { asRowKey, canonicalJson, encodeRowKey } from "../../src/runtime/key.ts";
@@ -102,26 +102,25 @@ const withCleanupFailure = <A, E, R>(name: string, run: Effect.Effect<A, E, R>) 
       return yield* run.pipe(Effect.ensuring(restoreCleanup(sql.value, name).pipe(Effect.orDie)));
     }
 
+    // The memory owner keeps one backend on its slot, so patch its clear for this run.
     const backend = yield* currentBackend;
+    const clear = backend.clear;
 
-    const broken = makeViewBackend(
-      Effect.succeed({
-        ...backend,
-        clear: (namespace) =>
-          backend.clear(namespace).pipe(
-            Effect.andThen(
-              new SqlError.SqlError({
-                reason: new SqlError.ConnectionError({
-                  cause: undefined,
-                  message: "cleanup failed",
-                }),
+    Object.assign(backend, {
+      clear: (namespace: string) =>
+        clear(namespace).pipe(
+          Effect.andThen(
+            new SqlError.SqlError({
+              reason: new SqlError.ConnectionError({
+                cause: undefined,
+                message: "cleanup failed",
               }),
-            ),
+            }),
           ),
-      }),
-    );
+        ),
+    });
 
-    return yield* run.pipe(Effect.provideService(ViewBackend, broken));
+    return yield* run.pipe(Effect.ensuring(Effect.sync(() => Object.assign(backend, { clear }))));
   });
 
 const state = Effect.gen(function* () {

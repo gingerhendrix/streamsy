@@ -1,5 +1,4 @@
-import { Array, Effect, Option, Schema } from "effect";
-import { SqlClient } from "effect/sql";
+import { Array, Effect, Schema } from "effect";
 import { DurableState, Streamsy } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
 import { expect } from "@effect/vitest";
@@ -68,9 +67,7 @@ export const layoutOutput = Effect.flatMap(Output, (stream) => stream.collect(ou
 export const layoutHead = Effect.flatMap(Output, (stream) => stream.head(outputParams));
 
 export const startLayout = Effect.gen(function* () {
-  const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
-
-  if (Option.isSome(sql)) yield* View.migrate(sql.value);
+  yield* View.migrate;
   yield* (yield* Source).create(layoutParams);
 });
 

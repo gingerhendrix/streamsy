@@ -30,7 +30,7 @@ import { keyExpression, type Reference } from "../../src/expression.ts";
 import { canonicalJson } from "../../src/runtime/key.ts";
 import { identity, materialize } from "./support.ts";
 import { circuitHost, migrateViews, type Fixture } from "../support/memory.ts";
-import { currentBackend } from "../../src/view-backend.ts";
+import { currentBackend } from "../../src/owner-backend.ts";
 import { currentOwner } from "../support/owner-parts.ts";
 
 const Order = Schema.Struct({

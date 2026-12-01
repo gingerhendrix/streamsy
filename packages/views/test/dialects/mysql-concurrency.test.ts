@@ -23,6 +23,7 @@ import { canonicalJson } from "../../src/runtime/key.ts";
 import { circuit, group, Order, orders, Results, Shop, views } from "../circuit/support/shop.ts";
 import { fixtureDatabase, hostAt } from "../support/backends.ts";
 import { fullRecompute } from "../support/full-recompute.ts";
+import { migrateBackend } from "../../src/sql/backend.ts";
 
 const mysql = sqlDialects.mysql;
 
@@ -124,7 +125,7 @@ const twoHosts = <const Keys extends readonly Streamsy.Any[]>(
     const url = yield* fixtureDatabase(mysql);
     const left = yield* Layer.build(hostAt(mysql, streams, url, { readLimit, maxConnections: 1 }));
     const right = yield* Layer.build(hostAt(mysql, streams, url, { readLimit, maxConnections: 1 }));
-    yield* View.migrate(Context.get(left, SqlClient.SqlClient));
+    yield* migrateBackend(Context.get(left, SqlClient.SqlClient));
 
     return [left, right] as const;
   });

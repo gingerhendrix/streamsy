@@ -1,7 +1,7 @@
 import { Commit, Projection, type WakeAt } from "@streamsy/projection";
 import { type StorageOwner, Streamsy } from "@streamsy/core";
 import { Effect, Schema } from "effect";
-import { View, ViewBackend } from "../../src/index.ts";
+import { View } from "../../src/index.ts";
 import { orders, Shop, Results, circuit, views } from "./support/shop.ts";
 
 const declaration = circuit();
@@ -15,11 +15,9 @@ type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 type Assert<T extends true> = T;
 
 export type CircuitBackendChecks = [
-  Assert<
-    Same<typeof binding.commit, Commit.TransactionCommit<void | WakeAt, StorageOwner | ViewBackend>>
-  >,
-  Assert<Same<Effect.Services<ReturnType<typeof binding.process>>, ViewBackend | Results>>,
-  Assert<Same<Effect.Services<typeof run>, StorageOwner | ViewBackend | Shop | Results>>,
+  Assert<Same<typeof binding.commit, Commit.TransactionCommit<void | WakeAt, StorageOwner>>>,
+  Assert<Same<Effect.Services<ReturnType<typeof binding.process>>, StorageOwner | Results>>,
+  Assert<Same<Effect.Services<typeof run>, StorageOwner | Shop | Results>>,
 ];
 
 Projection.attach(declaration, { durable: true });

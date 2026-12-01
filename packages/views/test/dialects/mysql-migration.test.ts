@@ -3,9 +3,10 @@ import { Context, Deferred, Effect, Fiber, Layer, Result } from "effect";
 import { SqlClient, Statement } from "effect/sql";
 import { NonRetryable } from "@streamsy/projection";
 import { dialectClient, sqlDialects } from "../../../storage/test/dialects/support.ts";
-import { View, ViewFault } from "../../src/index.ts";
+import { ViewFault } from "../../src/index.ts";
 import { mysql } from "../../src/sql/mysql.ts";
 import { fixtureDatabase } from "../support/backends.ts";
+import { migrateBackend } from "../../src/sql/backend.ts";
 
 const dialect = sqlDialects.mysql;
 
@@ -53,7 +54,7 @@ describe.skipIf(dialect.url === undefined)("MySQL Views migration", () => {
       const id = yield* sessionId(first);
       const other = yield* sessionId(second);
       expect(id).not.toBe(other);
-      yield* Effect.all([View.migrate(first), View.migrate(second)], { concurrency: 2 });
+      yield* Effect.all([migrateBackend(first), migrateBackend(second)], { concurrency: 2 });
       expect(yield* layout(first)).toEqual([{ id: 1, version: 1 }]);
       expect(yield* first.unsafe(dialect.tables)).toHaveLength(mysql.ddl.length);
       yield* unlockedAndReusable(first, second, id);
@@ -68,7 +69,7 @@ describe.skipIf(dialect.url === undefined)("MySQL Views migration", () => {
       yield* first.unsafe(mysql.ddl[0]!);
       yield* first`INSERT INTO streamsy_view_layout (id, version) VALUES (1, 2)`;
 
-      const fault = yield* View.migrate(first).pipe(
+      const fault = yield* migrateBackend(first).pipe(
         Effect.provideService(Statement.CurrentTransformer, (statement) => {
           expect(statement.compile()[0]).not.toMatch(/^(CREATE|ALTER|INSERT|UPDATE|DELETE)\b/u);
 
@@ -96,7 +97,7 @@ describe.skipIf(dialect.url === undefined)("MySQL Views migration", () => {
 
         const stopAt = mysql.ddl[prefix] ?? "INSERT INTO streamsy_view_layout";
 
-        const attempt = yield* View.migrate(first).pipe(
+        const attempt = yield* migrateBackend(first).pipe(
           Effect.provideService(Statement.CurrentTransformer, (statement, sql) =>
             Effect.succeed(
               statement.compile()[0].startsWith(stopAt)
@@ -113,7 +114,7 @@ describe.skipIf(dialect.url === undefined)("MySQL Views migration", () => {
 
         if (prefix > 0) expect(yield* layout(first)).toEqual([]);
 
-        yield* View.migrate(second);
+        yield* migrateBackend(second);
         expect(yield* first.unsafe(dialect.tables)).toHaveLength(mysql.ddl.length);
         expect(yield* layout(first)).toEqual([{ id: 1, version: 1 }]);
       }),
@@ -129,7 +130,7 @@ describe.skipIf(dialect.url === undefined)("MySQL Views migration", () => {
 
         const replacing = yield* Deferred.make<void>();
 
-        const migration = yield* View.migrate(first).pipe(
+        const migration = yield* migrateBackend(first).pipe(
           Effect.provideService(Statement.CurrentTransformer, (statement, sql) =>
             statement.compile()[0] === mysql.ddl[2]
               ? Deferred.succeed(replacing, undefined).pipe(
@@ -158,7 +159,7 @@ describe.skipIf(dialect.url === undefined)("MySQL Views migration", () => {
 
         yield* unlockedAndReusable(first, second, id);
         expect(yield* layout(first)).toEqual([]);
-        yield* View.migrate(second);
+        yield* migrateBackend(second);
         expect(yield* layout(first)).toEqual([{ id: 1, version: 1 }]);
       }),
     15_000,

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Context, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
-import { View } from "../../src/index.ts";
 import { dialectClient } from "../../../storage/test/dialects/support.ts";
 import { backendFor, fixtureDatabase, mysql } from "../support/backends.ts";
+import { migrateBackend } from "../../src/sql/backend.ts";
 
 describe.skipIf(mysql.server.url === undefined)("MySQL Views driver", () => {
   it.live("preserves bound binary bytes under different connection character sets", () =>
@@ -15,7 +15,7 @@ describe.skipIf(mysql.server.url === undefined)("MySQL Views driver", () => {
         SqlClient.SqlClient,
       );
 
-      yield* View.migrate(sql);
+      yield* migrateBackend(sql);
       const backend = yield* backendFor(sql);
       const store = backend.store("charset");
       const arrangement = "m😀";
@@ -50,7 +50,7 @@ describe.skipIf(mysql.server.url === undefined)("MySQL Views driver", () => {
         SqlClient.SqlClient,
       );
 
-      yield* View.migrate(sql);
+      yield* migrateBackend(sql);
       const backend = yield* backendFor(sql);
       const store = backend.store("fatal");
       yield* store.snapshotMark("a0", "valid");

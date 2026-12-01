@@ -1,12 +1,11 @@
 import { MemoryStorage, Streamsy } from "@streamsy/core";
 import { CheckpointStore, StateTable } from "@streamsy/projection";
-import { Array, Effect, Layer, Option, Order } from "effect";
-import { SqlClient } from "effect/sql";
+import { Array, Effect, Layer, Order } from "effect";
 import type { Backend } from "../../src/backend.ts";
-import { View, ViewBackend } from "../../src/index.ts";
+import { View } from "../../src/index.ts";
 import { canonicalJson } from "../../src/runtime/key.ts";
 import { memoryStateOf } from "../../src/memory/backend.ts";
-import { currentBackend } from "../../src/view-backend.ts";
+import { currentBackend } from "../../src/owner-backend.ts";
 import { hostFor, type SqlFixture } from "./backends.ts";
 import { currentOwner } from "./owner-parts.ts";
 
@@ -16,10 +15,7 @@ export type Fixture = SqlFixture | typeof memory;
 
 export const memoryHost = <const Keys extends readonly Streamsy.Any[]>(
   group: Streamsy.Group<Keys>,
-) =>
-  Layer.mergeAll(CheckpointStore.layer, ViewBackend.layerMemory).pipe(
-    Layer.provideMerge(MemoryStorage.layer(group, { readLimit: 200 })),
-  );
+) => CheckpointStore.layer.pipe(Layer.provideMerge(MemoryStorage.layer(group, { readLimit: 200 })));
 
 export const circuitHost = <const Keys extends readonly Streamsy.Any[]>(
   fixture: Fixture,
@@ -83,8 +79,6 @@ export const memoryDump = inBackend((backend) =>
 
 // oxlint-enable effecttsgo/prefer-schema-over-json
 
-export const migrateViews = Effect.flatMap(Effect.serviceOption(SqlClient.SqlClient), (sql) =>
-  Option.isSome(sql) ? View.migrate(sql.value) : Effect.void,
-);
+export const migrateViews = View.migrate;
 
 export const migrateReader = StateTable.migrate;
