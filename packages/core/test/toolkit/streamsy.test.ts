@@ -1,6 +1,5 @@
 import { Protocol } from "@streamsy/core/protocol";
 import { expect, it as baseIt, layer } from "@effect/vitest";
-import { Storage } from "../../src/index.ts";
 import { StreamsReader, StreamsWriter } from "../../src/protocol/index.ts";
 import { ForeignOwner, isForeignOwner } from "../../src/internal/owner.ts";
 import { Array, Cause, Context, Effect, Exit, Layer, Option, Schema, Stream } from "effect";
@@ -225,52 +224,12 @@ const protocol = Layer.effectContext(
 ).pipe(Layer.provide(MemoryStorage.layerProtocol()));
 
 layer(Protocol.bind(protocol, Streamsy.group(Notes)))((it) => {
-  it.effect("binds streams when the graph hides Storage", () =>
+  it.effect("binds streams when the graph hides the StorageOwner", () =>
     Effect.gen(function* () {
       yield* (yield* Notes).create({ user: "ann" });
     }),
   );
 });
-
-baseIt.effect("rejects a graph whose exposed Storage does not own the protocol wires", () =>
-  Effect.gen(function* () {
-    const first = MemoryStorage.layerProtocol();
-    const other = MemoryStorage.layerProtocol();
-    const mixed = Layer.merge(first, Layer.effect(Storage, Storage).pipe(Layer.provide(other)));
-
-    const result = yield* Layer.build(Protocol.bind(mixed, Streamsy.group(Notes))).pipe(
-      Effect.exit,
-    );
-
-    expect(Exit.isFailure(result)).toBe(true);
-
-    if (Exit.isFailure(result))
-      expect(String(Cause.squash(result.cause))).toContain(
-        "The exposed Storage does not own the protocol wires",
-      );
-  }),
-);
-
-baseIt.effect("spreading a protocol writer does not copy its ownership claim", () =>
-  Effect.gen(function* () {
-    const graph = MemoryStorage.layerProtocol().pipe(
-      Layer.flatMap((context) =>
-        Layer.succeedContext(
-          Context.make(StreamsReader, Context.get(context, StreamsReader)).pipe(
-            Context.add(StreamsWriter, { ...Context.get(context, StreamsWriter) }),
-            Context.add(Storage, Context.get(context, Storage)),
-          ),
-        ),
-      ),
-    );
-
-    const result = yield* Layer.build(Protocol.bind(graph, Streamsy.group(Notes))).pipe(
-      Effect.exit,
-    );
-
-    expect(Exit.isFailure(result)).toBe(true);
-  }),
-);
 
 baseIt("the private guard sentinel is recognized by its stable brand", () => {
   const foreignCopy = new ForeignOwner("notes/ann", true);

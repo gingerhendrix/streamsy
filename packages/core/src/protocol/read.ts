@@ -1,9 +1,11 @@
+// The accepted storage contract explicitly names StorageShape.
+/* oxlint-disable anti-slop/no-shape-in-symbol-names */
 import { Array, Clock, Effect, Option, Random, Stream } from "effect";
 import type { StorageFault } from "../fault.ts";
 import type { StreamId, StreamRecord } from "../schema/index.ts";
 import { StreamsyOffset } from "../schema/index.ts";
 import { ZERO_OFFSET, isStreamsyOffset } from "../offset/index.ts";
-import type { Storage } from "../storage/storage.ts";
+import type { StorageShape } from "../storage/storage.ts";
 import { attachOffsets } from "../internal/read-offsets.ts";
 import { generateCursor } from "../policy/cursor-generator.ts";
 import { expireIfNeeded, touch } from "./expiry.ts";
@@ -19,7 +21,7 @@ import type { HeadResult, ReadResult, ReadNextResult } from "./results.ts";
 import type { ReadOptions, ReadNextOptions } from "./options.ts";
 
 export const head = Effect.fn("Protocol.head")(function* (
-  storage: typeof Storage.Service,
+  storage: StorageShape,
   id: StreamId,
 ): Effect.fn.Return<HeadResult, HeadError | StorageFault> {
   const found = yield* expireIfNeeded(storage, id);
@@ -44,7 +46,7 @@ const validateOffset = (id: StreamId, offset: string | undefined) =>
     : Effect.fail(new InvalidReadRequest({ id, message: "Invalid offset format" }));
 
 const readRecord = Effect.fn("Protocol.readRecord")(function* (
-  storage: typeof Storage.Service,
+  storage: StorageShape,
   record: StreamRecord,
   options: ReadOptions,
   limit?: number,
@@ -70,7 +72,7 @@ const readRecord = Effect.fn("Protocol.readRecord")(function* (
 });
 
 export const read = Effect.fn("Protocol.read")(function* (
-  storage: typeof Storage.Service,
+  storage: StorageShape,
   id: StreamId,
   options: ReadOptions = {},
   readLimit = 1000,
@@ -100,7 +102,7 @@ function liveResult(result: ReadResult, record: StreamRecord, from: StreamsyOffs
 }
 
 export const readNext = Effect.fn("Protocol.readNext")(function* (
-  storage: typeof Storage.Service,
+  storage: StorageShape,
   id: StreamId,
   options: ReadNextOptions,
   timeoutMs: number,

@@ -1,39 +1,44 @@
 import { Effect, Layer } from "effect";
 import { StorageFault } from "../fault.ts";
-import { Storage } from "../storage/storage.ts";
+import { decorateOwner, ownerParts } from "../internal/storage-owner.ts";
+import { StorageOwner } from "../storage/owner.ts";
 
 /** One selected attempt per decorator; "after" injects only if that mutation applies. */
 export function faultyStorage(
-  source: Layer.Layer<Storage>,
+  source: Layer.Layer<StorageOwner>,
   options: { readonly failOn: number; readonly when: "before" | "after" },
-): Layer.Layer<Storage> {
+): Layer.Layer<StorageOwner> {
   return Layer.effect(
-    Storage,
+    StorageOwner,
     Effect.gen(function* () {
-      const storage = yield* Storage;
+      const owner = yield* StorageOwner;
 
       if (!Number.isInteger(options.failOn) || options.failOn < 1)
         return yield* Effect.die(new RangeError("failOn must be a positive integer"));
       let calls = 0;
 
-      return Storage.of({
-        ...storage,
-        mutate: Effect.fn("Testing.faultyStorage.mutate")(function* (mutation) {
-          const fail = ++calls === options.failOn;
+      const storage = ownerParts(owner).storage;
 
-          const fault = new StorageFault({
-            operation: "mutate",
-            message: `Injected ${options.when} mutation failure`,
-            isRetryable: true,
-          });
+      return decorateOwner(owner, {
+        storage: {
+          ...storage,
+          mutate: Effect.fn("Testing.faultyStorage.mutate")(function* (mutation) {
+            const fail = ++calls === options.failOn;
 
-          if (fail && options.when === "before") return yield* fault;
-          const result = yield* storage.mutate(mutation);
+            const fault = new StorageFault({
+              operation: "mutate",
+              message: `Injected ${options.when} mutation failure`,
+              isRetryable: true,
+            });
 
-          if (fail && options.when === "after") return yield* fault;
+            if (fail && options.when === "before") return yield* fault;
+            const result = yield* storage.mutate(mutation);
 
-          return result;
-        }),
+            if (fail && options.when === "after") return yield* fault;
+
+            return result;
+          }),
+        },
       });
     }),
   ).pipe(Layer.provide(source));

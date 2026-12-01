@@ -23,14 +23,14 @@ import {
 import { TestClock } from "effect/testing";
 import { ProducerId, StreamId, type ChangeSnapshot, type StreamRecord } from "../schema/index.ts";
 import { ZERO_OFFSET, next } from "../offset/index.ts";
-import { Storage } from "../storage/storage.ts";
+import { StorageOwner, type StorageOwnerApi } from "../storage/owner.ts";
+import { ownerParts } from "../internal/storage-owner.ts";
 import type { StorageFault } from "../fault.ts";
 import type { StorageCapabilities } from "../storage/capabilities.ts";
 import { MutationRejected, type MutationApplied, type Operation } from "../storage/mutation.ts";
-import { CommitBoundary, type CommitBoundaryApi } from "../storage/commit-boundary.ts";
-import { OwnerRecords, type OwnerRecordsApi } from "../internal/owner-records.ts";
-import { CommitHooks, type CommitHooksApi } from "../internal/commit-hooks.ts";
-import { ProjectionMarks, type ProjectionMarksApi } from "../internal/projection-marks.ts";
+import type { OwnerRecordsApi } from "../internal/owner-records.ts";
+import type { CommitHooksApi } from "../internal/commit-hooks.ts";
+import type { ProjectionMarksApi } from "../internal/projection-marks.ts";
 
 import {
   projectionMarksContract,
@@ -39,14 +39,17 @@ import {
 
 export interface StorageContractOptions {
   readonly name: string;
-  readonly layer: Layer.Layer<Storage>;
+  readonly layer: Layer.Layer<StorageOwner>;
   readonly expected: StorageCapabilities;
   /**
-   * The Layer also provides `CommitBoundary`, and the internal owner records,
+   * Run the cases for the owner's transaction, and for the internal owner records,
    * commit hooks and projection marks that projections need.
    */
   readonly ownerRecords?: boolean;
 }
+
+/** The stream storage of the owner in context. */
+const Storage = Effect.map(Effect.service(StorageOwner), (owner) => ownerParts(owner).storage);
 
 const id = StreamId.make("s");
 
@@ -173,7 +176,7 @@ export const StorageContract = {
         body: Effect.Effect<
           unknown,
           MutationRejected | StorageFault | MutationApplied,
-          Storage | TestClock.TestClock | import("effect").Scope.Scope
+          StorageOwner | TestClock.TestClock | import("effect").Scope.Scope
         >,
         enabled = true,
         reason = "capability unavailable",
@@ -191,7 +194,7 @@ export const StorageContract = {
                 options.layer.pipe(Layer.provideMerge(TestClock.layer())),
               );
 
-              const storage = Context.get(context, Storage);
+              const storage = ownerParts(Context.get(context, StorageOwner)).storage;
               expect(storage.capabilities).toEqual(options.expected);
               yield* body.pipe(Effect.provide(context));
             }).pipe(Effect.scoped, Effect.runPromiseExit),
@@ -202,14 +205,14 @@ export const StorageContract = {
       const recordsTest = (
         name: string,
         body: (owner: {
-          readonly boundary: CommitBoundaryApi;
+          readonly boundary: StorageOwnerApi;
           readonly records: OwnerRecordsApi;
           readonly hooks: CommitHooksApi;
           readonly marks: ProjectionMarksApi;
         }) => Effect.Effect<
           unknown,
           MutationRejected | StorageFault | SqlError.SqlError,
-          Storage | import("effect").Scope.Scope
+          StorageOwner | import("effect").Scope.Scope
         >,
       ) => {
         if (options.ownerRecords !== true) {
@@ -222,10 +225,8 @@ export const StorageContract = {
           expect(
             Effect.gen(function* () {
               const context = yield* Layer.build(options.layer);
-              const boundary = Option.getOrThrow(Context.getOption(context, CommitBoundary));
-              const records = Option.getOrThrow(Context.getOption(context, OwnerRecords));
-              const hooks = Option.getOrThrow(Context.getOption(context, CommitHooks));
-              const marks = Option.getOrThrow(Context.getOption(context, ProjectionMarks));
+              const boundary = Context.get(context, StorageOwner);
+              const { records, hooks, marks } = ownerParts(boundary);
               yield* body({ boundary, records, hooks, marks }).pipe(Effect.provide(context));
             }).pipe(Effect.scoped, Effect.runPromiseExit),
           ).resolves.toMatchObject({ _tag: "Success" }),

@@ -1,4 +1,4 @@
-import { Context, type Effect, type Option } from "effect";
+import { type Effect, type Option } from "effect";
 import type { SqlError } from "effect/sql";
 import type { StorageFault } from "../fault.ts";
 
@@ -113,7 +113,3 @@ export interface ProjectionMarksApi {
     limit: number,
   ) => Effect.Effect<ReadonlyArray<PendingMark>, StorageFault>;
 }
-
-export class ProjectionMarks extends Context.Service<ProjectionMarks, ProjectionMarksApi>()(
-  "@streamsy/core/internal/ProjectionMarks",
-) {}

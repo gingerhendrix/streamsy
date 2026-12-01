@@ -1,8 +1,7 @@
 import { Effect, Layer, Schema } from "effect";
 import { HttpClient, HttpRouter } from "effect/http";
-import { type CommitBoundary, Http, MemoryStorage, Storage, Streamsy } from "../../src/index.ts";
+import { Http, MemoryStorage, type StorageOwner, Streamsy } from "../../src/index.ts";
 import { StreamsReader, StreamsWriter } from "../../src/protocol/index.ts";
-import type { CommitHooks, OwnerRecords, ProjectionMarks } from "../../src/internal/index.ts";
 import { RemoteStreams } from "../../src/remote/index.ts";
 
 class A extends Streamsy.json<A>()("GroupTypes/A", "a", {
@@ -51,10 +50,7 @@ Http.routes(group);
 
 void routeRequirements;
 
-const memoryExact: Equal<
-  Layer.Success<typeof memory>,
-  Storage | CommitBoundary | OwnerRecords | CommitHooks | ProjectionMarks | A | B
-> = true;
+const memoryExact: Equal<Layer.Success<typeof memory>, StorageOwner | A | B> = true;
 
 const memoryRequirements: Equal<Layer.Services<typeof memory>, never> = true;
 
@@ -77,10 +73,7 @@ const pointFreeRemote: Equal<
 
 const emptyGroup = MemoryStorage.layer(Streamsy.group());
 
-const emptyExact: Equal<
-  Layer.Success<typeof emptyGroup>,
-  Storage | CommitBoundary | OwnerRecords | CommitHooks | ProjectionMarks
-> = true;
+const emptyExact: Equal<Layer.Success<typeof emptyGroup>, StorageOwner> = true;
 
 void [memoryExact, memoryRequirements, memoryErrors, protocolRemote, pointFreeRemote, emptyExact];
 

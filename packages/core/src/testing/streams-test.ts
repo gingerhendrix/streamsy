@@ -1,5 +1,9 @@
+// The accepted storage contract explicitly names StorageShape.
+/* oxlint-disable anti-slop/no-shape-in-symbol-names */
 import { Context, Effect, Layer, Queue, Ref, Stream } from "effect";
-import { Storage } from "../storage/storage.ts";
+import { decorateOwner, ownerParts } from "../internal/storage-owner.ts";
+import { StorageOwner } from "../storage/owner.ts";
+import type { StorageShape } from "../storage/storage.ts";
 import * as Memory from "../storage/memory/layer.ts";
 import * as Protocol from "../protocol/layer.ts";
 import type { ChangeSnapshot, StreamId } from "../schema/index.ts";
@@ -7,7 +11,7 @@ import type { ChangeSnapshot, StreamId } from "../schema/index.ts";
 export class StreamsTest extends Context.Service<
   StreamsTest,
   {
-    readonly storage: typeof Storage.Service;
+    readonly storage: StorageShape;
     readonly subscribers: Effect.Effect<number>;
     readonly snapshot: Effect.Effect<{ readonly id: StreamId; readonly value: ChangeSnapshot }>;
   }
@@ -17,7 +21,8 @@ export class StreamsTest extends Context.Service<
 export const layerTest = (options: Memory.MemoryOptions & Protocol.ProtocolOptions = {}) =>
   Layer.effectContext(
     Effect.gen(function* () {
-      const storage = yield* Storage;
+      const owner = yield* StorageOwner;
+      const { storage } = ownerParts(owner);
       const count = yield* Ref.make(0);
 
       const snapshots = yield* Effect.acquireRelease(
@@ -25,25 +30,29 @@ export const layerTest = (options: Memory.MemoryOptions & Protocol.ProtocolOptio
         Queue.shutdown,
       );
 
-      const observed = Storage.of({
-        ...storage,
-        changes: (id) =>
-          Stream.unwrap(
-            Effect.gen(function* () {
-              yield* Effect.acquireRelease(
-                Ref.update(count, (n) => n + 1),
-                () => Ref.update(count, (n) => n - 1),
-              );
+      const observedOwner = decorateOwner(owner, {
+        storage: {
+          ...storage,
+          changes: (id) =>
+            Stream.unwrap(
+              Effect.gen(function* () {
+                yield* Effect.acquireRelease(
+                  Ref.update(count, (n) => n + 1),
+                  () => Ref.update(count, (n) => n - 1),
+                );
 
-              return storage
-                .changes(id)
-                .pipe(Stream.tap((value) => Queue.offer(snapshots, { id, value })));
-            }),
-          ),
+                return storage
+                  .changes(id)
+                  .pipe(Stream.tap((value) => Queue.offer(snapshots, { id, value })));
+              }),
+            ),
+        },
       });
 
+      const observed = ownerParts(observedOwner).storage;
+
       const context = yield* Layer.build(
-        Protocol.layer(options).pipe(Layer.provide(Layer.succeed(Storage, observed))),
+        Protocol.layer(options).pipe(Layer.provide(Layer.succeed(StorageOwner, observedOwner))),
       );
 
       return Context.add(

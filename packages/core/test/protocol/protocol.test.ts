@@ -9,7 +9,8 @@ import * as Protocol from "../../src/protocol/layer.ts";
 import { touch } from "../../src/protocol/expiry.ts";
 import { Offset, StreamId, ProducerId } from "../../src/schema/index.ts";
 import { ZERO_OFFSET, next } from "../../src/offset/index.ts";
-import { Storage } from "../../src/storage/storage.ts";
+import { StorageOwner } from "../../src/storage/owner.ts";
+import { currentStorage, storageLayer, storageOf, testOwner } from "../fixtures/storage-owner.ts";
 import { StorageFault } from "../../src/fault.ts";
 import { layerTest, StreamsTest } from "../../src/testing/streams-test.ts";
 import { faultyStorage } from "../../src/testing/fault-injection.ts";
@@ -66,7 +67,7 @@ for (const constrained of [false, true]) {
         const control = yield* StreamsTest;
         const forbidden = Effect.die("Invalid create accessed storage");
 
-        const storage = Storage.of({
+        const storage = storageOf({
           ...control.storage,
           record: () => forbidden,
           messages: () => forbidden,
@@ -575,7 +576,7 @@ it("fork none refuses before any storage operation, even for an existing target"
       const control = yield* StreamsTest;
       const forbidden = Effect.die("unexpected storage call");
 
-      const source = Storage.of({
+      const source = storageOf({
         capabilities: {
           atomicScope: control.storage.capabilities.atomicScope,
           wake: control.storage.capabilities.wake,
@@ -600,7 +601,7 @@ it("fork none refuses before any storage operation, even for an existing target"
         expect((yield* Effect.flip(writer.create(id, { forkedFrom: "source" })))._tag).toBe(
           "NotSupported",
         );
-      }).pipe(provideTest(Protocol.layer().pipe(Layer.provide(Layer.succeed(Storage, source)))));
+      }).pipe(provideTest(Protocol.layer().pipe(Layer.provide(storageLayer(source)))));
     }),
   ));
 
@@ -612,7 +613,7 @@ for (const rejects of [APPEND_REPLAN_LIMIT - 1, APPEND_REPLAN_LIMIT]) {
         yield* (yield* StreamsWriter).create(id, { contentType: "text/plain" });
         let calls = 0;
 
-        const source = Storage.of({
+        const source = storageOf({
           ...control.storage,
           mutate: Effect.fn("Test.reject")(function* (mutation) {
             calls++;
@@ -634,7 +635,7 @@ for (const rejects of [APPEND_REPLAN_LIMIT - 1, APPEND_REPLAN_LIMIT]) {
           if (rejects === APPEND_REPLAN_LIMIT) return yield* Effect.flip(attempt);
 
           return yield* attempt;
-        }).pipe(provideTest(Protocol.layer().pipe(Layer.provide(Layer.succeed(Storage, source)))));
+        }).pipe(provideTest(Protocol.layer().pipe(Layer.provide(storageLayer(source)))));
 
         expect(result._tag).toBe(rejects < APPEND_REPLAN_LIMIT ? "Appended" : "StreamBusy");
         expect(calls).toBe(APPEND_REPLAN_LIMIT);
@@ -666,7 +667,7 @@ for (const when of ["before", "after"] as const) {
           );
           const result = yield* reader.read(id);
           expect(result.messages.length).toBe(1);
-          const storage = yield* Storage;
+          const storage = yield* currentStorage;
           expect(yield* storage.producer(id, ProducerId.make("p"))).toEqual(
             Option.some({ epoch: 0, lastSeq: 0 }),
           );
@@ -689,7 +690,9 @@ it("indexed expireDue handles due streams and leaves future deadlines", () =>
       yield* writer.create(id, { ttlSeconds: 1 });
       yield* writer.create(StreamId.make("future"), { ttlSeconds: 2 });
       yield* TestClock.adjust(1000);
-      yield* Protocol.expireDue().pipe(Effect.provideService(Storage, control.storage));
+      yield* Protocol.expireDue().pipe(
+        Effect.provideService(StorageOwner, testOwner(control.storage)),
+      );
       expect(yield* control.storage.record(id)).toEqual(Option.none());
       expect(Option.isSome(yield* control.storage.record(StreamId.make("future")))).toBe(true);
     }),
@@ -702,7 +705,7 @@ it("readNext sees a commit in the read-to-subscribe window", () =>
       const writer = yield* StreamsWriter;
       yield* writer.create(id, { contentType: "text/plain" });
 
-      const storage = Storage.of({
+      const storage = storageOf({
         ...control.storage,
         changes: (target) =>
           Stream.unwrap(
@@ -716,7 +719,7 @@ it("readNext sees a commit in the read-to-subscribe window", () =>
 
       const result = yield* Effect.gen(function* () {
         return yield* (yield* StreamsReader).readNext(id, { offset: ZERO_OFFSET });
-      }).pipe(provideTest(Protocol.layer().pipe(Layer.provide(Layer.succeed(Storage, storage)))));
+      }).pipe(provideTest(Protocol.layer().pipe(Layer.provide(storageLayer(storage)))));
 
       expect(result).toMatchObject({ nextOffset: next(ZERO_OFFSET) });
       expect(yield* control.subscribers).toBe(0);
@@ -730,7 +733,7 @@ it("timeout re-reads a fresh snapshot even when storage emits no wake", () =>
       yield* (yield* StreamsWriter).create(id, { contentType: "text/plain" });
       const ready = yield* Deferred.make<void>();
 
-      const storage = Storage.of({
+      const storage = storageOf({
         ...control.storage,
         changes: () =>
           Stream.fromEffect(
@@ -751,9 +754,7 @@ it("timeout re-reads a fresh snapshot even when storage emits no wake", () =>
         return yield* (yield* StreamsReader).readNext(id, { offset: ZERO_OFFSET });
       }).pipe(
         provideTest(
-          Protocol.layer({ longPollTimeoutMs: 100 }).pipe(
-            Layer.provide(Layer.succeed(Storage, storage)),
-          ),
+          Protocol.layer({ longPollTimeoutMs: 100 }).pipe(Layer.provide(storageLayer(storage))),
         ),
         Effect.forkScoped,
       );
@@ -776,7 +777,7 @@ it("expiry precondition protects a concurrently renewed deadline", () =>
       yield* (yield* StreamsWriter).create(id, { ttlSeconds: 1 });
       yield* TestClock.adjust(1000);
 
-      const storage = Storage.of({
+      const storage = storageOf({
         ...control.storage,
         mutate: Effect.fn("Test.renew")(function* (mutation) {
           yield* control.storage.mutate({
@@ -797,7 +798,7 @@ it("expiry precondition protects a concurrently renewed deadline", () =>
       expect(
         yield* Effect.gen(function* () {
           return yield* (yield* StreamsReader).head(id);
-        }).pipe(provideTest(Protocol.layer().pipe(Layer.provide(Layer.succeed(Storage, storage))))),
+        }).pipe(provideTest(Protocol.layer().pipe(Layer.provide(storageLayer(storage))))),
       ).toMatchObject({});
       expect(Option.getOrThrow(yield* control.storage.record(id)).lifecycle.expiresAtMs).toBe(2000);
     }),
@@ -810,7 +811,7 @@ it("append record acquisition remains interruptible before mutate", () =>
       const ready = yield* Deferred.make<void>();
       let mutations = 0;
 
-      const storage = Storage.of({
+      const storage = storageOf({
         ...control.storage,
         record: () => Deferred.succeed(ready, undefined).pipe(Effect.andThen(Effect.never)),
         mutate: (mutation) => {
@@ -825,7 +826,7 @@ it("append record acquisition remains interruptible before mutate", () =>
           const fiber = yield* Effect.gen(function* () {
             return yield* (yield* StreamsWriter).append(id, appendOptions);
           }).pipe(
-            provideTest(Protocol.layer().pipe(Layer.provide(Layer.succeed(Storage, storage)))),
+            provideTest(Protocol.layer().pipe(Layer.provide(storageLayer(storage)))),
             Effect.forkScoped,
           );
 
@@ -859,7 +860,7 @@ it("the mutate region completes before an append interruption is delivered", () 
       const entered = yield* Deferred.make<void>();
       const release = yield* Deferred.make<void>();
 
-      const storage = Storage.of({
+      const storage = storageOf({
         ...control.storage,
         mutate: Effect.fn("Test.heldMutation")(function* (mutation) {
           yield* Deferred.succeed(entered, undefined);
@@ -872,7 +873,7 @@ it("the mutate region completes before an append interruption is delivered", () 
       const fiber = yield* Effect.gen(function* () {
         return yield* (yield* StreamsWriter).append(id, appendOptions);
       }).pipe(
-        provideTest(Protocol.layer().pipe(Layer.provide(Layer.succeed(Storage, storage)))),
+        provideTest(Protocol.layer().pipe(Layer.provide(storageLayer(storage)))),
         Effect.forkScoped,
       );
 
@@ -909,7 +910,7 @@ it("purge/recreate with a lower tail is a change, including when its wake was co
       const control = yield* StreamsTest;
       yield* writer.create(id, { contentType: "text/plain", initialData: data });
 
-      const storage = Storage.of({
+      const storage = storageOf({
         ...control.storage,
         changes: (target) =>
           Stream.unwrap(
@@ -924,7 +925,7 @@ it("purge/recreate with a lower tail is a change, including when its wake was co
 
       const result = yield* Effect.gen(function* () {
         return yield* (yield* StreamsReader).readNext(id, { offset: next(ZERO_OFFSET) });
-      }).pipe(provideTest(Protocol.layer().pipe(Layer.provide(Layer.succeed(Storage, storage)))));
+      }).pipe(provideTest(Protocol.layer().pipe(Layer.provide(storageLayer(storage)))));
 
       expect(result).toMatchObject({ nextOffset: ZERO_OFFSET, messages: [] });
       expect(yield* control.subscribers).toBe(0);
@@ -957,7 +958,7 @@ it("readNext holds its cursor behind a reported tail until messages become visib
       const ready = yield* Deferred.make<void>();
       let visible = false;
 
-      const storage = Storage.of({
+      const storage = storageOf({
         ...control.storage,
         messages: (target, window) =>
           visible ? control.storage.messages(target, window) : Effect.succeed([]),
@@ -984,9 +985,7 @@ it("readNext holds its cursor behind a reported tail until messages become visib
       }).pipe(
         Effect.scoped,
         provideTest(
-          Protocol.layer({ longPollTimeoutMs: 100 }).pipe(
-            Layer.provide(Layer.succeed(Storage, storage)),
-          ),
+          Protocol.layer({ longPollTimeoutMs: 100 }).pipe(Layer.provide(storageLayer(storage))),
         ),
       );
     }).pipe(Effect.scoped),
@@ -999,7 +998,7 @@ it("append replans a rejected CAS into a duplicate acknowledgement", () =>
       yield* (yield* StreamsWriter).create(id, { contentType: "text/plain" });
       let calls = 0;
 
-      const storage = Storage.of({
+      const storage = storageOf({
         ...control.storage,
         mutate: Effect.fn("Test.concurrentAppend")(function* (mutation) {
           calls++;
@@ -1015,7 +1014,7 @@ it("append replans a rejected CAS into a duplicate acknowledgement", () =>
           ...appendOptions,
           producer: producer(0, 0),
         });
-      }).pipe(provideTest(Protocol.layer().pipe(Layer.provide(Layer.succeed(Storage, storage)))));
+      }).pipe(provideTest(Protocol.layer().pipe(Layer.provide(storageLayer(storage)))));
 
       expect(appended).toMatchObject({ _tag: "Duplicate", producerEpoch: 0, producerSeq: 0 });
       expect(calls).toBe(1);
@@ -1032,7 +1031,7 @@ for (const race of ["matching-create", "conflicting-create", "source-gone"] as c
 
         if (race === "source-gone") yield* create(control.storage, source);
 
-        const storage = Storage.of({
+        const storage = storageOf({
           ...control.storage,
           mutate: Effect.fn("Test.concurrentCreate")(function* (mutation) {
             if (race === "source-gone")
@@ -1070,7 +1069,7 @@ it("a plain create treats an impossible rejection as a defect, not a fork answer
     Effect.gen(function* () {
       const control = yield* StreamsTest;
 
-      const storage = Storage.of({
+      const storage = storageOf({
         ...control.storage,
         mutate: () =>
           Effect.fail(
@@ -1097,7 +1096,7 @@ for (const operation of ["touch", "sweep"] as const) {
         if (operation === "sweep") yield* TestClock.adjust(1000);
         let calls = 0;
 
-        const storage = Storage.of({
+        const storage = storageOf({
           ...control.storage,
           mutate: Effect.fn("Test.concurrentRenewal")(function* (mutation) {
             calls++;
@@ -1117,7 +1116,8 @@ for (const operation of ["touch", "sweep"] as const) {
         });
 
         if (operation === "touch") yield* touch(storage, before);
-        else yield* Protocol.expireDue().pipe(Effect.provideService(Storage, storage));
+        else
+          yield* Protocol.expireDue().pipe(Effect.provideService(StorageOwner, testOwner(storage)));
         expect(calls).toBe(1);
         expect(Option.getOrThrow(yield* control.storage.record(id))).toMatchObject({
           currentOffset: next(ZERO_OFFSET),

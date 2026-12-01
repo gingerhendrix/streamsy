@@ -1,9 +1,7 @@
 import { Array, Cause, Context, Effect, Exit, Option, Schema, Semaphore } from "effect";
-import { CommitHooks, commitHookRegistry } from "../../internal/commit-hooks.ts";
-import { OwnerRecords } from "../../internal/owner-records.ts";
-import { ProjectionMarks } from "../../internal/projection-marks.ts";
-import { attachOwner } from "../../internal/owner.ts";
-import { CommitBoundary } from "../commit-boundary.ts";
+import { commitHookRegistry, type CommitHooksApi } from "../../internal/commit-hooks.ts";
+import type { OwnerRecordsApi } from "../../internal/owner-records.ts";
+import type { ProjectionMarksApi } from "../../internal/projection-marks.ts";
 import type { StreamId } from "../../schema/index.ts";
 import { copyState, type State } from "./state.ts";
 import * as Marks from "./marks.ts";
@@ -56,7 +54,7 @@ export interface TransactionParticipant {
   readonly onRollback: () => void;
 }
 
-class MemoryEnlistFault extends Schema.TaggedError<
+export class MemoryEnlistFault extends Schema.TaggedError<
   MemoryEnlistFault,
   { readonly brand: unique symbol }
 >()("MemoryEnlistFault", {
@@ -193,9 +191,7 @@ export const makeBoundary = (
         for (const id of ids) draft.value.ids.add(id);
       });
 
-    const boundary = CommitBoundary.of({ withTransaction });
-
-    const records = OwnerRecords.of({
+    const records: OwnerRecordsApi = {
       read: (key) =>
         Effect.map(current, (draft) =>
           Option.fromUndefinedOr(
@@ -223,7 +219,7 @@ export const makeBoundary = (
             draft.value.records.set(key, encoded);
           }),
         ),
-    });
+    };
 
     const readMarks = <A>(f: (marks: Marks.MarkTable) => A) =>
       Effect.map(current, (draft) => f(Option.isSome(draft) ? draft.value.marks : committedMarks));
@@ -237,7 +233,7 @@ export const makeBoundary = (
         }),
       );
 
-    const marks = ProjectionMarks.of({
+    const marks: ProjectionMarksApi = {
       mark: (projection, params) => writeMarks((table) => Marks.mark(table, projection, params)),
       nextDue: (projection) => readMarks((table) => Marks.nextDue(table, projection)),
       summary: (projection, now) => readMarks((table) => Marks.summary(table, projection, now)),
@@ -255,13 +251,15 @@ export const makeBoundary = (
       resume: (projection) => writeMarks((table) => Marks.resume(table, projection)),
       failed: (projection, limit) => readMarks((table) => Marks.failed(table, projection, limit)),
       retry: (projection, params) => writeMarks((table) => Marks.retry(table, projection, params)),
-    });
+    };
+
+    const hooksApi: CommitHooksApi = { beforeCommit: hooks.beforeCommit };
 
     return {
-      boundary: attachOwner(boundary, owner),
-      marks: attachOwner(marks, owner),
-      records: attachOwner(records, owner),
-      hooks: attachOwner(CommitHooks.of({ beforeCommit: hooks.beforeCommit }), owner),
+      marks,
+      records,
+      hooks: hooksApi,
+      enlist: (participant: TransactionParticipant) => enlist(owner, participant),
       withTransaction,
       access,
       changed,

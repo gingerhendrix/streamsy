@@ -1,6 +1,7 @@
 import { Array, Context, Effect, type Function, Layer, Option, Predicate, Stream } from "effect";
-import { checkWriteOwner, storageOf, ownerOf } from "../internal/owner.ts";
-import { Storage } from "../storage/storage.ts";
+import { checkWriteOwner } from "../internal/owner.ts";
+import { newOwnerId } from "../internal/storage-owner.ts";
+import { StorageOwner, type OwnerId } from "../storage/owner.ts";
 import { type Offset, StreamId } from "../schema/index.ts";
 import { ForkSourceNotFound } from "../protocol/errors.ts";
 import type { InvalidStreamParams, StreamsFault } from "../fault.ts";
@@ -20,10 +21,13 @@ import * as StreamAddress from "./address.ts";
 import * as DurableState from "./durable-state.ts";
 import * as Streams from "./streams.ts";
 
-/** The protocol wires that `bind` gives each declaration. */
+/** The protocol wires that `bind` gives each declaration, and the owner that stores them. */
 interface Wires {
   readonly reader: Reader<StreamsFault>;
   readonly writer: Writer<StreamsFault>;
+  readonly owner: OwnerId;
+  /** False when the wires came without a `StorageOwner`, as remote wires do. */
+  readonly knownOwner: boolean;
 }
 
 const templateOf = (route: Route.Matcher): string | undefined => {
@@ -54,11 +58,10 @@ function wireApi<P, A, RD, RE>(
   route: Route.StreamRoute<P, A, RD, RE>,
   services: Wires,
 ): Api<P, A, RD, RE> {
-  const storage = storageOf(services.writer);
-  const owner = storage === undefined ? services.writer : ownerOf(storage);
+  const { owner, knownOwner } = services;
 
   const write = <Value, E>(id: string, run: () => Effect.Effect<Value, E>) =>
-    checkWriteOwner(owner, id, storage !== undefined).pipe(Effect.andThen(Effect.suspend(run)));
+    checkWriteOwner(owner, id, knownOwner).pipe(Effect.andThen(Effect.suspend(run)));
 
   const own = <Value, E>(id: string, run: () => Effect.Effect<Value, E>): Effect.Effect<Value, E> =>
     Effect.suspend(() =>
@@ -152,7 +155,7 @@ function wireApi<P, A, RD, RE>(
 
 /** A stream service with named failures for each toolkit call. */
 export interface Api<P, A, RD = never, RE = never> {
-  readonly owner: object;
+  readonly owner: OwnerId;
   readonly route: Route.StreamRoute<P, A, RD, RE>;
   readonly wire: Reader<StreamsFault> & Writer<StreamsFault>;
   readonly create: (
@@ -212,7 +215,7 @@ export interface Api<P, A, RD = never, RE = never> {
 export type Address<A, R, RD = never, RE = never> = StreamAddress.StreamAddress<A, RD, RE> & {
   readonly stream: Context.Key<
     R,
-    { readonly owner: object; readonly wire: Reader<StreamsFault> & Writer<StreamsFault> }
+    { readonly owner: OwnerId; readonly wire: Reader<StreamsFault> & Writer<StreamsFault> }
   >;
 };
 
@@ -372,7 +375,7 @@ const metadataKey = Symbol.for("@streamsy/core/Stream/metadata");
 interface Metadata {
   readonly route: Route.Matcher;
   readonly make: (services: Wires) => {
-    readonly owner: object;
+    readonly owner: OwnerId;
     readonly wire: Reader<StreamsFault> & Writer<StreamsFault>;
   };
 }
@@ -402,7 +405,7 @@ export interface StreamIdentifier {
 /** The provider and HTTP boundary need only the wire and the route grammar. */
 export interface Any extends Context.Key<
   StreamIdentifier,
-  { readonly owner: object; readonly wire: Reader<StreamsFault> & Writer<StreamsFault> }
+  { readonly owner: OwnerId; readonly wire: Reader<StreamsFault> & Writer<StreamsFault> }
 > {
   readonly template: string;
   readonly match: (id: string) => boolean;
@@ -441,12 +444,7 @@ export function bind<E, R, const Keys extends ReadonlyArray<Any>>(
   const keys = streams.streams;
   checkStreams(keys);
 
-  const bindContext = (wires: Wires, storage?: typeof Storage.Service) => {
-    if (
-      storage !== undefined &&
-      (storageOf(wires.reader) !== storage || storageOf(wires.writer) !== storage)
-    )
-      throw new RangeError("The exposed Storage does not own the protocol wires");
+  const bindContext = (wires: Wires) => {
     let context = Context.empty();
 
     for (const key of keys) {
@@ -461,13 +459,15 @@ export function bind<E, R, const Keys extends ReadonlyArray<Any>>(
   return source.pipe(
     Layer.flatMap((context) =>
       Layer.syncContext(() =>
-        bindContext(
-          {
-            reader: Context.get(context, StreamsReader),
-            writer: Context.get(context, StreamsWriter),
-          },
-          Option.getOrUndefined(Context.getOption(context, Storage)),
-        ),
+        bindContext({
+          reader: Context.get(context, StreamsReader),
+          writer: Context.get(context, StreamsWriter),
+          ...Option.match(Context.getOption(context, StorageOwner), {
+            // Wires without an owner in the graph, such as remote wires, are their own owner.
+            onNone: () => ({ owner: newOwnerId("remote"), knownOwner: false }),
+            onSome: (owner) => ({ owner: owner.id, knownOwner: true }),
+          }),
+        }),
       ),
     ),
   );

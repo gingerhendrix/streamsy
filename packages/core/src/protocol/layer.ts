@@ -1,6 +1,6 @@
 import { Context, Effect, Layer } from "effect";
-import { attachStorage } from "../internal/owner.ts";
-import { Storage } from "../storage/storage.ts";
+import { ownerParts } from "../internal/storage-owner.ts";
+import { StorageOwner } from "../storage/owner.ts";
 import { Operations } from "../storage/mutation.ts";
 import { StreamsReader, StreamsWriter } from "./tags.ts";
 import { create } from "./create.ts";
@@ -19,10 +19,10 @@ export interface ProtocolOptions {
 
 export const layer = (
   options: ProtocolOptions = {},
-): Layer.Layer<StreamsReader | StreamsWriter, never, Storage> =>
+): Layer.Layer<StreamsReader | StreamsWriter, never, StorageOwner> =>
   Layer.effectContext(
     Effect.gen(function* () {
-      const storage = yield* Storage;
+      const { storage } = ownerParts(yield* StorageOwner);
       const timeout = options.longPollTimeoutMs ?? 30_000;
 
       if (!Number.isFinite(timeout) || timeout <= 0)
@@ -66,9 +66,7 @@ export const layer = (
         }),
       });
 
-      return Context.make(StreamsReader, attachStorage(reader, storage)).pipe(
-        Context.add(StreamsWriter, attachStorage(writer, storage)),
-      );
+      return Context.make(StreamsReader, reader).pipe(Context.add(StreamsWriter, writer));
     }),
   );
 

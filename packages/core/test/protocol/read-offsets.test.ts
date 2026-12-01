@@ -1,8 +1,8 @@
 import { layer } from "@effect/vitest";
 import { expect, test } from "vitest";
 import { Array, Effect, Record } from "effect";
-import { MemoryStorage, type Offset, Storage, StreamId, ZERO_OFFSET } from "@streamsy/core";
-import { attachOffsets, offsetsOf } from "@streamsy/core/internal";
+import { MemoryStorage, type Offset, StorageOwner, StreamId, ZERO_OFFSET } from "@streamsy/core";
+import { attachOffsets, offsetsOf, ownerParts } from "@streamsy/core/internal";
 import { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 
 layer(MemoryStorage.layerProtocol({ readLimit: 2 }))((it) => {
@@ -11,7 +11,7 @@ layer(MemoryStorage.layerProtocol({ readLimit: 2 }))((it) => {
       const id = StreamId.make("read-offsets");
       const writer = yield* StreamsWriter;
       const reader = yield* StreamsReader;
-      const storage = yield* Storage;
+      const { storage } = ownerParts(yield* StorageOwner);
       yield* writer.create(id, { contentType: "application/json" });
       yield* writer.append(id, {
         contentType: "application/json",

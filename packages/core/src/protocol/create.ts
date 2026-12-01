@@ -1,6 +1,8 @@
+// The accepted storage contract explicitly names StorageShape.
+/* oxlint-disable anti-slop/no-shape-in-symbol-names */
 import { Array, Clock, Effect, Predicate, Option } from "effect";
 import type { StorageFault } from "../fault.ts";
-import type { Storage } from "../storage/storage.ts";
+import type { StorageShape } from "../storage/storage.ts";
 import { StreamId, type StreamConfig, type StreamRecord } from "../schema/index.ts";
 import { ZERO_OFFSET, next, isStreamsyOffset } from "../offset/index.ts";
 import { configMatches } from "../policy/create-config-matcher.ts";
@@ -69,7 +71,7 @@ const existingResult = Effect.fn("Protocol.existingResult")(function* (
 });
 
 export const create = Effect.fn("Protocol.create")(function* (
-  storage: typeof Storage.Service,
+  storage: StorageShape,
   id: StreamId,
   options: CreateOptions = {},
 ): Effect.fn.Return<CreateResult, CreateError | StorageFault> {

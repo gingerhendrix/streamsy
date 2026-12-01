@@ -1,5 +1,7 @@
+// The accepted storage contract explicitly names StorageShape.
+/* oxlint-disable anti-slop/no-shape-in-symbol-names */
 import { Array, Clock, Effect, Predicate, Option } from "effect";
-import type { Storage } from "../storage/storage.ts";
+import type { StorageShape } from "../storage/storage.ts";
 import { ProducerId, type StreamId, type StreamLifecycle } from "../schema/index.ts";
 import { next } from "../offset/index.ts";
 import { contentTypeMatches } from "../policy/content-type-matcher.ts";
@@ -30,7 +32,7 @@ import { Operations } from "../storage/mutation.ts";
 export const APPEND_REPLAN_LIMIT = 64;
 
 export const append = Effect.fn("Protocol.append")(function* (
-  storage: typeof Storage.Service,
+  storage: StorageShape,
   id: StreamId,
   options: AppendOptions,
 ): Effect.fn.Return<AppendResult, AppendError | import("../fault.ts").StorageFault> {

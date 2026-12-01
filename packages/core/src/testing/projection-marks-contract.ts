@@ -252,7 +252,7 @@ export const projectionMarksContract = (marks: ProjectionMarksApi) =>
 /** Failure writes and state resets join their owner's transaction. */
 export const projectionMarksTransactionContract = (
   marks: ProjectionMarksApi,
-  boundary: import("../storage/commit-boundary.ts").CommitBoundaryApi,
+  boundary: Pick<import("../storage/owner.ts").StorageOwnerApi, "withTransaction">,
 ) =>
   Effect.gen(function* () {
     const failure = { at: 1, reason: Option.some("InvalidRecord"), message: "bad" };

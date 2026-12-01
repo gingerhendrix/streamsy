@@ -4,10 +4,12 @@ import { SqlError } from "effect/sql";
 import {
   Array,
   Cause,
+  Context,
   Deferred,
   Effect,
   Exit,
   Fiber,
+  Layer,
   Option,
   Result,
   Schema,
@@ -17,11 +19,20 @@ import { MemoryStorage } from "../../../src/index.ts";
 import * as Streams from "../../../src/toolkit/streams.ts";
 import * as StreamAddress from "../../../src/toolkit/address.ts";
 import { StreamId } from "../../../src/schema/index.ts";
-import { Storage } from "../../../src/storage/storage.ts";
-import { CommitBoundary } from "../../../src/storage/commit-boundary.ts";
-import { OwnerRecords } from "../../../src/internal/owner-records.ts";
-import { enlist, ownerOf } from "../../../src/internal/index.ts";
-import { makeBoundary } from "../../../src/storage/memory/boundary.ts";
+import { StorageOwner } from "../../../src/storage/owner.ts";
+import { memoryEnlist, ownerParts } from "../../../src/internal/index.ts";
+import { layer as memoryOwner } from "../../../src/storage/memory/layer.ts";
+import { makeBoundary, type TransactionParticipant } from "../../../src/storage/memory/boundary.ts";
+
+const currentOwner = Effect.service(StorageOwner);
+
+const currentRecords = Effect.map(currentOwner, (owner) => ownerParts(owner).records);
+
+const currentStorage = Effect.map(currentOwner, (owner) => ownerParts(owner).storage);
+
+/** Join the memory owner's open transaction on this fiber. */
+const enlist = (owner: typeof StorageOwner.Service, participant: TransactionParticipant) =>
+  memoryEnlist(ownerParts(owner).backend)(participant);
 
 const sink = StreamAddress.json("fused-sink", { schema: Schema.String });
 
@@ -31,9 +42,9 @@ for (const outcome of ["commit", "failure", "defect", "interrupt", "mutation-rej
   test(`memory fused boundary: ${outcome}`, () =>
     Effect.runPromise(
       Effect.gen(function* () {
-        const boundary = yield* CommitBoundary;
-        const records = yield* OwnerRecords;
-        const storage = yield* Storage;
+        const boundary = yield* currentOwner;
+        const records = yield* currentRecords;
+        const storage = yield* currentStorage;
         expect((yield* Streams.create(sink))._tag).toBe("Created");
         yield* records.write("state", "0");
         yield* records.write("checkpoint", "0");
@@ -75,7 +86,7 @@ for (const outcome of ["commit", "failure", "defect", "interrupt", "mutation-rej
           },
         };
 
-        const owner = ownerOf(boundary);
+        const owner = boundary;
 
         const transaction = yield* boundary
           .withTransaction(
@@ -169,7 +180,7 @@ for (const outcome of ["commit", "failure", "defect", "interrupt", "mutation-rej
 test("enlist requires the matching draft on the owner fiber", () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const boundary = yield* CommitBoundary;
+      const boundary = yield* currentOwner;
 
       const participant = {
         onCommit: () => {
@@ -180,7 +191,7 @@ test("enlist requires the matching draft on the owner fiber", () =>
         },
       };
 
-      const registration = enlist(ownerOf(boundary), participant);
+      const registration = enlist(boundary, participant);
       const noDraft = yield* registration.pipe(Effect.exit);
       expect(Exit.isFailure(noDraft) && Cause.findErrorOption(noDraft.cause)).toMatchObject({
         _tag: "Some",
@@ -192,7 +203,13 @@ test("enlist requires the matching draft on the owner fiber", () =>
 
       yield* boundary.withTransaction(
         Effect.gen(function* () {
-          const wrongOwner = yield* enlist({}, participant).pipe(Effect.exit);
+          const wrongOwner = yield* enlist(
+            yield* Layer.build(memoryOwner()).pipe(
+              Effect.map((context) => Context.get(context, StorageOwner)),
+            ),
+            participant,
+          ).pipe(Effect.exit);
+
           expect(
             Exit.isFailure(wrongOwner) && Cause.findErrorOption(wrongOwner.cause),
           ).toMatchObject({
@@ -223,9 +240,9 @@ for (const outcome of ["commit", "rollback"]) {
   test(`throwing participant preserves the ${outcome} and runs later callbacks`, () =>
     Effect.runPromise(
       Effect.gen(function* () {
-        const boundary = yield* CommitBoundary;
-        const records = yield* OwnerRecords;
-        const storage = yield* Storage;
+        const boundary = yield* currentOwner;
+        const records = yield* currentRecords;
+        const storage = yield* currentStorage;
         yield* Streams.create(sink);
         const pull = yield* Stream.toPull(storage.changes(sink.id));
         const before = yield* pull;
@@ -251,7 +268,7 @@ for (const outcome of ["commit", "rollback"]) {
           },
         };
 
-        const owner = ownerOf(boundary);
+        const owner = boundary;
 
         const exit = yield* boundary
           .withTransaction(
@@ -303,7 +320,7 @@ for (const outcome of ["commit", "rollback"]) {
 test("typed recovery cannot recover a throwing rollback participant", () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const boundary = yield* CommitBoundary;
+      const boundary = yield* currentOwner;
       const defect = new Error("participant threw");
 
       const participant = {
@@ -315,7 +332,7 @@ test("typed recovery cannot recover a throwing rollback participant", () =>
 
       const exit = yield* boundary
         .withTransaction(
-          enlist(ownerOf(boundary), participant).pipe(Effect.andThen(Effect.fail("body failed"))),
+          enlist(boundary, participant).pipe(Effect.andThen(Effect.fail("body failed"))),
         )
         .pipe(
           // oxlint-disable-next-line effecttsgo/catch-to-or-else-succeed -- Pin the recovery behavior of Effect.catch itself.
@@ -334,11 +351,11 @@ test("typed recovery cannot recover a throwing rollback participant", () =>
 test("enlist rejects a captured draft after the transaction ends", () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const boundary = yield* CommitBoundary;
+      const boundary = yield* currentOwner;
       const captured = yield* boundary.withTransaction(Effect.context());
       const participant = { onCommit: () => {}, onRollback: () => {} };
 
-      const exit = yield* enlist(ownerOf(boundary), participant).pipe(
+      const exit = yield* enlist(boundary, participant).pipe(
         Effect.provideContext(captured),
         Effect.exit,
       );
@@ -376,7 +393,7 @@ test("memory participants commit before wakes are published", () =>
       };
 
       yield* owner.withTransaction(
-        enlist(ownerOf(owner.boundary), participant).pipe(Effect.andThen(owner.changed([sink.id]))),
+        owner.enlist(participant).pipe(Effect.andThen(owner.changed([sink.id]))),
       );
       expect(calls).toEqual(["commit", "wake"]);
     }),
@@ -413,7 +430,7 @@ test("a failing memory commit hook rolls back participants and storage", () =>
       const exit = yield* owner
         .withTransaction(
           Effect.gen(function* () {
-            yield* enlist(ownerOf(owner.boundary), participant);
+            yield* owner.enlist(participant);
             yield* owner.records.write("state", "new");
             yield* owner.changed([sink.id]);
           }),
@@ -451,7 +468,7 @@ test("a publish defect leaves participants and storage committed", () =>
       const exit = yield* owner
         .withTransaction(
           Effect.gen(function* () {
-            yield* enlist(ownerOf(owner.boundary), participant);
+            yield* owner.enlist(participant);
             yield* owner.records.write("state", "new");
             yield* owner.changed([sink.id]);
           }),
@@ -496,7 +513,7 @@ test("interrupt after the memory body succeeds cannot interrupt publication", ()
       const transaction = yield* owner
         .withTransaction(
           Effect.gen(function* () {
-            yield* enlist(ownerOf(owner.boundary), participant);
+            yield* owner.enlist(participant);
             yield* owner.records.write("state", "new");
             yield* owner.changed([sink.id]);
           }),
@@ -517,15 +534,15 @@ test("interrupt after the memory body succeeds cannot interrupt publication", ()
 test("memory owner rejects inherited child-fiber use and separate owners", () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const boundary = yield* CommitBoundary;
-      const records = yield* OwnerRecords;
+      const boundary = yield* currentOwner;
+      const records = yield* currentRecords;
       yield* boundary.withTransaction(
         Effect.gen(function* () {
           const child = yield* records.write("state", "child").pipe(Effect.forkScoped);
           expect(Exit.isFailure(yield* Fiber.await(child))).toBe(true);
 
           const foreign = yield* Effect.gen(function* () {
-            return yield* (yield* OwnerRecords).write("state", "foreign");
+            return yield* (yield* currentRecords).write("state", "foreign");
           }).pipe(Effect.provide(MemoryStorage.layerProtocol()), Effect.exit);
 
           expect(Exit.isFailure(foreign)).toBe(true);
@@ -542,8 +559,8 @@ test("memory owner rejects inherited child-fiber use and separate owners", () =>
 test("memory outer owners serialize without losing stream output or records", () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const boundary = yield* CommitBoundary;
-      const records = yield* OwnerRecords;
+      const boundary = yield* currentOwner;
+      const records = yield* currentRecords;
       yield* Streams.create(sink);
       const held = yield* Deferred.make<void>();
       const release = yield* Deferred.make<void>();

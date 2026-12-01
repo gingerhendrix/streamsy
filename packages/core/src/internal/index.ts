@@ -1,11 +1,23 @@
-export { CurrentOwner, isForeignOwner, attachOwner, ownerOf } from "./owner.ts";
+export { CurrentOwner, isForeignOwner } from "./owner.ts";
+
+/** The adapter parts of a StorageOwner, and the constructor an adapter builds it with. */
+export {
+  buildStorageOwner,
+  decorateOwner,
+  memoryEnlist,
+  newOwnerId,
+  OwnerBackend,
+  OwnerSlot,
+  ownerParts,
+  type MemoryBackend,
+  type OwnerOptions,
+  type OwnerParts,
+  type OwnerPatch,
+  type SqlBackend,
+} from "./storage-owner.ts";
 
 /** Internal composition contract between storage hosts and the projection checkpoint store. */
-export {
-  OWNER_RECORDS_LIST_UNSUPPORTED,
-  OwnerRecords,
-  type OwnerRecordsApi,
-} from "./owner-records.ts";
+export { OWNER_RECORDS_LIST_UNSUPPORTED, type OwnerRecordsApi } from "./owner-records.ts";
 
 /** The producer id limit of storage, shared with projection producer ids. */
 export { MAX_PRODUCER_ID_LENGTH } from "./limits.ts";
@@ -14,15 +26,9 @@ export { MAX_PRODUCER_ID_LENGTH } from "./limits.ts";
 export { fitKey } from "./fit-key.ts";
 
 /** Internal contract between storage hosts and durable projection marks. */
-export {
-  CommitHooks,
-  commitHookRegistry,
-  type CommitHook,
-  type CommitHooksApi,
-} from "./commit-hooks.ts";
+export { commitHookRegistry, type CommitHook, type CommitHooksApi } from "./commit-hooks.ts";
 
 export {
-  ProjectionMarks,
   type MarkFailure,
   type PendingMark,
   type ProjectionMarkSummary,
@@ -34,7 +40,7 @@ export { compileSegments } from "../toolkit/route-internal.ts";
 
 export { memoryProjectionMarks } from "../storage/memory/marks.ts";
 
-export { enlist, type TransactionParticipant } from "../storage/memory/boundary.ts";
+export { MemoryEnlistFault, type TransactionParticipant } from "../storage/memory/boundary.ts";
 
 /** Storage message offsets consumed by projection reads. */
 export { attachOffsets, offsetsOf } from "./read-offsets.ts";

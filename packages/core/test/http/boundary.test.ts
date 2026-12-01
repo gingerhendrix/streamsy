@@ -3,7 +3,8 @@ import { routes as protocolRoutes } from "../../src/protocol/index.ts";
 // oxlint-disable effecttsgo/async-function -- Web boundary tests use requests and response body promises.
 import { expect, it } from "vitest";
 import { Effect, Layer, Schema } from "effect";
-import { StreamId, Storage, ZERO_OFFSET } from "@streamsy/core";
+import { StreamId, StorageOwner, ZERO_OFFSET } from "@streamsy/core";
+import { ownerParts } from "@streamsy/core/internal";
 import { MemoryStorage } from "../../src/index.ts";
 import { Protocol, StreamsReader, StreamsWriter } from "../../src/protocol/index.ts";
 import { faultyStorage } from "../../src/testing/fault-injection.ts";
@@ -188,7 +189,7 @@ const inspectedLayer = MemoryStorage.layerProtocol();
 it("preserves close-only sequence lowering and unpersisted fresh tuple on an already closed stream", () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const storage = yield* Storage;
+      const { storage } = ownerParts(yield* StorageOwner);
       const writer = yield* StreamsWriter;
       const id = StreamId.make("s");
       yield* writer.create(id, { contentType: "text/plain" });

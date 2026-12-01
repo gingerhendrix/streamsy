@@ -1,3 +1,5 @@
+// The accepted storage contract explicitly names StorageShape.
+/* oxlint-disable anti-slop/no-shape-in-symbol-names */
 import { expect, it } from "vitest";
 import {
   Cause,
@@ -15,7 +17,9 @@ import {
 import { TestClock } from "effect/testing";
 import { StreamId } from "../../../src/schema/index.ts";
 import { ZERO_OFFSET } from "../../../src/offset/index.ts";
-import { Storage } from "../../../src/storage/storage.ts";
+import { StorageOwner } from "../../../src/storage/owner.ts";
+import { ownerParts } from "../../../src/internal/storage-owner.ts";
+import type { StorageShape } from "../../../src/storage/storage.ts";
 import { layer } from "../../../src/storage/memory/layer.ts";
 import { readNext } from "../../../src/protocol/read.ts";
 import { touch } from "../../../src/protocol/expiry.ts";
@@ -29,7 +33,7 @@ for (const sameId of [false, true]) {
           Effect.gen(function* () {
             const context = yield* Layer.build(Layer.mergeAll(layer(), TestClock.layer()));
             yield* Effect.gen(function* () {
-              const storage = yield* Storage;
+              const { storage } = ownerParts(yield* StorageOwner);
               const id = StreamId.make("fast");
               const other = StreamId.make("other");
 
@@ -68,7 +72,7 @@ for (const sameId of [false, true]) {
               const unchanged = yield* Deferred.make<void>();
               let snapshots = 0;
 
-              const observed = Storage.of({
+              const observed: StorageShape = {
                 ...storage,
                 changes: (key) =>
                   storage.changes(key).pipe(
@@ -82,7 +86,7 @@ for (const sameId of [false, true]) {
                       }),
                     ),
                   ),
-              });
+              };
 
               const fast = readNext(observed, id, { offset: ZERO_OFFSET }, 30_000).pipe(
                 Effect.forkScoped,
@@ -150,7 +154,7 @@ it("memory layer shutdown ends pending and late changes outside the owner scope"
       const clock = yield* Layer.build(TestClock.layer());
       const owner = yield* Scope.make();
       const context = yield* Layer.build(layer()).pipe(Scope.provide(owner));
-      const storage = Context.get(context, Storage);
+      const { storage } = ownerParts(Context.get(context, StorageOwner));
       const pull = yield* Stream.toPull(storage.changes(StreamId.make("owner")));
       yield* pull;
       const pending = yield* pull.pipe(Effect.forkScoped);
@@ -172,7 +176,7 @@ it("a rejected mutation emits no wake while a subsequent commit does", () =>
   expect(
     Effect.gen(function* () {
       const context = yield* Layer.build(layer());
-      const storage = Context.get(context, Storage);
+      const { storage } = ownerParts(Context.get(context, StorageOwner));
       const id = StreamId.make("rejected");
       const pull = yield* Stream.toPull(storage.changes(id));
       expect((yield* pull)[0]).toMatchObject({ present: false });

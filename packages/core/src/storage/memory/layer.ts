@@ -1,6 +1,9 @@
-import { Array, Context, Predicate, Effect, Layer, Option, PubSub } from "effect";
-import { attachOwner, ownerOf } from "../../internal/owner.ts";
-import { Storage } from "../storage.ts";
+// The accepted storage contract explicitly names StorageShape.
+/* oxlint-disable anti-slop/no-shape-in-symbol-names */
+import { Array, Predicate, Effect, Layer, Option, PubSub } from "effect";
+import { buildStorageOwner, OwnerBackend } from "../../internal/storage-owner.ts";
+import { StorageOwner } from "../owner.ts";
+import type { StorageShape } from "../storage.ts";
 import {
   MutationRejected,
   Mutations,
@@ -15,10 +18,6 @@ import type { StreamId } from "../../schema/index.ts";
 import { copyMessage, copyRecord, indexDeadlines, patchRecord, type State } from "./state.ts";
 import { addEdge, composeMessages, hasDependents, purge } from "./lineage.ts";
 import { createNotifier } from "./notifier.ts";
-import { OwnerRecords } from "../../internal/owner-records.ts";
-import { CommitHooks } from "../../internal/commit-hooks.ts";
-import { ProjectionMarks } from "../../internal/projection-marks.ts";
-import { CommitBoundary } from "../commit-boundary.ts";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- This Layer owns the boundary and its exact stream state.
 import { makeBoundary } from "./boundary.ts";
 import { changes } from "./changes.ts";
@@ -97,10 +96,9 @@ function reject(state: State, operation: Operation, index: number): MutationReje
   return undefined;
 }
 
-export const layer = (
-  options: MemoryOptions = {},
-): Layer.Layer<Storage | CommitBoundary | OwnerRecords | CommitHooks | ProjectionMarks> =>
-  Layer.effectContext(
+export const layer = (options: MemoryOptions = {}): Layer.Layer<StorageOwner> =>
+  Layer.effect(
+    StorageOwner,
     Effect.gen(function* () {
       const chain = !options.constrained;
       const interval = options.pollIntervalMs ?? 25;
@@ -188,7 +186,7 @@ export const layer = (
         return { outcome: Mutations.Applied({ results: [first, ...rest] }), changed };
       };
 
-      const storage = Storage.of({
+      const storage: StorageShape = {
         capabilities: {
           fork: chain ? "chain" : "copy",
           atomicScope: chain ? "store" : "stream",
@@ -250,13 +248,16 @@ export const layer = (
             Option.map((deadline) => ({ ...deadline })),
           ),
         ),
-      });
+      };
 
-      return Context.make(Storage, attachOwner(storage, ownerOf(owner.boundary))).pipe(
-        Context.add(CommitBoundary, owner.boundary),
-        Context.add(OwnerRecords, owner.records),
-        Context.add(CommitHooks, owner.hooks),
-        Context.add(ProjectionMarks, owner.marks),
-      );
+      return buildStorageOwner({
+        label: "memory",
+        storage,
+        records: owner.records,
+        hooks: owner.hooks,
+        marks: owner.marks,
+        backend: OwnerBackend.Memory({ enlist: owner.enlist }),
+        withTransaction: owner.withTransaction,
+      });
     }),
   );

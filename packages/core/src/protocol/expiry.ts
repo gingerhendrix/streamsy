@@ -1,11 +1,15 @@
+// The accepted storage contract explicitly names StorageShape.
+/* oxlint-disable anti-slop/no-shape-in-symbol-names */
 import { Clock, Effect, Option } from "effect";
-import { Storage } from "../storage/storage.ts";
+import { ownerParts } from "../internal/storage-owner.ts";
+import { StorageOwner } from "../storage/owner.ts";
+import type { StorageShape } from "../storage/storage.ts";
 import { Operations } from "../storage/mutation.ts";
 import { isExpired } from "../policy/expiry-policy.ts";
 import type { StreamId, StreamRecord } from "../schema/index.ts";
 
 export const expireIfNeeded = Effect.fn("Protocol.expireIfNeeded")(function* (
-  storage: typeof Storage.Service,
+  storage: StorageShape,
   id: StreamId,
 ) {
   const record = yield* storage.record(id);
@@ -39,7 +43,7 @@ export const expireIfNeeded = Effect.fn("Protocol.expireIfNeeded")(function* (
 });
 
 export const touch = Effect.fn("Protocol.touch")(function* (
-  storage: typeof Storage.Service,
+  storage: StorageShape,
   record: StreamRecord,
 ) {
   if (record.config.ttlSeconds === undefined) return;
@@ -64,7 +68,7 @@ export const touch = Effect.fn("Protocol.touch")(function* (
 
 /** One host-triggered sweep; the host owns scheduling and cancellation. */
 export const expireDue = Effect.fn("Protocol.expireDue")(function* () {
-  const storage = yield* Storage;
+  const { storage } = ownerParts(yield* StorageOwner);
   const now = yield* Clock.currentTimeMillis;
 
   while (true) {

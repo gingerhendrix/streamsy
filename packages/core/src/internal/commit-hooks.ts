@@ -1,4 +1,4 @@
-import { Context, Effect, type Scope } from "effect";
+import { Effect, type Scope } from "effect";
 import type { SqlError } from "effect/sql";
 import type { StreamId } from "../schema/index.ts";
 
@@ -22,10 +22,6 @@ export interface CommitHooksApi {
   /** Register `hook` until the scope closes. */
   readonly beforeCommit: (hook: CommitHook) => Effect.Effect<void, never, Scope.Scope>;
 }
-
-export class CommitHooks extends Context.Service<CommitHooks, CommitHooksApi>()(
-  "@streamsy/core/internal/CommitHooks",
-) {}
 
 /** Shared registry for storage boundaries: register in a scope, run in order. */
 export const commitHookRegistry = () => {

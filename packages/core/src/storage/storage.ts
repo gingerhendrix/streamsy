@@ -1,6 +1,6 @@
 // The accepted storage contract explicitly names StorageShape.
 /* oxlint-disable anti-slop/no-shape-in-symbol-names */
-import { Context, type Effect, type Option, type PubSub, type Scope, type Stream } from "effect";
+import type { Effect, Option, PubSub, Scope, Stream } from "effect";
 import type { StorageFault } from "../fault.ts";
 import type {
   StreamId,
@@ -47,5 +47,3 @@ export interface StorageShape {
     StorageFault
   >;
 }
-
-export class Storage extends Context.Service<Storage, StorageShape>()("@streamsy/core/Storage") {}

@@ -1,10 +1,10 @@
 // The accepted storage contract explicitly names StorageShape.
 /* oxlint-disable anti-slop/no-shape-in-symbol-names */
-export { Storage, type StorageShape } from "./storage.ts";
+export type { StorageShape } from "./storage.ts";
+
+export { StorageOwner, type OwnerId, type StorageOwnerApi } from "./owner.ts";
 
 export { StorageCapabilities } from "./capabilities.ts";
-
-export { CommitBoundary, type CommitBoundaryApi } from "./commit-boundary.ts";
 
 export {
   ProducerPrecondition,

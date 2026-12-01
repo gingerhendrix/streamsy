@@ -1,7 +1,8 @@
 /* oxlint-disable effecttsgo/async-function -- Bun owns test execution. */
 import { expect, it } from "vitest";
 import { Context, Effect, Layer, Option, Schema } from "effect";
-import { Streamsy, MemoryStorage, Storage } from "../../src/index.ts";
+import { Streamsy, MemoryStorage, StorageOwner } from "../../src/index.ts";
+import { ownerParts } from "../../src/internal/index.ts";
 import { StreamsReader, StreamsWriter } from "../../src/protocol/index.ts";
 
 class Notes extends Streamsy.json<Notes>()("Group/Notes", "notes/:user", {
@@ -54,7 +55,11 @@ it("memory streams expose storage but no generic protocol keys", async () => {
           const notes = Context.get(context, Notes);
           expect(Context.get(context, Counts).owner).toBe(notes.owner);
           yield* notes.create({ user: "ann" });
-          const record = yield* Context.get(context, Storage).record(Notes.at({ user: "ann" }).id);
+
+          const record = yield* ownerParts(Context.get(context, StorageOwner)).storage.record(
+            Notes.at({ user: "ann" }).id,
+          );
+
           expect(Option.isSome(record)).toBe(true);
         }),
       ),
