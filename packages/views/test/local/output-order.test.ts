@@ -92,7 +92,7 @@ it.live("keeps each output in key order as edits arrive and never changes a publ
     const oracle = new Oracle();
 
     const circuit = yield* host.transaction(
-      definition.open(host, {}, { seed: Array.makeBy(ids.length, (i) => put(i, 0)) }),
+      definition.open(host, { seed: Array.makeBy(ids.length, (i) => put(i, 0)) }),
     );
 
     oracle.apply(circuit.seeded);

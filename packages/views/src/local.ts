@@ -47,15 +47,32 @@ type LocalOptions<C extends StreamRoute.ParamCodecs, V extends Views> = {
   readonly views: ViewDeclarations<C, V>;
 };
 
+export interface LocalOpenOptions {
+  /** The current rows of the inputs. */
+  readonly seed: Iterable<SeedRow>;
+}
+
+/**
+ * The arguments of `open` after the host: `options` alone for a definition without params, and
+ * `params, options` otherwise.
+ */
+export type LocalOpenArgs<C extends StreamRoute.ParamCodecs> = [keyof C] extends [never]
+  ? [options: LocalOpenOptions]
+  : [params: StreamRoute.Params<C>, options: LocalOpenOptions];
+
 /** A compiled set of views. Open an independent circuit for each set of current rows. */
 export interface LocalDefinition<C extends StreamRoute.ParamCodecs, V extends Views> {
   readonly id: string;
+  /** A definition without params takes no params argument: `open(host, { seed })`. */
   readonly open: (
     host: LocalHost,
-    params: StreamRoute.Params<C>,
-    options: { readonly seed: Iterable<SeedRow> },
+    ...args: LocalOpenArgs<C>
   ) => Effect.Effect<LocalCircuit<V>, LocalFault>;
 }
+
+const paramsAndOptions = <P>(
+  args: readonly [LocalOpenOptions] | readonly [P, LocalOpenOptions],
+): readonly [P | undefined, LocalOpenOptions] => (args.length === 2 ? args : [undefined, args[0]]);
 
 type Rows<V extends Views> = {
   readonly [K in keyof V]: ReadonlyArray<V[K] extends { readonly rowType?: infer A } ? A : never>;
@@ -209,11 +226,17 @@ export function makeLocal<C extends StreamRoute.ParamCodecs, const V extends Vie
     return { circuit: { apply, rows, close }, prepare, dispose };
   };
 
-  const open: LocalDefinition<C, V>["open"] = (host, values, { seed }) =>
+  const open: LocalDefinition<C, V>["open"] = (host, ...args) =>
     withLocalDraft(host, (state, callbacks) =>
       Effect.gen(function* () {
+        const [values, { seed }] = paramsAndOptions<StreamRoute.Params<C>>(args);
         const namespace = `${id}#${++state.nextNamespace}`;
-        const parameter = parameters.length === 0 ? undefined : Object.freeze({ ...values });
+
+        const parameter =
+          parameters.length === 0 || values === undefined
+            ? undefined
+            : Object.freeze({ ...values });
+
         const { circuit, prepare, dispose } = makeCircuit(host, namespace, parameter);
         const input = toStateChanges(filterSeed === undefined ? seed : filterSeed(seed, parameter));
         const delta = yield* engine.process(state.backend, namespace, input, parameter);

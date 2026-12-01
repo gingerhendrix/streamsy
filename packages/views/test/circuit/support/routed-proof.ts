@@ -226,7 +226,7 @@ export const routedProof = Effect.fn("ViewsTest.routedProof")(function* (wakeup:
 
   yield* Projection.forget(binding);
   compare(yield* histories(1), updated, "Forget changed the routed streams");
-  const retired = yield* Projection.retire(spec, {}, { generation: 1 });
+  const retired = yield* Projection.retire(spec, { generation: 1 });
   const results = retired.streams;
 
   if (
@@ -235,7 +235,7 @@ export const routedProof = Effect.fn("ViewsTest.routedProof")(function* (wakeup:
   )
     throw new Error("Retire did not remove all three touched streams");
 
-  const again = yield* Projection.retire(spec, {}, { generation: 1 });
+  const again = yield* Projection.retire(spec, { generation: 1 });
   compare(again, { record: "already-retired", streams: [] }, "Retire is not repeatable");
   compare(yield* histories(1), [[], [], []], "Retired streams still have data");
   yield* check(2);

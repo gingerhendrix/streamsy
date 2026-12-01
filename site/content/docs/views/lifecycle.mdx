@@ -131,7 +131,7 @@ Pass the bound declaration (`circuit.at(params)`) to `Projection.forget` so rout
 
 ### Retire
 
-`Projection.retire(declaration, params, { generation })` retires one binding of an older generation atomically in the checkpoint owner's transaction:
+`Projection.retire(declaration, params, { generation })` retires one binding of an older generation atomically in the checkpoint owner's transaction. For a declaration without params, leave out `params`: `Projection.retire(declaration, { generation })`.
 
 ```ts title="examples/views-shop/src/app.ts"
 export const smoke = Effect.gen(function* () {

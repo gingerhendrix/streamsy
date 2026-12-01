@@ -326,7 +326,7 @@ for (const [name, host] of [
         expect((yield* Projection.run(projection)).wakeAt).toEqual(Option.none());
         expect((yield* routed.at(params).collect()).items).toEqual([1, 100]);
         expect((yield* wakes.at(outputParams).collect()).items).toEqual(acceptedRows);
-        expect(yield* Projection.retire(declaration, {}, { generation })).toMatchObject({
+        expect(yield* Projection.retire(declaration, { generation })).toMatchObject({
           streams: [
             {
               output: "@streamsy/accepted",
@@ -521,7 +521,7 @@ for (const [name, host] of [
           const cleanup =
             operation === "forget"
               ? Projection.forget(projection)
-              : Projection.retire(declaration, {}, { generation }).pipe(Effect.asVoid);
+              : Projection.retire(declaration, { generation }).pipe(Effect.asVoid);
 
           expect(yield* cleanup.pipe(Effect.flip)).toBe(conflict);
           expect(yield* store.load(projection)).toEqual(before);
@@ -600,7 +600,7 @@ layer(sqlite, { buildPerTest: true })((it) => {
       });
 
       expect(
-        yield* Projection.retire(declaration, {}, { generation }).pipe(
+        yield* Projection.retire(declaration, { generation }).pipe(
           Effect.provideService(CurrentOwner, ambient),
         ),
       ).toMatchObject({ record: "retired" });
@@ -625,7 +625,7 @@ layer(sqlite, { buildPerTest: true })((it) => {
       });
 
       const exit = yield* sql
-        .withTransaction(Projection.retire(declaration, {}, { generation }))
+        .withTransaction(Projection.retire(declaration, { generation }))
         .pipe(Effect.exit);
 
       expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toMatchObject({
@@ -695,7 +695,7 @@ layer(sqlite, { buildPerTest: true })((it) => {
         const cleanup =
           operation === "forget"
             ? Projection.forget(projection)
-            : Projection.retire(declaration, {}, { generation }).pipe(Effect.asVoid);
+            : Projection.retire(declaration, { generation }).pipe(Effect.asVoid);
 
         expect(
           yield* cleanup.pipe(Effect.provideService(CurrentOwner, foreign.owner), Effect.flip),
@@ -742,7 +742,7 @@ layer(sqlite, { buildPerTest: true })((it) => {
         const cleanup =
           operation === "forget"
             ? Projection.forget(projection)
-            : Projection.retire(declaration, {}, { generation }).pipe(Effect.asVoid);
+            : Projection.retire(declaration, { generation }).pipe(Effect.asVoid);
 
         yield* cleanup.pipe(Effect.provideService(CheckpointStore, foreign));
         expect(called).toBe(true);
@@ -791,7 +791,7 @@ layer(sqlite, { buildPerTest: true })((it) => {
             const cleanup =
               operation === "forget"
                 ? Projection.forget(projection)
-                : Projection.retire(declaration, {}, { generation }).pipe(Effect.asVoid);
+                : Projection.retire(declaration, { generation }).pipe(Effect.asVoid);
 
             const checkCleaned = Effect.gen(function* () {
               expect(yield* sql`SELECT id FROM cleanup_effects`).toEqual([{ id: projection.id }]);

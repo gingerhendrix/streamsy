@@ -49,7 +49,7 @@ it.live("returns keyed seed and apply deltas and reads committed rows in key ord
 
       const circuit = yield* host.transaction(
         Effect.gen(function* () {
-          const pending = yield* all.open(host, {}, { seed: [aa, b] });
+          const pending = yield* all.open(host, { seed: [aa, b] });
           expect(pending.rows()).toEqual({ items: [] });
           expect(pending.seeded).toEqual([
             { view: "items", kind: "upsert", key: "aa", value: aa.value },
@@ -84,7 +84,7 @@ it.live("requires the host draft even for empty inputs and rejects other owners"
     Effect.gen(function* () {
       const host = yield* View.localHost;
       const other = yield* View.localHost;
-      const open = all.open(host, {}, { seed: [] });
+      const open = all.open(host, { seed: [] });
       const circuit = yield* host.transaction(open);
 
       const actions: readonly Effect.Effect<unknown, ViewFault | ViewDataFault>[] = [
@@ -112,8 +112,8 @@ it.live("commits or rolls back multiple circuits together and hides staged rows"
 
       const [first, second] = yield* host.transaction(
         Effect.gen(function* () {
-          const a = yield* all.open(host, {}, { seed: [put("a", 1)] });
-          const b = yield* all.open(host, {}, { seed: [put("b", 2)] });
+          const a = yield* all.open(host, { seed: [put("a", 1)] });
+          const b = yield* all.open(host, { seed: [put("b", 2)] });
 
           return [a, b] as const;
         }),
@@ -200,8 +200,8 @@ it.live("recovers a typed circuit fault inside the draft and commits the other c
 
       const a = put("a", 1);
       const b = put("b", 2);
-      const good = yield* host.transaction(all.open(host, {}, { seed: [a] }));
-      const bad = yield* host.transaction(strict.open(host, {}, { seed: [b] }));
+      const good = yield* host.transaction(all.open(host, { seed: [a] }));
+      const bad = yield* host.transaction(strict.open(host, { seed: [b] }));
 
       yield* host.transaction(
         Effect.gen(function* () {
@@ -244,7 +244,7 @@ it.live("rolls back close and clears the backend namespace on commit", () =>
     Effect.gen(function* () {
       const host = yield* View.localHost;
       const a = put("a", 1);
-      const circuit = yield* host.transaction(all.open(host, {}, { seed: [a] }));
+      const circuit = yield* host.transaction(all.open(host, { seed: [a] }));
       const memory = memoryStateOf(localHosts.get(host)!.backend);
       expect(memory?.size).toBe(1);
 
@@ -284,7 +284,7 @@ it.live("invalidates circuits when open rolls back or the host scope closes", ()
         const rolledBack = yield* Effect.flip(
           host.transaction(
             Effect.gen(function* () {
-              const pending = yield* all.open(host, {}, { seed: [a] });
+              const pending = yield* all.open(host, { seed: [a] });
 
               return yield* Effect.fail(pending);
             }),
@@ -297,7 +297,7 @@ it.live("invalidates circuits when open rolls back or the host scope closes", ()
         const result = yield* Effect.result(host.transaction(rolledBack.apply([a])));
         expect(Result.isFailure(result) && result.failure).toBeInstanceOf(ViewFault);
 
-        const circuit = yield* host.transaction(all.open(host, {}, { seed: [a] }));
+        const circuit = yield* host.transaction(all.open(host, { seed: [a] }));
         expect(circuit.rows().items).toEqual([a.value]);
 
         return { host, circuit };

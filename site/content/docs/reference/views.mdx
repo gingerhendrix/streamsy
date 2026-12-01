@@ -17,6 +17,8 @@ import type {
   LocalDefinition,
   LocalHost,
   LocalInputChange,
+  LocalOpenArgs,
+  LocalOpenOptions,
   LocalOutputChange,
   ParameterExpressions,
   Reference,
@@ -41,6 +43,8 @@ Install with `bun add @streamsy/views @streamsy/projection @streamsy/core effect
 | `LocalDefinition`          | Type                         | Compiled set of named views returned by `View.local`                                                 |
 | `LocalCircuit`             | Type                         | Seeded instance of a local definition with keyed deltas and committed rows                           |
 | `LocalInputChange`         | Type                         | Keyed upsert or delete for a State collection                                                        |
+| `LocalOpenOptions`         | Type                         | The `seed` option of `LocalDefinition.open`                                                          |
+| `LocalOpenArgs`            | Type                         | The arguments of `open` after the host: `options` alone without params, else `params, options`       |
 | `LocalOutputChange`        | Type                         | Keyed upsert or delete for a named view                                                              |
 | `PlanChanged`              | Class (`Schema.TaggedError`) | Non-retryable fault (`_tag: "ViewPlanChanged"`) when a namespace's plan hash changes                 |
 | `ViewFault`                | Class (`Schema.TaggedError`) | Operational or setup fault (`_tag: "ViewFault"`)                                                     |
@@ -209,14 +213,14 @@ Open a reader outside any transaction. A terminal startup or follower fault fail
 
 `View.local({ id, params?, views })` returns a [`LocalDefinition<C, V>`](#localhost-localdefinition-and-localcircuit). Supply a record of named relations or a function from typed parameter expressions to that record. As with `View.live`, the parameter codecs must cover the input declarations' parameters. A routed relation or missing input parameter throws `RangeError`. An invalid compiled plan throws `PlanCheckFailed`. `View.local` has no `maxAffectedKeys` option.
 
-| Interface         | Member                         | Result                                                             | Behavior                                                                                                    |
-| ----------------- | ------------------------------ | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| `LocalDefinition` | `id`                           | `string`                                                           | Declaration identifier used to namespace opened circuits                                                    |
-| `LocalDefinition` | `open(host, params, { seed })` | `Effect<LocalCircuit<V>, ViewFault \| ViewDataFault>`              | Seeds an independent circuit from an iterable of current input upserts                                      |
-| `LocalCircuit`    | `seeded`                       | `readonly LocalOutputChange[]`                                     | Keyed changes produced by opening the circuit                                                               |
-| `LocalCircuit`    | `apply(changes)`               | `Effect<readonly LocalOutputChange[], ViewFault \| ViewDataFault>` | Applies an array of `LocalInputChange` and returns the output changes; fails with `ViewFault` after `close` |
-| `LocalCircuit`    | `rows()`                       | Read-only arrays keyed by the declared view names                  | Returns each view's committed rows in encoded key order, with the row type inferred from the view           |
-| `LocalCircuit`    | `close`                        | `Effect<void, ViewFault \| ViewDataFault>`                         | Idempotently clears the circuit's operator state and published rows on commit                               |
+| Interface         | Member                         | Result                                                             | Behavior                                                                                                       |
+| ----------------- | ------------------------------ | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `LocalDefinition` | `id`                           | `string`                                                           | Declaration identifier used to namespace opened circuits                                                       |
+| `LocalDefinition` | `open(host, params, { seed })` | `Effect<LocalCircuit<V>, ViewFault \| ViewDataFault>`              | Seeds an independent circuit from an iterable of current input upserts. Without params: `open(host, { seed })` |
+| `LocalCircuit`    | `seeded`                       | `readonly LocalOutputChange[]`                                     | Keyed changes produced by opening the circuit                                                                  |
+| `LocalCircuit`    | `apply(changes)`               | `Effect<readonly LocalOutputChange[], ViewFault \| ViewDataFault>` | Applies an array of `LocalInputChange` and returns the output changes; fails with `ViewFault` after `close`    |
+| `LocalCircuit`    | `rows()`                       | Read-only arrays keyed by the declared view names                  | Returns each view's committed rows in encoded key order, with the row type inferred from the view              |
+| `LocalCircuit`    | `close`                        | `Effect<void, ViewFault \| ViewDataFault>`                         | Idempotently clears the circuit's operator state and published rows on commit                                  |
 
 A `LocalInputChange` contains `state`, `collection`, `kind`, and a string `key`. `state` is the key of the declaration passed to `View.from`. A `LocalOutputChange` contains `view`, `kind`, and a `key` that is a string, finite number, boolean, or a read-only array of those values. For both types, an upsert has a JSON object `value` and a delete omits it.
 
@@ -537,12 +541,14 @@ The snapshot and its rows are read-only. Use a State input's `key` to look up it
 ```ts
 // ---cut-start---
 import type { StreamRoute } from "@streamsy/core/protocol";
-import type { Effect } from "effect";
+import type { Effect, Schema } from "effect";
 import type {
   LocalCircuit as ExportedLocalCircuit,
   LocalDefinition as ExportedLocalDefinition,
   LocalHost as ExportedLocalHost,
   LocalInputChange as ExportedLocalInputChange,
+  LocalOpenArgs as ExportedLocalOpenArgs,
+  LocalOpenOptions as ExportedLocalOpenOptions,
   LocalOutputChange as ExportedLocalOutputChange,
   Relation,
   ViewDataFault,
@@ -576,6 +582,14 @@ interface LocalHost {
   readonly transaction: <A, E, R>(body: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
 }
 
+interface LocalOpenOptions {
+  readonly seed: Iterable<Extract<LocalInputChange, { readonly kind: "upsert" }>>;
+}
+
+type LocalOpenArgs<C extends StreamRoute.ParamCodecs> = [keyof C] extends [never]
+  ? [options: LocalOpenOptions]
+  : [params: StreamRoute.Params<C>, options: LocalOpenOptions];
+
 interface LocalDefinition<
   C extends StreamRoute.ParamCodecs,
   V extends Readonly<Record<string, Relation<any, any>>>,
@@ -583,8 +597,7 @@ interface LocalDefinition<
   readonly id: string;
   readonly open: (
     host: LocalHost,
-    params: StreamRoute.Params<C>,
-    options: { readonly seed: Iterable<Extract<LocalInputChange, { readonly kind: "upsert" }>> },
+    ...args: LocalOpenArgs<C>
   ) => Effect.Effect<LocalCircuit<V>, ViewFault | ViewDataFault>;
 }
 
@@ -604,6 +617,12 @@ same<LocalInputChange, ExportedLocalInputChange>(true);
 same<LocalOutputChange, ExportedLocalOutputChange>(true);
 same<LocalHost, ExportedLocalHost>(true);
 same<LocalDefinition<{}, Views>, ExportedLocalDefinition<{}, Views>>(true);
+same<
+  LocalDefinition<{ shop: typeof Schema.String }, Views>,
+  ExportedLocalDefinition<{ shop: typeof Schema.String }, Views>
+>(true);
+same<LocalOpenOptions, ExportedLocalOpenOptions>(true);
+same<LocalOpenArgs<{}>, ExportedLocalOpenArgs<{}>>(true);
 same<LocalCircuit<Views>, ExportedLocalCircuit<Views>>(true);
 ```
 

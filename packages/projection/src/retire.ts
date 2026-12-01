@@ -10,7 +10,7 @@ import type { StreamRoute } from "@streamsy/core/protocol";
 import type { ProjectionKey, RetirementStatus } from "./checkpoint-store.ts";
 import type { Commit } from "./commit.ts";
 import { foreignOutput, type ResolvedOutput } from "./commit/internal.ts";
-import { bindAtGeneration, type Declaration } from "./declaration.ts";
+import { bindAtGeneration, type Declaration, type IsSingletonParams } from "./declaration.ts";
 import { ProjectionFault, InvalidRecord, UnsupportedComposition, outputReason } from "./fault.ts";
 import { boundOutputs, type BoundOutputs } from "./outputs.ts";
 import { GenerationOutputs } from "./per-generation.ts";
@@ -69,12 +69,40 @@ const cleanStream = (
   );
 };
 
-/** Retire one binding and clean up its exclusively owned generation outputs. */
+export interface RetireOptions {
+  /** The generation to retire. */
+  readonly generation: number;
+  /** Remove (the default) or close each exclusively owned generation output. */
+  readonly streams?: StreamMode;
+}
+
+/**
+ * The arguments of `retire` after the declaration: `options` alone for a declaration without
+ * params, and `params, options` otherwise.
+ */
+export type RetireArgs<C extends StreamRoute.ParamCodecs> =
+  IsSingletonParams<C> extends true
+    ? [options: RetireOptions]
+    : [params: StreamRoute.Params<C>, options: RetireOptions];
+
+const paramsAndOptions = <P>(
+  args: readonly [RetireOptions] | readonly [P, RetireOptions],
+): readonly [P, RetireOptions] =>
+  args.length === 2
+    ? args
+    : // SAFETY: Only a declaration without params passes options alone. Its params record is empty.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- An empty record is the params of a singleton.
+      [{} as P, args[0]];
+
+/**
+ * Retire one binding and clean up its exclusively owned generation outputs. A declaration
+ * without params takes no params argument: `retire(declaration, { generation })`.
+ */
 export const retire = <C extends StreamRoute.ParamCodecs, R, Q, HE, HR>(
   declaration: Declaration<C, Retirable<R, Q>, HE, HR>,
-  params: StreamRoute.Params<C>,
-  options: { readonly generation: number; readonly streams?: StreamMode },
+  ...args: NoInfer<RetireArgs<C>>
 ): Effect.Effect<Retired, ProjectionFault, R | Q> => {
+  const [params, options] = paramsAndOptions<StreamRoute.Params<C>>(args);
   const bound = bindAtGeneration<C, Retirable<R, Q>>(declaration, params, options.generation);
   const mode = options.streams ?? "remove";
 

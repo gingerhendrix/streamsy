@@ -1,3 +1,4 @@
+import { Streamsy } from "@streamsy/core";
 import { Effect, Schema, type Scope } from "effect";
 import {
   View,
@@ -93,3 +94,20 @@ const invalidParams = {
 
 // @ts-expect-error the source's shop parameter is a string
 View.local(invalidParams);
+
+class Catalog extends Streamsy.state<Catalog>()("ViewsTest/LocalTypesCatalog", "local-types", {
+  collections: { item: { schema: Schema.Struct({ id: Schema.String }), key: "id" } },
+}) {}
+
+export function checkSingleton(host: LocalHost) {
+  const singleton = View.local({
+    id: "local-types-singleton",
+    views: { items: View.from(Catalog, "item") },
+  });
+
+  void singleton.open(host, { seed: [] });
+  // @ts-expect-error a definition without params takes no params argument
+  void singleton.open(host, {}, { seed: [] });
+  // @ts-expect-error a definition with params requires them
+  void declaration.open(host, { seed: [] });
+}

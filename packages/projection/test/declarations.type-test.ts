@@ -324,3 +324,30 @@ Projection.emit({
 
 // @ts-expect-error a stateless declaration has no state source
 void declared.state;
+
+const retireSingleton = Projection.process({
+  commit: Commit.transaction,
+  id: "types/retire-singleton",
+  inputs: { input: Input.at({ id: "a" }) },
+  process: () => Effect.void,
+});
+
+const retireWithParams = Projection.process({
+  commit: Commit.transaction,
+  id: "types/retire-params",
+  params: { id: Schema.String },
+  inputs: { input: Input },
+  process: () => Effect.void,
+});
+
+void Projection.retire(retireSingleton, { generation: 1 });
+
+void Projection.retire(retireSingleton, { generation: 1, streams: "close" });
+
+// @ts-expect-error a declaration without params takes no params argument
+void Projection.retire(retireSingleton, {}, { generation: 1 });
+
+void Projection.retire(retireWithParams, { id: "a" }, { generation: 1 });
+
+// @ts-expect-error a declaration with params requires them
+void Projection.retire(retireWithParams, { generation: 1 });

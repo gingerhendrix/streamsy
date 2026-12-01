@@ -30,5 +30,7 @@ export type {
   LocalCircuit,
   LocalDefinition,
   LocalInputChange,
+  LocalOpenArgs,
+  LocalOpenOptions,
   LocalOutputChange,
 } from "./local.ts";

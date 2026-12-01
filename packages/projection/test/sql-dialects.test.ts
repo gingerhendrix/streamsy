@@ -147,14 +147,12 @@ for (const dialect of dialects) {
               yield* Projection.forget(binding);
               expect((yield* store.load(binding)).token).toBe("0");
               expect(yield* store.routes!.state(binding, "result", id)).toBe("forgotten");
-              expect(
-                yield* Projection.retire(spec, {}, { generation: 1, streams: "close" }),
-              ).toEqual({
+              expect(yield* Projection.retire(spec, { generation: 1, streams: "close" })).toEqual({
                 record: "retired",
                 streams: [{ output: "result", id, result: "closed" }],
               });
               expect((yield* target.at(params).head()).closed).toBe(true);
-              expect(yield* Projection.retire(spec, {}, { generation: 1 })).toEqual({
+              expect(yield* Projection.retire(spec, { generation: 1 })).toEqual({
                 record: "already-retired",
                 streams: [{ output: "result", id, result: "removed" }],
               });

@@ -1090,7 +1090,7 @@ same<typeof forget, typeof Projection.forget>(true);
 
 ### `Projection.retire`
 
-`retire(declaration, params, { generation, streams })` takes a declaration and its decoded binding params. `generation` is required. `streams` defaults to `"remove"` and also accepts `"close"`. The effect uses the Commit's services and the output stream services.
+`retire(declaration, params, { generation, streams })` takes a declaration and its decoded binding params. A declaration without params takes no params argument: `retire(declaration, { generation, streams })`. `generation` is required. `streams` defaults to `"remove"` and also accepts `"close"`. `Projection.RetireOptions` is the type of the options, and `Projection.RetireArgs<C>` is the type of the arguments after the declaration. The effect uses the Commit's services and the output stream services.
 
 `Projection.Retired` contains `record` and `streams`. `record` is `"retired"` or `"already-retired"`. The built-in store can write a tombstone over an undecodable checkpoint, including a live checkpoint written by a newer release.
 

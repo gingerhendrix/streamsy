@@ -46,7 +46,13 @@ export { decide } from "./decide.ts";
 
 export { forget } from "./forget.ts";
 
-export { retire, type Retired, type RetiredStream } from "./retire.ts";
+export {
+  retire,
+  type RetireArgs,
+  type RetireOptions,
+  type Retired,
+  type RetiredStream,
+} from "./retire.ts";
 
 export type { RoutedHandle } from "./routed-outputs.ts";
 

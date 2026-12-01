@@ -722,7 +722,7 @@ layer(CheckpointStore.layerMemory)((it) => {
       yield* store.compareAndSet(bound, "0", record);
       yield* Projection.forget(bound);
       expect((yield* store.load(bound)).token).toBe("0");
-      yield* Projection.retire(spec, {}, { generation: 1 });
+      yield* Projection.retire(spec, { generation: 1 });
       yield* Projection.forget(bound);
       expect(yield* store.compareAndSet(bound, "0", record).pipe(Effect.flip)).toMatchObject(
         retired,
