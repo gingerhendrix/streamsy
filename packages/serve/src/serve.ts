@@ -7,6 +7,7 @@ import {
   type Streamsy,
   StreamsyOffset,
 } from "@streamsy/core";
+import { bindDeclaration, type Bindable } from "@streamsy/core/internal";
 import { StreamsReader, type StreamRoute } from "@streamsy/core/protocol";
 import * as Contract from "./contract.ts";
 import {
@@ -86,12 +87,14 @@ export function route<E, R>(
   );
 }
 
-/** Mount one declared stream; state addresses select the Durable State contract. */
+/**
+ * Mount one declared stream; state addresses select the Durable State contract. A singleton
+ * stream mounts at a path without params.
+ */
 export function mount<P, A, K, RD, RE, const Path extends `/${string}`>(
   declaration: {
     readonly paramSchema: StreamRoute.PathSchema<P>;
-    readonly at: (params: P) => Streamsy.Address<A, K, RD, RE>;
-  },
+  } & Bindable<P, Streamsy.Address<A, K, RD, RE>>,
   path: Path & ExactPath<Path, NoInfer<P>>,
   options?: ReadOptions,
 ) {
@@ -101,7 +104,7 @@ export function mount<P, A, K, RD, RE, const Path extends `/${string}`>(
       const p = yield* params(declaration);
 
       const address = yield* Effect.try({
-        try: () => declaration.at(p),
+        try: () => bindDeclaration(declaration, p),
         catch: () =>
           new InvalidParams({
             route: path,
