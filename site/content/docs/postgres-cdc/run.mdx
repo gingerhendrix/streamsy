@@ -14,7 +14,6 @@ The connector stores its checkpoint—the **slot record**—in a built-in Durabl
 import { Streamsy } from "@streamsy/core";
 import { Schema } from "effect";
 class AppDb extends Streamsy.state<AppDb>()("App/Db", "pg/app", {
-  params: {},
   collections: { projects: { schema: Schema.Struct({ id: Schema.Int }), key: "id" } },
 }) {}
 // ---cut-end---
@@ -78,7 +77,6 @@ If you already manage your own fiber supervision loop, call `PostgresCdc.run` di
 import { Streamsy } from "@streamsy/core";
 import { Redacted, Schema } from "effect";
 class AppDb extends Streamsy.state<AppDb>()("App/Db", "pg/app", {
-  params: {},
   collections: { projects: { schema: Schema.Struct({ id: Schema.Int }), key: "id" } },
 }) {}
 // ---cut-end---
@@ -88,7 +86,7 @@ export const connector = PostgresCdc.run({
   url: Redacted.make("postgres://streamsy_cdc:replace-me@localhost/app"),
   publication: "app_changes",
   slot: "app_changes_slot",
-  output: AppDb.at({}),
+  output: AppDb.singleton,
 });
 ```
 

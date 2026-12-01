@@ -115,30 +115,27 @@ export const placeOrder = (
 ) =>
   Effect.gen(function* () {
     const events = yield* OrderEvents;
-    return yield* events.decide(
-      { shopId },
-      {
-        initial: () => new Set<string>(),
-        fold: (seen, event) =>
-          event.type === "placed" ? new Set([...seen, event.orderId]) : seen,
-        decide: (seen) =>
-          Effect.succeed(
-            seen.has(order.orderId)
-              ? { value: "duplicate" as const, items: [] }
-              : { value: "placed" as const, items: [{ type: "placed" as const, ...order }] },
-          ),
-      },
-    );
+    return yield* events.at({ shopId }).decide({
+      initial: () => new Set<string>(),
+      fold: (seen, event) =>
+        event.type === "placed" ? new Set([...seen, event.orderId]) : seen,
+      decide: (seen) =>
+        Effect.succeed(
+          seen.has(order.orderId)
+            ? { value: "duplicate" as const, items: [] }
+            : { value: "placed" as const, items: [{ type: "placed" as const, ...order }] },
+        ),
+    });
   });
 
 const program = Effect.gen(function* () {
-  const events = yield* OrderEvents;
-  yield* events.create({ shopId: "main" });
+  const events = (yield* OrderEvents).at({ shopId: "main" });
+  yield* events.create();
 
   const placed = yield* placeOrder("main", { orderId: "o-1", customerId: "c-1", total: 42 });
 
   // Or pass expectedOffset directly to fence a single append against concurrent writers.
-  return yield* events.append({ shopId: "main" }, [{ type: "cancelled", orderId: "o-1" }], {
+  return yield* events.append([{ type: "cancelled", orderId: "o-1" }], {
     expectedOffset: placed.offset,
   });
 });

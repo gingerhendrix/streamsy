@@ -3,11 +3,11 @@ title: Create and fork
 description: Create a stream with an optional expiry, fork a child stream from a source, and remove a stream.
 ---
 
-A stream service creates, forks, and removes the streams of its class. Each call takes the params of one stream. For the full signatures, see [`Streamsy.Api`](/docs/reference/core/streamsy#streamsyapi) and [`CreateOptions`](/docs/reference/core/options-and-results#createoptions).
+A stream handle creates, forks, and removes its stream. The service of a stream with params gives the handle of one stream from `at(params)`. For the full signatures, see [`Streamsy.StreamHandle`](/docs/reference/core/streamsy#streamsystreamhandle) and [`CreateOptions`](/docs/reference/core/options-and-results#createoptions).
 
 ## Create
 
-`create(params, options?)` creates the stream with the content type of its stream class.
+`create(options?)` creates the stream with the content type of its stream class.
 
 ```ts
 // @filename: streams.ts
@@ -19,7 +19,7 @@ import { Notes } from "./streams.ts";
 
 const ensure = Effect.gen(function* () {
   const notes = yield* Notes;
-  const result = yield* notes.create({}, { ttlSeconds: 3600 });
+  const result = yield* notes.create({ ttlSeconds: 3600 });
   return result.nextOffset;
 });
 ```
@@ -42,7 +42,7 @@ The options type also has the fork fields `forkedFrom`, `forkOffset`, and `forkS
 
 `initialData` takes raw bytes and skips the codec of the stream class. For a JSON stream, pass the bytes of a JSON array, and each element becomes one message. A JSON value that is not an array becomes one message. Streamsy checks JSON syntax at creation and decodes items on [typed reads](/docs/streams/read#errors). When a new JSON stream has invalid `initialData`, `create` fails with [`InvalidCreateRequest`](/docs/reference/core/errors#invalidcreaterequest). For a byte stream, the bytes become one message.
 
-`Exists` needs the same `ttlSeconds`, `expiresAt`, `closed`, and fork fields as the stored stream. A missing option counts as a different option, so `create(params)` on a stream that has a TTL fails. `create` does not compare `initialData`, and an `Exists` result writes none of it.
+`Exists` needs the same `ttlSeconds`, `expiresAt`, `closed`, and fork fields as the stored stream. A missing option counts as a different option, so `create()` on a stream that has a TTL fails. `create` does not compare `initialData`, and an `Exists` result writes none of it.
 
 `create` fails with `CreateConflict` when the id holds a stream with other options. Its `reason` is then `"config-mismatch"`. It also fails with `CreateConflict` when the id holds a removed stream that forks still use, and the `reason` is then `"soft-deleted"`.
 
@@ -75,17 +75,15 @@ import { Drafts } from "./streams.ts";
 
 const branch = Effect.gen(function* () {
   const drafts = yield* Drafts;
-  const copy = yield* drafts.fork({ draftId: "copy" }, { draftId: "main" });
-  const empty = yield* drafts.fork(
-    { draftId: "empty" },
-    { draftId: "main" },
-    { forkOffset: ZERO_OFFSET },
-  );
+  const copy = yield* drafts.at({ draftId: "copy" }).fork({ draftId: "main" });
+  const empty = yield* drafts
+    .at({ draftId: "empty" })
+    .fork({ draftId: "main" }, { forkOffset: ZERO_OFFSET });
   return [copy.nextOffset, empty.nextOffset];
 });
 ```
 
-`fork(params, source, options?)` takes the params of the child, then the params of the source. Both are params of the same stream class, and the child has the content type of the source. The child gets every source message up to and including the message at `forkOffset`. Without `forkOffset`, the child gets every message of the source up to its tail when the fork runs. With `ZERO_OFFSET`, the child starts empty.
+`journal.at(child).fork(source, options?)` takes the params of the source. The child and the source are streams of the same stream class, and the child has the content type of the source. The child gets every source message up to and including the message at `forkOffset`. Without `forkOffset`, the child gets every message of the source up to its tail when the fork runs. With `ZERO_OFFSET`, the child starts empty.
 
 | Option          | Effect                                                                                                                                              |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -119,7 +117,7 @@ See [Fork](https://durablestreams.com/fork) in the Durable Streams docs.
 
 ## Remove
 
-`remove(params)` deletes the stream and its messages. Later calls on the id fail with `StreamNotFound`, and `create` makes a new, empty stream.
+`remove()` deletes the stream and its messages. Later calls on the id fail with `StreamNotFound`, and `create` makes a new, empty stream.
 
 A stream that forks still use stays in storage after `remove`, so the forks keep their prefix. Calls on its id fail with `StreamGone`, and `create` fails with `CreateConflict` with `reason` `"soft-deleted"`. Storage deletes the stream when its last fork is removed. With `constrained: true`, each fork has a copy of its prefix, so `remove` deletes the source at once.
 

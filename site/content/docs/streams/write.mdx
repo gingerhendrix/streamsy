@@ -3,7 +3,7 @@ title: Write
 description: Append items as one atomic write, close a stream, retry safely with a producer position, and make an append conditional on the tail offset.
 ---
 
-A stream service appends to the streams of its class. Each `append` encodes its items with the codec of the stream class and writes them as one atomic append. For the full signatures, see [`Streamsy.Api`](/docs/reference/core/streamsy#streamsyapi) and [`AppendCallOptions`](/docs/reference/core/options-and-results#appendcalloptions).
+A stream service appends to the streams of its class. Each `append` encodes its items with the codec of the stream class and writes them as one atomic append. For the full signatures, see [`Streamsy.StreamHandle`](/docs/reference/core/streamsy#streamsystreamhandle) and [`AppendCallOptions`](/docs/reference/core/options-and-results#appendcalloptions).
 
 ## Append
 
@@ -17,12 +17,12 @@ import { Notes } from "./streams.ts";
 
 const write = Effect.gen(function* () {
   const notes = yield* Notes;
-  const result = yield* notes.append({}, [{ id: "n1", text: "hello" }]);
+  const result = yield* notes.append([{ id: "n1", text: "hello" }]);
   return result.offset;
 });
 ```
 
-`append(params, items, options?)` encodes every item before it sends anything. An item that does not encode fails the append with `EncodeFault`, and nothing is written. The stream then stores all the items, or none of them.
+`append(items, options?)` encodes every item before it sends anything. An item that does not encode fails the append with `EncodeFault`, and nothing is written. The stream then stores all the items, or none of them.
 
 | Result      | Meaning                                                                                                                               |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------- |
@@ -54,7 +54,7 @@ export * from "./notes-streams.ts";
 import { Effect } from "effect";
 import { Notes } from "./streams.ts";
 
-const close = Effect.flatMap(Notes, (notes) => notes.append({}, [], { close: true }));
+const close = Effect.flatMap(Notes, (notes) => notes.append([], { close: true }));
 ```
 
 `close: true` with no items only closes the stream. With items, the append writes the items and closes the stream in the same atomic append. A close-only append on a stream that is already closed succeeds with `Appended`, so a close is safe to repeat.
@@ -77,7 +77,7 @@ import { Notes } from "./streams.ts";
 const importOne = (position: Producer.Position) =>
   Effect.gen(function* () {
     const notes = yield* Notes;
-    const result = yield* notes.append({}, [{ id: "n3", text: "retried" }], {
+    const result = yield* notes.append([{ id: "n3", text: "retried" }], {
       producer: position,
     });
     // Appended and Duplicate both acknowledge this position.
@@ -115,7 +115,6 @@ import { Schema } from "effect";
 import { Streamsy } from "@streamsy/core";
 export const OrderEvent = Schema.Struct({ type: Schema.Literal("reserved"), sku: Schema.String });
 export class Orders extends Streamsy.json<Orders>()("Shop/Orders", "orders", {
-  params: {},
   schema: OrderEvent,
 }) {}
 export interface OrdersState {
@@ -140,9 +139,9 @@ const Reservation = Data.taggedEnum<Reservation>();
 const reserve = (sku: string) =>
   Effect.gen(function* () {
     const orders = yield* Orders;
-    const { state, offset } = yield* orders.fold({}, () => initial, apply);
+    const { state, offset } = yield* orders.fold(() => initial, apply);
     if (state.reserved.has(sku)) return Reservation.Rejected();
-    const appended = yield* orders.append({}, [{ type: "reserved", sku }], {
+    const appended = yield* orders.append([{ type: "reserved", sku }], {
       expectedOffset: offset,
     });
     return Reservation.Committed({ offset: appended.offset });
@@ -157,7 +156,7 @@ The error type of `append` follows its options. Only an append with `expectedOff
 
 ### Read, fold, append
 
-`decide(params, spec)` runs the loop above in one call. It folds the stream, calls `spec.decide` with the state and the tail that it read, and appends with that tail as `expectedOffset`:
+`decide(spec)` runs the loop above in one call. It folds the stream, calls `spec.decide` with the state and the tail that it read, and appends with that tail as `expectedOffset`:
 
 ```ts
 // @include: write-reserve-orders
@@ -169,19 +168,16 @@ import { Orders, apply, initial } from "./orders.ts";
 const reserve = (sku: string) =>
   Effect.gen(function* () {
     const orders = yield* Orders;
-    return yield* orders.decide(
-      {},
-      {
-        initial: () => initial,
-        fold: apply,
-        decide: (state) =>
-          Effect.succeed(
-            state.reserved.has(sku)
-              ? { value: "rejected" as const, items: [] }
-              : { value: "reserved" as const, items: [{ type: "reserved" as const, sku }] },
-          ),
-      },
-    );
+    return yield* orders.decide({
+      initial: () => initial,
+      fold: apply,
+      decide: (state) =>
+        Effect.succeed(
+          state.reserved.has(sku)
+            ? { value: "rejected" as const, items: [] }
+            : { value: "reserved" as const, items: [{ type: "reserved" as const, sku }] },
+        ),
+    });
   });
 ```
 

@@ -56,7 +56,7 @@ import { same } from "./reference-check.ts";
 // ---cut-end---
 type ItemOf<Address> = Address extends StreamAddress.StreamAddress<infer A> ? A : never;
 // ---cut-after---
-type Fixed = ReturnType<(typeof Notes)["at"]>;
+type Fixed = (typeof Notes)["singleton"];
 same<ItemOf<Fixed>, Real.ItemOf<Fixed>>(true);
 same<ItemOf<string>, Real.ItemOf<string>>(true);
 ```
@@ -113,8 +113,8 @@ type Slices<Inputs extends InputMap> = {
 };
 // ---cut-after---
 type In = {
-  readonly a: ReturnType<(typeof Notes)["at"]>;
-  readonly b: ReturnType<(typeof Notes)["at"]>;
+  readonly a: (typeof Notes)["singleton"];
+  readonly b: (typeof Notes)["singleton"];
 };
 same<Slices<In>, Real.Slices<In>>(true);
 ```
@@ -140,7 +140,7 @@ type Entry<Inputs extends InputMap> = {
 }[keyof Inputs];
 // ---cut-after---
 type In = {
-  readonly notes: ReturnType<(typeof Notes)["at"]>;
+  readonly notes: (typeof Notes)["singleton"];
   readonly drafts: ReturnType<(typeof Drafts)["at"]>;
 };
 same<Entry<In>, Real.Entry<In>>(true);
@@ -216,7 +216,7 @@ import { same } from "./reference-check.ts";
 // ---cut-end---
 type Offsets<Inputs extends InputMap> = { readonly [K in keyof Inputs]: string };
 // ---cut-after---
-type In = { readonly notes: ReturnType<(typeof Notes)["at"]> };
+type In = { readonly notes: (typeof Notes)["singleton"] };
 same<Offsets<In>, Real.Offsets<In>>(true);
 ```
 
@@ -236,7 +236,7 @@ interface Snapshot<S, Inputs extends InputMap> {
   readonly offsets: Offsets<Inputs>;
 }
 // ---cut-after---
-type In = { readonly notes: ReturnType<(typeof Notes)["at"]> };
+type In = { readonly notes: (typeof Notes)["singleton"] };
 same<Snapshot<number, In>, Real.Snapshot<number, In>>(true);
 ```
 
@@ -260,7 +260,7 @@ interface PassResult<Inputs extends InputMap = InputMap> {
   readonly offsets: Offsets<Inputs>;
 }
 // ---cut-after---
-type In = { readonly notes: ReturnType<(typeof Notes)["at"]> };
+type In = { readonly notes: (typeof Notes)["singleton"] };
 same<PassResult<In>, Real.PassResult<In>>(true);
 same<PassResult, Real.PassResult>(true);
 ```
@@ -289,7 +289,7 @@ interface Progress<S, Inputs extends InputMap = InputMap> extends Snapshot<S, In
   readonly items: number;
 }
 // ---cut-after---
-type In = { readonly notes: ReturnType<(typeof Notes)["at"]> };
+type In = { readonly notes: (typeof Notes)["singleton"] };
 same<Progress<number, In>, Real.Progress<number, In>>(true);
 same<Progress<number>, Real.Progress<number>>(true);
 ```
@@ -403,12 +403,22 @@ Every storage host's `StorageOwner` keeps the projection marks, so durable mode 
 import type { Streamsy } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import type * as Real from "@streamsy/projection";
-import { same } from "./reference-check.ts";
+import { same, type Flat } from "./reference-check.ts";
 type StreamDeclaration = StreamRoute.StreamRoute<any, any> &
-  Streamsy.Any & { readonly at: (params: any) => Streamsy.Address<any, any> };
+  Streamsy.Any &
+  (
+    | { readonly singleton: Streamsy.Address<any, any> }
+    | { readonly at: (params: any) => Streamsy.Address<any, any> }
+  );
+// The bound value of a declaration: its `singleton`, or the result of its `at`.
+type BoundOf<D> = D extends { readonly singleton: infer B }
+  ? B
+  : D extends { readonly at: (...args: any) => infer B }
+    ? B
+    : never;
 type Input = StreamDeclaration | Streamsy.Address<any, any>;
 // ---cut-end---
-interface Attachable<B, HE = never, HR = never> {
+type Attachable<B, HE = never, HR = never, Params = Readonly<Record<string, unknown>>> = {
   readonly retry?:
     | {
         readonly schedule?: import("effect").Schedule.Schedule<unknown>;
@@ -424,14 +434,13 @@ interface Attachable<B, HE = never, HR = never> {
   readonly generation: number;
   readonly params: StreamRoute.ParamCodecs;
   readonly inputs: Inputs;
-  at(params: Readonly<Record<string, unknown>>): B;
-}
+} & ({ readonly singleton: B } | { at(params: Params): B });
 
 // Inputs has no exported name. It is the record of input stream declarations and
 // fixed addresses, by name. See /docs/reference/projection/constructors.
 type Inputs = Readonly<Record<string, Input>>;
 // ---cut-after---
-same<Attachable<number>, Real.Attachable<number>>(true);
+same<Flat<Attachable<number>>, Flat<Real.Attachable<number>>>(true);
 ```
 
-`Attachable` is the part of a declaration that `attach` reads. A [`Declaration`](/docs/reference/projection/declarations#declaration) from any constructor fits. `at` is a method, so a declaration with typed params fits too.
+`Attachable` is the part of a declaration that `attach` reads. A [`Declaration`](/docs/reference/projection/declarations#declaration) from any constructor fits: a declaration without params through `singleton`, and one with params through `at`. `at` is a method, so a declaration with typed params fits too.

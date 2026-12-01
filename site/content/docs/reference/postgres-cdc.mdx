@@ -121,7 +121,7 @@ same<Options<AppDb, AppCollections>, PostgresCdc.Options<AppDb, AppCollections>>
 | `url`                   | Required                                      | The Postgres connection URL. The role needs `LOGIN`, `REPLICATION`, and `SELECT` on each published table                      |
 | `publication`           | Required                                      | The publication to read. Must match `/^[a-z_][a-z0-9_]*$/`                                                                    |
 | `slot`                  | Required                                      | The replication slot the connector creates and owns. Must match `/^[a-z_][a-z0-9_]*$/`. Also the key of the slot record       |
-| `output`                | Required                                      | A State address, for example `AppDb.at({})`, from a declaration whose schemas need no services                                |
+| `output`                | Required                                      | A State address, for example `AppDb.singleton`, from a declaration whose schemas need no services                             |
 | `tables`                | Each collection maps to `public.<collection>` | Table options, keyed by collection                                                                                            |
 | `source`                | The slot name                                 | The `stream` field of frontier rows. Must not be empty                                                                        |
 | `pageSize`              | `1000`                                        | Rows in each snapshot page, from 1 to 100000                                                                                  |

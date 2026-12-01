@@ -15,7 +15,7 @@ A route owns an id grammar and builds the address of each id that it owns. Each 
 The template functions share these rules:
 
 - A `template` is a relative path. Each segment is a literal or a `:name` param.
-- `params` has one codec for each `:name` in the template, and no other codec. The compiler checks this through [`ExactTemplateParams`](#streamrouteexacttemplateparams) when `template` is a string literal.
+- `params` has one codec for each `:name` in the template, and no other codec. A template without a `:name` needs no `params`: [`ParamsOption`](#streamrouteparamsoption) makes it optional. The compiler checks this through [`ExactTemplateParams`](#streamrouteexacttemplateparams) when `template` is a string literal.
 - Each template function throws a `RangeError` when `template` is empty, starts with `/`, or has an empty segment. It also throws for `?`, `#`, or `*` in the template, a param with no name, a repeated param, or a literal segment that is not a canonical id segment.
 - Each template function also throws a `RangeError` when the params and the codecs differ. This check catches a `template` that is typed as a plain `string`, which the compiler cannot check.
 
@@ -31,15 +31,14 @@ import { same } from "./reference-check.ts";
 // ---cut-end---
 declare function json<
   const Template extends string,
-  Codecs extends StreamRoute.ParamCodecs,
-  A,
-  I,
-  RD,
-  RE,
+  Codecs extends StreamRoute.ParamCodecs = {},
+  A = never,
+  I = never,
+  RD = never,
+  RE = never,
 >(
   template: Template,
-  options: {
-    readonly params: Codecs & StreamRoute.ExactTemplateParams<Template, Codecs>;
+  options: StreamRoute.ParamsOption<Template, Codecs> & {
     readonly schema: Schema.Codec<A, I, RD, RE>;
   },
 ): StreamRoute.StreamRoute<StreamRoute.Params<Codecs>, A, RD, RE, Template> &
@@ -63,12 +62,11 @@ import { same } from "./reference-check.ts";
 // ---cut-end---
 declare function state<
   const Template extends string,
-  Codecs extends StreamRoute.ParamCodecs,
-  const C extends DurableState.Collections,
+  Codecs extends StreamRoute.ParamCodecs = {},
+  const C extends DurableState.Collections = {},
 >(
   template: Template,
-  options: {
-    readonly params: Codecs & StreamRoute.ExactTemplateParams<Template, Codecs>;
+  options: StreamRoute.ParamsOption<Template, Codecs> & {
     readonly collections: C & DurableState.ValidCollections<C>;
     readonly strict?: boolean;
   },
@@ -93,12 +91,9 @@ same<typeof state, typeof StreamRoute.state>(true);
 import { StreamRoute } from "@streamsy/core/protocol";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare function bytes<const Template extends string, Codecs extends StreamRoute.ParamCodecs>(
+declare function bytes<const Template extends string, Codecs extends StreamRoute.ParamCodecs = {}>(
   template: Template,
-  options: {
-    readonly params: Codecs & StreamRoute.ExactTemplateParams<Template, Codecs>;
-    readonly contentType?: string;
-  },
+  ...options: StreamRoute.BytesOptions<Template, Codecs>
 ): StreamRoute.StreamRoute<StreamRoute.Params<Codecs>, Uint8Array, never, never, Template> &
   WithPathSchema<StreamRoute.Params<Codecs>>;
 
@@ -288,18 +283,42 @@ type Exact = StreamRoute.ExactTemplateParams<"games/:seat", Seat>;
 // unknown
 
 type MissingCodec = StreamRoute.ExactTemplateParams<"games/:seat/:round", Seat>;
-// never
+// { readonly round: "Add a codec for this template parameter to `params`" }
 
 type ExtraCodec = StreamRoute.ExactTemplateParams<"games", Seat>;
-// never
+// { readonly seat: "This codec names no `:name` in the template" }
 
 type WideTemplate = StreamRoute.ExactTemplateParams<string, Seat>;
 // unknown
 // ---cut-after---
 same<Exact, unknown>(true);
-same<MissingCodec, never>(true);
-same<ExtraCodec, never>(true);
+same<MissingCodec, { readonly round: "Add a codec for this template parameter to `params`" }>(true);
+same<ExtraCodec, { readonly seat: "This codec names no `:name` in the template" }>(true);
 same<WideTemplate, unknown>(true);
 ```
 
-`ExactTemplateParams<Template, Codecs>` is `unknown` when the `:name` params of `Template` and the keys of `Codecs` are the same set, and `never` when they differ. The template functions intersect `params` with it, so a mismatch makes `params` a `never` and the compiler reports it. When `Template` is a plain `string`, the type is `unknown` and the run-time check applies.
+`ExactTemplateParams<Template, Codecs>` is `unknown` when the `:name` params of `Template` and the keys of `Codecs` are the same set. When they differ, it is a record whose keys are the wrong names and whose values say what to fix. The template functions intersect `params` with it, so the compiler reports a mismatch with that message. When `Template` is a plain `string`, the type is `unknown` and the run-time check applies.
+
+### `StreamRoute.ParamsOption`
+
+```ts
+// ---cut-start---
+import { Schema } from "effect";
+import { StreamRoute } from "@streamsy/core/protocol";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+type Seat = { readonly seat: typeof Schema.String };
+
+type WithParams = StreamRoute.ParamsOption<"games/:seat", Seat>;
+// { readonly params: Seat }
+
+type Singleton = StreamRoute.ParamsOption<"games", {}>;
+// { readonly params?: {} }
+// ---cut-after---
+same<WithParams, { readonly params: Seat & StreamRoute.ExactTemplateParams<"games/:seat", Seat> }>(
+  true,
+);
+same<Singleton, { readonly params?: {} & StreamRoute.ExactTemplateParams<"games", {}> }>(true);
+```
+
+`ParamsOption<Template, Codecs>` is the `params` option of the template functions, checked with `ExactTemplateParams`. It is optional only when `Template` is a string literal with no `:name`, and required otherwise, including for a plain `string`. `StreamRoute.BytesOptions<Template, Codecs>` makes the whole options argument of `bytes` optional in the same case.

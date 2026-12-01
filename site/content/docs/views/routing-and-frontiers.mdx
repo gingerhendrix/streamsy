@@ -22,7 +22,6 @@ const Event = Schema.Struct({
 });
 
 export class Events extends Streamsy.state<Events>()("App/Events", "events", {
-  params: {},
   collections: { event: { schema: Event, key: "eventId" } },
 }) {}
 
@@ -48,7 +47,6 @@ const events = View.from(Events, "event");
 
 export const byDay = View.circuit({
   id: "events-by-day",
-  params: {},
   output: Projection.perGeneration(DayRows, "generation", { routeBy: ["workspace", "date"] }),
   views: {
     event: View.routed(events, {

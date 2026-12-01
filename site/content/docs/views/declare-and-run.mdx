@@ -112,7 +112,7 @@ In the first unit of a binding, the circuit uses `Commit.transaction` to create 
 
 ### Parameter rule for `Projection.attach`
 
-`View.circuit` itself only requires each input stream's route parameters to be a **subset** of the circuit's `params`. For example, a per-shop circuit (`params: { shopId }`) can join per-shop `Orders` (`shop/:shopId/orders`) with a global `Customers` stream (`customers`, `params: {}`), or filter a global `AllNotes` stream by a `workspace` binding parameter.
+`View.circuit` itself only requires each input stream's route parameters to be a **subset** of the circuit's `params`. For example, a per-shop circuit (`params: { shopId }`) can join per-shop `Orders` (`shop/:shopId/orders`) with a global `Customers` stream (`customers`, no params), or filter a global `AllNotes` stream by a `workspace` binding parameter.
 
 However, **`Projection.attach` and `ProjectionWakeup.attach` require every input stream to supply every circuit parameter**, because an attached runner maps each committed stream ID to a single binding. Attaching a circuit whose input omits a circuit parameter throws a `RangeError` at attach time (naming the missing parameter).
 

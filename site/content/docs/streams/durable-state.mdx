@@ -65,7 +65,7 @@ const createIssue = (offset: string, issue: { id: string; projectId: string; tit
     const facts = DurableState.changes(Workspace, [DurableState.upsert("issue", issue)], {
       offset,
     });
-    yield* workspace.append(params, facts);
+    yield* workspace.at(params).append(facts);
   });
 ```
 
@@ -98,7 +98,7 @@ const replaceIssues = (issues: ReadonlyArray<{ id: string; projectId: string; ti
       DurableState.reset(),
       ...issues.map((issue) => DurableState.upsert("issue", issue)),
     ]);
-    yield* workspace.append(params, facts);
+    yield* workspace.at(params).append(facts);
   });
 ```
 
@@ -131,7 +131,7 @@ import { Workspace } from "./streams.ts";
 
 const issues = Effect.gen(function* () {
   const workspace = yield* Workspace;
-  const { items } = yield* workspace.collect({ workspaceId: "main" });
+  const { items } = yield* workspace.at({ workspaceId: "main" }).collect();
   return DurableState.materialize(DurableState.materialized(Workspace), items).rows.issue;
 });
 ```

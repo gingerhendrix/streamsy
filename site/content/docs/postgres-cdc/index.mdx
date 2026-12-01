@@ -39,7 +39,6 @@ const Task = Schema.Struct({ id: Schema.Int, project_id: Schema.Int, title: Sche
  * `tasks (id int primary key, project_id int NOT NULL, title text NOT NULL)`.
  */
 export class AppDb extends Streamsy.state<AppDb>()("Example/AppDb", "pg/app", {
-  params: {},
   collections: {
     projects: { schema: Project, key: "id" },
     tasks: { schema: Task, key: "id" },
@@ -56,7 +55,7 @@ export const connector = (url: Redacted.Redacted) =>
     url,
     publication: "app_changes",
     slot: "app_changes_slot",
-    output: AppDb.at({}),
+    output: AppDb.singleton,
   });
 
 const projects = View.from(AppDb, "projects");
@@ -67,11 +66,11 @@ export const taskCounts = View.from(AppDb, "tasks")
   .groupBy((row) => ({ projectId: row.project_id, name: row.project.name }))
   .aggregate(() => ({ tasks: View.count() }));
 
-export const reader = View.live({ id: "task-counts", params: {}, views: { taskCounts } });
+export const reader = View.live({ id: "task-counts", views: { taskCounts } });
 
 /** Log the counts after the initial replay, then after each committed change. */
 export const watchCounts = Effect.gen(function* () {
-  const live = yield* reader.at({});
+  const live = yield* reader.singleton;
   yield* live.caughtUp;
 
   yield* live.snapshots.pipe(

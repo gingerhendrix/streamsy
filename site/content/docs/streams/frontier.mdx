@@ -66,7 +66,7 @@ To run the binding after each local commit to a source, use `Projection.attach(f
 
 ## Consume
 
-`Streamsy.followFrontier(Frontier, params, { from, cursors })` follows the frontier stream at `params` and gives one `FrontierBatch` for each batch that it reads. It reads no source stream. You read the sources.
+`Streamsy.followFrontier(handle, { from, cursors })` follows the frontier stream of a handle, such as `(yield* Frontier).at(params)`, and gives one `FrontierBatch` for each batch that it reads. It reads no source stream. You read the sources.
 
 | Option    | Meaning                                                                                      |
 | --------- | -------------------------------------------------------------------------------------------- |
@@ -117,10 +117,11 @@ const handle = Streamsy.FrontierItem.$match({
     }),
 });
 
-const sync = Streamsy.followFrontier(
-  UserFrontier,
-  { user: "ann" },
-  { from: frontierCursor, cursors },
+const sync = Stream.unwrap(
+  Effect.gen(function* () {
+    const frontier = yield* UserFrontier;
+    return Streamsy.followFrontier(frontier.at({ user: "ann" }), { from: frontierCursor, cursors });
+  }),
 ).pipe(
   Stream.runForEach((batch) =>
     Effect.forEach(batch.items, handle, { discard: true }).pipe(
@@ -166,4 +167,4 @@ The cursor rule is the same. Save the `stream-next-offset` of a page as the fron
 
 For every signature and the full rules of `frontierActions`, see [Frontier streams](/docs/reference/core/frontier) in the reference.
 
-For a single source offset, `Streamsy.awaitFrontier(Frontier, params, { stream, offset }, options?)` waits for an equal or later row. Without `options.from`, each call reads the stream from the start. Pass a saved cursor and follow options to start after that cursor. Only later rows can then satisfy the wait. See [Wait across owners](/docs/projections/frontier#wait-across-owners).
+For a single source offset, `Streamsy.awaitFrontier(handle, { stream, offset }, options?)` waits for an equal or later row. Without `options.from`, each call reads the stream from the start. Pass a saved cursor and follow options to start after that cursor. Only later rows can then satisfy the wait. See [Wait across owners](/docs/projections/frontier#wait-across-owners).

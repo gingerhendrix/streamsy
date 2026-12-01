@@ -28,11 +28,11 @@ import { same } from "./reference-check.ts";
 declare function frontierStream<Self>(): <
   const Name extends string,
   const Template extends string,
-  C extends StreamRoute.ParamCodecs,
+  C extends StreamRoute.ParamCodecs = {},
 >(
   name: Name,
   template: Template,
-  options: { readonly params: C & StreamRoute.ExactTemplateParams<Template, C> },
+  options: StreamRoute.ParamsOption<Template, C>,
 ) => Streamsy.StateClass<Self, Name, Template, C, Streamsy.FrontierStreamCollections>;
 // ---cut-after---
 same<typeof frontierStream, typeof Streamsy.frontierStream>(true);
@@ -61,20 +61,19 @@ The rules for `name`, `template`, and `params` are the same as for [`Streamsy.js
 
 ```ts
 // ---cut-start---
-import type { Context, Stream } from "effect";
-import { Streamsy, type FollowFailure, type InvalidStreamParams } from "@streamsy/core";
+import type { Stream } from "effect";
+import { Streamsy, type FollowFailure } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare function followFrontier<Self, P>(
-  declaration: Context.Key<Self, Streamsy.Api<P, Streamsy.FrontierEvent>>,
-  params: P,
+declare function followFrontier<E, RD, RE>(
+  stream: Streamsy.StreamHandle<Streamsy.FrontierEvent, E, RD, RE>,
   options: Streamsy.FollowFrontierOptions,
-): Stream.Stream<Streamsy.FrontierBatch, FollowFailure | InvalidStreamParams, Self>;
+): Stream.Stream<Streamsy.FrontierBatch, FollowFailure | E, RD>;
 // ---cut-after---
 same<typeof followFrontier, typeof Streamsy.followFrontier>(true);
 ```
 
-`followFrontier` follows the frontier stream `params` of `declaration` from `options.from`, and emits one `FrontierBatch` for each batch that it reads. It calls [`frontierActions`](#streamsyfrontieractions) on each batch and carries an open snapshot from one batch to the next. It reads no source stream.
+`followFrontier` follows the frontier stream of the handle `stream` from `options.from`, and emits one `FrontierBatch` for each batch that it reads. It calls [`frontierActions`](#streamsyfrontieractions) on each batch and carries an open snapshot from one batch to the next. It reads no source stream.
 
 `followFrontier` reads `options.cursors` again for each batch, so you can update the map as you read the sources. Save each source cursor first and the frontier stream cursor `offset` last. When the process stops between the two, the next run reads the same rows again, and `frontierActions` skips each source whose saved cursor already reaches the row offset.
 
@@ -93,39 +92,37 @@ export class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
 ) {}
 // @filename: index.ts
 // ---cut---
+import { Effect, Stream } from "effect";
 import { Streamsy, type StreamId } from "@streamsy/core";
 import { UserFrontier } from "./frontier.ts";
 
 const cursors = new Map<StreamId, string>();
-const batches = Streamsy.followFrontier(UserFrontier, { user: "ann" }, { from: "-1", cursors });
+const batches = Stream.unwrap(
+  Effect.gen(function* () {
+    const frontier = yield* UserFrontier;
+    return Streamsy.followFrontier(frontier.at({ user: "ann" }), { from: "-1", cursors });
+  }),
+);
 ```
 
 ### `Streamsy.awaitFrontier`
 
 ```ts
 // ---cut-start---
-import type { Context, Effect } from "effect";
-import {
-  type DurableState,
-  type FollowFailure,
-  type InvalidStreamParams,
-  Streamsy,
-} from "@streamsy/core";
+import type { Effect } from "effect";
+import { type DurableState, type FollowFailure, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare function awaitFrontier<Self, P, C extends DurableState.Collections>(
-  declaration: Context.Key<Self, Streamsy.Api<P, DurableState.CollectionsEvent<C>>> & {
-    readonly collections: C;
-  },
-  params: P,
+declare function awaitFrontier<C extends DurableState.Collections, E, RD, RE>(
+  stream: Streamsy.StreamHandle<DurableState.CollectionsEvent<C>, E, RD, RE>,
   target: { readonly stream: string; readonly offset: string },
   options?: Streamsy.AwaitFrontierOptions,
-): Effect.Effect<void, FollowFailure | InvalidStreamParams, Self>;
+): Effect.Effect<void, FollowFailure | E, RD>;
 // ---cut-after---
 same<typeof awaitFrontier, typeof Streamsy.awaitFrontier>(true);
 ```
 
-Wait for the source row to reach the requested offset under core `compare`. `declaration` is a frontier stream class or any State class with one `Streamsy.frontier` collection, found by schema identity; the other collections are read and skipped. Any other class throws a `RangeError`. The helper catches up before checking, respecting resets, removals and snapshot controls across history pages. It uses the stream service of `declaration` over local or remote storage. `AwaitFrontierOptions` is `Omit<Streamsy.FollowFrontierOptions, "cursors">`: pass `from` to resume after a saved cursor, plus any `Streams.FollowOptions` except `offset`. Without `from`, each call reads the stream from the start. A saved cursor skips earlier rows, so the target must be observed after that cursor. Callers choose their own `Effect.timeout`; a closed stream without a matching row leaves the wait pending. See [Publish a frontier](/docs/projections/frontier#wait-across-owners).
+Wait for the source row to reach the requested offset under core `compare`. `stream` is the handle of a frontier stream or of any State stream with one `Streamsy.frontier` collection, found by schema identity; the other collections are read and skipped. Any other stream makes the Effect die with a `RangeError`. The helper catches up before checking, respecting resets, removals and snapshot controls across history pages. The handle works over local or remote storage. `AwaitFrontierOptions` is `Omit<Streamsy.FollowFrontierOptions, "cursors">`: pass `from` to resume after a saved cursor, plus any `Streams.FollowOptions` except `offset`. Without `from`, each call reads the stream from the start. A saved cursor skips earlier rows, so the target must be observed after that cursor. Callers choose their own `Effect.timeout`; a closed stream without a matching row leaves the wait pending. See [Publish a frontier](/docs/projections/frontier#wait-across-owners).
 
 ### `Streamsy.frontierActions`
 

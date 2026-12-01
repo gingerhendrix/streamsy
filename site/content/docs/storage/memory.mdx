@@ -20,9 +20,9 @@ import { Orders, shop } from "./streams.ts";
 
 const program = Effect.gen(function* () {
   const orders = yield* Orders;
-  yield* orders.create({});
-  yield* orders.append({}, [{ orderId: "o-17", amount: 40 }]);
-  return yield* orders.head({});
+  yield* orders.create();
+  yield* orders.append([{ orderId: "o-17", amount: 40 }]);
+  return yield* orders.head();
 });
 
 const head = await Effect.runPromise(program.pipe(Effect.provide(MemoryStorage.layer(shop))));

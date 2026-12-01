@@ -41,7 +41,7 @@ export const writeIssue = (workspaceId: string, issue: Issue, txid: string) =>
       DurableState.upsert("issue", issue, { headers: { txid } }),
     ]);
 
-    yield* workspaces.append({ workspaceId }, changes);
+    yield* workspaces.at({ workspaceId }).append(changes);
     return { txid };
   });
 ```

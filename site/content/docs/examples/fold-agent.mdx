@@ -124,7 +124,8 @@ Setting `fenced = true` _before_ calling `sessions.append(..., { expectedOffset:
           fenced = true;
 
           const result = yield* sessions
-            .append(params, [json], { expectedOffset: tail })
+            .at(params)
+            .append([json], { expectedOffset: tail })
             .pipe(
               Effect.catchTag("OffsetMismatch", () =>
                 unavailable("Fenced: another writer advanced the log"),

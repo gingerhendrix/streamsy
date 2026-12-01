@@ -36,12 +36,11 @@ import { Commit, Projection } from "@streamsy/projection";
 import { Orders, OrderTotals } from "./streams.ts";
 export const orderTotalsProjection = Projection.emit({
   id: "order-totals",
-  params: {},
   inputs: { input: Orders },
   outputs: { totals: OrderTotals },
   commit: Commit.transaction,
   emit: ({ item }) => ({ totals: [{ orderId: item.orderId, total: item.amount }] }),
-}).at({});
+}).singleton;
 // @filename: run.ts
 import { Projection } from "@streamsy/projection";
 import { orderTotalsProjection } from "./order-totals.ts";
@@ -68,12 +67,11 @@ import { Commit, Projection } from "@streamsy/projection";
 import { Orders, OrderTotals } from "./streams.ts";
 export const orderTotalsProjection = Projection.emit({
   id: "order-totals",
-  params: {},
   inputs: { input: Orders },
   outputs: { totals: OrderTotals },
   commit: Commit.producer,
   emit: ({ item }) => ({ totals: [{ orderId: item.orderId, total: item.amount }] }),
-}).at({});
+}).singleton;
 // @filename: run.ts
 import { Projection } from "@streamsy/projection";
 import { orderTotalsProjection } from "./order-totals.ts";

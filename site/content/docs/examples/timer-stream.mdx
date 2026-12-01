@@ -73,21 +73,17 @@ export const Timer = Schema.Struct({
 });
 
 export class Timers extends Streamsy.state<Timers>()("Timers/Rows", "timers", {
-  params: {},
   collections: { timer: { schema: Timer, key: "id" } },
 }) {}
 
 export class Fired extends Streamsy.json<Fired>()("Timers/Fired", "timer-fired", {
-  params: {},
   schema: Schema.Struct({ id: Schema.String, dueAt: Schema.Finite, firedAt: Schema.Finite }),
 }) {}
 
 export class TimerFrontier extends Streamsy.frontierStream<TimerFrontier>()(
   "Timers/TimerFrontier",
   "timer-accepted",
-  {
-    params: {},
-  },
+  {},
 ) {}
 ```
 
@@ -104,7 +100,6 @@ See [Declare streams](/docs/streams/declare) and [Publish a frontier](/docs/proj
 ```ts title="src/app.ts"
 export const fire = Projection.process({
   id: "fire-timers",
-  params: {},
   inputs: { timers: Timers },
   outputs: { fired: Fired },
   frontier: TimerFrontier,
@@ -171,7 +166,6 @@ const flow = Effect.gen(function* () {
   const expression = "* * * * * *";
   const cronAt = Cron.next(Cron.parseUnsafe(expression, "UTC"), onceAt).getTime();
   yield* timers.append(
-    {},
     DurableState.changes(Timers, [
       DurableState.upsert("timer", { id: "once", dueAt: onceAt, cron: null }),
       DurableState.upsert("timer", { id: "cancelled", dueAt: onceAt, cron: null }),
@@ -180,15 +174,13 @@ const flow = Effect.gen(function* () {
   );
 
   const cancelled = yield* timers.append(
-    {},
     DurableState.changes(Timers, [DurableState.remove("timer", "cancelled")]),
   );
 
-  yield* Streamsy.awaitFrontier(
-    TimerFrontier,
-    {},
-    { stream: Timers.at({}).id, offset: cancelled.offset },
-  );
+  yield* Streamsy.awaitFrontier(yield* TimerFrontier, {
+    stream: Timers.singleton.id,
+    offset: cancelled.offset,
+  });
   // ...
 });
 ```

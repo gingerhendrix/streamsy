@@ -58,7 +58,6 @@ export class Orders extends Streamsy.state<Orders>()("Shop/Orders", "shop/:shopI
 }) {}
 
 export class Customers extends Streamsy.state<Customers>()("Shop/Customers", "customers", {
-  params: {},
   collections: {
     customer: {
       schema: Schema.Struct({ customerId: Schema.String, name: Schema.String }),
@@ -113,7 +112,6 @@ const Note = Schema.Struct({
 });
 
 export class AllNotes extends Streamsy.state<AllNotes>()("App/AllNotes", "notes", {
-  params: {},
   collections: { note: { schema: Note, key: "noteId" } },
 }) {}
 

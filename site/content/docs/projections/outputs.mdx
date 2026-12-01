@@ -14,29 +14,26 @@ import { Streamsy } from "@streamsy/core";
 import { Commit, Projection } from "@streamsy/projection";
 
 export class Numbers extends Streamsy.json<Numbers>()("Minimal/Numbers", "numbers", {
-  params: {},
   schema: Schema.Finite,
 }) {}
 export class Doubled extends Streamsy.json<Doubled>()("Minimal/Doubled", "doubled", {
-  params: {},
   schema: Schema.Finite,
 }) {}
 
 export const minimal = Effect.gen(function* () {
   const numbers = yield* Numbers;
   const doubled = yield* Doubled;
-  yield* numbers.create({});
-  yield* doubled.create({});
-  yield* numbers.append({}, [1, 2, 3]);
+  yield* numbers.create();
+  yield* doubled.create();
+  yield* numbers.append([1, 2, 3]);
   return yield* Projection.run(
     Projection.emit({
       id: "doubled",
-      params: {},
       inputs: { input: Numbers },
       outputs: { output: Doubled },
       commit: Commit.transaction,
       emit: ({ item }) => ({ output: [item * 2] }),
-    }).at({}),
+    }).singleton,
     { limit: 10 },
   );
 });
@@ -48,13 +45,11 @@ import { Commit, Projection } from "@streamsy/projection";
 import { Numbers } from "./minimal.ts";
 
 export class Tripled extends Streamsy.json<Tripled>()("Minimal/Tripled", "tripled", {
-  params: {},
   schema: Schema.Finite,
 }) {}
 
 export const tripled = Projection.emit({
   id: "tripled",
-  params: {},
   inputs: { input: Numbers },
   outputs: { output: Tripled },
   commit: Commit.producer,
@@ -174,7 +169,6 @@ import { Commit, Projection } from "@streamsy/projection";
 import { Numbers } from "./minimal.ts";
 
 class DoubledRows extends Streamsy.state<DoubledRows>()("Outputs/DoubledRows", "doubled-rows", {
-  params: {},
   collections: {
     result: { schema: Schema.Struct({ id: Schema.String, value: Schema.Finite }), key: "id" },
     progress: Streamsy.frontier,
@@ -183,7 +177,6 @@ class DoubledRows extends Streamsy.state<DoubledRows>()("Outputs/DoubledRows", "
 
 export const doubledRows = Projection.emit({
   id: "doubled-rows",
-  params: {},
   inputs: { numbers: Numbers },
   outputs: { rows: DoubledRows },
   commit: Commit.transaction,
@@ -219,7 +212,6 @@ import { Orders, OrderTotals } from "./streams.ts";
 
 const running = Projection.mapAccum({
   id: "running",
-  params: {},
   inputs: { orders: Orders },
   outputs: { totals: OrderTotals },
   commit: Commit.producer,
@@ -241,22 +233,18 @@ import { DurableState, Streamsy } from "@streamsy/core";
 import { Commit, Projection } from "@streamsy/projection";
 
 class Numbers extends Streamsy.json<Numbers>()("Tracker/Numbers", "numbers", {
-  params: {},
   schema: Schema.Finite,
 }) {}
 const Card = Schema.Struct({ issueId: Schema.String, total: Schema.Finite });
 class Board extends Streamsy.state<Board>()("Tracker/Board", "board", {
-  params: {},
   collections: { card: { schema: Card, key: "issueId" } },
 }) {}
 class Transitions extends Streamsy.json<Transitions>()("Tracker/Transitions", "transitions", {
-  params: {},
   schema: Schema.Finite,
 }) {}
 
 const tracker = Projection.mapAccumBatch({
   id: "tracker",
-  params: {},
   inputs: { numbers: Numbers },
   outputs: { board: Board, transitions: Transitions },
   commit: Commit.producer,

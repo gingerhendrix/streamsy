@@ -14,7 +14,6 @@ import { Streamsy } from "@streamsy/core";
 export const Note = Schema.Struct({ id: Schema.String, text: Schema.String });
 
 export class Notes extends Streamsy.json<Notes>()("Notes/Notes", "notes", {
-  params: {},
   schema: Note,
 }) {}
 export class Blobs extends Streamsy.bytes<Blobs>()("Notes/Blobs", "blobs/:blobId", {
@@ -134,23 +133,23 @@ Over HTTP, `Http.routes` does not run the codec. See [What the server checks](/d
 
 ## Methods
 
-To get the service of a stream class, `yield*` the class, as in `yield* Notes`. The service has these methods:
+To get the service of a stream class, `yield*` the class, as in `yield* Notes`. For a template without a `:name`, the service is the handle of the one stream. For a template with one, call `at(params)` on the service to get the handle of one stream, as in `(yield* Drafts).at({ draftId })`. A handle has these methods:
 
-| Method                               | Does                                                                     | Page                                           |
-| ------------------------------------ | ------------------------------------------------------------------------ | ---------------------------------------------- |
-| `create(params, options?)`           | Creates the stream                                                       | [Create and fork](/docs/streams/create)        |
-| `fork(params, source, options?)`     | Creates a child stream that starts with a prefix of `source`             | [Create and fork](/docs/streams/create#fork)   |
-| `remove(params)`                     | Deletes the stream                                                       | [Create and fork](/docs/streams/create#remove) |
-| `append(params, items, options?)`    | Writes the items as one atomic append                                    | [Write](/docs/streams/write)                   |
-| `decide(params, spec)`               | Folds the stream, then appends with the tail it read as `expectedOffset` | [Write](/docs/streams/write#read-fold-append)  |
-| `collect(params, options?)`          | Reads to the current tail and returns the items                          | [Read](/docs/streams/read#collect)             |
-| `fold(params, initial, f, options?)` | Reads to the current tail and folds the items into a value               | [Read](/docs/streams/read#fold)                |
-| `read(params, options?)`             | Streams the batches after an offset, up to the current tail              | [Read](/docs/streams/read#read)                |
-| `follow(params, options?)`           | Reads, then waits for new messages until the stream closes               | [Read](/docs/streams/read#follow)              |
-| `readNext(params, { offset })`       | Makes one live read and decodes its batch                                | [Read](/docs/streams/read#read-next)           |
-| `head(params)`                       | Returns the tail and the configuration of the stream                     | [Read](/docs/streams/read#head)                |
+| Method                       | Does                                                                     | Page                                           |
+| ---------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------- |
+| `create(options?)`           | Creates the stream                                                       | [Create and fork](/docs/streams/create)        |
+| `fork(source, options?)`     | Creates a child stream that starts with a prefix of `source`             | [Create and fork](/docs/streams/create#fork)   |
+| `remove()`                   | Deletes the stream                                                       | [Create and fork](/docs/streams/create#remove) |
+| `append(items, options?)`    | Writes the items as one atomic append                                    | [Write](/docs/streams/write)                   |
+| `decide(spec)`               | Folds the stream, then appends with the tail it read as `expectedOffset` | [Write](/docs/streams/write#read-fold-append)  |
+| `collect(options?)`          | Reads to the current tail and returns the items                          | [Read](/docs/streams/read#collect)             |
+| `fold(initial, f, options?)` | Reads to the current tail and folds the items into a value               | [Read](/docs/streams/read#fold)                |
+| `read(options?)`             | Streams the batches after an offset, up to the current tail              | [Read](/docs/streams/read#read)                |
+| `follow(options?)`           | Reads, then waits for new messages until the stream closes               | [Read](/docs/streams/read#follow)              |
+| `readNext({ offset })`       | Makes one live read and decodes its batch                                | [Read](/docs/streams/read#read-next)           |
+| `head()`                     | Returns the tail and the configuration of the stream                     | [Read](/docs/streams/read#head)                |
 
-Every method takes params, so a service reaches only the streams of its own class. `fork` takes `source` as params of the same class.
+A handle reaches only the stream it names. `fork` exists only on a handle from `at(params)`, and takes `source` as params of the same class.
 
 ## Offsets
 
@@ -170,7 +169,7 @@ import { Effect } from "effect";
 import { Notes } from "./streams.ts";
 
 const tolerant = Effect.flatMap(Notes, (notes) =>
-  notes.append({}, [{ id: "n2", text: "again" }]).pipe(
+  notes.append([{ id: "n2", text: "again" }]).pipe(
     Effect.catchTags({
       StreamNotFound: () => Effect.succeed(undefined),
       StreamClosed: (error) => Effect.logWarning(`closed at ${error.offset}`),

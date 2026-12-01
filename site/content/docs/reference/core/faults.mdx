@@ -126,7 +126,7 @@ interface InvalidStreamParams {
 same<InvalidStreamParams, Fields<Core.InvalidStreamParams>>(true);
 ```
 
-Every method of a [stream service](/docs/reference/core/streamsy#streamsyapi) fails with `InvalidStreamParams` when a param value cannot form a stream id, for example a value that contains `/`, `%`, `?`, `#` or `\`, or a value that is empty, `.` or `..`. `stream` is the route template, such as `notes/:user`, and `parameter` names the param. The call never throws, so catch the tag where a request supplies the value. `resolve(params)` on a stream class or a projection declaration fails with it too, and `at(params)` throws a `RangeError` whose `cause` is this error.
+Every method of a [stream service](/docs/reference/core/streamsy#streamsystreamhandle) fails with `InvalidStreamParams` when a param value cannot form a stream id, for example a value that contains `/`, `%`, `?`, `#` or `\`, or a value that is empty, `.` or `..`. `stream` is the route template, such as `notes/:user`, and `parameter` names the param. The call never throws, so catch the tag where a request supplies the value. `resolve(params)` on a stream class or a projection declaration fails with it too, and `at(params)` throws a `RangeError` whose `cause` is this error.
 
 ## Unions and guards
 
@@ -185,7 +185,7 @@ import { Effect, Schedule } from "effect";
 import { isRetryableFault } from "@streamsy/core";
 import { Notes } from "./streams.ts";
 
-const all = Effect.flatMap(Notes, (notes) => notes.collect({})).pipe(
+const all = Effect.flatMap(Notes, (notes) => notes.collect()).pipe(
   Effect.retry({ while: isRetryableFault, schedule: Schedule.recurs(3) }),
 );
 ```

@@ -3,16 +3,16 @@ title: Read
 description: Read stored batches after an offset, follow a stream for new messages, and fold a stream into a value.
 ---
 
-A stream service reads the streams of its class. Each read starts after an offset and gives the items that the codec of the stream class decoded. For the full signatures, see [`Streamsy.Api`](/docs/reference/core/streamsy#streamsyapi) and [`Streams`](/docs/reference/core/streams).
+A stream service reads the streams of its class. Each read starts after an offset and gives the items that the codec of the stream class decoded. For the full signatures, see [`Streamsy.StreamHandle`](/docs/reference/core/streamsy#streamsystreamhandle) and [`Streams`](/docs/reference/core/streams).
 
-| Method                                  | Returns                 | Ends                                       |
-| --------------------------------------- | ----------------------- | ------------------------------------------ |
-| `collect(params, { offset? })`          | `{ items, offset }`     | At the current tail                        |
-| `fold(params, initial, f, { offset? })` | `{ state, offset }`     | At the current tail                        |
-| `read(params, { offset? })`             | A `Stream` of batches   | At the current tail                        |
-| `follow(params, { offset?, retry? })`   | A `Stream` of batches   | When the stream closes                     |
-| `readNext(params, { offset, cursor? })` | One batch and a cursor  | After one live read                        |
-| `head(params)`                          | The tail and the config | At once. It returns the tail, not messages |
+| Method                          | Returns                 | Ends                                       |
+| ------------------------------- | ----------------------- | ------------------------------------------ |
+| `collect({ offset? })`          | `{ items, offset }`     | At the current tail                        |
+| `fold(initial, f, { offset? })` | `{ state, offset }`     | At the current tail                        |
+| `read({ offset? })`             | A `Stream` of batches   | At the current tail                        |
+| `follow({ offset?, retry? })`   | A `Stream` of batches   | When the stream closes                     |
+| `readNext({ offset, cursor? })` | One batch and a cursor  | After one live read                        |
+| `head()`                        | The tail and the config | At once. It returns the tail, not messages |
 
 Every result has an `offset`. Pass it back as `offset` to read on from there, or as `expectedOffset` for a [conditional write](/docs/streams/write#conditional-writes). A read never includes the message at the offset that it starts from.
 
@@ -38,13 +38,13 @@ export * from "./notes-streams.ts";
 import { Effect } from "effect";
 import { Notes } from "./streams.ts";
 
-const everything = Effect.flatMap(Notes, (notes) => notes.collect({}));
+const everything = Effect.flatMap(Notes, (notes) => notes.collect());
 
 const since = Effect.gen(function* () {
   const notes = yield* Notes;
-  const first = yield* notes.collect({});
+  const first = yield* notes.collect();
 
-  return yield* notes.collect({}, { offset: first.offset });
+  return yield* notes.collect({ offset: first.offset });
 });
 ```
 
@@ -64,7 +64,6 @@ import { Notes } from "./streams.ts";
 
 const count = Effect.flatMap(Notes, (notes) =>
   notes.fold(
-    {},
     () => 0,
     (total) => total + 1,
   ),
@@ -84,7 +83,7 @@ import { Effect, Stream } from "effect";
 import { Notes } from "./streams.ts";
 
 const sizes = Effect.flatMap(Notes, (notes) =>
-  notes.read({}).pipe(
+  notes.read().pipe(
     Stream.map((batch) => batch.items.length),
     Stream.runCollect,
   ),
@@ -133,7 +132,7 @@ import { Batch } from "@streamsy/core";
 import { Notes } from "./streams.ts";
 
 const live = Effect.flatMap(Notes, (notes) =>
-  notes.follow({}).pipe(
+  notes.follow().pipe(
     Batch.items,
     Stream.runForEach((note) => Effect.log(note.text)),
   ),
@@ -172,7 +171,7 @@ import { Batch } from "@streamsy/core";
 import { Notes } from "./streams.ts";
 
 const live = Effect.flatMap(Notes, (notes) =>
-  notes.follow({}).pipe(
+  notes.follow().pipe(
     Batch.items,
     Stream.runFold(
       () => 0,
@@ -195,11 +194,11 @@ import { Effect } from "effect";
 import type { LiveBatch } from "@streamsy/core";
 import { Note, Notes } from "./streams.ts";
 
-const first = Effect.flatMap(Notes, (notes) => notes.readNext({}, { offset: "-1" }));
+const first = Effect.flatMap(Notes, (notes) => notes.readNext({ offset: "-1" }));
 
 const next = (previous: LiveBatch<typeof Note.Type>) =>
   Effect.flatMap(Notes, (notes) =>
-    notes.readNext({}, { offset: previous.offset, cursor: previous.cursor }),
+    notes.readNext({ offset: previous.offset, cursor: previous.cursor }),
   );
 ```
 
@@ -236,7 +235,7 @@ import { Notes } from "./streams.ts";
 
 const nextNotes = (offset: Offset) =>
   Effect.flatMap(Notes, (notes) =>
-    notes.readNext({}, { offset }).pipe(Effect.timeoutOption("10 seconds")),
+    notes.readNext({ offset }).pipe(Effect.timeoutOption("10 seconds")),
   );
 ```
 
@@ -244,7 +243,7 @@ An adapter that needs the raw bytes uses [`StreamsReader.readNext`](/docs/refere
 
 ## Head
 
-`head(params)` returns the tail and the configuration of the stream, and no messages. The result has `contentType`, `nextOffset`, `closed`, and the `ttlSeconds` or `expiresAt` that the stream was created with. `head` does not restart a TTL. See [`HeadResult`](/docs/reference/core/options-and-results#headresult).
+`head()` returns the tail and the configuration of the stream, and no messages. The result has `contentType`, `nextOffset`, `closed`, and the `ttlSeconds` or `expiresAt` that the stream was created with. `head` does not restart a TTL. See [`HeadResult`](/docs/reference/core/options-and-results#headresult).
 
 ## Errors
 

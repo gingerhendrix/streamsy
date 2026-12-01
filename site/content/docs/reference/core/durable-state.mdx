@@ -135,7 +135,7 @@ import { Workspace } from "./streams.ts";
 
 const issues = Effect.gen(function* () {
   const workspace = yield* Workspace;
-  const { items } = yield* workspace.collect({ workspaceId: "w1" });
+  const { items } = yield* workspace.at({ workspaceId: "w1" }).collect();
   return DurableState.materialize(DurableState.materialized(Workspace), items).rows.issue;
 });
 ```

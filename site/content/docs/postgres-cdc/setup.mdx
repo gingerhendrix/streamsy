@@ -73,7 +73,6 @@ import { Redacted, Schema } from "effect";
 const Label = Schema.Struct({ labelId: Schema.Int, name: Schema.String });
 
 class AppDb extends Streamsy.state<AppDb>()("App/Db", "pg/app", {
-  params: {},
   collections: { labels: { schema: Label, key: "labelId" } },
 }) {}
 
@@ -81,7 +80,7 @@ export const connector = PostgresCdc.layer({
   url: Redacted.make("postgres://streamsy_cdc:replace-me@localhost/app"),
   publication: "app_changes",
   slot: "app_changes_slot",
-  output: AppDb.at({}),
+  output: AppDb.singleton,
   tables: {
     labels: {
       table: "audit.labels",

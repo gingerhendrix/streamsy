@@ -32,12 +32,35 @@ import type { Option, Schema } from "effect";
 import type { Streamsy } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import type * as Real from "@streamsy/projection";
-import { same } from "./reference-check.ts";
+import { same, type Flat } from "./reference-check.ts";
 type StreamDeclaration = StreamRoute.StreamRoute<any, any> &
-  Streamsy.Any & { readonly at: (params: any) => Streamsy.Address<any, any> };
+  Streamsy.Any &
+  (
+    | { readonly singleton: Streamsy.Address<any, any> }
+    | { readonly at: (params: any) => Streamsy.Address<any, any> }
+  );
 type Input = StreamDeclaration | Streamsy.Address<any, any>;
 // ---cut-end---
-interface Declaration<Codecs extends StreamRoute.ParamCodecs, Bound, HE = never, HR = never> {
+type Declaration<
+  Codecs extends StreamRoute.ParamCodecs,
+  Bound,
+  HE = never,
+  HR = never,
+> = DeclarationCore<Codecs, HE, HR> & DeclarationBindings<Codecs, Bound>;
+
+// A declaration without params has `singleton`. One with params has `at` and `resolve`.
+type DeclarationBindings<Codecs extends StreamRoute.ParamCodecs, Bound> = [keyof Codecs] extends [
+  never,
+]
+  ? { readonly singleton: Bound }
+  : {
+      readonly at: (params: StreamRoute.Params<Codecs>) => Bound;
+      readonly resolve: (
+        params: StreamRoute.Params<Codecs>,
+      ) => import("effect").Effect.Effect<Bound, import("@streamsy/core").InvalidStreamParams>;
+    };
+
+interface DeclarationCore<Codecs extends StreamRoute.ParamCodecs, HE = never, HR = never> {
   readonly retry?:
     | {
         readonly schedule?: import("effect").Schedule.Schedule<unknown>;
@@ -52,10 +75,6 @@ interface Declaration<Codecs extends StreamRoute.ParamCodecs, Bound, HE = never,
   readonly generation: number;
   readonly params: Codecs;
   readonly inputs: Inputs;
-  readonly at: (params: StreamRoute.Params<Codecs>) => Bound;
-  readonly resolve: (
-    params: StreamRoute.Params<Codecs>,
-  ) => import("effect").Effect.Effect<Bound, import("@streamsy/core").InvalidStreamParams>;
   readonly parse: (id: string) => Option.Option<Partial<StreamRoute.Params<Codecs>>>;
 }
 
@@ -64,11 +83,11 @@ interface Declaration<Codecs extends StreamRoute.ParamCodecs, Bound, HE = never,
 type Inputs = Readonly<Record<string, Input>>;
 // ---cut-after---
 type C0 = { readonly user: typeof Schema.String };
-same<Declaration<C0, number>, Real.Declaration<C0, number>>(true);
-same<Declaration<{}, string>, Real.Declaration<{}, string>>(true);
+same<Flat<Declaration<C0, number>>, Flat<Real.Declaration<C0, number>>>(true);
+same<Flat<Declaration<{}, string>>, Flat<Real.Declaration<{}, string>>>(true);
 ```
 
-A `Declaration` is the inert value that a constructor returns. It reads no stream and holds no resource. `Bound` is the bound projection that `at` returns, which the [runners](/docs/reference/projection/runners) take.
+A `Declaration` is the inert value that a constructor returns. It reads no stream and holds no resource. `Bound` is the bound projection, which the [runners](/docs/reference/projection/runners) take. A declaration without params has it as `singleton`. A declaration with params returns it from `at(params)`.
 
 | Field        | Meaning                                                                                                      |
 | ------------ | ------------------------------------------------------------------------------------------------------------ |
@@ -76,9 +95,10 @@ A `Declaration` is the inert value that a constructor returns. It reads no strea
 | `generation` | The declared generation, `1` when the definition leaves it out                                               |
 | `params`     | The param codecs, by name                                                                                    |
 | `retry`      | Optional [binding retry policy](/docs/reference/projection/runners#binding-retry), used by both attach hosts |
-| `inputs`     | The declared inputs, before `at` binds them                                                                  |
-| `at`         | The method that binds the params and returns the bound projection                                            |
-| `resolve`    | The same binding in an Effect that fails with `InvalidStreamParams` and never throws                         |
+| `inputs`     | The declared inputs, before binding                                                                          |
+| `singleton`  | Without params: the bound projection, one cached object                                                      |
+| `at`         | With params: the method that binds the params and returns the bound projection                               |
+| `resolve`    | With params: the same binding in an Effect that fails with `InvalidStreamParams` and never throws            |
 | `parse`      | The method that returns the params of a stream id that one of the inputs owns                                |
 
 `at` encodes each param with its codec, and throws a `RangeError` when a param does not encode or cannot form an input or output stream id. The `cause` of the `RangeError` is an [`InvalidStreamParams`](/docs/reference/core/faults#invalidstreamparams). For params from a request, use `resolve`, which fails with `InvalidStreamParams` instead. For a declaration with outputs, `at` also checks the outputs. See [`Projection.emit`](/docs/reference/projection/constructors#projectionemit).
@@ -113,7 +133,7 @@ interface BoundState<A> {
   readonly initial: () => A;
 }
 // ---cut-after---
-type In = { readonly notes: ReturnType<(typeof Notes)["at"]> };
+type In = { readonly notes: (typeof Notes)["singleton"] };
 same<
   CurrentProjection<In, number, Error, Notes, string>,
   Real.CurrentProjection<In, number, Error, Notes, string>
@@ -141,7 +161,7 @@ interface DecideSpec<Inputs extends InputMap, K extends keyof Inputs, S, B, E, R
   readonly retry?: Schedule.Schedule<unknown, OffsetMismatch>;
 }
 // ---cut-after---
-type In = { readonly notes: ReturnType<(typeof Notes)["at"]> };
+type In = { readonly notes: (typeof Notes)["singleton"] };
 same<
   DecideSpec<In, "notes", number, string, Error, Notes>,
   Real.DecideSpec<In, "notes", number, string, Error, Notes>
@@ -257,10 +277,20 @@ type Emits<O extends RoutedMap> = {
 // stream. See /docs/reference/projection/constructors.
 // ---cut-after---
 type StreamDeclaration = StreamRoute.StreamRoute<any, any> &
-  Streamsy.Any & { readonly at: (params: any) => Streamsy.Address<any, any> };
+  Streamsy.Any &
+  (
+    | { readonly singleton: Streamsy.Address<any, any> }
+    | { readonly at: (params: any) => Streamsy.Address<any, any> }
+  );
+// The bound value of a declaration: its `singleton`, or the result of its `at`.
+type BoundOf<D> = D extends { readonly singleton: infer B }
+  ? B
+  : D extends { readonly at: (...args: any) => infer B }
+    ? B
+    : never;
 type RoutedMap = Readonly<Record<string, StreamDeclaration | Streamsy.Address<any, any>>>;
 type AddressOf<X> = X extends StreamDeclaration
-  ? ReturnType<X["at"]>
+  ? BoundOf<X>
   : X extends Streamsy.Address<any, any>
     ? X
     : never;

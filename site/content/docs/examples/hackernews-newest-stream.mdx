@@ -49,10 +49,10 @@ Snippet paths below are relative to `examples/hackernews-newest-stream`. `// ...
 export class HackerNewsStories extends Streamsy.state<HackerNewsStories>()(
   "HackerNews/Stories",
   "hackernews/newest",
-  { params: {}, collections: { "hn-story": { schema: HackerNewsStory, key: "id" } } },
+  { collections: { "hn-story": { schema: HackerNewsStory, key: "id" } } },
 ) {}
 
-export const storiesAddress = HackerNewsStories.at({});
+export const storiesAddress = HackerNewsStories.singleton;
 ```
 
 ```ts title="src/server/streams.ts"
@@ -60,7 +60,7 @@ const streams = Streamsy.group(HackerNewsStories);
 
 /** Create before HTTP starts, so a fresh State replay is 200 and empty. */
 export const createStoriesLayer = Layer.effectDiscard(
-  Effect.flatMap(HackerNewsStories, (stories) => stories.create({})),
+  Effect.flatMap(HackerNewsStories, (stories) => stories.create()),
 );
 
 const storage = (databasePath: string, options: { readonly readLimit?: number } = {}) =>
@@ -88,11 +88,10 @@ export const StoryRows = Schema.Record(Schema.String, HackerNewsStory);
 // ...
 export const newestRows = Projection.fold({
   id: "hn-newest-rows",
-  params: {},
   inputs: { input: storiesAddress },
   state: { schema: StoryRows, initial: {} },
   fold: (rows, { item }) => applyChange(rows, item),
-}).at({});
+}).singleton;
 ```
 
 `reconcileNewest` wraps `diffNewest` inside `Projection.decide`, stamping `offsets.input` onto `DurableState.changes`. When `changes` is empty, `items` is empty so Streamsy skips the append altogether:

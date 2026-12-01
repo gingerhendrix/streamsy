@@ -18,7 +18,6 @@ import { Orders } from "./streams.ts";
 
 const revenue = Projection.fold({
   id: "revenue",
-  params: {},
   inputs: { orders: Orders },
   state: { schema: Schema.Finite, initial: 0 },
   fold: (sum, { item }) => sum + item.amount,
@@ -26,12 +25,12 @@ const revenue = Projection.fold({
 
 const program = Effect.gen(function* () {
   const orders = yield* Orders;
-  yield* orders.create({});
-  yield* orders.append({}, [
+  yield* orders.create();
+  yield* orders.append([
     { orderId: "o1", amount: 5 },
     { orderId: "o2", amount: 7 },
   ]);
-  const total = revenue.at({});
+  const total = revenue.singleton;
   yield* Projection.run(total);
   const { state } = yield* Projection.read(total);
   return state; // 12 on a fresh host
@@ -94,17 +93,15 @@ import { Streamsy } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
 
 class Seats extends Streamsy.json<Seats>()("Venue/Seats", "seats", {
-  params: {},
   schema: Schema.Struct({ seat: Schema.String }),
 }) {}
 
 const taken = Projection.fold({
   id: "taken-seats",
-  params: {},
   inputs: { input: Seats },
   state: { schema: Schema.Array(Schema.String), initial: [] },
   fold: (seats, { item }) => [...seats, item.seat],
-}).at({});
+}).singleton;
 
 const reserve = (seat: string) =>
   Projection.decide(taken, {

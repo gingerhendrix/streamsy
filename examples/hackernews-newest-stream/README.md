@@ -24,11 +24,10 @@ on the declaration and gives a fold step:
 ```ts
 export const newestRows = Projection.fold({
   id: "hn-newest-rows",
-  params: {},
   inputs: { input: storiesAddress },
   state: { schema: StoryRows, initial: {} },
   fold: (rows, { item }) => applyChange(rows, item),
-}).at({});
+}).singleton;
 ```
 
 SQLite keeps the stream in one file. This demo has no projection follower, so

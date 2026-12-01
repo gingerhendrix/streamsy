@@ -23,7 +23,7 @@ import type { Context, Effect, Function, Option, Schema, Stream } from "effect";
 
 A stream class declares a set of streams with a service name, an id template, and a codec. A group lists the stream classes that a host stores and serves. For a worked example, see [Declare streams](/docs/streams/declare).
 
-The signatures use `StreamRoute` from `@streamsy/core/protocol`. `StreamRoute.ParamCodecs` is a record with one `Schema.Codec<unknown, string>` for each template param. `StreamRoute.Params<C>` is the record of decoded params. `StreamRoute.ExactTemplateParams` makes the compiler check that the template and the record name the same params.
+The signatures use `StreamRoute` from `@streamsy/core/protocol`. `StreamRoute.ParamCodecs` is a record with one `Schema.Codec<unknown, string>` for each template param. `StreamRoute.Params<C>` is the record of decoded params. `StreamRoute.ParamsOption<Template, C>` is `{ params }`, checked by `StreamRoute.ExactTemplateParams` so that the template and the record name the same params. It makes `params` optional when the template has no `:name`.
 
 ## `Streamsy.json`
 
@@ -37,16 +37,15 @@ import { same } from "./reference-check.ts";
 declare function json<Self>(): <
   const Name extends string,
   const Template extends string,
-  Codecs extends StreamRoute.ParamCodecs,
-  A,
-  I,
-  RD,
-  RE,
+  Codecs extends StreamRoute.ParamCodecs = {},
+  A = never,
+  I = never,
+  RD = never,
+  RE = never,
 >(
   name: Name,
   template: Template,
-  options: {
-    readonly params: Codecs & StreamRoute.ExactTemplateParams<Template, Codecs>;
+  options: StreamRoute.ParamsOption<Template, Codecs> & {
     readonly schema: Schema.Codec<A, I, RD, RE>;
   },
 ) => Streamsy.JsonClass<Self, Name, Template, Codecs, A, I, RD, RE>;
@@ -74,7 +73,7 @@ Each argument has its own rules:
 
 - `name` is the global name of the service, and the service key is `@streamsy/core/Stream/<name>`. Two classes with the same name are the same service, so prefix each name with an application namespace, as in `Notes/Drafts`. The name `Wildcard` is reserved.
 - `template` is a relative path in which a `:name` segment is a param, for example `drafts/:draftId`.
-- `params` has one codec for each `:name` in the template, and no other codec. The compiler checks this when `template` is a string literal. The call also checks it at run time and throws a `RangeError` on a mismatch, which catches a `template` typed as a plain `string`.
+- `params` has one codec for each `:name` in the template, and no other codec. A template without a `:name` needs no `params`: omit the option, or pass `{}`. The compiler checks this when `template` is a string literal. The call also checks it at run time and throws a `RangeError` on a mismatch, which catches a `template` typed as a plain `string`.
 
 ## `Streamsy.bytes`
 
@@ -87,14 +86,10 @@ import { same } from "./reference-check.ts";
 declare function bytes<Self>(): <
   const Name extends string,
   const Template extends string,
-  Codecs extends StreamRoute.ParamCodecs,
+  Codecs extends StreamRoute.ParamCodecs = {},
 >(
   name: Name,
-  template: Template,
-  options: {
-    readonly params: Codecs & StreamRoute.ExactTemplateParams<Template, Codecs>;
-    readonly contentType?: string;
-  },
+  ...args: [template: Template, ...options: StreamRoute.BytesOptions<Template, Codecs>]
 ) => Streamsy.BytesClass<Self, Name, Template, Codecs>;
 // ---cut-after---
 same<typeof bytes, typeof Streamsy.bytes>(true);
@@ -102,7 +97,7 @@ same<typeof bytes, typeof Streamsy.bytes>(true);
 
 `bytes` declares a stream class whose items are `Uint8Array` values. An append concatenates its items into one request body, and the server stores that body as one message. The default content type is `application/octet-stream`.
 
-The rules for `name`, `template`, and `params` are the same as for [`Streamsy.json`](#streamsyjson). An append with an empty `Uint8Array` item dies with a `RangeError`.
+The rules for `name`, `template`, and `params` are the same as for [`Streamsy.json`](#streamsyjson). `StreamRoute.BytesOptions` makes the options argument, `{ params?, contentType? }`, optional when the template has no `:name`. An append with an empty `Uint8Array` item dies with a `RangeError`.
 
 ## `Streamsy.state`
 
@@ -115,13 +110,12 @@ import { same } from "./reference-check.ts";
 declare function state<Self>(): <
   const Name extends string,
   const Template extends string,
-  Codecs extends StreamRoute.ParamCodecs,
-  const Collections extends DurableState.Collections,
+  Codecs extends StreamRoute.ParamCodecs = {},
+  const Collections extends DurableState.Collections = {},
 >(
   name: Name,
   template: Template,
-  options: {
-    readonly params: Codecs & StreamRoute.ExactTemplateParams<Template, Codecs>;
+  options: StreamRoute.ParamsOption<Template, Codecs> & {
     readonly collections: Collections & DurableState.ValidCollections<Collections>;
     readonly strict?: boolean;
   },
@@ -253,8 +247,8 @@ same<Wildcard, Streamsy.Wildcard>(true);
 
 ```ts
 // ---cut-start---
-import type { Context, Effect, Schema } from "effect";
-import { Streamsy, type InvalidStreamParams } from "@streamsy/core";
+import type { Context } from "effect";
+import { Streamsy } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import { same } from "./reference-check.ts";
 // ---cut-end---
@@ -266,16 +260,13 @@ type Class<
   RD,
   RE,
   R extends StreamRoute.StreamRoute<P, A, RD, RE>,
-> = Context.ServiceClass<Self, `@streamsy/core/Stream/${Name}`, Streamsy.Api<P, A, RD, RE>> &
-  R & {
-    readonly at: (params: P) => ReturnType<R["address"]> & Streamsy.Address<A, Self, RD, RE>;
-    readonly resolve: (
-      params: P,
-    ) => Effect.Effect<
-      ReturnType<R["address"]> & Streamsy.Address<A, Self, RD, RE>,
-      InvalidStreamParams
-    >;
-  };
+> = Context.ServiceClass<
+  Self,
+  `@streamsy/core/Stream/${Name}`,
+  Streamsy.StreamService<P, A, RD, RE, R["template"]>
+> &
+  R &
+  Streamsy.Bindings<Self, P, A, RD, RE, R>;
 // ---cut-after---
 interface Self {
   readonly self: unique symbol;
@@ -299,20 +290,21 @@ same<
 >(true);
 ```
 
-`Class` is the type of every stream class. A stream class has three parts:
+`Class` is the type of every stream class. The template of the route `R` decides its service and its binding statics. A template without a `:name` declares one stream. A template with one declares a stream for each value of its params.
 
-| Part              | Gives                                                                          |
-| ----------------- | ------------------------------------------------------------------------------ |
-| An Effect service | `yield* Notes` returns the [`Streamsy.Api`](#streamsyapi) of the class `Notes` |
-| The route `R`     | `template`, `match(id)`, and `parse(id)`                                       |
-| `at(params)`      | The address of one stream, with the `stream` key of the class                  |
-| `resolve(params)` | The same address in an Effect, which fails with `InvalidStreamParams`          |
+| Part              | Template without a `:name`                                       | Template with a `:name`                                          |
+| ----------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------- |
+| An Effect service | `yield* Notes` returns a [`StreamHandle`](#streamsystreamhandle) | `yield* Notes` returns a [`StreamFamily`](#streamsystreamfamily) |
+| The route `R`     | `template`, `match(id)`, and `parse(id)`                         | `template`, `match(id)`, and `parse(id)`                         |
+| Binding statics   | `singleton`: the address of the stream, one cached object        | `at(params)` and `resolve(params)`: the address of one stream    |
+
+`Streamsy.StreamService<P, A, RD, RE, Template>` picks the service type, and `Streamsy.Bindings<Self, P, A, RD, RE, R>` picks the statics, both from the template.
 
 `at` throws a `RangeError` when a param does not encode to a valid id segment. The `cause` of the `RangeError` is an [`InvalidStreamParams`](/docs/reference/core/faults#invalidstreamparams). Use `at` for params that your code chooses. For a value from a request or a user, use `resolve`, which never throws and fails with `InvalidStreamParams`. [Templates and addresses](/docs/streams/declare#templates-and-addresses) lists the id rules.
 
 `RD` is the set of services that the codec needs to decode, and `RE` is the set of services that it needs to encode. Both are `never` for most schemas.
 
-## `Streamsy.Api`
+## `Streamsy.StreamHandle`
 
 ```ts
 // ---cut-start---
@@ -328,67 +320,50 @@ import type {
   OwnerId,
   ReadNextOptions,
   ReadOptions,
+  StreamAddress,
   StreamsFault,
 } from "@streamsy/core";
 import { Streamsy } from "@streamsy/core";
-import type { Reader, StreamRoute, Streams, Writer } from "@streamsy/core/protocol";
+import type { Reader, Streams, Writer } from "@streamsy/core/protocol";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-interface Api<P, A, RD = never, RE = never> {
+interface StreamHandle<A, E = never, RD = never, RE = never> {
   readonly owner: OwnerId;
-  readonly route: StreamRoute.StreamRoute<P, A, RD, RE>;
   readonly wire: Reader<StreamsFault> & Writer<StreamsFault>;
+  readonly address: Effect.Effect<StreamAddress.StreamAddress<A, RD, RE>, E>;
   readonly create: (
-    params: P,
     options?: Omit<CreateOptions, "contentType">,
-  ) => Effect.Effect<CreateResult, Streams.CreateFailure | InvalidStreamParams>;
+  ) => Effect.Effect<CreateResult, Streams.CreateFailure | E>;
   readonly append: <const O extends AppendCallOptions = {}>(
-    params: P,
     items: Streams.AppendItems<A, O>,
     options?: O,
-  ) => Effect.Effect<AppendResult, Streams.AppendFailure<O> | InvalidStreamParams, RE>;
+  ) => Effect.Effect<AppendResult, Streams.AppendFailure<O> | E, RE>;
   readonly read: (
-    params: P,
     options?: ReadOptions,
-  ) => Stream.Stream<Streams.Batch<A>, Streams.ReadFailure | InvalidStreamParams, RD>;
+  ) => Stream.Stream<Streams.Batch<A>, Streams.ReadFailure | E, RD>;
   readonly fold: <S>(
-    params: P,
     initial: Function.LazyArg<S>,
     f: (state: S, item: A) => S,
     options?: ReadOptions,
-  ) => Effect.Effect<Streams.Folded<S>, Streams.ReadFailure | InvalidStreamParams, RD>;
+  ) => Effect.Effect<Streams.Folded<S>, Streams.ReadFailure | E, RD>;
   readonly collect: (
-    params: P,
     options?: ReadOptions,
-  ) => Effect.Effect<Streams.Collected<A>, Streams.ReadFailure | InvalidStreamParams, RD>;
-  readonly decide: <S, B, E, R>(
-    params: P,
-    spec: Streams.DecideSpec<A, S, B, E, R>,
+  ) => Effect.Effect<Streams.Collected<A>, Streams.ReadFailure | E, RD>;
+  readonly decide: <S, B, E2, R>(
+    spec: Streams.DecideSpec<A, S, B, E2, R>,
   ) => Effect.Effect<
     Streams.Decided<B>,
-    | Streams.ReadFailure
-    | Streams.AppendFailure<{ expectedOffset: Offset }>
-    | InvalidStreamParams
-    | E,
+    Streams.ReadFailure | Streams.AppendFailure<{ expectedOffset: Offset }> | E | E2,
     RD | RE | R
   >;
   readonly follow: (
-    params: P,
     options?: Streams.FollowOptions,
-  ) => Stream.Stream<Streams.Batch<A>, Streams.FollowFailure | InvalidStreamParams, RD>;
+  ) => Stream.Stream<Streams.Batch<A>, Streams.FollowFailure | E, RD>;
   readonly readNext: (
-    params: P,
     options: ReadNextOptions,
-  ) => Effect.Effect<Streams.LiveBatch<A>, Streams.FollowFailure | InvalidStreamParams, RD>;
-  readonly head: (
-    params: P,
-  ) => Effect.Effect<HeadResult, Streams.HeadFailure | InvalidStreamParams>;
-  readonly remove: (params: P) => Effect.Effect<void, Streams.RemoveFailure | InvalidStreamParams>;
-  readonly fork: (
-    params: P,
-    source: P,
-    options?: Omit<CreateOptions, "contentType" | "forkedFrom">,
-  ) => Effect.Effect<CreateResult, Streams.CreateFailure | InvalidStreamParams>;
+  ) => Effect.Effect<Streams.LiveBatch<A>, Streams.FollowFailure | E, RD>;
+  readonly head: () => Effect.Effect<HeadResult, Streams.HeadFailure | E>;
+  readonly remove: () => Effect.Effect<void, Streams.RemoveFailure | E>;
 }
 // ---cut-after---
 interface Item {
@@ -400,17 +375,18 @@ interface Decoding {
 interface Encoding {
   readonly encoding: unique symbol;
 }
-type P = { readonly noteId: string };
-same<Api<P, Item>, Streamsy.Api<P, Item>>(true);
-same<Api<P, Item, Decoding, Encoding>, Streamsy.Api<P, Item, Decoding, Encoding>>(true);
+same<StreamHandle<Item>, Streamsy.StreamHandle<Item>>(true);
+same<
+  StreamHandle<Item, InvalidStreamParams, Decoding, Encoding>,
+  Streamsy.StreamHandle<Item, InvalidStreamParams, Decoding, Encoding>
+>(true);
 ```
 
-`Api` is the service of a stream class. Each method takes the params of one stream as its first argument, and it works only on the ids of its own class. A call with an id outside the class dies with a `RangeError`.
+`StreamHandle` is the handle of one stream. It is the service of a stream class whose template has no `:name`, and the result of [`StreamFamily.at(params)`](#streamsystreamfamily). No method takes params: the handle already names its stream. Each method works only on the ids of its own class. A call with an id outside the class dies with a `RangeError`.
 
 | Method     | Does                                                                               | Guide                                                      |
 | ---------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------- |
 | `create`   | Creates the stream, with the content type of the address                           | [Create](/docs/streams/create#create)                      |
-| `fork`     | Creates a child stream from a `source` of the same class                           | [Fork](/docs/streams/create#fork)                          |
 | `remove`   | Deletes the stream                                                                 | [Remove](/docs/streams/create#remove)                      |
 | `append`   | Encodes the items and writes them as one atomic append                             | [Append](/docs/streams/write#append)                       |
 | `collect`  | Reads to the current tail and returns every item                                   | [Collect](/docs/streams/read#collect)                      |
@@ -423,11 +399,57 @@ same<Api<P, Item, Decoding, Encoding>, Streamsy.Api<P, Item, Decoding, Encoding>
 
 `append` takes a non-empty list of items, unless `options` has `close: true`. Its error type lists only the rejections that `options` make possible. See [`AppendErrorFor`](/docs/reference/core/errors#appenderrorfor).
 
-Each method binds `params` inside the Effect or Stream that it returns, so a call never throws. When a param value cannot form a stream id, for example a value that contains `/` or is empty, the method fails with [`InvalidStreamParams`](/docs/reference/core/faults#invalidstreamparams). A value typed by a user can reach this path, so catch the tag with `Effect.catchTag("InvalidStreamParams", ...)` where your app answers a request.
+`E` is added to the error channel of every method and of `address`. It is `never` on the service of a stream without params, and `InvalidStreamParams` on a handle from `at(params)`. `address` gives the address of the stream. `head` and `remove` do not decode items, so their error types have no `DecodeFault`.
 
-`fork` fails with `ForkSourceNotFound` when `source` is outside the class. `head` and `remove` do not decode items, so their error types have no `DecodeFault`.
+Projection, Serve, and the storage hosts use `owner` and `wire`. An application uses only the methods. `owner` is the [`OwnerId`](/docs/reference/core/storage#ownerid) of the storage owner that stores the stream, so `stream.owner === owner.id` tests ownership.
 
-Projection, Serve, and the storage hosts use `owner`, `route`, and `wire`. An application uses only the methods. `owner` is the [`OwnerId`](/docs/reference/core/storage#ownerid) of the storage owner that stores the stream, so `stream.owner === owner.id` tests ownership.
+## `Streamsy.StreamFamily`
+
+```ts
+// ---cut-start---
+import type { Effect } from "effect";
+import type {
+  CreateOptions,
+  CreateResult,
+  InvalidStreamParams,
+  OwnerId,
+  StreamsFault,
+} from "@streamsy/core";
+import { Streamsy } from "@streamsy/core";
+import type { Reader, Streams, Writer } from "@streamsy/core/protocol";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+interface StreamFamily<P, A, RD = never, RE = never> {
+  readonly owner: OwnerId;
+  readonly wire: Reader<StreamsFault> & Writer<StreamsFault>;
+  readonly at: (params: P) => ForkableStreamHandle<P, A, RD, RE>;
+}
+
+interface ForkableStreamHandle<P, A, RD = never, RE = never> extends Streamsy.StreamHandle<
+  A,
+  InvalidStreamParams,
+  RD,
+  RE
+> {
+  readonly fork: (
+    source: P,
+    options?: Omit<CreateOptions, "contentType" | "forkedFrom">,
+  ) => Effect.Effect<CreateResult, Streams.CreateFailure | InvalidStreamParams>;
+}
+// ---cut-after---
+interface Item {
+  readonly id: string;
+}
+type P = { readonly noteId: string };
+same<StreamFamily<P, Item>, Streamsy.StreamFamily<P, Item>>(true);
+same<ForkableStreamHandle<P, Item>, Streamsy.ForkableStreamHandle<P, Item>>(true);
+```
+
+`StreamFamily` is the service of a stream class whose template has a `:name`. `at(params)` gives the handle of one stream, a [`StreamHandle`](#streamsystreamhandle) with `E = InvalidStreamParams` plus `fork`.
+
+`at` binds `params` inside the Effect or Stream that each method returns, so it never throws. When a param value cannot form a stream id, for example a value that contains `/` or is empty, each method fails with [`InvalidStreamParams`](/docs/reference/core/faults#invalidstreamparams). A value typed by a user can reach this path, so catch the tag with `Effect.catchTag("InvalidStreamParams", ...)` where your app answers a request.
+
+`fork(source)` creates this stream as a child of `source`, another stream of the same class. It fails with `ForkSourceNotFound` when the source stream does not exist. See [Fork](/docs/streams/create#fork).
 
 ## `Streamsy.Address`
 
@@ -455,7 +477,7 @@ same<Address<string, Self>, Streamsy.Address<string, Self>>(true);
 same<Address<string, Self, Decoding>, Streamsy.Address<string, Self, Decoding>>(true);
 ```
 
-`at(params)` returns an `Address`: a [`StreamAddress.StreamAddress`](/docs/reference/core/stream-address#streamaddressstreamaddress) with the service key of its class as `stream`. An address names one stream. It holds no stream data, and it is not an Effect `Ref`. Projection inputs, `DurableState.changes`, and Serve routes take addresses.
+`singleton` and `at(params)` return an `Address`: a [`StreamAddress.StreamAddress`](/docs/reference/core/stream-address#streamaddressstreamaddress) with the service key of its class as `stream`. An address names one stream. It holds no stream data, and it is not an Effect `Ref`. Projection inputs, `DurableState.changes`, and Serve routes take addresses.
 
 ## `Streamsy.JsonClass`
 

@@ -25,13 +25,12 @@ import { Orders, OrderTotals } from "./streams.ts";
 
 export const orderTotals = Projection.emit({
   id: "order-totals",
-  params: {},
   inputs: { input: Orders },
   outputs: { totals: OrderTotals },
   commit: Commit.producer,
   emit: ({ item }) => ({ totals: [{ orderId: item.orderId, total: item.amount }] }),
 });
-export const orderTotalsProjection = orderTotals.at({});
+export const orderTotalsProjection = orderTotals.singleton;
 // @filename: index.ts
 // ---cut---
 import { Effect, Layer } from "effect";
@@ -98,13 +97,12 @@ import { Orders, OrderTotals } from "./streams.ts";
 
 export const orderTotals = Projection.emit({
   id: "order-totals",
-  params: {},
   inputs: { input: Orders },
   outputs: { totals: OrderTotals },
   commit: Commit.producer,
   emit: ({ item }) => ({ totals: [{ orderId: item.orderId, total: item.amount }] }),
 });
-export const orderTotalsProjection = orderTotals.at({});
+export const orderTotalsProjection = orderTotals.singleton;
 // @filename: index.ts
 // ---cut---
 import { Effect, Stream } from "effect";
@@ -150,7 +148,6 @@ import { Orders, OrderTotals } from "./streams.ts";
 
 export const orderTotals = Projection.emit({
   id: "order-totals",
-  params: {},
   inputs: { input: Orders },
   outputs: { totals: OrderTotals },
   commit: Commit.producer,
@@ -208,7 +205,7 @@ time leaves the mark due immediately and can run the handler at pass speed.
 
 ### Trigger streams
 
-Pass `triggers: [FolderFrontier]` to request work for inputs on another owner. Each class in `triggers` is a required service of the attachment. `Projection.attach` accepts local and remote frontier streams. `ProjectionWakeup.attach` accepts only triggers on its own storage owner; a remote trigger dies at attach with a `RangeError` naming the stream. Each trigger is a fixed-address `Streamsy.frontierStream` class with `params: {}`, typed as `FrontierStream<{}>`. `FrontierStream` is the exported type for frontier stream classes; its type parameter describes the decoded params. Its owner must create the stream before writers append to it. The input services can use local storage, a remote layer, or an ObjectLink.
+Pass `triggers: [FolderFrontier]` to request work for inputs on another owner. Each class in `triggers` is a required service of the attachment. `Projection.attach` accepts local and remote frontier streams. `ProjectionWakeup.attach` accepts only triggers on its own storage owner; a remote trigger dies at attach with a `RangeError` naming the stream. Each trigger is a fixed-address `Streamsy.frontierStream` class without params, typed as `FrontierStream<{}>`. `FrontierStream` is the exported type for frontier stream classes; its type parameter describes the decoded params. Its owner must create the stream before writers append to it. The input services can use local storage, a remote layer, or an ObjectLink.
 
 ```ts
 import { Schema } from "effect";
@@ -222,9 +219,7 @@ class Files extends Streamsy.json<Files>()("TriggerDemo/Files", "folders/:folder
 class FolderFrontier extends Streamsy.frontierStream<FolderFrontier>()(
   "TriggerDemo/Frontier",
   "frontier",
-  {
-    params: {},
-  },
+  {},
 ) {}
 
 const index = Projection.fold({
@@ -277,7 +272,6 @@ import { Orders, OrderTotals } from "./streams.ts";
 
 export const orderTotals = Projection.emit({
   id: "order-totals",
-  params: {},
   inputs: { input: Orders },
   outputs: { totals: OrderTotals },
   commit: Commit.producer,
@@ -324,10 +318,10 @@ const retryRoute = (projectionId: string) =>
 
 const requestTotals = Effect.gen(function* () {
   const registry = yield* Projection.Registry;
-  yield* registry.schedule(orderTotals.at({}));
+  yield* registry.schedule(orderTotals.singleton);
   const retried = yield* registry.retry(orderTotals);
   // Select just one binding instead:
-  const bindingRetried = yield* registry.retry(orderTotals.at({}));
+  const bindingRetried = yield* registry.retry(orderTotals.singleton);
   return { retried, bindingRetried };
 });
 
@@ -335,14 +329,14 @@ const awaitTotals = (receipt: { readonly offset: string }) =>
   Effect.gen(function* () {
     const registry = yield* Projection.Registry;
     yield* registry
-      .awaitOffset(orderTotals.at({}), "input", receipt.offset)
+      .awaitOffset(orderTotals.singleton, "input", receipt.offset)
       .pipe(Effect.timeout("10 seconds"));
   });
 
 const observeTotals = Effect.gen(function* () {
   const registry = yield* Projection.Registry;
   return yield* registry.events.pipe(
-    Stream.filter(Projection.Registry.isFor(orderTotals.at({}))),
+    Stream.filter(Projection.Registry.isFor(orderTotals.singleton)),
     Stream.filter(RunnerEvent.$is("Ran")),
     Stream.runForEach((event) => Effect.log("accepted offsets", event.offsets)),
   );
@@ -428,13 +422,12 @@ import { Orders, OrderTotals } from "./streams.ts";
 
 export const orderTotals = Projection.emit({
   id: "order-totals",
-  params: {},
   inputs: { input: Orders },
   outputs: { totals: OrderTotals },
   commit: Commit.producer,
   emit: ({ item }) => ({ totals: [{ orderId: item.orderId, total: item.amount }] }),
 });
-export const orderTotalsProjection = orderTotals.at({});
+export const orderTotalsProjection = orderTotals.singleton;
 // @filename: index.ts
 import { Effect } from "effect";
 import { Projection } from "@streamsy/projection";

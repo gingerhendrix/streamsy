@@ -31,16 +31,19 @@ type StateClass<
 > = StreamRoute.StateRoute<StreamRoute.Params<Codecs>, C> &
   Streamsy.Any & {
     readonly paramCodecs: Codecs;
-    readonly at: (
-      params: StreamRoute.Params<Codecs>,
-    ) => StreamAddress.StateAddress<C> &
-      Streamsy.Address<
-        DurableState.CollectionsEvent<C>,
-        R,
-        DurableState.CollectionsDecodingServices<C>,
-        DurableState.CollectionsEncodingServices<C>
-      >;
-  };
+  } & (
+    | { readonly singleton: StateBound<C, R> }
+    | { readonly at: (params: StreamRoute.Params<Codecs>) => StateBound<C, R> }
+  );
+
+// The address of the State class.
+type StateBound<C extends DurableState.Collections, R> = StreamAddress.StateAddress<C> &
+  Streamsy.Address<
+    DurableState.CollectionsEvent<C>,
+    R,
+    DurableState.CollectionsDecodingServices<C>,
+    DurableState.CollectionsEncodingServices<C>
+  >;
 
 declare function define<
   Codecs extends StreamRoute.ParamCodecs,
@@ -103,7 +106,7 @@ const real: Real = StateTable.define(Workspace);
 same<typeof real.inputs.state.paramCodecs, Codecs0>(true);
 ```
 
-A runner, `Projection.attach` and `ProjectionWakeup.attach` take the declaration like any declaration.
+A runner, `Projection.attach` and `ProjectionWakeup.attach` take the declaration like any declaration. The table of a State class without params has `singleton`, the bound table, in place of `at` and `resolve`.
 
 | Field        | Value                                                              |
 | ------------ | ------------------------------------------------------------------ |
@@ -457,7 +460,7 @@ declare function process<
 // ---cut-after---
 type Codecs0 = typeof Workspace.paramCodecs;
 type C0 = typeof Workspace.collections;
-type I0 = { readonly notes: ReturnType<typeof Notes.at> };
+type I0 = { readonly notes: typeof Notes.singleton };
 type A0 = { readonly id: string };
 type P0 = { readonly workspaceId: string };
 type WithRecords = typeof process<
@@ -574,7 +577,7 @@ type Handler<
 >;
 // ---cut-after---
 type C0 = typeof Workspace.collections;
-type I0 = { readonly notes: ReturnType<typeof Notes.at> };
+type I0 = { readonly notes: typeof Notes.singleton };
 type P0 = { readonly workspaceId: string };
 same<
   Handler<C0, "workspace", I0, P0, Error, Notes, Workspace>,

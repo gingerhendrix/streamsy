@@ -978,7 +978,7 @@ declare function decide<
 // ---cut-after---
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
 class Bad extends Schema.TaggedError<Bad>()("Bad", {}) {}
-type In = { readonly notes: ReturnType<(typeof Notes)["at"]> };
+type In = { readonly notes: (typeof Notes)["singleton"] };
 same<
   typeof decide<In, "notes", string, Oops, Drafts, Bad, Notes, CheckpointStore, number>,
   typeof Projection.decide<In, "notes", string, Oops, Drafts, Bad, Notes, CheckpointStore, number>
@@ -1529,7 +1529,9 @@ import type {
 import { same } from "./reference-check.ts";
 // ---cut-end---
 type Binding = Pick<Identity, "id" | "params">;
-type Declaration = Omit<Attachable<Binding>, "retry">;
+// A declaration: its matching fields, and `singleton` or `at` to bind it.
+type Declaration = Pick<Attachable<Binding>, "id" | "generation" | "params" | "inputs"> &
+  ({ readonly singleton: Binding } | { at(params: Readonly<Record<string, unknown>>): Binding });
 declare function rescan(
   target: string | Declaration,
   trigger: FrontierStream<{}> | string,

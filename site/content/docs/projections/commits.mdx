@@ -149,7 +149,6 @@ import {
 import { recordKey } from "@streamsy/projection/checkpoint";
 
 class Input extends Streamsy.json<Input>()("bucket/Input", "bucket/input", {
-  params: {},
   schema: Schema.Number,
 }) {}
 class Bucket extends Context.Service<
@@ -205,7 +204,6 @@ const bucket = Commit.make({
 const declaration = Projection.fold({
   id: "bucket",
   commit: bucket,
-  params: {},
   inputs: { input: Input },
   state: { schema: Schema.Number, initial: 0 },
   fold: (sum, { item }) => sum + item,

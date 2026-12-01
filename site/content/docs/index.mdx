@@ -27,15 +27,14 @@ import { Effect, Schema } from "effect";
 import { MemoryStorage, Streamsy } from "@streamsy/core";
 
 class Notes extends Streamsy.json<Notes>()("App/Notes", "notes", {
-  params: {},
   schema: Schema.Struct({ text: Schema.String }),
 }) {}
 
 const program = Effect.gen(function* () {
   const notes = yield* Notes;
-  yield* notes.create({});
-  yield* notes.append({}, [{ text: "hello" }]);
-  const { items } = yield* notes.collect({});
+  yield* notes.create();
+  yield* notes.append([{ text: "hello" }]);
+  const { items } = yield* notes.collect();
   return items;
 });
 

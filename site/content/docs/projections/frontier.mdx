@@ -150,19 +150,19 @@ import { Events, TotalsFrontier } from "./frontier.ts";
 
 export const writeAndWait = Effect.gen(function* () {
   const params = { id: "one" };
-  const receipt = yield* (yield* Events).append(params, [5]);
-  yield* Streamsy.awaitFrontier(TotalsFrontier, params, {
+  const receipt = yield* (yield* Events).at(params).append([5]);
+  yield* Streamsy.awaitFrontier((yield* TotalsFrontier).at(params), {
     stream: Events.at(params).id,
     offset: receipt.offset,
   }).pipe(Effect.timeout("10 seconds"));
 });
 ```
 
-`awaitFrontier` succeeds when the row reaches an equal or later offset under core `compare`. It catches up with the history of the stream before it answers, so a later `reset` or removal wins over an old row. It works over local storage and over `RemoteStreams.layer`, including when the writer and the projection live on different owners. You provide the stream service and choose the timeout.
+`awaitFrontier` succeeds when the row reaches an equal or later offset under core `compare`. It catches up with the history of the stream before it answers, so a later `reset` or removal wins over an old row. It works over local storage and over `RemoteStreams.layer`, including when the writer and the projection live on different owners. You pass the handle of the frontier stream and choose the timeout.
 
-`awaitFrontier` also accepts any State class with one `Streamsy.frontier` collection, such as the `Doubled` output above. It then reads the data rows too and skips them. A frontier stream of its own is the cheaper wait for a large output.
+`awaitFrontier` also accepts the handle of any State stream with one `Streamsy.frontier` collection, such as the `Doubled` output above. It then reads the data rows too and skips them. A frontier stream of its own is the cheaper wait for a large output.
 
-Without `options.from`, each call reads the stream from the start. Pass a saved cursor as the fourth argument, `{ from: savedCursor }`, to read only later rows. The target must then appear after that cursor. The same options take the follow settings of `followFrontier`. See [Remote clients](/docs/servers/remote) and [Frontier streams](/docs/streams/frontier).
+Without `options.from`, each call reads the stream from the start. Pass a saved cursor as the third argument, `{ from: savedCursor }`, to read only later rows. The target must then appear after that cursor. The same options take the follow settings of `followFrontier`. See [Remote clients](/docs/servers/remote) and [Frontier streams](/docs/streams/frontier).
 
 ## Compare lag
 

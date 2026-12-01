@@ -145,10 +145,10 @@ At boot, the server replays the workspace registry stream and starts a scoped `P
 
 ```ts title="server/issue-tracker.ts"
 const boot = Effect.gen(function* () {
-  yield* registry.create({});
+  yield* registry.create();
   yield* open(mainWorkspaceId);
   yield* seed;
-  const registered = yield* registry.collect({});
+  const registered = yield* registry.collect();
 
   for (const { workspaceId } of registered.items) yield* watchers.start(workspaceId);
 }).pipe(Effect.withSpan("IssueTracker.boot"));

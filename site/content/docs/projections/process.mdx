@@ -47,13 +47,11 @@ import { Commit, Projection } from "@streamsy/projection";
 import { Schema } from "effect";
 
 class Deadlines extends Streamsy.json<Deadlines>()("Timers/Deadlines", "deadlines", {
-  params: {},
   schema: Schema.Finite,
 }) {}
 
 const deadlines = Projection.process({
   id: "deadlines",
-  params: {},
   inputs: { deadlines: Deadlines },
   commit: Commit.atLeastOnce,
   process: (batch, unit) =>
@@ -144,7 +142,6 @@ import { SqlClient } from "effect/sql";
 const orderTotals = Projection.fold({
   id: "order-totals",
   commit: Commit.transaction,
-  params: {},
   inputs: { input: Orders },
   state: { schema: Schema.Finite, initial: 0 },
   fold: (sum, { item }) =>
@@ -180,7 +177,6 @@ import { Orders, OrderTotals } from "./streams.ts";
 
 const copyTotals = Projection.process({
   id: "copy-totals",
-  params: {},
   inputs: { orders: Orders },
   outputs: { totals: OrderTotals },
   commit: Commit.transaction,

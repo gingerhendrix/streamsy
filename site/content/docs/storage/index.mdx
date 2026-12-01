@@ -16,9 +16,9 @@ import { Orders, shop } from "./streams.ts";
 
 const program = Effect.gen(function* () {
   const orders = yield* Orders;
-  yield* orders.create({});
-  yield* orders.append({}, [{ orderId: "o-17", amount: 40 }]);
-  return yield* orders.head({});
+  yield* orders.create();
+  yield* orders.append([{ orderId: "o-17", amount: 40 }]);
+  return yield* orders.head();
 });
 
 const head = await Effect.runPromise(program.pipe(Effect.provide(MemoryStorage.layer(shop))));
@@ -52,9 +52,9 @@ import { Effect } from "effect";
 import { Orders } from "./streams.ts";
 export const program = Effect.gen(function* () {
   const orders = yield* Orders;
-  yield* orders.create({});
-  yield* orders.append({}, [{ orderId: "o-17", amount: 40 }]);
-  return yield* orders.head({});
+  yield* orders.create();
+  yield* orders.append([{ orderId: "o-17", amount: 40 }]);
+  return yield* orders.head();
 });
 // @filename: index.ts
 // ---cut---
@@ -98,8 +98,8 @@ import { Effect } from "effect";
 import { Orders } from "./streams.ts";
 export const write = Effect.gen(function* () {
   const orders = yield* Orders;
-  yield* orders.create({});
-  return (yield* orders.append({}, [{ orderId: "o-17", amount: 40 }])).offset;
+  yield* orders.create();
+  return (yield* orders.append([{ orderId: "o-17", amount: 40 }])).offset;
 });
 // @filename: index.ts
 // ---cut---
@@ -143,9 +143,9 @@ import { Effect, Stream } from "effect";
 const program = Effect.gen(function* () {
   const drafts = yield* Drafts;
   const journal = yield* Journal;
-  yield* drafts.create({ draftId: "a" });
-  yield* journal.append({}, ["x"]);
-  return yield* journal.read({}).pipe(Stream.runCollect);
+  yield* drafts.at({ draftId: "a" }).create();
+  yield* journal.append(["x"]);
+  return yield* journal.read().pipe(Stream.runCollect);
 });
 const provided: Effect.Effect<unknown, unknown, never> = program.pipe(Effect.provide(layer));
 ```

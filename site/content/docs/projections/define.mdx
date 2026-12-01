@@ -17,16 +17,15 @@ import { Orders, OrderTotals } from "./streams.ts";
 
 export const orderTotals = Projection.emit({
   id: "order-totals",
-  params: {},
   inputs: { input: Orders },
   outputs: { totals: OrderTotals },
   commit: Commit.producer,
   emit: ({ item }) => ({ totals: [{ orderId: item.orderId, total: item.amount }] }),
 });
-export const orderTotalsProjection = orderTotals.at({});
+export const orderTotalsProjection = orderTotals.singleton;
 ```
 
-A declaration is inert. It reads and writes nothing. `orderTotals.at({})` binds the parameters and returns a bound projection, and a runner takes the bound projection. See [Run a projection](/docs/projections/run).
+A declaration is inert. It reads and writes nothing. `orderTotals.singleton` is the bound projection of a declaration without params. A declaration with params binds them with `at(params)`. A runner takes the bound projection. See [Run a projection](/docs/projections/run).
 
 | Field        | Value                                                                                                                                                                                                                          |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -159,7 +158,7 @@ const logOrders = Projection.process({
   inputs: { input: Orders },
   commit: Commit.atLeastOnce,
   process: Projection.each(({ item }, unit) => Effect.log(`${item.orderId} in ${unit.key}`)),
-}).at({});
+}).singleton;
 
 const token = Effect.gen(function* () {
   const store = yield* CheckpointStore;

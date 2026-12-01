@@ -38,7 +38,6 @@ class Orders extends Streamsy.state<Orders>()("Shop/Orders", "shop/:shopId/order
 }) {}
 
 class Customers extends Streamsy.state<Customers>()("Shop/Customers", "customers", {
-  params: {},
   collections: { customer: { schema: Customer, key: "customerId" } },
 }) {}
 
@@ -77,7 +76,6 @@ export class Orders extends Streamsy.state<Orders>()("Shop/Orders", "shop/:shopI
 }) {}
 
 export class Customers extends Streamsy.state<Customers>()("Shop/Customers", "customers", {
-  params: {},
   collections: { customer: { schema: Customer, key: "customerId" } },
 }) {}
 // @filename: index.ts
@@ -190,12 +188,10 @@ import { Streamsy } from "@streamsy/core";
 const Entry = Schema.Struct({ id: Schema.String, label: Schema.String });
 
 export class Products extends Streamsy.state<Products>()("Catalog/Products", "products", {
-  params: {},
   collections: { product: { schema: Entry, key: "id" } },
 }) {}
 
 export class Bundles extends Streamsy.state<Bundles>()("Catalog/Bundles", "bundles", {
-  params: {},
   collections: { bundle: { schema: Entry, key: "id" } },
 }) {}
 // @filename: index.ts

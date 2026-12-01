@@ -16,7 +16,6 @@ export class Events extends Streamsy.json<Events>()("Game/Events", "events/:seat
   schema: Schema.String,
 }) {}
 export class Scores extends Streamsy.json<Scores>()("Game/Scores", "scores", {
-  params: {},
   schema: Schema.Finite,
 }) {}
 export const game = Streamsy.group(Events, Scores);

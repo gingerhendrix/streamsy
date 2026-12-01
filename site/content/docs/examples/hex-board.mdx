@@ -93,8 +93,8 @@ const sqlite = (filename: string) =>
 // ...
 const seed = (events: readonly GameEvent[] = fullGame, cut = split) =>
   Effect.gen(function* () {
-    yield* (yield* GameEvents).create(params);
-    yield* (yield* GameEvents).append(params, nonEmpty(events.slice(0, cut)));
+    yield* (yield* GameEvents).at(params).create();
+    yield* (yield* GameEvents).at(params).append(nonEmpty(events.slice(0, cut)));
     expect((yield* Projection.run(board)).items).toBe(cut);
   });
 

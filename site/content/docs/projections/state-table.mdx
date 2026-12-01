@@ -228,7 +228,7 @@ const WorkspaceTable = StateTable.define(Workspace);
 const start = Layer.effectDiscard(
   Effect.gen(function* () {
     yield* StateTable.migrate;
-    yield* (yield* Workspace).create({ workspaceId: "main" });
+    yield* (yield* Workspace).at({ workspaceId: "main" }).create();
     yield* Projection.run(WorkspaceTable.at({ workspaceId: "main" }));
   }),
 );
@@ -325,10 +325,9 @@ const createIssue = (issue: { id: string; projectId: string; title: string }) =>
   Effect.gen(function* () {
     const workspace = yield* Workspace;
     const params = { workspaceId: "main" };
-    yield* workspace.append(
-      params,
-      DurableState.changes(Workspace, [DurableState.upsert("issue", issue)]),
-    );
+    yield* workspace
+      .at(params)
+      .append(DurableState.changes(Workspace, [DurableState.upsert("issue", issue)]));
   });
 
 // A read that must see the write that came before it.
@@ -355,7 +354,7 @@ const storage = BunStorage.layer(Streamsy.group(Workspace), {
 const start = Layer.effectDiscard(
   Effect.gen(function* () {
     yield* StateTable.migrate;
-    yield* (yield* Workspace).create({ workspaceId: "main" });
+    yield* (yield* Workspace).at({ workspaceId: "main" }).create();
     yield* Projection.run(WorkspaceTable.at({ workspaceId: "main" }));
   }),
 );

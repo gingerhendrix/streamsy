@@ -31,9 +31,9 @@ const storage = BunStorage.layer(shop, { client: { filename: "./data/shop.sqlite
 
 const program = Effect.gen(function* () {
   const orders = yield* Orders;
-  yield* orders.create({});
-  yield* orders.append({}, [{ orderId: "o-17", amount: 40 }]);
-  const { items } = yield* orders.collect({});
+  yield* orders.create();
+  yield* orders.append([{ orderId: "o-17", amount: 40 }]);
+  const { items } = yield* orders.collect();
   return items;
 });
 
@@ -103,7 +103,7 @@ const placeOrder = (orderId: string, amount: number, expectedOffset: Offset) =>
     return yield* owner.withTransaction(
       Effect.gen(function* () {
         yield* sql`INSERT INTO invoices (order_id, amount) VALUES (${orderId}, ${amount})`;
-        return yield* orders.append({}, [{ orderId, amount }], { expectedOffset });
+        return yield* orders.append([{ orderId, amount }], { expectedOffset });
       }),
     );
   }).pipe(Effect.catchTag("OffsetMismatch", () => Effect.succeed(undefined)));

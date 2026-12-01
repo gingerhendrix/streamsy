@@ -62,7 +62,7 @@ Snippet paths below are relative to `examples/command-stream`. `// ...` marks om
 
 ### Streams
 
-`Commands` holds typed `Request` items, while `CommandChanges` and `CommandFrontier` are [frontier streams](/docs/streams/frontier) tracking source offsets. All three declarations use empty `params: {}` because this example runs a single command queue.
+`Commands` holds typed `Request` items, while `CommandChanges` and `CommandFrontier` are [frontier streams](/docs/streams/frontier) tracking source offsets. None of the three declarations has params, because this example runs a single command queue.
 
 ```ts title="src/streams.ts"
 import { Schema } from "effect";
@@ -73,24 +73,19 @@ export const Request = Schema.Struct({ key: Schema.String, text: Schema.String }
 export type Request = typeof Request.Type;
 
 export class Commands extends Streamsy.json<Commands>()("Command/Requests", "commands", {
-  params: {},
   schema: Request,
 }) {}
 
 export class CommandChanges extends Streamsy.frontierStream<CommandChanges>()(
   "Command/Changes",
   "command-changes",
-  {
-    params: {},
-  },
+  {},
 ) {}
 
 export class CommandFrontier extends Streamsy.frontierStream<CommandFrontier>()(
   "Command/CommandFrontier",
   "command-accepted",
-  {
-    params: {},
-  },
+  {},
 ) {}
 ```
 
@@ -103,7 +98,6 @@ To guarantee that each caller key enters the command log at most once, the clien
 ```ts title="src/app.ts"
 const requested = Projection.fold({
   id: "requested-keys",
-  params: {},
   inputs: { commands: Commands },
   state: { schema: Schema.Array(Schema.String), initial: [] },
   fold: (keys, { item }) => Array.append(keys, item.key),
@@ -115,7 +109,7 @@ const requested = Projection.fold({
 ```ts title="src/app.ts"
 export const submit = (request: Request) =>
   Effect.gen(function* () {
-    const receipt = yield* Projection.decide(requested.at({}), {
+    const receipt = yield* Projection.decide(requested.singleton, {
       input: "commands",
       decide: ({ state }) =>
         Effect.succeed({
@@ -124,14 +118,10 @@ export const submit = (request: Request) =>
         }),
     });
 
-    yield* Streamsy.awaitFrontier(
-      CommandFrontier,
-      {},
-      {
-        stream: Commands.at({}).id,
-        offset: receipt.offset,
-      },
-    ).pipe(Effect.timeout("5 seconds"));
+    yield* Streamsy.awaitFrontier(yield* CommandFrontier, {
+      stream: Commands.singleton.id,
+      offset: receipt.offset,
+    }).pipe(Effect.timeout("5 seconds"));
 
     return receipt;
   });
@@ -149,7 +139,6 @@ The worker is a `Projection.process` declaration with `frontier: CommandFrontier
 ```ts title="src/app.ts"
 export const perform = Projection.process({
   id: "perform-commands",
-  params: {},
   inputs: { commands: Commands },
   frontier: CommandFrontier,
   commit: Commit.transaction,
@@ -172,7 +161,6 @@ Alongside `perform`, `commandChanges` publishes `Commands` progress to `CommandC
 ```ts title="src/app.ts"
 export const commandChanges = Projection.frontier({
   id: "command-changes",
-  params: {},
   input: Commands,
   output: CommandChanges,
 });
@@ -220,14 +208,14 @@ Finally, the flow creates the `results` table and all three streams before submi
 const flow = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`CREATE TABLE results (request_key TEXT PRIMARY KEY, result TEXT NOT NULL)`;
-  yield* (yield* Commands).create({});
-  yield* (yield* CommandChanges).create({});
-  yield* (yield* CommandFrontier).create({});
+  yield* (yield* Commands).create();
+  yield* (yield* CommandChanges).create();
+  yield* (yield* CommandFrontier).create();
   const first = yield* submit({ key: "caller-1/request-1", text: "hello" });
   const repeated = yield* submit({ key: "caller-1/request-1", text: "hello" });
   const results = yield* sql<{ request_key: string; result: string }>`SELECT * FROM results`;
-  const requests = (yield* (yield* Commands).collect({})).items;
-  const receipts = (yield* (yield* CommandFrontier).collect({})).items;
+  const requests = (yield* (yield* Commands).collect()).items;
+  const receipts = (yield* (yield* CommandFrontier).collect()).items;
   // ...
 });
 ```

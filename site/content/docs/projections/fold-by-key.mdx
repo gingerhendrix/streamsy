@@ -21,7 +21,6 @@ const AgentEvent = Schema.Struct({
 });
 
 class Catalog extends Streamsy.json<Catalog>()("Agents/Catalog", "agents/catalog", {
-  params: {},
   schema: Declared,
 }) {}
 
@@ -39,7 +38,6 @@ const StatusRow = Schema.Struct({
 });
 
 class Agents extends Streamsy.state<Agents>()("Agents/Agents", "agents", {
-  params: {},
   collections: {
     agent: { schema: AgentRow, key: "agentId" },
     status: { schema: StatusRow, key: "agentId" },
@@ -61,7 +59,6 @@ const foldStatus = (
 
 const agentDeclared = Projection.process({
   id: "agent-declared",
-  params: {},
   inputs: { catalog: Catalog },
   outputs: { agents: Agents },
   commit: Commit.transaction,

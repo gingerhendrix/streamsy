@@ -104,23 +104,21 @@ const mutate = <A, E>(
   attempt: (state: WorkspaceState) => Effect.Effect<Mutation<A>, E>,
 ) =>
   workspaces
-    .decide(
-      { workspaceId },
-      {
-        initial: () => new MaterializedState(),
-        fold,
-        // Each change records the head it was validated against as its source
-        // offset; the same offset is the append's `expectedOffset`. A domain
-        // failure is an answer at that head, so it appends nothing.
-        decide: (state, { offset }) =>
-          Effect.map(Effect.result(attempt(view(state))), (answer) => ({
-            value: answer,
-            items: Result.isSuccess(answer)
-              ? workspaceEvents(workspaceId, offset, [answer.success.change])
-              : [],
-          })),
-      },
-    )
+    .at({ workspaceId })
+    .decide({
+      initial: () => new MaterializedState(),
+      fold,
+      // Each change records the head it was validated against as its source
+      // offset; the same offset is the append's `expectedOffset`. A domain
+      // failure is an answer at that head, so it appends nothing.
+      decide: (state, { offset }) =>
+        Effect.map(Effect.result(attempt(view(state))), (answer) => ({
+          value: answer,
+          items: Result.isSuccess(answer)
+            ? workspaceEvents(workspaceId, offset, [answer.success.change])
+            : [],
+        })),
+    })
     .pipe(
       Effect.catchTag("OffsetMismatch", () => Effect.fail(new WriteConflict({ workspaceId }))),
       Effect.catchTag(

@@ -31,8 +31,10 @@ import { same } from "./reference-check.ts";
 declare function mount<P, A, K, RD, RE, const Path extends `/${string}`>(
   declaration: {
     readonly paramSchema: StreamRoute.PathSchema<P>;
-    readonly at: (params: P) => Streamsy.Address<A, K, RD, RE>;
-  },
+  } & (
+    | { readonly singleton: Streamsy.Address<A, K, RD, RE> }
+    | { readonly at: (params: P) => Streamsy.Address<A, K, RD, RE> }
+  ),
   path: Path & ExactPath<Path, NoInfer<P>>,
   options?: Serve.ReadOptions,
 ): Layer.Layer<

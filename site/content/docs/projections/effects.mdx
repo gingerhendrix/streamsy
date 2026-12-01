@@ -45,13 +45,13 @@ export const snoozeWake = Projection.process({
   process: (_batch, unit) =>
     Effect.gen(function* () {
       const snoozes = yield* Snoozes;
-      const current = (yield* snoozes.collect(unit.params)).items.at(-1);
+      const current = (yield* snoozes.at(unit.params).collect()).items.at(-1);
       if (current === undefined || current.until === null) return;
       if (current.until > (yield* Clock.currentTimeMillis)) {
         return Projection.wakeAt(current.until);
       }
       yield* (yield* Delivery).wake(unit.key, current.token);
-      yield* snoozes.append(unit.params, [{ token: current.token, until: null }]);
+      yield* snoozes.at(unit.params).append([{ token: current.token, until: null }]);
     }),
 });
 ```
@@ -78,19 +78,17 @@ import { Streamsy } from "@streamsy/core";
 import { Commit, Projection } from "@streamsy/projection";
 
 class Continue extends Streamsy.json<Continue>()("Effects/Continue", "continue", {
-  params: {},
   schema: Schema.Literals(["continue", "confirm"]),
 }) {}
 
 export const continueConfirm = Projection.process({
   id: "continue-confirm",
-  params: {},
   inputs: { input: Continue },
   commit: Commit.atLeastOnce,
   process: (batch, unit) =>
     Effect.gen(function* () {
       if (batch.input.items.includes("continue")) {
-        yield* (yield* Continue).append({}, ["confirm"]);
+        yield* (yield* Continue).append(["confirm"]);
       }
       if (Option.isSome(unit.due)) return;
       return Projection.wakeAt((yield* Clock.currentTimeMillis) + 1_000);
