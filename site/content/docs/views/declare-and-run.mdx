@@ -108,7 +108,7 @@ Run a circuit using the standard `@streamsy/projection` runners:
 
 Follow the [one-writer rule](/docs/projections/checkpoints#one-writer): never call `Projection.run` or `Projection.follow` on a binding that is already attached. For read-your-writes against an attached circuit, wait with `registry.awaitOffset` ([Observe attached runners](/docs/projections/run#observe-attached-runners)).
 
-In the first unit of a binding, the circuit uses `Commit.transaction` to create each non-routed generation output and verify that it starts empty and open. Every declared output must live on the same storage owner as the checkpoint and `Transaction`. Input streams do not need an input `StateTable`.
+In the first unit of a binding, the circuit uses `Commit.transaction` to create each non-routed generation output and verify that it starts empty and open. Every declared output must live on the host's `StorageOwner`, which also holds the checkpoint. An output on another owner is a defect: `Projection.attach` dies at layer build, and a direct `Projection.run` dies in the call. Input streams do not need an input `StateTable`.
 
 ### Parameter rule for `Projection.attach`
 
@@ -123,16 +123,16 @@ When a circuit joins a shared/global stream or adds a binding-only parameter:
 
 ## Choose a storage host
 
-Every circuit host provides `CheckpointStore.layer`, `Transaction.layer`, and a `ViewBackend` layer over the storage owner. SQL hosts also call `View.migrate(sql)` at startup and can index circuit outputs with `StateTable` (`StateTableBackend.layerSql` + `StateTable.migrate(sql)`).
+A circuit needs only the storage Layer. Its `StorageOwner` runs the circuit's `Commit.transaction`, holds its checkpoints, and chooses where the operator state lives. SQL hosts also run `View.migrate` at startup, for example with `Layer.effectDiscard(View.migrate)` over the storage Layer. On a memory host `View.migrate` does nothing. A host can index circuit outputs with `StateTable` on the same owner (run `StateTable.migrate` too on SQL).
 
-| Host                                             | Storage layer                            | Views backend             | Notes                                                                                                |
-| ------------------------------------------------ | ---------------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------- |
-| [SQLite](/docs/storage/sqlite)                   | `BunStorage` or `SqlStorage`             | `ViewBackend.layerSql`    | Local SQLite file on Bun, Node, or Deno; supports `StateTable` on the same owner                     |
-| [Durable Objects](/docs/storage/durable-objects) | `DurableObjectStorage`                   | `ViewBackend.layerSql`    | Cloudflare Durable Object SQLite; supports `StateTable` and `ProjectionWakeup` on the same owner     |
-| [Postgres](/docs/storage/postgres)               | `SqlStorage` with `@effect/sql-pg`       | `ViewBackend.layerSql`    | Shared server database; supports `StateTable` with `StateTableBackend.layerSql`                      |
-| [MySQL](/docs/storage/mysql)                     | `SqlStorage` with `@effect/sql-mysql2`   | `ViewBackend.layerSql`    | Requires MySQL 8.0.17+ and `READ COMMITTED`; supports `StateTable` with `StateTableBackend.layerSql` |
-| [Memory](/docs/storage/memory)                   | `MemoryStorage`                          | `ViewBackend.layerMemory` | Heap-only, no migration; supports `StateTable` with `StateTableBackend.layerMemory`                  |
-| [Live snapshots](/docs/sync/live)                | Private heap host created by `View.live` | Managed internally        | Reads committed snapshots directly without output streams                                            |
+| Host                                             | Storage layer                            | Operator state                         | Notes                                                                                            |
+| ------------------------------------------------ | ---------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| [SQLite](/docs/storage/sqlite)                   | `BunStorage` or `SqlStorage`             | SQL tables that `View.migrate` creates | Local SQLite file on Bun, Node, or Deno; supports `StateTable` on the same owner                 |
+| [Durable Objects](/docs/storage/durable-objects) | `DurableObjectStorage`                   | SQL tables that `View.migrate` creates | Cloudflare Durable Object SQLite; supports `StateTable` and `ProjectionWakeup` on the same owner |
+| [Postgres](/docs/storage/postgres)               | `SqlStorage` with `@effect/sql-pg`       | SQL tables that `View.migrate` creates | Shared server database; supports `StateTable` on the same owner                                  |
+| [MySQL](/docs/storage/mysql)                     | `SqlStorage` with `@effect/sql-mysql2`   | SQL tables that `View.migrate` creates | Requires MySQL 8.0.17+ and `READ COMMITTED`; supports `StateTable` on the same owner             |
+| [Memory](/docs/storage/memory)                   | `MemoryStorage`                          | The memory owner's heap                | Heap-only, no migration; supports `StateTable` on the same owner                                 |
+| [Live snapshots](/docs/sync/live)                | Private heap host created by `View.live` | Managed internally                     | Reads committed snapshots directly without output streams                                        |
 
 ## Next steps
 

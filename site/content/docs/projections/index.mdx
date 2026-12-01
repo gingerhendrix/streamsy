@@ -83,7 +83,7 @@ export const minimal = Effect.gen(function* () {
 
 `Projection.emit` declares the projection, `.at({})` binds it, and `Projection.run` runs passes until the input is caught up. `limit: 10` caps the run at 10 units. A single unit reads `[1, 2, 3]` and appends `[2, 4, 6]` to `doubled` in the same transaction as the checkpoint. The run returns `status: "caught-up"`, `units: 1`, and `items: 3`.
 
-`Commit.transaction` needs a memory or SQL storage Layer with `CheckpointStore.layer` and `Transaction.layer`. See [Layers](/docs/projections/checkpoints#layers). The source is `packages/projection/src/examples/minimal.ts`, and a test in `packages/projection/test/run.test.ts` runs it on SQLite.
+`Commit.transaction` needs only a memory or SQL storage Layer, such as `MemoryStorage.layer` or `BunStorage.layer`. See [Layers](/docs/projections/checkpoints#layers). The source is `packages/projection/src/examples/minimal.ts`, and a test in `packages/projection/test/run.test.ts` runs it on SQLite.
 
 ## Fact streams and state streams
 

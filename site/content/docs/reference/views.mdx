@@ -1,17 +1,10 @@
 ---
 title: "@streamsy/views"
-description: Reference for every public export of @streamsy/views, including View, Relation, TypedExpression, ViewBackend, faults, and types.
+description: Reference for every public export of @streamsy/views, including View, Relation, TypedExpression, faults, and types.
 ---
 
 ```ts
-import {
-  PlanChanged,
-  PlanCheckFailed,
-  View,
-  ViewBackend,
-  ViewDataFault,
-  ViewFault,
-} from "@streamsy/views";
+import { PlanChanged, PlanCheckFailed, View, ViewDataFault, ViewFault } from "@streamsy/views";
 import type {
   BooleanExpression,
   CircuitBinding,
@@ -42,7 +35,6 @@ Install with `bun add @streamsy/views @streamsy/projection @streamsy/core effect
 | Export                     | Kind                         | Purpose                                                                                              |
 | -------------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------------- |
 | `View`                     | Namespace                    | Relation builders, routing, aggregates, expressions, and circuit entry points                        |
-| `ViewBackend`              | Service                      | Host-selected operator storage                                                                       |
 | `LiveReader`               | Type                         | Scoped reader returned by `View.live`'s `at(params)`                                                 |
 | `LiveSnapshot`             | Type                         | Committed rows and input offsets with initial catch-up status                                        |
 | `LocalHost`                | Type                         | Scoped memory host that provides a transaction for local circuits                                    |
@@ -79,7 +71,7 @@ Install with `bun add @streamsy/views @streamsy/projection @streamsy/core effect
 | `View.live`               | Function | Compile named views for a scoped heap reader                                         |
 | `View.local`              | Function | Compile named views for direct updates on a memory host                              |
 | `View.localHost`          | Effect   | Acquire a fresh memory host in an Effect scope                                       |
-| `View.migrate`            | Function | Create operator tables on SQLite, Postgres, or MySQL                                 |
+| `View.migrate`            | Effect   | Create operator tables on a SQLite, Postgres, or MySQL storage owner                 |
 | `View.count`              | Function | Count rows in a `groupBy` group                                                      |
 | `View.sum`                | Function | Sum a numeric expression in a `groupBy` group                                        |
 | `View.min`                | Function | Minimum ordered (`number \| string`) expression in a `groupBy` group                 |
@@ -235,18 +227,17 @@ A `LocalInputChange` contains `state`, `collection`, `kind`, and a string `key`.
 ```ts
 // ---cut-start---
 import type { Effect } from "effect";
-import type { SqlClient, SqlError } from "effect/sql";
+import type { SqlError } from "effect/sql";
+import type { StorageOwner } from "@streamsy/core";
 import { View, type ViewFault } from "@streamsy/views";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare const migrate: (
-  sql: SqlClient.SqlClient,
-) => Effect.Effect<void, ViewFault | SqlError.SqlError>;
+declare const migrate: Effect.Effect<void, SqlError.SqlError | ViewFault, StorageOwner>;
 // ---cut-after---
 same<typeof migrate, typeof View.migrate>(true);
 ```
 
-Creates `streamsy_view_integrals`, `streamsy_view_arrangements`, `streamsy_view_accumulators`, `streamsy_view_key_owners`, and `streamsy_view_circuits` if they do not exist. On Postgres and MySQL it also creates and checks `streamsy_view_layout`. An unsupported SQL dialect fails with `ViewFault`. See the migration rules for [SQLite](/docs/storage/sqlite#migrations), [Postgres](/docs/storage/postgres#migrations-and-stored-state), and [MySQL](/docs/storage/mysql#migrations-and-stored-state).
+`migrate` is an Effect, not a function. Run it at host start with `yield* View.migrate` or `Layer.effectDiscard(View.migrate)` over the storage Layer. On a SQL storage owner, it creates `streamsy_view_integrals`, `streamsy_view_arrangements`, `streamsy_view_accumulators`, `streamsy_view_key_owners`, and `streamsy_view_circuits` on the owner's client if they do not exist. On a memory owner it does nothing. On Postgres and MySQL it also creates and checks `streamsy_view_layout`. An unsupported SQL dialect fails with `ViewFault`. See the migration rules for [SQLite](/docs/storage/sqlite#migrations), [Postgres](/docs/storage/postgres#migrations-and-stored-state), and [MySQL](/docs/storage/mysql#migrations-and-stored-state).
 
 ### Aggregates
 
@@ -398,18 +389,18 @@ Methods available on `TypedExpression<T>` depend on `T`:
 | Optional      | `undefined` is assignable to `T`              | `isPresent()`, `unwrap()`, `orElse(fallback)`                                                                       |
 | Object fields | `Exclude<T, undefined>` is an object          | Property access `expr.prop` for each field, propagating optionality; use `View.field` when a name overlaps a method |
 
-## `ViewBackend`
+## Operator storage
 
-`ViewBackend` is an opaque Effect service. Supply it through a layer.
+Circuits keep their operator state on the host's `StorageOwner`. No other service chooses where it lives.
 
-| Layer                     | Provides      | Requires              | Layer error                            |
-| ------------------------- | ------------- | --------------------- | -------------------------------------- |
-| `ViewBackend.layerSql`    | `ViewBackend` | `SqlClient.SqlClient` | `ViewFault` for an unsupported dialect |
-| `ViewBackend.layerMemory` | `ViewBackend` | `CommitBoundary`      | `never`                                |
+| Storage owner                                                | Operator state                                                      |
+| ------------------------------------------------------------ | ------------------------------------------------------------------- |
+| A SQL host, such as `BunStorage.layer` or `SqlStorage.layer` | The tables that `View.migrate` creates, on the owner's `SqlClient`  |
+| `MemoryStorage.layer`                                        | The heap of the memory owner, shared by every circuit on that owner |
 
-`layerSql` uses the storage owner's `SqlClient`. Run `View.migrate` with that client before running the circuit. If the transaction for that client is absent, the fault message is `The Views SQL client is outside the storage owner's transaction`.
+On SQL, run `View.migrate` before running the circuit. If the transaction for the owner's client is absent, the fault message is `The Views SQL client is outside the storage owner's transaction`.
 
-`layerMemory` requires an active memory owner transaction on the running fiber when the circuit uses the store. If the transaction is absent or belongs to another owner, the fault message is `Views memory state requires the active memory owner transaction on this fiber`.
+On memory, the circuit requires an active memory owner transaction on the running fiber when it uses the store. If the transaction is absent or belongs to another owner, the fault message is `Views memory state requires the active memory owner transaction on this fiber`.
 
 For either transaction check, a circuit unit fails with a non-retryable `ViewFault`. During `Projection.forget` or `Projection.retire`, the same check fails cleanup with a `ProjectionFault` with phase `checkpoint` and reason `UnsupportedComposition`. The cleanup fault keeps the same message.
 
@@ -634,4 +625,4 @@ same<CircuitError, ExportedCircuitError>(true);
 
 ### `CircuitBinding` and `CircuitDeclaration`
 
-`CircuitDeclaration<C, V, O, HE, HR>` extends `@streamsy/projection`'s `Declaration<C, CircuitBinding<V, O>, HE, HR>`. Calling `declaration.at(params)` returns a `CircuitBinding<V, O>` that `Projection.pass`, `Projection.run`, `Projection.follow`, and `Projection.forget` accept. `Projection.attach`, `ProjectionWakeup.attach`, and `Projection.retire` accept the `CircuitDeclaration`. The binding uses `Commit.TransactionCommit<void | WakeAt, CheckpointStore | Transaction | ViewBackend>`. Its handler requires `ViewBackend` and the output State services.
+`CircuitDeclaration<C, V, O, HE, HR>` extends `@streamsy/projection`'s `Declaration<C, CircuitBinding<V, O>, HE, HR>`. Calling `declaration.at(params)` returns a `CircuitBinding<V, O>` that `Projection.pass`, `Projection.run`, `Projection.follow`, and `Projection.forget` accept. `Projection.attach`, `ProjectionWakeup.attach`, and `Projection.retire` accept the `CircuitDeclaration`. The binding uses `Commit.TransactionCommit<void | WakeAt, StorageOwner>`. Its handler requires `StorageOwner` and the output State services.

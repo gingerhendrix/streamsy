@@ -794,7 +794,7 @@ same<Flat<Shown[3]>, Flat<Real[3]>>(true);
 
 `process` declares a projection that runs an effect for each unit. The runner calls the `process` handler once for each unit, with one [`Slice`](/docs/reference/projection/units#slice) for each input. The projection keeps no state. To handle one entry at a time, wrap the handler with [`Projection.each`](/docs/reference/projection/runners#projectioneach).
 
-- `commit` is required. `Commit.transaction` runs `process` in the checkpoint owner’s transaction. `Commit.atLeastOnce` runs it at least once.
+- `commit` is required. `Commit.transaction` runs `process` in the transaction of the host’s `StorageOwner`. `Commit.atLeastOnce` runs it at least once.
 - `prepare` is optional with `Commit.transaction`, including a compensation wrapper. An unsupported commit throws `RangeError` with `prepare requires Commit.transaction`.
 - The commit runs `prepare` before it opens the transaction, and passes its result to `process` as `context.prepared`. A retry of the unit runs `prepare` again.
 - `outputs` is optional. It names the streams that the handler appends to, by name, with the same param rule as `inputs`. `Commit.transaction` accepts it. A transaction commit wrapped with `Commit.withCompensation` is a type error with `outputs`. The Commit checks every output before the handler runs. `prepare` and `process` get the bound addresses as `context.outputs`. The handler writes the outputs. A routed output requires a transaction commit. The runtime message is `Routed outputs require Commit.transaction`. See [Declared outputs](/docs/projections/process#declared-outputs).
@@ -1138,7 +1138,7 @@ same<Flat<ReturnType<Shown>>, Flat<ReturnType<Real>>>(true);
 
 - `outputs` names the output streams. Each entry can be a stream declaration, a fixed address, or a declaration wrapped with `Projection.perGeneration`. Each output must be a JSON or State stream.
 - The `Emits` object holds the handler's items for each output name. For a name that `outputs` does not declare, the compiler reports an error on `undeclaredOutput`.
-- `commit` is required. `Commit.producer` appends each output with its own producer position. `Commit.transaction` appends in the checkpoint owner’s transaction.
+- `commit` is required. `Commit.producer` appends each output with its own producer position. `Commit.transaction` appends in the transaction of the host’s `StorageOwner`.
 - `frontier: true` adds [frontier rows](/docs/projections/outputs#frontier-rows) after the handler's rows in the same append. It requires at least one fixed State output with a frontier collection and an output-writing Commit.
 - `at` throws a `RangeError` when two outputs name the same stream, when an output names an input stream, or when an output is not a JSON or State stream.
 - When the value of an output name is not an array, or a change names a collection that the output does not declare, the unit dies with a `RangeError`. A change whose value does not encode fails with a `ProjectionFault` with phase `process` and reason `EncodeFault`.

@@ -1,6 +1,6 @@
 ---
 title: Protocol
-description: Reference for the @streamsy/core/protocol entry point. It gives the generic protocol reader and writer, the Layer that builds them over Storage, and the raw HTTP route.
+description: Reference for the @streamsy/core/protocol entry point. It gives the generic protocol reader and writer, the Layer that builds them over a StorageOwner, and the raw HTTP route.
 ---
 
 ```ts
@@ -12,7 +12,7 @@ import {
   type Reader,
   type Writer,
 } from "@streamsy/core/protocol";
-import type { Storage, StorageFault, StreamId, StreamsFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, StreamId, StreamsFault, Streamsy } from "@streamsy/core";
 import type { Effect, Layer } from "effect";
 import type { HttpRouter } from "effect/http";
 ```
@@ -28,18 +28,18 @@ This entry point also exports the `Streams` and `StreamRoute` namespaces. They a
 ```ts
 // ---cut-start---
 import type { Layer } from "effect";
-import type { Storage } from "@streamsy/core";
+import type { StorageOwner } from "@streamsy/core";
 import { Protocol, StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare function layer(
   options?: Protocol.ProtocolOptions,
-): Layer.Layer<StreamsReader | StreamsWriter, never, Storage>;
+): Layer.Layer<StreamsReader | StreamsWriter, never, StorageOwner>;
 // ---cut-after---
 same<typeof layer, typeof Protocol.layer>(true);
 ```
 
-`layer` returns a Layer that builds the protocol reader and writer over the `Storage` service. It implements the Durable Streams rules on top of the store: offsets, expiry, closed streams, forks, and producer fencing. Provide a [`Storage`](/docs/reference/core/storage#storage) Layer to it.
+`layer` returns a Layer that builds the protocol reader and writer over the `StorageOwner` service. It implements the Durable Streams rules on top of the store: offsets, expiry, closed streams, forks, and producer fencing. Provide a [`StorageOwner`](/docs/reference/core/storage#storageowner) Layer to it.
 
 Building the Layer dies with a `RangeError` when `longPollTimeoutMs` is not a positive finite number, or when `readLimit` is not a positive safe integer.
 
@@ -97,18 +97,18 @@ import { shop } from "./streams.ts";
 const storage = Protocol.bind(MemoryStorage.layerProtocol(), shop);
 ```
 
-`bind` throws a `RangeError` for the same groups as [`Streamsy.group`](/docs/reference/core/streamsy#streamsygroup), for example when two classes have the same name. When `graph` also provides `Storage`, that store must be the one under the reader and writer. Otherwise building the Layer dies with a `RangeError`.
+`bind` throws a `RangeError` for the same groups as [`Streamsy.group`](/docs/reference/core/streamsy#streamsygroup), for example when two classes have the same name. When `graph` also provides a `StorageOwner`, each stream service has that owner's [`id`](/docs/reference/core/storage#ownerid) in its `owner` field. Otherwise each build of the Layer gives the services a fresh `remote:` id.
 
 ### `Protocol.expireDue`
 
 ```ts
 // ---cut-start---
 import type { Effect } from "effect";
-import type { Storage, StorageFault } from "@streamsy/core";
+import type { StorageFault, StorageOwner } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare const expireDue: () => Effect.Effect<void, StorageFault, Storage>;
+declare const expireDue: () => Effect.Effect<void, StorageFault, StorageOwner>;
 // ---cut-after---
 same<typeof expireDue, typeof Protocol.expireDue>(true);
 ```

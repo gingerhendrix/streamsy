@@ -1,11 +1,11 @@
 ---
 title: Write a storage adapter
-description: Implement the Storage service for a new backend, bind streams to it, and check it with the contract tests and the protocol conformance suite.
+description: Implement the storage contract for a new backend, build its StorageOwner, bind streams to it, and check it with the contract tests and the protocol conformance suite.
 ---
 
-`Storage` is a single Effect service. An adapter that implements it and passes the contract tests is a backend for the stream services, the protocol routes, and the remote client.
+A storage adapter implements `StorageShape` and provides it in one Effect service, `StorageOwner`. An adapter that passes the contract tests is a backend for the stream services, the protocol routes, and the remote client.
 
-The protocol, HTTP, forks, expiry, and producer fencing run above `Storage`. An adapter stores records and messages, applies mutations in order, and signals changes. To provide projection checkpoints and SQL transactions too, the adapter needs the services in [Commit boundary](#commit-boundary).
+The protocol, HTTP, forks, expiry, and producer fencing run above the owner's `StorageShape`. An adapter stores records and messages, applies mutations in order, and signals changes. To provide projection checkpoints and transactions too, the owner needs the parts in [Storage owner](#storage-owner).
 
 ## The contract
 
@@ -13,7 +13,8 @@ The protocol, HTTP, forks, expiry, and producer fencing run above `Storage`. An 
 // @filename: adapter.ts
 // ---cut---
 import { Effect, Layer, Option, Stream } from "effect";
-import { Storage, type StorageShape } from "@streamsy/core";
+import { StorageOwner, type StorageShape } from "@streamsy/core";
+import { buildStorageOwner, OwnerBackend } from "@streamsy/core/internal";
 
 const adapter: StorageShape = {
   capabilities: { fork: "none", atomicScope: "stream", wake: "poll", expiryIndex: "lazy" },
@@ -26,8 +27,39 @@ const adapter: StorageShape = {
   nextExpiry: Effect.succeed(Option.none()),
 };
 
-export const layer = Layer.succeed(Storage, adapter);
+// This adapter supports no projections, so its other parts die when used.
+const unsupported = () => Effect.die("not implemented");
+
+export const layer = Layer.effect(
+  StorageOwner,
+  Effect.sync(() =>
+    buildStorageOwner({
+      label: "my-adapter",
+      storage: adapter,
+      records: { read: unsupported, list: unsupported, write: unsupported, remove: unsupported },
+      hooks: { beforeCommit: unsupported },
+      marks: {
+        mark: unsupported,
+        nextDue: unsupported,
+        summary: unsupported,
+        due: unsupported,
+        read: unsupported,
+        clear: unsupported,
+        sleep: unsupported,
+        remove: unsupported,
+        fail: unsupported,
+        retry: unsupported,
+        resume: unsupported,
+        failed: unsupported,
+      },
+      backend: OwnerBackend.Memory({ enlist: unsupported }),
+      withTransaction: (body) => body,
+    }),
+  ),
+);
 ```
+
+`adapter` is the `StorageShape`. `layer` builds a `StorageOwner` from it with `buildStorageOwner` from `@streamsy/core/internal`. Each build of `layer` is a new owner with a new id.
 
 | Member                     | Returns                                                                               |
 | -------------------------- | ------------------------------------------------------------------------------------- |
@@ -58,11 +90,11 @@ import { shop } from "./streams.ts";
 export const shopStorage = Protocol.bind(Protocol.layer().pipe(Layer.provideMerge(layer)), shop);
 ```
 
-`shopStorage` provides the stream services of `shop`, as `MemoryStorage.layer(shop)` does.
+`shopStorage` provides the stream services of `shop`, as `MemoryStorage.layer(shop)` does. A host Layer also provides its owner, for projections, state tables, and views. Pipe `shopStorage` through `Layer.provideMerge(layer)` to do the same.
 
 ### Protocol tier
 
-`Protocol.layer(options)` from `@streamsy/core/protocol` is the protocol tier. It provides `StreamsReader` and `StreamsWriter` over `Storage`. These read and write any stream id with no codec and no stream class. `Protocol.bind(graph, group)` then gives one typed service for each stream in the group. Each shipped storage Layer is built this way, and each storage module also exports `layerProtocol(options)` for the generic pair alone. See [Protocol](/docs/reference/core/protocol).
+`Protocol.layer(options)` from `@streamsy/core/protocol` is the protocol tier. It provides `StreamsReader` and `StreamsWriter` over a `StorageOwner`. These read and write any stream id with no codec and no stream class. `Protocol.bind(graph, group)` then gives one typed service for each stream in the group. Each shipped storage Layer is built this way, and each storage module also exports `layerProtocol(options)` for the generic pair alone. See [Protocol](/docs/reference/core/protocol).
 
 ## Capabilities
 
@@ -115,19 +147,27 @@ A `chain` adapter stores the source id and fork offset, so a child read can join
 
 An `indexed` adapter stores each deadline. An expiry delete carries the deadline it saw. After `expiry-mismatch`, the next `nextExpiry` must move past that deadline.
 
-## Commit boundary
+## Storage owner
 
-To offer `CommitBoundary.withTransaction`, an adapter needs one transaction owner, a way for `mutate` to join it, and wakes that publish after the outer commit. `CommitBoundary` comes from `@streamsy/core`.
+An adapter's Layer provides one `StorageOwner`, and `Protocol.layer` over it gives the streams. `buildStorageOwner` from `@streamsy/core/internal` is the one constructor of an owner. Each call is a new owner with a new id, prefixed with `label`. It takes these parts:
 
-Projections need more services from the same owner. Each comes from `@streamsy/core/internal` and joins a surrounding `withTransaction`:
+| Part              | Used by                                                             | Does                                                                                                |
+| ----------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `storage`         | The protocol                                                        | The `StorageShape` of the adapter                                                                   |
+| `withTransaction` | `StorageOwner.withTransaction`, `Commit.transaction`                | Runs a body in the owner's transaction. `mutate` joins it, and wakes publish after the outer commit |
+| `records`         | `Commit.transaction`, `CheckpointStore.layer`                       | Reads, lists, writes, and removes encoded strings by key                                            |
+| `hooks`           | Durable attached projections                                        | Runs a hook at the end of each owned transaction, before it commits                                 |
+| `marks`           | `Projection.attach` with `durable: true`, `ProjectionWakeup.attach` | Keeps the pending mark of each binding with work                                                    |
+| `backend`         | `StateTable`, Views                                                 | Says where Streamsy packages keep their own state. See below                                        |
 
-| Service           | Used by                                                             | Does                                                                |
-| ----------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `OwnerRecords`    | `CheckpointStore.layer`                                             | Reads, writes, and removes encoded strings by key                   |
-| `CommitHooks`     | Durable attached projections                                        | Runs a hook at the end of each owned transaction, before it commits |
-| `ProjectionMarks` | `Projection.attach` with `durable: true`, `ProjectionWakeup.attach` | Keeps the pending mark of each binding with work                    |
+`records`, `hooks`, and `marks` join a surrounding `withTransaction`. Their types, `OwnerRecordsApi`, `CommitHooksApi`, and `ProjectionMarksApi`, come from `@streamsy/core/internal`. See [Types with no exported name](/docs/reference/core/memory-storage#types-with-no-exported-name). A SQL owner maps each `SqlError` of its transaction to a `StorageFault`.
 
-An adapter that supports projections provides all four services from its storage Layer.
+`backend` is an `OwnerBackend`:
+
+- `OwnerBackend.Sql({ client })`: Streamsy packages put their tables on this `SqlClient`, in the owner's transaction.
+- `OwnerBackend.Memory({ enlist })`: Streamsy packages keep their state in the heap of the owner, and join the owner's transaction open on this fiber with `enlist`. `enlist` fails with `MemoryEnlistFault` outside it.
+
+Streamsy packages read the parts with `ownerParts(owner)` from `@streamsy/core/internal`. It returns `storage`, `records`, `hooks`, `marks`, `backend`, and `slot`, and dies with a `TypeError` for an owner that `buildStorageOwner` did not build. `slot(key)` returns one value per owner for an `OwnerSlot` key. In tests, `decorateOwner(owner, patch)` replaces some parts and keeps the id, the backend, and the slots of the owner.
 
 ## Contract tests
 
@@ -145,13 +185,13 @@ StorageContract.run({
 });
 ```
 
-Run it under Bun with Vitest. The kit builds a new Layer for each case, gives a `TestClock`, and skips the cases that `expected` rules out. Set `ownerRecords: true` when the Layer also provides `CommitBoundary`, `OwnerRecords`, `CommitHooks`, and `ProjectionMarks`. The records cases then check that records, marks, and stream writes commit and roll back together.
+Run it under Bun with Vitest. The kit builds a new Layer for each case, gives a `TestClock`, and skips the cases that `expected` rules out. Set `ownerRecords: true` when the owner implements its transaction, records, hooks, and marks. The records cases then check that records, marks, and stream writes commit and roll back together.
 
 Then serve `Http.routes(Streamsy.group(Streamsy.Wildcard), { access: "full" })` over the adapter, and run the upstream [server conformance suite](https://durablestreams.com/building-a-server) against it. That suite checks the HTTP behavior that clients see.
 
 ### What the tests establish
 
-The contract tests check the `Storage` members against the capabilities that `expected` declares. With `ownerRecords: true`, they also check that owner records and projection marks share the transaction of stream writes. They do not check a SQL `Transaction` for `Commit.transaction`, the behavior of several processes on one database, or performance. Test those against your backend yourself.
+The contract tests check the `StorageShape` members against the capabilities that `expected` declares. With `ownerRecords: true`, they also check that owner records and projection marks share the transaction of stream writes. They do not check `Commit.transaction` with application SQL, the behavior of several processes on one database, or performance. Test those against your backend yourself.
 
 ## Shipped adapters
 
@@ -164,4 +204,4 @@ The contract tests check the `Storage` members against the capabilities that `ex
 
 ## Projection storage
 
-A custom checkpoint Layer can implement `EncodedStore` and call `fromStore` from `@streamsy/projection/checkpoint`. The record holds the encoded state and offsets. `Commit.transaction` also needs a SQL `Transaction`, which no storage capability provides. See [Custom Commits](/docs/projections/commits#custom-commits) and [`CheckpointStore`](/docs/reference/projection/checkpoint-store).
+A custom checkpoint Layer can implement `EncodedStore` and call `fromStore` from `@streamsy/projection/checkpoint`. The record holds the encoded state and offsets. `Commit.transaction` needs no checkpoint Layer: it reads and writes its checkpoint through the records of the `StorageOwner`, in the owner's transaction. See [Custom Commits](/docs/projections/commits#custom-commits) and [`CheckpointStore`](/docs/reference/projection/checkpoint-store).

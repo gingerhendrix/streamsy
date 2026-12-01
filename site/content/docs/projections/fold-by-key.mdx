@@ -97,7 +97,7 @@ const attached = Layer.mergeAll(
 
 Each fold writes one collection, so the two projections can share the stream. See [One writer per collection](#one-writer-per-collection). `agentStatus` has a binding for each agent. Its output takes no params, so every binding writes the same `Agents` stream.
 
-Run the table once at host start, before the folds attach, so that no fold unit applies a long history in its `sync`. See [Start order](/docs/projections/state-table#start-order). The output must sit on the storage of the `Transaction` service, beside its table. The host provides the table's `StateTableBackend`: `layerSql` on a SQL host, or `layerMemory` on a `MemoryStorage` host. The output address comes from the unit's params, with the usual rule that each output takes a subset of the projection params.
+Run the table once at host start, before the folds attach, so that no fold unit applies a long history in its `sync`. See [Start order](/docs/projections/state-table#start-order). The output must sit on the host's `StorageOwner`, beside its table. That owner also holds the table's rows: SQL tables on a SQL host, or the heap on a `MemoryStorage` host. The output address comes from the unit's params, with the usual rule that each output takes a subset of the projection params.
 
 ## Spec
 

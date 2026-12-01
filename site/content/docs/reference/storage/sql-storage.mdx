@@ -5,16 +5,16 @@ description: Reference for the SqlStorage namespace in @streamsy/storage. It kee
 
 ```ts
 import { SqlStorage } from "@streamsy/storage";
-import type { CommitBoundary, Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import type { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import type { Effect, Layer, Scope } from "effect";
 import type { Reactivity } from "effect/reactivity";
 import type { SqlClient } from "effect/sql";
 ```
 
-`SqlStorage` keeps streams in a SQL database through a `SqlClient` that you provide. The root entry point imports no SQL driver, so add the driver that you use. See [SQLite on Node and Deno](/docs/storage/sqlite#sqlite-on-node-and-deno).
+`SqlStorage` keeps streams in a SQL database through a `SqlClient` that the Layer builds from your driver. The root entry point imports no SQL driver, so add the driver that you use. See [SQLite on Node and Deno](/docs/storage/sqlite#sqlite-on-node-and-deno).
 
-The [`BunStorage`](/docs/reference/storage/bun-storage) and [`DurableObjectStorage`](/docs/reference/storage/durable-object-storage) Layers build the client for you, and run `SqlStorage` over it. The [Storage contract](/docs/reference/core/storage) page describes the services that all three provide.
+The [`BunStorage`](/docs/reference/storage/bun-storage) and [`DurableObjectStorage`](/docs/reference/storage/durable-object-storage) Layers build the client for you, and run `SqlStorage` over it. The [Storage contract](/docs/reference/core/storage) page describes the `StorageOwner` that all three provide.
 
 For concurrent projection handlers, see [Binding concurrency](/docs/reference/projection/runners#binding-concurrency) for pool sizing, transaction context and shared output locks.
 
@@ -24,37 +24,26 @@ For concurrent projection handlers, see [Binding concurrency](/docs/reference/pr
 
 ```ts
 // ---cut-start---
-import type { Context, Effect, Layer, Option } from "effect";
-import type { Reactivity } from "effect/reactivity";
+import type { Layer } from "effect";
 import type { SqlClient } from "effect/sql";
-import type { CommitBoundary, Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { SqlStorage } from "@streamsy/storage";
-import type { CommitHooks, OwnerRecords, ProjectionMarks } from "@streamsy/core/internal";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare function layer<const Keys extends ReadonlyArray<Streamsy.Any>>(
+declare function layer<const Keys extends ReadonlyArray<Streamsy.Any>, E = never>(
   group: Streamsy.Group<Keys>,
-  options?: SqlStorage.Options,
+  options: SqlStorage.Options<E>,
 ): Layer.Layer<
-  | Storage
-  | CommitBoundary
-  | OwnerRecords
-  | CommitHooks
-  | ProjectionMarks
-  | Streamsy.Host<Streamsy.Group<Keys>>,
-  StorageFault,
-  SqlClient.SqlClient | Reactivity.Reactivity
+  Streamsy.Host<Streamsy.Group<Keys>> | StorageOwner | SqlClient.SqlClient,
+  StorageFault | E
 >;
-
-// OwnerRecords, CommitHooks, and ProjectionMarks have no exported name in a
-// public entry point. See "Types with no exported name" at the end of this page.
 // ---cut-after---
 same<typeof layer, typeof SqlStorage.layer>(true);
 ```
 
-`layer` returns a Layer that provides the stream services of `group` over the database of the `SqlClient`. The Layer also provides [`Storage`](/docs/reference/core/storage#storage), [`CommitBoundary`](/docs/reference/core/storage#commitboundary), and the [internal services](#types-with-no-exported-name) `OwnerRecords`, `CommitHooks`, and `ProjectionMarks`. With them, the projection checkpoint store and the pending marks of a durable attached projection commit in the same transaction as the streams.
+`layer` returns a Layer that provides the stream services of `group` over the database of the client that `options.client` builds, and requires nothing. The Layer also provides the [`StorageOwner`](/docs/reference/core/storage#storageowner) of the database and the `SqlClient`. The owner carries the [internal parts](#types-with-no-exported-name) of the store, so the projection checkpoints, the pending marks of a durable attached projection, state tables, and views commit in the same transaction as the streams. Your own SQL can use the `SqlClient` and commit with a stream mutation.
 
-The `SqlClient` and the `Reactivity` that the Layer requires must be the pair that the client was made with. [`clientLayer`](#sqlstorageclientlayer) provides that pair.
+`options.client` is the `make` call of a driver, such as `PgClient.make({ url })`, `MysqlClient.make(...)`, or `SqliteClient.make(...)`. The Layer builds a new `Reactivity`, runs `client` with it, and closes the client when the Layer closes. The client and the owner share that `Reactivity`, so a commit wakes the readers in the same process. The Layer fails with the error of `client`. To build a second owner on a client that you already have, pass `Effect.succeed(client)`. Each owner then has its own `Reactivity`.
 
 ```ts
 // @filename: streams.ts
@@ -69,12 +58,11 @@ declare const makeClient: Effect.Effect<
   Scope.Scope | Reactivity.Reactivity
 >;
 // ---cut---
-import { Layer } from "effect";
 import { SqlStorage } from "@streamsy/storage";
 import { shop } from "./streams.ts";
 
 // makeClient is the make call of a driver, such as PgClient.make({ url }).
-const storage = SqlStorage.layer(shop).pipe(Layer.provide(SqlStorage.clientLayer(makeClient)));
+const storage = SqlStorage.layer(shop, { client: makeClient });
 ```
 
 Building the Layer migrates the database to storage schema version 3 on SQLite and Postgres, and version 4 on MySQL. SQLite and Postgres run their migrations in one transaction. Postgres first takes an advisory lock so concurrent hosts migrate one at a time. MySQL commits each DDL statement separately. The migration waits up to 30 seconds for `GET_LOCK` on one connection and checks `information_schema.columns` under that lock to resume an interrupted column addition.
@@ -105,7 +93,7 @@ The store follows these rules:
 - On Postgres and MySQL, each mutation transaction first locks the rows of the streams that it writes with `SELECT ... FOR UPDATE`, in id order, so writers on several connections commit one after the other
 - A create fails with a `StorageFault` with operation `mutate.stream-id` when the stream id has more than 512 code points. An append fails with operation `mutate.producer-id` when its producer id has more than 255 code points. Every dialect applies these limits, which come from the key columns of the MySQL schema
 - On MySQL, an owner record lookup key over 512 code points uses its first 447 code points, `#`, and the SHA-256 hex of the full key. The digest distinguishes long keys that share a prefix. A lookup key of at most 512 code points is stored as it is. SQLite and Postgres store every key as it is
-- To run your SQL and a mutation in one transaction, use [`CommitBoundary.withTransaction`](/docs/reference/core/storage#commitboundaryapi). Inside a transaction that you open with `sql.withTransaction`, a mutation dies, and so does `CommitBoundary.withTransaction`. See [Commit with your own tables](/docs/storage/sqlite#commit-with-your-own-tables)
+- To run your SQL and a mutation in one transaction, use [`StorageOwner.withTransaction`](/docs/reference/core/storage#storageownerapi). Inside a transaction that you open with `sql.withTransaction`, a mutation dies, and so does `withTransaction` of the owner. See [Commit with your own tables](/docs/storage/sqlite#commit-with-your-own-tables)
 
 #### MySQL owner record listing
 
@@ -115,7 +103,7 @@ Outside a transaction, listing is a plain read. Inside a MySQL transaction, a li
 
 #### MySQL transactions
 
-The storage boundary opens MySQL transactions at `READ COMMITTED`. This applies to `CommitBoundary.withTransaction` and transactions the boundary opens for mutations. The setting overrides the session default, including `SERIALIZABLE` and defaults inherited from the pool or server. Transactions that projection marks open directly through `SqlClient` use the session default. Marks written by a commit hook join the boundary transaction.
+The storage boundary opens MySQL transactions at `READ COMMITTED`. This applies to `StorageOwner.withTransaction` and transactions the boundary opens for mutations. The setting overrides the session default, including `SERIALIZABLE` and defaults inherited from the pool or server. Transactions that projection marks open directly through `SqlClient` use the session default. Marks written by a commit hook join the boundary transaction.
 
 At `READ COMMITTED`, each plain read sees a fresh snapshot of committed rows. A locking read can hold existing rows until commit. To protect an absent key or prevent inserts into a range, enforce a unique key or have writers lock an existing parent row. `FOR UPDATE` and `FOR SHARE` alone cannot protect those gaps at this isolation level. See [MySQL transaction isolation levels](https://dev.mysql.com/doc/refman/8.4/en/innodb-transaction-isolation-levels.html).
 
@@ -129,55 +117,24 @@ With binary logging enabled, use `binlog_format=ROW` or `MIXED`. In `MIXED` mode
 
 ```ts
 // ---cut-start---
-import type { Context, Effect, Layer, Option } from "effect";
-import type { Reactivity } from "effect/reactivity";
+import type { Layer } from "effect";
 import type { SqlClient } from "effect/sql";
-import type { CommitBoundary, Storage, StorageFault } from "@streamsy/core";
+import type { StorageFault, StorageOwner } from "@streamsy/core";
 import type { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import { SqlStorage } from "@streamsy/storage";
-import type { CommitHooks, OwnerRecords, ProjectionMarks } from "@streamsy/core/internal";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare function layerProtocol(
-  options?: SqlStorage.Options,
+declare function layerProtocol<E = never>(
+  options: SqlStorage.Options<E>,
 ): Layer.Layer<
-  | CommitBoundary
-  | CommitHooks
-  | OwnerRecords
-  | ProjectionMarks
-  | Storage
-  | StreamsReader
-  | StreamsWriter,
-  StorageFault,
-  Reactivity.Reactivity | SqlClient.SqlClient
+  StreamsReader | StreamsWriter | StorageOwner | SqlClient.SqlClient,
+  StorageFault | E
 >;
-
-// OwnerRecords, CommitHooks, and ProjectionMarks have no exported name in a
-// public entry point. See "Types with no exported name" at the end of this page.
 // ---cut-after---
 same<typeof layerProtocol, typeof SqlStorage.layerProtocol>(true);
 ```
 
-`layerProtocol` returns a Layer with the generic protocol reader and writer over the SQL store, and no stream classes. [`StreamsReader`](/docs/reference/core/protocol#streamsreader) and [`StreamsWriter`](/docs/reference/core/protocol#streamswriter) read and write any stream id. The build, the options, and the store follow the rules of [`layer`](#sqlstoragelayer).
-
-### `SqlStorage.clientLayer`
-
-```ts
-// ---cut-start---
-import type { Effect, Layer, Scope } from "effect";
-import type { Reactivity } from "effect/reactivity";
-import type { SqlClient } from "effect/sql";
-import { SqlStorage } from "@streamsy/storage";
-import { same } from "./reference-check.ts";
-// ---cut-end---
-declare const clientLayer: <A extends SqlClient.SqlClient, E>(
-  makeClient: Effect.Effect<A, E, Scope.Scope | Reactivity.Reactivity>,
-) => Layer.Layer<SqlClient.SqlClient | Reactivity.Reactivity, E>;
-// ---cut-after---
-same<typeof clientLayer, typeof SqlStorage.clientLayer>(true);
-```
-
-`clientLayer` builds a new `Reactivity`, runs `makeClient` with it, and provides the client as `SqlClient` together with that `Reactivity`. The client and the storage then use the same `Reactivity`, so a commit wakes the readers in the same process. Pass the `make` call of a driver, such as `PgClient.make` or `SqliteClient.make`. The Layer fails with the error of `makeClient`.
+`layerProtocol` returns a Layer with the generic protocol reader and writer over the SQL store, with its `StorageOwner` and its `SqlClient`, and no stream classes. [`StreamsReader`](/docs/reference/core/protocol#streamsreader) and [`StreamsWriter`](/docs/reference/core/protocol#streamswriter) read and write any stream id. The build, the options, and the store follow the rules of [`layer`](#sqlstoragelayer).
 
 ## Options
 
@@ -185,10 +142,14 @@ same<typeof clientLayer, typeof SqlStorage.clientLayer>(true);
 
 ```ts
 // ---cut-start---
+import type { Effect, Scope } from "effect";
+import type { Reactivity } from "effect/reactivity";
+import type { SqlClient, SqlError } from "effect/sql";
 import { SqlStorage } from "@streamsy/storage";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-interface Options {
+interface Options<E = never> {
+  readonly client: Effect.Effect<SqlClient.SqlClient, E, Scope.Scope | Reactivity.Reactivity>;
   readonly repairIntervalMs?: number;
   readonly transactionRetryAttempts?: number;
   readonly transactionRetryDelayMs?: number;
@@ -197,12 +158,14 @@ interface Options {
 }
 // ---cut-after---
 same<Options, SqlStorage.Options>(true);
+same<Options<SqlError.SqlError>, SqlStorage.Options<SqlError.SqlError>>(true);
 ```
 
-`Options` holds the options of `layer` and `layerProtocol`. The Bun and Durable Object options add a `client` to these fields.
+`Options` holds the options of `layer` and `layerProtocol`. `client` is required, and `E` is its error. The Bun and Durable Object options have the other fields, with a `client` of their own.
 
 | Option                     | Meaning                                                                                                                                            |
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `client`                   | The `make` call of a driver. See [`layer`](#sqlstoragelayer)                                                                                       |
 | `repairIntervalMs`         | The interval of the repair pass, in ms. Each open `changes` subscription reads again at this interval. The default is 1000                         |
 | `transactionRetryAttempts` | The total attempts of a transaction that the store opens itself, including the first. The default is 16                                            |
 | `transactionRetryDelayMs`  | The wait between two of those attempts, in ms. The default is 25                                                                                   |
@@ -211,7 +174,7 @@ same<Options, SqlStorage.Options>(true);
 
 A commit in the same process wakes its readers at once. The repair pass finds the other commits: a commit from another process, and a commit that was interrupted before it woke its readers. The readers see such a commit within `repairIntervalMs`.
 
-The store retries a transaction that it opened when the transaction fails with a retryable SQL error, such as a busy SQLite file, or with a retryable `StorageFault`. The migration uses the same retry policy. A mutation inside `CommitBoundary.withTransaction` joins the open transaction, and the store does not retry it alone. When the `COMMIT` statement itself fails, the store does not retry, because the commit may have applied. The transaction dies with the SQL error.
+The store retries a transaction that it opened when the transaction fails with a retryable SQL error, such as a busy SQLite file, or with a retryable `StorageFault`. The migration uses the same retry policy. A mutation inside `StorageOwner.withTransaction` joins the open transaction, and the store does not retry it alone. When the `COMMIT` statement itself fails, the store does not retry, because the commit may have applied. The transaction dies with the SQL error.
 
 ## Constants
 
@@ -265,88 +228,79 @@ same<
 
 ## Types with no exported name
 
-The Layer signatures name three services from `@streamsy/core/internal`. They connect a storage host to `@streamsy/projection`, and no public entry point exports them.
+A storage owner carries three adapter parts. They connect a storage host to `@streamsy/projection`. Their types come from `@streamsy/core/internal`, no public entry point exports them, and `ownerParts` from `@streamsy/core/internal` reads them from an owner. See [Write a storage adapter](/docs/storage/adapter).
 
 ```ts
 // ---cut-start---
-import type { Context, Effect, Option, Scope } from "effect";
+import type { Effect, Option, Scope } from "effect";
 import type { SqlError } from "effect/sql";
 import type { StorageFault, StreamId } from "@streamsy/core";
 import type * as Internal from "@streamsy/core/internal";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-interface OwnerRecords extends Context.ServiceClass.Shape<
-  "@streamsy/core/internal/OwnerRecords",
-  {
-    readonly read: (key: string) => Effect.Effect<Option.Option<string>, StorageFault>;
-    readonly list: (
-      prefix: string,
-    ) => Effect.Effect<ReadonlyArray<readonly [key: string, encoded: string]>, StorageFault>;
-    readonly write: (key: string, encoded: string) => Effect.Effect<void, StorageFault>;
-    readonly remove: (key: string) => Effect.Effect<void, StorageFault>;
-  }
-> {}
+interface OwnerRecordsApi {
+  readonly read: (key: string) => Effect.Effect<Option.Option<string>, StorageFault>;
+  readonly list: (
+    prefix: string,
+  ) => Effect.Effect<ReadonlyArray<readonly [key: string, encoded: string]>, StorageFault>;
+  readonly write: (key: string, encoded: string) => Effect.Effect<void, StorageFault>;
+  readonly remove: (key: string) => Effect.Effect<void, StorageFault>;
+}
 
-interface CommitHooks extends Context.ServiceClass.Shape<
-  "@streamsy/core/internal/CommitHooks",
-  {
-    readonly beforeCommit: (
-      hook: (ids: ReadonlySet<StreamId>) => Effect.Effect<void, SqlError.SqlError>,
-    ) => Effect.Effect<void, never, Scope.Scope>;
-  }
-> {}
+interface CommitHooksApi {
+  readonly beforeCommit: (
+    hook: (ids: ReadonlySet<StreamId>) => Effect.Effect<void, SqlError.SqlError>,
+  ) => Effect.Effect<void, never, Scope.Scope>;
+}
 
-interface ProjectionMarks extends Context.ServiceClass.Shape<
-  "@streamsy/core/internal/ProjectionMarks",
-  {
-    readonly maxProjectionIdLength?: number;
-    readonly mark: (
-      projection: string,
-      params: ReadonlyArray<string>,
-    ) => Effect.Effect<void, SqlError.SqlError>;
-    readonly nextDue: (projection: string) => Effect.Effect<Option.Option<number>, StorageFault>;
-    readonly summary: (
-      projection: string,
-      now: number,
-    ) => Effect.Effect<ProjectionMarkSummary, StorageFault>;
-    readonly due: (
-      projection: string,
-      now: number,
-      limit: number,
-    ) => Effect.Effect<ReadonlyArray<PendingMark>, StorageFault>;
-    readonly read: (
-      projection: string,
-      params: ReadonlyArray<string>,
-    ) => Effect.Effect<ReadonlyMap<string, PendingMark>, StorageFault>;
-    readonly clear: (
-      projection: string,
-      params: string,
-      seq: number,
-    ) => Effect.Effect<void, StorageFault>;
-    readonly sleep: (
-      projection: string,
-      params: string,
-      seq: number,
-      wakeAt: number,
-    ) => Effect.Effect<void, StorageFault>;
-    readonly remove: (projection: string, params: string) => Effect.Effect<void, StorageFault>;
-    readonly fail: (
-      projection: string,
-      params: string,
-      options: {
-        readonly attempts: number;
-        readonly failure: MarkFailure;
-        readonly dueAt: Option.Option<number>;
-      },
-    ) => Effect.Effect<void, StorageFault>;
-    readonly retry: (projection: string, params?: string) => Effect.Effect<number, StorageFault>;
-    readonly resume: (projection: string) => Effect.Effect<number, StorageFault>;
-    readonly failed: (
-      projection: string,
-      limit: number,
-    ) => Effect.Effect<ReadonlyArray<PendingMark>, StorageFault>;
-  }
-> {}
+interface ProjectionMarksApi {
+  readonly maxProjectionIdLength?: number;
+  readonly mark: (
+    projection: string,
+    params: ReadonlyArray<string>,
+  ) => Effect.Effect<void, SqlError.SqlError>;
+  readonly nextDue: (projection: string) => Effect.Effect<Option.Option<number>, StorageFault>;
+  readonly summary: (
+    projection: string,
+    now: number,
+  ) => Effect.Effect<ProjectionMarkSummary, StorageFault>;
+  readonly due: (
+    projection: string,
+    now: number,
+    limit: number,
+  ) => Effect.Effect<ReadonlyArray<PendingMark>, StorageFault>;
+  readonly read: (
+    projection: string,
+    params: ReadonlyArray<string>,
+  ) => Effect.Effect<ReadonlyMap<string, PendingMark>, StorageFault>;
+  readonly clear: (
+    projection: string,
+    params: string,
+    seq: number,
+  ) => Effect.Effect<void, StorageFault>;
+  readonly sleep: (
+    projection: string,
+    params: string,
+    seq: number,
+    wakeAt: number,
+  ) => Effect.Effect<void, StorageFault>;
+  readonly remove: (projection: string, params: string) => Effect.Effect<void, StorageFault>;
+  readonly fail: (
+    projection: string,
+    params: string,
+    options: {
+      readonly attempts: number;
+      readonly failure: MarkFailure;
+      readonly dueAt: Option.Option<number>;
+    },
+  ) => Effect.Effect<void, StorageFault>;
+  readonly retry: (projection: string, params?: string) => Effect.Effect<number, StorageFault>;
+  readonly resume: (projection: string) => Effect.Effect<number, StorageFault>;
+  readonly failed: (
+    projection: string,
+    limit: number,
+  ) => Effect.Effect<ReadonlyArray<PendingMark>, StorageFault>;
+}
 
 // Disjoint counts of one projection's marks at the supplied time.
 interface ProjectionMarkSummary {
@@ -375,23 +329,23 @@ interface MarkFailure {
   readonly message: string;
 }
 // ---cut-after---
-same<OwnerRecords, Internal.OwnerRecords>(true);
-same<CommitHooks, Internal.CommitHooks>(true);
-same<ProjectionMarks, Internal.ProjectionMarks>(true);
+same<OwnerRecordsApi, Internal.OwnerRecordsApi>(true);
+same<CommitHooksApi, Internal.CommitHooksApi>(true);
+same<ProjectionMarksApi, Internal.ProjectionMarksApi>(true);
 same<PendingMark, Internal.PendingMark>(true);
 same<MarkFailure, Internal.MarkFailure>(true);
 same<ProjectionMarkSummary, Internal.ProjectionMarkSummary>(true);
 ```
 
-`@streamsy/projection` uses each service for one job:
+`@streamsy/projection` uses each part for one job:
 
-- `OwnerRecords` holds the encoded records of the projection checkpoint store, in the `streamsy_owner_records` table
-- `CommitHooks` runs each hook that `beforeCommit` registers inside every later owned transaction that writes at least one stream id. The hook runs after the body and before `COMMIT`, and receives the ids that the transaction created, appended to, or deleted. Its statements join the transaction. Closing the scope of `beforeCommit` removes the hook
-- `ProjectionMarks` holds the pending marks of durable attached projections in the `streamsy_projection_pending` table, keyed by projection id and params. See [`AttachOptions`](/docs/reference/projection/units#attachoptions)
+- `OwnerRecordsApi` holds the encoded records of the projection checkpoint store, in the `streamsy_owner_records` table
+- `CommitHooksApi` runs each hook that `beforeCommit` registers inside every later owned transaction that writes at least one stream id. The hook runs after the body and before `COMMIT`, and receives the ids that the transaction created, appended to, or deleted. Its statements join the transaction. Closing the scope of `beforeCommit` removes the hook
+- `ProjectionMarksApi` holds the pending marks of durable attached projections in the `streamsy_projection_pending` table, keyed by projection id and params. See [`AttachOptions`](/docs/reference/projection/units#attachoptions)
 
 The store treats a hook failure as a failure of the body. The transaction rolls back, and a retryable `SqlError` from a hook replays the whole transaction, the hook included.
 
-`ProjectionMarks.mark` runs inside the commit hook and fails with `SqlError`; the other mark operations fail with `StorageFault`.
+`ProjectionMarksApi.mark` runs inside the commit hook and fails with `SqlError`; the other mark operations fail with `StorageFault`.
 
 - `summary(projection, now)` returns five disjoint counts: fresh, sleeping, retry due, backing off and stopped. Fresh rows have no wake and no failed attempts; sleeping rows have a wake and no failure or attempts. Its earliest due time includes sleeping marks and excludes stopped marks, as do `nextDue` and `due`.
 - `mark` raises the sequence, preserving attempts, stops and failure. A sleeping row becomes due now and clears its wake; other rows keep their due time, so writes never shorten backoff. `fail(projection, params, { attempts, failure, dueAt })` preserves the sequence, inserts an absent mark, and records the failure with its message cut to 1,000 characters. `Some(dueAt)` backs off; `None` stops. Both clear the wake index.

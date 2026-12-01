@@ -1,6 +1,6 @@
 # @streamsy/storage
 
-SQL storage for `@streamsy/core`, built on Effect SQL. Includes entries for Bun SQLite (`@streamsy/storage/bun`), Cloudflare Durable Object SQLite (`@streamsy/storage/durable-object`), and a driver-free root (`@streamsy/storage`) for your own SQLite, Postgres, or MySQL `SqlClient`.
+SQL storage for `@streamsy/core`, built on Effect SQL. Includes entries for Bun SQLite (`@streamsy/storage/bun`), Cloudflare Durable Object SQLite (`@streamsy/storage/durable-object`), and a driver-free root (`@streamsy/storage`) that builds your own SQLite, Postgres, or MySQL client, such as `SqlStorage.layer(group, { client: PgClient.make({ url }) })`.
 
 ```sh
 bun add @streamsy/storage @streamsy/core effect

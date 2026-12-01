@@ -139,7 +139,7 @@ Create every input before you start the follower. An input that does not exist a
 
 ## Attach
 
-`Projection.attach` takes a declaration and gives a Layer. The Layer subscribes to `Storage.committed` when you build it. For each stream id that a local commit writes, the input's `parse` gives the params, and the runner calls `Projection.run(declaration.at(params), { limit })`. Use it on a long-lived Bun or Node host, beside the API Layer and over the same storage and checkpoint Layers.
+`Projection.attach` takes a declaration and gives a Layer. The Layer subscribes to `StorageOwner.committed` when you build it. For each stream id that a local commit writes, the input's `parse` gives the params, and the runner calls `Projection.run(declaration.at(params), { limit })`. Use it on a long-lived Bun or Node host, beside the API Layer and over the same storage and checkpoint Layers.
 
 ```ts
 // @filename: streams.ts
@@ -168,7 +168,7 @@ const host = CheckpointStore.layer.pipe(Layer.provideMerge(MemoryStorage.layer(s
 const attached = Projection.attach(orderTotals, { durable: true }).pipe(Layer.provideMerge(host));
 ```
 
-Build the Layer before the application writes. A commit before the subscription exists does not start a run. Local input commits start runs through this process's `Storage`. For remote inputs, append a row to a trigger stream as described below; the process host can follow a trigger on another owner. A second process writing the same database starts no run.
+Build the Layer before the application writes. A commit before the subscription exists does not start a run. Local input commits start runs through this process's `StorageOwner`. For remote inputs, append a row to a trigger stream as described below; the process host can follow a trigger on another owner. A second process writing the same database starts no run.
 
 Each input must give every projection parameter, so that one stream id picks one binding. `attach` throws a `RangeError` when an input template lacks a parameter, or when `limit` or `batch` is not a positive safe integer.
 
@@ -184,7 +184,7 @@ A retry schedule that dies is logged and treated as exhausted. A registry reques
 
 `durable` chooses whether pending binding work, timers, backoff and stored failures survive a restart. By default these live in private memory and reset when the runner restarts. With `durable: false`, a recorded timer loses its wake on restart until the binding receives its next input. A crash after a commit and before the run leaves that binding late until its source gets its next write. In both modes a retryable failed binding waits alone, by default from 1 s doubling to 1 hour under the declaration's [binding retry policy](/docs/reference/projection/runners#binding-retry), while its neighbours run. Handler errors and defects retry too. A non-retryable `ProjectionFault` or `StorageFault` stops only the binding that failed. A local commit or trigger row records work without shortening backoff or ending a stop; `registry.retry` or `registry.schedule` makes the binding due now. The `passRetry` schedule paces retryable failures in the runner's own marks, cursor or trigger operations; a finite pass policy does not bound binding retries.
 
-With `durable: true`, each commit that writes an input also writes a pending mark for each binding that it touches, in the same transaction. Before its first deadline read, wait or drain, the runner makes stopped marks due once. When the Layer starts, it runs the bindings that have due marks. A binding that catches up keeps a sleeping mark when its checkpoint records a wake; otherwise it deletes its mark, unless a write during the run marked it again. A failed binding logs a warning and backs off or stops as in non-durable mode. `durable: true` needs a local memory or SQL storage Layer. Over other storage, building the Layer dies. See [`AttachOptions`](/docs/reference/projection/units#attachoptions).
+With `durable: true`, each commit that writes an input also writes a pending mark for each binding that it touches, in the same transaction. Before its first deadline read, wait or drain, the runner makes stopped marks due once. When the Layer starts, it runs the bindings that have due marks. A binding that catches up keeps a sleeping mark when its checkpoint records a wake; otherwise it deletes its mark, unless a write during the run marked it again. A failed binding logs a warning and backs off or stops as in non-durable mode. Every storage host keeps the marks on its `StorageOwner`, so `durable: true` works on each of them. See [`AttachOptions`](/docs/reference/projection/units#attachoptions).
 
 The runner retries a failure that can succeed without a change. It stops the unit that hit any other failure, reports the cause, and waits for `registry.retry`. A stop lasts until that call or until the runner next starts. `registry.schedule(binding)` also overrides that binding's backoff or stop.
 
@@ -208,7 +208,7 @@ time leaves the mark due immediately and can run the handler at pass speed.
 
 ### Trigger streams
 
-Pass `triggers: [FolderFrontier]` to request work for inputs on another owner. `Projection.attach` accepts local and remote frontier streams. `ProjectionWakeup.attach` accepts only triggers on its own storage owner; a remote trigger dies at attach with a `RangeError` naming the stream. Each trigger is a fixed-address `Streamsy.frontierStream` class with `params: {}`, typed as `FrontierStream<{}>`. `FrontierStream` is the exported type for frontier stream classes; its type parameter describes the decoded params. Its owner must create the stream before writers append to it. The input services can use local storage, a remote layer, or an ObjectLink.
+Pass `triggers: [FolderFrontier]` to request work for inputs on another owner. Each class in `triggers` is a required service of the attachment. `Projection.attach` accepts local and remote frontier streams. `ProjectionWakeup.attach` accepts only triggers on its own storage owner; a remote trigger dies at attach with a `RangeError` naming the stream. Each trigger is a fixed-address `Streamsy.frontierStream` class with `params: {}`, typed as `FrontierStream<{}>`. `FrontierStream` is the exported type for frontier stream classes; its type parameter describes the decoded params. Its owner must create the stream before writers append to it. The input services can use local storage, a remote layer, or an ObjectLink.
 
 ```ts
 import { Schema } from "effect";
@@ -239,7 +239,7 @@ const attached = Projection.attach(index, { durable: true, triggers: [FolderFron
 const wakeup = ProjectionWakeup.attach(index, { triggers: [FolderFrontier] });
 ```
 
-At layer build, the runner resolves each trigger's stream service if provided. A service on another storage owner makes that trigger remote. A matching owner, or an absent service, keeps the local storage path. Provide a remote trigger's stream class at runtime, for example with `Protocol.bind(RemoteStreams.layerProtocol(...), Streamsy.group(FolderFrontier))`, or bind it to another owner's protocol layer. The `triggers` option does not add this runtime service to the attachment's required types.
+`triggers: [FolderFrontier]` adds `FolderFrontier` to the attachment's required services, so a missing trigger service is a compile error that names the class. At layer build, the runner reads each trigger's stream service. When `service.owner === owner.id` for the attachment's `StorageOwner`, the trigger is local and uses the local storage path. Otherwise it is remote. Provide a remote trigger's stream class with a layer, for example `Protocol.bind(RemoteStreams.layerProtocol(...), Streamsy.group(FolderFrontier))`, or bind it to another owner's protocol layer. A local trigger in the host's group needs nothing more.
 
 For each remote trigger, a scoped fiber waits with `wire.readNext` from the locally committed cursor and signals new data without an input commit on the runner's owner. Closing the attachment scope stops the follower. Only a drain pass ingests rows: it reads one remote page outside the local transaction, then commits marks and the page's `nextOffset` together locally. Remote messages have no per-message offsets. A page with `upToDate: false` keeps the trigger ahead so the next pass reads another page; `next` itself makes no network request. The follower retries read failures with its own steps of `passRetry` and never signals a failure.
 
@@ -251,7 +251,7 @@ A trigger row that does not decode stops only that trigger stream. Its cursor st
 
 After a fold fix, call `registry.rescan(index, FolderFrontier)` to reset that trigger's saved cursor to `ZERO_OFFSET` and wake the runner. The next pass requests every member named by the retained trigger history again. This clears that stream's stop; a row that still does not decode stops it again. Rescan does not reset binding checkpoints or override binding backoff and stops. Use a fresh generation for the fold fix. The cursor reset commits to storage in both durability modes and survives restart; only durable marks preserve work already ingested before a shutdown. A rescan during ingestion waits for that stream's read to finish, then the following pass reads from zero.
 
-The runner's next deadline is now while a non-stopped trigger is known to be ahead of its cursor. A local trigger wakes through `Storage.committed`. On a Durable Object, the ordinary append route reconciles the alarm; acquisition also finds unread rows after an eviction. No extra wake signal is required.
+The runner's next deadline is now while a non-stopped trigger is known to be ahead of its cursor. A local trigger wakes through `StorageOwner.committed`. On a Durable Object, the ordinary append route reconciles the alarm; acquisition also finds unread rows after an eviction. No extra wake signal is required.
 
 With `durable: true`, trigger cursors and pending binding marks commit in one owner transaction. A shutdown after ingestion leaves marks for unfinished bindings; a row written while the runner is down is read on startup. This gives restart safety on persistent storage. Use one runner for each projection id on an owner, retain trigger history, and never reuse a removed stream id.
 
@@ -266,9 +266,7 @@ A hand-written request must include an `offset`:
 
 ### Observe attached runners
 
-`Projection.Registry` is an optional service for runners in this process. Provide `Projection.Registry.layer` **below the attach layers**, so each attachment sees the same registry. Each runner registers when its attach layer is built and unregisters when that scope closes. Without the registry, attachments run as usual. `ProjectionWakeup.attach` also registers when the object's layer provides the registry.
-
-Use `Registry.layer` to create the registry. Attaching a runner to a hand-built `Registry.of(...)` value dies with a clear error because it has no private registration support.
+`Projection.Registry` is an optional service for the runners on one storage owner. `Projection.attach` and `ProjectionWakeup.attach` always register their runner on the owner when the attach layer is built, and unregister it when that scope closes. `Projection.Registry.layer` requires `StorageOwner` and reads those runners, so it can sit anywhere in the layer graph: beside the attach layers, above them or below them. Building it twice gives two views of the same runners. Without it, attachments run as usual.
 
 ```ts
 // @filename: streams.ts
@@ -296,8 +294,9 @@ import { shop } from "./streams.ts";
 const host = CheckpointStore.layer.pipe(Layer.provideMerge(MemoryStorage.layer(shop)));
 const app = Layer.mergeAll(
   Projection.attach(orderTotals, { durable: true }),
+  Projection.Registry.layer,
   // Other application layers that use Projection.Registry go here.
-).pipe(Layer.provideMerge(Projection.Registry.layer), Layer.provideMerge(host));
+).pipe(Layer.provideMerge(host));
 
 const drained = Effect.gen(function* () {
   const registry = yield* Projection.Registry;
@@ -354,9 +353,9 @@ Run the startup `drained` effect inside the application's scope, after its attac
 
 Each status includes the projection id, `active` bindings executing now, `queued` bindings in memory, and `lastPassAt` (`None` before any pass completes). `state` is `running` while waiting or processing, `retrying` while an automatic or explicitly requested pass retry is armed, or `failed` when a pass hits a non-retryable fault or its retry policy stops with no retry armed. `failures` counts consecutive failed passes and resets after a successful pass. `retryAt` is set only while `retrying`. A failed binding backs off or stops its own mark without failing the pass, so inspect the mark counts too. `failure` holds the last pass failure and clears after a good pass. `stopped` counts stopped bindings, and `triggers` lists each stream with its optional failure. The exported `RunnerFailure` has `at` (epoch ms), `isRetryable`, `reason: Option<ProjectionFault["reason"]>` and `message` (at most 1,000 characters). Handler errors and defects have no reason.
 
-`marks` is a summary in both modes, with five disjoint counts: `fresh` has no failed attempts or recorded wake, `sleeping` has a wake and no failed attempts, `retryDue` has failed attempts and is due now, `backingOff` has failed attempts and is due later, and `stopped` counts marks with an explicit stop. `nextDueAt` is the earliest due time across non-stopped marks, including sleeping timers, or `None` when there are none. The startup filter above allows bindings still backing off or stopped, stopped trigger streams and failed passes. For a health check, also require `marks.backingOff === 0`, `marks.stopped === 0`, no trigger failures and `state !== "failed"`. An empty registry also passes the filter, so check layer order if expected runners are missing. A registry that closes without ever registering a runner logs a debug message.
+`marks` is a summary in both modes, with five disjoint counts: `fresh` has no failed attempts or recorded wake, `sleeping` has a wake and no failed attempts, `retryDue` has failed attempts and is due now, `backingOff` has failed attempts and is due later, and `stopped` counts marks with an explicit stop. `nextDueAt` is the earliest due time across non-stopped marks, including sleeping timers, or `None` when there are none. The startup filter above allows bindings still backing off or stopped, stopped trigger streams and failed passes. For a health check, also require `marks.backingOff === 0`, `marks.stopped === 0`, no trigger failures and `state !== "failed"`. An empty registry also passes the filter. If expected runners are missing, check that the registry and the attach layers use the same storage owner.
 
-`registry.schedule(binding)` or `registry.schedule(bindings)` queues work and wakes its attached runner once, without another source write. Every binding in an array must have the same projection id; mixed ids die with `RangeError` before writing. Empty arrays do nothing, and duplicate encoded params coalesce. All bindings are decoded before any mark is written: the first invalid binding fails with `InvalidBinding { projection, params }`. A durable runner records marks in chunks of 100 before returning; a non-durable runner keeps marks in memory. A storage fault in a later chunk can leave earlier marks written; repeating the request is safe. Schedule returns before processing finishes. Each runner uses the storage it acquired, even when the registry holds runners from different storage layers.
+`registry.schedule(binding)` or `registry.schedule(bindings)` queues work and wakes its attached runner once, without another source write. Every binding in an array must have the same projection id; mixed ids die with `RangeError` before writing. Empty arrays do nothing, and duplicate encoded params coalesce. All bindings are decoded before any mark is written: the first invalid binding fails with `InvalidBinding { projection, params }`. A durable runner records marks in chunks of 100 before returning; a non-durable runner keeps marks in memory. A storage fault in a later chunk can leave earlier marks written; repeating the request is safe. Schedule returns before processing finishes. A registry covers the runners of one storage owner. A process with two owners has two registries, and each `Registry.layer` sees the runners of the owner it is built over.
 
 `registry.rescan(target, trigger)` resets one trigger cursor to `ZERO_OFFSET`, clears that stream's stop, and wakes the runner. `target` is a projection id or declaration; `trigger` is its frontier stream class or the stream id shown in `status.triggers`. Use it after a fold fix; [Trigger streams](#trigger-streams) explains checkpoint identity and restart behavior. An unattached projection fails with `NotAttached`; an unknown trigger dies with `RangeError` naming the projection and stream. The reset is stored in both durability modes. A first attach already reads a trigger stream from its start.
 
@@ -366,7 +365,7 @@ Pass a projection id or declaration to retry all its failed and stopped bindings
 
 `registry.failed(target, { limit: 100 })` lists failed bindings, stopped first and then by deadline. The default limit is 100; it must be an integer from 1 to 1,000. Use a projection id or declaration for its failed bindings, or a binding to select one. Each entry has encoded `params`, `attempts`, `dueAt` (`None` while stopped), `stopped`, `exhausted` and the optional stored `failure` (`at`, `reason`, `message`). Durable failures remain readable after eviction; attempts and the failure remain until the binding catches up and clears its mark, or it is dropped.
 
-These methods resolve the runner by projection id and fail with `NotAttached`, exported from `@streamsy/projection`, if that id is not registered. Attaching an id already present in the same registry dies at layer build with an error naming the id. A binding supplies encoded params, which the runner decodes with its declaration. A missing attachment writes no mark. `schedule` fails with `InvalidBinding`, exported from `@streamsy/projection`, when params do not decode and re-encode to the same binding, including missing or extra keys. `retry` with such params selects nothing and returns zero. Storage failures are reported as `StorageFault`.
+These methods resolve the runner by projection id and fail with `NotAttached`, exported from `@streamsy/projection`, if that id is not registered. Attaching an id already present on the same storage owner dies at layer build with an error naming the id. The check runs on every host: use one runner for each projection id on an owner. A binding supplies encoded params, which the runner decodes with its declaration. A missing attachment writes no mark. `schedule` fails with `InvalidBinding`, exported from `@streamsy/projection`, when params do not decode and re-encode to the same binding, including missing or extra keys. `retry` with such params selects nothing and returns zero. Storage failures are reported as `StorageFault`.
 
 `registry.events` is a `Stream<RunnerEvent>` combining binding observations from all registered runners, on both hosts. Each event has `projection` (the declaration id) and `params` (the binding's encoded param record). `RunnerEvent` exports constructors, `$is` and `$match`. Use `Projection.Registry.isFor(binding)` to match an event by id and encoded params. The cases are:
 
@@ -374,13 +373,13 @@ These methods resolve the runner by projection id and fail with `NotAttached`, e
 - `Failed`: a failed binding run, with consecutive binding `attempts` and `dueAt: Option<number>`. Both modes publish immediately with `failure` and `stopped`; `Some(dueAt)` means backoff and `None` means stopped. Catching up clears the binding’s failure and attempts.
 - `Dropped`: a binding whose source was removed before its first run. It is dropped instead of emitting `Failed`.
 
-Events have no replay or initial snapshot: a subscriber sees only events published after subscription. The stream uses unbounded in-memory buffering so a slow subscriber never blocks or fails a projection pass. A consumer that falls behind can retain an increasing amount of memory. Close subscriptions when finished; the wait above does this automatically. Without a registry, runners construct and publish no events.
+Events have no replay or initial snapshot: a subscriber sees only events published after subscription. The stream uses unbounded in-memory buffering so a slow subscriber never blocks or fails a projection pass. A consumer that falls behind can retain an increasing amount of memory. Close subscriptions when finished; the wait above does this automatically. Runners publish events whether or not a `Registry.layer` is built.
 
 For in-process read-your-writes, call `registry.awaitOffset(binding, input, receipt.offset)` while the attachment is alive. It subscribes to events before reading the checkpoint with `Projection.read`, then waits for the matching binding's input offset to reach or exceed the receipt under core `compare`. A completed run cannot fall between the subscription and the read. On a matching `Failed` event it rereads the checkpoint, so progress committed before a later unit failed can satisfy the wait. The helper fails with `NotAttached` for an unregistered id, `ProjectionFault` with phase `load` and reason `IdentityMismatch` if the binding's generation differs from the attached runner, or the checkpoint read's own error. `schedule` and `retry` continue to resolve by id and params alone. It has no timeout; add `Effect.timeout` as above. The subscription closes when the wait completes or is interrupted. A metrics fold over `events` is left to the host.
 
 ### Registry on a Durable Object
 
-Put `Projection.Registry.layer` in the object's `layer`, alongside `CheckpointStore.layer`, using `Layer.mergeAll`. The host acquires `ProjectionWakeup.attach` with that context, and request handlers see the same registry. See the [object setup example](/docs/servers/cloudflare/alarms#projections).
+Put `Projection.Registry.layer` in the object's `layer`, in any position over the object's storage. The host acquires `ProjectionWakeup.attach` with that context, and request handlers see the same registry. See the [object setup example](/docs/servers/cloudflare/alarms#projections).
 
 On an object, schedule records the request and immediately reconciles the host alarm before returning. Retry makes failed work due and reconciles too. Neither needs another write or `Wakeups.touch`; the same effects work from a request, an RPC method, or another wakeup's run. A binding normally backs off on its own mark without failing the whole pass.
 
@@ -416,7 +415,7 @@ A runner does nothing until something calls it. Pick the trigger by host.
 | Cloudflare Durable Object | [`ProjectionWakeup.attach`](/docs/servers/cloudflare/alarms#projections), or `run` in request middleware or a wakeup | The object's storage                    |
 | CLI or scheduled job      | `Projection.run`                                                                                                     | Any stream Layer                        |
 
-`run` reads pages only, so it works over every stream Layer, including the remote Layer. `follow` also makes live reads. Over the remote Layer, a server that refuses the live read with a `stream-not-supported` header fails the stream with reason `UnsupportedComposition`. `attach` needs the `Storage` service of a local storage Layer, because it subscribes to local commits.
+`run` reads pages only, so it works over every stream Layer, including the remote Layer. `follow` also makes live reads. Over the remote Layer, a server that refuses the live read with a `stream-not-supported` header fails the stream with reason `UnsupportedComposition`. `attach` needs the `StorageOwner` of a local storage Layer, because it subscribes to local commits.
 
 Bounded work before a request answers:
 

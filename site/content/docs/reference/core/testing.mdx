@@ -12,7 +12,13 @@ import {
   layerTest,
   type StorageContractOptions,
 } from "@streamsy/core/testing";
-import type { ChangeSnapshot, Storage, StorageCapabilities, StreamId } from "@streamsy/core";
+import type {
+  ChangeSnapshot,
+  StorageCapabilities,
+  StorageOwner,
+  StorageShape,
+  StreamId,
+} from "@streamsy/core";
 import type { Protocol, StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import type { Context, Effect, Layer } from "effect";
 ```
@@ -45,7 +51,7 @@ same<typeof StorageContract, typeof T.StorageContract>(true);
 - Each test builds a new `options.layer`, with a `TestClock`.
 - Each test first checks that `capabilities` of the store equals `options.expected`.
 - `run` skips each test of a capability that `options.expected` rules out, for example the fork tests when `fork` is `none`.
-- The tests of `CommitBoundary`, the owner records, the commit hooks, and the projection marks run only when `options.ownerRecords` is `true`. They check that the records, the marks, and the stream writes commit and roll back together, that owner record keys of any length stay distinct, and that a commit hook sees the ids of each write before the commit.
+- The tests of the owner's transaction, the owner records, the commit hooks, and the projection marks run only when `options.ownerRecords` is `true`. They check that the records, the marks, and the stream writes commit and roll back together, that owner record keys of any length stay distinct, and that a commit hook sees the ids of each write before the commit.
 
 `assertModes` registers one test. It checks that `configurations` holds both values of each capability that the shipped stores have: `chain` and `copy`, `store` and `stream`, `push` and `poll`, and `indexed` and `lazy`. Call it with the `expected` capabilities of each `run` of a configurable store, to check that the runs cover both modes.
 
@@ -54,13 +60,13 @@ same<typeof StorageContract, typeof T.StorageContract>(true);
 ```ts
 // ---cut-start---
 import type { Layer } from "effect";
-import type { Storage, StorageCapabilities } from "@streamsy/core";
+import type { StorageCapabilities, StorageOwner } from "@streamsy/core";
 import type * as T from "@streamsy/core/testing";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface StorageContractOptions {
   readonly name: string;
-  readonly layer: Layer.Layer<Storage>;
+  readonly layer: Layer.Layer<StorageOwner>;
   readonly expected: StorageCapabilities;
   readonly ownerRecords?: boolean;
 }
@@ -70,39 +76,39 @@ same<StorageContractOptions, T.StorageContractOptions>(true);
 
 `StorageContractOptions` holds the options of `StorageContract.run`.
 
-| Option         | Meaning                                                                                                                             |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `name`         | The name of the `describe` block                                                                                                    |
-| `layer`        | The Layer of the adapter under test                                                                                                 |
-| `expected`     | The [`StorageCapabilities`](/docs/reference/core/storage#storagecapabilities) that the adapter must report                          |
-| `ownerRecords` | `true` when `layer` also provides `CommitBoundary`, and the owner records, commit hooks, and projection marks that projections need |
+| Option         | Meaning                                                                                                                      |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `name`         | The name of the `describe` block                                                                                             |
+| `layer`        | The Layer of the [`StorageOwner`](/docs/reference/core/storage#storageowner) under test                                      |
+| `expected`     | The [`StorageCapabilities`](/docs/reference/core/storage#storagecapabilities) that the adapter must report                   |
+| `ownerRecords` | `true` to also test the owner's transaction, and the owner records, commit hooks, and projection marks that projections need |
 
 ### `faultyStorage`
 
 ```ts
 // ---cut-start---
 import type { Layer } from "effect";
-import type { Storage } from "@streamsy/core";
+import type { StorageOwner } from "@streamsy/core";
 import * as T from "@streamsy/core/testing";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare function faultyStorage(
-  source: Layer.Layer<Storage>,
+  source: Layer.Layer<StorageOwner>,
   options: {
     readonly failOn: number;
     readonly when: "before" | "after";
   },
-): Layer.Layer<Storage>;
+): Layer.Layer<StorageOwner>;
 // ---cut-after---
 same<typeof faultyStorage, typeof T.faultyStorage>(true);
 ```
 
-`faultyStorage` wraps the store of `source` so that one `mutate` call fails with a retryable `StorageFault`. The call that fails is the `failOn`th call, counted from 1, after each build of the Layer.
+`faultyStorage` wraps the store of the owner that `source` provides, so that one `mutate` call fails with a retryable `StorageFault`. The call that fails is the `failOn`th call, counted from 1, after each build of the Layer.
 
 - With `when: "before"`, the call fails and the store does not apply the mutation.
 - With `when: "after"`, the store applies the mutation, and then the call fails. Use `after` to test a write whose reply is lost.
 
-Every other call passes to the store unchanged. Building the Layer dies with a `RangeError` when `failOn` is not a positive integer.
+Every other call passes to the store unchanged. The returned owner keeps the id, the transaction, and the other parts of the owner of `source`. Building the Layer dies with a `RangeError` when `failOn` is not a positive integer.
 
 ## Protocol tests
 
@@ -148,14 +154,14 @@ const streams = Protocol.bind(layerTest(), shop);
 ```ts
 // ---cut-start---
 import { Context, type Effect } from "effect";
-import type { ChangeSnapshot, Storage, StreamId } from "@streamsy/core";
+import type { ChangeSnapshot, StorageShape, StreamId } from "@streamsy/core";
 import * as T from "@streamsy/core/testing";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 class StreamsTest extends Context.Service<
   StreamsTest,
   {
-    readonly storage: typeof Storage.Service;
+    readonly storage: StorageShape;
     readonly subscribers: Effect.Effect<number>;
     readonly snapshot: Effect.Effect<{
       readonly id: StreamId;
@@ -172,7 +178,7 @@ same<StreamsTest, T.StreamsTest>(true);
 
 | Member        | Does                                                                                                                                                   |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `storage`     | The store under the protocol Layer                                                                                                                     |
+| `storage`     | The [`StorageShape`](/docs/reference/core/storage#storageshape) under the protocol Layer                                                               |
 | `subscribers` | Succeeds with the number of `changes` subscriptions that are open now                                                                                  |
 | `snapshot`    | Waits for the next [`ChangeSnapshot`](/docs/reference/core/records#changesnapshot) that any subscription emits, and succeeds with it and its stream id |
 

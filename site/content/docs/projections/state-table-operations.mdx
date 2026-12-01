@@ -80,13 +80,13 @@ Recovery and health checks need to account for failed marks:
 
 ## Supported hosts
 
-`StateTable` runs on SQLite, Postgres and MySQL, the dialects of Streamsy storage, with `StateTableBackend.layerSql`, and on `MemoryStorage` with `StateTableBackend.layerMemory`. `StateTable.migrate` fails on other dialects with reason `UnsupportedComposition`. A memory host does not call it.
+`StateTable` runs on SQLite, Postgres and MySQL, the dialects of Streamsy storage, and on `MemoryStorage`. The host's `StorageOwner` chooses where the rows live. `StateTable.migrate` fails on other dialects with reason `UnsupportedComposition`. On a memory host it does nothing.
 
-| Host     | Backend                         | Key limits                                                |
-| -------- | ------------------------------- | --------------------------------------------------------- |
-| SQLite   | `StateTableBackend.layerSql`    | None                                                      |
-| Postgres | `StateTableBackend.layerSql`    | No NUL in a collection name or key                        |
-| MySQL    | `StateTableBackend.layerSql`    | Collection names of 64 characters, keys of 192 characters |
-| Memory   | `StateTableBackend.layerMemory` | None                                                      |
+| Host     | Rows                    | Key limits                                                |
+| -------- | ----------------------- | --------------------------------------------------------- |
+| SQLite   | SQL tables              | None                                                      |
+| Postgres | SQL tables              | No NUL in a collection name or key                        |
+| MySQL    | SQL tables              | Collection names of 64 characters, keys of 192 characters |
+| Memory   | The memory owner's heap | None                                                      |
 
 See [Postgres and MySQL](/docs/projections/state-table#postgres-and-mysql) and [Memory hosts](/docs/projections/state-table#memory-hosts).

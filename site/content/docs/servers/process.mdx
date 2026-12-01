@@ -53,9 +53,9 @@ import { listener } from "@streamsy/serve/node";
 import { SqlStorage } from "@streamsy/storage";
 import { App, game } from "./app.ts";
 
-const storage = SqlStorage.layer(game).pipe(
-  Layer.provide(SqlStorage.clientLayer(SqliteClient.make({ filename: "./data/streams.sqlite" }))),
-);
+const storage = SqlStorage.layer(game, {
+  client: SqliteClient.make({ filename: "./data/streams.sqlite" }),
+});
 
 const Server = Serve.layer(App).pipe(
   Layer.provide(storage),
@@ -80,12 +80,14 @@ import { listener, nodeSqliteCompat } from "@streamsy/serve/deno";
 import { SqlStorage } from "@streamsy/storage";
 import { App, game } from "./app.ts";
 
-const client = SqlStorage.clientLayer(
-  nodeSqliteCompat.pipe(Effect.andThen(SqliteClient.make({ filename: "./data/streams.sqlite" }))),
-);
+const storage = SqlStorage.layer(game, {
+  client: nodeSqliteCompat.pipe(
+    Effect.andThen(SqliteClient.make({ filename: "./data/streams.sqlite" })),
+  ),
+});
 
 const Server = Serve.layer(App).pipe(
-  Layer.provide(SqlStorage.layer(game).pipe(Layer.provide(client))),
+  Layer.provide(storage),
   Layer.provide(listener({ port: 3000 })),
 );
 

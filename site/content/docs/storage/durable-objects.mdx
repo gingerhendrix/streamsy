@@ -3,7 +3,7 @@ title: Durable Objects
 description: Store streams, projections, State tables, and Views in Cloudflare Durable Object SQLite storage with DurableObjectStorage.
 ---
 
-`DurableObjectStorage.layer` from `@streamsy/storage/durable-object` keeps streams in the embedded SQLite storage of a single Cloudflare Durable Object. It builds the `@effect/sql-sqlite-do` client over `SqlStorage` and exposes `SqlClient` and `CommitBoundary` so your own tables, projection checkpoints, `StateTable` indexes, and `Views` circuits commit in one transaction.
+`DurableObjectStorage.layer` from `@streamsy/storage/durable-object` keeps streams in the embedded SQLite storage of a single Cloudflare Durable Object. It builds the `@effect/sql-sqlite-do` client over `SqlStorage` and exposes `SqlClient` and `StorageOwner` so your own tables, projection checkpoints, `StateTable` indexes, and `Views` circuits commit in one transaction.
 
 For full option signatures, see [`DurableObjectStorage`](/docs/reference/storage/durable-object-storage). For Worker routing, object placement, alarms, and hibernatable WebSockets, see [Run on Cloudflare](/docs/servers/cloudflare).
 
@@ -35,74 +35,47 @@ Key details:
 
 ## Object ownership and transactions
 
-Every Durable Object is an isolated storage owner:
+Every Durable Object is an isolated storage owner. Each build of `DurableObjectStorage.layer` is a new owner with a new id:
 
-- **Single-object boundary:** Forks, multi-stream mutations, and `CommitBoundary.withTransaction` transactions stay strictly inside one Durable Object.
+- **Single-object boundary:** Forks, multi-stream mutations, and `StorageOwner.withTransaction` transactions stay strictly inside one Durable Object.
 - **Writing across objects:** To deliver rows to a stream owned by another object, use a [`Commit.producer`](/docs/projections/commits#producer) projection output or an [object link](/docs/servers/cloudflare/objects).
-- **Your own SQL tables:** Wrap application SQL statements and stream writes in [`CommitBoundary.withTransaction`](/docs/storage/sqlite#commit-with-your-own-tables) so they commit or roll back together. Never wrap stream mutations in a raw `sql.withTransaction`.
-- **One object per fiber:** Durable Object clients share the driver's transaction, so a second client joins the first. Use only one object's storage on a fiber. See [`CommitBoundaryApi`](/docs/reference/core/storage#commitboundaryapi).
+- **Your own SQL tables:** Wrap application SQL statements and stream writes in [`StorageOwner.withTransaction`](/docs/storage/sqlite#commit-with-your-own-tables) so they commit or roll back together. Never wrap stream mutations in a raw `sql.withTransaction`.
+- **One object per fiber:** Durable Object clients share the driver's transaction, so a second client joins the first. Use only one object's storage on a fiber. See [`StorageOwnerApi`](/docs/reference/core/storage#storageownerapi).
 
 ## Projections, State tables, and Views
 
-Compose `CheckpointStore.layer`, `Transaction.layer`, `StateTableBackend.layerSql`, and `ViewBackend.layerSql` over `DurableObjectStorage.layer` using `Layer.provideMerge(storage)`. Run `View.migrate(sql)` and `StateTable.migrate(sql)` during object layer initialization, then attach circuits and tables as alarm wakeups with `ProjectionWakeup.attach`.
+`DurableObjectStorage.layer` alone gives projections, `StateTable`, and `Views` the object's storage owner. Run `View.migrate` and `StateTable.migrate` during object layer initialization, then attach circuits and tables as alarm wakeups with `ProjectionWakeup.attach`. Add `CheckpointStore.layer` only when a projection uses `Commit.checkpoint`, `Commit.producer`, or `Commit.atLeastOnce`.
 
-This example wires a Durable Object host for the `shopCircuit` from [Declare and run a circuit](/docs/views/declare-and-run#declare-input-and-output-state-classes), treating migration or Views setup failures as fatal to object startup:
+This example wires a Durable Object host for the `shopCircuit` from [Declare and run a circuit](/docs/views/declare-and-run#declare-input-and-output-state-classes), treating migration failures as fatal to object startup:
 
 ```ts
 // @filename: streams.ts
 export * from "./views-shop-streams.ts";
 // @filename: index.ts
 // ---cut---
-import { Effect, Layer } from "effect";
-import { SqlClient } from "effect/sql";
+import { Layer } from "effect";
 import { Streamsy } from "@streamsy/core";
-import {
-  CheckpointStore,
-  Projection,
-  ProjectionWakeup,
-  StateTable,
-  StateTableBackend,
-  Transaction,
-} from "@streamsy/projection";
+import { ProjectionWakeup, StateTable } from "@streamsy/projection";
 import { StreamsyObject } from "@streamsy/serve/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
-import { View, ViewBackend } from "@streamsy/views";
+import { View } from "@streamsy/views";
 import { Orders, ShopViews, shopCircuit } from "./streams.ts";
 
 const shopViews = shopCircuit(1);
 const ShopViewsTable = StateTable.define(ShopViews);
 
-type HostServices =
-  | CheckpointStore
-  | Orders
-  | ShopViews
-  | SqlClient.SqlClient
-  | StateTableBackend
-  | Transaction
-  | ViewBackend;
-
-export class ShopObject extends StreamsyObject.make<unknown, HostServices>({
+export class ShopObject extends StreamsyObject.make<unknown, Orders | ShopViews>({
   app: Layer.empty,
   layer: (state) => {
     const storage = DurableObjectStorage.layer(Streamsy.group(Orders, ShopViews), {
       client: { storage: state.storage },
     });
-    const migrate = Layer.effectDiscard(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        yield* View.migrate(sql);
-        yield* StateTable.migrate(sql);
-      }),
-    );
+    const migrate = Layer.mergeAll(
+      Layer.effectDiscard(View.migrate),
+      Layer.effectDiscard(StateTable.migrate),
+    ).pipe(Layer.orDie);
 
-    return Layer.mergeAll(
-      migrate.pipe(Layer.orDie),
-      CheckpointStore.layer,
-      ViewBackend.layerSql.pipe(Layer.orDie),
-      Transaction.layer,
-      StateTableBackend.layerSql,
-      Projection.Registry.layer,
-    ).pipe(Layer.provideMerge(storage));
+    return migrate.pipe(Layer.provideMerge(storage));
   },
   wakeups: [ProjectionWakeup.attach(shopViews), ProjectionWakeup.attach(ShopViewsTable)],
 }) {}
@@ -112,7 +85,7 @@ export class ShopObject extends StreamsyObject.make<unknown, HostServices>({
 
 - **SQLite tables and limits:** `DurableObjectStorage` runs the same SQLite migrations as [SQLite](/docs/storage/sqlite#migrations) (`streamsy_state_*` and the five `streamsy_view_*` tables) with no key-length or NUL restrictions. The SQLite Views backend binds at most 100 parameters per statement to fit Cloudflare Durable Object SQLite limits.
 - **Placement with generations:** Configure `Placement.byRoute` **without** the generation parameter in the placement key so every generation of a binding stays on the same Durable Object as its checkpoint. See [Generation-addressed outputs](/docs/projections/outputs#generation-addressed-outputs) and [Projections on Cloudflare](/docs/servers/cloudflare/alarms#projections).
-- **Transaction context:** `ViewBackend.layerSql` and `StateTableBackend.layerSql` must share the storage owner's `SqlClient` via `Layer.provideMerge(storage)`. See [Transaction context](/docs/storage/sqlite#transaction-context).
+- **Transaction context:** State tables and Views write on the object's `SqlClient`, inside the owner's transaction. See [Transaction context](/docs/storage/sqlite#transaction-context).
 
 ## Next steps
 

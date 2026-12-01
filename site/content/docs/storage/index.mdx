@@ -28,7 +28,7 @@ const head = await Effect.runPromise(program.pipe(Effect.provide(MemoryStorage.l
 
 ## Choose a backend
 
-Every storage `Layer` also provides `Storage` and `CommitBoundary`, which projections, `StateTable`, and `Views` build on so checkpoints, derived state, and stream writes commit together. `Streamsy.Host<typeof group>` names the stream services of a group so one type fits every backend.
+Every storage `Layer` also provides a `StorageOwner`, which projections, `StateTable`, and `Views` build on so checkpoints, derived state, and stream writes commit together. `Streamsy.Host<typeof group>` names the stream services of a group so one type fits every backend.
 
 | Backend         | Layer                                  | Best for                                                      | Guide                                            |
 | --------------- | -------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------ |
@@ -72,13 +72,15 @@ On the second run, `create` returns `Exists` and `append` adds a second order. W
 
 ## Composing Projections, State tables, and Views
 
-Projections, `StateTable`, and `Views` layer directly on top of your storage owner using `Layer.provideMerge(storage)` so they share the same `CommitBoundary` and `SqlClient`:
+Projections, `StateTable`, and `Views` run directly on the `StorageOwner` of your storage Layer, so they share its transaction and, on SQL hosts, its `SqlClient`. They pick the SQL or memory store from the owner, so no extra Layer is needed:
 
-| Capability        | Layer to provide over storage                                     | Startup migration (SQL only) |
-| ----------------- | ----------------------------------------------------------------- | ---------------------------- |
-| Projections       | `CheckpointStore.layer`, `Transaction.layer`                      | Automatic with storage       |
-| State tables      | `StateTableBackend.layerSql` (or `StateTableBackend.layerMemory`) | `StateTable.migrate(sql)`    |
-| Incremental Views | `ViewBackend.layerSql` (or `ViewBackend.layerMemory`)             | `View.migrate(sql)`          |
+| Capability        | Layer to provide over storage                                    | Startup migration (SQL only) |
+| ----------------- | ---------------------------------------------------------------- | ---------------------------- |
+| Projections       | None. `CheckpointStore.layer` for non-transactional commits only | Automatic with storage       |
+| State tables      | None                                                             | `StateTable.migrate`         |
+| Incremental Views | None                                                             | `View.migrate`               |
+
+`StateTable.migrate` and `View.migrate` are Effects that need the `StorageOwner`. Run them with `Layer.effectDiscard(StateTable.migrate)` over the storage Layer. They do nothing on `MemoryStorage`. `CheckpointStore.layer` is needed only when a projection uses `Commit.checkpoint`, `Commit.producer`, or `Commit.atLeastOnce`.
 
 Each backend guide ([SQLite](/docs/storage/sqlite), [Durable Objects](/docs/storage/durable-objects), [Postgres](/docs/storage/postgres), [MySQL](/docs/storage/mysql), [Memory](/docs/storage/memory)) shows the complete host stack, migration rules, and dialect limits for that database.
 
@@ -151,7 +153,8 @@ const provided: Effect.Effect<unknown, unknown, never> = program.pipe(Effect.pro
 Here `Drafts` lives in memory and `Journal` lives in `journal.sqlite`. Each storage `Layer` is a separate **storage owner**:
 
 - A fork stays inside one storage owner—its source stream must live in the same `Layer`.
-- One mutation or `CommitBoundary` transaction writes to one owner only.
+- One mutation or `StorageOwner.withTransaction` transaction writes to one owner only.
+- The merged `Layer` keeps only one of the two `StorageOwner` services. Build a projection, `StateTable`, or `Views` host over one storage `Layer`.
 - A group checks for overlapping stream templates only among its own members. Put every stream served by one HTTP router in a single group.
 - For projections, `Commit.transaction` requires every output on the transaction owner; `Commit.producer` can write to existing outputs on another owner. See [Several backends](/docs/projections/checkpoints#several-backends).
 
@@ -166,4 +169,4 @@ Application tests provide `MemoryStorage.layer(group)` to the same program that 
 - [Postgres](/docs/storage/postgres) — shared Postgres databases with `@effect/sql-pg`
 - [MySQL](/docs/storage/mysql) — shared MySQL 8.0.17+ databases with `@effect/sql-mysql2`
 - [Memory](/docs/storage/memory) — in-memory hosts for tests and prototypes
-- [Write a storage adapter](/docs/storage/adapter) — implement the `Storage` service for a custom backend
+- [Write a storage adapter](/docs/storage/adapter) — implement the storage contract for a custom backend

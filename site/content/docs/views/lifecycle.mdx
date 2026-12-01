@@ -94,7 +94,7 @@ export const overlap = Layer.mergeAll(
 
 Why both `id` and `generation` must differ:
 
-- **Distinct `id`:** `Projection.Registry` rejects two attachments with the same `id`, and pending marks and retry backoff are keyed by `(id, params)`. Separate IDs prevent a fault in the new circuit from stalling the serving circuit.
+- **Distinct `id`:** two attachments with the same `id` on one storage owner die at layer build, and pending marks and retry backoff are keyed by `(id, params)`. Separate IDs prevent a fault in the new circuit from stalling the serving circuit.
 - **Distinct `generation`:** `generation` determines the `Projection.perGeneration` output stream address. Two IDs targeting the same generation collide on the same output stream and fail the second writer with non-retryable `OutputRejected`.
 
 ### Three-deploy cutover

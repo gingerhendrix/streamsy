@@ -3,75 +3,58 @@ title: Postgres
 description: Store streams, projections, State tables, and Views in Postgres with SqlStorage and @effect/sql-pg.
 ---
 
-Use Postgres when multiple processes need to share one database. `SqlStorage.layer` works with `@effect/sql-pg` and exposes the same `SqlClient`, `CommitBoundary`, `CheckpointStore`, `StateTable`, and `Views` capabilities as SQLite.
+Use Postgres when multiple processes need to share one database. `SqlStorage.layer` works with `@effect/sql-pg` and exposes the same `SqlClient`, `StorageOwner`, `CheckpointStore`, `StateTable`, and `Views` capabilities as SQLite.
 
 Looking to replicate an _existing_ Postgres database into a Durable State stream instead? See [Postgres CDC](/docs/postgres-cdc).
 
 ## Connect with `SqlStorage`
 
-Install `@streamsy/storage` and `@effect/sql-pg`, then pass `PgClient.make` through `SqlStorage.clientLayer` and `SqlStorage.layer`:
+Install `@streamsy/storage` and `@effect/sql-pg`, then pass `PgClient.make` to `SqlStorage.layer` as `client`:
 
 ```ts no-twoslash
-import { Layer, Redacted } from "effect";
+import { Redacted } from "effect";
 import { PgClient } from "@effect/sql-pg";
 import { SqlStorage } from "@streamsy/storage";
 import { shop } from "./streams.ts";
 
-const client = SqlStorage.clientLayer(
-  PgClient.make({ url: Redacted.make(process.env.DATABASE_URL!) }),
-);
-
-export const storage = SqlStorage.layer(shop).pipe(Layer.provideMerge(client));
+export const storage = SqlStorage.layer(shop, {
+  client: PgClient.make({ url: Redacted.make(process.env.DATABASE_URL!) }),
+});
 ```
 
-`SqlStorage.clientLayer` creates a shared `Reactivity` paired with the `PgClient` so commits immediately wake in-process readers. `Layer.provideMerge(client)` keeps `SqlClient` available for your own SQL queries, `StateTable.migrate`, and `View.migrate`.
+`SqlStorage.layer` builds the `PgClient` with a new `Reactivity` that the storage owner shares, so commits immediately wake in-process readers. The Layer closes the client when it closes, and it also provides the `SqlClient` for your own SQL queries.
 
 ### Transactions and concurrency
 
 - **Storage migrations:** Building `SqlStorage.layer` runs the streams schema migration inside a transaction under a Postgres advisory lock so concurrent hosts migrate one at a time (currently schema version `3`).
 - **Stream locking:** Each mutation transaction locks the rows of the streams it writes with `SELECT ... FOR UPDATE` in stream-id order, serializing concurrent writers across connections.
 - **Cross-process wakes:** Commits in the same process wake readers immediately; commits from other processes are picked up within `repairIntervalMs` (default `1 s`).
-- **Your own tables:** Use [`CommitBoundary.withTransaction`](/docs/storage/sqlite#commit-with-your-own-tables) to commit application SQL rows atomically with stream mutations. Never wrap stream mutations in a raw `sql.withTransaction`.
+- **Your own tables:** Use [`StorageOwner.withTransaction`](/docs/storage/sqlite#commit-with-your-own-tables) to commit application SQL rows atomically with stream mutations. Never wrap stream mutations in a raw `sql.withTransaction`.
 - **Stream and producer id bounds:** Stream ids are limited to 512 code points and producer ids to 255 code points across all SQL dialects. See [`SqlStorage.layer`](/docs/reference/storage/sql-storage#sqlstoragelayer).
 
 ## Projections, State tables, and Views
 
-Compose `CheckpointStore.layer`, `Transaction.layer`, `StateTableBackend.layerSql`, and `ViewBackend.layerSql` over `storage` using `Layer.provideMerge(storage)` so they share the storage owner's `SqlClient` and transaction context.
+`SqlStorage.layer` alone gives projections, `StateTable`, and `Views` its `StorageOwner`, so they share the owner's `SqlClient` and transaction context. Add `CheckpointStore.layer` over it only when a projection uses `Commit.checkpoint`, `Commit.producer`, or `Commit.atLeastOnce`.
 
 This example wires a Postgres host for the `shopCircuit` from [Declare and run a circuit](/docs/views/declare-and-run#declare-input-and-output-state-classes):
 
 ```ts no-twoslash
-import { Effect, Layer, Redacted } from "effect";
-import { SqlClient } from "effect/sql";
+import { Effect, Redacted } from "effect";
 import { PgClient } from "@effect/sql-pg";
 import { Streamsy } from "@streamsy/core";
-import {
-  CheckpointStore,
-  Projection,
-  StateTable,
-  StateTableBackend,
-  Transaction,
-} from "@streamsy/projection";
+import { Projection, StateTable } from "@streamsy/projection";
 import { SqlStorage } from "@streamsy/storage";
-import { View, ViewBackend } from "@streamsy/views";
+import { View } from "@streamsy/views";
 import { Orders, ShopViews, shopCircuit } from "./streams.ts";
 
 export const runShop = (databaseUrl: string, shopId: string) => {
-  const client = SqlStorage.clientLayer(PgClient.make({ url: Redacted.make(databaseUrl) }));
-  const storage = SqlStorage.layer(Streamsy.group(Orders, ShopViews)).pipe(
-    Layer.provideMerge(client),
-  );
-  const host = Layer.mergeAll(
-    CheckpointStore.layer,
-    Transaction.layer,
-    StateTableBackend.layerSql,
-    ViewBackend.layerSql,
-  ).pipe(Layer.provideMerge(storage));
+  const host = SqlStorage.layer(Streamsy.group(Orders, ShopViews), {
+    client: PgClient.make({ url: Redacted.make(databaseUrl) }),
+  });
 
   return Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    yield* StateTable.migrate(sql);
-    yield* View.migrate(sql);
+    yield* StateTable.migrate;
+    yield* View.migrate;
     yield* Projection.run(shopCircuit(1).at({ shopId }));
   }).pipe(Effect.provide(host));
 };
@@ -83,11 +66,11 @@ Create the input stream for `shopId` before running the circuit. For the shared 
 
 ### `StateTable.migrate`
 
-`StateTable.migrate(sql)` creates `streamsy_state_heads` and `streamsy_state_rows` with `COLLATE "C"` byte-order keys so `list` returns identical page order to SQLite, MySQL, and memory hosts. During a unit, Postgres locks the stream's head row until commit so concurrent units applying the same stream serialize cleanly.
+`StateTable.migrate` creates `streamsy_state_heads` and `streamsy_state_rows` with `COLLATE "C"` byte-order keys so `list` returns identical page order to SQLite, MySQL, and memory hosts. During a unit, Postgres locks the stream's head row until commit so concurrent units applying the same stream serialize cleanly.
 
 ### `View.migrate`
 
-`View.migrate(sql)` runs inside a transaction and acquires the transaction-level advisory lock `pg_advisory_xact_lock(8319400226123769207)` before creating tables and checking the layout version. Concurrent hosts wait on that lock.
+`View.migrate` runs inside a transaction and acquires the transaction-level advisory lock `pg_advisory_xact_lock(8319400226123769207)` before creating tables and checking the layout version. Concurrent hosts wait on that lock.
 
 | Table                        | Contents                                        |
 | ---------------------------- | ----------------------------------------------- |

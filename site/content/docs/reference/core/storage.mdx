@@ -1,11 +1,10 @@
 ---
 title: Storage contract
-description: Reference for the storage contract in @streamsy/core. A storage adapter implements the Storage service, and the protocol runs on top of it.
+description: Reference for the storage contract in @streamsy/core. A storage host provides the StorageOwner service, and the protocol runs on top of it.
 ---
 
 ```ts
 import {
-  CommitBoundary,
   Mutation,
   MutationApplied,
   MutationRejected,
@@ -15,37 +14,104 @@ import {
   OperationResults,
   Operations,
   ProducerPrecondition,
-  Storage,
   StorageCapabilities,
-  type CommitBoundaryApi,
+  StorageOwner,
+  type OwnerId,
+  type StorageOwnerApi,
   type StorageShape,
 } from "@streamsy/core";
-import type { Data, Effect, Option, PubSub, Scope, Stream } from "effect";
-import type { SqlError } from "effect/sql";
+import type { Brand, Data, Effect, Option, PubSub, Scope, Stream } from "effect";
 ```
 
-`Storage` is the only service that a storage adapter implements. The protocol, HTTP, forks, expiry, and producer fencing run on top of it, so an application does not call it. For a worked adapter and its contract tests, see [Write a storage adapter](/docs/storage/adapter).
+`StorageOwner` is the service that every storage host Layer provides. The protocol, HTTP, forks, expiry, and producer fencing run on top of it, so an application does not call the store. A storage adapter implements [`StorageShape`](#storageshape) and builds its `StorageOwner` from it. For a worked adapter and its contract tests, see [Write a storage adapter](/docs/storage/adapter).
 
 The stream records that these types carry, such as `StreamRecord` and `StoredMessage`, are on the [Stream records](/docs/reference/core/records) page. `ProducerPrecondition`, `Operation`, `Mutation`, `OperationResult`, and `MutationApplied` each export a type and an Effect `Schema` with the same name.
 
 ## Services
 
-### `Storage`
+### `StorageOwner`
 
 ```ts
 // ---cut-start---
 import { Context } from "effect";
 import type * as Core from "@streamsy/core";
-import type { StorageShape } from "@streamsy/core";
+import type { StorageOwnerApi } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-class Storage extends Context.Service<Storage, StorageShape>()("@streamsy/core/Storage") {}
+class StorageOwner extends Context.Service<StorageOwner, StorageOwnerApi>()(
+  "@streamsy/core/StorageOwner",
+) {}
 // ---cut-after---
-same<typeof Storage, typeof Core.Storage>(true);
-same<Storage, Core.Storage>(true);
+same<typeof StorageOwner, typeof Core.StorageOwner>(true);
+same<StorageOwner, Core.StorageOwner>(true);
 ```
 
-`Storage` is the service key of a storage adapter, and its service is a [`StorageShape`](#storageshape). The protocol Layer needs `Storage`, and every storage host Layer provides it.
+`StorageOwner` is the service key of a storage owner, and its service is a [`StorageOwnerApi`](#storageownerapi). It carries the owner's identity, its transaction, and its commits. Every Streamsy storage host Layer provides it, including `MemoryStorage.layer`. The protocol Layer, projections, state tables, views, and `CheckpointStore.layer` need it. `RemoteStreams.layer` does not provide it.
+
+### `StorageOwnerApi`
+
+```ts
+// ---cut-start---
+import type { Effect, PubSub, Scope } from "effect";
+import type * as Core from "@streamsy/core";
+import type { OwnerId, StorageCapabilities, StorageFault, StreamId } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+interface StorageOwnerApi {
+  readonly id: OwnerId;
+  readonly capabilities: StorageCapabilities;
+  readonly withTransaction: <A, E, R>(
+    body: Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A, E | StorageFault, R>;
+  readonly committed: Effect.Effect<
+    PubSub.Subscription<ReadonlyArray<StreamId>>,
+    never,
+    Scope.Scope
+  >;
+}
+// ---cut-after---
+same<StorageOwnerApi, Core.StorageOwnerApi>(true);
+```
+
+`StorageOwnerApi` is the service of `StorageOwner`.
+
+| Member                  | Does                                                                                      |
+| ----------------------- | ----------------------------------------------------------------------------------------- |
+| `id`                    | Identifies the owner. A stream service bound to the owner has the same value in `owner`   |
+| `capabilities`          | Says what the adapter can do. See [`StorageCapabilities`](#storagecapabilities)           |
+| `withTransaction(body)` | Runs `body` in the transaction of the owner                                               |
+| `committed`             | Subscribes to the stream ids of each later local commit, as `StorageShape.committed` does |
+
+`withTransaction` runs `body` in the transaction of the storage owner. Same-owner stream writes commit together. On SQL hosts they commit with application SQL on that owner's client. A failure that escapes `body` rolls back that transaction.
+
+- A nested `withTransaction` on the same owner joins the outer transaction without a savepoint. With two owners over one SQL client, only the outer owner's hooks and `committed` subscribers see the commit.
+- On another SQL client, a nested owner transaction or a lone stream write opens its own transaction. It commits first and survives an outer rollback. This also applies to units run by `Commit.transaction`.
+- Work on the outer client inside the inner client's body or hooks belongs to the outer transaction. If the outer body catches a failure from the inner transaction, that work can still commit. A retry of a lone inner mutation repeats any such work in its hooks. Register the outer client's `sql.afterCommit` outside the inner body.
+- Use one client per database for nested work. With two clients on one database, SQLite can wait until it reports a busy lock. Postgres or MySQL can wait for a row lock that the outer transaction holds. Nest clients in a consistent order across fibers. Two fibers that take clients in opposite orders can wait forever.
+- Durable Object clients share the driver's transaction, so a second client joins the first. If the second client uses another object's storage, its statements go to the first object's database. The second client's raw `sql.withTransaction` fails inside the join.
+- Open the owner's transaction first. A raw transaction on that client may be nested inside it. A `withTransaction` call or stream write inside raw `sql.withTransaction` needs an owner on that client.
+- `MemoryStorage` dies when work enters another `MemoryStorage` owner.
+- Keep `body` on the calling fiber. The memory host dies when another fiber writes in the transaction.
+- Do not wait in `body` for a wake that only its own commit publishes. The wake comes after the commit, so the wait never ends.
+
+Only a SQL host fails with `StorageFault`, when the transaction or a SQL statement in it fails. `isRetryable` comes from the SQL error.
+
+Inside a transactional handler, creating or appending to a declared output in a nested transactional projection on another client raises `UnsupportedComposition`, as does an append in a nested non-transactional projection on that client.
+
+### `OwnerId`
+
+```ts
+// ---cut-start---
+import type { Brand } from "effect";
+import type * as Core from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+type OwnerId = Brand.Branded<string, "@streamsy/core/OwnerId">;
+// ---cut-after---
+same<OwnerId, Core.OwnerId>(true);
+```
+
+`OwnerId` is the identity of one storage owner. A stream service bound to the owner has the same value in its `owner` field, so `stream.owner === owner.id` tests ownership. Each build of a host Layer is a new owner with a new id. A stream service bound over remote wires has a fresh `remote:` id for each build.
 
 ### `StorageShape`
 
@@ -98,7 +164,7 @@ interface StorageShape {
 same<StorageShape, Core.StorageShape>(true);
 ```
 
-`StorageShape` is the service of `Storage`. A read returns new values, so a caller cannot change the store through a returned object.
+`StorageShape` is the contract that a storage adapter implements. It is not a service: the adapter builds its `StorageOwner` from it. A read returns new values, so a caller cannot change the store through a returned object.
 
 | Member                     | Does                                                                                                  |
 | -------------------------- | ----------------------------------------------------------------------------------------------------- |
@@ -140,59 +206,6 @@ same<StorageCapabilities, Core.StorageCapabilities>(true);
 | `atomicScope` | `stream` limits a mutation to one stream. `store` allows one mutation across several streams                              |
 | `wake`        | `push` makes `changes` emit on each commit. `poll` makes `changes` check the record on an interval                        |
 | `expiryIndex` | `indexed` answers `nextExpiry`, so a host can sweep expired streams. `lazy` expires a stream when an operation reads it   |
-
-### `CommitBoundary`
-
-```ts
-// ---cut-start---
-import { Context } from "effect";
-import type * as Core from "@streamsy/core";
-import type { CommitBoundaryApi } from "@streamsy/core";
-import { same } from "./reference-check.ts";
-// ---cut-end---
-class CommitBoundary extends Context.Service<CommitBoundary, CommitBoundaryApi>()(
-  "@streamsy/core/CommitBoundary",
-) {}
-// ---cut-after---
-same<typeof CommitBoundary, typeof Core.CommitBoundary>(true);
-same<CommitBoundary, Core.CommitBoundary>(true);
-```
-
-`CommitBoundary` is the service key of the transaction of the storage owner, and its service is a [`CommitBoundaryApi`](#commitboundaryapi). Every Streamsy storage host Layer provides it, including `MemoryStorage.layer`. The projection checkpoint store needs it.
-
-### `CommitBoundaryApi`
-
-```ts
-// ---cut-start---
-import type { Effect } from "effect";
-import type { SqlError } from "effect/sql";
-import type * as Core from "@streamsy/core";
-import { same } from "./reference-check.ts";
-// ---cut-end---
-interface CommitBoundaryApi {
-  readonly withTransaction: <A, E, R>(
-    body: Effect.Effect<A, E, R>,
-  ) => Effect.Effect<A, E | SqlError.SqlError, R>;
-}
-// ---cut-after---
-same<CommitBoundaryApi, Core.CommitBoundaryApi>(true);
-```
-
-`CommitBoundaryApi` is the service of `CommitBoundary`. Its only member, `withTransaction`, runs `body` in the transaction of the storage owner. Same-owner stream writes commit together. On SQL hosts they commit with application SQL on that owner's client. A failure that escapes `body` rolls back that transaction.
-
-- A nested `withTransaction` on the same owner joins the outer transaction without a savepoint. With two boundaries over one SQL client, only the outer boundary's hooks and `committed` subscribers see the commit.
-- On another SQL client, a nested boundary or a lone `Storage.mutate` opens its own transaction. It commits first and survives an outer rollback. This also applies to units run by `Commit.transaction`.
-- Work on the outer client inside the inner client's body or hooks belongs to the outer transaction. If the outer body catches a failure from the inner transaction, that work can still commit. A retry of a lone inner mutation repeats any such work in its hooks. Register the outer client's `sql.afterCommit` outside the inner body.
-- Use one client per database for nested work. With two clients on one database, SQLite can wait until it reports a busy lock. Postgres or MySQL can wait for a row lock that the outer transaction holds. Nest clients in a consistent order across fibers. Two fibers that take clients in opposite orders can wait forever.
-- Durable Object clients share the driver's transaction, so a second client joins the first. If the second client uses another object's storage, its statements go to the first object's database. The second client's raw `sql.withTransaction` fails inside the join.
-- Open the boundary first. A raw transaction on that client may be nested inside it. A boundary call or mutation inside raw `sql.withTransaction` needs a matching boundary on that client.
-- `MemoryStorage` dies when work enters another `MemoryStorage` owner.
-- Keep `body` on the calling fiber. The memory host dies when another fiber writes in the transaction.
-- Do not wait in `body` for a wake that only its own commit publishes. The wake comes after the commit, so the wait never ends.
-
-Only a SQL host fails with `SqlError`.
-
-Build `Transaction.layer` and `CheckpointStore.layer` over the same storage owner. `Commit.transaction` fails with `UnsupportedComposition` when the checkpoint store has another owner. Inside a transactional handler, creating or appending to a declared output in a nested transactional projection on another client raises `UnsupportedComposition`, as does an append in a nested non-transactional projection on that client.
 
 ## Mutations
 

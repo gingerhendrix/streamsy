@@ -302,7 +302,7 @@ A Commit controls one projection. To combine SQL writes with outputs that commit
 
 With `Commit.transaction`, output appends commit with the checkpoint and its value in the owner’s transaction. The appends carry no producer position. SQL handlers read the storage owner’s `SqlClient` from context so their statements join the transaction.
 
-- Every output must use the transaction owner’s storage. Before it runs the handler, the Commit checks each output and fails with phase `load` and reason `UnsupportedComposition` for an output on other storage.
+- Every output must use the transaction owner’s storage. An output on other storage is a defect that names the projection, the output and both owner ids. `Projection.attach` dies at layer build, and a direct `Projection.run` dies in the call before the handler runs.
 - Create ordinary outputs before the first write. The Commit creates [generation-addressed outputs](#generation-addressed-outputs) in the first unit. A write to a missing or closed output fails with phase `process` and reason `OutputRejected`. A busy output uses `StreamBusy`, and a storage or transport fault is the reason itself. Each failure rolls back the transaction.
 - An append that the handler makes itself, to a stream on other storage, fails with phase `process` and reason `UnsupportedComposition`.
 

@@ -47,14 +47,14 @@ The result equals `DurableState.materialize` over the same items. See [Read and 
 
 ## Create the tables
 
-Call `StateTable.migrate(sql)` once at host start, before any table runs. It creates two tables with `CREATE TABLE IF NOT EXISTS`:
+Run `StateTable.migrate` once at host start, before any table runs. It is an Effect that requires `StorageOwner`. On a SQL owner, it creates two tables on the owner's client with `CREATE TABLE IF NOT EXISTS`:
 
 | Table                  | Holds                                                                          |
 | ---------------------- | ------------------------------------------------------------------------------ |
 | `streamsy_state_heads` | One head for each stream: the offset that the rows reflect, and snapshot state |
 | `streamsy_state_rows`  | One row for each stream, collection and key, with the value as canonical JSON  |
 
-The table migration sits outside the storage migrations and does not change their schema version. Opening SQL storage upgrades SQLite and Postgres to schema version 3 and MySQL to version 4. A release that supports only schema version 2 cannot reopen an upgraded database. See [Storage migrations](/docs/reference/storage/sql-storage#sqlstoragelayer). `migrate` supports the dialects of Streamsy storage: SQLite (Bun, Durable Objects, or another SQLite `SqlClient`), Postgres and MySQL. On another dialect it fails with a `ProjectionFault` with phase `load` and reason `UnsupportedComposition`. Postgres and MySQL limit what a key can hold. See [Postgres and MySQL](#postgres-and-mysql). A memory host has no tables to create and does not call `migrate`. See [Memory hosts](#memory-hosts).
+The table migration sits outside the storage migrations and does not change their schema version. Opening SQL storage upgrades SQLite and Postgres to schema version 3 and MySQL to version 4. A release that supports only schema version 2 cannot reopen an upgraded database. See [Storage migrations](/docs/reference/storage/sql-storage#sqlstoragelayer). `migrate` supports the dialects of Streamsy storage: SQLite (Bun, Durable Objects, or another SQLite `SqlClient`), Postgres and MySQL. On another dialect it fails with a `ProjectionFault` with phase `load` and reason `UnsupportedComposition`. Postgres and MySQL limit what a key can hold. See [Postgres and MySQL](#postgres-and-mysql). On a memory owner `migrate` does nothing, so the same start code runs on both kinds of host. See [Memory hosts](#memory-hosts).
 
 ## Keep the table current
 
@@ -69,7 +69,7 @@ The table is an ordinary projection, so the usual triggers keep it current. See 
 
 Attach a table with `durable: true`. Without it, a crash between a commit and the attached run loses the binding's pending mark. The table then lags until the stream gets its next write. With `durable: true`, the commit writes the mark in its own transaction. See [Attach](/docs/projections/run#attach).
 
-Only commits through this process's `Storage` start an attached run. A commit by another process on the same database file does not. In that case use `follow` or a scheduled `run`. The [one writer](/docs/projections/run#one-writer) rule applies to the table binding: do not run an attached table under `follow` too.
+Only commits through this process's `StorageOwner` start an attached run. A commit by another process on the same database file does not. In that case use `follow` or a scheduled `run`. The [one writer](/docs/projections/run#one-writer) rule applies to the table binding: do not run an attached table under `follow` too.
 
 A Bun host runs `migrate`, then attaches the table beside its API Layer:
 
@@ -78,16 +78,9 @@ A Bun host runs `migrate`, then attaches the table beside its API Layer:
 export * from "./notes-streams.ts";
 // @filename: index.ts
 // ---cut---
-import { Effect, Layer } from "effect";
-import { SqlClient } from "effect/sql";
+import { Layer } from "effect";
 import { Streamsy } from "@streamsy/core";
-import {
-  CheckpointStore,
-  Projection,
-  StateTable,
-  StateTableBackend,
-  Transaction,
-} from "@streamsy/projection";
+import { Projection, StateTable } from "@streamsy/projection";
 import { BunStorage } from "@streamsy/storage/bun";
 import { Workspace } from "./streams.ts";
 
@@ -97,24 +90,19 @@ const storage = BunStorage.layer(Streamsy.group(Workspace), {
   client: { filename: "./tracker.sqlite" },
 });
 
-const migrate = Layer.effectDiscard(Effect.flatMap(SqlClient.SqlClient, StateTable.migrate));
-
 const host = Projection.attach(WorkspaceTable, { durable: true }).pipe(
-  Layer.provideMerge(migrate),
-  Layer.provideMerge(
-    Layer.mergeAll(CheckpointStore.layer, Transaction.layer, StateTableBackend.layerSql),
-  ),
+  Layer.provideMerge(Layer.effectDiscard(StateTable.migrate)),
   Layer.provideMerge(storage),
 );
 ```
 
-The table binding uses `Commit.transaction`. Compose `Transaction.layer` and `StateTableBackend.layerSql` over the storage and retain its `SqlClient` with `Layer.provideMerge`. `StateTableBackend` chooses where the rows live: `layerSql` keeps them in the storage database, and `layerMemory` keeps them in the heap of a `MemoryStorage` host. A table or a keyed fold on a host without `StateTableBackend` does not compile.
+The table binding uses `Commit.transaction`, so the storage Layer is the whole host. The host's `StorageOwner` chooses where the rows live: a SQL owner keeps them in the storage database, and a `MemoryStorage` owner keeps them in its heap. A table or a keyed fold on a host without a `StorageOwner` does not compile.
 
-On a Durable Object, run `migrate` and provide `Transaction.layer` and `StateTableBackend.layerSql` in the object's `layer`, and pass `ProjectionWakeup.attach(WorkspaceTable)` in `wakeups`. See [Projections on Cloudflare](/docs/servers/cloudflare/alarms#projections).
+On a Durable Object, run `migrate` in the object's `layer`, and pass `ProjectionWakeup.attach(WorkspaceTable)` in `wakeups`. See [Projections on Cloudflare](/docs/servers/cloudflare/alarms#projections).
 
 ## Read rows
 
-The reads need the `StateTableBackend` service. They work inside or outside a transaction. On a memory host, a read outside a unit sees only the rows that units have committed.
+The reads need the host's `StorageOwner`. They work inside or outside a transaction. On a memory host, a read outside a unit sees only the rows that units have committed.
 
 | Read                               | Returns                                                                                            |
 | ---------------------------------- | -------------------------------------------------------------------------------------------------- |
@@ -188,21 +176,22 @@ The first release has no filter and no secondary index. To find rows by a field 
 
 ## Sync
 
-`table.sync()` applies the stream from the head of the table to the tail of the stream, in the caller's transaction. It writes through the host's `StateTableBackend`: the storage owner's `SqlClient`, or the memory owner's heap. Call `sync` inside a `Commit.transaction` unit or wrap it in `Transaction.withTransaction`; without an open transaction on that owner (or on a forked fiber on a memory host), `sync` fails with phase `process` and reason `UnsupportedComposition`. Table runs, `rebuild`, and `clear` open `Transaction` themselves, and hit `UnsupportedComposition` only if `StateTableBackend` does not share that transaction's owner (or on a forked memory fiber). `sync` moves the head of the table and never writes the checkpoint of the table binding, so it can run beside an attached table. A read after `sync` in the same transaction sees every write that came before it:
+`table.sync()` applies the stream from the head of the table to the tail of the stream, in the caller's transaction. It writes through the host's `StorageOwner`: the owner's `SqlClient`, or the memory owner's heap. Call `sync` inside a `Commit.transaction` unit or wrap it in `StorageOwner`'s `withTransaction`; without an open transaction on that owner (or on a forked fiber on a memory host), `sync` fails with phase `process` and reason `UnsupportedComposition`. Table runs, `rebuild`, and `clear` open the owner's transaction themselves. `sync` moves the head of the table and never writes the checkpoint of the table binding, so it can run beside an attached table. A read after `sync` in the same transaction sees every write that came before it:
 
 ```ts
 // @filename: streams.ts
 export * from "./notes-streams.ts";
 // @filename: index.ts
 import { Effect } from "effect";
-import { StateTable, Transaction } from "@streamsy/projection";
+import { StorageOwner } from "@streamsy/core";
+import { StateTable } from "@streamsy/projection";
 import { Workspace } from "./streams.ts";
 const WorkspaceTable = StateTable.define(Workspace);
 const table = WorkspaceTable.at({ workspaceId: "main" });
 // ---cut---
 const current = Effect.gen(function* () {
-  const tx = yield* Transaction;
-  return yield* tx.withTransaction(
+  const owner = yield* StorageOwner;
+  return yield* owner.withTransaction(
     Effect.gen(function* () {
       yield* table.sync();
       return yield* table.get("issue", "i-1");
@@ -231,7 +220,6 @@ export * from "./notes-streams.ts";
 // @filename: index.ts
 // ---cut---
 import { Effect, Layer } from "effect";
-import { SqlClient } from "effect/sql";
 import { Projection, StateTable } from "@streamsy/projection";
 import { Workspace } from "./streams.ts";
 
@@ -239,7 +227,7 @@ const WorkspaceTable = StateTable.define(Workspace);
 
 const start = Layer.effectDiscard(
   Effect.gen(function* () {
-    yield* StateTable.migrate(yield* SqlClient.SqlClient);
+    yield* StateTable.migrate;
     yield* (yield* Workspace).create({ workspaceId: "main" });
     yield* Projection.run(WorkspaceTable.at({ workspaceId: "main" }));
   }),
@@ -259,7 +247,7 @@ Create the State stream before the start run. A run or a `sync` over a stream th
 ## Limits
 
 - The tables need SQLite, Postgres or MySQL, the dialects of Streamsy storage, or a `MemoryStorage` host.
-- A table needs a host with `Transaction` and `StateTableBackend`: `layerSql` over the storage owner’s `SqlClient`, or `layerMemory` over `MemoryStorage`.
+- A table needs a host with a `StorageOwner`: a SQL storage Layer, or `MemoryStorage.layer`.
 - Postgres and MySQL limit collection names and keys. See [Postgres and MySQL](#postgres-and-mysql).
 - The table has no secondary indexes and no filtered reads.
 - The rows lag every write by one table run.
@@ -285,7 +273,7 @@ A delete of such a key does nothing, and `get` and `getMany` find no row for it.
 
 ## Memory hosts
 
-A `MemoryStorage` host keeps the rows in the heap with `StateTableBackend.layerMemory`. Use it for tests, prototypes and runtimes without SQLite. It needs no `migrate`:
+A `MemoryStorage` host keeps the rows in the heap of its storage owner. Use it for tests, prototypes and runtimes without SQLite. `migrate` does nothing there, so the storage Layer is the whole host:
 
 ```ts
 // @filename: streams.ts
@@ -294,21 +282,12 @@ export * from "./notes-streams.ts";
 // ---cut---
 import { Layer } from "effect";
 import { MemoryStorage, Streamsy } from "@streamsy/core";
-import {
-  CheckpointStore,
-  Projection,
-  StateTable,
-  StateTableBackend,
-  Transaction,
-} from "@streamsy/projection";
+import { Projection, StateTable } from "@streamsy/projection";
 import { Workspace } from "./streams.ts";
 
 const WorkspaceTable = StateTable.define(Workspace);
 
 const host = Projection.attach(WorkspaceTable, { durable: true }).pipe(
-  Layer.provideMerge(
-    Layer.mergeAll(CheckpointStore.layer, Transaction.layer, StateTableBackend.layerMemory),
-  ),
   Layer.provideMerge(MemoryStorage.layer(Streamsy.group(Workspace))),
 );
 ```
@@ -318,11 +297,11 @@ The rows behave as on SQL:
 - A unit's writes stay private until the owner's transaction commits, and a rollback drops them. A read outside the unit sees the committed rows, like SQL's read committed.
 - `list` orders keys by Unicode code point, which is the byte order of the SQL dialects. Pages match SQLite.
 - The memory host stores every key. Reads decode with the collection schema, as on SQL.
-- Every `layerMemory` over one storage owner shares its rows. They last as long as the owner. `clear` and `rebuild` work as on SQL.
+- Every table over one storage owner shares its rows. They last as long as the owner. `clear` and `rebuild` work as on SQL.
 
-A read inside a unit on a fiber that the unit forked cannot join the owner's transaction, so it sees the committed rows and misses the unit's own writes. Read on the unit's fiber. A write on such a fiber fails with reason `UnsupportedComposition`. The same fiber rule applies to [`ViewBackend.layerMemory`](/docs/storage/memory#transaction-and-fiber-rules).
+A read inside a unit on a fiber that the unit forked cannot join the owner's transaction, so it sees the committed rows and misses the unit's own writes. Read on the unit's fiber. A write on such a fiber fails with reason `UnsupportedComposition`. The same fiber rule applies to [views on a memory owner](/docs/storage/memory#transaction-and-fiber-rules).
 
-The memory host is not a fast host. Each outer transaction of `MemoryStorage` copies the stream state of the owner, so units cost more as the streams grow. See [Memory storage](/docs/storage/memory). For a heap-only table on Bun, use SQLite with `filename: ":memory:"` and `StateTableBackend.layerSql`.
+The memory host is not a fast host. Each outer transaction of `MemoryStorage` copies the stream state of the owner, so units cost more as the streams grow. See [Memory storage](/docs/storage/memory). For a heap-only table on Bun, use `BunStorage.layer` with `filename: ":memory:"`.
 
 ## Example: an issue tracker
 
@@ -334,15 +313,8 @@ export * from "./notes-streams.ts";
 // @filename: index.ts
 // ---cut---
 import { Effect, Layer } from "effect";
-import { SqlClient } from "effect/sql";
-import { DurableState, Streamsy } from "@streamsy/core";
-import {
-  CheckpointStore,
-  Projection,
-  StateTable,
-  StateTableBackend,
-  Transaction,
-} from "@streamsy/projection";
+import { DurableState, StorageOwner, Streamsy } from "@streamsy/core";
+import { Projection, StateTable } from "@streamsy/projection";
 import { BunStorage } from "@streamsy/storage/bun";
 import { Workspace } from "./streams.ts";
 
@@ -363,8 +335,8 @@ const createIssue = (issue: { id: string; projectId: string; title: string }) =>
 const issueTitle = (id: string) =>
   Effect.gen(function* () {
     const table = WorkspaceTable.at({ workspaceId: "main" });
-    const tx = yield* Transaction;
-    const { value } = yield* tx.withTransaction(
+    const owner = yield* StorageOwner;
+    const { value } = yield* owner.withTransaction(
       Effect.andThen(table.sync(), table.get("issue", id)),
     );
     return value?.title;
@@ -382,7 +354,7 @@ const storage = BunStorage.layer(Streamsy.group(Workspace), {
 
 const start = Layer.effectDiscard(
   Effect.gen(function* () {
-    yield* StateTable.migrate(yield* SqlClient.SqlClient);
+    yield* StateTable.migrate;
     yield* (yield* Workspace).create({ workspaceId: "main" });
     yield* Projection.run(WorkspaceTable.at({ workspaceId: "main" }));
   }),
@@ -390,9 +362,6 @@ const start = Layer.effectDiscard(
 
 const host = Projection.attach(WorkspaceTable, { durable: true }).pipe(
   Layer.provideMerge(start),
-  Layer.provideMerge(
-    Layer.mergeAll(CheckpointStore.layer, Transaction.layer, StateTableBackend.layerSql),
-  ),
   Layer.provideMerge(storage),
 );
 

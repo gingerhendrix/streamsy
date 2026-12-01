@@ -136,4 +136,4 @@ type ProducerId = string & Brand.Brand<"ProducerId">;
 same<ProducerId, Core.ProducerId>(true);
 ```
 
-`ProducerId` is the branded id of a producer in storage, and the `Storage` contract keys producer state by it. An application does not need it. It sends the plain `producerId` string of [`Producer.Position`](/docs/reference/core/producer#producerposition).
+`ProducerId` is the branded id of a producer in storage, and the [`StorageShape`](/docs/reference/core/storage#storageshape) contract keys producer state by it. An application does not need it. It sends the plain `producerId` string of [`Producer.Position`](/docs/reference/core/producer#producerposition).

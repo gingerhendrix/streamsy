@@ -21,7 +21,7 @@ A frontier stream requires `Commit.transaction` or `Commit.producer`. For an ext
 
 The example attaches a `Projection.frontier` declaration that publishes command input progress to a fixed-address `CommandChanges` frontier stream. The worker attaches with `triggers: [CommandChanges]`. An upsert names the source whose binding should run. Local input commits also request runs directly; the trigger stream lets a runner discover existing sources when it starts.
 
-Both attachments share one `Projection.Registry.layer` and use `durable: true`. Build them before the client writes. Create the commands, changes and frontier streams first. On restart, persistent marks recover pending work, while a first trigger attach reads the wake history from its start.
+Both attachments register on their storage owner, so one `Projection.Registry.layer` over that owner sees both. Both use `durable: true`. The worker's `triggers: [CommandChanges]` puts `CommandChanges` in its required services; the host's group provides it. Build them before the client writes. Create the commands, changes and frontier streams first. On restart, persistent marks recover pending work, while a first trigger attach reads the wake history from its start.
 
 On a process host the trigger can live on another owner, supplied through its remote stream service. `ProjectionWakeup.attach` on Cloudflare accepts only local triggers. The example stays on one owner; see [Trigger streams](/docs/projections/run#trigger-streams) for remote setup, cursor recovery and `registry.rescan`.
 

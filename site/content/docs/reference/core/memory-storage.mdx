@@ -4,7 +4,7 @@ description: Reference for the MemoryStorage namespace in @streamsy/core. It kee
 ---
 
 ```ts
-import { MemoryStorage, Streamsy, type CommitBoundary, type Storage } from "@streamsy/core";
+import { MemoryStorage, Streamsy, type StorageOwner } from "@streamsy/core";
 import type { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import type { Layer } from "effect";
 ```
@@ -15,36 +15,19 @@ import type { Layer } from "effect";
 
 ```ts
 // ---cut-start---
-import type { Context, Effect, Layer, Option } from "effect";
-import {
-  MemoryStorage,
-  Streamsy,
-  type CommitBoundary,
-  type Storage,
-  type StorageFault,
-} from "@streamsy/core";
-import type { CommitHooks, OwnerRecords, ProjectionMarks } from "@streamsy/core/internal";
+import type { Layer } from "effect";
+import { MemoryStorage, Streamsy, type StorageOwner } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare function layer<const Keys extends ReadonlyArray<Streamsy.Any>>(
   group: Streamsy.Group<Keys>,
   options?: MemoryStorage.Options,
-): Layer.Layer<
-  | Storage
-  | CommitBoundary
-  | OwnerRecords
-  | CommitHooks
-  | ProjectionMarks
-  | Streamsy.Host<Streamsy.Group<Keys>>
->;
-
-// OwnerRecords, CommitHooks, and ProjectionMarks have no exported name in a
-// public entry point. See "Types with no exported name" at the end of this page.
+): Layer.Layer<StorageOwner | Streamsy.Host<Streamsy.Group<Keys>>>;
 // ---cut-after---
 same<typeof layer, typeof MemoryStorage.layer>(true);
 ```
 
-`layer` returns a Layer that provides the stream services of `group`, over one memory store. The Layer also provides [`Storage`](/docs/reference/core/storage#storage), [`CommitBoundary`](/docs/reference/core/storage#commitboundary), and the [internal services](#types-with-no-exported-name) `OwnerRecords`, `CommitHooks`, and `ProjectionMarks`. With them, the projection checkpoint store and the pending marks of a durable attached projection run on the same store. Each build of the Layer starts with an empty store.
+`layer` returns a Layer that provides the stream services of `group`, over one memory store. The Layer also provides the [`StorageOwner`](/docs/reference/core/storage#storageowner) of the store. The owner carries the [internal parts](#types-with-no-exported-name) of the store, so the projection checkpoints, the pending marks of a durable attached projection, state tables, and views run on the same store. Each build of the Layer starts with an empty store.
 
 ```ts
 // @filename: streams.ts
@@ -62,36 +45,19 @@ const runtime = ManagedRuntime.make(MemoryStorage.layer(shop));
 
 ```ts
 // ---cut-start---
-import type { Context, Effect, Layer, Option } from "effect";
-import {
-  MemoryStorage,
-  type CommitBoundary,
-  type Storage,
-  type StorageFault,
-} from "@streamsy/core";
+import type { Layer } from "effect";
+import { MemoryStorage, type StorageOwner } from "@streamsy/core";
 import type { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
-import type { CommitHooks, OwnerRecords, ProjectionMarks } from "@streamsy/core/internal";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare function layerProtocol(
   options?: MemoryStorage.Options,
-): Layer.Layer<
-  | CommitBoundary
-  | CommitHooks
-  | OwnerRecords
-  | ProjectionMarks
-  | Storage
-  | StreamsReader
-  | StreamsWriter
->;
-
-// OwnerRecords, CommitHooks, and ProjectionMarks have no exported name in a
-// public entry point. See "Types with no exported name" at the end of this page.
+): Layer.Layer<StorageOwner | StreamsReader | StreamsWriter>;
 // ---cut-after---
 same<typeof layerProtocol, typeof MemoryStorage.layerProtocol>(true);
 ```
 
-`layerProtocol` returns a Layer with the generic protocol reader and writer over a memory store, and no stream classes. [`StreamsReader`](/docs/reference/core/protocol#streamsreader) and [`StreamsWriter`](/docs/reference/core/protocol#streamswriter) read and write any stream id. Protocol tools and tests use `layerProtocol`, for example to write raw messages that a typed service does not write.
+`layerProtocol` returns a Layer with the generic protocol reader and writer over a memory store, and its `StorageOwner`, with no stream classes. [`StreamsReader`](/docs/reference/core/protocol#streamsreader) and [`StreamsWriter`](/docs/reference/core/protocol#streamswriter) read and write any stream id. Protocol tools and tests use `layerProtocol`, for example to write raw messages that a typed service does not write.
 
 ## `MemoryStorage.Options`
 
@@ -125,88 +91,79 @@ Building the Layer dies with a `RangeError` when `pollIntervalMs` or `longPollTi
 
 ## Types with no exported name
 
-The Layer signatures name three services from `@streamsy/core/internal`. They connect a storage host to `@streamsy/projection`, and no public entry point exports them.
+A storage owner carries three adapter parts. They connect a storage host to `@streamsy/projection`. Their types come from `@streamsy/core/internal`, no public entry point exports them, and `ownerParts` from `@streamsy/core/internal` reads them from an owner. See [Write a storage adapter](/docs/storage/adapter).
 
 ```ts
 // ---cut-start---
-import type { Context, Effect, Option, Scope } from "effect";
+import type { Effect, Option, Scope } from "effect";
 import type { SqlError } from "effect/sql";
 import type { StorageFault, StreamId } from "@streamsy/core";
 import type * as Internal from "@streamsy/core/internal";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-interface OwnerRecords extends Context.ServiceClass.Shape<
-  "@streamsy/core/internal/OwnerRecords",
-  {
-    readonly read: (key: string) => Effect.Effect<Option.Option<string>, StorageFault>;
-    readonly list: (
-      prefix: string,
-    ) => Effect.Effect<ReadonlyArray<readonly [key: string, encoded: string]>, StorageFault>;
-    readonly write: (key: string, encoded: string) => Effect.Effect<void, StorageFault>;
-    readonly remove: (key: string) => Effect.Effect<void, StorageFault>;
-  }
-> {}
+interface OwnerRecordsApi {
+  readonly read: (key: string) => Effect.Effect<Option.Option<string>, StorageFault>;
+  readonly list: (
+    prefix: string,
+  ) => Effect.Effect<ReadonlyArray<readonly [key: string, encoded: string]>, StorageFault>;
+  readonly write: (key: string, encoded: string) => Effect.Effect<void, StorageFault>;
+  readonly remove: (key: string) => Effect.Effect<void, StorageFault>;
+}
 
-interface CommitHooks extends Context.ServiceClass.Shape<
-  "@streamsy/core/internal/CommitHooks",
-  {
-    readonly beforeCommit: (
-      hook: (ids: ReadonlySet<StreamId>) => Effect.Effect<void, SqlError.SqlError>,
-    ) => Effect.Effect<void, never, Scope.Scope>;
-  }
-> {}
+interface CommitHooksApi {
+  readonly beforeCommit: (
+    hook: (ids: ReadonlySet<StreamId>) => Effect.Effect<void, SqlError.SqlError>,
+  ) => Effect.Effect<void, never, Scope.Scope>;
+}
 
-interface ProjectionMarks extends Context.ServiceClass.Shape<
-  "@streamsy/core/internal/ProjectionMarks",
-  {
-    readonly maxProjectionIdLength?: number;
-    readonly mark: (
-      projection: string,
-      params: ReadonlyArray<string>,
-    ) => Effect.Effect<void, SqlError.SqlError>;
-    readonly nextDue: (projection: string) => Effect.Effect<Option.Option<number>, StorageFault>;
-    readonly summary: (
-      projection: string,
-      now: number,
-    ) => Effect.Effect<ProjectionMarkSummary, StorageFault>;
-    readonly due: (
-      projection: string,
-      now: number,
-      limit: number,
-    ) => Effect.Effect<ReadonlyArray<PendingMark>, StorageFault>;
-    readonly read: (
-      projection: string,
-      params: ReadonlyArray<string>,
-    ) => Effect.Effect<ReadonlyMap<string, PendingMark>, StorageFault>;
-    readonly clear: (
-      projection: string,
-      params: string,
-      seq: number,
-    ) => Effect.Effect<void, StorageFault>;
-    readonly sleep: (
-      projection: string,
-      params: string,
-      seq: number,
-      wakeAt: number,
-    ) => Effect.Effect<void, StorageFault>;
-    readonly remove: (projection: string, params: string) => Effect.Effect<void, StorageFault>;
-    readonly fail: (
-      projection: string,
-      params: string,
-      options: {
-        readonly attempts: number;
-        readonly failure: MarkFailure;
-        readonly dueAt: Option.Option<number>;
-      },
-    ) => Effect.Effect<void, StorageFault>;
-    readonly retry: (projection: string, params?: string) => Effect.Effect<number, StorageFault>;
-    readonly resume: (projection: string) => Effect.Effect<number, StorageFault>;
-    readonly failed: (
-      projection: string,
-      limit: number,
-    ) => Effect.Effect<ReadonlyArray<PendingMark>, StorageFault>;
-  }
-> {}
+interface ProjectionMarksApi {
+  readonly maxProjectionIdLength?: number;
+  readonly mark: (
+    projection: string,
+    params: ReadonlyArray<string>,
+  ) => Effect.Effect<void, SqlError.SqlError>;
+  readonly nextDue: (projection: string) => Effect.Effect<Option.Option<number>, StorageFault>;
+  readonly summary: (
+    projection: string,
+    now: number,
+  ) => Effect.Effect<ProjectionMarkSummary, StorageFault>;
+  readonly due: (
+    projection: string,
+    now: number,
+    limit: number,
+  ) => Effect.Effect<ReadonlyArray<PendingMark>, StorageFault>;
+  readonly read: (
+    projection: string,
+    params: ReadonlyArray<string>,
+  ) => Effect.Effect<ReadonlyMap<string, PendingMark>, StorageFault>;
+  readonly clear: (
+    projection: string,
+    params: string,
+    seq: number,
+  ) => Effect.Effect<void, StorageFault>;
+  readonly sleep: (
+    projection: string,
+    params: string,
+    seq: number,
+    wakeAt: number,
+  ) => Effect.Effect<void, StorageFault>;
+  readonly remove: (projection: string, params: string) => Effect.Effect<void, StorageFault>;
+  readonly fail: (
+    projection: string,
+    params: string,
+    options: {
+      readonly attempts: number;
+      readonly failure: MarkFailure;
+      readonly dueAt: Option.Option<number>;
+    },
+  ) => Effect.Effect<void, StorageFault>;
+  readonly retry: (projection: string, params?: string) => Effect.Effect<number, StorageFault>;
+  readonly resume: (projection: string) => Effect.Effect<number, StorageFault>;
+  readonly failed: (
+    projection: string,
+    limit: number,
+  ) => Effect.Effect<ReadonlyArray<PendingMark>, StorageFault>;
+}
 
 // Disjoint counts of one projection's marks at the supplied time.
 interface ProjectionMarkSummary {
@@ -235,21 +192,21 @@ interface MarkFailure {
   readonly message: string;
 }
 // ---cut-after---
-same<OwnerRecords, Internal.OwnerRecords>(true);
-same<CommitHooks, Internal.CommitHooks>(true);
-same<ProjectionMarks, Internal.ProjectionMarks>(true);
+same<OwnerRecordsApi, Internal.OwnerRecordsApi>(true);
+same<CommitHooksApi, Internal.CommitHooksApi>(true);
+same<ProjectionMarksApi, Internal.ProjectionMarksApi>(true);
 same<PendingMark, Internal.PendingMark>(true);
 same<MarkFailure, Internal.MarkFailure>(true);
 same<ProjectionMarkSummary, Internal.ProjectionMarkSummary>(true);
 ```
 
-`@streamsy/projection` uses each service for one job:
+`@streamsy/projection` uses each part for one job:
 
-- `OwnerRecords` holds the encoded records of the projection checkpoint store
-- `CommitHooks` runs each hook that `beforeCommit` registers inside every later owned transaction that writes at least one stream id. The hook runs after the body and before the commit, and receives the ids that the transaction created, appended to, or deleted. Its writes commit or roll back with the transaction. The memory store turns a hook failure into a defect. Closing the scope of `beforeCommit` removes the hook
-- `ProjectionMarks` holds the pending marks of durable attached projections, keyed by projection id and params. The memory store keeps them with the streams, so they are gone when the scope of the Layer closes. See [`AttachOptions`](/docs/reference/projection/units#attachoptions)
+- `OwnerRecordsApi` holds the encoded records of the projection checkpoint store
+- `CommitHooksApi` runs each hook that `beforeCommit` registers inside every later owned transaction that writes at least one stream id. The hook runs after the body and before the commit, and receives the ids that the transaction created, appended to, or deleted. Its writes commit or roll back with the transaction. The memory store turns a hook failure into a defect. Closing the scope of `beforeCommit` removes the hook
+- `ProjectionMarksApi` holds the pending marks of durable attached projections, keyed by projection id and params. The memory store keeps them with the streams, so they are gone when the scope of the Layer closes. See [`AttachOptions`](/docs/reference/projection/units#attachoptions)
 
-`ProjectionMarks.mark` runs inside the commit hook and fails with `SqlError`; the other mark operations fail with `StorageFault`.
+`ProjectionMarksApi.mark` runs inside the commit hook and fails with `SqlError`; the other mark operations fail with `StorageFault`.
 
 - `summary(projection, now)` returns five disjoint counts: fresh, sleeping, retry due, backing off and stopped. Fresh rows have no wake and no failed attempts; sleeping rows have a wake and no failure or attempts. Its earliest due time includes sleeping marks and excludes stopped marks, as do `nextDue` and `due`.
 - `mark` raises the sequence, preserving attempts, stops and failure. A sleeping row becomes due now and clears its wake; other rows keep their due time, so writes never shorten backoff. `fail(projection, params, { attempts, failure, dueAt })` preserves the sequence, inserts an absent mark, and records the failure with its message cut to 1,000 characters. `Some(dueAt)` backs off; `None` stops. Both clear the wake index.

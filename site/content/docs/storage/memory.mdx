@@ -30,7 +30,7 @@ const head = await Effect.runPromise(program.pipe(Effect.provide(MemoryStorage.l
 
 ### Performance note
 
-At the start of each outer transaction (or standalone mutation), `MemoryStorage` copies the owner's stream state—including stored message bytes—into a transaction draft so rollbacks are clean. Append and unit cost therefore grow with the total size of the store. For an in-memory host on Bun that scales to larger workloads without copying on every write, use `BunStorage.layer` with `filename: ":memory:"` alongside `StateTableBackend.layerSql` and `ViewBackend.layerSql`.
+At the start of each outer transaction (or standalone mutation), `MemoryStorage` copies the owner's stream state—including stored message bytes—into a transaction draft so rollbacks are clean. Append and unit cost therefore grow with the total size of the store. For an in-memory host on Bun that scales to larger workloads without copying on every write, use `BunStorage.layer` with `filename: ":memory:"`. Its State tables and Views then live in SQLite too.
 
 ### Options
 
@@ -45,37 +45,30 @@ By default, `MemoryStorage` enables every storage capability: chained forks, mul
 
 ## Testing
 
-Application tests provide `MemoryStorage.layer(group)` directly to the same Effect programs that production runs. Because each test builds its own `Layer`, tests never share streams. `MemoryStorage` also provides `CommitBoundary`, so transactional stream logic runs unchanged in tests (without SQL statements).
+Application tests provide `MemoryStorage.layer(group)` directly to the same Effect programs that production runs. Because each test builds its own `Layer`, tests never share streams. `MemoryStorage` also provides `StorageOwner`, so transactional stream logic runs unchanged in tests (without SQL statements).
 
 For protocol-level and custom adapter tests, `@streamsy/core/testing` exports `layerTest`, `StreamsTest`, and `StorageContract.run`. See [Testing](/docs/reference/core/testing) and [Contract tests](/docs/storage/adapter#contract-tests).
 
 ## Projections, State tables, and Views
 
-`MemoryStorage` supports the full transactional projection stack in memory—no SQL client or migrations required:
+`MemoryStorage.layer` alone supports the full transactional projection stack in memory—no extra Layers, SQL client, or migrations required. Its `StorageOwner` carries everything:
 
-- `CheckpointStore.layer` — keeps projection checkpoints on the `MemoryStorage` owner.
-- `Transaction.layer` — exposes the owner's transaction for `Commit.transaction`.
-- `StateTableBackend.layerMemory` — keeps `StateTable` rows in the heap, committing and rolling back with the owner's transaction.
-- `ViewBackend.layerMemory` — keeps `Views` operator state in the heap using an undo journal, committing and rolling back with the owner's transaction.
+- `Commit.transaction` keeps projection checkpoints on the `MemoryStorage` owner, in the owner's transaction.
+- `StateTable` keeps rows in the heap, committing and rolling back with the owner's transaction.
+- `Views` keeps operator state in the heap using an undo journal, committing and rolling back with the owner's transaction.
 
 ```ts
 // @filename: streams.ts
 export * from "./views-shop-streams.ts";
 // @filename: index.ts
 // ---cut---
-import { Layer } from "effect";
 import { MemoryStorage, Streamsy } from "@streamsy/core";
-import { CheckpointStore, StateTableBackend, Transaction } from "@streamsy/projection";
-import { ViewBackend } from "@streamsy/views";
 import { Orders, ShopViews } from "./streams.ts";
 
-export const host = Layer.mergeAll(
-  CheckpointStore.layer,
-  Transaction.layer,
-  StateTableBackend.layerMemory,
-  ViewBackend.layerMemory,
-).pipe(Layer.provideMerge(MemoryStorage.layer(Streamsy.group(Orders, ShopViews))));
+export const host = MemoryStorage.layer(Streamsy.group(Orders, ShopViews));
 ```
+
+`StateTable.migrate` and `View.migrate` do nothing on a memory owner, so host code that runs them works unchanged on memory and SQL. Add `CheckpointStore.layer` over the host only when a projection uses `Commit.checkpoint`, `Commit.producer`, or `Commit.atLeastOnce`.
 
 ### Transaction and fiber rules
 
@@ -83,8 +76,8 @@ Memory backends mirror SQL transaction behavior closely:
 
 - **Read committed isolation:** A unit's writes stay private until the owner's transaction commits, and a rollback drops them. Reads outside a unit see only committed rows.
 - **Ordering and keys:** `StateTable.list` orders keys by Unicode code point (matching the byte order of SQLite, Postgres, and MySQL). Memory imposes no key-length or NUL restrictions, and reads still decode with the collection schema.
-- **Shared owner state:** Every `StateTableBackend.layerMemory` over the same `MemoryStorage` owner shares its rows for the owner's lifetime. `StateTable.clear` and `StateTable.rebuild` work as on SQL.
-- **Stay on the unit's fiber:** A read inside a unit on a fiber that the unit forked cannot join the owner's transaction, so it sees only committed rows and misses uncommitted writes. A write on a forked fiber (or outside the storage owner's transaction) fails with `ProjectionFault` (`UnsupportedComposition`) for `StateTableBackend.layerMemory`, or a non-retryable `ViewFault` for `ViewBackend.layerMemory`.
+- **Shared owner state:** Every `StateTable` and every Views circuit over the same `MemoryStorage` owner shares its state for the owner's lifetime. `StateTable.clear` and `StateTable.rebuild` work as on SQL.
+- **Stay on the unit's fiber:** A read inside a unit on a fiber that the unit forked cannot join the owner's transaction, so it sees only committed rows and misses uncommitted writes. A write on a forked fiber (or outside the storage owner's transaction) fails with `ProjectionFault` (`UnsupportedComposition`) for a `StateTable`, or a non-retryable `ViewFault` for a Views circuit.
 
 If you run projections over `RemoteStreams.layer` (which has no local storage owner) or want ephemeral checkpoints independent of storage, use `CheckpointStore.layerMemory` instead of `CheckpointStore.layer`. See [Checkpoint layers](/docs/projections/checkpoints#layers).
 
@@ -92,7 +85,7 @@ If you run projections over `RemoteStreams.layer` (which has no local storage ow
 
 Streamsy provides three in-memory ways to run Views, none of which require a SQL migration:
 
-- **`View.circuit` with `ViewBackend.layerMemory`:** Runs a full projection against a `MemoryStorage` owner, committing checkpoints, operator state, derived output streams, and optional `StateTable` rows together for the lifetime of the host.
+- **`View.circuit` on `MemoryStorage.layer`:** Runs a full projection against a `MemoryStorage` owner, committing checkpoints, operator state, derived output streams, and optional `StateTable` rows together for the lifetime of the host.
 - **[`View.live`](/docs/sync/live):** Creates its own private memory host, follows input State services (local or remote over `RemoteStreams.layer`), and exposes committed snapshots without writing output streams.
 - **[`View.local`](/docs/views/local):** Runs directly over keyed row changes your application already holds, without projections, checkpoints, or stream followers. Circuits share a scoped `View.localHost` and advance or roll back together in `host.transaction`.
 

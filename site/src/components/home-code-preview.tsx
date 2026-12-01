@@ -222,15 +222,14 @@ export const shopViews = View.circuit({
     caption: "Attach both the projection and view circuit on Bun SQLite with HTTP routes.",
     href: "/docs/servers/process",
     linkLabel: "Process server guide",
-    code: `import { Effect, Layer } from "effect";
-import { SqlClient } from "effect/sql";
+    code: `import { Layer } from "effect";
 import { BunRuntime } from "@effect/platform-bun";
 import { Http } from "@streamsy/core";
-import { CheckpointStore, Projection, Transaction } from "@streamsy/projection";
+import { CheckpointStore, Projection } from "@streamsy/projection";
 import { Serve } from "@streamsy/serve";
 import { listener } from "@streamsy/serve/bun";
 import { BunStorage } from "@streamsy/storage/bun";
-import { View, ViewBackend } from "@streamsy/views";
+import { View } from "@streamsy/views";
 import { ordersProjection } from "./projection.ts";
 import { ShopViews, shop } from "./streams.ts";
 import { shopViews } from "./views.ts";
@@ -240,7 +239,7 @@ const App = Layer.mergeAll(
   Serve.mount(ShopViews, "/shops/:shopId/views/:generation"),
 );
 
-const migrate = Layer.effectDiscard(Effect.flatMap(SqlClient.SqlClient, View.migrate));
+// One storage owner holds the streams, checkpoints, and view tables.
 const storage = BunStorage.layer(shop, { client: { filename: "./shop.sqlite" } });
 
 const Server = Layer.mergeAll(
@@ -248,9 +247,8 @@ const Server = Layer.mergeAll(
   Projection.attach(ordersProjection, { durable: true }),
   Projection.attach(shopViews, { durable: true }),
 ).pipe(
-  Layer.provide(migrate),
-  Layer.provide(Layer.mergeAll(CheckpointStore.layer, Transaction.layer, ViewBackend.layerSql)),
-  Layer.provide(Projection.Registry.layer),
+  Layer.provide(Layer.effectDiscard(View.migrate)),
+  Layer.provide(CheckpointStore.layer),
   Layer.provide(storage),
   Layer.provide(listener({ port: 3000 })),
 );
@@ -303,13 +301,12 @@ export const watchGoldOrders = (shopId: string) =>
     href: "/docs/servers/cloudflare",
     linkLabel: "Cloudflare guide",
     code: `import type { DurableObjectNamespace } from "@cloudflare/workers-types";
-import { Effect, Layer } from "effect";
-import { SqlClient } from "effect/sql";
+import { Layer } from "effect";
 import { Http, Streamsy } from "@streamsy/core";
-import { CheckpointStore, Projection, ProjectionWakeup, Transaction } from "@streamsy/projection";
+import { CheckpointStore, ProjectionWakeup } from "@streamsy/projection";
 import { Placement, StreamsyObject, router, rule } from "@streamsy/serve/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
-import { View, ViewBackend } from "@streamsy/views";
+import { View } from "@streamsy/views";
 import { ordersProjection } from "./projection.ts";
 import { Customers, OrderEvents, Orders, ShopViews, shop } from "./streams.ts";
 import { shopViews } from "./views.ts";
@@ -320,19 +317,13 @@ interface Env {
 
 export class ShopObject extends StreamsyObject.make<
   Env,
-  Streamsy.Services<typeof shop> | CheckpointStore | Transaction | ViewBackend
+  Streamsy.Services<typeof shop> | CheckpointStore
 >({
   app: Http.routes(shop, { prefix: "/streams", access: "append" }),
   layer: (state) => {
     const storage = DurableObjectStorage.layer(shop, { client: { storage: state.storage } });
-    const migrate = Layer.effectDiscard(Effect.flatMap(SqlClient.SqlClient, View.migrate));
-    return Layer.mergeAll(
-      migrate.pipe(Layer.orDie),
-      CheckpointStore.layer,
-      Transaction.layer,
-      ViewBackend.layerSql.pipe(Layer.orDie),
-      Projection.Registry.layer,
-    ).pipe(Layer.provideMerge(storage));
+    const migrate = Layer.effectDiscard(View.migrate).pipe(Layer.orDie);
+    return Layer.merge(migrate, CheckpointStore.layer).pipe(Layer.provideMerge(storage));
   },
   wakeups: [ProjectionWakeup.attach(ordersProjection), ProjectionWakeup.attach(shopViews)],
   live: { websocket: { prefix: "/streams" } },

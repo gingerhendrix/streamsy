@@ -1,10 +1,10 @@
 ---
 title: StateTable and FoldByKey
-description: Reference for StateTable, StateTableBackend, FoldByKey and FoldByKeyError in @streamsy/projection. A State table keeps the rows of a Durable State stream in SQL or in memory, and a keyed fold writes rows into it.
+description: Reference for StateTable, FoldByKey and FoldByKeyError in @streamsy/projection. A State table keeps the rows of a Durable State stream in SQL or in memory, and a keyed fold writes rows into it.
 ---
 
 ```ts
-import { FoldByKey, FoldByKeyError, StateTable, StateTableBackend } from "@streamsy/projection";
+import { FoldByKey, FoldByKeyError, StateTable } from "@streamsy/projection";
 ```
 
 `StateTable` keeps the rows of a Durable State stream in SQL tables or in the heap of a memory host, and `FoldByKey` builds `process` handlers that fold records into those rows. See [State tables](/docs/projections/state-table), [Keyed folds](/docs/projections/fold-by-key) and [Operate State tables](/docs/projections/state-table-operations).
@@ -121,14 +121,8 @@ A runner, `Projection.attach` and `ProjectionWakeup.attach` take the declaration
 // ---cut-start---
 import type { Effect, Schema } from "effect";
 import type { SqlError } from "effect/sql";
-import type { DurableState, Streamsy } from "@streamsy/core";
-import type {
-  Commit,
-  ProjectionFault,
-  Slices,
-  StateTable,
-  StateTableBackend,
-} from "@streamsy/projection";
+import type { DurableState, StorageOwner, Streamsy } from "@streamsy/core";
+import type { Commit, ProjectionFault, Slices, StateTable } from "@streamsy/projection";
 import { Workspace } from "./notes-streams.ts";
 import { same } from "./reference-check.ts";
 // ---cut-end---
@@ -142,7 +136,7 @@ interface Bound<C extends DurableState.Collections, R> {
   ) => Effect.Effect<
     { readonly offset: string; readonly value: C[K]["schema"]["Type"] | undefined },
     Schema.SchemaError | SqlError.SqlError,
-    StateTableBackend | C[K]["schema"]["DecodingServices"]
+    StorageOwner | C[K]["schema"]["DecodingServices"]
   >;
   readonly getMany: <K extends keyof C & string>(
     collection: K,
@@ -150,7 +144,7 @@ interface Bound<C extends DurableState.Collections, R> {
   ) => Effect.Effect<
     { readonly offset: string; readonly rows: ReadonlyMap<string, C[K]["schema"]["Type"]> },
     Schema.SchemaError | SqlError.SqlError,
-    StateTableBackend | C[K]["schema"]["DecodingServices"]
+    StorageOwner | C[K]["schema"]["DecodingServices"]
   >;
   readonly list: <K extends keyof C & string>(
     collection: K,
@@ -165,17 +159,17 @@ interface Bound<C extends DurableState.Collections, R> {
       readonly next: string | undefined;
     },
     ProjectionFault | Schema.SchemaError | SqlError.SqlError,
-    StateTableBackend | C[K]["schema"]["DecodingServices"]
+    StorageOwner | C[K]["schema"]["DecodingServices"]
   >;
-  readonly offset: () => Effect.Effect<string, SqlError.SqlError, StateTableBackend>;
-  readonly sync: () => Effect.Effect<void, ProjectionFault, StateTableBackend | R>;
+  readonly offset: () => Effect.Effect<string, SqlError.SqlError, StorageOwner>;
+  readonly sync: () => Effect.Effect<void, ProjectionFault, StorageOwner | R>;
   // The members that make it a bound projection.
   readonly inputs: { readonly state: Streamsy.Address<string, R> };
   readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, R>;
   readonly commit: typeof Commit.transaction;
   readonly process: (
     batch: Slices<{ readonly state: Streamsy.Address<string, R> }>,
-  ) => Effect.Effect<void, ProjectionFault, StateTableBackend | R>;
+  ) => Effect.Effect<void, ProjectionFault, StorageOwner | R>;
 }
 // ---cut-after---
 type C0 = typeof Workspace.collections;
@@ -194,7 +188,7 @@ same<Bound<C0, Workspace>, StateTable.Bound<C0, Workspace>>(true);
 
 Each read takes `offset` first and then the rows, so the rows reflect at least `offset`. Each read decodes the stored values with the collection schema and fails with a `SchemaError` when a value does not decode. `list` dies with a `RangeError` when `limit` is not a positive safe integer.
 
-`sync` deletes the rows of the stream when the head is past the tail. The reads and `sync` need [`StateTableBackend`](#statetablebackend), and `sync` also needs the service of the State stream. `sync` requires an open transaction on the storage owner (on SQL, on the backend's `SqlClient`; on memory, on the calling fiber), or it fails with phase `process` and reason `UnsupportedComposition`. Table runs, `rebuild`, and `clear` open `Transaction` themselves and fail with `UnsupportedComposition` only if `StateTableBackend` does not share that transaction's owner (or on a forked memory fiber). Reads keep `SqlError` in their error type on both backends. Only `layerSql` fails with it. `sync` fails only with a `ProjectionFault`:
+`sync` deletes the rows of the stream when the head is past the tail. The reads and `sync` need the host's `StorageOwner`, which decides the [row storage](#row-storage), and `sync` also needs the service of the State stream. `sync` requires an open transaction on the storage owner (on SQL, on the owner's `SqlClient`; on memory, on the calling fiber), or it fails with phase `process` and reason `UnsupportedComposition`. Table runs, `rebuild`, and `clear` open the owner's transaction themselves. Reads keep `SqlError` in their error type on both kinds of owner. Only a SQL owner fails with it. `sync` fails only with a `ProjectionFault`:
 
 | Cause                                                                                   | `phase`   | `reason`                 |
 | --------------------------------------------------------------------------------------- | --------- | ------------------------ |
@@ -212,18 +206,17 @@ A `StorageFault` fault is retryable unless its `cause` is a stream fault that is
 ```ts
 // ---cut-start---
 import type { Effect } from "effect";
-import type { SqlClient, SqlError } from "effect/sql";
+import type { SqlError } from "effect/sql";
+import type { StorageOwner } from "@streamsy/core";
 import { StateTable, type ProjectionFault } from "@streamsy/projection";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare function migrate(
-  sql: SqlClient.SqlClient,
-): Effect.Effect<void, ProjectionFault | SqlError.SqlError>;
+declare const migrate: Effect.Effect<void, ProjectionFault | SqlError.SqlError, StorageOwner>;
 // ---cut-after---
 same<typeof migrate, typeof StateTable.migrate>(true);
 ```
 
-`migrate` creates `streamsy_state_heads` and `streamsy_state_rows` with `CREATE TABLE IF NOT EXISTS`. Run it once at host start, outside storage migrations, on a host with `StateTableBackend.layerSql` over the same client. A memory host does not call it. It supports SQLite, Postgres and MySQL. On another dialect it fails with a `ProjectionFault` with phase `load` and reason `UnsupportedComposition`.
+`migrate` is an Effect, not a function. On a SQL storage owner, it creates `streamsy_state_heads` and `streamsy_state_rows` on the owner's client with `CREATE TABLE IF NOT EXISTS`. On a memory owner it does nothing. Run it once at host start, outside storage migrations, with `yield* StateTable.migrate` or `Layer.effectDiscard(StateTable.migrate)` over the storage Layer. It supports SQLite, Postgres and MySQL. On another dialect it fails with a `ProjectionFault` with phase `load` and reason `UnsupportedComposition`.
 
 The key columns compare bytes on every dialect. On MySQL, `collection` holds at most 64 characters and `row_key` at most 192. On Postgres, neither can hold NUL. A run that meets a row past these limits fails with reason `InvalidRecord`. See [Postgres and MySQL](/docs/projections/state-table#postgres-and-mysql).
 
@@ -233,17 +226,13 @@ The key columns compare bytes on every dialect. On MySQL, `collection` holds at 
 // ---cut-start---
 import type { Effect } from "effect";
 import type { DurableState } from "@streamsy/core";
-import {
-  StateTable,
-  type ProjectionFault,
-  type StateTableBackend,
-  type Transaction,
-} from "@streamsy/projection";
+import type { StorageOwner } from "@streamsy/core";
+import { StateTable, type ProjectionFault } from "@streamsy/projection";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare function rebuild<C extends DurableState.Collections, R>(
   table: StateTable.Bound<C, R>,
-): Effect.Effect<void, ProjectionFault, R | Transaction | StateTableBackend>;
+): Effect.Effect<void, ProjectionFault, StorageOwner | R>;
 // ---cut-after---
 same<typeof rebuild, typeof StateTable.rebuild>(true);
 ```
@@ -256,17 +245,13 @@ same<typeof rebuild, typeof StateTable.rebuild>(true);
 // ---cut-start---
 import type { Effect } from "effect";
 import type { DurableState } from "@streamsy/core";
-import {
-  StateTable,
-  type ProjectionFault,
-  type StateTableBackend,
-  type Transaction,
-} from "@streamsy/projection";
+import type { StorageOwner } from "@streamsy/core";
+import { StateTable, type ProjectionFault } from "@streamsy/projection";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare function clear<C extends DurableState.Collections, R>(
   table: StateTable.Bound<C, R>,
-): Effect.Effect<void, ProjectionFault, Transaction | StateTableBackend>;
+): Effect.Effect<void, ProjectionFault, StorageOwner>;
 // ---cut-after---
 same<typeof clear, typeof StateTable.clear>(true);
 ```
@@ -316,20 +301,20 @@ same<ListOptions, StateTable.ListOptions>(true);
 ```ts
 // ---cut-start---
 import type { Effect } from "effect";
-import type { DurableState } from "@streamsy/core";
-import { StateTable, type ProjectionFault, type StateTableBackend } from "@streamsy/projection";
+import type { DurableState, StorageOwner } from "@streamsy/core";
+import { StateTable, type ProjectionFault } from "@streamsy/projection";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare function unit<C extends DurableState.Collections, R>(
   table: StateTable.Bound<C, R>,
-): Effect.Effect<StateTable.UnitRows<C>, ProjectionFault, StateTableBackend | R>;
+): Effect.Effect<StateTable.UnitRows<C>, ProjectionFault, StorageOwner | R>;
 // ---cut-after---
 same<typeof unit, typeof StateTable.unit>(true);
 ```
 
-`unit` opens the rows of a bound table for one unit of a `Commit.transaction` handler. It reads and writes through [`StateTableBackend`](#statetablebackend), so it runs on SQL and memory hosts. Call it once for each unit, and return `changes()` of the result under the name of the output. For an example, see [Publish frontier rows from a fold](/docs/projections/fold-by-key#publish-frontier-rows-from-a-fold).
+`unit` opens the rows of a bound table for one unit of a `Commit.transaction` handler. It reads and writes the [row storage](#row-storage) of the storage owner, so it runs on SQL and memory hosts. Call it once for each unit, and return `changes()` of the result under the name of the output. For an example, see [Publish frontier rows from a fold](/docs/projections/fold-by-key#publish-frontier-rows-from-a-fold).
 
-1. It fails outside the storage owner's transaction, before it writes anything. On SQL the backend's client must have an open transaction, and on memory the calling fiber must hold the owner's transaction.
+1. It fails outside the storage owner's transaction, before it writes anything. On SQL the owner's client must have an open transaction, and on memory the calling fiber must hold the owner's transaction.
 2. It creates the State stream unless the transaction commit manages it as a `Projection.perGeneration` output.
 3. It calls `sync`.
 
@@ -346,8 +331,8 @@ It fails only with a `ProjectionFault`. A missing generation-bound stream fails 
 ```ts
 // ---cut-start---
 import type { Effect } from "effect";
-import type { DurableState } from "@streamsy/core";
-import type { ProjectionFault, StateTable, StateTableBackend } from "@streamsy/projection";
+import type { DurableState, StorageOwner } from "@streamsy/core";
+import type { ProjectionFault, StateTable } from "@streamsy/projection";
 import { Workspace } from "./notes-streams.ts";
 import { same } from "./reference-check.ts";
 // ---cut-end---
@@ -355,29 +340,25 @@ interface UnitRows<C extends DurableState.Collections> {
   readonly load: (
     collection: keyof C & string,
     keys: Iterable<string>,
-  ) => Effect.Effect<void, ProjectionFault, StateTableBackend>;
+  ) => Effect.Effect<void, ProjectionFault, StorageOwner>;
   readonly get: <K extends keyof C & string>(
     collection: K,
     key: string,
   ) => Effect.Effect<
     C[K]["schema"]["Type"] | undefined,
     ProjectionFault,
-    StateTableBackend | C[K]["schema"]["DecodingServices"]
+    StorageOwner | C[K]["schema"]["DecodingServices"]
   >;
   readonly upsert: <K extends keyof C & string>(
     collection: K,
     row: C[K]["schema"]["Type"],
     options?: { readonly headers?: DurableState.ChangeHeaders },
-  ) => Effect.Effect<
-    boolean,
-    ProjectionFault,
-    StateTableBackend | C[K]["schema"]["EncodingServices"]
-  >;
+  ) => Effect.Effect<boolean, ProjectionFault, StorageOwner | C[K]["schema"]["EncodingServices"]>;
   readonly remove: (
     collection: keyof C & string,
     key: string,
     options?: { readonly headers?: DurableState.ChangeHeaders },
-  ) => Effect.Effect<boolean, ProjectionFault, StateTableBackend>;
+  ) => Effect.Effect<boolean, ProjectionFault, StorageOwner>;
   readonly changes: () => ReadonlyArray<DurableState.Entry<C>>;
 }
 // ---cut-after---
@@ -395,35 +376,20 @@ same<UnitRows<C1>, StateTable.UnitRows<C1>>(true);
 
 `upsert` reads the key from the key field of the row. It encodes the row with the collection schema and compares the canonical JSON that the table would store. The rows stay as the table holds them: the unit's own changes reach the table in the next unit's `sync`.
 
-The failures are `ProjectionFault`s with phase `process`. A read that fails with `SqlError` fails with reason `StorageFault`. Only `layerSql` fails this way. A stored row that does not decode fails with `InvalidRecord`. A row that does not encode fails with `OutputRejected`. Unlike `FoldByKey.process`, `StateTable.unit`'s `upsert` does not pre-check Postgres or MySQL key limits before appending, so callers on those dialects must keep collection names and keys within [dialect limits](/docs/projections/state-table#postgres-and-mysql).
+The failures are `ProjectionFault`s with phase `process`. A read that fails with `SqlError` fails with reason `StorageFault`. Only a SQL owner fails this way. A stored row that does not decode fails with `InvalidRecord`. A row that does not encode fails with `OutputRejected`. Unlike `FoldByKey.process`, `StateTable.unit`'s `upsert` does not pre-check Postgres or MySQL key limits before appending, so callers on those dialects must keep collection names and keys within [dialect limits](/docs/projections/state-table#postgres-and-mysql).
 
-## `StateTableBackend`
+## Row storage
 
-`StateTableBackend` is an opaque Effect service that chooses where the rows of `StateTable` and `FoldByKey` live. Supply it through a layer.
+`StateTable` and `FoldByKey` keep their rows on the host's `StorageOwner`. No other service chooses where they live.
 
-| Layer                           | Provides            | Requires              | Rows                                         |
-| ------------------------------- | ------------------- | --------------------- | -------------------------------------------- |
-| `StateTableBackend.layerSql`    | `StateTableBackend` | `SqlClient.SqlClient` | The tables that `StateTable.migrate` creates |
-| `StateTableBackend.layerMemory` | `StateTableBackend` | `CommitBoundary`      | The heap of the `MemoryStorage` owner        |
+| Storage owner                                                | Rows                                                                |
+| ------------------------------------------------------------ | ------------------------------------------------------------------- |
+| A SQL host, such as `BunStorage.layer` or `SqlStorage.layer` | The tables that `StateTable.migrate` creates, on the owner's client |
+| `MemoryStorage.layer`                                        | The heap of the memory owner                                        |
 
-```ts
-// ---cut-start---
-import type { Layer } from "effect";
-import type { SqlClient } from "effect/sql";
-import type { CommitBoundary } from "@streamsy/core";
-import { StateTableBackend } from "@streamsy/projection";
-import { same } from "./reference-check.ts";
-// ---cut-end---
-declare const layerSql: Layer.Layer<StateTableBackend, never, SqlClient.SqlClient>;
-declare const layerMemory: Layer.Layer<StateTableBackend, never, CommitBoundary>;
-// ---cut-after---
-same<typeof layerSql, typeof StateTableBackend.layerSql>(true);
-same<typeof layerMemory, typeof StateTableBackend.layerMemory>(true);
-```
+On SQL, the same statements run on SQLite, Postgres and MySQL.
 
-Provide `layerSql` over the storage owner's `SqlClient`, beside `Transaction.layer`. It runs the same statements on SQLite, Postgres and MySQL.
-
-Provide `layerMemory` over `MemoryStorage.layer`. Every `layerMemory` over one owner shares its rows. A unit's writes stay private until the owner's transaction commits, so a read outside the unit, or on a fiber that the unit forked, sees committed rows only. `list` orders keys by code point, the byte order of the SQL dialects. The heap stores every key. See [Memory hosts](/docs/projections/state-table#memory-hosts).
+On memory, every table over one owner shares its rows. A unit's writes stay private until the owner's transaction commits, so a read outside the unit, or on a fiber that the unit forked, sees committed rows only. `list` orders keys by code point, the byte order of the SQL dialects. The heap stores every key. See [Memory hosts](/docs/projections/state-table#memory-hosts).
 
 ## `FoldByKey`
 
@@ -547,7 +513,7 @@ same<Flat<Parameters<WithoutRecords>[1]>, Flat<Parameters<RealWithoutRecords>[1]
 same<ReturnType<WithoutRecords>, ReturnType<RealWithoutRecords>>(true);
 ```
 
-`process` builds the `process` handler of a `Projection.process` declaration on a SQL or memory host. Use `Commit.transaction` with `StateTableBackend` in context. The handler and the State table’s `sync` both read the rows through it. The declaration must list the State stream of `table` in `outputs`, under the key `spec.output`. The handler writes one collection, `spec.collection`.
+`process` builds the `process` handler of a `Projection.process` declaration on a SQL or memory host. Use `Commit.transaction` on the host's `StorageOwner`. The handler and the State table’s `sync` both read the rows of that owner. The declaration must list the State stream of `table` in `outputs`, under the key `spec.output`. The handler writes one collection, `spec.collection`.
 
 | Field        | Meaning                                                                                                                 |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------- |
@@ -564,14 +530,13 @@ In each unit the handler creates an unwrapped output if it is missing (a `Projec
 ```ts
 // ---cut-start---
 import type { Effect } from "effect";
-import type { DurableState, StreamAddress, Streamsy } from "@streamsy/core";
+import type { DurableState, StorageOwner, StreamAddress, Streamsy } from "@streamsy/core";
 import type {
   FoldByKey,
   FoldByKeyError,
   InputMap,
   ProjectionFault,
   Slices,
-  StateTableBackend,
   Unit,
 } from "@streamsy/projection";
 import { Notes, Workspace } from "./notes-streams.ts";
@@ -603,7 +568,7 @@ type Handler<
   E | FoldByKeyError | ProjectionFault,
   | R
   | TR
-  | StateTableBackend
+  | StorageOwner
   | DurableState.CollectionsDecodingServices<C>
   | DurableState.CollectionsEncodingServices<C>
 >;

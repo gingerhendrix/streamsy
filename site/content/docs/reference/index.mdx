@@ -19,7 +19,7 @@ The guides show how to use Streamsy. The reference describes each public export 
 | [Errors](/docs/reference/core/errors)                           | `@streamsy/core`                        | The protocol errors, the error unions, and `isProtocolError`                                                   |
 | [Faults](/docs/reference/core/faults)                           | `@streamsy/core`                        | The storage, transport, and codec faults, and their guards                                                     |
 | [Ids and offsets](/docs/reference/core/ids-and-offsets)         | `@streamsy/core`                        | `StreamId`, `Offset`, `ProducerId`, `ZERO_OFFSET`, and `compare`                                               |
-| [Storage contract](/docs/reference/core/storage)                | `@streamsy/core`                        | `Storage`, `StorageCapabilities`, `CommitBoundary`, the mutations, and their results                           |
+| [Storage contract](/docs/reference/core/storage)                | `@streamsy/core`                        | `StorageOwner`, `OwnerId`, `StorageShape`, `StorageCapabilities`, the mutations, and their results             |
 | [MemoryStorage](/docs/reference/core/memory-storage)            | `@streamsy/core`                        | `MemoryStorage.layer`, `layerProtocol`, and `Options`                                                          |
 | [Stream records](/docs/reference/core/records)                  | `@streamsy/core`                        | `StreamRecord`, `StoredMessage`, `RecordPatch`, and the other stored values                                    |
 | [Http](/docs/reference/core/http)                               | `@streamsy/core`, `@streamsy/core/http` | `Http.routes`, `Http.app`, `Http.read`, and the shutdown signal                                                |
@@ -31,22 +31,22 @@ The guides show how to use Streamsy. The reference describes each public export 
 
 ## `@streamsy/projection`
 
-| Page                                                               | Entry point                                               | Exports                                                                                 |
-| ------------------------------------------------------------------ | --------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| [Projection constructors](/docs/reference/projection/constructors) | `@streamsy/projection`                                    | `Projection.fold`, `process`, `emit`, `mapAccum`, `mapAccumBatch`, and `wake`           |
-| [Projection runners](/docs/reference/projection/runners)           | `@streamsy/projection`                                    | The runners, the reads, the helpers, and `ProjectionWakeup`                             |
-| [StateTable and FoldByKey](/docs/reference/projection/state-table) | `@streamsy/projection`                                    | `StateTable`, `StateTable.unit`, `StateTableBackend`, `FoldByKey`, and `FoldByKeyError` |
-| [Declarations and state](/docs/reference/projection/declarations)  | `@streamsy/projection`                                    | `Declaration`, `CurrentProjection`, `DecideSpec`, and the state and step types          |
-| [Units and progress](/docs/reference/projection/units)             | `@streamsy/projection`                                    | `Slice`, `Entry`, `Unit`, `Range`, the results, and the runner options                  |
-| [Commit](/docs/reference/projection/commit)                        | `@streamsy/projection`                                    | The `Commit` namespace, the handler results, `HandlerFailed`, and `Transaction`         |
-| [CheckpointStore](/docs/reference/projection/checkpoint-store)     | `@streamsy/projection`, `@streamsy/projection/checkpoint` | `CheckpointStore`, `CheckpointRecord`, `fromStore`, `recordKey`, and the key types      |
-| [Faults and retry](/docs/reference/projection/faults)              | `@streamsy/projection`                                    | `ProjectionFault` and `ProjectionRetry`                                                 |
+| Page                                                               | Entry point                                               | Exports                                                                                  |
+| ------------------------------------------------------------------ | --------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| [Projection constructors](/docs/reference/projection/constructors) | `@streamsy/projection`                                    | `Projection.fold`, `process`, `emit`, `mapAccum`, `mapAccumBatch`, and `wake`            |
+| [Projection runners](/docs/reference/projection/runners)           | `@streamsy/projection`                                    | The runners, the reads, the helpers, and `ProjectionWakeup`                              |
+| [StateTable and FoldByKey](/docs/reference/projection/state-table) | `@streamsy/projection`                                    | `StateTable`, `StateTable.unit`, `StateTable.migrate`, `FoldByKey`, and `FoldByKeyError` |
+| [Declarations and state](/docs/reference/projection/declarations)  | `@streamsy/projection`                                    | `Declaration`, `CurrentProjection`, `DecideSpec`, and the state and step types           |
+| [Units and progress](/docs/reference/projection/units)             | `@streamsy/projection`                                    | `Slice`, `Entry`, `Unit`, `Range`, the results, and the runner options                   |
+| [Commit](/docs/reference/projection/commit)                        | `@streamsy/projection`                                    | The `Commit` namespace, the handler results, and `HandlerFailed`                         |
+| [CheckpointStore](/docs/reference/projection/checkpoint-store)     | `@streamsy/projection`, `@streamsy/projection/checkpoint` | `CheckpointStore`, `CheckpointRecord`, `fromStore`, `recordKey`, and the key types       |
+| [Faults and retry](/docs/reference/projection/faults)              | `@streamsy/projection`                                    | `ProjectionFault` and `ProjectionRetry`                                                  |
 
 ## `@streamsy/views`
 
-| Page                                       | Entry point       | Exports                                                                                            |
-| ------------------------------------------ | ----------------- | -------------------------------------------------------------------------------------------------- |
-| [`@streamsy/views`](/docs/reference/views) | `@streamsy/views` | `View`, `Relation`, `RoutedView`, `TypedExpression`, `ViewBackend`, faults, and circuit/live types |
+| Page                                       | Entry point       | Exports                                                                             |
+| ------------------------------------------ | ----------------- | ----------------------------------------------------------------------------------- |
+| [`@streamsy/views`](/docs/reference/views) | `@streamsy/views` | `View`, `Relation`, `RoutedView`, `TypedExpression`, faults, and circuit/live types |
 
 ## `@streamsy/postgres-cdc`
 
@@ -58,7 +58,7 @@ The guides show how to use Streamsy. The reference describes each public export 
 
 | Page                                                                   | Entry point                        | Exports                                                                                     |
 | ---------------------------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------- |
-| [SqlStorage](/docs/reference/storage/sql-storage)                      | `@streamsy/storage`                | `SqlStorage.layer`, `layerProtocol`, `clientLayer`, `Options`, and the defaults             |
+| [SqlStorage](/docs/reference/storage/sql-storage)                      | `@streamsy/storage`                | `SqlStorage.layer`, `layerProtocol`, `Options`, and the defaults                            |
 | [BunStorage](/docs/reference/storage/bun-storage)                      | `@streamsy/storage/bun`            | `BunStorage.layer`, `layerProtocol`, and `Options`                                          |
 | [DurableObjectStorage](/docs/reference/storage/durable-object-storage) | `@streamsy/storage/durable-object` | `DurableObjectStorage.layer`, `layerProtocol`, `Options`, and the default long-poll timeout |
 

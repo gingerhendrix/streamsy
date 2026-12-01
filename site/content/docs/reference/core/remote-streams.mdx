@@ -35,7 +35,7 @@ declare function layer<const Keys extends ReadonlyArray<Streamsy.Any>>(
 same<typeof layer, typeof RemoteStreams.layer>(true);
 ```
 
-`layer` returns a Layer with the service of each stream class in `group`, over `layerProtocol(options)`. It provides no `Storage` and no local change feed. For the host access that each operation needs and the limits for projections, see [Connect to a remote server](/docs/servers/remote#host-access).
+`layer` returns a Layer with the service of each stream class in `group`, over `layerProtocol(options)`. It provides no [`StorageOwner`](/docs/reference/core/storage#storageowner) and no local change feed. Each build gives its stream services a fresh `remote:` owner id. For the host access that each operation needs and the limits for projections, see [Connect to a remote server](/docs/servers/remote#host-access).
 
 ```ts
 // @filename: streams.ts

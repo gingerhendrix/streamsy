@@ -13,6 +13,7 @@ import {
   type DecideSpec,
   type Entry,
   type FollowOptions,
+  type FrontierStream,
   type Identity,
   type InputMap,
   type PassResult,
@@ -24,7 +25,7 @@ import {
   type Snapshot,
   type Unit,
 } from "@streamsy/projection";
-import type { AppendFailure, Decided, Storage } from "@streamsy/core";
+import type { AppendFailure, Decided, StorageOwner } from "@streamsy/core";
 import type { Effect, Layer, Option, Schedule, Scope, Stream } from "effect";
 ```
 
@@ -39,7 +40,7 @@ The signatures use types that have no exported name, such as `Executable`. [Type
 ```ts
 // ---cut-start---
 import type { Effect, Layer, Option, Schedule, Scope, Stream } from "effect";
-import type { AppendFailure, Decided, Storage, Streamsy } from "@streamsy/core";
+import type { AppendFailure, Decided, StorageOwner, Streamsy } from "@streamsy/core";
 import type * as Real from "@streamsy/projection";
 import {
   Projection,
@@ -50,6 +51,7 @@ import {
   type DecideSpec,
   type Entry,
   type FollowOptions,
+  type FrontierStream,
   type Identity,
   type InputMap,
   type PassResult,
@@ -100,6 +102,9 @@ interface BoundState<A> {
 
 // The stream services of the inputs.
 type InputServices<Inputs extends InputMap> = Inputs[keyof Inputs]["stream"]["Identifier"];
+
+// The services of the trigger classes.
+type TriggerServices<T extends ReadonlyArray<FrontierStream<{}>>> = T[number]["Identifier"];
 
 // The state type of a result: `undefined` for a projection with no `state:`.
 type StateValue<S> = [S] extends [never] ? undefined : S;
@@ -135,7 +140,7 @@ same<typeof pass, typeof Projection.pass>(true);
 ```ts
 // ---cut-start---
 import type { Effect, Layer, Option, Schedule, Scope, Stream } from "effect";
-import type { AppendFailure, Decided, Storage, Streamsy } from "@streamsy/core";
+import type { AppendFailure, Decided, StorageOwner, Streamsy } from "@streamsy/core";
 import type * as Real from "@streamsy/projection";
 import {
   Projection,
@@ -146,6 +151,7 @@ import {
   type DecideSpec,
   type Entry,
   type FollowOptions,
+  type FrontierStream,
   type Identity,
   type InputMap,
   type PassResult,
@@ -196,6 +202,9 @@ interface BoundState<A> {
 
 // The stream services of the inputs.
 type InputServices<Inputs extends InputMap> = Inputs[keyof Inputs]["stream"]["Identifier"];
+
+// The services of the trigger classes.
+type TriggerServices<T extends ReadonlyArray<FrontierStream<{}>>> = T[number]["Identifier"];
 
 // The state type of a result: `undefined` for a projection with no `state:`.
 type StateValue<S> = [S] extends [never] ? undefined : S;
@@ -231,7 +240,7 @@ same<typeof run, typeof Projection.run>(true);
 ```ts
 // ---cut-start---
 import type { Effect, Layer, Option, Schedule, Scope, Stream } from "effect";
-import type { AppendFailure, Decided, Storage, Streamsy } from "@streamsy/core";
+import type { AppendFailure, Decided, StorageOwner, Streamsy } from "@streamsy/core";
 import type * as Real from "@streamsy/projection";
 import {
   Projection,
@@ -242,6 +251,7 @@ import {
   type DecideSpec,
   type Entry,
   type FollowOptions,
+  type FrontierStream,
   type Identity,
   type InputMap,
   type PassResult,
@@ -292,6 +302,9 @@ interface BoundState<A> {
 
 // The stream services of the inputs.
 type InputServices<Inputs extends InputMap> = Inputs[keyof Inputs]["stream"]["Identifier"];
+
+// The services of the trigger classes.
+type TriggerServices<T extends ReadonlyArray<FrontierStream<{}>>> = T[number]["Identifier"];
 
 // The state type of a result: `undefined` for a projection with no `state:`.
 type StateValue<S> = [S] extends [never] ? undefined : S;
@@ -328,7 +341,7 @@ same<typeof follow, typeof Projection.follow>(true);
 ```ts
 // ---cut-start---
 import type { Effect, Layer, Option, Schedule, Scope, Stream } from "effect";
-import type { AppendFailure, Decided, Storage, Streamsy } from "@streamsy/core";
+import type { AppendFailure, Decided, StorageOwner, Streamsy } from "@streamsy/core";
 import type * as Real from "@streamsy/projection";
 import {
   Projection,
@@ -339,6 +352,7 @@ import {
   type DecideSpec,
   type Entry,
   type FollowOptions,
+  type FrontierStream,
   type Identity,
   type InputMap,
   type PassResult,
@@ -390,6 +404,9 @@ interface BoundState<A> {
 // The stream services of the inputs.
 type InputServices<Inputs extends InputMap> = Inputs[keyof Inputs]["stream"]["Identifier"];
 
+// The services of the trigger classes.
+type TriggerServices<T extends ReadonlyArray<FrontierStream<{}>>> = T[number]["Identifier"];
+
 // The state type of a result: `undefined` for a projection with no `state:`.
 type StateValue<S> = [S] extends [never] ? undefined : S;
 
@@ -413,17 +430,23 @@ declare function attach<
   Params extends Readonly<Record<string, unknown>> = Readonly<Record<string, unknown>>,
   BE = never,
   BR = never,
+  const T extends ReadonlyArray<FrontierStream<{}>> = readonly [],
 >(
   projection: Attachable<Executable<I, E, R, Q, Result, P, unknown, OR>, HE, HR, Params>,
-  options?: AttachOptions<NoInfer<Params>, BE, BR>,
-): Layer.Layer<never, never, Storage | Exclude<R, P> | Q | OR | HR | InputServices<I> | BR>;
+  options?: AttachOptions<NoInfer<Params>, BE, BR, T>,
+): Layer.Layer<
+  never,
+  never,
+  StorageOwner | Exclude<R, P> | Q | OR | HR | InputServices<I> | BR | TriggerServices<T>
+>;
 // ---cut-after---
 same<typeof attach, typeof Projection.attach>(true);
 ```
 
 `attach` returns a Layer that runs a projection whenever a local commit writes one of its inputs. It takes the declaration, not a bound projection. Use it on long-lived hosts, such as Bun and Node. On a Cloudflare object, use [`ProjectionWakeup`](#projectionwakeup).
 
-- The Layer subscribes to `Storage.committed` when it is built. Build it over the storage Layer, before the app writes.
+- The Layer subscribes to `StorageOwner.committed` when it is built. Build it over the storage Layer, before the app writes.
+- The Layer always registers its runner in the [registry](#projectionregistry) of its storage owner.
 - The runner can also queue startup replays from checkpoint inventory or an explicit `bindings` Effect. See [Rebuild a projection](/docs/projections/rebuild).
 - For each stream id that a commit writes, the `parse` method of the declaration returns the params, and the runner runs `Projection.run(projection.at(params), { limit })`.
 - Each input must give every projection param. When one does not, `attach` throws a `RangeError`. A fixed address triggers only a projection with no params.
@@ -433,9 +456,11 @@ same<typeof attach, typeof Projection.attach>(true);
 - With `durable: true`, a pending mark in storage covers that gap, and the Layer runs the bindings with due marks when it starts. A failed binding backs off or stops its own mark and does not fail the pass. Non-retryable projection or storage faults stop only their unit; handler errors and defects retry. A start makes stopped marks due once. See [`AttachOptions`](/docs/reference/projection/units#attachoptions).
 - On MySQL, a durable attach with a projection id over 255 Unicode code points dies at Layer acquisition with a non-retryable `StorageFault`. The same limit applies to `ProjectionWakeup.attach` when it uses MySQL storage and durability is enabled.
 - Inputs on another owner need a [trigger stream](/docs/projections/run#trigger-streams) to request binding runs.
+- Each class in `triggers` is in the Layer's required services, so a missing trigger service is a compile error.
+- Every declared output of a `Commit.transaction` projection must be on the Layer's storage owner. When one is not, the Layer dies at build with a defect that names the projection, the output, and both owner ids.
 - A binding whose source was removed before its first run is dropped, with a warning.
 
-A trigger is local when its stream service is absent or its owner matches any of the ambient `Storage`, `OwnerRecords` and `CommitBoundary` services; otherwise it is remote. These three services share an owner; wrappers must keep at least one unwrapped so its owner metadata survives. Provide a remote class at runtime, such as `Protocol.bind(RemoteStreams.layerProtocol(...), Streamsy.group(Wake))` or another owner's protocol layer. `Projection.attach` follows each remote trigger with a scoped live-read fiber, which signals new data and ends with the layer scope. `ProjectionWakeup.attach` rejects a remote trigger at acquisition with a `RangeError` naming its stream: it accepts only triggers on its own storage owner.
+When the Layer is built, a trigger is local when `service.owner === owner.id` for the `StorageOwner` of the Layer; otherwise it is remote. Provide a remote class with a layer such as `Protocol.bind(RemoteStreams.layerProtocol(...), Streamsy.group(Wake))` or another owner's protocol layer. `Projection.attach` follows each remote trigger with a scoped live-read fiber, which signals new data and ends with the layer scope. `ProjectionWakeup.attach` rejects a remote trigger at acquisition with a `RangeError` naming its stream: it accepts only triggers on its own storage owner.
 
 A pass reads local triggers, drains local bindings, then reads one page per remote trigger outside the local transaction. It commits the page's `nextOffset` with its durable marks in one local transaction; it does not derive per-message offsets. `StreamNotFound` and `StreamGone` leave the cursor unchanged without a fault. `InvalidReadRequest` stops only that trigger as `InvalidSource`, and invalid wake data or an invalid page cursor stops it as `DecodeFault`. Remote `TransportFault` and `StorageFault` failures are retryable pass failures; all remote triggers are attempted before the first failure is returned. Local commits during pass backoff wait until it ends (default cap 30 s). The follower retries with its own `passRetry` schedule steps and never signals a read failure. See [Trigger streams](/docs/projections/run#trigger-streams) for cursor recovery and rescan.
 
@@ -530,7 +555,7 @@ Do not also run an attached binding under `follow`.
 ```ts
 // ---cut-start---
 import type { Cause, Effect, Layer, Option, Schedule, Scope, Stream } from "effect";
-import type { AppendFailure, Decided, Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { AppendFailure, Decided, StorageOwner, StorageFault, Streamsy } from "@streamsy/core";
 import type * as Real from "@streamsy/projection";
 import {
   Projection,
@@ -541,6 +566,7 @@ import {
   type DecideSpec,
   type Entry,
   type FollowOptions,
+  type FrontierStream,
   type Identity,
   type InputMap,
   type PassResult,
@@ -592,6 +618,9 @@ interface BoundState<A> {
 // The stream services of the inputs.
 type InputServices<Inputs extends InputMap> = Inputs[keyof Inputs]["stream"]["Identifier"];
 
+// The services of the trigger classes.
+type TriggerServices<T extends ReadonlyArray<FrontierStream<{}>>> = T[number]["Identifier"];
+
 // The state type of a result: `undefined` for a projection with no `state:`.
 type StateValue<S> = [S] extends [never] ? undefined : S;
 
@@ -624,9 +653,10 @@ declare const ProjectionWakeup: {
     Params extends Readonly<Record<string, unknown>> = Readonly<Record<string, unknown>>,
     BE = never,
     BR = never,
+    const T extends ReadonlyArray<FrontierStream<{}>> = readonly [],
   >(
     projection: Attachable<Executable<I, E, R, Q, Result, P, unknown, OR>, HE, HR, Params>,
-    options?: AttachOptions<NoInfer<Params>, BE, BR>,
+    options?: AttachOptions<NoInfer<Params>, BE, BR, T>,
   ) => Effect.Effect<
     {
       name: string;
@@ -643,7 +673,7 @@ declare const ProjectionWakeup: {
       deferred: Effect.Effect<number, StorageFault>;
     },
     never,
-    Scope.Scope | Storage
+    Scope.Scope | StorageOwner | TriggerServices<T>
   >;
 };
 // ---cut-after---
@@ -668,7 +698,7 @@ same<typeof ProjectionWakeup, typeof Real.ProjectionWakeup>(true);
 ```ts
 // ---cut-start---
 import type { Effect, Layer, Option, Schedule, Scope, Stream } from "effect";
-import type { AppendFailure, Decided, Storage, Streamsy } from "@streamsy/core";
+import type { AppendFailure, Decided, StorageOwner, Streamsy } from "@streamsy/core";
 import type * as Real from "@streamsy/projection";
 import {
   Projection,
@@ -679,6 +709,7 @@ import {
   type DecideSpec,
   type Entry,
   type FollowOptions,
+  type FrontierStream,
   type Identity,
   type InputMap,
   type PassResult,
@@ -726,6 +757,9 @@ interface BoundState<A> {
 
 // The stream services of the inputs.
 type InputServices<Inputs extends InputMap> = Inputs[keyof Inputs]["stream"]["Identifier"];
+
+// The services of the trigger classes.
+type TriggerServices<T extends ReadonlyArray<FrontierStream<{}>>> = T[number]["Identifier"];
 
 // The state type of a result: `undefined` for a projection with no `state:`.
 type StateValue<S> = [S] extends [never] ? undefined : S;
@@ -755,7 +789,7 @@ same<typeof read, typeof Projection.read>(true);
 ```ts
 // ---cut-start---
 import type { Effect, Layer, Option, Schedule, Scope, Stream } from "effect";
-import type { AppendFailure, Decided, Storage, Streamsy } from "@streamsy/core";
+import type { AppendFailure, Decided, StorageOwner, Streamsy } from "@streamsy/core";
 import type * as Real from "@streamsy/projection";
 import {
   Projection,
@@ -766,6 +800,7 @@ import {
   type DecideSpec,
   type Entry,
   type FollowOptions,
+  type FrontierStream,
   type Identity,
   type InputMap,
   type PassResult,
@@ -813,6 +848,9 @@ interface BoundState<A> {
 
 // The stream services of the inputs.
 type InputServices<Inputs extends InputMap> = Inputs[keyof Inputs]["stream"]["Identifier"];
+
+// The services of the trigger classes.
+type TriggerServices<T extends ReadonlyArray<FrontierStream<{}>>> = T[number]["Identifier"];
 
 // The state type of a result: `undefined` for a projection with no `state:`.
 type StateValue<S> = [S] extends [never] ? undefined : S;
@@ -843,7 +881,7 @@ same<typeof current, typeof Projection.current>(true);
 ```ts
 // ---cut-start---
 import type { Effect, Layer, Option, Schedule, Scope, Stream } from "effect";
-import type { AppendFailure, Decided, Storage, Streamsy } from "@streamsy/core";
+import type { AppendFailure, Decided, StorageOwner, Streamsy } from "@streamsy/core";
 import type * as Real from "@streamsy/projection";
 import {
   Projection,
@@ -854,6 +892,7 @@ import {
   type DecideSpec,
   type Entry,
   type FollowOptions,
+  type FrontierStream,
   type Identity,
   type InputMap,
   type PassResult,
@@ -901,6 +940,9 @@ interface BoundState<A> {
 
 // The stream services of the inputs.
 type InputServices<Inputs extends InputMap> = Inputs[keyof Inputs]["stream"]["Identifier"];
+
+// The services of the trigger classes.
+type TriggerServices<T extends ReadonlyArray<FrontierStream<{}>>> = T[number]["Identifier"];
 
 // The state type of a result: `undefined` for a projection with no `state:`.
 type StateValue<S> = [S] extends [never] ? undefined : S;
@@ -957,7 +999,7 @@ The package declares the error type as a longer conditional type. That type also
 ```ts
 // ---cut-start---
 import type { Effect, Layer, Option, Schedule, Scope, Stream } from "effect";
-import type { AppendFailure, Decided, Storage, Streamsy } from "@streamsy/core";
+import type { AppendFailure, Decided, StorageOwner, Streamsy } from "@streamsy/core";
 import type * as Real from "@streamsy/projection";
 import {
   Projection,
@@ -968,6 +1010,7 @@ import {
   type DecideSpec,
   type Entry,
   type FollowOptions,
+  type FrontierStream,
   type Identity,
   type InputMap,
   type PassResult,
@@ -1015,6 +1058,9 @@ interface BoundState<A> {
 
 // The stream services of the inputs.
 type InputServices<Inputs extends InputMap> = Inputs[keyof Inputs]["stream"]["Identifier"];
+
+// The services of the trigger classes.
+type TriggerServices<T extends ReadonlyArray<FrontierStream<{}>>> = T[number]["Identifier"];
 
 // The state type of a result: `undefined` for a projection with no `state:`.
 type StateValue<S> = [S] extends [never] ? undefined : S;
@@ -1061,7 +1107,7 @@ Retirement uses live and forgotten route records to find routed streams. Pass a 
 ```ts
 // ---cut-start---
 import type { Effect, Layer, Option, Schedule, Scope, Stream } from "effect";
-import type { AppendFailure, Decided, Storage, Streamsy } from "@streamsy/core";
+import type { AppendFailure, Decided, StorageOwner, Streamsy } from "@streamsy/core";
 import type * as Real from "@streamsy/projection";
 import {
   Projection,
@@ -1072,6 +1118,7 @@ import {
   type DecideSpec,
   type Entry,
   type FollowOptions,
+  type FrontierStream,
   type Identity,
   type InputMap,
   type PassResult,
@@ -1119,6 +1166,9 @@ interface BoundState<A> {
 
 // The stream services of the inputs.
 type InputServices<Inputs extends InputMap> = Inputs[keyof Inputs]["stream"]["Identifier"];
+
+// The services of the trigger classes.
+type TriggerServices<T extends ReadonlyArray<FrontierStream<{}>>> = T[number]["Identifier"];
 
 // The state type of a result: `undefined` for a projection with no `state:`.
 type StateValue<S> = [S] extends [never] ? undefined : S;
@@ -1144,7 +1194,7 @@ same<typeof items, typeof Projection.items>(true);
 ```ts
 // ---cut-start---
 import type { Effect, Layer, Option, Schedule, Scope, Stream } from "effect";
-import type { AppendFailure, Decided, Storage, Streamsy } from "@streamsy/core";
+import type { AppendFailure, Decided, StorageOwner, Streamsy } from "@streamsy/core";
 import type * as Real from "@streamsy/projection";
 import {
   Projection,
@@ -1155,6 +1205,7 @@ import {
   type DecideSpec,
   type Entry,
   type FollowOptions,
+  type FrontierStream,
   type Identity,
   type InputMap,
   type PassResult,
@@ -1202,6 +1253,9 @@ interface BoundState<A> {
 
 // The stream services of the inputs.
 type InputServices<Inputs extends InputMap> = Inputs[keyof Inputs]["stream"]["Identifier"];
+
+// The services of the trigger classes.
+type TriggerServices<T extends ReadonlyArray<FrontierStream<{}>>> = T[number]["Identifier"];
 
 // The state type of a result: `undefined` for a projection with no `state:`.
 type StateValue<S> = [S] extends [never] ? undefined : S;
@@ -1227,7 +1281,7 @@ same<typeof each, typeof Projection.each>(true);
 ```ts
 // ---cut-start---
 import type { Effect, Layer, Option, Schedule, Scope, Stream } from "effect";
-import type { AppendFailure, Decided, Storage, Streamsy } from "@streamsy/core";
+import type { AppendFailure, Decided, StorageOwner, Streamsy } from "@streamsy/core";
 import type * as Real from "@streamsy/projection";
 import {
   Projection,
@@ -1238,6 +1292,7 @@ import {
   type DecideSpec,
   type Entry,
   type FollowOptions,
+  type FrontierStream,
   type Identity,
   type InputMap,
   type PassResult,
@@ -1286,6 +1341,9 @@ interface BoundState<A> {
 // The stream services of the inputs.
 type InputServices<Inputs extends InputMap> = Inputs[keyof Inputs]["stream"]["Identifier"];
 
+// The services of the trigger classes.
+type TriggerServices<T extends ReadonlyArray<FrontierStream<{}>>> = T[number]["Identifier"];
+
 // The state type of a result: `undefined` for a projection with no `state:`.
 type StateValue<S> = [S] extends [never] ? undefined : S;
 
@@ -1310,7 +1368,7 @@ The runner signatures use these types. The package does not export them.
 ```ts
 // ---cut-start---
 import type { Effect, Layer, Option, Schedule, Scope, Stream } from "effect";
-import type { AppendFailure, Decided, Storage, Streamsy } from "@streamsy/core";
+import type { AppendFailure, Decided, StorageOwner, Streamsy } from "@streamsy/core";
 import type * as Real from "@streamsy/projection";
 import {
   Projection,
@@ -1321,6 +1379,7 @@ import {
   type DecideSpec,
   type Entry,
   type FollowOptions,
+  type FrontierStream,
   type Identity,
   type InputMap,
   type PassResult,
@@ -1373,6 +1432,9 @@ interface BoundState<A> {
 // The stream services of the inputs.
 type InputServices<Inputs extends InputMap> = Inputs[keyof Inputs]["stream"]["Identifier"];
 
+// The services of the trigger classes.
+type TriggerServices<T extends ReadonlyArray<FrontierStream<{}>>> = T[number]["Identifier"];
+
 // The state type of a result: `undefined` for a projection with no `state:`.
 type StateValue<S> = [S] extends [never] ? undefined : S;
 
@@ -1406,9 +1468,7 @@ A bound projection from any constructor is an `Executable`. The runner uses its 
 
 `registry.failed(target, { limit })` lists failed bindings, stopped first and then by deadline. Targets are projection ids, declarations or bindings. Each result has encoded `params`, `attempts`, optional `dueAt`, `stopped`, `exhausted` and the stored failure (`at`, optional `reason`, `message`). The stored `reason` is a reason tag, or `NonRetryableHandler` when a handler error marked `NonRetryable` stopped the binding. A reason that an older release stored, such as `token-conflict`, reads as `None`. The limit defaults to 100 and must be an integer from 1 to 1,000; an invalid limit dies with `RangeError`. Durable failures survive eviction.
 
-Provide `Projection.Registry.layer` below attach layers to share one in-process registry. Its `status` effect reads the attached runners and `changes` streams full snapshots, starting with the current snapshot. A slow consumer retains at most one pending notification and reads the latest snapshot when it resumes. Runners unregister when their attach scope closes.
-
-Runner attachment requires `Registry.layer`. A hand-built `Registry.of(...)` value has no private registration support, so attachment dies with a clear error.
+`Projection.Registry.layer` requires `StorageOwner` and reads the runners attached to that owner. Put it anywhere in the layer graph, for example in the same `Layer.mergeAll` as the attach layers. Building it twice gives two views of the same runners. A registry covers one owner, so a process with two owners has two registries. Its `status` effect reads the attached runners and `changes` streams full snapshots, starting with the current snapshot. A slow consumer retains at most one pending notification and reads the latest snapshot when it resumes. Runners unregister when their attach scope closes.
 
 ### `registry.schedule`
 
@@ -1427,7 +1487,7 @@ declare function schedule(
 same<typeof schedule, RegistryApi["schedule"]>(true);
 ```
 
-The registry keys runners by projection id. Attaching an id already registered on the same registry dies at layer build with an error naming the id. `registry.schedule(binding)` or `registry.schedule(bindings)` resolves by projection id and decodes every binding's encoded params with the attached declaration before writing any marks. Arrays must name one projection; mixed ids die with `RangeError` before writing. Empty arrays do nothing and duplicates coalesce. Marks are written in chunks of 100, followed by one runner wake. A later storage fault may leave earlier chunks marked; repeating the request is safe. The call returns before processing finishes. `registry.retry(target)` takes an id string, declaration, or binding; a binding selects only its params. An unregistered id fails with `NotAttached`. `schedule` fails with the exported `InvalidBinding { projection, params }` tagged error when encoded params do not round-trip through the attached declaration, including missing or extra keys. `retry` with those params returns zero. Schedule and retry use the attached generation. Schedule, retry and rescan end the current wait and start one pass. A projection-level retry also resumes stopped trigger streams. The return count includes only changed binding marks. Requests retain the pass schedule; after exhaustion another failed requested pass returns to `failed` with no automatic delay. See [requests and retry counts](/docs/projections/run#observe-attached-runners).
+The registry keys runners by projection id. Attaching an id already registered on the same storage owner dies at layer build with an error naming the id. The check runs on every host. `registry.schedule(binding)` or `registry.schedule(bindings)` resolves by projection id and decodes every binding's encoded params with the attached declaration before writing any marks. Arrays must name one projection; mixed ids die with `RangeError` before writing. Empty arrays do nothing and duplicates coalesce. Marks are written in chunks of 100, followed by one runner wake. A later storage fault may leave earlier chunks marked; repeating the request is safe. The call returns before processing finishes. `registry.retry(target)` takes an id string, declaration, or binding; a binding selects only its params. An unregistered id fails with `NotAttached`. `schedule` fails with the exported `InvalidBinding { projection, params }` tagged error when encoded params do not round-trip through the attached declaration, including missing or extra keys. `retry` with those params returns zero. Schedule and retry use the attached generation. Schedule, retry and rescan end the current wait and start one pass. A projection-level retry also resumes stopped trigger streams. The return count includes only changed binding marks. Requests retain the pass schedule; after exhaustion another failed requested pass returns to `failed` with no automatic delay. See [requests and retry counts](/docs/projections/run#observe-attached-runners).
 
 For an attached family, schedule several members in one call:
 

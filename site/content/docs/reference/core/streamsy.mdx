@@ -325,6 +325,7 @@ import type {
   HeadResult,
   InvalidStreamParams,
   Offset,
+  OwnerId,
   ReadNextOptions,
   ReadOptions,
   StreamsFault,
@@ -334,7 +335,7 @@ import type { Reader, StreamRoute, Streams, Writer } from "@streamsy/core/protoc
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface Api<P, A, RD = never, RE = never> {
-  readonly owner: object;
+  readonly owner: OwnerId;
   readonly route: StreamRoute.StreamRoute<P, A, RD, RE>;
   readonly wire: Reader<StreamsFault> & Writer<StreamsFault>;
   readonly create: (
@@ -426,21 +427,21 @@ Each method binds `params` inside the Effect or Stream that it returns, so a cal
 
 `fork` fails with `ForkSourceNotFound` when `source` is outside the class. `head` and `remove` do not decode items, so their error types have no `DecodeFault`.
 
-Projection, Serve, and the storage hosts use `owner`, `route`, and `wire`. An application uses only the methods.
+Projection, Serve, and the storage hosts use `owner`, `route`, and `wire`. An application uses only the methods. `owner` is the [`OwnerId`](/docs/reference/core/storage#ownerid) of the storage owner that stores the stream, so `stream.owner === owner.id` tests ownership.
 
 ## `Streamsy.Address`
 
 ```ts
 // ---cut-start---
 import type { Context } from "effect";
-import { Streamsy, type StreamAddress, type StreamsFault } from "@streamsy/core";
+import { Streamsy, type OwnerId, type StreamAddress, type StreamsFault } from "@streamsy/core";
 import type { Reader, Writer } from "@streamsy/core/protocol";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 type Address<A, R, RD = never, RE = never> = StreamAddress.StreamAddress<A, RD, RE> & {
   readonly stream: Context.Key<
     R,
-    { readonly owner: object; readonly wire: Reader<StreamsFault> & Writer<StreamsFault> }
+    { readonly owner: OwnerId; readonly wire: Reader<StreamsFault> & Writer<StreamsFault> }
   >;
 };
 // ---cut-after---
@@ -628,13 +629,13 @@ same<
 ```ts
 // ---cut-start---
 import type { Context } from "effect";
-import { Streamsy, type StreamsFault } from "@streamsy/core";
+import { Streamsy, type OwnerId, type StreamsFault } from "@streamsy/core";
 import type { Reader, Writer } from "@streamsy/core/protocol";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface Any extends Context.Key<
   { readonly [Context.ServiceTypeId]: typeof Context.ServiceTypeId },
-  { readonly owner: object; readonly wire: Reader<StreamsFault> & Writer<StreamsFault> }
+  { readonly owner: OwnerId; readonly wire: Reader<StreamsFault> & Writer<StreamsFault> }
 > {
   readonly template: string;
   readonly match: (id: string) => boolean;

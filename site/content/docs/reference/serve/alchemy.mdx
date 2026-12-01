@@ -16,7 +16,7 @@ import type {
   HttpServerRespondable,
   HttpServerResponse,
 } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 ```
 
 `@streamsy/serve/alchemy` provides the Effect handlers of a Streamsy host on Alchemy: a router for the Worker, and the fetch and alarm handlers of each Durable Object. See [Alchemy](/docs/servers/cloudflare#alchemy).
@@ -39,7 +39,7 @@ import type {
   HttpServerRespondable,
   HttpServerResponse,
 } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare function router(options: {
@@ -75,7 +75,7 @@ import type {
   HttpServerRespondable,
   HttpServerResponse,
 } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare function objectFetch(objects: Pick<DurableObject, "getByName">): Alchemy.ObjectFetch;
@@ -103,13 +103,13 @@ import type {
   HttpServerRespondable,
   HttpServerResponse,
 } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare function objectHandlers<R = never, L = never>(options: {
   readonly app: ObjectApp<R | L>;
-  readonly layer: Layer.Layer<Storage | AlarmSlot | R, StorageFault, L>;
-  readonly wakeups?: ReadonlyArray<Alchemy.WakeupSource<Storage | R | L>>;
+  readonly layer: Layer.Layer<StorageOwner | AlarmSlot | R, StorageFault, L>;
+  readonly wakeups?: ReadonlyArray<Alchemy.WakeupSource<StorageOwner | R | L>>;
   readonly links?: ReadonlyArray<Alchemy.LinkClient<L>>;
 }): Effect.Effect<Alchemy.ObjectHandlers, never, Scope.Scope>;
 
@@ -118,7 +118,7 @@ type ObjectApp<R = never> = Layer.Layer<
   never,
   never,
   | HttpRouter.HttpRouter
-  | HttpRouter.Request.From<"Requires", Storage | Cloudflare.Wakeups | R>
+  | HttpRouter.Request.From<"Requires", StorageOwner | Cloudflare.Wakeups | R>
   | HttpRouter.Request.From<"Error", HttpServerRespondable.Respondable>
 >;
 
@@ -162,7 +162,7 @@ import type {
   HttpServerRespondable,
   HttpServerResponse,
 } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 type ObjectHandlers = {
@@ -199,7 +199,7 @@ import type {
   HttpServerRespondable,
   HttpServerResponse,
 } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 type Placement = Cloudflare.Placement;
@@ -227,7 +227,7 @@ import type {
   HttpServerRespondable,
   HttpServerResponse,
 } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare const rule: typeof Cloudflare.rule;
@@ -253,14 +253,14 @@ import type {
   HttpServerRespondable,
   HttpServerResponse,
 } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 type Wakeup<R = never> = Cloudflare.Wakeup<R>;
 declare const Wakeup: typeof Cloudflare.Wakeup;
 // ---cut-after---
 same<Wakeup, Alchemy.Wakeup>(true);
-same<Wakeup<Storage>, Alchemy.Wakeup<Storage>>(true);
+same<Wakeup<StorageOwner>, Alchemy.Wakeup<StorageOwner>>(true);
 same<typeof Wakeup, typeof Alchemy.Wakeup>(true);
 ```
 
@@ -282,7 +282,7 @@ import type {
   HttpServerRespondable,
   HttpServerResponse,
 } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 type Wakeups = Cloudflare.Wakeups;
@@ -310,7 +310,7 @@ import type {
   HttpServerRespondable,
   HttpServerResponse,
 } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 type WakeupProgress = Cloudflare.WakeupProgress;
@@ -336,13 +336,13 @@ import type {
   HttpServerRespondable,
   HttpServerResponse,
 } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 type WakeupSource<R = never> = Cloudflare.WakeupSource<R>;
 // ---cut-after---
 same<WakeupSource, Alchemy.WakeupSource>(true);
-same<WakeupSource<Storage>, Alchemy.WakeupSource<Storage>>(true);
+same<WakeupSource<StorageOwner>, Alchemy.WakeupSource<StorageOwner>>(true);
 ```
 
 `Alchemy.WakeupSource` re-exports [`Cloudflare.WakeupSource`](/docs/reference/serve/cloudflare#cloudflarewakeupsource) unchanged.
@@ -363,7 +363,7 @@ import type {
   HttpServerRespondable,
   HttpServerResponse,
 } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare const alarmSlotLayer: typeof Cloudflare.alarmSlotLayer;
@@ -389,7 +389,7 @@ import type {
   HttpServerRespondable,
   HttpServerResponse,
 } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare const ObjectStreams: typeof Cloudflare.ObjectStreams;
@@ -415,7 +415,7 @@ import type {
   HttpServerRespondable,
   HttpServerResponse,
 } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 type ObjectFetch = Cloudflare.ObjectFetch;
@@ -441,7 +441,7 @@ import type {
   HttpServerRespondable,
   HttpServerResponse,
 } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 type ObjectStreamsOptions = Cloudflare.ObjectStreamsOptions;
@@ -467,7 +467,7 @@ import type {
   HttpServerRespondable,
   HttpServerResponse,
 } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 type ObjectLink<Keys extends ReadonlyArray<Streamsy.Any>> = Cloudflare.ObjectLink<Keys>;
@@ -498,7 +498,7 @@ import type {
   HttpServerRespondable,
   HttpServerResponse,
 } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 type LinkAccess = Cloudflare.LinkAccess;
@@ -524,12 +524,12 @@ import type {
   HttpServerRespondable,
   HttpServerResponse,
 } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 type LinkClient<I> = Cloudflare.LinkClient<I>;
 // ---cut-after---
-same<LinkClient<Storage>, Alchemy.LinkClient<Storage>>(true);
+same<LinkClient<StorageOwner>, Alchemy.LinkClient<StorageOwner>>(true);
 ```
 
 `Alchemy.LinkClient` re-exports [`Cloudflare.LinkClient`](/docs/reference/serve/cloudflare#cloudflarelinkclient) unchanged.
@@ -550,7 +550,7 @@ import type {
   HttpServerRespondable,
   HttpServerResponse,
 } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 type LinkRoutes<I> = Cloudflare.LinkRoutes<I>;
@@ -577,7 +577,7 @@ import type {
   HttpServerRespondable,
   HttpServerResponse,
 } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 type ObjectLinkOptions<Keys extends ReadonlyArray<Streamsy.Any>> =

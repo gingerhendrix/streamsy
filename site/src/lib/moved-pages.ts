@@ -115,6 +115,22 @@ export const movedSections = new Map([
   ["storage/postgres#keys-and-identifiers", "storage/postgres#views-key-and-identifier-limits"],
   ["storage/mysql#migration-and-stored-state", "storage/mysql#migrations-and-stored-state"],
   ["storage/mysql#keys-and-identifiers", "storage/mysql#views-key-and-identifier-limits"],
+  // StorageOwner (0.17)
+  ["reference/core/storage#storage", "reference/core/storage#storageowner"],
+  ["reference/core/storage#commitboundary", "reference/core/storage#storageowner"],
+  ["reference/core/storage#commitboundaryapi", "reference/core/storage#storageownerapi"],
+  [
+    "reference/storage/sql-storage#sqlstorageclientlayer",
+    "reference/storage/sql-storage#sqlstoragelayer",
+  ],
+  ["storage/adapter#commit-boundary", "storage/adapter#storage-owner"],
+  ["reference/projection/commit#services", "reference/projection/commit#committransaction"],
+  ["reference/projection/commit#transaction", "reference/projection/commit#committransaction"],
+  [
+    "reference/projection/state-table#statetablebackend",
+    "reference/projection/state-table#row-storage",
+  ],
+  ["reference/views#viewbackend", "reference/views#operator-storage"],
   // reference/core/wake
   ["reference/core/frontier#streamsywake", "reference/core/frontier#streamsyfrontierstream"],
   ["reference/core/frontier#streamsyfollowwake", "reference/core/frontier#streamsyfollowfrontier"],

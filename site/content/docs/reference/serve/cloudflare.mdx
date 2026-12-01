@@ -8,7 +8,7 @@ import * as Cloudflare from "@streamsy/serve/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 ```
 
 The Cloudflare host sends each protocol request to the Durable Object that owns the stream. Each object has its own storage, routes, and alarm. See [Run on Cloudflare](/docs/servers/cloudflare).
@@ -23,7 +23,7 @@ import * as Cloudflare from "@streamsy/serve/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare const StreamsyObject: {
@@ -59,16 +59,16 @@ import * as Cloudflare from "@streamsy/serve/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface ObjectConfiguration<Env, R = never, L = never> {
   readonly app: ObjectApp<R | L>;
-  readonly wakeups?: ReadonlyArray<Cloudflare.WakeupSource<Storage | R | L>>;
+  readonly wakeups?: ReadonlyArray<Cloudflare.WakeupSource<StorageOwner | R | L>>;
   readonly layer: (
     state: Workers.DurableObjectState,
     env: Env,
-  ) => Layer.Layer<Storage | R, StorageFault, L>;
+  ) => Layer.Layer<StorageOwner | R, StorageFault, L>;
   readonly links?: (env: Env) => ReadonlyArray<Cloudflare.LinkClient<L>>;
   readonly live?: Cloudflare.LiveConfiguration;
 }
@@ -78,7 +78,7 @@ type ObjectApp<R = never> = Layer.Layer<
   never,
   never,
   | HttpRouter.HttpRouter
-  | HttpRouter.Request.From<"Requires", Storage | Cloudflare.Wakeups | R>
+  | HttpRouter.Request.From<"Requires", StorageOwner | Cloudflare.Wakeups | R>
   | HttpRouter.Request.From<"Error", HttpServerRespondable.Respondable>
 >;
 // ---cut-after---
@@ -102,7 +102,7 @@ same<
 | Field     | Meaning                                                                                             |
 | --------- | --------------------------------------------------------------------------------------------------- |
 | `app`     | The route Layer. It can use storage, `Wakeups`, the local services `R`, and the linked services `L` |
-| `layer`   | Builds the Layer of local storage and services from the object state and the environment            |
+| `layer`   | Builds the Layer of `StorageOwner` and the local services from the object state and the environment |
 | `wakeups` | More wakeups. The host always adds stream expiry                                                    |
 | `links`   | Builds the clients of streams that live on other objects                                            |
 | `live`    | Turns on `live=websocket`. Off by default. See [`LiveConfiguration`](#cloudflareliveconfiguration)  |
@@ -117,7 +117,7 @@ import * as Cloudflare from "@streamsy/serve/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface ObjectInstance {
@@ -152,7 +152,7 @@ import * as Cloudflare from "@streamsy/serve/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface LiveConfiguration {
@@ -186,7 +186,7 @@ import * as Cloudflare from "@streamsy/serve/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface LiveSocketOptions {
@@ -216,7 +216,7 @@ import * as Cloudflare from "@streamsy/serve/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare function router<Env>(options: Cloudflare.RouterOptions<Env>): Workers.ExportedHandler<Env>;
@@ -245,7 +245,7 @@ import * as Cloudflare from "@streamsy/serve/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare function rule<Params>(spec: OwnerRule<Params>): ErasedOwnerRule;
@@ -275,7 +275,7 @@ import * as Cloudflare from "@streamsy/serve/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface Placement {
@@ -316,7 +316,7 @@ import * as Cloudflare from "@streamsy/serve/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface RouterOptions<Env> {
@@ -359,7 +359,7 @@ import {
   type Scope,
 } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface Wakeup<R = never> {
@@ -437,7 +437,7 @@ import * as Cloudflare from "@streamsy/serve/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 class Wakeups extends Context.Service<
@@ -483,7 +483,7 @@ import * as Cloudflare from "@streamsy/serve/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare function alarmSlotLayer(
@@ -515,7 +515,7 @@ import * as Cloudflare from "@streamsy/serve/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface WakeupProgress {
@@ -535,7 +535,7 @@ import * as Cloudflare from "@streamsy/serve/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 type WakeupSource<R = never> =
@@ -561,7 +561,7 @@ import * as Cloudflare from "@streamsy/serve/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare const ObjectStreams: {
@@ -586,7 +586,7 @@ import * as Cloudflare from "@streamsy/serve/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface ObjectLink<Keys extends ReadonlyArray<Streamsy.Any>> {
@@ -625,7 +625,7 @@ import * as Cloudflare from "@streamsy/serve/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 type ObjectFetch = (
@@ -646,7 +646,7 @@ import * as Cloudflare from "@streamsy/serve/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface ObjectStreamsOptions {
@@ -676,7 +676,7 @@ import * as Cloudflare from "@streamsy/serve/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface ObjectLinkOptions<Keys extends ReadonlyArray<Streamsy.Any>> {
@@ -709,7 +709,7 @@ import * as Cloudflare from "@streamsy/serve/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 type LinkAccess = "read" | "append" | "full";
@@ -727,7 +727,7 @@ import * as Cloudflare from "@streamsy/serve/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface LinkClient<I> {
@@ -750,7 +750,7 @@ import * as Cloudflare from "@streamsy/serve/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
-import type { Storage, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 type LinkRoutes<I> = Layer.Layer<

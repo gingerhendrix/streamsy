@@ -101,7 +101,7 @@ time leaves the mark due immediately and can run the handler at pass speed.
 
 ## SQL tables
 
-With `Commit.transaction`, the handler runs inside the SQL transaction that saves the checkpoint. Read `SqlClient` from the handler context. Use `Layer.provideMerge` at the host so the storage owner’s client is available to the runner. With that client, the rows and the new offsets commit or roll back together.
+With `Commit.transaction`, the handler runs inside the SQL transaction that saves the checkpoint. Read `SqlClient` from the handler context. A SQL storage Layer provides the storage owner’s client with its `StorageOwner`. With that client, the rows and the new offsets commit or roll back together.
 
 ```ts
 // @filename: streams.ts
@@ -158,7 +158,7 @@ const orderTotals = Projection.fold({
 });
 ```
 
-`Commit.transaction` needs a memory or SQL host with `CheckpointStore` and `Transaction` (plus the storage owner's `SqlClient` when the handler runs SQL statements, as above). See [Layers](/docs/projections/checkpoints#layers).
+`Commit.transaction` needs only a memory or SQL storage Layer. It provides the `StorageOwner`, and on SQL the `SqlClient` that the handler uses above. See [Layers](/docs/projections/checkpoints#layers).
 
 Before the handler runs, the Commit loads the record again inside the transaction. When another writer changed the record after the unit was read, the unit fails with a `ProjectionFault` with phase `checkpoint` and reason `TokenConflict`, and nothing commits. A failed handler rolls back its rows.
 
@@ -197,7 +197,7 @@ const copyTotals = Projection.process({
 });
 ```
 
-- Before `prepare` and the handler run, the Commit checks that every output shares the transaction owner. An output on other storage fails the unit with phase `load` and reason `UnsupportedComposition`, and the handler does not run.
+- Every output must share the transaction owner. An output on other storage is a defect that names the projection, the output and both owner ids. `Projection.attach` dies at layer build, and a direct `Projection.run` dies in the call before `prepare` and the handler run.
 - The appends commit with the checkpoint, or roll back with it.
 - The Commit does not create the outputs. Create each output first, or create it in the handler.
 - `prepare` gets the same addresses in its `context.outputs`.

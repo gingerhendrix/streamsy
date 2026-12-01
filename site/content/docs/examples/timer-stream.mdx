@@ -197,17 +197,17 @@ Waiting on `TimerFrontier` confirms that `fire` has processed both appends and u
 
 ### Wiring the host
 
-`src/host.ts` composes `CheckpointStore.layer` and `Transaction.layer` over one `BunStorage.layerProtocol` SQLite connection so streams, checkpoints, and `due_timers` share a single transaction boundary. `src/app.ts` binds the stream group and attaches `fire` with `durable: true`:
+`src/host.ts` is one `BunStorage.layerProtocol` SQLite connection. Its `StorageOwner` holds the checkpoint of `fire` and runs each unit in one transaction, so streams, checkpoints, and `due_timers` commit together. `src/app.ts` binds the stream group, attaches `fire` with `durable: true`, and merges `Projection.Registry.layer` beside the attachment:
 
 ```ts title="src/app.ts"
 const local = Protocol.bind(Storage, Streamsy.group(Timers, Fired, TimerFrontier)).pipe(
   Layer.provideMerge(Storage),
 );
 
-const host = Projection.attach(fire, { durable: true }).pipe(
-  Layer.provideMerge(Projection.Registry.layer),
-  Layer.provideMerge(local),
-);
+const host = Layer.merge(
+  Projection.attach(fire, { durable: true }),
+  Projection.Registry.layer,
+).pipe(Layer.provideMerge(local));
 ```
 
 ## Going further

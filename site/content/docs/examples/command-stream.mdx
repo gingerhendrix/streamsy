@@ -180,7 +180,7 @@ export const commandChanges = Projection.frontier({
 
 ### Wiring storage and background runners
 
-`src/host.ts` sets up a single Bun SQLite protocol layer and layers `CheckpointStore` and `Transaction` on top of it so streams, checkpoints, and application SQL share one database connection:
+`src/host.ts` sets up a single Bun SQLite protocol layer. Its `StorageOwner` runs the `Commit.transaction` units of `perform`, so streams, checkpoints, and application SQL share one database connection. `CheckpointStore.layer` sits on top for `commandChanges`, whose commit (`Commit.producer`) reads a `CheckpointStore`:
 
 ```ts title="src/host.ts"
 export const Storage = Layer.unwrap(
@@ -190,7 +190,7 @@ export const Storage = Layer.unwrap(
     yield* fs.makeDirectory(parent, { recursive: true });
     const directory = yield* fs.makeTempDirectoryScoped({ directory: parent, prefix: "run-" });
 
-    return Layer.mergeAll(CheckpointStore.layer, Transaction.layer).pipe(
+    return CheckpointStore.layer.pipe(
       Layer.provideMerge(
         BunStorage.layerProtocol({ client: { filename: `${directory}/streams.sqlite` } }),
       ),
@@ -199,7 +199,7 @@ export const Storage = Layer.unwrap(
 ).pipe(Layer.provide(BunFileSystem.layer));
 ```
 
-`src/app.ts` binds the three stream classes to that storage layer, then merges both attached projections over a shared `Projection.Registry.layer`:
+`src/app.ts` binds the three stream classes to that storage layer, then merges both attached projections with `Projection.Registry.layer`. The registry can sit in any position in the merge:
 
 ```ts title="src/app.ts"
 const local = Protocol.bind(
@@ -210,7 +210,8 @@ const local = Protocol.bind(
 const host = Layer.mergeAll(
   Projection.attach(commandChanges, { durable: true }),
   Projection.attach(perform, { durable: true, triggers: [CommandChanges] }),
-).pipe(Layer.provideMerge(Projection.Registry.layer), Layer.provideMerge(local));
+  Projection.Registry.layer,
+).pipe(Layer.provideMerge(local));
 ```
 
 Finally, the flow creates the `results` table and all three streams before submitting the same key twice and checking that the duplicate did not append a second command, effect, or receipt:

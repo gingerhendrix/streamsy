@@ -3,7 +3,7 @@ title: MySQL
 description: Store streams, projections, State tables, and Views in MySQL 8.0.17+ with SqlStorage and @effect/sql-mysql2.
 ---
 
-Use MySQL when multiple processes need to share a MySQL database. `SqlStorage.layer` works with `@effect/sql-mysql2` and supports streams, `CommitBoundary`, `CheckpointStore`, `StateTable`, and `Views`.
+Use MySQL when multiple processes need to share a MySQL database. `SqlStorage.layer` works with `@effect/sql-mysql2` and supports streams, `StorageOwner`, `CheckpointStore`, `StateTable`, and `Views`.
 
 ## Version and server requirements
 
@@ -18,26 +18,24 @@ Check these MySQL requirements before deploying:
 
 ## Connect with `SqlStorage`
 
-Install `@streamsy/storage` and `@effect/sql-mysql2`, then wire `MysqlClient.make` through `SqlStorage.clientLayer` and `SqlStorage.layer`:
+Install `@streamsy/storage` and `@effect/sql-mysql2`, then pass `MysqlClient.make` to `SqlStorage.layer` as `client`:
 
 ```ts no-twoslash
-import { Layer, Redacted } from "effect";
+import { Redacted } from "effect";
 import { MysqlClient } from "@effect/sql-mysql2";
 import { SqlStorage } from "@streamsy/storage";
 import { shop } from "./streams.ts";
 
-const client = SqlStorage.clientLayer(
-  MysqlClient.make({ url: Redacted.make(process.env.DATABASE_URL!) }),
-);
-
-export const storage = SqlStorage.layer(shop).pipe(Layer.provideMerge(client));
+export const storage = SqlStorage.layer(shop, {
+  client: MysqlClient.make({ url: Redacted.make(process.env.DATABASE_URL!) }),
+});
 ```
 
-`SqlStorage.clientLayer` pairs `MysqlClient` with its `Reactivity` so commits wake in-process readers immediately; commits from other processes are picked up within `repairIntervalMs` (default `1 s`).
+`SqlStorage.layer` builds the `MysqlClient` with a new `Reactivity` that the storage owner shares, so commits wake in-process readers immediately; commits from other processes are picked up within `repairIntervalMs` (default `1 s`).
 
 ## Transactions and `READ COMMITTED`
 
-The storage boundary opens MySQL transactions at **`READ COMMITTED`** (sending `SET TRANSACTION ISOLATION LEVEL READ COMMITTED` and `START TRANSACTION` in one request) for both `CommitBoundary.withTransaction` and internal mutation transactions.
+The storage boundary opens MySQL transactions at **`READ COMMITTED`** (sending `SET TRANSACTION ISOLATION LEVEL READ COMMITTED` and `START TRANSACTION` in one request) for both `StorageOwner.withTransaction` and internal mutation transactions.
 
 Keep this default `READ COMMITTED` isolation when running multiple hosts or Views circuits:
 
@@ -49,42 +47,27 @@ See [MySQL transactions](/docs/reference/storage/sql-storage#mysql-transactions)
 
 ## Projections, State tables, and Views
 
-Compose `CheckpointStore.layer`, `Transaction.layer`, `StateTableBackend.layerSql`, and `ViewBackend.layerSql` over `storage` with `Layer.provideMerge(storage)`.
+`SqlStorage.layer` alone gives projections, `StateTable`, and `Views` its `StorageOwner`. Add `CheckpointStore.layer` over it only when a projection uses `Commit.checkpoint`, `Commit.producer`, or `Commit.atLeastOnce`.
 
 This example wires a MySQL host for the `shopCircuit` from [Declare and run a circuit](/docs/views/declare-and-run#declare-input-and-output-state-classes):
 
 ```ts no-twoslash
-import { Effect, Layer, Redacted } from "effect";
-import { SqlClient } from "effect/sql";
+import { Effect, Redacted } from "effect";
 import { MysqlClient } from "@effect/sql-mysql2";
 import { Streamsy } from "@streamsy/core";
-import {
-  CheckpointStore,
-  Projection,
-  StateTable,
-  StateTableBackend,
-  Transaction,
-} from "@streamsy/projection";
+import { Projection, StateTable } from "@streamsy/projection";
 import { SqlStorage } from "@streamsy/storage";
-import { View, ViewBackend } from "@streamsy/views";
+import { View } from "@streamsy/views";
 import { Orders, ShopViews, shopCircuit } from "./streams.ts";
 
 export const runShop = (databaseUrl: string, shopId: string) => {
-  const client = SqlStorage.clientLayer(MysqlClient.make({ url: Redacted.make(databaseUrl) }));
-  const storage = SqlStorage.layer(Streamsy.group(Orders, ShopViews)).pipe(
-    Layer.provideMerge(client),
-  );
-  const host = Layer.mergeAll(
-    CheckpointStore.layer,
-    Transaction.layer,
-    StateTableBackend.layerSql,
-    ViewBackend.layerSql,
-  ).pipe(Layer.provideMerge(storage));
+  const host = SqlStorage.layer(Streamsy.group(Orders, ShopViews), {
+    client: MysqlClient.make({ url: Redacted.make(databaseUrl) }),
+  });
 
   return Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    yield* StateTable.migrate(sql);
-    yield* View.migrate(sql);
+    yield* StateTable.migrate;
+    yield* View.migrate;
     yield* Projection.run(shopCircuit(1).at({ shopId }));
   }).pipe(Effect.provide(host));
 };
@@ -97,8 +80,8 @@ Create the input stream for `shopId` before running the circuit. Several hosts c
 MySQL commits DDL one statement at a time, so Streamsy coordinates concurrent startup migrations with named locks (`GET_LOCK`, 30-second timeout):
 
 - **Streams storage (`SqlStorage.layer`):** Migrates automatically to schema version `4`. If upgrading an existing database from 0.13.0 (schema version 3), stop all 0.13.0 processes before starting a version 4 host—see [SQL storage migrations](/docs/reference/storage/sql-storage#sqlstoragelayer). Durable projection ids are capped at 255 Unicode code points; stream ids at 512 and producer ids at 255.
-- **`StateTable.migrate(sql)`:** Creates `streamsy_state_heads` and `streamsy_state_rows` using `utf8mb4_0900_bin` byte ordering (matching SQLite, Postgres, and memory). Concurrent units applying the same stream serialize on the stream's head row lock.
-- **`View.migrate(sql)`:** Reserves one connection and takes the named lock `streamsy_view_layout` (waiting up to 30 s). **Call `View.migrate` outside a transaction**—calling it inside a transaction requires a second pool connection and hangs if the pool has none. The layout table tracks layout version `1` alongside the five Views operator tables; a newer layout fails with a non-retryable `ViewFault`. You can safely rerun `View.migrate` after an interrupted startup.
+- **`StateTable.migrate`:** Creates `streamsy_state_heads` and `streamsy_state_rows` using `utf8mb4_0900_bin` byte ordering (matching SQLite, Postgres, and memory). Concurrent units applying the same stream serialize on the stream's head row lock.
+- **`View.migrate`:** Reserves one connection and takes the named lock `streamsy_view_layout` (waiting up to 30 s). **Call `View.migrate` outside a transaction**—calling it inside a transaction requires a second pool connection and hangs if the pool has none. The layout table tracks layout version `1` alongside the five Views operator tables; a newer layout fails with a non-retryable `ViewFault`. You can safely rerun `View.migrate` after an interrupted startup.
 
 ## Keys, identifiers, and lookup cost
 

@@ -69,7 +69,7 @@ export const totals = correctedTotals("totals");
 export const rebuild = Projection.attach(totals, { durable: true });
 ```
 
-To roll back before retirement, redeploy the previous code and attach the old declaration. Its readers return to the old addresses and its runner resumes from the old checkpoints. To catch up on writes made while it was detached, use `registry.schedule` with the old bindings, then check readiness. Supply `Projection.Registry.layer` below the attach Layer. [Observe attached runners](/docs/projections/run#observe-attached-runners).
+To roll back before retirement, redeploy the previous code and attach the old declaration. Its readers return to the old addresses and its runner resumes from the old checkpoints. To catch up on writes made while it was detached, use `registry.schedule` with the old bindings, then check readiness. Supply `Projection.Registry.layer` over the same storage as the attach Layer, in any position. [Observe attached runners](/docs/projections/run#observe-attached-runners).
 
 ## Run both generations side by side
 
@@ -130,7 +130,7 @@ Check that the output streams exist before opening them to readers. An empty inp
 
 ## Choose the binding inventory
 
-By default, attach lists live checkpoints for the projection id, including entries in legacy version slots. It considers bindings from other generations that have no live entry at the declared generation. It also considers `{}` for a projection with no params when listing is available. Use `Projection.bindings(declaration, { generation })` to list the live checkpoint bindings of one generation.
+By default, attach lists live checkpoints for the projection id through the [`list`](/docs/reference/projection/commit#commitcommit) of its Commit, including entries in legacy version slots. It considers bindings from other generations that have no live entry at the declared generation. It also considers `{}` for a projection with no params when listing is available. Use `Projection.bindings(declaration, { generation })` to list the live checkpoint bindings of one generation.
 
 Checkpoint inventory omits bindings that never committed a unit and records that were forgotten, ended, or retired. Keep an application inventory when those bindings matter, including named empty inputs. Supply it as a `bindings` Effect that returns decoded params, such as `Effect.succeed([{ user: "u1" }])`. The runner resolves them with the attached declaration and checks the checkpoint through its Commit before provisioning outputs. Bindings with a checkpoint at the attached key are skipped, including retired bindings. Startup provisions fixed wrapped outputs for eligible bindings. Routed outputs open on demand during replay.
 

@@ -1,13 +1,12 @@
 ---
 title: Commit
-description: Reference for the Commit namespace and transaction services in @streamsy/projection. A Commit decides how a projection writes each unit and its checkpoint, and which guarantee it gives.
+description: Reference for the Commit namespace in @streamsy/projection. A Commit decides how a projection writes each unit and its checkpoint, and which guarantee it gives.
 ---
 
 ```ts
 import {
   Commit,
   HandlerFailed,
-  Transaction,
   type Accumulated,
   type CheckpointRecord,
   type CheckpointStore,
@@ -19,19 +18,19 @@ import {
   type ProjectionKey,
   type Unit,
 } from "@streamsy/projection";
-import type { CommitBoundary, StreamAddress, StreamsFault } from "@streamsy/core";
+import type { OwnerId, StorageOwner, StreamAddress, StreamsFault } from "@streamsy/core";
 import type { Reader, Writer } from "@streamsy/core/protocol";
-import type { Cause, Data, Effect, Layer, Pipeable } from "effect";
+import type { Cause, Data, Effect, Pipeable } from "effect";
 ```
 
 A Commit takes the unit that a runner read, runs the handler, and writes the checkpoint. Its result type decides which constructors it fits, and its guarantee says how often the effects of a unit happen. See [Commits](/docs/projections/commits) and [Custom Commits](/docs/projections/commits#custom-commits).
 
-| Commit               | Result                   | Guarantee                             | Needs                            |
-| -------------------- | ------------------------ | ------------------------------------- | -------------------------------- |
-| `Commit.checkpoint`  | `Folded`                 | Exactly once for the saved value      | `CheckpointStore`                |
-| `Commit.transaction` | Any                      | Exactly once in the owner transaction | `CheckpointStore`, `Transaction` |
-| `Commit.producer`    | `Emitted`, `Accumulated` | Effectively once for the outputs      | `CheckpointStore`                |
-| `Commit.atLeastOnce` | `void` or `WakeAt`       | At least once                         | `CheckpointStore`                |
+| Commit               | Result                   | Guarantee                             | Needs             |
+| -------------------- | ------------------------ | ------------------------------------- | ----------------- |
+| `Commit.checkpoint`  | `Folded`                 | Exactly once for the saved value      | `CheckpointStore` |
+| `Commit.transaction` | Any                      | Exactly once in the owner transaction | `StorageOwner`    |
+| `Commit.producer`    | `Emitted`, `Accumulated` | Effectively once for the outputs      | `CheckpointStore` |
+| `Commit.atLeastOnce` | `void` or `WakeAt`       | At least once                         | `CheckpointStore` |
 
 ## Commits
 
@@ -53,13 +52,12 @@ same<typeof checkpoint, typeof Commit.checkpoint>(true);
 
 ```ts
 // ---cut-start---
+import type { StorageOwner } from "@streamsy/core";
 import {
   Commit,
   type Accumulated,
-  type CheckpointStore,
   type Emitted,
   type Folded,
-  type Transaction,
   type WakeAt,
 } from "@streamsy/projection";
 import { same } from "./reference-check.ts";
@@ -70,45 +68,37 @@ declare const transaction: Commit.TransactionCommit<
   | Folded<unknown>
   | Emitted<Readonly<Record<string, never>>>
   | Accumulated<unknown, Readonly<Record<string, never>>>,
-  CheckpointStore | Transaction
+  StorageOwner
 >;
 // ---cut-after---
 same<typeof transaction, typeof Commit.transaction>(true);
 ```
 
-`transaction` runs the handler, the output appends, and the checkpoint write, including any returned wake request, in one transaction on a memory or SQL storage owner. It fits every constructor. SQL handlers get `SqlClient` from context. Keep the storage owner’s exact client available where the handlers run so their SQL joins the transaction.
+`transaction` runs the handler, the output appends, and the checkpoint write, including any returned wake request, in one transaction on the host's `StorageOwner`, memory or SQL. It fits every constructor. It reads and writes its checkpoint through that owner, not through a `CheckpointStore` from context. It uses the same record keys as [`CheckpointStore.layer`](/docs/reference/projection/checkpoint-store#checkpointstore), so both see the same checkpoints on one host. On a SQL host, handlers can `yield* SqlClient.SqlClient`. The host gives the owner's own client, so their SQL joins the transaction.
 
-- The checkpoint store must share the transaction owner. The commit checks this on every unit. A replacement `CheckpointStore.load` function without the storage owner metadata fails with phase `checkpoint` and reason `UnsupportedComposition`, even if it delegates to the same store.
-- Every declared output must be on the storage owner of the transaction. When one is not, the unit fails with phase `load` and reason `UnsupportedComposition`.
+- Every declared output must be on the storage owner of the transaction. When one is not, `Projection.attach` dies at layer build and a direct `Projection.run` dies in the call. The defect names the projection, the output, and both owner ids.
 - A stream append in the handler to a stream on another owner fails with phase `process` and reason `UnsupportedComposition`.
 - When the checkpoint changed after the runner read it, the unit fails with phase `checkpoint` and reason `TokenConflict`.
 - An output append failure has phase `process`: a storage or transport fault is the reason itself, a busy output uses `StreamBusy`, an encoding failure uses `EncodeFault`, and other rejections use `OutputRejected`.
 - `transaction` and `transactionWithCleanup` accept `prepare`, including when wrapped by `withCompensation`. They run `prepare` before opening the transaction.
 - A retry reads the inputs again, so a longer tail can change `unit.key`. An external call in the handler happens at least once.
 
-The [`Transaction`](#transaction) service opens the transaction.
+When the owner's transaction fails, the unit fails with phase `checkpoint`, and the reason is the owner's `StorageFault` with `operation: "transaction"`.
 
 ### `Commit.transactionWithCleanup`
 
 ```ts
 // ---cut-start---
 import type { Effect } from "effect";
-import {
-  Commit,
-  type CheckpointStore,
-  type ProjectionFault,
-  type ProjectionKey,
-  type Transaction,
-} from "@streamsy/projection";
+import type { StorageOwner } from "@streamsy/core";
+import { Commit, type ProjectionFault, type ProjectionKey } from "@streamsy/projection";
 import { same } from "./reference-check.ts";
 type Result =
-  typeof Commit.transaction extends Commit.TransactionCommit<infer A, CheckpointStore | Transaction>
-    ? A
-    : never;
+  typeof Commit.transaction extends Commit.TransactionCommit<infer A, StorageOwner> ? A : never;
 // ---cut-end---
 declare const transactionWithCleanup: <R>(
   cleanup: (key: ProjectionKey) => Effect.Effect<void, ProjectionFault, R>,
-) => Commit.TransactionCommit<Result, CheckpointStore | Transaction | R>;
+) => Commit.TransactionCommit<Result, StorageOwner | R>;
 // ---cut-after---
 same<typeof transactionWithCleanup, typeof Commit.transactionWithCleanup>(true);
 ```
@@ -242,6 +232,7 @@ The names in these signatures are members of the `Commit` namespace.
 // ---cut-start---
 import type { Effect, Pipeable } from "effect";
 import { Commit as Real } from "@streamsy/projection";
+import type { ListedBinding } from "@streamsy/projection/checkpoint";
 import type {
   CheckpointStore,
   Folded,
@@ -264,6 +255,9 @@ interface Commit<in Result, in Provides = never, out Requires = never> extends P
     pending: Pending<Result, Provides>,
   ) => Effect.Effect<void, ProjectionFault | HandlerFailed, Requires>;
   readonly remove?: (key: ProjectionKey) => Effect.Effect<void, ProjectionFault, Requires>;
+  readonly list?: (
+    id: string,
+  ) => Effect.Effect<ReadonlyArray<ListedBinding>, ProjectionFault, Requires>;
   readonly retire?: (
     request: Real.RetireRequest,
   ) => Effect.Effect<"retired" | "already-retired", ProjectionFault, Requires>;
@@ -285,7 +279,10 @@ A `Commit` writes the units of a projection. `Result` is the handler result that
 | `load`      | The function that loads the checkpoint record of a key, and its token                                                        |
 | `apply`     | The function that runs the handler of a unit and writes the result and the checkpoint                                        |
 | `remove`    | The optional function that deletes the checkpoint record of a key. `Projection.forget` calls it                              |
+| `list`      | The optional function that lists the generations and params with a live checkpoint for an id, from the store `load` reads    |
 | `retire`    | The optional function that fences checkpoint writes for a key, then runs the request's cleanup. `Projection.retire` calls it |
+
+`Projection.attach` calls `list` for its [startup inventory](/docs/projections/rebuild#choose-the-binding-inventory). Without `list`, or when it fails with `UnsupportedComposition`, startup replay needs explicit `bindings`. The built-in Commits implement it: `transaction` through the owner, the others through `CheckpointStore`.
 
 A Commit with a result type that does not fit a constructor fails at the `commit:` field of the definition.
 
@@ -298,7 +295,7 @@ A Commit with a result type that does not fit a constructor fails at the `commit
 ```ts
 // ---cut-start---
 import type { Effect } from "effect";
-import type { StreamAddress, StreamsFault } from "@streamsy/core";
+import type { OwnerId, StreamAddress, StreamsFault } from "@streamsy/core";
 import type { Reader, Writer } from "@streamsy/core/protocol";
 import { Commit as Real } from "@streamsy/projection";
 import type {
@@ -324,7 +321,7 @@ interface ResolvedOutput {
   readonly address: StreamAddress.StreamAddress<unknown>;
   readonly generation?: { readonly shared: boolean } | undefined;
   readonly service: {
-    readonly owner: object;
+    readonly owner: OwnerId;
     readonly wire: Reader<StreamsFault> & Writer<StreamsFault>;
   };
 }
@@ -503,33 +500,3 @@ same<OutputBatch<O>, Commit.OutputBatch<O>>(true);
 ```
 
 An `OutputBatch` holds the items of a unit for each output: the address after `at` bound the params, and the items in entry order. The items of a State output are changes and State control messages. An output with no items has an empty array.
-
-## Services
-
-### `Transaction`
-
-```ts
-// ---cut-start---
-import { Context, type Effect, type Layer } from "effect";
-import type { CommitBoundary } from "@streamsy/core";
-import type * as Real from "@streamsy/projection";
-import type { ProjectionFault } from "@streamsy/projection";
-import { same } from "./reference-check.ts";
-// ---cut-end---
-class Transaction extends Context.Service<
-  Transaction,
-  {
-    readonly owner: object;
-    readonly withTransaction: <A, E, R>(
-      body: Effect.Effect<A, E, R>,
-    ) => Effect.Effect<A, E | ProjectionFault, R>;
-  }
->()("@streamsy/projection/Transaction") {
-  static readonly layer: Layer.Layer<Transaction, never, CommitBoundary>;
-}
-// ---cut-after---
-same<typeof Transaction, typeof Real.Transaction>(true);
-same<Transaction, Real.Transaction>(true);
-```
-
-`Transaction.layer` builds the service from a memory or SQL host's `CommitBoundary`. `owner` identifies the storage owner. `withTransaction` runs the effect in that owner's transaction and maps `SqlError` to a `ProjectionFault` with phase `checkpoint` and reason `StorageFault`. See [Checkpoints and generations](/docs/projections/checkpoints).

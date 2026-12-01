@@ -27,7 +27,7 @@ The result type of the handler decides which Commit fits a constructor.
 | Commit               | Constructors                                           | Guarantee                             | Host services                    |
 | -------------------- | ------------------------------------------------------ | ------------------------------------- | -------------------------------- |
 | `Commit.checkpoint`  | `fold`, as its default                                 | Exactly once for the saved value      | `CheckpointStore`                |
-| `Commit.transaction` | `fold`, `process`, `emit`, `mapAccum`, `mapAccumBatch` | Exactly once in the owner transaction | `CheckpointStore`, `Transaction` |
+| `Commit.transaction` | `fold`, `process`, `emit`, `mapAccum`, `mapAccumBatch` | Exactly once in the owner transaction | `StorageOwner`                   |
 | `Commit.producer`    | `emit`, `mapAccum`, `mapAccumBatch`                    | Effectively once for the outputs      | `CheckpointStore`                |
 | `Commit.atLeastOnce` | `process`                                              | At least once                         | `CheckpointStore`                |
 | `Commit.make`        | By the result type of its `apply`                      | The `guarantee` that it declares      | What its `load` and `apply` need |
@@ -40,23 +40,23 @@ The result type of the handler decides which Commit fits a constructor.
 
 ## `transaction`
 
-`Commit.transaction` opens a transaction on the checkpoint’s memory or SQL storage owner. Inside it, the commit checks the checkpoint token, runs the handler, appends the items of the declared outputs, and saves the checkpoint with any returned `wakeAt`. SQL handlers read the storage owner’s `SqlClient` from context so their writes join the transaction. See [SQL tables](/docs/projections/process#sql-tables).
+`Commit.transaction` opens a transaction on the host's `StorageOwner`, memory or SQL. Inside it, the commit checks the checkpoint token, runs the handler, appends the items of the declared outputs, and saves the checkpoint with any returned `wakeAt`. It reads and writes the checkpoint through the owner, not through a `CheckpointStore`. SQL handlers read the storage owner’s `SqlClient` from context so their writes join the transaction. See [SQL tables](/docs/projections/process#sql-tables).
 
-The checkpoint store must share the transaction owner on every unit. Use the `load` function supplied by `CheckpointStore.layer`. Wrapping it drops the owner metadata and the transaction rejects the store. Every stream write of the unit must also be on the transaction owner. The writes on that owner commit or roll back with the checkpoint. The rule covers the declared outputs, and the `append`, `create`, `fork` and `remove` calls of the handler, through a stream service or through its `wire`.
+Every stream write of the unit must be on the transaction owner. The writes on that owner commit or roll back with the checkpoint. The rule covers the declared outputs, and the `append`, `create`, `fork` and `remove` calls of the handler, through a stream service or through its `wire`.
 
-| Case                                                             | Phase        | Reason                                                                            |
-| ---------------------------------------------------------------- | ------------ | --------------------------------------------------------------------------------- |
-| A declared output is on another owner. The handler does not run  | `load`       | `UnsupportedComposition`                                                          |
-| The handler writes to a stream on another owner                  | `process`    | `UnsupportedComposition`                                                          |
-| Forget or retire cleanup writes to a stream on another owner     | `checkpoint` | `UnsupportedComposition`                                                          |
-| An output append fails                                           | `process`    | `StorageFault`, `TransportFault`, `StreamBusy`, `EncodeFault` or `OutputRejected` |
-| The checkpoint store’s load function lacks the transaction owner | `checkpoint` | `UnsupportedComposition`                                                          |
-| Another writer saved the record after the runner loaded it       | `checkpoint` | `TokenConflict`                                                                   |
-| The SQL transaction fails                                        | `checkpoint` | `StorageFault`                                                                    |
+| Case                                                         | Phase        | Reason                                                                            |
+| ------------------------------------------------------------ | ------------ | --------------------------------------------------------------------------------- |
+| The handler writes to a stream on another owner              | `process`    | `UnsupportedComposition`                                                          |
+| Forget or retire cleanup writes to a stream on another owner | `checkpoint` | `UnsupportedComposition`                                                          |
+| An output append fails                                       | `process`    | `StorageFault`, `TransportFault`, `StreamBusy`, `EncodeFault` or `OutputRejected` |
+| Another writer saved the record after the runner loaded it   | `checkpoint` | `TokenConflict`                                                                   |
+| The SQL transaction fails                                    | `checkpoint` | `StorageFault`                                                                    |
 
 In each case the transaction rolls back, with the earlier writes of the unit. External calls in the handler, such as HTTP requests, are outside the transaction and run at least once.
 
-Build `Transaction.layer` and `CheckpointStore.layer` over the same storage layer on either host. For a SQL handler, compose with `Layer.provideMerge` so the storage client is available to the runner. See [Layers](/docs/projections/checkpoints#layers).
+A declared output on another owner is a wiring mistake, not a fault. `Projection.attach` dies at layer build, and a direct `Projection.run` dies in the call, before the handler runs. The defect names the projection, the output and both owner ids. The same holds for a generation output on another owner during retirement.
+
+The storage Layer is the whole host on either kind of host: `Commit.transaction` needs no other Layer. A SQL storage Layer also provides its `SqlClient` to the runner. See [Layers](/docs/projections/checkpoints#layers).
 
 ### Prepare
 
@@ -112,7 +112,7 @@ The wrapped Commit keeps its name, its guarantee, its pinning and its `prepare` 
 
 ## Custom Commits
 
-`Commit.make(options)` returns a Commit from a `name`, a `guarantee`, `load`, `apply` and an optional `remove`. The result type of `apply` decides the constructors that the Commit fits:
+`Commit.make(options)` returns a Commit from a `name`, a `guarantee`, `load`, `apply`, and an optional `remove` and `list`. The result type of `apply` decides the constructors that the Commit fits:
 
 | Result              | Constructor                 |
 | ------------------- | --------------------------- |
@@ -121,7 +121,7 @@ The wrapped Commit keeps its name, its guarantee, its pinning and its `prepare` 
 | `Emitted<O>`        | `emit`                      |
 | `Accumulated<S, O>` | `mapAccum`, `mapAccumBatch` |
 
-`load(key)` returns `{ record, token }` for a [`ProjectionKey`](/docs/reference/projection/checkpoint-store#projectionkey). `apply(pending)` receives `key`, `unit`, `loaded`, `next` and `run`. `run` runs the handler. It returns the result, or fails with `HandlerFailed`. Let `HandlerFailed` pass through `apply`. The runner unwraps it and fails with the error of the handler. The `outputs` of an `Emitted` or `Accumulated` result hold the resolved address and the encoded items of each output. A custom Commit must append them itself.
+`load(key)` returns `{ record, token }` for a [`ProjectionKey`](/docs/reference/projection/checkpoint-store#projectionkey). `apply(pending)` receives `key`, `unit`, `loaded`, `next` and `run`. `run` runs the handler. It returns the result, or fails with `HandlerFailed`. Let `HandlerFailed` pass through `apply`. The runner unwraps it and fails with the error of the handler. The `outputs` of an `Emitted` or `Accumulated` result hold the resolved address and the encoded items of each output. A custom Commit must append them itself. `list(id)` returns the generations and params with a live checkpoint for an id. `Projection.attach` calls it for its startup inventory. Without `list`, startup replay needs explicit `bindings`. See [Choose the binding inventory](/docs/projections/rebuild#choose-the-binding-inventory).
 
 A custom Commit must follow these rules:
 
