@@ -4,7 +4,7 @@ description: Reference for the Streamsy namespace in @streamsy/core. It declares
 ---
 
 ```ts
-import { Streamsy, StreamAddress } from "@streamsy/core";
+import { Streamsy } from "@streamsy/core";
 import type {
   AppendCallOptions,
   AppendResult,
@@ -108,7 +108,7 @@ The rules for `name`, `template`, and `params` are the same as for [`Streamsy.js
 
 ```ts
 // ---cut-start---
-import { Streamsy, StreamAddress } from "@streamsy/core";
+import { type DurableState, Streamsy } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import { same } from "./reference-check.ts";
 // ---cut-end---
@@ -116,13 +116,13 @@ declare function state<Self>(): <
   const Name extends string,
   const Template extends string,
   Codecs extends StreamRoute.ParamCodecs,
-  const Collections extends StreamAddress.Collections,
+  const Collections extends DurableState.Collections,
 >(
   name: Name,
   template: Template,
   options: {
     readonly params: Codecs & StreamRoute.ExactTemplateParams<Template, Codecs>;
-    readonly collections: Collections & StreamAddress.ValidCollections<Collections>;
+    readonly collections: Collections & DurableState.ValidCollections<Collections>;
     readonly strict?: boolean;
   },
 ) => Streamsy.StateClass<Self, Name, Template, Codecs, Collections>;
@@ -130,7 +130,7 @@ declare function state<Self>(): <
 same<typeof state, typeof Streamsy.state>(true);
 ```
 
-`state` declares a Durable State stream class. Each key of `collections` is the `type` of a collection on the wire. Each entry gives the value schema of the collection and the value field that becomes the `key` of each change. The items are [`StreamAddress.CollectionsEvent`](/docs/reference/core/stream-address#streamaddresscollectionsevent) values, which are changes to any collection and State control messages.
+`state` declares a Durable State stream class. Each key of `collections` is the `type` of a collection on the wire. Each entry gives the value schema of the collection and the value field that becomes the `key` of each change. The items are [`DurableState.CollectionsEvent`](/docs/reference/core/durable-state#durablestatecollectionsevent) values, which are changes to any collection and State control messages.
 
 The rules for `name`, `template`, and `params` are the same as for [`Streamsy.json`](#streamsyjson). Each `key` must name a `string` or `number` field of its own collection, and the compiler reports a wrong `key` on that collection. To build changes, see [`DurableState`](/docs/reference/core/durable-state).
 
@@ -187,7 +187,7 @@ same<typeof token, typeof Streamsy.token>(true);
 ```ts
 // ---cut-start---
 import type { Option } from "effect";
-import { Streamsy, StreamAddress } from "@streamsy/core";
+import { Streamsy, type StreamAddress } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare function custom<Self>(): <const Name extends string, P, A, RD, RE>(
@@ -433,7 +433,7 @@ Projection, Serve, and the storage hosts use `owner`, `route`, and `wire`. An ap
 ```ts
 // ---cut-start---
 import type { Context } from "effect";
-import { Streamsy, StreamAddress, type StreamsFault } from "@streamsy/core";
+import { Streamsy, type StreamAddress, type StreamsFault } from "@streamsy/core";
 import type { Reader, Writer } from "@streamsy/core/protocol";
 import { same } from "./reference-check.ts";
 // ---cut-end---
@@ -539,7 +539,7 @@ same<
 ```ts
 // ---cut-start---
 import { Schema } from "effect";
-import { Streamsy, StreamAddress } from "@streamsy/core";
+import { type DurableState, Streamsy } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import { same } from "./reference-check.ts";
 // ---cut-end---
@@ -548,14 +548,14 @@ type StateClass<
   Name extends string,
   T extends string,
   C extends StreamRoute.ParamCodecs,
-  Collections extends StreamAddress.Collections,
+  Collections extends DurableState.Collections,
 > = Streamsy.Class<
   Self,
   Name,
   StreamRoute.Params<C>,
-  StreamAddress.CollectionsEvent<Collections>,
-  StreamAddress.CollectionsDecodingServices<Collections>,
-  StreamAddress.CollectionsEncodingServices<Collections>,
+  DurableState.CollectionsEvent<Collections>,
+  DurableState.CollectionsDecodingServices<Collections>,
+  DurableState.CollectionsEncodingServices<Collections>,
   ReturnType<typeof StreamRoute.state<T, C, Collections>>
 >;
 // ---cut-after---

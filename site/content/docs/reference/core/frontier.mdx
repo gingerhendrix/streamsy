@@ -4,7 +4,7 @@ description: Reference for the frontier stream members of the Streamsy namespace
 ---
 
 ```ts
-import { Streamsy, StreamAddress, type FollowFailure, type StreamId } from "@streamsy/core";
+import { Streamsy, type FollowFailure, type StreamId } from "@streamsy/core";
 import type { StreamRoute, Streams } from "@streamsy/core/protocol";
 import type { Context, Data, Schema, Stream } from "effect";
 ```
@@ -106,15 +106,15 @@ const batches = Streamsy.followFrontier(UserFrontier, { user: "ann" }, { from: "
 // ---cut-start---
 import type { Context, Effect } from "effect";
 import {
-  Streamsy,
+  type DurableState,
   type FollowFailure,
   type InvalidStreamParams,
-  type StreamAddress,
+  Streamsy,
 } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare function awaitFrontier<Self, P, C extends StreamAddress.Collections>(
-  declaration: Context.Key<Self, Streamsy.Api<P, StreamAddress.CollectionsEvent<C>>> & {
+declare function awaitFrontier<Self, P, C extends DurableState.Collections>(
+  declaration: Context.Key<Self, Streamsy.Api<P, DurableState.CollectionsEvent<C>>> & {
     readonly collections: C;
   },
   params: P,
@@ -200,27 +200,27 @@ same<FrontierStreamCollections, Streamsy.FrontierStreamCollections>(true);
 
 ```ts
 // ---cut-start---
-import { Streamsy, StreamAddress } from "@streamsy/core";
+import { type DurableState, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-type FrontierEvent = StreamAddress.CollectionsEvent<Streamsy.FrontierStreamCollections>;
+type FrontierEvent = DurableState.CollectionsEvent<Streamsy.FrontierStreamCollections>;
 // ---cut-after---
 same<FrontierEvent, Streamsy.FrontierEvent>(true);
 ```
 
-`FrontierEvent` is an item of a frontier stream: a change to a `Streamsy.Frontier` row, or a State control message. See [`StreamAddress.CollectionsEvent`](/docs/reference/core/stream-address#streamaddresscollectionsevent).
+`FrontierEvent` is an item of a frontier stream: a change to a `Streamsy.Frontier` row, or a State control message. See [`DurableState.CollectionsEvent`](/docs/reference/core/durable-state#durablestatecollectionsevent).
 
 ### `Streamsy.FrontierMessage`
 
 ```ts
 // ---cut-start---
 import type { Schema } from "effect";
-import { Streamsy, StreamAddress } from "@streamsy/core";
+import { type DurableState, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare const FrontierMessage: Schema.Codec<
   Streamsy.FrontierEvent,
-  StreamAddress.CollectionsEncodedEvent<Streamsy.FrontierStreamCollections>
+  DurableState.CollectionsEncodedEvent<Streamsy.FrontierStreamCollections>
 >;
 // ---cut-after---
 same<typeof FrontierMessage, typeof Streamsy.FrontierMessage>(true);

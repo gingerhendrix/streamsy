@@ -145,7 +145,7 @@ export const workspaceEvents = (
   workspaceId: string,
   sourceOffset: string,
   changes: Array.NonEmptyReadonlyArray<WorkspaceChange>,
-) => DurableState.changes(Workspaces.at({ workspaceId }), { offset: sourceOffset }, changes);
+) => DurableState.changes(Workspaces, changes, { offset: sourceOffset });
 ```
 
 ```ts title="server/state.ts"

@@ -154,7 +154,7 @@ The handler must give the same outputs for the same entries. A retry that has it
 A `Streamsy.state` output takes `DurableState.Entry` items for its collections:
 
 - `DurableState.upsert("card", row)` and `DurableState.remove("card", key)` make row changes. Each change names its collection.
-- `StreamAddress.reset()`, `StreamAddress.snapshotStart()` and `StreamAddress.snapshotEnd()` make State controls. The output writes them unchanged, in order with the row changes.
+- `DurableState.reset()`, `DurableState.snapshotStart()` and `DurableState.snapshotEnd()` make State controls. The output writes them unchanged, in order with the row changes.
 
 A row value that does not encode fails the unit with phase `process` and reason `EncodeFault`. A change to a collection that the output does not declare does not compile, and at run time it is a defect: the unit dies with a `RangeError`. To declare, read and fold a State stream, see [Durable State](/docs/streams/durable-state).
 

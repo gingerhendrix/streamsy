@@ -102,10 +102,7 @@ const make = Effect.gen(function* () {
         decision(state).pipe(
           Effect.map(({ value, items }) => ({
             value,
-            items:
-              items.length === 0
-                ? []
-                : DurableState.changes(Files, items, { offset: offsets.files }),
+            items: DurableState.changes(Files, items, { offset: offsets.files }),
           })),
         ),
     }).pipe(

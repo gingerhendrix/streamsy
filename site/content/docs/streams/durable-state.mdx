@@ -43,7 +43,7 @@ The item type is a union of change events and control messages.
 
 `type` is the collection type and `key` is the row key as a string. The headers of a change can also hold `offset`, `txid`, `timestamp`, and `from`. The headers of a control can hold `offset`.
 
-Narrow an item with `StreamAddress.isChange`, `StreamAddress.isUpsert`, or `StreamAddress.isControl` before you read its `type` or `key`. A read decodes the `insert` and `update` operations of other producers as `upsert`. See [Changes and controls](/docs/reference/core/stream-address#changes-and-controls) for the types.
+Narrow an item with `DurableState.isChange`, `DurableState.isUpsert`, or `DurableState.isControl` before you read its `type` or `key`. A read decodes the `insert` and `update` operations of other producers as `upsert`. See [Events and controls](/docs/reference/core/durable-state#events-and-controls) for the types.
 
 ## Write changes
 
@@ -62,9 +62,9 @@ const createIssue = (offset: string, issue: { id: string; projectId: string; tit
   Effect.gen(function* () {
     const workspace = yield* Workspace;
     const params = { workspaceId: "main" };
-    const facts = DurableState.changes(Workspace.at(params), { offset }, [
-      DurableState.upsert("issue", issue),
-    ]);
+    const facts = DurableState.changes(Workspace, [DurableState.upsert("issue", issue)], {
+      offset,
+    });
     yield* workspace.append(params, facts);
   });
 ```
@@ -79,7 +79,7 @@ const createIssue = (offset: string, issue: { id: string; projectId: string; tit
 
 ### Control messages
 
-`DurableState.changes` also takes the State control messages. Make them with `StreamAddress.reset()`, `StreamAddress.snapshotStart()` and `StreamAddress.snapshotEnd()`. Each takes an optional `{ offset }`.
+`DurableState.changes` also takes the State control messages. Make them with `DurableState.reset()`, `DurableState.snapshotStart()` and `DurableState.snapshotEnd()`. Each takes an optional `{ offset }`.
 
 ```ts
 // @filename: streams.ts
@@ -87,15 +87,15 @@ export * from "./notes-streams.ts";
 // @filename: index.ts
 // ---cut---
 import { Effect } from "effect";
-import { DurableState, StreamAddress } from "@streamsy/core";
+import { DurableState } from "@streamsy/core";
 import { Workspace } from "./streams.ts";
 
 const replaceIssues = (issues: ReadonlyArray<{ id: string; projectId: string; title: string }>) =>
   Effect.gen(function* () {
     const workspace = yield* Workspace;
     const params = { workspaceId: "main" };
-    const facts = DurableState.changes(Workspace.at(params), {}, [
-      StreamAddress.reset(),
+    const facts = DurableState.changes(Workspace, [
+      DurableState.reset(),
       ...issues.map((issue) => DurableState.upsert("issue", issue)),
     ]);
     yield* workspace.append(params, facts);

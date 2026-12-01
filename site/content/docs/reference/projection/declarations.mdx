@@ -241,7 +241,7 @@ same<Step<number>, Real.Step<number>>(true);
 ```ts
 // ---cut-start---
 import type { Schema } from "effect";
-import type { DurableState, StreamAddress, Streamsy } from "@streamsy/core";
+import type { DurableState, Streamsy } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import type * as Real from "@streamsy/projection";
 import { Notes, Workspace } from "./notes-streams.ts";
@@ -265,7 +265,7 @@ type AddressOf<X> = X extends StreamDeclaration
     ? X
     : never;
 type Item<T> =
-  AddressOf<T> extends { readonly collections: infer C extends StreamAddress.Collections }
+  AddressOf<T> extends { readonly collections: infer C extends DurableState.Collections }
     ? DurableState.Entry<C>
     : AddressOf<T> extends { readonly codec: Schema.Codec<infer A, any, any, any> }
       ? A
@@ -279,4 +279,4 @@ same<NonNullable<Emits<O0>["notes"]>[number], NonNullable<Real.Emits<O0>["notes"
 same<keyof Emits<O0>, keyof Real.Emits<O0>>(true);
 ```
 
-`Emits` is the object that an output handler returns: an array of items for each output name. A missing name emits nothing, and an empty array uses no producer sequence. The items of a State output are [`DurableState.Entry`](/docs/reference/core/durable-state#durablestateentry) values: changes, and State control messages such as `StreamAddress.reset()`. The items of a JSON output have its item type.
+`Emits` is the object that an output handler returns: an array of items for each output name. A missing name emits nothing, and an empty array uses no producer sequence. The items of a State output are [`DurableState.Entry`](/docs/reference/core/durable-state#durablestateentry) values: changes, and State control messages such as `DurableState.reset()`. The items of a JSON output have its item type.

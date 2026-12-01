@@ -17,7 +17,7 @@ The checks on this page compare each shown signature with the real export for on
 
 ```ts
 // ---cut-start---
-import type { StreamAddress, Streamsy } from "@streamsy/core";
+import type { DurableState, StreamAddress, Streamsy } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import { StateTable } from "@streamsy/projection";
 import { Workspace } from "./notes-streams.ts";
@@ -26,7 +26,7 @@ import { same } from "./reference-check.ts";
 // A Streamsy.state class with param codecs Codecs and collections C, served by service R.
 type StateClass<
   Codecs extends StreamRoute.ParamCodecs,
-  C extends StreamAddress.Collections,
+  C extends DurableState.Collections,
   R,
 > = StreamRoute.StateRoute<StreamRoute.Params<Codecs>, C> &
   Streamsy.Any & {
@@ -35,16 +35,16 @@ type StateClass<
       params: StreamRoute.Params<Codecs>,
     ) => StreamAddress.StateAddress<C> &
       Streamsy.Address<
-        StreamAddress.CollectionsEvent<C>,
+        DurableState.CollectionsEvent<C>,
         R,
-        StreamAddress.CollectionsDecodingServices<C>,
-        StreamAddress.CollectionsEncodingServices<C>
+        DurableState.CollectionsDecodingServices<C>,
+        DurableState.CollectionsEncodingServices<C>
       >;
   };
 
 declare function define<
   Codecs extends StreamRoute.ParamCodecs,
-  C extends StreamAddress.Collections,
+  C extends DurableState.Collections,
   R,
 >(
   state: StateClass<Codecs, C, R>,
@@ -65,7 +65,7 @@ A defined `version` in the options throws `RangeError`.
 ```ts
 // ---cut-start---
 import type { Option } from "effect";
-import type { StreamAddress } from "@streamsy/core";
+import type { DurableState } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import { StateTable } from "@streamsy/projection";
 import { Workspace } from "./notes-streams.ts";
@@ -73,7 +73,7 @@ import { same } from "./reference-check.ts";
 // ---cut-end---
 interface Declaration<
   Codecs extends StreamRoute.ParamCodecs,
-  C extends StreamAddress.Collections,
+  C extends DurableState.Collections,
   R,
 > {
   readonly id: string;
@@ -121,7 +121,7 @@ A runner, `Projection.attach` and `ProjectionWakeup.attach` take the declaration
 // ---cut-start---
 import type { Effect, Schema } from "effect";
 import type { SqlError } from "effect/sql";
-import type { StreamAddress, Streamsy } from "@streamsy/core";
+import type { DurableState, Streamsy } from "@streamsy/core";
 import type {
   Commit,
   ProjectionFault,
@@ -132,7 +132,7 @@ import type {
 import { Workspace } from "./notes-streams.ts";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-interface Bound<C extends StreamAddress.Collections, R> {
+interface Bound<C extends DurableState.Collections, R> {
   readonly id: string;
   readonly generation: number;
   readonly params: Record<string, string>;
@@ -232,7 +232,7 @@ The key columns compare bytes on every dialect. On MySQL, `collection` holds at 
 ```ts
 // ---cut-start---
 import type { Effect } from "effect";
-import type { StreamAddress } from "@streamsy/core";
+import type { DurableState } from "@streamsy/core";
 import {
   StateTable,
   type ProjectionFault,
@@ -241,7 +241,7 @@ import {
 } from "@streamsy/projection";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare function rebuild<C extends StreamAddress.Collections, R>(
+declare function rebuild<C extends DurableState.Collections, R>(
   table: StateTable.Bound<C, R>,
 ): Effect.Effect<void, ProjectionFault, R | Transaction | StateTableBackend>;
 // ---cut-after---
@@ -255,7 +255,7 @@ same<typeof rebuild, typeof StateTable.rebuild>(true);
 ```ts
 // ---cut-start---
 import type { Effect } from "effect";
-import type { StreamAddress } from "@streamsy/core";
+import type { DurableState } from "@streamsy/core";
 import {
   StateTable,
   type ProjectionFault,
@@ -264,7 +264,7 @@ import {
 } from "@streamsy/projection";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare function clear<C extends StreamAddress.Collections, R>(
+declare function clear<C extends DurableState.Collections, R>(
   table: StateTable.Bound<C, R>,
 ): Effect.Effect<void, ProjectionFault, Transaction | StateTableBackend>;
 // ---cut-after---
@@ -278,11 +278,11 @@ same<typeof clear, typeof StateTable.clear>(true);
 ```ts
 // ---cut-start---
 import type { Effect } from "effect";
-import type { AppendFailure, AppendResult, StreamAddress } from "@streamsy/core";
+import type { AppendFailure, AppendResult, DurableState } from "@streamsy/core";
 import { StateTable } from "@streamsy/projection";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare function reset<C extends StreamAddress.Collections, R>(
+declare function reset<C extends DurableState.Collections, R>(
   table: StateTable.Bound<C, R>,
 ): Effect.Effect<AppendResult, AppendFailure<{}>, R>;
 // ---cut-after---
@@ -316,11 +316,11 @@ same<ListOptions, StateTable.ListOptions>(true);
 ```ts
 // ---cut-start---
 import type { Effect } from "effect";
-import type { StreamAddress } from "@streamsy/core";
+import type { DurableState } from "@streamsy/core";
 import { StateTable, type ProjectionFault, type StateTableBackend } from "@streamsy/projection";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare function unit<C extends StreamAddress.Collections, R>(
+declare function unit<C extends DurableState.Collections, R>(
   table: StateTable.Bound<C, R>,
 ): Effect.Effect<StateTable.UnitRows<C>, ProjectionFault, StateTableBackend | R>;
 // ---cut-after---
@@ -346,12 +346,12 @@ It fails only with a `ProjectionFault`. A missing generation-bound stream fails 
 ```ts
 // ---cut-start---
 import type { Effect } from "effect";
-import type { DurableState, StreamAddress } from "@streamsy/core";
+import type { DurableState } from "@streamsy/core";
 import type { ProjectionFault, StateTable, StateTableBackend } from "@streamsy/projection";
 import { Workspace } from "./notes-streams.ts";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-interface UnitRows<C extends StreamAddress.Collections> {
+interface UnitRows<C extends DurableState.Collections> {
   readonly load: (
     collection: keyof C & string,
     keys: Iterable<string>,
@@ -431,7 +431,7 @@ Provide `layerMemory` over `MemoryStorage.layer`. Every `layerMemory` over one o
 
 ```ts
 // ---cut-start---
-import type { StreamAddress, Streamsy } from "@streamsy/core";
+import type { DurableState, Streamsy } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import {
   FoldByKey,
@@ -444,7 +444,7 @@ import { Notes, Workspace } from "./notes-streams.ts";
 import { same, type Flat } from "./reference-check.ts";
 type ItemOf<A> = A extends Streamsy.Address<infer Item, any> ? Item : never;
 // ---cut-end---
-interface Spec<C extends StreamAddress.Collections, K extends keyof C & string, O, A, P, E, R> {
+interface Spec<C extends DurableState.Collections, K extends keyof C & string, O, A, P, E, R> {
   readonly output: O;
   readonly collection: K;
   readonly key: (record: A, unit: Unit<P>) => string | undefined;
@@ -458,7 +458,7 @@ interface Spec<C extends StreamAddress.Collections, K extends keyof C & string, 
 // With records: each input item gives records of type A.
 declare function process<
   Codecs extends StreamRoute.ParamCodecs,
-  C extends StreamAddress.Collections,
+  C extends DurableState.Collections,
   TR,
   K extends keyof C & string,
   O extends string,
@@ -476,7 +476,7 @@ declare function process<
 // Without records: each input item is one record.
 declare function process<
   Codecs extends StreamRoute.ParamCodecs,
-  C extends StreamAddress.Collections,
+  C extends DurableState.Collections,
   TR,
   K extends keyof C & string,
   O extends string,
@@ -564,7 +564,7 @@ In each unit the handler creates an unwrapped output if it is missing (a `Projec
 ```ts
 // ---cut-start---
 import type { Effect } from "effect";
-import type { StreamAddress, Streamsy } from "@streamsy/core";
+import type { DurableState, StreamAddress, Streamsy } from "@streamsy/core";
 import type {
   FoldByKey,
   FoldByKeyError,
@@ -578,16 +578,16 @@ import { Notes, Workspace } from "./notes-streams.ts";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 // The bound address of the State stream, as `outputs` gives it.
-type Output<C extends StreamAddress.Collections, TR> = StreamAddress.StateAddress<C> &
+type Output<C extends DurableState.Collections, TR> = StreamAddress.StateAddress<C> &
   Streamsy.Address<
-    StreamAddress.CollectionsEvent<C>,
+    DurableState.CollectionsEvent<C>,
     TR,
-    StreamAddress.CollectionsDecodingServices<C>,
-    StreamAddress.CollectionsEncodingServices<C>
+    DurableState.CollectionsDecodingServices<C>,
+    DurableState.CollectionsEncodingServices<C>
   >;
 
 type Handler<
-  C extends StreamAddress.Collections,
+  C extends DurableState.Collections,
   O extends string,
   I extends InputMap,
   P,
@@ -604,8 +604,8 @@ type Handler<
   | R
   | TR
   | StateTableBackend
-  | StreamAddress.CollectionsDecodingServices<C>
-  | StreamAddress.CollectionsEncodingServices<C>
+  | DurableState.CollectionsDecodingServices<C>
+  | DurableState.CollectionsEncodingServices<C>
 >;
 // ---cut-after---
 type C0 = typeof Workspace.collections;

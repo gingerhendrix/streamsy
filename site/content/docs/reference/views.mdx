@@ -100,14 +100,14 @@ Install with `bun add @streamsy/views @streamsy/projection @streamsy/core effect
 
 ```ts
 // ---cut-start---
-import type { StreamAddress } from "@streamsy/core";
+import type { DurableState } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import { View, type Relation, type State } from "@streamsy/views";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare function from<
   Codecs extends StreamRoute.ParamCodecs,
-  C extends StreamAddress.Collections,
+  C extends DurableState.Collections,
   R,
   K extends keyof C & string,
 >(state: State<Codecs, C, R>, collection: K): Relation<C[K]["schema"]["Type"], State<Codecs, C, R>>;

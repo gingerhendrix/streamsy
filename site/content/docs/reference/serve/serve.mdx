@@ -7,7 +7,7 @@ description: Reference for the Serve namespace in @streamsy/serve. It mounts rea
 import { Serve } from "@streamsy/serve";
 import type { Duration, Effect, Layer, Runtime, Schema } from "effect";
 import type { HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http";
-import type { Http, StreamAddress, Streamsy } from "@streamsy/core";
+import type { Http, Streamsy } from "@streamsy/core";
 import type { ShutdownSignal } from "@streamsy/core/http";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import type { CanonicalValue } from "@streamsy/serve/contract";
@@ -300,12 +300,12 @@ A `StorageFault` or `TransportFault` from the read fails with `Serve.TransportUn
 import { Serve } from "@streamsy/serve";
 import type { Effect } from "effect";
 import type { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
-import type { StreamAddress, Streamsy } from "@streamsy/core";
+import type { DurableState, StreamAddress, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare function state<C extends StreamAddress.Collections, K, RD, RE>(
+declare function state<C extends DurableState.Collections, K, RD, RE>(
   address: StreamAddress.StateAddress<C, RD, RE> &
-    Streamsy.Address<StreamAddress.CollectionsEvent<C>, K, RD, RE>,
+    Streamsy.Address<DurableState.CollectionsEvent<C>, K, RD, RE>,
   options?: Serve.ReadOptions,
 ): Effect.Effect<
   HttpServerResponse.HttpServerResponse,

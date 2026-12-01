@@ -37,7 +37,7 @@ export const writeIssue = (workspaceId: string, issue: Issue, txid: string) =>
   Effect.gen(function* () {
     const workspaces = yield* Workspace;
     const address = Workspace.at({ workspaceId });
-    const changes = DurableState.changes(address, {}, [
+    const changes = DurableState.changes(address, [
       DurableState.upsert("issue", issue, { headers: { txid } }),
     ]);
 

@@ -60,7 +60,7 @@ Routed outputs appear in the handler's `outputs`. A bound projection's `streams`
 ```ts
 // ---cut-start---
 import { Schema, type Effect } from "effect";
-import { Streamsy, type DurableState, type StreamAddress } from "@streamsy/core";
+import { Streamsy, type DurableState } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import {
   Projection,
@@ -167,7 +167,7 @@ type Invalid<C extends StreamRoute.ParamCodecs, P> = {
 
 // The item type of one output, and the services of all outputs.
 type Item<T> =
-  AddressOf<T> extends { readonly collections: infer C extends StreamAddress.Collections }
+  AddressOf<T> extends { readonly collections: infer C extends DurableState.Collections }
     ? DurableState.Entry<C>
     : AddressOf<T> extends { readonly codec: Schema.Codec<infer A, any, any, any> }
       ? A
@@ -383,7 +383,7 @@ failed runs under either attach host. Every unit in that run sees the same attem
 // ---cut-start---
 import { Schema, type Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import { Streamsy, type DurableState, type StreamAddress } from "@streamsy/core";
+import { Streamsy, type DurableState } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import {
   Projection,
@@ -490,7 +490,7 @@ type Invalid<C extends StreamRoute.ParamCodecs, P> = {
 
 // The item type of one output, and the services of all outputs.
 type Item<T> =
-  AddressOf<T> extends { readonly collections: infer C extends StreamAddress.Collections }
+  AddressOf<T> extends { readonly collections: infer C extends DurableState.Collections }
     ? DurableState.Entry<C>
     : AddressOf<T> extends { readonly codec: Schema.Codec<infer A, any, any, any> }
       ? A
@@ -828,7 +828,7 @@ not fit a custom `Commit<void>`. Other handler results are discarded. See
 ```ts
 // ---cut-start---
 import { Schema, type Effect } from "effect";
-import { Streamsy, type DurableState, type StreamAddress } from "@streamsy/core";
+import { Streamsy, type DurableState } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import {
   Projection,
@@ -935,7 +935,7 @@ type Invalid<C extends StreamRoute.ParamCodecs, P> = {
 
 // The item type of one output, and the services of all outputs.
 type Item<T> =
-  AddressOf<T> extends { readonly collections: infer C extends StreamAddress.Collections }
+  AddressOf<T> extends { readonly collections: infer C extends DurableState.Collections }
     ? DurableState.Entry<C>
     : AddressOf<T> extends { readonly codec: Schema.Codec<infer A, any, any, any> }
       ? A
@@ -1150,7 +1150,7 @@ The bound projection also has `streams`, which holds the address of each output 
 ```ts
 // ---cut-start---
 import { Schema, type Effect } from "effect";
-import { Streamsy, type DurableState, type StreamAddress } from "@streamsy/core";
+import { Streamsy, type DurableState } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import {
   Projection,
@@ -1257,7 +1257,7 @@ type Invalid<C extends StreamRoute.ParamCodecs, P> = {
 
 // The item type of one output, and the services of all outputs.
 type Item<T> =
-  AddressOf<T> extends { readonly collections: infer C extends StreamAddress.Collections }
+  AddressOf<T> extends { readonly collections: infer C extends DurableState.Collections }
     ? DurableState.Entry<C>
     : AddressOf<T> extends { readonly codec: Schema.Codec<infer A, any, any, any> }
       ? A
@@ -1492,7 +1492,7 @@ same<Flat<ReturnType<Shown>>, Flat<ReturnType<Real>>>(true);
 ```ts
 // ---cut-start---
 import { Schema, type Effect } from "effect";
-import { Streamsy, type DurableState, type StreamAddress } from "@streamsy/core";
+import { Streamsy, type DurableState } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import {
   Projection,
@@ -1599,7 +1599,7 @@ type Invalid<C extends StreamRoute.ParamCodecs, P> = {
 
 // The item type of one output, and the services of all outputs.
 type Item<T> =
-  AddressOf<T> extends { readonly collections: infer C extends StreamAddress.Collections }
+  AddressOf<T> extends { readonly collections: infer C extends DurableState.Collections }
     ? DurableState.Entry<C>
     : AddressOf<T> extends { readonly codec: Schema.Codec<infer A, any, any, any> }
       ? A
@@ -1834,7 +1834,7 @@ The rules of [`Projection.mapAccum`](#projectionmapaccum) apply. A unit can hold
 ```ts
 // ---cut-start---
 import { Schema, type Effect } from "effect";
-import { Streamsy, type DurableState, type StreamAddress } from "@streamsy/core";
+import { Streamsy, type DurableState } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import {
   Projection,
@@ -1941,7 +1941,7 @@ type Invalid<C extends StreamRoute.ParamCodecs, P> = {
 
 // The item type of one output, and the services of all outputs.
 type Item<T> =
-  AddressOf<T> extends { readonly collections: infer C extends StreamAddress.Collections }
+  AddressOf<T> extends { readonly collections: infer C extends DurableState.Collections }
     ? DurableState.Entry<C>
     : AddressOf<T> extends { readonly codec: Schema.Codec<infer A, any, any, any> }
       ? A
@@ -2164,7 +2164,7 @@ The constructor signatures use these types. Apart from `FrontierStream`, the pac
 ```ts
 // ---cut-start---
 import { Schema, type Effect } from "effect";
-import { Streamsy, type DurableState, type StreamAddress } from "@streamsy/core";
+import { Streamsy, type DurableState } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import {
   Projection,
@@ -2272,7 +2272,7 @@ type Invalid<C extends StreamRoute.ParamCodecs, P> = {
 
 // The item type of one output, and the services of all outputs.
 type Item<T> =
-  AddressOf<T> extends { readonly collections: infer C extends StreamAddress.Collections }
+  AddressOf<T> extends { readonly collections: infer C extends DurableState.Collections }
     ? DurableState.Entry<C>
     : AddressOf<T> extends { readonly codec: Schema.Codec<infer A, any, any, any> }
       ? A

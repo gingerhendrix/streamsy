@@ -52,11 +52,11 @@ Install with `bun add @streamsy/postgres-cdc @streamsy/core @effect/sql-pg effec
 
 ```ts
 // ---cut-start---
-import type { StreamAddress } from "@streamsy/core";
+import type { DurableState } from "@streamsy/core";
 import { PostgresCdc, type PostgresCdcError } from "@streamsy/postgres-cdc";
 import type { Effect } from "effect";
 import { same } from "./reference-check.ts";
-type Collections = Readonly<Record<string, StreamAddress.Collection<any, any, never, never, any>>>;
+type Collections = Readonly<Record<string, DurableState.Collection<any, any, never, never, any>>>;
 // ---cut-end---
 declare function run<Self, C extends Collections>(
   options: PostgresCdc.Options<Self, C>,
@@ -71,11 +71,11 @@ Copies the publication into `options.output`, then appends each committed transa
 
 ```ts
 // ---cut-start---
-import type { StreamAddress } from "@streamsy/core";
+import type { DurableState } from "@streamsy/core";
 import { PostgresCdc } from "@streamsy/postgres-cdc";
 import type { Layer } from "effect";
 import { same } from "./reference-check.ts";
-type Collections = Readonly<Record<string, StreamAddress.Collection<any, any, never, never, any>>>;
+type Collections = Readonly<Record<string, DurableState.Collection<any, any, never, never, any>>>;
 // ---cut-end---
 declare function layer<Self, C extends Collections>(
   options: PostgresCdc.Options<Self, C>,
@@ -90,14 +90,14 @@ Forks `run` in the layer's scope and provides `PostgresCdc.Service`. Closing the
 
 ```ts
 // ---cut-start---
-import type { StreamAddress, Streamsy } from "@streamsy/core";
+import type { DurableState, StreamAddress, Streamsy } from "@streamsy/core";
 import type { PostgresCdc } from "@streamsy/postgres-cdc";
 import type { Redacted } from "effect";
 import { same } from "./reference-check.ts";
-type Collections = Readonly<Record<string, StreamAddress.Collection<any, any, never, never, any>>>;
+type Collections = Readonly<Record<string, DurableState.Collection<any, any, never, never, any>>>;
 declare class AppDb {}
 type AppCollections = {
-  projects: StreamAddress.Collection<{ id: number }, { id: number }, never, never, "id">;
+  projects: DurableState.Collection<{ id: number }, { id: number }, never, never, "id">;
 };
 // ---cut-end---
 interface Options<Self, C extends Collections> {
@@ -105,7 +105,7 @@ interface Options<Self, C extends Collections> {
   readonly publication: string;
   readonly slot: string;
   readonly output: StreamAddress.StateAddress<C, never, never> &
-    Streamsy.Address<StreamAddress.CollectionsEvent<C>, Self>;
+    Streamsy.Address<DurableState.CollectionsEvent<C>, Self>;
   readonly tables?: { readonly [K in keyof C]?: PostgresCdc.TableOptions };
   readonly source?: string;
   readonly pageSize?: number;

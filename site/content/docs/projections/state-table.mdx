@@ -355,7 +355,7 @@ const createIssue = (issue: { id: string; projectId: string; title: string }) =>
     const params = { workspaceId: "main" };
     yield* workspace.append(
       params,
-      DurableState.changes(Workspace.at(params), {}, [DurableState.upsert("issue", issue)]),
+      DurableState.changes(Workspace, [DurableState.upsert("issue", issue)]),
     );
   });
 

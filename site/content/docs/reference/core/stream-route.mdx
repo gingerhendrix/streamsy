@@ -5,7 +5,6 @@ description: Reference for the StreamRoute namespace in @streamsy/core/protocol.
 
 ```ts
 import { StreamRoute } from "@streamsy/core/protocol";
-import type { StreamAddress } from "@streamsy/core";
 import type { Option, Schema } from "effect";
 ```
 
@@ -58,19 +57,19 @@ same<typeof json, typeof StreamRoute.json>(true);
 
 ```ts
 // ---cut-start---
-import { StreamAddress } from "@streamsy/core";
+import { type DurableState } from "@streamsy/core";
 import { StreamRoute } from "@streamsy/core/protocol";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare function state<
   const Template extends string,
   Codecs extends StreamRoute.ParamCodecs,
-  const C extends StreamAddress.Collections,
+  const C extends DurableState.Collections,
 >(
   template: Template,
   options: {
     readonly params: Codecs & StreamRoute.ExactTemplateParams<Template, Codecs>;
-    readonly collections: C & StreamAddress.ValidCollections<C>;
+    readonly collections: C & DurableState.ValidCollections<C>;
     readonly strict?: boolean;
   },
 ): StreamRoute.StateRoute<StreamRoute.Params<Codecs>, C, Template> &
@@ -181,16 +180,16 @@ The `address` of a template route encodes each param with its codec. `address` t
 
 ```ts
 // ---cut-start---
-import type { StreamAddress } from "@streamsy/core";
+import type { DurableState, StreamAddress } from "@streamsy/core";
 import { StreamRoute } from "@streamsy/core/protocol";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-type StateRoute<P, C extends StreamAddress.Collections, Template extends string = string> = Omit<
+type StateRoute<P, C extends DurableState.Collections, Template extends string = string> = Omit<
   StreamRoute.StreamRoute<
     P,
-    StreamAddress.CollectionsEvent<C>,
-    StreamAddress.CollectionsDecodingServices<C>,
-    StreamAddress.CollectionsEncodingServices<C>,
+    DurableState.CollectionsEvent<C>,
+    DurableState.CollectionsDecodingServices<C>,
+    DurableState.CollectionsEncodingServices<C>,
     Template
   >,
   "address"
@@ -200,7 +199,7 @@ type StateRoute<P, C extends StreamAddress.Collections, Template extends string 
 };
 // ---cut-after---
 type P = { readonly boardId: string };
-type C = StreamAddress.Collections;
+type C = DurableState.Collections;
 same<StateRoute<P, C>, StreamRoute.StateRoute<P, C>>(true);
 same<StateRoute<P, C, "boards/:boardId">, StreamRoute.StateRoute<P, C, "boards/:boardId">>(true);
 ```

@@ -1,16 +1,18 @@
 ---
 title: DurableState
-description: Reference for the DurableState namespace in @streamsy/core. It builds the change events of a Durable State stream.
+description: Reference for the DurableState namespace in @streamsy/core. It builds, checks and folds the events of a Durable State stream.
 ---
 
 ```ts
-import { DurableState, StreamAddress } from "@streamsy/core";
+import { DurableState } from "@streamsy/core";
 import type { Array } from "effect";
 ```
 
-`DurableState` builds the items that you append to a `Streamsy.state` stream. `upsert` and `remove` each describe one change. `changes` turns a list of changes into change events: it adds the key and the headers, and the compiler checks each change against the collections of the address. For a worked example, see [Write changes](/docs/streams/durable-state#write-changes).
+`DurableState` holds the [Durable State protocol](https://durablestreams.com/durable-state) API of Streamsy. `upsert` and `remove` each describe one change. `changes` turns a list of changes into change events: it adds the key and the headers, and the compiler checks each change against the collections of the stream. The namespace also holds the collection types, the event and control types, the control constructors, the guards and the codecs. For a worked example, see [Write changes](/docs/streams/durable-state#write-changes).
 
-## `DurableState.upsert`
+## Changes and materialized state
+
+### `DurableState.upsert`
 
 ```ts
 // ---cut-start---
@@ -28,7 +30,7 @@ same<typeof upsert, typeof DurableState.upsert>(true);
 
 `upsert` describes an insert or an update of `value` in the collection `type`. It takes no key, because `changes` reads the key from the key field of `value`.
 
-## `DurableState.remove`
+### `DurableState.remove`
 
 ```ts
 // ---cut-start---
@@ -46,29 +48,29 @@ same<typeof remove, typeof DurableState.remove>(true);
 
 `remove` describes the delete of the row `key` from the collection `type`. To also write the deleted row to the event as `old_value`, pass it as `oldValue`.
 
-## `DurableState.changes`
+### `DurableState.changes`
 
 ```ts
 // ---cut-start---
-import { DurableState, StreamAddress } from "@streamsy/core";
+import { DurableState } from "@streamsy/core";
 import type { Array } from "effect";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare function changes<C extends StreamAddress.Collections, RD, RE>(
-  address: StreamAddress.StateAddress<C, RD, RE>,
-  options: { readonly offset?: string },
+declare function changes<C extends DurableState.Collections>(
+  source: { readonly collections: C },
   entries: Array.NonEmptyReadonlyArray<DurableState.Entry<C>>,
-): Array.NonEmptyReadonlyArray<StreamAddress.CollectionsEvent<C>>;
-declare function changes<C extends StreamAddress.Collections, RD, RE>(
-  address: StreamAddress.StateAddress<C, RD, RE>,
-  options: { readonly offset?: string },
+  options?: { readonly offset?: string },
+): Array.NonEmptyReadonlyArray<DurableState.CollectionsEvent<C>>;
+declare function changes<C extends DurableState.Collections>(
+  source: { readonly collections: C },
   entries: ReadonlyArray<DurableState.Entry<C>>,
-): ReadonlyArray<StreamAddress.CollectionsEvent<C>>;
+  options?: { readonly offset?: string },
+): ReadonlyArray<DurableState.CollectionsEvent<C>>;
 // ---cut-after---
 same<typeof changes, typeof DurableState.changes>(true);
 ```
 
-`changes` turns `entries` into the events that you append to `address`, in the same order. When `entries` is a non-empty array, the result type is a non-empty array too.
+`changes` turns `entries` into the events that you append to a State stream, in the same order. `source` gives the collections: pass the `Streamsy.state` class, a bound address, or a `StreamAddress.state` address, because each has `collections`. When `entries` is a non-empty array, the result type is a non-empty array too.
 
 For each change, `changes` does four things:
 
@@ -77,18 +79,18 @@ For each change, `changes` does four things:
 - It sets `headers.txid` to `${offset}:${index}`, unless the change sets its own `txid`. Without `options.offset`, the event has no default `txid`.
 - It copies `timestamp` and `from` from the headers of the change.
 
-A control message in `entries`, such as `StreamAddress.reset()`, passes through unchanged, except that it gets `options.offset` when it has no offset of its own.
+A control message in `entries`, such as `DurableState.reset()`, passes through unchanged, except that it gets `options.offset` when it has no offset of its own.
 
-A change to a collection that the address does not declare does not compile. `changes` does not throw on a key. A key that is `null`, `undefined`, or empty becomes `""`, which the State codec rejects when the change is encoded, so the `append` fails with [`EncodeFault`](/docs/reference/core/faults#encodefault).
+A change to a collection that `source` does not declare does not compile. `changes` does not throw on a key. A key that is `null`, `undefined`, or empty becomes `""`, which the State codec rejects when the change is encoded, so the `append` fails with [`EncodeFault`](/docs/reference/core/faults#encodefault).
 
-## `DurableState.materialized`
+### `DurableState.materialized`
 
 ```ts
 // ---cut-start---
-import { DurableState, StreamAddress } from "@streamsy/core";
+import { DurableState } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare function materialized<C extends StreamAddress.Collections>(address: {
+declare function materialized<C extends DurableState.Collections>(address: {
   readonly collections: C;
 }): DurableState.Materialized<C>;
 // ---cut-after---
@@ -97,16 +99,16 @@ same<typeof materialized, typeof DurableState.materialized>(true);
 
 `materialized` returns the empty state for the collections of `address`: one empty map for each collection, and no open snapshot. Pass a State address or a State stream class, because both have `collections`. Start a `materialize` fold from this value.
 
-## `DurableState.materialize`
+### `DurableState.materialize`
 
 ```ts
 // ---cut-start---
-import { DurableState, StreamAddress } from "@streamsy/core";
+import { DurableState } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare function materialize<C extends StreamAddress.Collections>(
+declare function materialize<C extends DurableState.Collections>(
   state: DurableState.Materialized<C>,
-  events: Iterable<StreamAddress.CollectionsEvent<C>>,
+  events: Iterable<DurableState.CollectionsEvent<C>>,
 ): DurableState.Materialized<C>;
 // ---cut-after---
 same<typeof materialize, typeof DurableState.materialize>(true);
@@ -138,7 +140,7 @@ const issues = Effect.gen(function* () {
 });
 ```
 
-## `DurableState.ChangeHeaders`
+### `DurableState.ChangeHeaders`
 
 ```ts
 // ---cut-start---
@@ -156,7 +158,7 @@ same<ChangeHeaders, DurableState.ChangeHeaders>(true);
 
 `ChangeHeaders` holds the headers that a change can set for itself. `changes` sets `operation` and `offset`, and a change cannot override them.
 
-## `DurableState.Upsert`
+### `DurableState.Upsert`
 
 ```ts
 // ---cut-start---
@@ -177,7 +179,7 @@ same<Upsert<Issue>, DurableState.Upsert<Issue>>(true);
 
 `upsert` returns an `Upsert`. Pass it to `changes`, which adds the key and the headers.
 
-## `DurableState.Delete`
+### `DurableState.Delete`
 
 ```ts
 // ---cut-start---
@@ -199,14 +201,14 @@ same<Delete<Issue>, DurableState.Delete<Issue>>(true);
 
 `remove` returns a `Delete`. Pass it to `changes`, which checks the key and adds the headers.
 
-## `DurableState.Change`
+### `DurableState.Change`
 
 ```ts
 // ---cut-start---
-import { DurableState, StreamAddress } from "@streamsy/core";
+import { DurableState } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-type Change<C extends StreamAddress.Collections> = {
+type Change<C extends DurableState.Collections> = {
   [K in keyof C & string]:
     DurableState.Upsert<C[K]["schema"]["Type"], K> | DurableState.Delete<C[K]["schema"]["Type"], K>;
 }[keyof C & string];
@@ -214,39 +216,38 @@ type Change<C extends StreamAddress.Collections> = {
 type Issue = { readonly id: string; readonly title: string };
 type Project = { readonly id: number; readonly name: string };
 type Tracker = {
-  issue: StreamAddress.Collection<Issue, Issue, never, never, "id">;
-  project: StreamAddress.Collection<Project, Project, never, never, "id">;
+  issue: DurableState.Collection<Issue, Issue, never, never, "id">;
+  project: DurableState.Collection<Project, Project, never, never, "id">;
 };
 same<Change<Tracker>, DurableState.Change<Tracker>>(true);
 ```
 
 `Change<C>` is an `Upsert` or a `Delete` for any collection of `C`. The union pairs each collection type with the value type of its schema, so an upsert must carry a value of the collection that it names.
 
-## `DurableState.Entry`
+### `DurableState.Entry`
 
 ```ts
 // ---cut-start---
-import { DurableState, StreamAddress } from "@streamsy/core";
+import { DurableState } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-type Entry<C extends StreamAddress.Collections> =
-  DurableState.Change<C> | StreamAddress.StateControl;
+type Entry<C extends DurableState.Collections> = DurableState.Change<C> | DurableState.Control;
 // ---cut-after---
 type Issue = { readonly id: string; readonly title: string };
-type Tracker = { issue: StreamAddress.Collection<Issue, Issue, never, never, "id"> };
+type Tracker = { issue: DurableState.Collection<Issue, Issue, never, never, "id"> };
 same<Entry<Tracker>, DurableState.Entry<Tracker>>(true);
 ```
 
 `Entry<C>` is an item of the `entries` list of `changes`: a change, or a State control message.
 
-## `DurableState.Materialized`
+### `DurableState.Materialized`
 
 ```ts
 // ---cut-start---
-import { DurableState, StreamAddress } from "@streamsy/core";
+import { DurableState } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-interface Materialized<C extends StreamAddress.Collections> {
+interface Materialized<C extends DurableState.Collections> {
   readonly rows: DurableState.Rows<C>;
   readonly snapshot: ReadonlySet<string> | undefined;
 }
@@ -254,32 +255,499 @@ interface Materialized<C extends StreamAddress.Collections> {
 type Issue = { readonly id: string; readonly title: string };
 type Project = { readonly id: number; readonly name: string };
 type Tracker = {
-  issue: StreamAddress.Collection<Issue, Issue, never, never, "id">;
-  project: StreamAddress.Collection<Project, Project, never, never, "id">;
+  issue: DurableState.Collection<Issue, Issue, never, never, "id">;
+  project: DurableState.Collection<Project, Project, never, never, "id">;
 };
 same<Materialized<Tracker>, DurableState.Materialized<Tracker>>(true);
 ```
 
 `Materialized<C>` is the state that `materialized` returns and `materialize` folds: the latest row for each key of each collection of `C`. `snapshot` holds the rows that upserts named since an open `snapshot-start`, and is `undefined` when no snapshot is open. Treat `snapshot` as opaque, and pass it on unchanged.
 
-## `DurableState.Rows`
+### `DurableState.Rows`
 
 ```ts
 // ---cut-start---
-import { DurableState, StreamAddress } from "@streamsy/core";
+import { DurableState } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-type Rows<C extends StreamAddress.Collections> = {
+type Rows<C extends DurableState.Collections> = {
   readonly [K in keyof C & string]: ReadonlyMap<string, C[K]["schema"]["Type"]>;
 };
 // ---cut-after---
 type Issue = { readonly id: string; readonly title: string };
 type Project = { readonly id: number; readonly name: string };
 type Tracker = {
-  issue: StreamAddress.Collection<Issue, Issue, never, never, "id">;
-  project: StreamAddress.Collection<Project, Project, never, never, "id">;
+  issue: DurableState.Collection<Issue, Issue, never, never, "id">;
+  project: DurableState.Collection<Project, Project, never, never, "id">;
 };
 same<Rows<Tracker>, DurableState.Rows<Tracker>>(true);
 ```
 
 `Rows<C>` holds one map for each collection of `C`, from the State key to the value of the row. A State key is a `string`, so a row with the number key `7` is under `"7"`.
+
+## Collections
+
+### `DurableState.Collection`
+
+```ts
+// ---cut-start---
+import type { Schema } from "effect";
+import { type DurableState } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+interface Collection<A, I, RD, RE, Key extends DurableState.Key<A> = DurableState.Key<A>> {
+  readonly schema: Schema.Codec<A, I, RD, RE>;
+  readonly key: Key;
+}
+// ---cut-after---
+type Issue = { readonly id: string; readonly rank: number; readonly done: boolean };
+same<Collection<Issue, Issue, never, never>, DurableState.Collection<Issue, Issue, never, never>>(
+  true,
+);
+same<
+  Collection<Issue, Issue, never, never, "rank">,
+  DurableState.Collection<Issue, Issue, never, never, "rank">
+>(true);
+```
+
+A `Collection` describes a collection of a State stream. `schema` is the codec of its values, and `key` names the value field that gives each change its `key`.
+
+### `DurableState.Collections`
+
+```ts
+// ---cut-start---
+import { type DurableState } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+type Collections = Record<string, DurableState.Collection<any, any, any, any, any>>;
+// ---cut-after---
+same<Collections, DurableState.Collections>(true);
+```
+
+`Collections` is the record of the collections of a State stream. Each key is the `type` that names the collection on the wire.
+
+### `DurableState.ValidCollections`
+
+```ts
+// ---cut-start---
+import { Schema } from "effect";
+import { type DurableState } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+type ValidCollections<C extends DurableState.Collections> = {
+  readonly [K in keyof C]: C[K]["key"] extends DurableState.Key<C[K]["schema"]["Type"]>
+    ? C[K]
+    : { readonly key: DurableState.Key<C[K]["schema"]["Type"]> };
+};
+// ---cut-after---
+const Issue = Schema.Struct({ id: Schema.String, done: Schema.Boolean });
+type Good = { readonly issue: { readonly schema: typeof Issue; readonly key: "id" } };
+type Bad = { readonly issue: { readonly schema: typeof Issue; readonly key: "done" } };
+same<ValidCollections<Good>, DurableState.ValidCollections<Good>>(true);
+same<ValidCollections<Bad>, DurableState.ValidCollections<Bad>>(true);
+```
+
+`ValidCollections` checks at compile time that each `key` names a `string` or `number` field of its own collection. It maps a valid collection to itself, and it maps a collection with a wrong key to a type that allows only valid keys. The compiler then reports the error on the `key` of that collection, and not on the whole record.
+
+### `DurableState.Key`
+
+```ts
+// ---cut-start---
+import { type DurableState } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+type Key<A> = {
+  [K in keyof A]-?: A[K] extends string | number ? K : never;
+}[keyof A];
+// ---cut-after---
+type Issue = { readonly id: string; readonly rank?: number; readonly done: boolean };
+same<Key<Issue>, DurableState.Key<Issue>>(true);
+same<DurableState.Key<Issue>, "id">(true);
+```
+
+`Key<A>` is the union of the fields of `A` that can be a State key. A field qualifies when its type is `string` or `number`. An optional field does not qualify.
+
+### `DurableState.CollectionsEvent`
+
+```ts
+// ---cut-start---
+import { type DurableState } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+type CollectionsEvent<C extends DurableState.Collections> =
+  DurableState.CollectionsChange<C> | DurableState.Control;
+// ---cut-after---
+type C = DurableState.Collections;
+same<CollectionsEvent<C>, DurableState.CollectionsEvent<C>>(true);
+```
+
+`CollectionsEvent<C>` is the item type of a State stream: a change to any collection of `C`, or a State control message.
+
+### `DurableState.CollectionsChange`
+
+```ts
+// ---cut-start---
+import { Schema } from "effect";
+import { type DurableState } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+type CollectionsChange<C extends DurableState.Collections> = {
+  [K in keyof C & string]: DurableState.ChangeEvent<C[K]["schema"]["Type"], K>;
+}[keyof C & string];
+// ---cut-after---
+const Project = Schema.Struct({ id: Schema.String });
+const Issue = Schema.Struct({ id: Schema.String, rank: Schema.Number });
+type C = {
+  readonly project: { readonly schema: typeof Project; readonly key: "id" };
+  readonly issue: { readonly schema: typeof Issue; readonly key: "id" };
+};
+same<CollectionsChange<C>, DurableState.CollectionsChange<C>>(true);
+```
+
+`CollectionsChange<C>` is the union of the changes to every collection of `C`. `type` discriminates the union, so a check of `type` narrows `value` to the value type of that collection.
+
+### `DurableState.CollectionsEncodedEvent`
+
+```ts
+// ---cut-start---
+import { type DurableState } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+type CollectionsEncodedEvent<C extends DurableState.Collections> =
+  DurableState.CollectionsEncodedChange<C> | DurableState.Control;
+// ---cut-after---
+type C = DurableState.Collections;
+same<CollectionsEncodedEvent<C>, DurableState.CollectionsEncodedEvent<C>>(true);
+```
+
+`CollectionsEncodedEvent<C>` is the wire form of [`CollectionsEvent`](#durablestatecollectionsevent).
+
+### `DurableState.CollectionsEncodedChange`
+
+```ts
+// ---cut-start---
+import { Schema } from "effect";
+import { type DurableState } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+type CollectionsEncodedChange<C extends DurableState.Collections> = {
+  [K in keyof C & string]: StateEncodedChange<C[K]["schema"]["Encoded"], K>;
+}[keyof C & string];
+
+// StateEncodedChange has no exported name. It is the wire form of one change.
+type StateEncodedChange<A, Type extends string = string> =
+  | (Omit<DurableState.UpsertEvent<A, Type>, "headers"> & {
+      readonly headers: Omit<DurableState.EventHeaders, "operation"> & {
+        readonly operation: "insert" | "update" | "upsert";
+      };
+    })
+  | DurableState.DeleteEvent<A, Type>;
+// ---cut-after---
+const Issue = Schema.Struct({ id: Schema.String, rank: Schema.NumberFromString });
+type C = { readonly issue: { readonly schema: typeof Issue; readonly key: "id" } };
+same<CollectionsEncodedChange<C>, DurableState.CollectionsEncodedChange<C>>(true);
+```
+
+`CollectionsEncodedChange<C>` is the wire form of [`CollectionsChange`](#durablestatecollectionschange). On the wire, an upsert can have the operation `insert`, `update`, or `upsert`. A read decodes all three as `upsert`.
+
+### `DurableState.CollectionsDecodingServices`
+
+```ts
+// ---cut-start---
+import { type DurableState } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+type CollectionsDecodingServices<C extends DurableState.Collections> =
+  C[keyof C]["schema"]["DecodingServices"];
+// ---cut-after---
+type C = DurableState.Collections;
+same<CollectionsDecodingServices<C>, DurableState.CollectionsDecodingServices<C>>(true);
+```
+
+`CollectionsDecodingServices<C>` is the union of the services that the collection schemas of `C` need to decode.
+
+### `DurableState.CollectionsEncodingServices`
+
+```ts
+// ---cut-start---
+import { type DurableState } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+type CollectionsEncodingServices<C extends DurableState.Collections> =
+  C[keyof C]["schema"]["EncodingServices"];
+// ---cut-after---
+type C = DurableState.Collections;
+same<CollectionsEncodingServices<C>, DurableState.CollectionsEncodingServices<C>>(true);
+```
+
+`CollectionsEncodingServices<C>` is the union of the services that the collection schemas of `C` need to encode.
+
+## Events and controls
+
+### `DurableState.isChange`
+
+```ts
+// ---cut-start---
+import { type DurableState } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+declare function isChange<E extends DurableState.Event<unknown>>(
+  event: E,
+): event is Exclude<E, DurableState.Control>;
+// ---cut-after---
+same<typeof isChange, typeof DurableState.isChange>(true);
+```
+
+`isChange` returns `true` for an upsert or a delete, and narrows `event` to a change. Call it before you read the `type` or the `key` of a State item, because a control message has neither.
+
+### `DurableState.isUpsert`
+
+```ts
+// ---cut-start---
+import { type DurableState } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+declare function isUpsert<E extends DurableState.Event<unknown>>(
+  event: E,
+): event is Extract<E, DurableState.UpsertEvent<unknown>>;
+// ---cut-after---
+same<typeof isUpsert, typeof DurableState.isUpsert>(true);
+```
+
+`isUpsert` returns `true` for an upsert, and narrows `event` to a `UpsertEvent` so that you can read its `value`. It returns `false` for a delete and for a control message. The State codec decodes the wire operations `insert` and `update` to `upsert`, so `isUpsert` returns `true` for them too.
+
+### `DurableState.isControl`
+
+```ts
+// ---cut-start---
+import { type DurableState } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+declare function isControl<E extends DurableState.Event<unknown>>(
+  event: E,
+): event is Extract<E, DurableState.Control>;
+// ---cut-after---
+same<typeof isControl, typeof DurableState.isControl>(true);
+```
+
+`isControl` returns `true` for a control message, and narrows `event` to a `Control`. A control message has `headers.control`, and a change has `headers.operation`.
+
+### `DurableState.reset`
+
+```ts
+// ---cut-start---
+import { type DurableState, type StartOffset } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+declare function reset(options?: { readonly offset?: StartOffset }): DurableState.Control;
+// ---cut-after---
+same<typeof reset, typeof DurableState.reset>(true);
+```
+
+`reset` returns a `reset` control message. A reader that receives it clears its materialized state, then applies the items that follow. See [Control messages](/docs/streams/durable-state#control-messages).
+
+### `DurableState.snapshotStart`
+
+```ts
+// ---cut-start---
+import { type DurableState, type StartOffset } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+declare function snapshotStart(options?: { readonly offset?: StartOffset }): DurableState.Control;
+// ---cut-after---
+same<typeof snapshotStart, typeof DurableState.snapshotStart>(true);
+```
+
+`snapshotStart` returns a `snapshot-start` control message. The changes between it and the next `snapshot-end` form a complete snapshot.
+
+### `DurableState.snapshotEnd`
+
+```ts
+// ---cut-start---
+import { type DurableState, type StartOffset } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+declare function snapshotEnd(options?: { readonly offset?: StartOffset }): DurableState.Control;
+// ---cut-after---
+same<typeof snapshotEnd, typeof DurableState.snapshotEnd>(true);
+```
+
+`snapshotEnd` returns a `snapshot-end` control message, which closes the snapshot that `snapshot-start` opened.
+
+When you call one of the three control functions without `offset`, the control message has no `headers.offset` key:
+
+```ts
+import { DurableState, Offset } from "@streamsy/core";
+
+const offset = Offset.make("0000000000000042_0000000000000000");
+const controls = [DurableState.snapshotStart(), DurableState.snapshotEnd({ offset })];
+```
+
+`controls[0].headers` is `{ control: "snapshot-start" }`, and `controls[1].headers` is `{ control: "snapshot-end", offset: "0000000000000042_0000000000000000" }`. The `offset` option takes a [`StartOffset`](/docs/reference/core/ids-and-offsets#startoffset).
+
+### `DurableState.changeCodec`
+
+```ts
+// ---cut-start---
+import type { Schema } from "effect";
+import { type DurableState } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+declare function changeCodec<A, I, RD, RE, const Type extends string>(options: {
+  readonly schema: Schema.Codec<A, I, RD, RE>;
+  readonly type: Type;
+}): Schema.Codec<DurableState.ChangeEvent<A, Type>, StateEncodedChange<I, Type>, RD, RE>;
+
+// StateEncodedChange has no exported name. It is the wire form of one change.
+type StateEncodedChange<A, Type extends string = string> =
+  | (Omit<DurableState.UpsertEvent<A, Type>, "headers"> & {
+      readonly headers: Omit<DurableState.EventHeaders, "operation"> & {
+        readonly operation: "insert" | "update" | "upsert";
+      };
+    })
+  | DurableState.DeleteEvent<A, Type>;
+// ---cut-after---
+same<typeof changeCodec, typeof DurableState.changeCodec>(true);
+```
+
+`changeCodec` returns the codec for the upserts and deletes of one collection. `state` builds one of these codecs for each collection. When an optional header has no value, leave its key out. The codec rejects a header that is set to `undefined`.
+
+### `DurableState.controlCodec`
+
+```ts
+// ---cut-start---
+import type { Schema } from "effect";
+import { type DurableState } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+declare const controlCodec: Schema.Codec<DurableState.Control>;
+// ---cut-after---
+same<typeof controlCodec, typeof DurableState.controlCodec>(true);
+```
+
+`controlCodec` is the codec for the State control messages. It needs no services to encode or decode.
+
+### `DurableState.Event`
+
+```ts
+// ---cut-start---
+import { type DurableState } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+type Event<A, Type extends string = string> =
+  DurableState.ChangeEvent<A, Type> | DurableState.Control;
+// ---cut-after---
+same<Event<number>, DurableState.Event<number>>(true);
+same<Event<number, "n">, DurableState.Event<number, "n">>(true);
+```
+
+`Event<A, Type>` is a change to the collection `Type` with values of type `A`, or a control message.
+
+### `DurableState.ChangeEvent`
+
+```ts
+// ---cut-start---
+import { type DurableState } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+type ChangeEvent<A, Type extends string = string> =
+  DurableState.UpsertEvent<A, Type> | DurableState.DeleteEvent<A, Type>;
+// ---cut-after---
+same<ChangeEvent<number>, DurableState.ChangeEvent<number>>(true);
+same<ChangeEvent<number, "n">, DurableState.ChangeEvent<number, "n">>(true);
+```
+
+`ChangeEvent` is an upsert or a delete in a collection. `headers.operation` discriminates the two.
+
+### `DurableState.UpsertEvent`
+
+```ts
+// ---cut-start---
+import { type DurableState } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+interface UpsertEvent<A, Type extends string = string> {
+  readonly type: Type;
+  readonly key: string;
+  readonly value: A;
+  readonly headers: DurableState.EventHeaders & { readonly operation: "upsert" };
+}
+// ---cut-after---
+same<UpsertEvent<number>, DurableState.UpsertEvent<number>>(true);
+same<UpsertEvent<number, "n">, DurableState.UpsertEvent<number, "n">>(true);
+```
+
+`UpsertEvent` inserts or updates the row `key` in the collection `type`, and `value` is the new row.
+
+### `DurableState.DeleteEvent`
+
+```ts
+// ---cut-start---
+import { type DurableState } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+interface DeleteEvent<A, Type extends string = string> {
+  readonly type: Type;
+  readonly key: string;
+  readonly old_value?: A;
+  readonly headers: DurableState.EventHeaders & { readonly operation: "delete" };
+}
+// ---cut-after---
+same<DeleteEvent<number>, DurableState.DeleteEvent<number>>(true);
+same<DeleteEvent<number, "n">, DurableState.DeleteEvent<number, "n">>(true);
+```
+
+`DeleteEvent` deletes the row `key` from the collection `type`. When the writer sent the deleted row, `old_value` holds it.
+
+### `DurableState.EventHeaders`
+
+```ts
+// ---cut-start---
+import { type DurableState } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+interface EventHeaders {
+  readonly operation: "upsert" | "delete";
+  readonly offset?: string;
+  readonly txid?: string;
+  readonly timestamp?: string;
+  readonly from?: string;
+}
+// ---cut-after---
+same<EventHeaders, DurableState.EventHeaders>(true);
+```
+
+`EventHeaders` holds the headers of a change. When `offset` or `txid` has no value, leave its key out instead of setting it to `undefined`.
+
+### `DurableState.Control`
+
+```ts
+// ---cut-start---
+import { type DurableState } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+interface Control {
+  readonly headers: {
+    readonly control: DurableState.ControlName;
+    readonly offset?: string;
+  };
+}
+// ---cut-after---
+same<Control, DurableState.Control>(true);
+```
+
+`Control` is a control message. It has no `type` and no `key`.
+
+### `DurableState.ControlName`
+
+```ts
+// ---cut-start---
+import { type DurableState } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+type ControlName = "snapshot-start" | "snapshot-end" | "reset";
+// ---cut-after---
+same<ControlName, DurableState.ControlName>(true);
+```
+
+`ControlName` is the name of a State control message. Section 4.2 of the Durable State protocol defines the three names.

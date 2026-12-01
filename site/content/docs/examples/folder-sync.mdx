@@ -131,10 +131,7 @@ const decide = <A, E>(
       decision(state).pipe(
         Effect.map(({ value, items }) => ({
           value,
-          items:
-            items.length === 0
-              ? []
-              : DurableState.changes(Files.at({ folderId }), { offset: offsets.files }, items),
+          items: DurableState.changes(Files, items, { offset: offsets.files }),
         })),
       ),
   }).pipe(

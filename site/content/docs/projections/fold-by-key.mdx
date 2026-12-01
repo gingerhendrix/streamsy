@@ -210,7 +210,7 @@ const applyRenames = Projection.process({
       const { wire } = yield* outputs.workspace.stream;
       yield* Streams.append(
         outputs.workspace,
-        DurableState.changes(outputs.workspace, {}, changes),
+        DurableState.changes(outputs.workspace, changes),
       ).pipe(Effect.provideService(StreamsWriter, wire));
     }),
 });
