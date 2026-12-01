@@ -1,5 +1,5 @@
-import { type DurableState, MemoryStorage, Offset, Streamsy } from "@streamsy/core";
-import { enlist } from "@streamsy/core/internal";
+import { type DurableState, MemoryStorage, Offset, StorageOwner, Streamsy } from "@streamsy/core";
+import { memoryEnlist } from "./memory/enlist.ts";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import {
   CheckpointStore,
@@ -77,7 +77,7 @@ const memoryHost = Layer.mergeAll(
   ViewBackend.layerMemory,
   CheckpointStore.layer,
   Transaction.layer,
-).pipe(Layer.provide(MemoryStorage.layer(Streamsy.group())));
+).pipe(Layer.provideMerge(MemoryStorage.layer(Streamsy.group())));
 
 /** Run views in a scoped follower. Open the reader outside any transaction. */
 export function live<C extends StreamRoute.ParamCodecs, const V extends Views>(
@@ -123,7 +123,7 @@ export function live<C extends StreamRoute.ParamCodecs, const V extends Views>(
     Effect.gen(function* () {
       const host = yield* Layer.build(Layer.fresh(memoryHost));
       const backend = yield* currentBackend.pipe(Effect.provideContext(host));
-      const { owner } = Context.get(host, Transaction);
+      const enlist = memoryEnlist(Context.get(host, StorageOwner));
       const outputs = yield* makeLiveOutputs<V>(names, Record.keys(inputs));
 
       const binding = Projection.process<
@@ -151,7 +151,7 @@ export function live<C extends StreamRoute.ParamCodecs, const V extends Views>(
             const updated = yield* engine.process(backend, namespace, changes, unit.params);
             const offsets = Record.map(batch, (slice) => Offset.make(slice.nextOffset));
 
-            yield* enlist(owner, {
+            yield* enlist({
               onCommit: outputs.stage(updated, offsets),
               onRollback: () => {},
             });

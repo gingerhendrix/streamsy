@@ -1,22 +1,23 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each test allocates an isolated memory owner. */
 import { expect, it } from "@effect/vitest";
-import { CommitBoundary, Offset, Streamsy, ZERO_OFFSET } from "@streamsy/core";
-import { enlist, ownerOf } from "@streamsy/core/internal";
+import { Offset, Streamsy, ZERO_OFFSET } from "@streamsy/core";
 import { Effect, Exit, Fiber, Stream } from "effect";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- The test commits private output relations.
 import { makeLiveOutputs } from "../../src/live-output.ts";
 import { memoryHost } from "../support/memory.ts";
+import { currentOwner } from "../support/owner-parts.ts";
+import { memoryEnlist } from "../../src/memory/enlist.ts";
 
 const at = (position: number) =>
   Offset.make(`${"0".repeat(16)}_${String(position).padStart(16, "0")}`);
 
 it.live("publishes nothing from a unit that fails after it enlists its output", () =>
   Effect.gen(function* () {
-    const boundary = yield* CommitBoundary;
+    const boundary = yield* currentOwner;
     const outputs = yield* makeLiveOutputs(["orders"], ["input"]);
 
     const unit = (key: string, offset: Offset) =>
-      enlist(ownerOf(boundary), {
+      memoryEnlist(boundary)({
         onCommit: outputs.stage([{ view: "orders", kind: "upsert", key, value: { key } }], {
           input: offset,
         }),

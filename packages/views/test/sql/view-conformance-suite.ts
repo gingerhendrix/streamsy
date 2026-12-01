@@ -2,7 +2,7 @@
 /* oxlint-disable anti-slop-effect/no-service-constructor-imports -- The suite constructs its isolated engine or test scheduler. */
 import { expect, it } from "@effect/vitest";
 import { backendFor } from "../support/backends.ts";
-import { CommitBoundary, DurableState, Streamsy } from "@streamsy/core";
+import { DurableState, Streamsy } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
 import {
   D2,
@@ -31,6 +31,7 @@ import { canonicalJson } from "../../src/runtime/key.ts";
 import { identity, materialize } from "./support.ts";
 import { circuitHost, migrateViews, type Fixture } from "../support/memory.ts";
 import { currentBackend } from "../../src/view-backend.ts";
+import { currentOwner } from "../support/owner-parts.ts";
 
 const Order = Schema.Struct({
   id: Schema.String,
@@ -397,7 +398,7 @@ export function registerViewConformance(fixture: Fixture) {
       Effect.gen(function* () {
         yield* migrateViews;
         const backend = yield* engineBackend;
-        const boundary = yield* CommitBoundary;
+        const boundary = yield* currentOwner;
         const inputStream = yield* Orders;
         const outputStream = yield* TopOrders;
 
@@ -561,7 +562,7 @@ export function registerViewConformance(fixture: Fixture) {
       Effect.gen(function* () {
         yield* migrateViews;
         const backend = yield* engineBackend;
-        const boundary = yield* CommitBoundary;
+        const boundary = yield* currentOwner;
         const nodeSource = canonicalJson([Graph.key, "node"]);
         const memberSource = canonicalJson([Graph.key, "member"]);
 

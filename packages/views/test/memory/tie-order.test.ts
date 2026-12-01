@@ -1,12 +1,13 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each test allocates an isolated memory owner. */
 import { describe, expect, it } from "@effect/vitest";
-import { CommitBoundary, Streamsy } from "@streamsy/core";
+import { Streamsy } from "@streamsy/core";
 import { Effect } from "effect";
 import type { JsonObject, RowKey } from "../../src/ir/contracts.ts";
 import { makeEngine, type StateChange } from "../../src/sql/engine.ts";
 import { currentBackend } from "../../src/view-backend.ts";
 import { plan, ref, source } from "../sql/fixtures.ts";
 import { memoryHost } from "../support/memory.ts";
+import { currentOwner } from "../support/owner-parts.ts";
 
 const tied = plan("top", [
   source("items"),
@@ -38,7 +39,7 @@ describe("Memory Views ties", () => {
         () =>
           Effect.gen(function* () {
             const backend = yield* currentBackend;
-            const boundary = yield* CommitBoundary;
+            const boundary = yield* currentOwner;
             const engine = yield* makeEngine({ top: tied });
             const output = new Map<RowKey, JsonObject>();
 

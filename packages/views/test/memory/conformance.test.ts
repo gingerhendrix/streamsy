@@ -1,12 +1,13 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each test allocates an isolated memory owner. */
 import { describe, it } from "@effect/vitest";
-import { CommitBoundary, Streamsy } from "@streamsy/core";
+import { Streamsy } from "@streamsy/core";
 import { Array as Arr, Effect, Predicate, Record } from "effect";
 import type { Backend } from "../../src/backend.ts";
 import { currentBackend } from "../../src/view-backend.ts";
 import { engineConformance } from "../sql/conformance-suite.ts";
 import { registerViewConformance } from "../sql/view-conformance-suite.ts";
 import { memory, memoryHost } from "../support/memory.ts";
+import { currentOwner } from "../support/owner-parts.ts";
 
 function deepFreeze<A>(value: A): A {
   if (Predicate.isObject(value)) {
@@ -44,13 +45,16 @@ describe("Memory Views conformance", () => {
       () =>
         Effect.gen(function* () {
           const backend = yield* currentBackend;
-          const boundary = yield* CommitBoundary;
+          const boundary = yield* currentOwner;
           const checked = freeze ? freezing(backend) : backend;
 
           yield* engineConformance(
             {
               ...checked,
-              atomic: (run) => boundary.withTransaction(checked.atomic(run)),
+              atomic: (run) =>
+                boundary
+                  .withTransaction(checked.atomic(run))
+                  .pipe(Effect.catchTag("StorageFault", (fault) => Effect.die(fault))),
             },
             200,
           );

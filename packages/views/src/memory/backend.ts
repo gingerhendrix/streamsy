@@ -1,4 +1,4 @@
-import { enlist } from "@streamsy/core/internal";
+import type { MemoryBackend } from "@streamsy/core/internal";
 import { Array as Arr, Effect, Exit } from "effect";
 import type { Backend } from "../backend.ts";
 import { compareRowKeys, encodeRowKey } from "../runtime/key.ts";
@@ -63,10 +63,7 @@ function findEntry(bucket: readonly IndexEntry[], entry: IndexEntry, first: numb
 }
 
 /** One owner serializes access to these maps and the shared undo journal. */
-export function makeMemoryBackend(
-  // oxlint-disable-next-line anti-slop/no-object-parameters -- The owner is the opaque core transaction identity.
-  owner: object,
-): Backend {
+export function makeMemoryBackend(enlist: MemoryBackend["enlist"]): Backend {
   const namespaces = new Map<string, Namespace>();
   const journal: (() => void)[] = [];
 
@@ -76,7 +73,7 @@ export function makeMemoryBackend(
 
   // Registration is idempotent within the draft. Recheck access on every
   // operation so a forked fiber cannot use an already enlisted store.
-  const access = enlist(owner, {
+  const access = enlist({
     onCommit: () => {
       journal.length = 0;
     },

@@ -1,6 +1,7 @@
 import { expect } from "@effect/vitest";
 import { Array as Arr, Effect, Option, Order } from "effect";
-import { SqlClient } from "effect/sql";
+import { SqlClient, type SqlError } from "effect/sql";
+import type { ViewFault } from "../../src/view-fault.ts";
 import { memoryDump } from "./memory.ts";
 
 const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -183,5 +184,7 @@ export const logicalDump = (namespace: string) =>
   Effect.flatMap(Effect.serviceOption(SqlClient.SqlClient), (sql) =>
     Option.isSome(sql)
       ? sqlDump(namespace, false).pipe(Effect.provideService(SqlClient.SqlClient, sql.value))
-      : memoryNamespaceDump(namespace),
+      : memoryNamespaceDump(namespace).pipe(
+          Effect.mapError((fault): ViewFault | SqlError.SqlError => fault),
+        ),
   );

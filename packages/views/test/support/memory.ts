@@ -1,4 +1,4 @@
-import { CommitBoundary, MemoryStorage, Streamsy } from "@streamsy/core";
+import { MemoryStorage, Streamsy } from "@streamsy/core";
 import { CheckpointStore, StateTable, StateTableBackend, Transaction } from "@streamsy/projection";
 import { Array, Effect, Layer, Option, Order } from "effect";
 import { SqlClient } from "effect/sql";
@@ -8,6 +8,7 @@ import { canonicalJson } from "../../src/runtime/key.ts";
 import { memoryStateOf } from "../../src/memory/backend.ts";
 import { currentBackend } from "../../src/view-backend.ts";
 import { hostFor, type SqlFixture } from "./backends.ts";
+import { currentOwner } from "./owner-parts.ts";
 
 export const memory = { name: "Memory", memory: true } as const;
 
@@ -29,8 +30,11 @@ export const circuitHost = <const Keys extends readonly Streamsy.Any[]>(
 ) => ("memory" in fixture ? memoryHost(group) : hostFor(fixture, group));
 
 export const inBackend = <A, E, R>(run: (backend: Backend) => Effect.Effect<A, E, R>) =>
-  Effect.flatMap(CommitBoundary, (boundary) =>
-    boundary.withTransaction(Effect.flatMap(currentBackend, run)),
+  Effect.flatMap(currentOwner, (boundary) =>
+    boundary
+      .withTransaction(Effect.flatMap(currentBackend, run))
+      // A memory owner's transaction has no StorageFault of its own.
+      .pipe(Effect.catchTag("StorageFault", (fault) => Effect.die(fault))),
   );
 
 const sorted = <A>(rows: readonly A[]) => Array.sortWith(rows, canonicalJson, Order.String);

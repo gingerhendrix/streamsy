@@ -1,11 +1,12 @@
 import { Array, Effect, Option, Record, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { CommitBoundary, DurableState, Streamsy } from "@streamsy/core";
+import { DurableState, Streamsy } from "@streamsy/core";
 import { Projection, ProjectionWakeup } from "@streamsy/projection";
 import { View } from "../../../src/index.ts";
 import { namespaceOf } from "../../../src/circuit.ts";
 import { currentBackend } from "../../../src/view-backend.ts";
 import { canonicalJson } from "../../../src/runtime/key.ts";
+import { currentOwner } from "../../support/owner-parts.ts";
 
 const Fact = Schema.Struct({
   id: Schema.String,
@@ -244,7 +245,7 @@ export const routedProof = Effect.fn("ViewsTest.routedProof")(function* (wakeup:
     const namespaces = yield* client`SELECT namespace FROM streamsy_view_circuits`;
     compare(namespaces, [{ namespace: expectedNamespace }], "Retired view namespace remains");
   } else {
-    const boundary = yield* CommitBoundary;
+    const boundary = yield* currentOwner;
     yield* boundary.withTransaction(
       Effect.gen(function* () {
         const backend = yield* currentBackend;

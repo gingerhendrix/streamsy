@@ -1,6 +1,6 @@
+import { StorageOwner } from "@streamsy/core";
 /* oxlint-disable effecttsgo/strict-effect-provide -- This probe replaces only the failing checkpoint write. */
 import { expect, it } from "@effect/vitest";
-import { CommitBoundary } from "@streamsy/core";
 import { CheckpointStore, Projection, ProjectionFault, TokenConflict } from "@streamsy/projection";
 import { Effect } from "effect";
 import { ViewBackend } from "../../src/index.ts";
@@ -14,6 +14,7 @@ import {
 } from "../circuit/support/layout.ts";
 import { logicalDump } from "./layout-dump.ts";
 import { circuitHost, type Fixture } from "./memory.ts";
+import { currentOwner } from "./owner-parts.ts";
 
 const dump = logicalDump(layoutNamespace);
 
@@ -35,7 +36,7 @@ export function registerRollback(fixture: Fixture) {
       });
 
       const duringSettle = dump.pipe(
-        Effect.provideService(CommitBoundary, yield* CommitBoundary),
+        Effect.provideService(StorageOwner, yield* currentOwner),
         Effect.provideService(ViewBackend, yield* ViewBackend),
         Effect.orDie,
         Effect.tap((during) => Effect.sync(() => expect(during).not.toEqual(before))),
@@ -62,7 +63,7 @@ export function registerRollback(fixture: Fixture) {
     Effect.gen(function* () {
       yield* runLayoutUnits;
       yield* editLayout;
-      const boundary = yield* CommitBoundary;
+      const boundary = yield* currentOwner;
       const before = yield* dump;
       const output = yield* layoutOutput;
       const checkpoint = yield* CheckpointStore;

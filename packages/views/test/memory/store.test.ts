@@ -1,11 +1,12 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each test allocates an isolated memory owner. */
 import { describe, expect, it } from "@effect/vitest";
-import { CommitBoundary, Streamsy } from "@streamsy/core";
+import { Streamsy } from "@streamsy/core";
 import { Array as Arr, Cause, Effect, Exit, Fiber } from "effect";
 import { encodeRowKey } from "../../src/runtime/key.ts";
 import { currentBackend } from "../../src/view-backend.ts";
 import { inBackend, memoryHost } from "../support/memory.ts";
 import { storeContract } from "../support/store-contract.ts";
+import { currentOwner } from "../support/owner-parts.ts";
 
 const host = memoryHost(Streamsy.group());
 
@@ -44,7 +45,7 @@ describe("Memory Views store", () => {
   it.live("rolls back nested journal marks and preserves earlier and later writes", () =>
     Effect.gen(function* () {
       const backend = yield* currentBackend;
-      const boundary = yield* CommitBoundary;
+      const boundary = yield* currentOwner;
       const store = backend.store("book");
       const entry = { key: "old", row: { value: 1 } };
       const index = { index_key: "bucket", sort_key: "score", row_key: encodeRowKey(entry.key) };

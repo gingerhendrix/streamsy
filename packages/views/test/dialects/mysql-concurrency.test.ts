@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { CommitBoundary, DurableState, Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import { DurableState, Streamsy, ZERO_OFFSET, StorageOwner } from "@streamsy/core";
 import { Projection, ProjectionFault } from "@streamsy/projection";
 import {
   Array,
@@ -270,7 +270,7 @@ describe.skipIf(mysql.url === undefined)("MySQL Views concurrency", () => {
           const [writer, reader] = yield* twoHosts(group, 1);
           const sql = Context.get(reader, SqlClient.SqlClient);
           const input = Context.get(writer, Shop);
-          const boundary = Context.get(reader, CommitBoundary);
+          const boundary = Context.get(reader, StorageOwner);
           const binding = circuit().at(raceParams);
           const run = Projection.run(binding, { limit: 1 });
           const first = order("first", 1);

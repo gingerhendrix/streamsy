@@ -22,7 +22,7 @@ export interface Accumulator {
 
 /** The typed rejection returned by the memory owner's enlist operation. */
 export type MemoryEnlistFailure = Error &
-  Pick<Effect.Error<ReturnType<typeof import("@streamsy/core/internal").enlist>>, "_tag">;
+  Pick<import("@streamsy/core/internal").MemoryEnlistFault, "_tag">;
 
 export type Query<A> = Effect.Effect<A, SqlError.SqlError | ViewDataFault | MemoryEnlistFailure>;
 

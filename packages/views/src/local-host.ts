@@ -1,5 +1,6 @@
-import { CommitBoundary, MemoryStorage, Streamsy } from "@streamsy/core";
-import { enlist, ownerOf } from "@streamsy/core/internal";
+import { MemoryStorage, StorageOwner, Streamsy } from "@streamsy/core";
+import type { MemoryBackend } from "@streamsy/core/internal";
+import { memoryEnlist } from "./memory/enlist.ts";
 import { Context, Effect, Layer, type Scope } from "effect";
 import type { Backend } from "./backend.ts";
 import type { ViewDataFault } from "./sql/data-fault.ts";
@@ -15,7 +16,7 @@ export interface LocalHost {
 }
 
 interface HostState {
-  readonly owner: ReturnType<typeof ownerOf>;
+  readonly enlist: MemoryBackend["enlist"];
   readonly backend: Backend;
   readonly disposeCircuits: Set<() => void>;
   nextNamespace: number;
@@ -38,16 +39,16 @@ export const localHost: Effect.Effect<LocalHost, never, Scope.Scope> = Effect.ac
   Effect.gen(function* () {
     const context = yield* Layer.build(Layer.fresh(localLayer));
     const backend = yield* currentBackend.pipe(Effect.provideContext(context), Effect.orDie);
-    const boundary = Context.get(context, CommitBoundary);
+    const boundary = Context.get(context, StorageOwner);
 
     const host: LocalHost = {
-      // SAFETY: Only a SQL CommitBoundary can add SqlError. This layer is always memory.
+      // SAFETY: Only a SQL owner can add StorageFault. This layer is always memory.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The shared service type includes SQL hosts.
       transaction: boundary.withTransaction as LocalHost["transaction"],
     };
 
     localHosts.set(host, {
-      owner: ownerOf(boundary),
+      enlist: memoryEnlist(boundary),
       backend,
       disposeCircuits: new Set(),
       nextNamespace: 0,
@@ -89,12 +90,14 @@ export function withLocalDraft<A>(
     if (state === undefined) return yield* new ViewFault({ message: "Local Views host is closed" });
 
     const callbacks: DraftCallbacks = {};
-    yield* enlist(state.owner, {
-      onCommit: () => {
-        if (localHosts.has(host)) callbacks.commit?.();
-      },
-      onRollback: () => callbacks.rollback?.(),
-    }).pipe(Effect.mapError(draftFault));
+    yield* state
+      .enlist({
+        onCommit: () => {
+          if (localHosts.has(host)) callbacks.commit?.();
+        },
+        onRollback: () => callbacks.rollback?.(),
+      })
+      .pipe(Effect.mapError(draftFault));
 
     // Keep the backend mark through output preparation, so a failed call can be
     // caught in the draft without committing any of the call's writes.

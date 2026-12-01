@@ -1,5 +1,5 @@
-import { CommitBoundary } from "@streamsy/core";
-import { ownerOf } from "@streamsy/core/internal";
+import { StorageOwner } from "@streamsy/core";
+import { memoryEnlist } from "./memory/enlist.ts";
 import { Context, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import type { Backend } from "./backend.ts";
@@ -60,10 +60,11 @@ export class ViewBackend extends Context.Service<ViewBackend, Opaque>()(
   );
 
   /** Store operator state in the heap and join the memory owner's transaction. */
-  static readonly layerMemory: Layer.Layer<ViewBackend, never, CommitBoundary> = Layer.effect(
+  static readonly layerMemory: Layer.Layer<ViewBackend, never, StorageOwner> = Layer.effect(
     this,
-    Effect.map(CommitBoundary, (boundary) =>
-      makeViewBackend(Effect.succeed(makeMemoryBackend(ownerOf(boundary)))),
+    // Bridge for batch C: the owner's memory enlist in place of the removed CommitBoundary.
+    Effect.map(StorageOwner, (owner) =>
+      makeViewBackend(Effect.succeed(makeMemoryBackend(memoryEnlist(owner)))),
     ),
   );
 }

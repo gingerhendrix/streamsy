@@ -47,18 +47,18 @@ const commits = Layer.mergeAll(
   StateTableBackend.layerSql,
 );
 
-const sqlHost = <const Keys extends readonly Streamsy.Any[]>(
+const sqlHost = <const Keys extends readonly Streamsy.Any[], E>(
   group: Streamsy.Group<Keys>,
+  makeClient: SqlStorage.Options<E>["client"],
   readLimit = 200,
-) => commits.pipe(Layer.provideMerge(SqlStorage.layer(group, { readLimit })));
+) => commits.pipe(Layer.provideMerge(SqlStorage.layer(group, { readLimit, client: makeClient })));
 
 export const hostAt = <const Keys extends readonly Streamsy.Any[]>(
   server: SqlDialect,
   group: Streamsy.Group<Keys>,
   url: string,
   options: { readonly readLimit?: number; readonly maxConnections?: number } = {},
-) =>
-  sqlHost(group, options.readLimit).pipe(Layer.provideMerge(dialectClient(server, url, options)));
+) => sqlHost(group, server.client(url, options), options.readLimit);
 
 export const hostFor = <const Keys extends readonly Streamsy.Any[]>(
   fixture: SqlFixture,
@@ -70,7 +70,11 @@ export const hostFor = <const Keys extends readonly Streamsy.Any[]>(
           BunStorage.layer(group, { client: { filename: ":memory:" }, readLimit: 200 }),
         ),
       )
-    : sqlHost(group).pipe(Layer.provideMerge(fixtureClient(fixture.server)));
+    : Layer.unwrap(
+        Effect.map(fixtureDatabase(fixture.server), (url) =>
+          sqlHost(group, fixture.server!.client(url)),
+        ),
+      );
 
 export const backendFor = (sql: SqlClient.SqlClient) =>
   Effect.map(backendFactoryFor(sql), (create) => create());
