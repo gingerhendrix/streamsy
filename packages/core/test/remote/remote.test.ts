@@ -52,14 +52,14 @@ const asText = (item: Uint8Array) => decoder.decode(item);
 
 interface Batch<A> {
   readonly items: ReadonlyArray<A>;
-  readonly nextOffset: string;
+  readonly offset: string;
   readonly upToDate: boolean;
   readonly closed: boolean;
 }
 
 const summarize = <A>(batch: Batch<A>) => ({
   items: batch.items,
-  nextOffset: batch.nextOffset,
+  nextOffset: batch.offset,
   upToDate: batch.upToDate,
   closed: batch.closed,
 });

@@ -81,7 +81,7 @@ const seed = Effect.fn("SyncBench.seed")(function* (
     Stream.runHead,
   );
 
-  return Option.getOrThrow(caughtUp).nextOffset;
+  return Option.getOrThrow(caughtUp).offset;
 });
 
 const describe = (stats: readonly TransitionStat[]) => ({

@@ -232,7 +232,7 @@ export function followFrontier<Self, P>(
 
             const out: FrontierBatch = {
               items: next.items,
-              offset: batch.nextOffset,
+              offset: batch.offset,
               upToDate: batch.upToDate,
             };
 

@@ -146,7 +146,7 @@ baseIt.live("typed remote State reads skip undeclared changes and deliver their 
         .follow({}, { offset: before.offset })
         .pipe(Stream.take(1), Stream.runCollect);
 
-      expect(batch).toMatchObject([{ items: [], nextOffset: after.offset }]);
+      expect(batch).toMatchObject([{ items: [], offset: after.offset }]);
       expect(Schema.is(DecodeFault)(yield* strict.collect({}).pipe(Effect.flip))).toBe(true);
     }).pipe(Effect.provideContext(yield* Layer.build(remote)));
   }),

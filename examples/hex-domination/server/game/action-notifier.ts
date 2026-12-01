@@ -284,10 +284,6 @@ export function readActions(
   );
 }
 
-function actionPage(batch: {
-  items: readonly AgentMessage[];
-  nextOffset: string;
-  upToDate: boolean;
-}) {
-  return { messages: [...batch.items], nextOffset: batch.nextOffset, upToDate: batch.upToDate };
+function actionPage(batch: { items: readonly AgentMessage[]; offset: string; upToDate: boolean }) {
+  return { messages: [...batch.items], nextOffset: batch.offset, upToDate: batch.upToDate };
 }

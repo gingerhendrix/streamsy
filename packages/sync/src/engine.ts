@@ -407,7 +407,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
     // 1. Apply confirmed changes. A frontier is only input to confirmation.
     if (events.$is("Server")(event)) {
       const { replica, batch } = event;
-      const applied = replica.table.apply(batch.items, batch.nextOffset);
+      const applied = replica.table.apply(batch.items, batch.offset);
       cleared = applied.cleared;
       replica.caughtUp ||= batch.upToDate;
 

@@ -61,9 +61,14 @@ export type HeadFailure = HeadError | StreamsFault;
 
 export type RemoveFailure = RemoveError | StreamsFault;
 
+/**
+ * One page of a read. A batch is the unit of a read because it holds the offset: pass `offset`
+ * back to read on after the last item.
+ */
 export interface Batch<A> {
   readonly items: ReadonlyArray<A>;
-  readonly nextOffset: Offset;
+  /** The position after the last item. Pass it back as `offset` to read on. */
+  readonly offset: Offset;
   readonly upToDate: boolean;
   readonly closed: boolean;
 }
@@ -175,7 +180,7 @@ const decode = Effect.fn("Streams.decode")(function* <A, RD, RE>(
 
   return {
     items: Array.getSomes(items),
-    nextOffset: result.nextOffset,
+    offset: result.nextOffset,
     upToDate: result.upToDate,
     closed: result.closed,
   } satisfies Batch<A>;
@@ -196,7 +201,7 @@ export function read<A, RD, RE>(
             yield* reader.read(address.id, { ...options, offset }),
           );
 
-          return [[batch], batch.upToDate ? Option.none() : Option.some(batch.nextOffset)] as const;
+          return [[batch], batch.upToDate ? Option.none() : Option.some(batch.offset)] as const;
         }),
       );
     }),
@@ -234,7 +239,7 @@ export const fold = Effect.fn("Streams.fold")(function* <A, RD, RE, S>(
 
         for (const item of batch.items) state = f(state, item);
 
-        return { state, offset: batch.nextOffset };
+        return { state, offset: batch.offset };
       },
     ),
   );
@@ -443,7 +448,7 @@ export function follow<A, RD, RE>(
           // read returns nothing the stream has already yielded.
           const [result, cursor] = yield* retrying(state.live ? live(state) : catchUp(state));
           const batch = yield* decode(address, result);
-          const next: FollowState = { offset: batch.nextOffset, live: batch.upToDate, cursor };
+          const next: FollowState = { offset: batch.offset, live: batch.upToDate, cursor };
 
           return [
             result.messages.length > 0 || batch.closed ? [batch] : [],

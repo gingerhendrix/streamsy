@@ -72,17 +72,17 @@ for (const live of ["long-poll", "sse"] as const) {
         const first = yield* notes.append({}, ["catch-up"]);
 
         const expected = [
-          { items: ["catch-up"], nextOffset: first.offset, upToDate: true, closed: false },
+          { items: ["catch-up"], offset: first.offset, upToDate: true, closed: false },
         ];
 
         const batches = yield* notes.follow({}).pipe(
           Stream.tap((batch) =>
             Effect.gen(function* () {
-              if (batch.nextOffset === first.offset && !batch.closed) {
+              if (batch.offset === first.offset && !batch.closed) {
                 const next = yield* notes.append({}, ["live one", "live two"]);
                 expected.push({
                   items: ["live one", "live two"],
-                  nextOffset: next.offset,
+                  offset: next.offset,
                   upToDate: true,
                   closed: false,
                 });
@@ -90,7 +90,7 @@ for (const live of ["long-poll", "sse"] as const) {
                 const closed = yield* notes.append({}, [], { close: true });
                 expected.push({
                   items: [],
-                  nextOffset: closed.offset,
+                  offset: closed.offset,
                   upToDate: true,
                   closed: true,
                 });
@@ -140,17 +140,17 @@ for (const live of ["long-poll", "sse"] as const) {
         const first = yield* writer.append({}, [initial]);
 
         const expected = [
-          { items: [initial], nextOffset: first.offset, upToDate: true, closed: false },
+          { items: [initial], offset: first.offset, upToDate: true, closed: false },
         ];
 
         const batches = yield* reader.follow({}).pipe(
           Stream.tap((batch) =>
             Effect.gen(function* () {
-              if (batch.nextOffset === first.offset) {
+              if (batch.offset === first.offset) {
                 const skipped = yield* writer.append({}, [hidden]);
                 expected.push({
                   items: [],
-                  nextOffset: skipped.offset,
+                  offset: skipped.offset,
                   upToDate: true,
                   closed: false,
                 });
@@ -158,7 +158,7 @@ for (const live of ["long-poll", "sse"] as const) {
                 const last = yield* writer.append({}, [final], { close: true });
                 expected.push({
                   items: [final],
-                  nextOffset: last.offset,
+                  offset: last.offset,
                   upToDate: true,
                   closed: true,
                 });
@@ -194,7 +194,7 @@ it.live("resumes follow at the last delivered offset after the SSE deadline", ()
       const batches = yield* notes.follow({}).pipe(
         Stream.tap((batch) =>
           Effect.gen(function* () {
-            if (batch.nextOffset === first.offset) {
+            if (batch.offset === first.offset) {
               const next = yield* notes.append({}, ["before deadline"]);
               offsets.push(next.offset);
             } else if (!batch.closed) {
@@ -213,7 +213,7 @@ it.live("resumes follow at the last delivered offset after the SSE deadline", ()
         ["before deadline"],
         ["after deadline"],
       ]);
-      expect(Array.map(batches, ({ nextOffset }) => nextOffset)).toEqual(offsets);
+      expect(Array.map(batches, ({ offset }) => offset)).toEqual(offsets);
       expect(Array.map(liveReads, (query) => query.get("offset"))).toEqual(offsets.slice(0, 2));
       expect(liveReads[0]?.has("cursor")).toBe(false);
       expect(liveReads[1]?.get("cursor")).toBeTruthy();

@@ -88,7 +88,7 @@ export const proof = Effect.fn("ViewsTest.proof")(function* (measure: Measure = 
         .pipe(Stream.runCollect);
 
       const changes = Array.flatMap(batches, (batch) => batch.items);
-      offset = batches.at(-1)?.nextOffset ?? offset;
+      offset = batches.at(-1)?.offset ?? offset;
 
       const txids = [
         ...new Set(

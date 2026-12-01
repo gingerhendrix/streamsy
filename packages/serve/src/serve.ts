@@ -1,6 +1,6 @@
 import { Array, Effect, Order, Record, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
-import { Http, Offset, type StreamAddress, type Streamsy } from "@streamsy/core";
+import { Http, StreamsyOffset, type StreamAddress, type Streamsy } from "@streamsy/core";
 import { StreamsReader, type StreamRoute } from "@streamsy/core/protocol";
 import * as Contract from "./contract.ts";
 import {
@@ -234,7 +234,7 @@ const read = Effect.fn("Serve.read")(function* <A, K, RD, RE>(
   const resume =
     offset !== null && offset !== "-1" && offset !== "now" && request.method !== "HEAD";
 
-  if (resume && !Schema.is(Offset)(offset)) return yield* reject("invalid-offset");
+  if (resume && !Schema.is(StreamsyOffset)(offset)) return yield* reject("invalid-offset");
   const service = yield* address.stream;
 
   return yield* Http.read(address.id, options).pipe(

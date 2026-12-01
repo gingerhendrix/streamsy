@@ -135,7 +135,7 @@ const openMemory = (workspaceId: string) =>
       Stream.runForEach((batch) =>
         Effect.sync(() => {
           const start = performance.now();
-          const applied = table.apply(batch.items, batch.nextOffset);
+          const applied = table.apply(batch.items, batch.offset);
           seen.units++;
           seen.caughtUp ||= batch.upToDate;
           seen.changes += applied.changes.length;

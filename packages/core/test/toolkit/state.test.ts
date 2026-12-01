@@ -244,7 +244,7 @@ layer(MemoryStorage.layerProtocol({ readLimit: 1 }))((it) => {
 
       for (const batches of [Streams.read(reader), Streams.follow(reader).pipe(Stream.take(3))]) {
         const pages = yield* Stream.runCollect(batches);
-        expect(Array.map(pages, ({ items, nextOffset }) => [items, nextOffset])).toEqual([
+        expect(Array.map(pages, ({ items, offset }) => [items, offset])).toEqual([
           [[], skipped.offset],
           [[story], visible.offset],
           [[reset], end.offset],
