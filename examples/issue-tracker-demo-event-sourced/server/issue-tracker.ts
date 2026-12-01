@@ -3,6 +3,7 @@ import type {
   AppendFailure,
   CreateFailure,
   HeadFailure,
+  InvalidStreamParams,
   OffsetMismatch,
   ReadFailure,
   StreamGone,
@@ -51,6 +52,7 @@ export type StoreFailure =
   | CreateFailure
   | AppendFailure
   | ReadFailure
+  | InvalidStreamParams
   | ProjectionFault
   | PlatformError.PlatformError;
 
@@ -71,15 +73,18 @@ const decideAt = <A, E>(
   workspaceId: string,
   decision: (view: CommandView) => Effect.Effect<Decision<A>, E>,
 ) =>
-  Projection.decide(commandView.at({ workspaceId }), {
-    input: "events",
-    // A domain failure is an answer at the offset that was read, so it appends nothing.
-    decide: ({ state }) =>
-      Effect.map(Effect.result(decision(state)), (answer) => ({
-        value: answer,
-        items: Result.isSuccess(answer) ? answer.success.events : [],
-      })),
-  }).pipe(
+  commandView.resolve({ workspaceId }).pipe(
+    Effect.flatMap((bound) =>
+      Projection.decide(bound, {
+        input: "events",
+        // A domain failure is an answer at the offset that was read, so it appends nothing.
+        decide: ({ state }) =>
+          Effect.map(Effect.result(decision(state)), (answer) => ({
+            value: answer,
+            items: Result.isSuccess(answer) ? answer.success.events : [],
+          })),
+      }),
+    ),
     Effect.catchTag("OffsetMismatch", () => Effect.fail(new WriteConflict({ workspaceId }))),
     Effect.flatMap(({ value: answer, offset }) =>
       Effect.map(Effect.fromResult(answer), ({ value }) => ({ value, awaitOffset: offset })),
@@ -135,7 +140,7 @@ export const IssueTrackerLive = Layer.effect(
     ) =>
       events.head({ workspaceId }).pipe(
         Effect.catchTag(
-          ["StreamNotFound", "StreamGone"],
+          ["StreamNotFound", "StreamGone", "InvalidStreamParams"],
           () => new WorkspaceNotFound({ workspaceId }),
         ),
         Effect.andThen(decideAt(workspaceId, decision)),

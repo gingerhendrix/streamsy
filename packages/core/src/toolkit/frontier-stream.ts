@@ -13,6 +13,7 @@ import { Array, Data, Effect, Option, Record, Schema, Stream, type Context } fro
 import { compare } from "../offset/index.ts";
 import { type Offset, StreamId } from "../schema/index.ts";
 import type { StartOffset } from "../protocol/options.ts";
+import type { InvalidStreamParams } from "../fault.ts";
 import { Frontier, frontier } from "./frontier.ts";
 import * as Route from "./route.ts";
 import * as StreamAddress from "./address.ts";
@@ -219,7 +220,7 @@ export function followFrontier<Self, P>(
   declaration: Context.Key<Self, Api<P, FrontierEvent>>,
   params: P,
   options: FollowFrontierOptions,
-): Stream.Stream<FrontierBatch, Streams.FollowFailure, Self> {
+): Stream.Stream<FrontierBatch, Streams.FollowFailure | InvalidStreamParams, Self> {
   const { from, cursors, ...follow } = options;
 
   return Stream.unwrap(
@@ -280,7 +281,7 @@ export const awaitFrontier = <Self, P, C extends StreamAddress.Collections>(
   params: P,
   target: { readonly stream: string; readonly offset: string },
   options: AwaitFrontierOptions = {},
-): Effect.Effect<void, Streams.FollowFailure, Self> => {
+): Effect.Effect<void, Streams.FollowFailure | InvalidStreamParams, Self> => {
   const type = frontierCollection(declaration.collections);
   const stream = StreamId.make(target.stream);
   const { from, ...follow } = options;

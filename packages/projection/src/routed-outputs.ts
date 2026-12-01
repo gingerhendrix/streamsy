@@ -1,6 +1,6 @@
 import { Array, Context, Effect, Option, Predicate, Record, Semaphore } from "effect";
-import { ZERO_OFFSET, type Streamsy } from "@streamsy/core";
-import { CurrentOwner } from "@streamsy/core/internal";
+import { InvalidStreamParams, ZERO_OFFSET, type Streamsy } from "@streamsy/core";
+import { CurrentOwner, resolveParams } from "@streamsy/core/internal";
 import {
   CheckpointStore,
   recordKey,
@@ -92,23 +92,30 @@ export const routedHandle = <R>(
           `Routed output ${name} requires its binding's process transaction`,
         );
 
-      const address: Streamsy.Address<unknown, R> = yield* Effect.try({
-        try: () => {
-          if (
-            Record.keys(values).length !== names.length ||
-            !Array.every(names, (param) => Record.has(values, param))
-          )
-            throw new RangeError(`Expected route parameters ${Array.join(names, ", ")}`);
+      const unexpected = Array.findFirst(
+        [...names, ...Record.keys(values)],
+        (param) => !Record.has(values, param) || !names.includes(param),
+      );
 
-          return route.at({ ...params, ...values });
-        },
-        catch: (cause) =>
+      const address: Streamsy.Address<unknown, R> = yield* (
+        Option.isSome(unexpected)
+          ? Effect.fail(
+              new InvalidStreamParams({
+                stream: route.template,
+                parameter: unexpected.value,
+                message: `Expected route parameters ${Array.join(names, ", ")}`,
+              }),
+            )
+          : resolveParams(() => route.at({ ...params, ...values }))
+      ).pipe(
+        Effect.mapError((cause) =>
           processFault(
             "invalid-output",
-            `Cannot resolve routed output ${name}: ${cause instanceof RangeError ? cause.message : String(cause)}`,
+            `Cannot resolve routed output ${name}: ${cause.message}`,
             cause,
           ),
-      });
+        ),
+      );
 
       if (occupied.has(address.id))
         return yield* processFault(

@@ -17,6 +17,19 @@ export class DecodeFault extends Schema.TaggedError<DecodeFault>()("DecodeFault"
   cause: Schema.optionalKey(Schema.Defect()),
 }) {}
 
+/**
+ * A stream param value cannot form a stream id, for example a value that contains `/` or is
+ * empty. `stream` is the route template and `parameter` names the param.
+ */
+export class InvalidStreamParams extends Schema.TaggedError<InvalidStreamParams>()(
+  "InvalidStreamParams",
+  {
+    stream: Schema.String,
+    parameter: Schema.String,
+    message: Schema.String,
+  },
+) {}
+
 /** Failures of the remote boundary; protocol rejections have their own typed errors. */
 export class TransportFault extends Schema.TaggedError<TransportFault>()("TransportFault", {
   operation: Schema.String,

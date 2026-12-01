@@ -3,6 +3,7 @@ import type { Effect } from "effect";
 import type { FrontierOutput } from "./frontier.ts";
 import type { Commit, TransactionCommit } from "./commit.ts";
 import type { StreamRoute } from "@streamsy/core/protocol";
+import type { InvalidStreamParams } from "@streamsy/core";
 import type { Slices } from "./batch.ts";
 import {
   build,
@@ -44,11 +45,18 @@ type TransactionBrand = Omit<TransactionCommit<never, never>, keyof Commit<never
 
 type WithTransactionCommit<D extends { readonly at: (...args: never[]) => object }> = Omit<
   D,
-  "at"
+  "at" | "resolve"
 > & {
-  readonly at: (...args: Parameters<D["at"]>) => ReturnType<D["at"]> & {
-    readonly commit: TransactionBrand;
-  };
+  readonly at: (...args: Parameters<D["at"]>) => TransactionBound<D>;
+  readonly resolve: (
+    ...args: Parameters<D["at"]>
+  ) => Effect.Effect<TransactionBound<D>, InvalidStreamParams>;
+};
+
+type TransactionBound<D extends { readonly at: (...args: never[]) => object }> = ReturnType<
+  D["at"]
+> & {
+  readonly commit: TransactionBrand;
 };
 
 /** Run side effects once per unit, including recorded wakes. Return wakeAt(time) to

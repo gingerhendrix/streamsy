@@ -73,7 +73,7 @@ baseIt("encodes the row with the collection codec and a string key", () => {
   });
 });
 
-baseIt("supports string keys and rejects empty derived keys", () => {
+baseIt("supports string keys and keeps an empty derived key for append to reject", () => {
   expect(
     DurableState.changes(slugs, { offset: "source:5" }, [
       DurableState.upsert("slug", { slug: "a", title: "A" }),
@@ -86,14 +86,37 @@ baseIt("supports string keys and rejects empty derived keys", () => {
       headers: { operation: "upsert", offset: "source:5", txid: "source:5:0" },
     },
   ]);
-  expect(() =>
+  expect(
     DurableState.changes(slugs, { offset: "source:6" }, [
       DurableState.upsert("slug", { slug: "", title: "empty" }),
-    ]),
-  ).toThrow('Invalid state key for type "slug": field "slug"');
+    ])[0],
+  ).toMatchObject({ type: "slug", key: "" });
 });
 
-baseIt("rejects an omitted optional key at runtime", () => {
+layer(MemoryStorage.layerProtocol())((it) => {
+  it.effect("an append with an empty State key fails with EncodeFault", () =>
+    Effect.gen(function* () {
+      yield* Streams.create(slugs);
+
+      const upsert = yield* Streams.append(
+        slugs,
+        DurableState.changes(slugs, {}, [DurableState.upsert("slug", { slug: "", title: "x" })]),
+      ).pipe(Effect.flip);
+
+      expect(upsert).toBeInstanceOf(EncodeFault);
+      expect(String(upsert.cause)).toContain('Invalid state key for type "slug"');
+
+      const remove = yield* Streams.append(
+        slugs,
+        DurableState.changes(slugs, {}, [DurableState.remove("slug", "")]),
+      ).pipe(Effect.flip);
+
+      expect(remove).toBeInstanceOf(EncodeFault);
+    }),
+  );
+});
+
+baseIt("keeps an omitted optional key empty for append to reject", () => {
   const OptionalSlug = Schema.Struct({
     slug: Schema.optionalKey(Schema.String),
     title: Schema.String,
@@ -106,11 +129,18 @@ baseIt("rejects an omitted optional key at runtime", () => {
     },
   });
 
-  expect(() =>
+  expect(
     DurableState.changes(optionalSlugs, { offset: "source:7" }, [
       DurableState.upsert("slug", { title: "missing" }),
-    ]),
-  ).toThrow(TypeError);
+    ])[0],
+  ).toMatchObject({ key: "" });
+  expect(() =>
+    Schema.encodeSync(optionalSlugs.codec)(
+      DurableState.changes(optionalSlugs, {}, [
+        DurableState.upsert("slug", { title: "missing" }),
+      ])[0],
+    ),
+  ).toThrow('Invalid state key for type "slug"');
 });
 
 baseIt("lets a change override txid and add source headers without replacing offset", () => {
@@ -163,10 +193,12 @@ baseIt("stamps no offset and no default txid when the batch has no source offset
   ]);
 });
 
-baseIt("rejects an empty delete key and an unknown collection", () => {
-  expect(() => DurableState.changes(slugs, {}, [DurableState.remove("slug", "")])).toThrow(
-    'Invalid state key for type "slug": key',
-  );
+baseIt("rejects an empty delete key on encode and an unknown collection", () => {
+  expect(() =>
+    Schema.encodeSync(slugs.codec)(
+      DurableState.changes(slugs, {}, [DurableState.remove("slug", "")])[0],
+    ),
+  ).toThrow('Invalid state key for type "slug"');
   expect(() =>
     // @ts-expect-error unknown collection names are rejected at both boundaries
     DurableState.changes(slugs, {}, [DurableState.remove("missing", "a")]),

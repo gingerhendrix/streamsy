@@ -4,7 +4,13 @@ import { Storage } from "../../src/index.ts";
 import { StreamsReader, StreamsWriter } from "../../src/protocol/index.ts";
 import { ForeignOwner, isForeignOwner } from "../../src/internal/owner.ts";
 import { Array, Cause, Context, Effect, Exit, Layer, Option, Schema, Stream } from "effect";
-import { Streamsy, StreamId, StreamAddress, MemoryStorage } from "../../src/index.ts";
+import {
+  InvalidStreamParams,
+  Streamsy,
+  StreamId,
+  StreamAddress,
+  MemoryStorage,
+} from "../../src/index.ts";
 import { expiryValidationCases, invalidJson } from "../fixtures/create-validation.ts";
 
 class Notes extends Streamsy.json<Notes>()("Notes", "notes/:user", {
@@ -272,4 +278,76 @@ baseIt("the private guard sentinel is recognized by its stable brand", () => {
   expect(ForeignOwner.prototype.isPrototypeOf(foreignCopy)).toBe(false);
   expect(isForeignOwner(foreignCopy)).toBe(true);
   expect(isForeignOwner(new Error("unrelated"))).toBe(false);
+});
+
+layer(MemoryStorage.layer(Streamsy.group(Notes)))((it) => {
+  it.effect("a param that cannot form a stream id fails with InvalidStreamParams", () =>
+    Effect.gen(function* () {
+      const notes = yield* Notes;
+      const bad = { user: "a/b" };
+
+      // Building each call must not throw; every failure is in the Effect or Stream.
+      const calls: ReadonlyArray<Effect.Effect<void, { readonly _tag: string }>> = Array.map(
+        [
+          notes.create(bad),
+          notes.append(bad, [{ text: "x" }]),
+          Stream.runDrain(notes.read(bad)),
+          notes.fold(
+            bad,
+            () => 0,
+            (count) => count + 1,
+          ),
+          notes.collect(bad),
+          notes.decide(bad, {
+            initial: () => 0,
+            fold: (count) => count,
+            decide: () => Effect.succeed({ items: [], value: undefined }),
+          }),
+          Stream.runDrain(notes.follow(bad)),
+          notes.readNext(bad, { offset: "-1" }),
+          notes.head(bad),
+          notes.remove(bad),
+          notes.fork(bad, { user: "ann" }),
+          notes.fork({ user: "ann" }, bad),
+        ],
+        (call: Effect.Effect<unknown, { readonly _tag: string }>) => Effect.asVoid(call),
+      );
+
+      for (const call of calls) {
+        const error = yield* Effect.flip(call);
+        expect(error).toBeInstanceOf(InvalidStreamParams);
+        expect(error).toMatchObject({
+          _tag: "InvalidStreamParams",
+          stream: "notes/:user",
+          parameter: "user",
+        });
+      }
+
+      const caught = yield* notes
+        .append(bad, [{ text: "x" }])
+        .pipe(Effect.catchTag("InvalidStreamParams", (error) => Effect.succeed(error.parameter)));
+
+      expect(caught).toBe("user");
+    }),
+  );
+});
+
+baseIt("resolve returns the address or InvalidStreamParams, and at keeps its throw", () => {
+  const address = Effect.runSync(Notes.resolve({ user: "ann" }));
+  expect(address.id).toBe("notes/ann");
+  expect(address.stream.key).toBe(Notes.key);
+
+  const exit = Effect.runSyncExit(Notes.resolve({ user: "" }));
+  expect(exit).toStrictEqual(
+    Exit.fail(
+      new InvalidStreamParams({
+        stream: "notes/:user",
+        parameter: "user",
+        message: "stream route notes/:user parameter user is not a canonical id segment: ",
+      }),
+    ),
+  );
+
+  expect(() => Notes.at({ user: "a/b" })).toThrow(RangeError);
+  expect(() => Notes.at({ user: "a/b" })).toThrow("is not a canonical id segment: a/b");
 });

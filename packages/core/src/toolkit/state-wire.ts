@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Effect, Schema, SchemaGetter } from "effect";
 
 const upsertOperation = Schema.Union([
   Schema.Literal("upsert"),
@@ -13,20 +13,38 @@ const headers = {
   from: Schema.optionalKey(Schema.String),
 };
 
+/**
+ * A change key. Encoding rejects an empty key, which Durable State clients cannot address, so
+ * an append of such a change fails with `EncodeFault`. Decoding accepts any string.
+ */
+const changeKey = (type: string) =>
+  Schema.String.pipe(
+    Schema.decodeTo(Schema.String, {
+      decode: SchemaGetter.passthrough(),
+      encode: SchemaGetter.checkEffect((key: string) =>
+        Effect.succeed(
+          key.length > 0 ||
+            `Invalid state key for type "${type}": must not be null, undefined, or empty`,
+        ),
+      ),
+    }),
+  );
+
 export const changeCodec = <Type extends string, A, I, RD, RE>(
   type: Schema.Codec<Type>,
   value: Schema.Codec<A, I, RD, RE>,
+  name = "*",
 ) =>
   Schema.Union([
     Schema.Struct({
       type,
-      key: Schema.String,
+      key: changeKey(name),
       value,
       headers: Schema.Struct({ operation: upsertOperation, ...headers }),
     }),
     Schema.Struct({
       type,
-      key: Schema.String,
+      key: changeKey(name),
       old_value: Schema.optionalKey(value),
       headers: Schema.Struct({ operation: Schema.Literal("delete"), ...headers }),
     }),

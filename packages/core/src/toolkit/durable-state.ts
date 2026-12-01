@@ -70,24 +70,15 @@ export const remove = <const Type extends string, A = never>(
   options: { readonly oldValue?: A; readonly headers?: ChangeHeaders } = {},
 ): Delete<NoInfer<A>, Type> => operations.Delete({ type, key, ...options });
 
-/** Reject keys that Durable State clients cannot address. */
-const checkKey = (
-  type: string,
-  source: string,
-  raw: string | number | null | undefined,
-): string => {
-  if (raw === null || raw === undefined || raw === "") {
-    throw new TypeError(
-      `Invalid state key for type "${type}": ${source} must not be null, undefined, or empty`,
-    );
-  }
-
-  return String(raw);
-};
+/**
+ * The key as a string. A null, undefined or empty key gives `""`, which the State codec rejects
+ * when the change is encoded, so `append` fails with `EncodeFault`.
+ */
+const keyOf = (raw: string | number | null | undefined): string =>
+  raw === null || raw === undefined ? "" : String(raw);
 
 /** Read the key field of a value. `StateKey` limits the field to strings and numbers. */
-const readKey = <A>(type: string, field: StateKey<A>, value: A): string =>
-  checkKey(type, `field "${String(field)}"`, String(value[field] ?? ""));
+const readKey = <A>(field: StateKey<A>, value: A): string => String(value[field] ?? "");
 
 /**
  * Stamp Durable State changes with their key and headers. With an `offset`, each
@@ -142,7 +133,7 @@ const stampChange = <C extends Collections>(
   if (override.from !== undefined) headers.from = override.from;
 
   if (Predicate.isTagged(entry, "Upsert")) {
-    const key = readKey(entry.type, collection.key, entry.value);
+    const key = readKey(collection.key, entry.value);
 
     return {
       type: entry.type,
@@ -152,7 +143,7 @@ const stampChange = <C extends Collections>(
     };
   }
 
-  const key = checkKey(entry.type, "key", entry.key);
+  const key = keyOf(entry.key);
 
   return entry.oldValue === undefined
     ? { type: entry.type, key, headers: { operation: "delete", ...headers } }

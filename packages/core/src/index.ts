@@ -21,6 +21,7 @@ export {
   isRetryableFault,
   EncodeFault,
   DecodeFault,
+  InvalidStreamParams,
 } from "./fault.ts";
 
 export { ZERO_OFFSET, compare } from "./offset/index.ts";

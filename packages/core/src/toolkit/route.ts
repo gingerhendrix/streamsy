@@ -8,6 +8,8 @@
 /* oxlint-disable anti-slop/no-unsafe-dictionary-type, anti-slop/no-known-value-widening, anti-slop/require-safety-comment-for-type-assertion, typescript/no-unsafe-type-assertion, anti-slop/no-unknown-parameters, anti-slop/no-unknown-returns -- This module is the checked boundary between an author's codec record and the decoded parameter set; every widening below is guarded by the invariant in its own comment. */
 import { Array, Data, Option, Record as EffectRecord, Schema } from "effect";
 import { StreamId } from "../schema/index.ts";
+import { InvalidStreamParams } from "../fault.ts";
+import { throwInvalidStreamParams } from "../internal/stream-params.ts";
 import * as StreamAddress from "./address.ts";
 import { compileSegments, isCanonicalIdSegment, type Segment } from "./route-internal.ts";
 
@@ -33,7 +35,10 @@ export interface StreamRoute<
   readonly match: (id: string) => boolean;
   /** The primitive. `None` when the id does not match or a parameter fails to decode. */
   readonly parse: (id: string) => Option.Option<RouteParams>;
-  /** Build the address. `parse(address(params).id)` must be `Some(params)`. */
+  /**
+   * Build the address. `parse(address(params).id)` must be `Some(params)`. Throws a `RangeError`
+   * when a param value cannot form an id; its `cause` is an `InvalidStreamParams`.
+   */
   readonly address: (params: RouteParams) => StreamAddress.StreamAddress<A, RD, RE>;
 }
 
@@ -167,19 +172,24 @@ function buildId<Codecs extends ParamCodecs>(
     const codec = codecs[segment.name];
     const value = record[segment.name];
 
+    const invalid = (message: string) =>
+      throwInvalidStreamParams(
+        new InvalidStreamParams({ stream: template, parameter: segment.name, message }),
+      );
+
     if (codec === undefined || value === undefined)
-      throw new RangeError(`stream route ${template} has no value for parameter: ${segment.name}`);
+      return invalid(`stream route ${template} has no value for parameter: ${segment.name}`);
     // The parameter bag stores each entry as `Codecs[Name]["Type"]`, so this
     // value is exactly the decoded type that this parameter's codec encodes.
     const text = Option.getOrUndefined(Schema.encodeOption(codec)(value));
 
     if (text === undefined)
-      throw new RangeError(
+      return invalid(
         `stream route ${template} parameter ${segment.name} cannot encode to an id segment`,
       );
 
     if (!isCanonicalIdSegment(text))
-      throw new RangeError(
+      return invalid(
         `stream route ${template} parameter ${segment.name} is not a canonical id segment: ${text}`,
       );
 

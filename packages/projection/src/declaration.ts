@@ -1,7 +1,8 @@
 /* oxlint-disable effecttsgo/any-unknown-in-error-context, anti-slop/no-unknown-parameters -- This internal binding implementation erases the handler and prepared-value types already checked by the constructor overloads. */
 /* oxlint-disable typescript/no-explicit-any, anti-slop/no-unsafe-dictionary-type, typescript/no-unsafe-type-assertion, anti-slop/require-safety-comment-for-type-assertion -- Declarations are the checked bridge between stream declarations and their mapped projection inputs; each assertion is documented at its use. */
 import { Array, Option, Record, Schema, type Effect, type Schedule } from "effect";
-import { type Streamsy } from "@streamsy/core";
+import { InvalidStreamParams, type Streamsy } from "@streamsy/core";
+import { resolveParams, throwInvalidStreamParams } from "@streamsy/core/internal";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import { resolveOutputs, type RoutedMap, type Services } from "./outputs.ts";
 import {
@@ -120,8 +121,15 @@ export interface Declaration<
   readonly params: Codecs;
   /** The declared inputs, before `at` binds them. */
   readonly inputs: Inputs;
-  /** Throws a RangeError when a param does not encode. */
+  /**
+   * Bind the params. Throws a `RangeError` when a param does not encode or cannot form an input
+   * or output stream id; its `cause` is the `InvalidStreamParams`. Use `resolve` for request values.
+   */
   readonly at: (params: StreamRoute.Params<Codecs>) => Bound;
+  /** Bind the params, or fail with `InvalidStreamParams`. Never throws. */
+  readonly resolve: (
+    params: StreamRoute.Params<Codecs>,
+  ) => Effect.Effect<Bound, InvalidStreamParams>;
   /** Tries declaration inputs in order. Shared inputs return only their declared subset. */
   readonly parse: (id: string) => Option.Option<Partial<StreamRoute.Params<Codecs>>>;
 }
@@ -201,7 +209,13 @@ const encodeParams = <C extends StreamRoute.ParamCodecs>(
       const encoded = Schema.encodeOption(codec)(values[name]);
 
       if (Option.isNone(encoded))
-        throw new RangeError(`Cannot encode projection ${id} parameter ${name}`);
+        return throwInvalidStreamParams(
+          new InvalidStreamParams({
+            stream: id,
+            parameter: name,
+            message: `Cannot encode projection ${id} parameter ${name}`,
+          }),
+        );
 
       return [name, encoded.value];
     }),
@@ -252,6 +266,7 @@ export const declare = <C extends StreamRoute.ParamCodecs, Bound, HE = never, HR
     params: definition.params,
     inputs: definition.inputs,
     at: (params) => atGeneration(params, generation),
+    resolve: (params) => resolveParams(() => atGeneration(params, generation)),
     parse: (id) => {
       for (const input of Record.values<string, Input>(definition.inputs)) {
         if (!isDeclaration(input)) continue;
@@ -327,12 +342,33 @@ export type OutputDeclaration<
   OR = never,
   HE = never,
   HR = never,
-> = Omit<RunningDeclaration<C, I, E, R, Result, P, Q, A, Services<O> | OR, HE, HR>, "at"> & {
-  readonly at: (params: StreamRoute.Params<C>) => ReturnType<
-    RunningDeclaration<C, I, E, R, Result, P, Q, A, Services<O> | OR, HE, HR>["at"]
-  > & {
-    readonly streams: Readonly<Record<string, Streamsy.Address<unknown, Services<O> | OR>>>;
-  };
+> = Omit<
+  RunningDeclaration<C, I, E, R, Result, P, Q, A, Services<O> | OR, HE, HR>,
+  "at" | "resolve"
+> & {
+  readonly at: (
+    params: StreamRoute.Params<C>,
+  ) => OutputBound<C, I, O, E, R, Result, P, Q, A, OR, HE, HR>;
+  readonly resolve: (
+    params: StreamRoute.Params<C>,
+  ) => Effect.Effect<OutputBound<C, I, O, E, R, Result, P, Q, A, OR, HE, HR>, InvalidStreamParams>;
+};
+
+type OutputBound<
+  C extends StreamRoute.ParamCodecs,
+  I extends Inputs,
+  O extends RoutedMap,
+  E,
+  R,
+  Result,
+  P,
+  Q,
+  A,
+  OR,
+  HE,
+  HR,
+> = ReturnType<RunningDeclaration<C, I, E, R, Result, P, Q, A, Services<O> | OR, HE, HR>["at"]> & {
+  readonly streams: Readonly<Record<string, Streamsy.Address<unknown, Services<O> | OR>>>;
 };
 
 export type AccumulatingDeclaration<

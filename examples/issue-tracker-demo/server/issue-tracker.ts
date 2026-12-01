@@ -8,6 +8,7 @@ import {
   type ReadFailure,
   type AppendFailure,
   type CreateFailure,
+  type InvalidStreamParams,
   type StreamNotFound,
   type StreamGone,
   type OffsetMismatch,
@@ -93,7 +94,10 @@ export class IssueTracker extends Context.Service<
     /** Create a shared workspace with a starter project and return its id. */
     readonly create: Effect.Effect<
       string,
-      CreateFailure | AppendFailure<{ expectedOffset: string }> | PlatformError.PlatformError
+      | CreateFailure
+      | AppendFailure<{ expectedOffset: string }>
+      | InvalidStreamParams
+      | PlatformError.PlatformError
     >;
     /** Ensure and seed the known demo workspace. */
     readonly seed: Effect.Effect<
@@ -101,6 +105,7 @@ export class IssueTracker extends Context.Service<
       | CreateFailure
       | AppendFailure<{ expectedOffset: string }>
       | Exclude<ReadFailure, StreamNotFound | StreamGone>
+      | InvalidStreamParams
       | WorkspaceNotFound
     >;
     /** Choose the id, time and txid for one write. */
@@ -153,7 +158,7 @@ export const IssueTrackerLive = Layer.effect(
         .fold({ workspaceId }, () => new MaterializedState(), fold)
         .pipe(
           Effect.catchTag(
-            ["StreamNotFound", "StreamGone"],
+            ["StreamNotFound", "StreamGone", "InvalidStreamParams"],
             () => new WorkspaceNotFound({ workspaceId }),
           ),
         );
@@ -186,7 +191,7 @@ export const IssueTrackerLive = Layer.effect(
         .pipe(
           Effect.catchTag("OffsetMismatch", () => Effect.fail(new WriteConflict({ workspaceId }))),
           Effect.catchTag(
-            ["StreamNotFound", "StreamGone"],
+            ["StreamNotFound", "StreamGone", "InvalidStreamParams"],
             () => new WorkspaceNotFound({ workspaceId }),
           ),
           Effect.flatMap(({ value: answer, offset }) =>

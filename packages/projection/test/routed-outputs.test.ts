@@ -4,7 +4,7 @@ import { it } from "@effect/vitest";
 import { Array, Effect, Layer, Option, Result, Schedule, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
-import { StorageFault, Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import { InvalidStreamParams, StorageFault, Streamsy, ZERO_OFFSET } from "@streamsy/core";
 import { OWNER_RECORDS_LIST_UNSUPPORTED, OwnerRecords } from "@streamsy/core/internal";
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
 import { CheckpointStore, Commit, Projection, ProjectionFault } from "@streamsy/projection";
@@ -214,6 +214,18 @@ it.live("opens two routes lazily, reuses them, and preserves older generations",
     );
     expect(yield* routes.list(binding)).toHaveLength(2);
     expect(yield* routes.list(newer)).toHaveLength(2);
+  }).pipe(Effect.provide(host)),
+);
+
+it.live("a route value that cannot form a stream id fails with InvalidStreamParams", () =>
+  Effect.gen(function* () {
+    const binding = declaration().at(params);
+    yield* seed([{ date: "a/b", n: 1 }]);
+
+    const fault = yield* Projection.run(binding).pipe(Effect.flip);
+    expect(fault).toMatchObject({ _tag: "ProjectionFault", reason: "invalid-output" });
+    expect(fault.cause).toBeInstanceOf(InvalidStreamParams);
+    expect(fault.cause).toMatchObject({ parameter: "date" });
   }).pipe(Effect.provide(host)),
 );
 

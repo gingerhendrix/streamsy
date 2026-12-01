@@ -248,6 +248,26 @@ test("number parameters encode to strings and parse back", () => {
   );
 });
 
+test("resolve binds params or fails with InvalidStreamParams", () => {
+  const declared = Projection.process({
+    commit: Commit.transaction,
+    id: "resolve",
+    params: { workspaceId: Schema.String },
+    inputs: { facts },
+    process: () => Effect.void,
+  });
+
+  expect(Effect.runSync(declared.resolve({ workspaceId: "w" })).params).toEqual({
+    workspaceId: "w",
+  });
+  expect(Effect.runSync(Effect.flip(declared.resolve({ workspaceId: "a/b" })))).toMatchObject({
+    _tag: "InvalidStreamParams",
+    stream: "facts/:workspaceId",
+    parameter: "workspaceId",
+  });
+  expect(() => declared.at({ workspaceId: "a/b" })).toThrow(RangeError);
+});
+
 class stringId extends Streamsy.json<stringId>()("declaration.test/stringId", "string-id/:id", {
   params: { id: Schema.String },
   schema: Schema.String,

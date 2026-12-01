@@ -148,7 +148,7 @@ export function stateChange<A, I, RD, RE, const Type extends string>(options: {
   readonly schema: Schema.Codec<A, I, RD, RE>;
   readonly type: Type;
 }): Schema.Codec<StateChange<A, Type>, StateEncodedChange<I, Type>, RD, RE> {
-  return changeCodec(Schema.Literal(options.type), options.schema);
+  return changeCodec(Schema.Literal(options.type), options.schema, options.type);
 }
 
 /** The codec for a State control message. It needs no services. */

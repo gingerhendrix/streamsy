@@ -16,7 +16,7 @@ import type {
 import { Offset, Streamsy } from "../../src/index.ts";
 import type { AppendResult, CreateResult, HeadResult } from "../../src/protocol/results.ts";
 import type { AppendBaseError } from "../../src/protocol/errors.ts";
-import type { StreamsFault, EncodeFault } from "../../src/fault.ts";
+import type { StreamsFault, EncodeFault, InvalidStreamParams } from "../../src/fault.ts";
 import type { Batch, Folded, Collected, Decided, LiveBatch } from "../../src/toolkit/streams.ts";
 
 type Equal<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
@@ -97,52 +97,68 @@ const decide = api.decide(params, {
 
 export const readType: Equal<
   typeof read,
-  Stream.Stream<Batch<{ n: number }>, ReadFailure, DecodeService>
+  Stream.Stream<Batch<{ n: number }>, ReadFailure | InvalidStreamParams, DecodeService>
 > = true;
 
 export const followType: Equal<
   typeof follow,
-  Stream.Stream<Batch<{ n: number }>, FollowFailure, DecodeService>
+  Stream.Stream<Batch<{ n: number }>, FollowFailure | InvalidStreamParams, DecodeService>
 > = true;
 
 export const foldType: Equal<
   typeof fold,
-  Effect.Effect<Folded<number>, ReadFailure, DecodeService>
+  Effect.Effect<Folded<number>, ReadFailure | InvalidStreamParams, DecodeService>
 > = true;
 
 export const collectType: Equal<
   typeof collect,
-  Effect.Effect<Collected<{ n: number }>, ReadFailure, DecodeService>
+  Effect.Effect<Collected<{ n: number }>, ReadFailure | InvalidStreamParams, DecodeService>
 > = true;
 
 export const appendType: Equal<
   typeof append,
-  Effect.Effect<AppendResult, AppendFailure<{}>, EncodeService>
+  Effect.Effect<AppendResult, AppendFailure<{}> | InvalidStreamParams, EncodeService>
 > = true;
 
 export const conditionalType: Equal<
   typeof conditional,
-  Effect.Effect<AppendResult, AppendFailure<{ expectedOffset: Offset }>, EncodeService>
+  Effect.Effect<
+    AppendResult,
+    AppendFailure<{ expectedOffset: Offset }> | InvalidStreamParams,
+    EncodeService
+  >
 > = true;
 
-export const createType: Equal<typeof create, Effect.Effect<CreateResult, CreateFailure>> = true;
+export const createType: Equal<
+  typeof create,
+  Effect.Effect<CreateResult, CreateFailure | InvalidStreamParams>
+> = true;
 
-export const forkType: Equal<typeof fork, Effect.Effect<CreateResult, CreateFailure>> = true;
+export const forkType: Equal<
+  typeof fork,
+  Effect.Effect<CreateResult, CreateFailure | InvalidStreamParams>
+> = true;
 
-export const headType: Equal<typeof head, Effect.Effect<HeadResult, HeadFailure>> = true;
+export const headType: Equal<
+  typeof head,
+  Effect.Effect<HeadResult, HeadFailure | InvalidStreamParams>
+> = true;
 
-export const removeType: Equal<typeof remove, Effect.Effect<void, RemoveFailure>> = true;
+export const removeType: Equal<
+  typeof remove,
+  Effect.Effect<void, RemoveFailure | InvalidStreamParams>
+> = true;
 
 export const readNextType: Equal<
   typeof readNext,
-  Effect.Effect<LiveBatch<{ n: number }>, FollowFailure, DecodeService>
+  Effect.Effect<LiveBatch<{ n: number }>, FollowFailure | InvalidStreamParams, DecodeService>
 > = true;
 
 export const decideType: Equal<
   typeof decide,
   Effect.Effect<
     Decided<number>,
-    ReadFailure | AppendFailure<{ expectedOffset: Offset }> | Refused,
+    ReadFailure | AppendFailure<{ expectedOffset: Offset }> | InvalidStreamParams | Refused,
     DecodeService | EncodeService
   >
 > = true;

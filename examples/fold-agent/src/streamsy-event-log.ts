@@ -17,6 +17,7 @@ import {
 import {
   CreateResult,
   isStreamsFault,
+  type InvalidStreamParams,
   type ReadFailure,
   type FollowFailure,
   type AppendFailure,
@@ -45,6 +46,7 @@ type LogFailure =
   | FollowFailure
   | AppendFailure<{ expectedOffset: string }>
   | CreateFailure
+  | InvalidStreamParams
   | Schema.SchemaError;
 
 const toUnavailable = (error: LogFailure) =>
@@ -79,6 +81,7 @@ const toFoldError = (
     ForkSourceNotFound: toUnavailable,
     InvalidForkRequest: toUnavailable,
     InvalidCreateRequest: toUnavailable,
+    InvalidStreamParams: toUnavailable,
     SchemaError: toUnavailable,
   });
 

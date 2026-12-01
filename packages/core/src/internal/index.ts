@@ -44,3 +44,6 @@ export { decodeMessage } from "../toolkit/read-message.ts";
 
 /** Wire envelope for StateTable's schema-independent index. */
 export { decodeStateWire } from "../toolkit/state-wire.ts";
+
+/** Typed failures for stream params bound inside an Effect. */
+export { resolveParams, throwInvalidStreamParams } from "./stream-params.ts";

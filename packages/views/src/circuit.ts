@@ -641,7 +641,9 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
               const values = Record.fromEntries(Array.zip(routeBy, parts));
               address = yield* output.open(values).pipe(
                 Effect.catchIf(
-                  (fault) => fault.reason === "invalid-output" && fault.cause instanceof RangeError,
+                  (fault) =>
+                    fault.reason === "invalid-output" &&
+                    Predicate.isTagged(fault.cause, "InvalidStreamParams"),
                   (fault) =>
                     Effect.fail(
                       dataFault({ view: change.view, node: plan.output })(

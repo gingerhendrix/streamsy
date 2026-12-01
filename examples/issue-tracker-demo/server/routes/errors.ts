@@ -1,5 +1,10 @@
 import { Effect, Match } from "effect";
-import type { ReadFailure, AppendFailure, CreateFailure } from "@streamsy/core";
+import type {
+  ReadFailure,
+  AppendFailure,
+  CreateFailure,
+  InvalidStreamParams,
+} from "@streamsy/core";
 import type { PlatformError } from "effect";
 import {
   BadRequest,
@@ -17,6 +22,7 @@ type StoreError =
   | ReadFailure
   | AppendFailure<{ expectedOffset: string }>
   | CreateFailure
+  | InvalidStreamParams
   | PlatformError.PlatformError;
 
 /** Answer a domain failure with its status; log any other failure and answer 500. */
