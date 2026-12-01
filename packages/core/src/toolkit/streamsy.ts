@@ -3,14 +3,9 @@ import { checkWriteOwner, storageOf, ownerOf } from "../internal/owner.ts";
 import { Storage } from "../storage/storage.ts";
 import { type Offset, StreamId } from "../schema/index.ts";
 import { ForkSourceNotFound } from "../protocol/errors.ts";
-import type { DecodeFault, StreamsFault } from "../fault.ts";
+import type { StreamsFault } from "../fault.ts";
 import { StreamsReader, StreamsWriter, type Reader, type Writer } from "../protocol/tags.ts";
-import type {
-  AppendResult,
-  CreateResult,
-  HeadResult,
-  ReadNextResult,
-} from "../protocol/results.ts";
+import type { AppendResult, CreateResult, HeadResult } from "../protocol/results.ts";
 import type {
   AppendCallOptions,
   CreateOptions,
@@ -125,8 +120,8 @@ function wireApi<P, A, RD, RE>(
       Streams.decide(route.address(params), spec).pipe(Effect.provide(context)),
     follow: (params: P, options?: Streams.FollowOptions) =>
       Streams.follow(route.address(params), options).pipe(Stream.provideContext(context)),
-    session: (params: P, options: ReadNextOptions) =>
-      wire.readNext(route.address(params).id, options),
+    readNext: (params: P, options: ReadNextOptions) =>
+      Streams.readNext(route.address(params), options).pipe(Effect.provide(context)),
     head: (params: P) => wire.head(route.address(params).id),
     remove: (params: P) => wire.remove(route.address(params).id),
     fork: (params: P, source: P, options?: Omit<CreateOptions, "contentType" | "forkedFrom">) =>
@@ -177,10 +172,10 @@ export interface Api<P, A, RD = never, RE = never> {
     params: P,
     options?: Streams.FollowOptions,
   ) => Stream.Stream<Streams.Batch<A>, Streams.FollowFailure, RD>;
-  readonly session: (
+  readonly readNext: (
     params: P,
     options: ReadNextOptions,
-  ) => Effect.Effect<ReadNextResult, Exclude<Streams.FollowFailure, DecodeFault>>;
+  ) => Effect.Effect<Streams.LiveBatch<A>, Streams.FollowFailure, RD>;
   readonly head: (params: P) => Effect.Effect<HeadResult, Streams.HeadFailure>;
   readonly remove: (params: P) => Effect.Effect<void, Streams.RemoveFailure>;
   readonly fork: (

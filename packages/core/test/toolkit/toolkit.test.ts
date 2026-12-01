@@ -68,6 +68,25 @@ it("refs are inert and layerMemory supplies real tags", () =>
     ),
   ).resolves.toEqual(Exit.succeed(undefined)));
 
+it("readNext decodes one live batch and returns the next offset and cursor", () =>
+  expect(
+    Effect.runPromiseExit(
+      Effect.gen(function* () {
+        yield* Streams.create(address);
+        const appended = yield* Streams.append(address, [{ n: 1 }, { n: 2 }]);
+        const batch = yield* Streams.readNext(address, { offset: "-1" });
+        expect(batch).toMatchObject({
+          items: [{ n: 1 }, { n: 2 }],
+          offset: appended.offset,
+          upToDate: true,
+          closed: false,
+          timedOut: false,
+        });
+        expect(batch.cursor).toMatch(/^\d+$/);
+      }).pipe(provideTest(MemoryStorage.layerProtocol())),
+    ),
+  ).resolves.toEqual(Exit.succeed(undefined)));
+
 it("bytes address round trips batches and zero-byte close", () =>
   check(
     Effect.gen(function* () {
@@ -138,7 +157,7 @@ for (const operation of [Streams.read, Streams.follow]) {
           id: address.id,
           _tag: "StreamNotFound",
         });
-        expect((yield* Effect.flip(Streams.session(address, { offset: ZERO_OFFSET })))._tag).toBe(
+        expect((yield* Effect.flip(Streams.readNext(address, { offset: ZERO_OFFSET })))._tag).toBe(
           "StreamNotFound",
         );
       }),
@@ -450,7 +469,7 @@ it("read and follow fail with gone while session preserves the classification", 
         });
       }
 
-      expect((yield* Effect.flip(Streams.session(address, { offset: ZERO_OFFSET })))._tag).toBe(
+      expect((yield* Effect.flip(Streams.readNext(address, { offset: ZERO_OFFSET })))._tag).toBe(
         "StreamGone",
       );
     }),

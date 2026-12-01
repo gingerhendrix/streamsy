@@ -470,11 +470,27 @@ export function follow<A, RD, RE>(
   );
 }
 
-export const session = Effect.fn("Streams.session")(function* <A, RD, RE>(
+/** One batch from a live read, with the values the next call needs. */
+export interface LiveBatch<A> extends Batch<A> {
+  /** Send this back as `cursor` on the next `readNext`. */
+  readonly cursor: string;
+  /** `true` when the wait ended with no messages. */
+  readonly timedOut: boolean;
+}
+
+/**
+ * One live read: the items after `offset` if there are any, or else wait once for some. It
+ * decodes like `follow`, so a State reader skips changes to collections it does not declare.
+ */
+export const readNext = Effect.fn("Streams.readNext")(function* <A, RD, RE>(
   address: StreamAddress<A, RD, RE>,
   options: ReadNextOptions,
-) {
-  return yield* (yield* StreamsReader).readNext(address.id, options);
+): Effect.fn.Return<LiveBatch<A>, FollowFailure, StreamsReader | RD> {
+  const result = yield* (yield* StreamsReader).readNext(address.id, options);
+  const batch: Batch<A> = yield* decode(address, result);
+  const live: LiveBatch<A> = { ...batch, cursor: result.cursor, timedOut: result.timedOut };
+
+  return live;
 });
 
 export const head = Effect.fn("Streams.head")(function* <A, RD, RE>(

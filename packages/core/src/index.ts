@@ -54,6 +54,7 @@ export * as Http from "./http/index.ts";
 export { Batch } from "./toolkit/streams.ts";
 
 export type {
+  LiveBatch,
   Folded,
   Collected,
   Decision,

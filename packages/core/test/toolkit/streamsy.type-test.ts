@@ -12,18 +12,12 @@ import type {
   OffsetMismatch,
   StaleEpoch,
   ProducerGap,
-  DecodeFault,
 } from "../../src/index.ts";
 import { Offset, Streamsy } from "../../src/index.ts";
-import type {
-  AppendResult,
-  CreateResult,
-  HeadResult,
-  ReadNextResult,
-} from "../../src/protocol/results.ts";
+import type { AppendResult, CreateResult, HeadResult } from "../../src/protocol/results.ts";
 import type { AppendBaseError } from "../../src/protocol/errors.ts";
 import type { StreamsFault, EncodeFault } from "../../src/fault.ts";
-import type { Batch, Folded, Collected, Decided } from "../../src/toolkit/streams.ts";
+import type { Batch, Folded, Collected, Decided, LiveBatch } from "../../src/toolkit/streams.ts";
 
 type Equal<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 
@@ -89,10 +83,10 @@ const head = api.head(params);
 
 const remove = api.remove(params);
 
-const session = api.session(params, { offset: "now" });
+const readNext = api.readNext(params, { offset: "now" });
 
 // @ts-expect-error `offset` takes `-1`, `now` or an `Offset`, not any string
-export const unbrandedStart = api.session(params, { offset: "tail" });
+export const unbrandedStart = api.readNext(params, { offset: "tail" });
 
 const decide = api.decide(params, {
   initial: () => 0,
@@ -139,9 +133,9 @@ export const headType: Equal<typeof head, Effect.Effect<HeadResult, HeadFailure>
 
 export const removeType: Equal<typeof remove, Effect.Effect<void, RemoveFailure>> = true;
 
-export const sessionType: Equal<
-  typeof session,
-  Effect.Effect<ReadNextResult, Exclude<FollowFailure, DecodeFault>>
+export const readNextType: Equal<
+  typeof readNext,
+  Effect.Effect<LiveBatch<{ n: number }>, FollowFailure, DecodeService>
 > = true;
 
 export const decideType: Equal<

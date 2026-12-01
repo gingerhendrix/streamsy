@@ -85,7 +85,7 @@ const fixture = Effect.gen(function* () {
   results.push(yield* batches(Streams.read(address)));
   results.push(yield* Streams.head(address));
   results.push(
-    yield* Streams.session(address, { offset: ZERO_OFFSET }).pipe(
+    yield* Streams.readNext(address, { offset: ZERO_OFFSET }).pipe(
       Effect.map((result) => ({ ...result, cursor: "cursor" })),
     ),
   );
@@ -93,7 +93,7 @@ const fixture = Effect.gen(function* () {
   results.push(yield* Streams.append(address, [{ id: 4 }], { producer }));
   const tail = yield* Streams.head(address);
   results.push(
-    yield* Streams.session(address, { offset: tail.nextOffset }).pipe(
+    yield* Streams.readNext(address, { offset: tail.nextOffset }).pipe(
       Effect.map((result) => ({ ...result, cursor: "cursor" })),
     ),
   );
