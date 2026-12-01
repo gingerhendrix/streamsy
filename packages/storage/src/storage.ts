@@ -24,7 +24,7 @@ import {
   ChangeSnapshot,
   CommitBoundary,
   type MessageWindow,
-  Offset,
+  StreamsyOffset,
   ProducerState,
   Storage,
   StorageFault,
@@ -79,12 +79,12 @@ const RecordRow = Schema.Struct({
   ttl_seconds: Schema.NullOr(Schema.Finite),
   expires_at: Schema.NullOr(Schema.String),
   created_at: Schema.Finite,
-  current_offset: Offset,
+  current_offset: StreamsyOffset,
   last_seq: Schema.NullOr(Schema.String),
   closed: Schema.Literals([0, 1]),
   closed_at: Schema.NullOr(Schema.Finite),
   forked_from: Schema.NullOr(StreamId),
-  fork_offset: Schema.NullOr(Offset),
+  fork_offset: Schema.NullOr(StreamsyOffset),
   fork_sub_offset: Schema.NullOr(Schema.Finite),
   soft_deleted: Schema.Literals([0, 1]),
   expires_at_ms: Schema.NullOr(Schema.Finite),
@@ -99,7 +99,7 @@ const ExpiryRow = Schema.Struct({ at: Schema.Finite, stream_id: StreamId });
 const DependentsRow = Schema.Struct({ present: Schema.Literals([0, 1, 0n, 1n, false, true]) });
 
 const SnapshotRow = Schema.Struct({
-  current_offset: Schema.NullOr(Offset),
+  current_offset: Schema.NullOr(StreamsyOffset),
   closed: Schema.NullOr(Schema.Literals([0, 1])),
   soft_deleted: Schema.NullOr(Schema.Literals([0, 1])),
 });
@@ -144,7 +144,7 @@ interface MutableLifecycle {
   lastSeq?: string;
   closedAt?: number;
   forkedFrom?: StreamId;
-  forkOffset?: Offset;
+  forkOffset?: StreamsyOffset;
   forkSubOffset?: number;
   expiresAtMs?: number;
 }
@@ -656,7 +656,7 @@ const directMessage = (row: MessageDatabaseRow): StoredMessage => {
     throw new Error("Corrupt persisted message row");
 
   return {
-    offset: Offset.make(row.msg_offset),
+    offset: StreamsyOffset.make(row.msg_offset),
     timestamp: row.timestamp,
     data: new Uint8Array(row.data),
   };
@@ -668,9 +668,9 @@ const readMessages = (sql: SqlClient.SqlClient, id: StreamId, window: MessageWin
 
     if (remaining === 0) return [];
     const visited = new Set<StreamId>();
-    const chain: globalThis.Array<{ readonly id: StreamId; readonly until?: Offset }> = [];
+    const chain: globalThis.Array<{ readonly id: StreamId; readonly until?: StreamsyOffset }> = [];
     let cursor: StreamId | undefined = id;
-    let until: Offset | undefined;
+    let until: StreamsyOffset | undefined;
 
     while (cursor !== undefined) {
       if (visited.has(cursor)) return yield* Effect.die(new Error("Corrupt cyclic stream lineage"));

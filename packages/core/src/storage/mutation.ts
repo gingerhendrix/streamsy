@@ -1,7 +1,7 @@
 import { Data, Schema } from "effect";
 import {
   StreamId,
-  Offset,
+  StreamsyOffset,
   ProducerId,
   StreamRecord,
   StoredMessage,
@@ -19,13 +19,13 @@ export const Operation = Schema.Union([
   Schema.TaggedStruct("Create", {
     record: StreamRecord,
     initialMessages: Schema.Array(StoredMessage),
-    forkSource: Schema.optionalKey(Schema.Struct({ id: StreamId, liveAtOffset: Offset })),
+    forkSource: Schema.optionalKey(Schema.Struct({ id: StreamId, liveAtOffset: StreamsyOffset })),
   }),
   Schema.TaggedStruct("Append", {
     streamId: StreamId,
     messages: Schema.Array(StoredMessage),
     patch: RecordPatch,
-    expectedOffset: Schema.optionalKey(Offset),
+    expectedOffset: Schema.optionalKey(StreamsyOffset),
     expectedClosed: Schema.optionalKey(Schema.Boolean),
     producer: Schema.optionalKey(ProducerPrecondition),
   }),

@@ -1,7 +1,7 @@
 /* oxlint-disable effecttsgo/async-function -- Bun owns the database fixtures. */
 import { describe, expect, test } from "vitest";
 import { Array, Context, Effect, Layer, Option, type Scope } from "effect";
-import { Offset, Storage, StreamId } from "@streamsy/core";
+import { StreamsyOffset, Storage, StreamId } from "@streamsy/core";
 import { ProjectionMarks } from "@streamsy/core/internal";
 import { SqlClient } from "effect/sql";
 import { migrate } from "../../src/migrations.ts";
@@ -129,8 +129,8 @@ for (const dialect of [sqlDialects.pg, sqlDialects.mysql]) {
     test("creates, appends and reads through the storage layer", async () => {
       if (url === undefined) return;
       const id = StreamId.make("dialect/stream");
-      const first = Offset.make("0000000000000001_0000000000000001");
-      const second = Offset.make("0000000000000002_0000000000000001");
+      const first = StreamsyOffset.make("0000000000000001_0000000000000001");
+      const second = StreamsyOffset.make("0000000000000002_0000000000000001");
 
       const result = await Effect.runPromise(
         withFreshDatabase(dialect, url, (fresh) =>

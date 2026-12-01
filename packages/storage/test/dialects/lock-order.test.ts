@@ -8,7 +8,7 @@ import { describe, expect, test } from "vitest";
 import { Array, Context, Effect, Layer, Option, Tracer } from "effect";
 import {
   CommitBoundary,
-  Offset,
+  StreamsyOffset,
   ProducerId,
   Storage,
   StreamId,
@@ -78,7 +78,8 @@ const recorder = () => {
   return { tracer, transactions };
 };
 
-const offset = (n: number) => Offset.make(`${String(n).padStart(16, "0")}_${"0".repeat(16)}`);
+const offset = (n: number) =>
+  StreamsyOffset.make(`${String(n).padStart(16, "0")}_${"0".repeat(16)}`);
 
 const record = (id: string, lifecycle: Partial<StreamLifecycle> = {}) => ({
   id: StreamId.make(id),
@@ -263,7 +264,7 @@ for (const dialect of dialects) {
         if (url === undefined) return;
         const stream = StreamId.make("stream");
 
-        const append = (expectedOffset: Offset, n: number): Mutation => ({
+        const append = (expectedOffset: StreamsyOffset, n: number): Mutation => ({
           operations: [
             {
               _tag: "Append",

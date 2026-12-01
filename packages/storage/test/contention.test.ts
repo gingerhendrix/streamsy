@@ -20,7 +20,7 @@ import {
 } from "effect";
 import {
   CommitBoundary,
-  Offset,
+  StreamsyOffset,
   Storage,
   StreamId,
   ZERO_OFFSET,
@@ -53,7 +53,7 @@ const scratch = Effect.runSync(
 
 const holderWorker = new URL("./support/contention-process-worker.ts", import.meta.url).pathname;
 
-const one = Offset.make("0000000000000001_0000000000000000");
+const one = StreamsyOffset.make("0000000000000001_0000000000000000");
 
 const record = (id: string) => ({
   id: StreamId.make(id),

@@ -1,8 +1,8 @@
 import { Array, Clock, Effect, Predicate, Option } from "effect";
 import type { StorageFault } from "../fault.ts";
 import type { Storage } from "../storage/storage.ts";
-import { StreamId, Offset, type StreamConfig, type StreamRecord } from "../schema/index.ts";
-import { ZERO_OFFSET, next, isValid } from "../offset/index.ts";
+import { StreamId, type StreamConfig, type StreamRecord } from "../schema/index.ts";
+import { ZERO_OFFSET, next, isStreamsyOffset } from "../offset/index.ts";
 import { configMatches } from "../policy/create-config-matcher.ts";
 import { computeExpiresAtMs } from "../policy/expiry-policy.ts";
 import { ForkPlanBuilder, type ForkDescriptor } from "../policy/fork-plan-builder.ts";
@@ -90,8 +90,8 @@ export const create = Effect.fn("Protocol.create")(function* (
     const after = options.forkOffset;
 
     const tail =
-      options.forkSubOffset && after && isValid(after)
-        ? [...(yield* storage.messages(sourceId, { after: Offset.make(after) }))]
+      options.forkSubOffset && after && isStreamsyOffset(after)
+        ? [...(yield* storage.messages(sourceId, { after }))]
         : undefined;
 
     const builder = new ForkPlanBuilder({

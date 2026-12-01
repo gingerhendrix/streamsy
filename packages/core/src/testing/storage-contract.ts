@@ -109,7 +109,7 @@ const current = Effect.gen(function* () {
 const fork = Effect.fn("Contract.fork")(function* (
   sourceId = id,
   childId = child,
-  boundary?: import("../schema/index.ts").Offset,
+  boundary?: import("../schema/index.ts").StreamsyOffset,
 ) {
   const storage = yield* Storage;
   const source = Option.getOrThrow(yield* storage.record(sourceId));

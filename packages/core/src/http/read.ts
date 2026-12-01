@@ -3,7 +3,7 @@ import { HttpServerResponse } from "effect/http";
 import type { Reader } from "../protocol/tags.ts";
 import type { StreamsFault } from "../fault.ts";
 import type { StreamId } from "../schema/index.ts";
-import { isValid } from "../offset/index.ts";
+import { isStreamsyOffset } from "../offset/index.ts";
 import * as Etags from "./etag-builder.ts";
 import * as MessageBody from "./message-body-codec.ts";
 import { readQueryParser } from "./read-query-parser.ts";
@@ -21,7 +21,7 @@ const bodyCodec = MessageBody;
 
 const etags = Etags;
 
-const queryParser = readQueryParser(isValid);
+const queryParser = readQueryParser(isStreamsyOffset);
 
 /**
  * The reply a parked long poll gives when the host drains: no messages, the

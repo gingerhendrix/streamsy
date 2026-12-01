@@ -1,6 +1,7 @@
 export {
   StreamId,
   Offset,
+  StreamsyOffset,
   ProducerId,
   StreamConfig,
   StreamLifecycle,

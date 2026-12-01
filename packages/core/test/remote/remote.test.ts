@@ -426,10 +426,10 @@ const appendFailure = (response: () => Response) =>
 for (const [label, response] of [
   ["missing offset", () => new Response(null, { headers: { "content-type": "text/plain" } })],
   [
-    "invalid offset",
+    "sentinel offset",
     () =>
       new Response(null, {
-        headers: { "content-type": "text/plain", "stream-next-offset": "bad" },
+        headers: { "content-type": "text/plain", "stream-next-offset": "now" },
       }),
   ],
   [
@@ -472,6 +472,19 @@ for (const [label, response] of [
     }),
   );
 }
+
+baseIt.live("accepts another Durable Streams server's opaque offset", () =>
+  Effect.gen(function* () {
+    expect(
+      yield* headOver(
+        () =>
+          new Response(null, {
+            headers: { "content-type": "text/plain", "stream-next-offset": "0/16B3748" },
+          }),
+      ),
+    ).toMatchObject({ nextOffset: "0/16B3748" });
+  }),
+);
 
 baseIt.live("reads the head outcome from standard headers", () =>
   Effect.gen(function* () {

@@ -1,14 +1,14 @@
 import { Array, Effect, Pull, Schema, Stream } from "effect";
 import { Sse } from "effect/encoding";
 import { TransportFault } from "../fault.ts";
-import { isValid } from "../offset/index.ts";
+import { Offset } from "../schema/index.ts";
 import * as Wire from "./wire.ts";
 
 const operation = "readNext";
 
 const control = Schema.fromJsonString(
   Schema.Struct({
-    streamNextOffset: Schema.String.check(Schema.makeFilter(isValid)),
+    streamNextOffset: Offset,
     streamCursor: Schema.optionalKey(Schema.String),
     streamClosed: Schema.optionalKey(Schema.Boolean),
     upToDate: Schema.optionalKey(Schema.Boolean),

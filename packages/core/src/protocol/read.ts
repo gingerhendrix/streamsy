@@ -1,8 +1,8 @@
 import { Array, Clock, Effect, Option, Random, Stream } from "effect";
 import type { StorageFault } from "../fault.ts";
 import type { StreamId, StreamRecord } from "../schema/index.ts";
-import { Offset } from "../schema/index.ts";
-import { ZERO_OFFSET, isValid } from "../offset/index.ts";
+import { StreamsyOffset } from "../schema/index.ts";
+import { ZERO_OFFSET, isStreamsyOffset } from "../offset/index.ts";
 import type { Storage } from "../storage/storage.ts";
 import { attachOffsets } from "../internal/read-offsets.ts";
 import { generateCursor } from "../policy/cursor-generator.ts";
@@ -39,7 +39,7 @@ export const head = Effect.fn("Protocol.head")(function* (
 });
 
 const validateOffset = (id: StreamId, offset: string | undefined) =>
-  offset === undefined || offset === "-1" || offset === "now" || isValid(offset)
+  offset === undefined || offset === "-1" || offset === "now" || isStreamsyOffset(offset)
     ? Effect.void
     : Effect.fail(new InvalidReadRequest({ id, message: "Invalid offset format" }));
 
@@ -51,7 +51,7 @@ const readRecord = Effect.fn("Protocol.readRecord")(function* (
 ) {
   const from = options.offset === "now" ? record.currentOffset : options.offset;
   const normalized = !from || from === "-1" ? undefined : from;
-  const after = normalized === undefined ? undefined : Offset.make(normalized);
+  const after = normalized === undefined ? undefined : StreamsyOffset.make(normalized);
   yield* touch(storage, record);
   const messages = yield* storage.messages(record.id, { after, limit });
   const nextOffset = messages.at(-1)?.offset ?? record.currentOffset;
@@ -116,7 +116,7 @@ export const readNext = Effect.fn("Protocol.readNext")(function* (
   const from =
     options.offset === "now"
       ? record.currentOffset
-      : isValid(options.offset)
+      : isStreamsyOffset(options.offset)
         ? options.offset
         : ZERO_OFFSET;
 

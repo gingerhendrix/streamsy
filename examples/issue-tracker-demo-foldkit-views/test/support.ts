@@ -72,7 +72,7 @@ export const receivedViews = (
   changes: ReadonlyArray<StateEvent>,
   caughtUp = true,
   previous: Rows = emptyRows,
-  offset = ZERO_OFFSET,
+  offset: Offset = ZERO_OFFSET,
 ) => {
   const rows = applyChanges(previous, changes);
   const workspace = workspaceView(rows, []);

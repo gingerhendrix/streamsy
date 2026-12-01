@@ -21,7 +21,7 @@ import {
   type Scope as ScopeType,
 } from "effect";
 import {
-  Offset,
+  StreamsyOffset,
   ProducerId,
   Storage,
   StorageFault,
@@ -59,7 +59,7 @@ const record = (id: string, expiresAtMs?: number): StreamRecord => ({
   currentOffset: ZERO_OFFSET,
 });
 
-const one = Offset.make("0000000000000001_0000000000000000");
+const one = StreamsyOffset.make("0000000000000001_0000000000000000");
 
 const encode = (text: string) => new TextEncoder().encode(text);
 

@@ -13,7 +13,7 @@ import {
 } from "effect";
 import {
   CommitBoundary,
-  Offset,
+  StreamsyOffset,
   Storage,
   StorageFault,
   StreamAddress,
@@ -76,7 +76,7 @@ export const triggersOf = <B>(
     const owner = records.value;
     const transaction = boundary.value;
     const permit = yield* Semaphore.make(1);
-    const cursors = new Map<string, Offset>();
+    const cursors = new Map<string, StreamsyOffset>();
     const stopped = new Map<string, RunnerFailure>();
 
     const streams = new Map<StreamId, string>();
@@ -130,8 +130,8 @@ export const triggersOf = <B>(
         const saved = yield* owner.read(key);
 
         const from = Option.isNone(saved)
-          ? Offset.make(ZERO_OFFSET)
-          : yield* Schema.decodeEffect(Offset)(saved.value).pipe(
+          ? StreamsyOffset.make(ZERO_OFFSET)
+          : yield* Schema.decodeEffect(StreamsyOffset)(saved.value).pipe(
               Effect.mapError(
                 (cause) =>
                   new StorageFault({
@@ -325,7 +325,9 @@ export const triggersOf = <B>(
 
                     const result = page.value;
 
-                    const offset = yield* Schema.decodeEffect(Offset)(result.nextOffset).pipe(
+                    const offset = yield* Schema.decodeEffect(StreamsyOffset)(
+                      result.nextOffset,
+                    ).pipe(
                       Effect.mapError((cause) => invalid(id, "Invalid trigger page cursor", cause)),
                     );
 
@@ -511,7 +513,7 @@ export const triggersOf = <B>(
             ),
             Effect.tap(() =>
               Effect.sync(() => {
-                cursors.set(key, Offset.make(ZERO_OFFSET));
+                cursors.set(key, StreamsyOffset.make(ZERO_OFFSET));
                 stopped.delete(id);
                 const state = remote.get(StreamId.make(id));
 

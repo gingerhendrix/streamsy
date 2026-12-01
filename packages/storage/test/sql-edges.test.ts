@@ -14,7 +14,7 @@ import {
   Predicate,
 } from "effect";
 import {
-  Offset,
+  StreamsyOffset,
   ProducerId,
   Storage,
   StreamId,
@@ -135,8 +135,8 @@ test("message SQL excludes rows outside the window and performs no row read for 
   const result = await Effect.runPromise(
     withStore("bounded-message", (storage, sql) =>
       Effect.gen(function* () {
-        const one = Offset.make("0000000000000001_0000000000000000");
-        const two = Offset.make("0000000000000002_0000000000000000");
+        const one = StreamsyOffset.make("0000000000000001_0000000000000000");
+        const two = StreamsyOffset.make("0000000000000002_0000000000000000");
         yield* storage.mutate({
           operations: [
             {
@@ -165,7 +165,7 @@ test("message SQL excludes rows outside the window and performs no row read for 
   );
 
   expect(result).toEqual({
-    included: [Offset.make("0000000000000001_0000000000000000")],
+    included: [StreamsyOffset.make("0000000000000001_0000000000000000")],
     zero: [],
     fullDefected: true,
   });
@@ -281,7 +281,7 @@ test("producer ids longer than 255 characters fail before any write", async () =
         yield* storage.mutate({
           operations: [{ _tag: "Create", record: record("producers"), initialMessages: [] }],
         });
-        const one = Offset.make("0000000000000001_0000000000000000");
+        const one = StreamsyOffset.make("0000000000000001_0000000000000000");
 
         const write = (producerId: string) =>
           storage.mutate({
@@ -327,6 +327,6 @@ test("producer ids longer than 255 characters fail before any write", async () =
   expect(result).toEqual({
     fault: { operation: "mutate.producer-id", retryable: false },
     before: [0, 0],
-    after: Offset.make("0000000000000001_0000000000000000"),
+    after: StreamsyOffset.make("0000000000000001_0000000000000000"),
   });
 });

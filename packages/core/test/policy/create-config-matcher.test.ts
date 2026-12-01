@@ -8,7 +8,7 @@
 import { describe, it, expect } from "vitest";
 import { configMatches } from "../../src/policy/create-config-matcher.ts";
 import { ZERO_OFFSET } from "../../src/offset/index.ts";
-import { StreamRecord, StreamId, Offset } from "../../src/schema/index.ts";
+import { StreamRecord, StreamId, StreamsyOffset } from "../../src/schema/index.ts";
 
 function makeRecord(
   overrides: {
@@ -33,7 +33,7 @@ function makeRecord(
       forkedFrom:
         overrides.forkedFrom === undefined ? undefined : StreamId.make(overrides.forkedFrom),
       forkOffset:
-        overrides.forkOffset === undefined ? undefined : Offset.make(overrides.forkOffset),
+        overrides.forkOffset === undefined ? undefined : StreamsyOffset.make(overrides.forkOffset),
       forkSubOffset: overrides.forkSubOffset,
       closed: overrides.closed ?? false,
       softDeleted: false,

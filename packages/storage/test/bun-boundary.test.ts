@@ -2,7 +2,7 @@
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { expect, test } from "vitest";
 import { Config, Effect, Layer, ManagedRuntime } from "effect";
-import { Offset } from "@streamsy/core";
+import { StreamsyOffset } from "@streamsy/core";
 import { makeBoundaryTestProbe, sharedSqlClientLayer } from "../src/boundary.ts";
 import { layerWithTestProbe } from "../src/storage.ts";
 import {
@@ -81,7 +81,7 @@ test("full Bun Storage preserves boundary ownership and the bounded missed-wake 
     wakesBeforeDelayedCommit: 0,
     wakesAfterDelayedCommit: 1,
     delayedSnapshotPresent: true,
-    delayedOffset: Offset.make("0000000000000001_0000000000000000"),
+    delayedOffset: StreamsyOffset.make("0000000000000001_0000000000000000"),
     fastSnapshotPresent: true,
     slowSnapshotPresent: true,
     coalescedRetainedWakes: [1, 1],

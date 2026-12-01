@@ -11,6 +11,7 @@ import type { HttpClientResponse } from "effect/http";
 import { TransportFault } from "../fault.ts";
 import type { ReadMessage } from "../protocol/results.ts";
 import { isValid } from "../offset/index.ts";
+import type { Offset } from "../schema/index.ts";
 
 export type HttpResponse = HttpClientResponse.HttpClientResponse;
 
@@ -65,7 +66,8 @@ export const cursor = (response: HttpResponse): string => header(response, "stre
 export const optionalOffset = (
   operation: string,
   response: HttpResponse,
-): Effect.Effect<string | undefined, TransportFault> => {
+): Effect.Effect<Offset | undefined, TransportFault> => {
+  // Offsets are opaque, so any non-empty, non-sentinel value from any Durable Streams server passes.
   const value = header(response, "stream-next-offset");
 
   if (value === undefined) return Effect.as(Effect.void, undefined);
@@ -87,10 +89,10 @@ export const optionalOffset = (
 export const offset = (
   operation: string,
   response: HttpResponse,
-): Effect.Effect<string, TransportFault> =>
+): Effect.Effect<Offset, TransportFault> =>
   optionalOffset(operation, response).pipe(
     Effect.filterOrFail(
-      (value): value is string => value !== undefined,
+      (value): value is Offset => value !== undefined,
       () =>
         failure(
           operation,

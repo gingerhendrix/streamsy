@@ -1,5 +1,5 @@
 import { AppendResult } from "../protocol/results.ts";
-import { isValid } from "../offset/index.ts";
+import { isStreamsyOffset } from "../offset/index.ts";
 import * as ProducerHeaders from "./producer-header-parser.ts";
 import type { ProducerHeaderResult } from "./producer-header-parser.ts";
 
@@ -26,7 +26,7 @@ export function parseHeaders(request: { readonly headers: Headers }):
   // Streamsy extension: optimistic-concurrency precondition.
   const expectedOffset = request.headers.get("stream-expected-offset") ?? undefined;
 
-  if (expectedOffset !== undefined && !isValid(expectedOffset))
+  if (expectedOffset !== undefined && !isStreamsyOffset(expectedOffset))
     return { ok: false, response: responses.badRequest("Invalid expected offset") };
 
   return {

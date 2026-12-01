@@ -10,7 +10,12 @@ import {
   type CreateError,
 } from "../protocol/errors.ts";
 import { CreateResult } from "../protocol/results.ts";
-import { Offset, type StoredMessage, type StreamId, type StreamRecord } from "../schema/index.ts";
+import {
+  StreamsyOffset,
+  type StoredMessage,
+  type StreamId,
+  type StreamRecord,
+} from "../schema/index.ts";
 
 interface Clock {
   now(): number;
@@ -18,11 +23,11 @@ interface Clock {
 
 import { contentTypeMatches } from "./content-type-matcher.ts";
 import { frameCreateMessages } from "./create-validation.ts";
-import { next, compare as compareOffsets, isValid, ZERO_OFFSET } from "../offset/index.ts";
+import { next, compare as compareOffsets, isStreamsyOffset, ZERO_OFFSET } from "../offset/index.ts";
 
 export interface ForkDescriptor {
   forkedFrom: StreamId;
-  forkOffset: Offset;
+  forkOffset: StreamsyOffset;
   forkSubOffset?: number;
 }
 
@@ -103,7 +108,7 @@ export class ForkPlanBuilder {
 
     const forkOffset = options.forkOffset ?? source.currentOffset;
 
-    if (!isValid(forkOffset)) {
+    if (!isStreamsyOffset(forkOffset)) {
       return ForkBuildResult.Rejected({
         error: new InvalidForkRequest({
           id: targetId,
@@ -150,7 +155,7 @@ export class ForkPlanBuilder {
 
     const fork: ForkDescriptor = {
       forkedFrom: sourcePath,
-      forkOffset: Offset.make(forkOffset),
+      forkOffset: StreamsyOffset.make(forkOffset),
     };
 
     if (subOffset !== undefined && subOffset > 0) fork.forkSubOffset = subOffset;
@@ -173,7 +178,7 @@ export class ForkPlanBuilder {
     const plan = Operations.Create({
       record: child,
       initialMessages,
-      forkSource: { id: sourcePath, liveAtOffset: Offset.make(forkOffset) },
+      forkSource: { id: sourcePath, liveAtOffset: StreamsyOffset.make(forkOffset) },
     });
 
     return ForkBuildResult.Fork({
@@ -226,7 +231,7 @@ export class ForkPlanBuilder {
     return ForkPrefix.Prefix({ messages: [first.data.subarray(0, subOffset)] });
   }
 
-  private initialMessages(framed: Uint8Array[], previousOffset: Offset): StoredMessage[] {
+  private initialMessages(framed: Uint8Array[], previousOffset: StreamsyOffset): StoredMessage[] {
     let offset = previousOffset;
     const now = this.deps.clock.now();
 

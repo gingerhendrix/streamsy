@@ -3,7 +3,7 @@
 import { Array, Cause, Deferred, Effect, Exit, Fiber, Option, Queue, Scope, Stream } from "effect";
 import {
   CommitBoundary,
-  Offset,
+  StreamsyOffset,
   Storage,
   StreamId,
   ZERO_OFFSET,
@@ -14,7 +14,7 @@ import { Protocol, StreamsReader, StreamsWriter } from "@streamsy/core/protocol"
 import { SqlClient } from "effect/sql";
 import type { BoundaryTestProbe } from "../../src/boundary.ts";
 
-const one = Offset.make("0000000000000001_0000000000000000");
+const one = StreamsyOffset.make("0000000000000001_0000000000000000");
 
 const record = (text: string): StreamRecord => ({
   id: StreamId.make(text),

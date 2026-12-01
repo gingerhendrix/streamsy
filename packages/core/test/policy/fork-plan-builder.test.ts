@@ -1,13 +1,18 @@
 import { Array, Predicate } from "effect";
 import { describe, expect, it } from "vitest";
 import type { CreateOptions } from "../../src/policy/options.ts";
-import { Offset, StreamId, type StoredMessage, type StreamRecord } from "../../src/schema/index.ts";
+import {
+  StreamsyOffset,
+  StreamId,
+  type StoredMessage,
+  type StreamRecord,
+} from "../../src/schema/index.ts";
 import { ForkPlanBuilder } from "../../src/policy/fork-plan-builder.ts";
 import { ZERO_OFFSET } from "../../src/offset/index.ts";
 import { computeExpiresAtMs } from "../../src/policy/expiry-policy.ts";
 
 const formatCounter = (n: number) =>
-  Offset.make(`${String(n).padStart(16, "0")}_${"0".repeat(16)}`);
+  StreamsyOffset.make(`${String(n).padStart(16, "0")}_${"0".repeat(16)}`);
 
 const clock = { now: () => 1_000 };
 
@@ -37,7 +42,7 @@ function newRecord(
   streamId: StreamId,
   contentType: string,
   options: CreateOptions,
-  fork: { forkedFrom: StreamId; forkOffset: Offset; forkSubOffset?: number },
+  fork: { forkedFrom: StreamId; forkOffset: StreamsyOffset; forkSubOffset?: number },
 ): StreamRecord {
   const lifecycle: StreamRecord["lifecycle"] = {
     closed: false,
