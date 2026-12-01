@@ -80,6 +80,7 @@ Every storage host provides `StorageOwner`, including `MemoryStorage.layer`. Wit
 import type { Effect } from "effect";
 import type * as Real from "@streamsy/projection";
 import type * as Checkpoint from "@streamsy/projection/checkpoint";
+import type { OwnerId } from "@streamsy/core";
 import type {
   CheckpointRecord,
   Loaded,
@@ -107,6 +108,7 @@ interface CheckpointStoreApi {
   readonly retire?: (
     key: ProjectionKey,
   ) => Effect.Effect<"retired" | "already-retired", ProjectionFault>;
+  readonly owner?: OwnerId;
 }
 // ---cut-after---
 same<CheckpointStoreApi, Real.CheckpointStoreApi>(true);
@@ -121,6 +123,7 @@ same<CheckpointStoreApi, Checkpoint.CheckpointStoreApi>(true);
 - `compareAndSet` writes `record` when the stored token is `ifToken`, and returns the new token. When the stored token differs, it fails with phase `checkpoint` and reason `TokenConflict`. The likely cause is a second writer on the same key. A retirement tombstone fails with phase `load` and reason `RetiredGeneration`.
 - `remove` deletes a live or undecodable record of `key`. It ignores absent records and retirement tombstones.
 - `retire` is optional. It writes a tombstone for a live, absent, or undecodable record and returns `"retired"`. If the tombstone already exists, it returns `"already-retired"`.
+- `owner` is the id of the storage owner whose records hold the checkpoints. `CheckpointStore.layer` sets it, and `CheckpointStore.layerMemory` leaves it out. `Commit.producer` creates a missing output only when the output's `owner` equals it. Keep it when you wrap a store, for example by spreading the store into the wrapper.
 
 A storage failure fails each call with the `StorageFault` as the reason. A SQL failure becomes a `StorageFault` that keeps the retry flag of the SQL error.
 

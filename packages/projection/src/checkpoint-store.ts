@@ -168,6 +168,12 @@ export interface CheckpointStoreApi {
   readonly remove: (key: ProjectionKey) => Effect.Effect<void, ProjectionFault>;
   /** Replaces a live, absent or undecodable record with a tombstone. */
   readonly retire?: (key: ProjectionKey) => Effect.Effect<RetirementStatus, ProjectionFault>;
+  /**
+   * The storage owner whose records hold the checkpoints, if the store is on one.
+   * `Commit.producer` creates a missing output only on this owner. A wrapper built by
+   * spread keeps it.
+   */
+  readonly owner?: OwnerId;
 }
 
 const storageFailure = (phase: ProjectionFault["phase"]) => (cause: StorageFault) =>
@@ -186,17 +192,6 @@ const OWNER_RECORD_CONFLICT = "records.conflict";
 /** The load that `loadLatest` uses for a store, keyed by its `load`. */
 const latestLoads = new WeakMap<CheckpointStoreApi["load"], CheckpointStoreApi["load"]>();
 
-/**
- * The owner whose records hold a store built on a storage owner, keyed by the store's
- * `load` like `latestLoads`. Only `Commit.producer` reads it, to create a missing output
- * on that owner.
- */
-const storeOwners = new WeakMap<CheckpointStoreApi["load"], OwnerId>();
-
-/** The storage owner whose records hold this store's checkpoints, if it has one. */
-export const checkpointOwner = (store: CheckpointStoreApi): OwnerId | undefined =>
-  storeOwners.get(store.load);
-
 /** Load the latest committed record in a transaction whose snapshot can be older. */
 export const loadLatest = (store: CheckpointStoreApi, key: ProjectionKey) =>
   (latestLoads.get(store.load) ?? store.load)(key);
@@ -214,7 +209,7 @@ export const ownerCheckpoints = (owner: typeof StorageOwner.Service): Checkpoint
   if (cached !== undefined) return cached;
   const { records } = ownerParts(owner);
 
-  const checkpoints = fromStore({
+  const store = fromStore({
     list: (prefix) =>
       records.list(prefix).pipe(
         Effect.mapError(
@@ -248,7 +243,7 @@ export const ownerCheckpoints = (owner: typeof StorageOwner.Service): Checkpoint
     withTransaction: inOwnerTransaction(owner),
   });
 
-  storeOwners.set(checkpoints.load, owner.id);
+  const checkpoints: CheckpointStoreApi = { ...store, owner: owner.id };
   ownerStores.set(owner, checkpoints);
 
   return checkpoints;

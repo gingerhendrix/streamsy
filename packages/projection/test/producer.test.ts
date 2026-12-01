@@ -773,6 +773,26 @@ layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
 });
 
 layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
+  it.effect("a store built by spread with a wrapped load keeps its owner", () =>
+    Effect.gen(function* () {
+      const s = scenario("wrapped-store");
+      yield* Streams.create(s.input);
+      yield* Streams.append(s.input, [1, 2]);
+      let loads = 0;
+
+      const result = yield* withCheckpointStore(Projection.run(s.doubled), (store) => ({
+        load: (key) => Effect.sync(() => loads++).pipe(Effect.andThen(store.load(key))),
+      }));
+
+      expect((yield* CheckpointStore).owner).toBeDefined();
+      expect(loads).toBeGreaterThan(0);
+      expect(result.status).toBe("caught-up");
+      expect(yield* readAll(s.output)).toEqual(["2", "4"]);
+    }),
+  );
+});
+
+layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
   it.effect("a gone output still faults before pinning", () =>
     Effect.gen(function* () {
       const s = scenario("gone-output");

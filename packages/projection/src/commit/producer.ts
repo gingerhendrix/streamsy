@@ -6,7 +6,6 @@ import { ZERO_OFFSET } from "@streamsy/core";
 import { MAX_PRODUCER_ID_LENGTH, fitKey } from "@streamsy/core/internal";
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
 import {
-  checkpointOwner,
   CheckpointStore,
   type CheckpointRecord,
   type CheckpointStoreApi,
@@ -59,7 +58,7 @@ const prepareOutput = (
 
   return wire.head(output.address.id).pipe(
     Effect.catchTag("StreamNotFound", (cause) =>
-      outputOwner !== checkpointOwner(store)
+      outputOwner !== store.owner
         ? Effect.fail(cause)
         : beforeCreate.pipe(
             Effect.andThen(Streams.create(output.address)),
