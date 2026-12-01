@@ -1,4 +1,4 @@
-import { CommitBoundary, DurableState } from "@streamsy/core";
+import { StorageOwner, DurableState } from "@streamsy/core";
 import { DateTime, Effect } from "effect";
 import { FolderConflict } from "./domain.ts";
 import { applyChanges } from "./messages.ts";
@@ -24,7 +24,7 @@ export const registerFolder = Effect.fn("Folder.register")(function* <E = never,
   beforeAppend: Effect.Effect<void, E, R> = Effect.void,
 ) {
   const folders = yield* Folders;
-  const boundary = yield* CommitBoundary;
+  const boundary = yield* StorageOwner;
 
   return yield* boundary.withTransaction(
     Effect.gen(function* () {

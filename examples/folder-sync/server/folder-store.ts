@@ -1,4 +1,4 @@
-import { CommitBoundary, DurableState } from "@streamsy/core";
+import { StorageOwner, DurableState } from "@streamsy/core";
 import { CheckpointStore, Projection } from "@streamsy/projection";
 import { Context, DateTime, Effect, Layer, Option, Schema, Semaphore } from "effect";
 import { BlobStore } from "./blob-store.ts";
@@ -68,7 +68,7 @@ export const initialiseFolder = Effect.fn("Folder.initialise")(function* (folder
 const make = Effect.gen(function* () {
   const files = yield* Files;
   const folders = yield* Folders;
-  const boundary = yield* CommitBoundary;
+  const boundary = yield* StorageOwner;
   const blobs = yield* BlobStore;
   // The view reads the Files stream and the checkpoint at each call.
   const context = yield* Effect.context<CheckpointStore | Files>();
@@ -160,7 +160,7 @@ const make = Effect.gen(function* () {
     return yield* registerFolder(input, initialiseFolder(folderId)).pipe(
       Effect.provideService(Files, files),
       Effect.provideService(Folders, folders),
-      Effect.provideService(CommitBoundary, boundary),
+      Effect.provideService(StorageOwner, boundary),
     );
   });
 

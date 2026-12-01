@@ -1,6 +1,7 @@
 import type { DurableObjectState, WebSocket } from "@cloudflare/workers-types";
 import { Array, Effect, Option, PubSub, Schema, type Scope, Semaphore } from "effect";
-import { Storage } from "@streamsy/core";
+import { StorageOwner } from "@streamsy/core";
+import { ownerParts } from "@streamsy/core/internal";
 import {
   LIVE_SOCKET_PROTOCOL,
   LiveCloseCode,
@@ -215,8 +216,8 @@ export const makeLiveSockets = Effect.fn("LiveSocket.make")(function* (
   state: DurableObjectState,
   handler: (request: Request) => Promise<Response>,
   settings: Settings,
-): Effect.fn.Return<LiveSockets, never, Storage | Scope.Scope> {
-  const storage = yield* Storage;
+): Effect.fn.Return<LiveSockets, never, StorageOwner | Scope.Scope> {
+  const { storage } = ownerParts(yield* StorageOwner);
   const committed = yield* storage.committed;
   // Connects and pushes take turns, so a commit is either in a connect's
   // catch-up or pushed after the socket's offset is stored.

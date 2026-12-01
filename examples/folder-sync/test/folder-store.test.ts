@@ -1,6 +1,6 @@
 import { layer } from "@effect/vitest";
 import { expect, test } from "vitest";
-import { DurableState, CommitBoundary, StorageFault } from "@streamsy/core";
+import { DurableState, StorageOwner, StorageFault } from "@streamsy/core";
 import { CheckpointStore, Projection, ProjectionFault } from "@streamsy/projection";
 import { Array, Deferred, Effect, Layer, Option, Order } from "effect";
 import {
@@ -441,7 +441,7 @@ for (const [name, storage] of [
         const one = yield* body("one", "first");
         expect((yield* store.commit("rollback", "a", one)).version).toBe(1);
         const before = (yield* files.head({ folderId: "rollback" })).nextOffset;
-        const boundary = yield* CommitBoundary;
+        const boundary = yield* StorageOwner;
         yield* Effect.flip(
           boundary.withTransaction(
             store

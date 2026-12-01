@@ -19,8 +19,8 @@
 // it through Workspaces unchanged. The bench therefore uses numeric workspace ids.
 import { Array, Context, Effect, Layer, Predicate, Schema, type Scope, Stream } from "effect";
 import { SqlClient } from "effect/sql";
-import { DurableState, Streamsy, CommitBoundary } from "@streamsy/core";
-import { attachOwner, OwnerRecords, ownerOf } from "@streamsy/core/internal";
+import { DurableState, Streamsy, StorageOwner } from "@streamsy/core";
+import { decorateOwner, ownerParts } from "@streamsy/core/internal";
 import {
   CheckpointStore,
   Commit,
@@ -166,12 +166,15 @@ const mark = <A, E, R>(
     return Effect.tap(effect, (a) => Effect.sync(() => push(start, performance.now(), a)));
   });
 
-/** OwnerRecords with timing marks. Keeps the owner identity the checkpoint store checks. */
-const timedRecords = Layer.effect(
-  OwnerRecords,
-  Effect.map(Effect.service(OwnerRecords), (records) =>
-    attachOwner(
-      {
+/** The owner with timing marks on its records and on outer transactions. Keeps its id. */
+const timedOwner = Layer.effect(
+  StorageOwner,
+  Effect.map(Effect.service(StorageOwner), (owner) => {
+    const { records } = ownerParts(owner);
+    let depth = 0;
+
+    return decorateOwner(owner, {
+      records: {
         ...records,
         read: (key: string) =>
           mark(records.read(key), (start, end, value) =>
@@ -187,39 +190,23 @@ const timedRecords = Layer.effect(
             probe.records.push({ op: "write", start, end, bytes: encoded.length }),
           ),
       },
-      ownerOf(records),
-    ),
-  ),
-);
+      withTransaction: <A, E, R>(body: Effect.Effect<A, E, R>) =>
+        Effect.suspend(() => {
+          const outer = depth === 0;
+          const start = performance.now();
+          depth++;
 
-/** CommitBoundary with timing marks on outer transactions. */
-const timedBoundary = Layer.effect(
-  CommitBoundary,
-  Effect.map(Effect.service(CommitBoundary), (boundary) => {
-    let depth = 0;
+          return owner.withTransaction(body).pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                depth--;
 
-    return attachOwner(
-      {
-        ...boundary,
-        withTransaction: <A, E, R>(body: Effect.Effect<A, E, R>) =>
-          Effect.suspend(() => {
-            const outer = depth === 0;
-            const start = performance.now();
-            depth++;
-
-            return boundary.withTransaction(body).pipe(
-              Effect.ensuring(
-                Effect.sync(() => {
-                  depth--;
-
-                  if (outer) probe.transactions.push({ start, end: performance.now() });
-                }),
-              ),
-            );
-          }),
-      },
-      ownerOf(boundary),
-    );
+                if (outer) probe.transactions.push({ start, end: performance.now() });
+              }),
+            ),
+          );
+        }),
+    });
   }),
 );
 
@@ -281,7 +268,7 @@ export const startReadModelServer = Effect.fn("SyncBench.startServer")(function*
       ViewBackend.layerSql,
       StateTableBackend.layerSql,
     ).pipe(
-      Layer.provideMerge(Layer.mergeAll(timedRecords, timedBoundary)),
+      Layer.provideMerge(timedOwner),
       Layer.provideMerge(migrations),
       Layer.provideMerge(
         BunStorage.layer(group, { client: { filename: ":memory:" }, longPollTimeoutMs: 30_000 }),
@@ -294,7 +281,7 @@ export const startReadModelServer = Effect.fn("SyncBench.startServer")(function*
   const events = Context.get(context, Events);
   const rows = Context.get(context, Rows);
   const circuitOut: (typeof CircuitWorkspaces)["Service"] = aliasService(workspaces);
-  const boundary = Context.get(context, CommitBoundary);
+  const boundary = Context.get(context, StorageOwner);
 
   const run = <A, E, R>(stream: Stream.Stream<A, E, R>) =>
     stream.pipe(

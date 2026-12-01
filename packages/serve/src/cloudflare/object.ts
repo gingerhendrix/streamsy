@@ -2,7 +2,7 @@ import type { AlarmInvocationInfo, DurableObjectState, WebSocket } from "@cloudf
 import { DurableObject } from "cloudflare:workers";
 import { Context, Effect, Layer, ManagedRuntime, Option } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
-import type { Storage, StorageFault } from "@streamsy/core";
+import type { StorageFault, StorageOwner } from "@streamsy/core";
 import { LIVE_PING, LIVE_PONG, LiveCloseCode } from "@streamsy/core/http";
 import { alarmSlotLayer } from "./alarm.ts";
 import type { WakeupSource } from "./wakeup.ts";
@@ -19,11 +19,11 @@ import { acquireObject, providedApp, unavailable, type ObjectApp } from "./objec
 
 export interface ObjectConfiguration<Env, R = never, L = never> {
   readonly app: ObjectApp<R | L>;
-  readonly wakeups?: ReadonlyArray<WakeupSource<Storage | R | L>>;
+  readonly wakeups?: ReadonlyArray<WakeupSource<StorageOwner | R | L>>;
   readonly layer: (
     state: DurableObjectState,
     env: Env,
-  ) => Layer.Layer<Storage | R, StorageFault, L>;
+  ) => Layer.Layer<StorageOwner | R, StorageFault, L>;
   /**
    * Streams that live on other objects. Their services come from these links
    * and never from `layer`. An object whose `layer` also provides a linked

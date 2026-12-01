@@ -76,9 +76,9 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
       }),
     );
 
-    it.effect("the host runtime provides application storage services and no Storage", () =>
+    it.effect("the host runtime provides application storage services and no StorageOwner", () =>
       Effect.gen(function* () {
-        const { Storage } = yield* Effect.promise(() => import("@streamsy/core"));
+        const { StorageOwner } = yield* Effect.promise(() => import("@streamsy/core"));
 
         const { CheckpointStore, Transaction } = yield* Effect.promise(
           () => import("@streamsy/projection"),
@@ -88,7 +88,7 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
         yield* Effect.scoped(
           Effect.gen(function* () {
             const context = yield* Layer.build(hostLayer(sqliteStorage(":memory:")));
-            expect(Option.isNone(Context.getOption(context, Storage))).toBe(true);
+            expect(Option.isNone(Context.getOption(context, StorageOwner))).toBe(true);
             expect(Option.isSome(Context.getOption(context, CheckpointStore))).toBe(true);
             expect(Option.isSome(Context.getOption(context, Transaction))).toBe(true);
             expect(Option.isSome(Context.getOption(context, SqlClient.SqlClient))).toBe(true);

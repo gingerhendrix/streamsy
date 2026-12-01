@@ -1,13 +1,14 @@
 import { expect, it as baseIt, layer } from "@effect/vitest";
 import { Array, Deferred, Effect, Fiber, Layer, Logger, Stream } from "effect";
-import { Storage, StorageFault } from "@streamsy/core";
+import { StorageFault, StorageOwner } from "@streamsy/core";
+import { storageLayer, storageOf } from "../support/storage-owner.ts";
 import { AlarmSlot } from "../../src/cloudflare/alarm.ts";
 import { withMutationReconciliation } from "../../src/cloudflare/host-program.ts";
 import { makeWakeups } from "../../src/cloudflare/wakeup.ts";
 
 let failDeadline = false;
 
-const failingStorage = Storage.of({
+const failingStorage = storageOf({
   capabilities: { fork: "chain", atomicScope: "store", wake: "push", expiryIndex: "indexed" },
   record: () => Effect.succeedNone,
   messages: () => Effect.succeed([]),
@@ -95,7 +96,7 @@ baseIt.effect("a reconciliation failure after a mutation is logged", () =>
 
 layer(
   Layer.mergeAll(
-    Layer.succeed(Storage, failingStorage),
+    storageLayer(failingStorage),
     Layer.succeed(AlarmSlot, {
       current: Effect.succeedNone,
       arm: () => Effect.void,
@@ -106,7 +107,7 @@ layer(
   it.effect("an alarm isolates a deadline failure without platform retry", () =>
     Effect.gen(function* () {
       failDeadline = false;
-      const context = yield* Effect.context<Storage | AlarmSlot>();
+      const context = yield* Effect.context<StorageOwner | AlarmSlot>();
       const scheduler = yield* makeWakeups(context);
       failDeadline = true;
       yield* scheduler.alarm;

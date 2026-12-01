@@ -1,7 +1,8 @@
 // oxlint-disable effecttsgo/async-function, effecttsgo/global-fetch -- This is the real Bun/Web executable edge lifecycle test.
 import { expect, it, vi } from "vitest";
 import { Cause, Context, Deferred, Duration, Effect, Exit, Layer, Stream } from "effect";
-import { Storage, MemoryStorage } from "@streamsy/core";
+import { MemoryStorage, StorageOwner } from "@streamsy/core";
+import { decorateOwner, ownerParts } from "@streamsy/core/internal";
 import { Protocol, StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import { memoryLayer, parkableLayer } from "./support/parkable.ts";
 import { testHost, type TestHostOptions } from "./support/scoped-host.ts";
@@ -59,35 +60,38 @@ for (const shutdown of ["abort", "stop", "long-poll-abort"] as const) {
     let ownerClosed = false;
 
     const observedStorage = Layer.effect(
-      Storage,
+      StorageOwner,
       Effect.gen(function* () {
-        const storage = yield* Storage;
+        const owner = yield* StorageOwner;
+        const { storage } = ownerParts(owner);
         yield* Effect.addFinalizer(() =>
           Effect.sync(() => {
             ownerClosed = true;
           }),
         );
 
-        return Storage.of({
-          ...storage,
-          changes: (id) =>
-            Stream.unwrap(
-              Effect.gen(function* () {
-                yield* Effect.acquireRelease(
-                  Effect.sync(() => {
-                    subscribers++;
-                  }),
-                  () =>
+        return decorateOwner(owner, {
+          storage: {
+            ...storage,
+            changes: (id) =>
+              Stream.unwrap(
+                Effect.gen(function* () {
+                  yield* Effect.acquireRelease(
                     Effect.sync(() => {
-                      subscribers--;
-                    }).pipe(Effect.andThen(Deferred.succeed(released, undefined))),
-                );
+                      subscribers++;
+                    }),
+                    () =>
+                      Effect.sync(() => {
+                        subscribers--;
+                      }).pipe(Effect.andThen(Deferred.succeed(released, undefined))),
+                  );
 
-                return storage
-                  .changes(id)
-                  .pipe(Stream.tap(() => Deferred.succeed(subscribed, undefined)));
-              }),
-            ),
+                  return storage
+                    .changes(id)
+                    .pipe(Stream.tap(() => Deferred.succeed(subscribed, undefined)));
+                }),
+              ),
+          },
         });
       }),
     ).pipe(Layer.provide(MemoryStorage.layerProtocol()));

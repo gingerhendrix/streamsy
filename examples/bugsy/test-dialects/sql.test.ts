@@ -13,19 +13,8 @@ import { MysqlClient } from "@effect/sql-mysql2";
 import { PgClient } from "@effect/sql-pg";
 import { DurableState, ZERO_OFFSET } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
-import { SqlStorage } from "@streamsy/storage";
-import {
-  Array,
-  Config,
-  Context,
-  Effect,
-  Layer,
-  Option,
-  Random,
-  Redacted,
-  type Scope,
-} from "effect";
-import type { Reactivity } from "effect/reactivity";
+import { Array, Config, Effect, Layer, Option, Random, Redacted, type Scope } from "effect";
+import { Reactivity } from "effect/reactivity";
 import { SqlClient, type SqlError } from "effect/sql";
 import type { IssueEvent, IssueLabelEvent, IssueStatus } from "../domain/issue.ts";
 import {
@@ -73,10 +62,9 @@ const freshDatabase = (dialect: ServerDialect, baseUrl: string) =>
   Effect.gen(function* () {
     const name = `streamsy_tracker_${yield* Random.nextIntBetween(0, 2 ** 31)}`;
 
-    const admin = Context.get(
-      yield* Layer.build(SqlStorage.clientLayer(dialect.client(baseUrl))),
-      SqlClient.SqlClient,
-    );
+    const admin = yield* dialect
+      .client(baseUrl)
+      .pipe(Effect.provideServiceEffect(Reactivity.Reactivity, Reactivity.make));
 
     yield* Effect.acquireRelease(admin.unsafe(`CREATE DATABASE ${name}`), () =>
       admin.unsafe(dialect.drop(name)).pipe(Effect.ignore),

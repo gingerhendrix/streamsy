@@ -8,7 +8,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { Client } from "pg";
 import { PgClient } from "@effect/sql-pg";
-import { DurableState, StreamAddress, Streamsy, type Storage } from "@streamsy/core";
+import { DurableState, StreamAddress, Streamsy, type StorageOwner } from "@streamsy/core";
 import { Protocol, Streams } from "@streamsy/core/protocol";
 import { BunStorage } from "@streamsy/storage/bun";
 import {
@@ -176,7 +176,7 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
       );
     };
 
-  type Runtime = ManagedRuntime.ManagedRuntime<PostgresCdc.Service | Slots | Storage, never>;
+  type Runtime = ManagedRuntime.ManagedRuntime<PostgresCdc.Service | Slots | StorageOwner, never>;
 
   const start = (filename: string, settings: Start = {}) => {
     const limit =

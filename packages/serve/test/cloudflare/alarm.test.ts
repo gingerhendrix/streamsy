@@ -1,13 +1,14 @@
 import { expect, layer } from "@effect/vitest";
 import { Array, Clock, Context, Effect, Layer, Option, Schedule, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import { Storage, StorageFault, StreamId } from "@streamsy/core";
+import { StorageFault, StorageOwner, StreamId } from "@streamsy/core";
+import { storageLayer, storageOf } from "../support/storage-owner.ts";
 import { AlarmSlot } from "../../src/cloudflare/alarm.ts";
 
 import { makeWakeups, Wakeups, type WakeupHost } from "../../src/cloudflare/wakeup.ts";
 
 const fakeStorage = (next: Option.Option<{ readonly at: number; readonly streamId: string }>) =>
-  Storage.of({
+  storageOf({
     capabilities: { fork: "chain", atomicScope: "store", wake: "push", expiryIndex: "indexed" },
     record: () => Effect.succeedNone,
     messages: () => Effect.succeed([]),
@@ -36,7 +37,7 @@ for (const [index, [next, current, expected]] of cases.entries()) {
   const actions: Array<string | number> = [];
   layer(
     Layer.mergeAll(
-      Layer.succeed(Storage, fakeStorage(next)),
+      storageLayer(fakeStorage(next)),
       Layer.succeed(AlarmSlot, {
         current: Effect.succeed(current),
         arm: (at) => Effect.sync(() => actions.push(at)),
@@ -46,7 +47,7 @@ for (const [index, [next, current, expected]] of cases.entries()) {
   )((it) => {
     it.effect(`reconcileAlarm follows the indexed deadline table (row ${index})`, () =>
       Effect.gen(function* () {
-        const context = yield* Effect.context<Storage | AlarmSlot>();
+        const context = yield* Effect.context<StorageOwner | AlarmSlot>();
         yield* makeWakeups(context);
       }).pipe(
         Effect.andThen(() =>
@@ -61,7 +62,7 @@ for (const [index, [next, current, expected]] of cases.entries()) {
 
 layer(
   Layer.mergeAll(
-    Layer.succeed(Storage, fakeStorage(Option.none())),
+    storageLayer(fakeStorage(Option.none())),
     Layer.succeed(AlarmSlot, {
       current: Effect.succeedNone,
       arm: () => Effect.void,
@@ -74,7 +75,7 @@ layer(
     () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(0);
-        const context = yield* Effect.context<Storage | AlarmSlot>();
+        const context = yield* Effect.context<StorageOwner | AlarmSlot>();
         let host: WakeupHost | undefined;
         let armed = Option.none<number>();
         let requested = false;
@@ -130,7 +131,7 @@ layer(
 
   it.effect("status reports each wakeup's deferred count, 0 when it has none", () =>
     Effect.gen(function* () {
-      const context = yield* Effect.context<Storage | AlarmSlot>();
+      const context = yield* Effect.context<StorageOwner | AlarmSlot>();
 
       const { context: object } = yield* makeWakeups(context, [
         {
@@ -154,7 +155,7 @@ layer(
 
   it.effect("bind runs once and reconcile inside a wakeup run does not deadlock", () =>
     Effect.gen(function* () {
-      const context = yield* Effect.context<Storage | AlarmSlot>();
+      const context = yield* Effect.context<StorageOwner | AlarmSlot>();
       let host: WakeupHost | undefined;
       let binds = 0;
       let pending = true;
@@ -190,7 +191,7 @@ layer(
 
   it.effect("bound state exposes storage backoff and retry clears it", () =>
     Effect.gen(function* () {
-      const context = yield* Effect.context<Storage | AlarmSlot>();
+      const context = yield* Effect.context<StorageOwner | AlarmSlot>();
       let host: WakeupHost | undefined;
 
       const scheduler = yield* makeWakeups(context, [
@@ -224,7 +225,7 @@ layer(
 
   it.effect("host retry clears application backoff and reconcile arms immediate pending work", () =>
     Effect.gen(function* () {
-      const context = yield* Effect.context<Storage | AlarmSlot>();
+      const context = yield* Effect.context<StorageOwner | AlarmSlot>();
       let host: WakeupHost | undefined;
 
       const scheduler = yield* makeWakeups(context, [
@@ -256,7 +257,7 @@ layer(
 
   it.effect("host retry clears a deadline-read floor without resetting the policy", () =>
     Effect.gen(function* () {
-      const context = yield* Effect.context<Storage | AlarmSlot>();
+      const context = yield* Effect.context<StorageOwner | AlarmSlot>();
       let host: WakeupHost | undefined;
       yield* makeWakeups(context, [
         {
@@ -284,7 +285,7 @@ layer(
 
   it.effect("changed runs after a run or failed deadline read updates retry state", () =>
     Effect.gen(function* () {
-      const context = yield* Effect.context<Storage | AlarmSlot>();
+      const context = yield* Effect.context<StorageOwner | AlarmSlot>();
       const observed: Array<string> = [];
 
       const scheduler = yield* makeWakeups(context, [
@@ -322,7 +323,7 @@ layer(
 
   it.effect("changed sees the updated retry state and a broken observer does not stop peers", () =>
     Effect.gen(function* () {
-      const context = yield* Effect.context<Storage | AlarmSlot>();
+      const context = yield* Effect.context<StorageOwner | AlarmSlot>();
       let host: WakeupHost | undefined;
       let observed = 0;
       let peerRan = false;

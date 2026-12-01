@@ -1,4 +1,4 @@
-import type { Storage, StorageFault } from "@streamsy/core";
+import type { StorageFault, StorageOwner } from "@streamsy/core";
 import {
   acquireObject,
   providedApp,
@@ -115,8 +115,8 @@ export type ObjectHandlers = {
 
 export function objectHandlers<R = never, L = never>(options: {
   readonly app: ObjectApp<R | L>;
-  readonly layer: Layer.Layer<Storage | AlarmSlot | R, StorageFault, L>;
-  readonly wakeups?: ReadonlyArray<WakeupSource<Storage | R | L>>;
+  readonly layer: Layer.Layer<StorageOwner | AlarmSlot | R, StorageFault, L>;
+  readonly wakeups?: ReadonlyArray<WakeupSource<StorageOwner | R | L>>;
   /** Streams that live on other objects, through `link.client(objectFetch(binding))`. */
   readonly links?: ReadonlyArray<LinkClient<L>>;
 }): Effect.Effect<ObjectHandlers, never, Scope.Scope> {

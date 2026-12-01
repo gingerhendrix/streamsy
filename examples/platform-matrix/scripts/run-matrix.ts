@@ -26,13 +26,11 @@ import { stripVTControlCharacters } from "node:util";
 import { BunRuntime, BunServices } from "@effect/platform-bun";
 import { MysqlClient } from "@effect/sql-mysql2";
 import { PgClient } from "@effect/sql-pg";
-import { SqlStorage } from "@streamsy/storage";
 import {
   Array,
   Cause,
   Config,
   Console,
-  Context,
   DateTime,
   Effect,
   Exit,
@@ -49,7 +47,7 @@ import {
 } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import type { Reactivity } from "effect/reactivity";
+import { Reactivity } from "effect/reactivity";
 import { SqlClient, type SqlError } from "effect/sql";
 
 /** The backends of the plan, in table order. */
@@ -244,8 +242,8 @@ const connect = (dialect: Dialect, url: Redacted.Redacted) =>
   Effect.gen(function* () {
     const shown = redactUrl(Redacted.value(url));
 
-    const admin = yield* Layer.build(SqlStorage.clientLayer(dialect.client(url))).pipe(
-      Effect.map(Context.get(SqlClient.SqlClient)),
+    const admin = yield* dialect.client(url).pipe(
+      Effect.provideServiceEffect(Reactivity.Reactivity, Reactivity.make),
       Effect.tap((sql) => sql.unsafe("SELECT 1")),
       Effect.mapError(
         (error) =>

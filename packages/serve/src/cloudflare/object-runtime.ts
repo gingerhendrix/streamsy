@@ -5,13 +5,13 @@ import {
   HttpServerResponse,
   type HttpServerRespondable,
 } from "effect/http";
-import { Http, type Storage, type StorageFault } from "@streamsy/core";
+import { Http, type StorageFault, type StorageOwner } from "@streamsy/core";
 import { AlarmSlot } from "./alarm.ts";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- This private composition root acquires the scheduler with the object context before compiling either host.
 import { Wakeups, RequestTouch, makeWakeups, type WakeupSource } from "./wakeup.ts";
 import { withMutationReconciliation } from "./host-program.ts";
 
-export type ObjectServices<R = never> = Storage | Wakeups | R;
+export type ObjectServices<R = never> = StorageOwner | Wakeups | R;
 
 export type ObjectApp<R = never> = Layer.Layer<
   never,
@@ -66,12 +66,12 @@ export const unavailable = () =>
 
 /** One lazy successful acquisition per object owner. Failed attempts close before retry. */
 export function acquireObject<A, R>(
-  layer: Layer.Layer<Storage | AlarmSlot | R, StorageFault>,
+  layer: Layer.Layer<StorageOwner | AlarmSlot | R, StorageFault>,
   compile: (
     context: Context.Context<ObjectServices<R>>,
     alarm: Effect.Effect<void>,
   ) => Effect.Effect<A, never, Scope.Scope>,
-  wakeups?: ReadonlyArray<WakeupSource<Storage | R>>,
+  wakeups?: ReadonlyArray<WakeupSource<StorageOwner | R>>,
 ): Effect.Effect<Effect.Effect<A, StorageFault>, never, Scope.Scope> {
   return Effect.gen(function* () {
     const owner = yield* Scope.Scope;

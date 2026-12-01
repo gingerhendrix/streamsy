@@ -85,9 +85,9 @@ const define = <A>(definition: Definition<A>) =>
     });
   });
 
-/** Root storage over one SQL client, through the public `clientLayer`. */
+/** Root storage over one SQL client, through the public `client` option. */
 const sqlLayer = (client: MakeClient, options: { readonly longPollTimeoutMs?: number }) =>
-  SqlStorage.layer(streams, options).pipe(Layer.provide(SqlStorage.clientLayer(client)));
+  SqlStorage.layer(streams, { ...options, client });
 
 const definitions = (drivers: Drivers) => [
   define({

@@ -7,7 +7,8 @@ import type {
   DurableObjectState,
 } from "@cloudflare/workers-types";
 import { Context, Effect, Layer, Option, Schema } from "effect";
-import { Storage, StorageFault, StreamId } from "@streamsy/core";
+import { StorageFault, StorageOwner, StreamId } from "@streamsy/core";
+import { decorateOwner, ownerParts } from "@streamsy/core/internal";
 import { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import { Serve } from "@streamsy/serve";
 import { StreamsyObject, Wakeup, router } from "@streamsy/serve/cloudflare";
@@ -65,7 +66,7 @@ const probeFor = (state: DurableObjectState): ProbeState => {
 
 const probeLayer = (
   state: DurableObjectState,
-): Layer.Layer<StreamsReader | StreamsWriter | Storage, StorageFault> => {
+): Layer.Layer<StreamsReader | StreamsWriter | StorageOwner, StorageFault> => {
   const probe = probeFor(state);
   probe.layerAcquisitions += 1;
   probe.migrationAttempts += 1;
@@ -113,25 +114,28 @@ const probeLayer = (
 
   const observed = Layer.effectContext(
     Effect.gen(function* () {
-      const storage = yield* Storage;
+      const owner = yield* StorageOwner;
+      const { storage } = ownerParts(owner);
       const reader = yield* StreamsReader;
       const writer = yield* StreamsWriter;
 
-      const observedStorage = Storage.of({
-        ...storage,
-        nextExpiry: Effect.suspend(() => {
-          if (failExpiryWhile() || failNextExpiry()) {
-            return Effect.fail(
-              new StorageFault({
-                operation: "fixture.nextExpiry",
-                message: "fixture expiry failure",
-                isRetryable: true,
-              }),
-            );
-          }
+      const observedOwner = decorateOwner(owner, {
+        storage: {
+          ...storage,
+          nextExpiry: Effect.suspend(() => {
+            if (failExpiryWhile() || failNextExpiry()) {
+              return Effect.fail(
+                new StorageFault({
+                  operation: "fixture.nextExpiry",
+                  message: "fixture expiry failure",
+                  isRetryable: true,
+                }),
+              );
+            }
 
-          return storage.nextExpiry;
-        }),
+            return storage.nextExpiry;
+          }),
+        },
       });
 
       const observedReader = StreamsReader.of({
@@ -146,7 +150,7 @@ const probeLayer = (
 
       return Context.make(StreamsReader, observedReader).pipe(
         Context.add(StreamsWriter, writer),
-        Context.add(Storage, observedStorage),
+        Context.add(StorageOwner, observedOwner),
       );
     }),
   );
@@ -167,11 +171,11 @@ class ProbeObject extends StreamsyObject.make<Env, StreamsReader | StreamsWriter
   ),
   layer: probeLayer,
   wakeups: [
-    Wakeup.make<Storage | StreamsWriter>({
+    Wakeup.make<StorageOwner | StreamsWriter>({
       name: "test/app-work",
-      next: Storage.use((storage) => storage.record(StreamId.make("app-work"))).pipe(
-        Effect.map(Option.map(() => 0)),
-      ),
+      next: StorageOwner.use((owner) =>
+        ownerParts(owner).storage.record(StreamId.make("app-work")),
+      ).pipe(Effect.map(Option.map(() => 0))),
       run: StreamsWriter.use((writer) => writer.remove(StreamId.make("app-work"))),
     }),
   ],

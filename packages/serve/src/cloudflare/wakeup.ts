@@ -14,7 +14,8 @@ import {
   type Scope,
   Semaphore,
 } from "effect";
-import { Storage, type StorageFault } from "@streamsy/core";
+import { type StorageFault, StorageOwner } from "@streamsy/core";
+import { ownerParts } from "@streamsy/core/internal";
 import { Protocol } from "@streamsy/core/protocol";
 import { AlarmSlot } from "./alarm.ts";
 
@@ -130,9 +131,9 @@ export const RequestTouch = Context.Reference<{ touched: boolean } | undefined>(
   { defaultValue: () => undefined },
 );
 
-export const expiry: Wakeup<Storage> = Wakeup.make({
+export const expiry: Wakeup<StorageOwner> = Wakeup.make({
   name: "streamsy/expiry",
-  next: Storage.use((storage) => storage.nextExpiry).pipe(
+  next: StorageOwner.use((owner) => ownerParts(owner).storage.nextExpiry).pipe(
     Effect.map(Option.map((deadline) => deadline.at)),
   ),
   run: Protocol.expireDue().pipe(Effect.asVoid),
@@ -143,8 +144,8 @@ const deadlineRetryable = (cause: Cause.Cause<StorageFault>) =>
 
 /** Internal object owner. Its context closes over the same services as fetch. */
 export const makeWakeups = <R>(
-  context: Context.Context<Storage | AlarmSlot | R>,
-  definitions: ReadonlyArray<WakeupSource<Storage | R>> = [],
+  context: Context.Context<StorageOwner | AlarmSlot | R>,
+  definitions: ReadonlyArray<WakeupSource<StorageOwner | R>> = [],
 ) =>
   Effect.gen(function* () {
     const acquired = yield* Effect.forEach(definitions, (definition) =>

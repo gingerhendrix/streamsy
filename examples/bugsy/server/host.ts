@@ -15,7 +15,7 @@ export const streams = Streamsy.group(...Record.values(routes), ...outputStreams
 /** Root Streamsy storage for `streams` over a SQL client: Postgres, MySQL or SQLite. */
 export const sqlStorage = <E>(
   makeClient: Effect.Effect<SqlClient.SqlClient, E, Scope.Scope | Reactivity.Reactivity>,
-) => SqlStorage.layer(streams).pipe(Layer.provideMerge(SqlStorage.clientLayer(makeClient)));
+) => SqlStorage.layer(streams, { client: makeClient });
 
 /** The storage services the host needs, as `sqlStorage` and `sqliteStorage` give them. */
 export type HostStorage = Layer.Success<ReturnType<typeof sqlStorage>>;
