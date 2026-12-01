@@ -18,5 +18,4 @@ export class Fired extends Streamsy.json<Fired>()("Timers/Fired", "timer-fired",
 export class TimerFrontier extends Streamsy.frontierStream<TimerFrontier>()(
   "Timers/TimerFrontier",
   "timer-accepted",
-  {},
 ) {}

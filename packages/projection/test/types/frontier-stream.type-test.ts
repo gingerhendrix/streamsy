@@ -76,7 +76,6 @@ Projection.fold({
 class FixedFrontier extends Streamsy.frontierStream<FixedFrontier>()(
   "AcceptedTypes/FixedFrontier",
   "fixed-wake",
-  {},
 ) {}
 
 export const fixedFrontier: FrontierStream<{}> = FixedFrontier;

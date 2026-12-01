@@ -22,7 +22,6 @@ export class Files extends Streamsy.state<Files>()("FolderSync/Files", "folders/
 export class FolderFrontier extends Streamsy.frontierStream<FolderFrontier>()(
   "FolderSync/FolderFrontier",
   "wake",
-  {},
 ) {}
 
 export type FileChange = DurableState.CollectionsChange<typeof Files.collections>;

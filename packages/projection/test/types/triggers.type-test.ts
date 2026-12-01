@@ -7,13 +7,9 @@ class Source extends Streamsy.json<Source>()("TriggerTypes/Source", "trigger-typ
   schema: Schema.String,
 }) {}
 
-class Trigger extends Streamsy.frontierStream<Trigger>()(
-  "TriggerTypes/Trigger",
-  "trigger-wake",
-  {},
-) {}
+class Trigger extends Streamsy.frontierStream<Trigger>()("TriggerTypes/Trigger", "trigger-wake") {}
 
-class Other extends Streamsy.frontierStream<Other>()("TriggerTypes/Other", "trigger-other", {}) {}
+class Other extends Streamsy.frontierStream<Other>()("TriggerTypes/Other", "trigger-other") {}
 
 const declaration = Projection.process({
   id: "trigger-types",

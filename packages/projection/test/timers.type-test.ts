@@ -9,7 +9,6 @@ class Input extends Streamsy.json<Input>()("TimerTypes/Input", "timer-types", {
 class Accepted extends Streamsy.frontierStream<Accepted>()(
   "TimerTypes/Accepted",
   "timer-accepted",
-  {},
 ) {}
 
 const definition = {

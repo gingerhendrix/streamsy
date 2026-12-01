@@ -28,12 +28,11 @@ class Files extends Streamsy.json<Files>()("Stops/Files", "files/:id", {
   schema: Schema.String,
 }) {}
 
-class Frontier extends Streamsy.frontierStream<Frontier>()("Stops/Frontier", "wake", {}) {}
+class Frontier extends Streamsy.frontierStream<Frontier>()("Stops/Frontier", "wake") {}
 
 class OtherFrontier extends Streamsy.frontierStream<OtherFrontier>()(
   "Stops/OtherFrontier",
   "other-wake",
-  {},
 ) {}
 
 const group = Streamsy.group(Files, Frontier, OtherFrontier);

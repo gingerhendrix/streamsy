@@ -38,7 +38,7 @@ class Source extends Streamsy.json<Source>()("Family/Source", "family/:id", {
   schema: Schema.String,
 }) {}
 
-class Frontier extends Streamsy.frontierStream<Frontier>()("Family/Frontier", "family-wake", {}) {}
+class Frontier extends Streamsy.frontierStream<Frontier>()("Family/Frontier", "family-wake") {}
 
 const local = memoryHost();
 

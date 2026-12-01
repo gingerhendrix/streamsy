@@ -10,7 +10,6 @@ const row = { schema: Schema.Struct({ id: Schema.String }), key: "id" } as const
 class Progress extends Streamsy.frontierStream<Progress>()(
   "FrontierOption/Progress",
   "option/progress",
-  {},
 ) {}
 
 class Rows extends Streamsy.state<Rows>()("FrontierOption/Rows", "option/rows", {

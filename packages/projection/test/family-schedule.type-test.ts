@@ -10,7 +10,6 @@ class Source extends Streamsy.json<Source>()("FamilyTypes/Source", "family-types
 class Frontier extends Streamsy.frontierStream<Frontier>()(
   "FamilyTypes/Frontier",
   "family-types-wake",
-  {},
 ) {}
 
 const declaration = Projection.process({

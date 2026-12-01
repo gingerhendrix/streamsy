@@ -45,6 +45,12 @@ export const FrontierMessage: Schema.Codec<
   DurableState.controlCodec,
 ]);
 
+/** The options of `frontierStream`. A singleton template needs no options, so the argument is optional. */
+export type FrontierStreamOptions<Template extends string, C extends Route.ParamCodecs> =
+  Route.IsSingleton<Template> extends true
+    ? [options?: Route.ParamsOption<Template, C>]
+    : [options: Route.ParamsOption<Template, C>];
+
 /**
  * Declare a frontier stream: a State stream of `Frontier` rows at a template.
  *
@@ -54,7 +60,8 @@ export const FrontierMessage: Schema.Codec<
  * }) {}
  * ```
  *
- * A template without `:name` declares a singleton frontier stream and may omit `params`.
+ * A template without `:name` declares a singleton frontier stream and may omit `params`,
+ * and so the whole options argument: `Streamsy.frontierStream<Wake>()("App/Wake", "wake")`.
  * The declaration names no sources. A `Projection.frontier` binding links one
  * source stream to one frontier stream, with params of its own.
  */
@@ -63,10 +70,13 @@ export const frontierStream =
   <const Name extends string, const Template extends string, C extends Route.ParamCodecs = {}>(
     name: Name,
     template: Template,
-    options: Route.ParamsOption<Template, C>,
+    ...[options]: FrontierStreamOptions<Template, C>
   ) =>
     state<Self>()<Name, Template, C, FrontierStreamCollections>(name, template, {
-      ...options,
+      // SAFETY: the argument tuple allows an omitted options argument only for a singleton
+      // template, where `params` is optional and `state` reads a missing record as `{}`.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The invariant is stated in the comment above.
+      ...(options as Route.ParamsOption<Template, C>),
       collections: frontierStreamCollections,
     });
 

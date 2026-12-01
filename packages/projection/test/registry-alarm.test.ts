@@ -29,7 +29,6 @@ class Source extends Streamsy.json<Source>()("RegistryAlarm/Source", "source/:id
 class FamilyFrontier extends Streamsy.frontierStream<FamilyFrontier>()(
   "RegistryAlarm/FamilyFrontier",
   "family-wake",
-  {},
 ) {}
 
 const local = memoryHost({ readLimit: 1 });

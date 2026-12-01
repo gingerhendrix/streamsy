@@ -36,18 +36,16 @@ class Source extends Streamsy.json<Source>()("RemoteTriggers/Source", "source/:i
   schema: Schema.String,
 }) {}
 
-class Frontier extends Streamsy.frontierStream<Frontier>()("RemoteTriggers/Frontier", "wake", {}) {}
+class Frontier extends Streamsy.frontierStream<Frontier>()("RemoteTriggers/Frontier", "wake") {}
 
 class OtherFrontier extends Streamsy.frontierStream<OtherFrontier>()(
   "RemoteTriggers/OtherFrontier",
   "other-wake",
-  {},
 ) {}
 
 class LocalFrontier extends Streamsy.frontierStream<LocalFrontier>()(
   "RemoteTriggers/LocalFrontier",
   "local-wake",
-  {},
 ) {}
 
 const remote = MemoryStorage.layerProtocol({ readLimit: 1 });

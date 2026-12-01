@@ -31,11 +31,19 @@ class TypedBlob extends Streamsy.bytes<TypedBlob>()("Singleton/TypedBlob", "type
   contentType: "text/plain",
 }) {}
 
-class Frontiers extends Streamsy.frontierStream<Frontiers>()(
-  "Singleton/Frontiers",
-  "frontiers",
+class Frontiers extends Streamsy.frontierStream<Frontiers>()("Singleton/Frontiers", "frontiers") {}
+
+// An empty options argument stays legal on a singleton frontier stream.
+class EmptyFrontiers extends Streamsy.frontierStream<EmptyFrontiers>()(
+  "Singleton/EmptyFrontiers",
+  "empty-frontiers",
   {},
 ) {}
+
+export const emptyFrontiers = EmptyFrontiers.singleton;
+
+// @ts-expect-error a frontier stream with params needs its options
+Streamsy.frontierStream<Frontiers>()("Singleton/UserFrontiers", "frontiers/:user");
 
 // `params: {}` stays legal.
 class Legacy extends Streamsy.json<Legacy>()("Singleton/Legacy", "legacy", {

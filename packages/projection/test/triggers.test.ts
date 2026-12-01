@@ -32,12 +32,11 @@ class Files extends Streamsy.json<Files>()("Triggers/Files", "folders/:folderId/
   schema: Schema.String,
 }) {}
 
-class Frontier extends Streamsy.frontierStream<Frontier>()("Triggers/Frontier", "wake", {}) {}
+class Frontier extends Streamsy.frontierStream<Frontier>()("Triggers/Frontier", "wake") {}
 
 class OtherFrontier extends Streamsy.frontierStream<OtherFrontier>()(
   "Triggers/OtherFrontier",
   "other-wake",
-  {},
 ) {}
 
 const group = Streamsy.group(Files, Frontier, OtherFrontier);

@@ -18,7 +18,7 @@ class Files extends Streamsy.json<Files>()("Durable/Files", "folders/:folderId/f
   schema: Schema.String,
 }) {}
 
-class Frontier extends Streamsy.frontierStream<Frontier>()("Durable/Frontier", "wake", {}) {}
+class Frontier extends Streamsy.frontierStream<Frontier>()("Durable/Frontier", "wake") {}
 
 const filesFrontier = Projection.frontier({
   id: "durable-files-wake",

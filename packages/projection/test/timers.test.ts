@@ -21,11 +21,7 @@ class Input extends Streamsy.json<Input>()("timers/Input", "timers/input", {
   schema: Schema.Finite,
 }) {}
 
-class Accepted extends Streamsy.frontierStream<Accepted>()(
-  "timers/Accepted",
-  "timers/accepted",
-  {},
-) {}
+class Accepted extends Streamsy.frontierStream<Accepted>()("timers/Accepted", "timers/accepted") {}
 
 const definition = { id: "timer", params: {}, inputs: { input: Input } };
 

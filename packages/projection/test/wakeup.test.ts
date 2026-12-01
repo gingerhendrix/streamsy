@@ -154,7 +154,6 @@ layer(host())((it) => {
 class RemoteFrontier extends Streamsy.frontierStream<RemoteFrontier>()(
   "Wakeup/RemoteFrontier",
   "remote-wake",
-  {},
 ) {}
 
 layer(

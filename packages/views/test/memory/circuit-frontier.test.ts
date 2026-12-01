@@ -347,7 +347,6 @@ it.live("keeps ordinary circuit output and the relation plan hash when the optio
 class Progress extends Streamsy.frontierStream<Progress>()(
   "Views/FrontierProgress",
   "views/frontier/progress",
-  {},
 ) {}
 
 const value = (stream: string, at: string) => ({

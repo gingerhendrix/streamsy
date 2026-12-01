@@ -13,7 +13,7 @@ class Files extends Streamsy.json<Files>()("Attach/Files", "folders/:folderId/fi
   schema: Schema.String,
 }) {}
 
-class Frontier extends Streamsy.frontierStream<Frontier>()("Attach/Frontier", "wake", {}) {}
+class Frontier extends Streamsy.frontierStream<Frontier>()("Attach/Frontier", "wake") {}
 
 class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
   "Attach/UserFrontier",

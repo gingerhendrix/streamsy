@@ -31,6 +31,7 @@ export {
   frontierStreamCollections,
   type FrontierBatch,
   type FrontierStreamCollections,
+  type FrontierStreamOptions,
   type FrontierEvent,
   FrontierItem,
   type FollowFrontierOptions,

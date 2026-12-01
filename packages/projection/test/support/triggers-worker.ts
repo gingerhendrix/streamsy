@@ -18,7 +18,7 @@ class Files extends Streamsy.json<Files>()("TriggersWorker/Files", "files/:folde
   schema: Schema.String,
 }) {}
 
-class Frontier extends Streamsy.frontierStream<Frontier>()("TriggersWorker/Frontier", "wake", {}) {}
+class Frontier extends Streamsy.frontierStream<Frontier>()("TriggersWorker/Frontier", "wake") {}
 
 const indexed = (id: string) =>
   Projection.process({
