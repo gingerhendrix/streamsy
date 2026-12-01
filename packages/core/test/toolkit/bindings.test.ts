@@ -70,6 +70,7 @@ for (const familyFirst of [true, false]) {
           yield* drafts.at({ user: "ann" }).create();
           yield* drafts.at({ user: "ann" }).append(["draft"]);
           const any = yield* Streamsy.Wildcard;
+
           const batches = yield* Stream.runCollect(
             any.at({ id: Drafts.at({ user: "ann" }).id }).read(),
           );

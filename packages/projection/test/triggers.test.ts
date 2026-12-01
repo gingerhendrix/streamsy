@@ -48,10 +48,9 @@ const key = (folderId: string) => JSON.stringify({ folderId });
 
 const request = (folderId: string, wake: typeof Frontier | typeof OtherFrontier = Frontier) =>
   Effect.flatMap(
-    Effect.service<Frontier | OtherFrontier, Streamsy.Api<{}, Streamsy.FrontierEvent>>(wake),
+    Effect.service<Frontier | OtherFrontier, Streamsy.StreamHandle<Streamsy.FrontierEvent>>(wake),
     (service) =>
       service.append(
-        {},
         DurableState.changes(wake.address({}), [
           DurableState.upsert("stream", {
             stream: Files.at({ folderId }).id,

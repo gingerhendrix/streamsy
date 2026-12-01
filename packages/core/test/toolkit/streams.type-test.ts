@@ -14,12 +14,7 @@ import type {
 } from "../../src/protocol/errors.ts";
 import type { StreamsReader, StreamsWriter } from "../../src/protocol/tags.ts";
 import type { AppendCallOptions } from "../../src/protocol/options.ts";
-import type {
-  DecodeFault,
-  EncodeFault,
-  InvalidStreamParams,
-  StreamsFault,
-} from "../../src/fault.ts";
+import type { DecodeFault, EncodeFault, StreamsFault } from "../../src/fault.ts";
 
 type Equal<A, B> =
   // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- Universal quantification checks equality in both directions, including unions.
@@ -117,13 +112,10 @@ export const service = Effect.gen(function* () {
   void validationError;
   const appended = events.append([item], { expectedOffset: Offset.make("0") });
 
-  const conditionalService: Equal<
-    ErrorOf<typeof appended>,
-    Base | OffsetMismatch | InvalidStreamParams
-  > = true;
+  const conditionalService: Equal<ErrorOf<typeof appended>, Base | OffsetMismatch> = true;
 
-  // @ts-expect-error the service append needs items too
-  const empty = events.append({}, []);
+  // @ts-expect-error the service append needs items
+  const empty = events.append();
 
   const folded = yield* events.fold(
     () => 0,
@@ -193,13 +185,7 @@ export const serviceDecide = Effect.gen(function* () {
     typeof result,
     Effect.Effect<
       Streams.Decided<number>,
-      | OffsetMismatch
-      | AppendBaseError
-      | ReadError
-      | StreamsFault
-      | EncodeFault
-      | DecodeFault
-      | InvalidStreamParams
+      OffsetMismatch | AppendBaseError | ReadError | StreamsFault | EncodeFault | DecodeFault
     >
   > = true;
 

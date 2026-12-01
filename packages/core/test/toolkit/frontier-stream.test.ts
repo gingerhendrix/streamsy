@@ -1,6 +1,18 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- Standalone live tests provide their own storage at the test entry point. */
 import { expect, it as baseIt, layer } from "@effect/vitest";
-import { Array, Context, Effect, Fiber, Layer, Option, Record, Schema, Stream } from "effect";
+import {
+  Array,
+  Cause,
+  Context,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Record,
+  Schema,
+  Stream,
+} from "effect";
 import { HttpRouter } from "effect/http";
 import { Protocol } from "@streamsy/core/protocol";
 import { DurableState, Http, MemoryStorage, Offset, StreamId, Streamsy } from "../../src/index.ts";
@@ -60,10 +72,12 @@ layer(MemoryStorage.layer(streams))((it) => {
   it.effect("a frontier stream declaration has the normal State service", () =>
     Effect.gen(function* () {
       const wake = yield* UserFrontier;
-      expect(wake).toHaveProperty("append");
-      expect(wake).toHaveProperty("remove");
+      expect(wake.at({ user: "ann" })).toHaveProperty("append");
+      expect(wake.at({ user: "ann" })).toHaveProperty("remove");
       expect(UserFrontier.collections).toBe(Streamsy.frontierStreamCollections);
-      expect(wake.route.template).toBe(UserFrontier.template);
+      expect((yield* wake.at({ user: "ann" }).address).id).toBe(
+        UserFrontier.at({ user: "ann" }).id,
+      );
 
       const files = yield* Files;
       yield* files.at(ann).create();
@@ -512,23 +526,21 @@ baseIt.live("awaitFrontier forwards a saved wake cursor and follow options", () 
     yield* wake.at({ user: "ann" }).create();
     const saved = (yield* wake.at({ user: "ann" }).collect()).offset;
     const options = { from: saved, live: "long-poll" as const };
-    let observed: Parameters<typeof wake.follow>[1];
+    const annWake = wake.at({ user: "ann" });
+    let observed: Parameters<typeof annWake.follow>[0];
 
     const waiting = yield* Streamsy.awaitFrontier(
-      (yield* UserFrontier).at({ user: "ann" }),
-      { stream: annId, offset: offsetAt(2) },
-      options,
-    ).pipe(
-      Effect.provideService(UserFrontier, {
-        ...wake,
-        follow: (params, follow) => {
+      {
+        ...annWake,
+        follow: (follow) => {
           observed = follow;
 
-          return wake.at(params).follow(follow);
+          return annWake.follow(follow);
         },
-      }),
-      Effect.forkScoped,
-    );
+      },
+      { stream: annId, offset: offsetAt(2) },
+      options,
+    ).pipe(Effect.forkScoped);
 
     yield* writeWake("ann", [upsert(annId, offsetAt(2))]);
     yield* Fiber.join(waiting).pipe(Effect.timeout("2 seconds"));
@@ -577,12 +589,18 @@ baseIt.live("awaitFrontier waits on the frontier collection of any State class",
   }).pipe(Effect.provide(MemoryStorage.layer(Streamsy.group(Reflected)))),
 );
 
-baseIt("awaitFrontier requires a State class with one frontier collection", () => {
-  class Plain extends Streamsy.state<Plain>()("FrontierStream/Plain", "plain", {
-    collections: { row: { schema: Schema.Struct({ id: Schema.String }), key: "id" } },
-  }) {}
+class Plain extends Streamsy.state<Plain>()("FrontierStream/Plain", "plain", {
+  collections: { row: { schema: Schema.Struct({ id: Schema.String }), key: "id" } },
+}) {}
 
-  expect(() => Streamsy.awaitFrontier(Plain, {}, { stream: "slot", offset: "1" })).toThrow(
-    new RangeError("awaitFrontier requires a State class with one Streamsy.frontier collection"),
-  );
-});
+baseIt.effect("awaitFrontier dies on a State class without one frontier collection", () =>
+  Effect.gen(function* () {
+    const exit = yield* Effect.exit(
+      Streamsy.awaitFrontier(yield* Plain, { stream: "slot", offset: "1" }),
+    );
+
+    expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toEqual(
+      new RangeError("awaitFrontier requires a State class with one Streamsy.frontier collection"),
+    );
+  }).pipe(Effect.provide(MemoryStorage.layer(Streamsy.group(Plain)))),
+);

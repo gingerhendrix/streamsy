@@ -80,21 +80,28 @@ const racingTracker = Effect.gen(function* () {
 
   const barrierReader = Workspaces.of({
     ...reader,
-    decide: (params, spec) =>
-      reader.at(params).decide({
-        ...spec,
-        decide: (state, at) =>
-          Effect.gen(function* () {
-            const readNumber = yield* Ref.updateAndGet(firstReads, (count) => count + 1);
+    at: (params) => {
+      const handle = reader.at(params);
 
-            if (readNumber <= 2) {
-              if (readNumber === 2) yield* Deferred.succeed(bothRead, undefined);
-              yield* Deferred.await(bothRead);
-            }
+      return {
+        ...handle,
+        decide: (spec) =>
+          handle.decide({
+            ...spec,
+            decide: (state, at) =>
+              Effect.gen(function* () {
+                const readNumber = yield* Ref.updateAndGet(firstReads, (count) => count + 1);
 
-            return yield* spec.decide(state, at);
+                if (readNumber <= 2) {
+                  if (readNumber === 2) yield* Deferred.succeed(bothRead, undefined);
+                  yield* Deferred.await(bothRead);
+                }
+
+                return yield* spec.decide(state, at);
+              }),
           }),
-      }),
+      };
+    },
   });
 
   return yield* IssueTracker.pipe(
@@ -289,8 +296,11 @@ baseIt.live("materialize and mutate preserve operational failures in the error c
 
         const failing = Layer.succeed(Workspaces, {
           ...workspaces,
-          fold: () => Effect.fail(fault),
-          decide: () => Effect.fail(fault),
+          at: (params) => ({
+            ...workspaces.at(params),
+            fold: () => Effect.fail(fault),
+            decide: () => Effect.fail(fault),
+          }),
         });
 
         const trackerLayer = IssueTrackerLive.pipe(
@@ -321,7 +331,7 @@ baseIt.live("create and the seed layer expose typed storage failures", () =>
 
         const failing = Layer.succeed(Workspaces, {
           ...workspaces,
-          create: () => Effect.fail(fault),
+          at: (params) => ({ ...workspaces.at(params), create: () => Effect.fail(fault) }),
         });
 
         const trackerLayer = IssueTrackerLive.pipe(

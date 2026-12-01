@@ -74,16 +74,14 @@ layer(Protocol.bind(MemoryStorage.layerProtocol(), Streamsy.group(Notes, Counts)
       expect((yield* notes.at({ user: "ann" }).head()).contentType).toBe("application/json");
       const counts = yield* Counts;
       yield* counts.at({ id: 4 }).create();
-      yield* counts
-        .at({ id: 4 })
-        .append([
-          {
-            type: "count",
-            key: "a",
-            value: { id: "a", count: 3 },
-            headers: { operation: "upsert" },
-          },
-        ]);
+      yield* counts.at({ id: 4 }).append([
+        {
+          type: "count",
+          key: "a",
+          value: { id: "a", count: 3 },
+          headers: { operation: "upsert" },
+        },
+      ]);
       expect((yield* Stream.runCollect(counts.at({ id: 4 }).read()))[0]?.items[0]).toMatchObject({
         value: { count: 3 },
       });
@@ -132,9 +130,9 @@ layer(Protocol.bind(MemoryStorage.layerProtocol(), Streamsy.group(Notes)))((it) 
 // These are compiled, never executed: params and items cannot widen at the stream boundary.
 const typeChecks = (notes: Notes["Service"]) => {
   // @ts-expect-error stream params are decoded and named
-  const invalidParams = notes.append({ other: "ann" }, [{ text: "hello" }]);
+  const invalidParams = notes.at({ other: "ann" }).append([{ text: "hello" }]);
   // @ts-expect-error item codec fixes the application type
-  const invalidItem = notes.append({ user: "ann" }, [42]);
+  const invalidItem = notes.at({ user: "ann" }).append([42]);
   void invalidParams;
   void invalidItem;
   const template: "notes/:user" = Notes.template;
@@ -181,8 +179,13 @@ layer(
 
       const notes = yield* Notes;
       const copies = yield* Copies;
-      expect(notes.route.template).toBe(Notes.template);
-      expect(copies.route.template).toBe(Copies.template);
+      // The address of each handle carries its own class key.
+      expect(yield* notes.at({ user: "ann" }).address).toMatchObject({
+        stream: expect.objectContaining({ key: Notes.key }),
+      });
+      expect(yield* copies.at({ user: "ann" }).address).toMatchObject({
+        stream: expect.objectContaining({ key: Copies.key }),
+      });
     }),
   );
 });

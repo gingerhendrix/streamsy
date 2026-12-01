@@ -12,9 +12,11 @@ export const createAwareness = Effect.fn("Yjs.createAwareness")(function* (
   name: string,
 ) {
   const awareness = yield* Awareness;
+
   const result = yield* awareness
     .at({ document, name })
     .create({ ttlSeconds: awarenessTtlSeconds });
+
   const created = CreateResult.$is("Created")(result);
 
   if (created && name !== "default") {

@@ -52,43 +52,47 @@ class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbo
   {},
 ) {}
 
-declare const api: Streamsy.Api<{ group: string }, { n: number }, DecodeService, EncodeService>;
+declare const api: Streamsy.StreamFamily<
+  { group: string },
+  { n: number },
+  DecodeService,
+  EncodeService
+>;
 
 const params = { group: "events" };
 
-const read = api.read(params);
+const read = api.at(params).read();
 
-const follow = api.follow(params);
+const follow = api.at(params).follow();
 
-const fold = api.fold(
-  params,
+const fold = api.at(params).fold(
   () => 0,
   (sum, item) => sum + item.n,
 );
 
-const collect = api.collect(params);
+const collect = api.at(params).collect();
 
-const append = api.append(params, [{ n: 1 }]);
+const append = api.at(params).append([{ n: 1 }]);
 
-const conditional = api.append(params, [{ n: 1 }], { expectedOffset: Offset.make("0") });
+const conditional = api.at(params).append([{ n: 1 }], { expectedOffset: Offset.make("0") });
 
 // @ts-expect-error `expectedOffset` takes an `Offset`, not any string
-export const unbrandedExpected = api.append(params, [{ n: 1 }], { expectedOffset: "tail" });
+export const unbrandedExpected = api.at(params).append([{ n: 1 }], { expectedOffset: "tail" });
 
-const create = api.create(params);
+const create = api.at(params).create();
 
-const fork = api.fork(params, params);
+const fork = api.at(params).fork(params);
 
-const head = api.head(params);
+const head = api.at(params).head();
 
-const remove = api.remove(params);
+const remove = api.at(params).remove();
 
-const readNext = api.readNext(params, { offset: "now" });
+const readNext = api.at(params).readNext({ offset: "now" });
 
 // @ts-expect-error `offset` takes `-1`, `now` or an `Offset`, not any string
-export const unbrandedStart = api.readNext(params, { offset: "tail" });
+export const unbrandedStart = api.at(params).readNext({ offset: "tail" });
 
-const decide = api.decide(params, {
+const decide = api.at(params).decide({
   initial: () => 0,
   fold: (sum, item) => sum + item.n,
   decide: (sum) =>

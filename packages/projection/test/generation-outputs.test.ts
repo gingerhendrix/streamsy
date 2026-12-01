@@ -67,10 +67,9 @@ for (const commit of commits) {
 
         expect(one.streams.numbers?.id).toBe("g1/numbers/json/g/1");
         expect(two.streams.numbers?.id).toBe("g1/numbers/json/g/2");
-        expect(bindAtGeneration(draft, params, 1)?.streams.numbers?.id).toBe(
-          one.streams.numbers?.id,
-        );
-        expect(bindAtGeneration(draft, params, 1)?.accepted?.id).toBe(one.accepted?.id);
+        const older: typeof one | undefined = bindAtGeneration(draft, params, 1);
+        expect(older?.streams.numbers?.id).toBe(one.streams.numbers?.id);
+        expect(older?.accepted?.id).toBe(one.accepted?.id);
 
         yield* Projection.run(one);
         const oldId = Numbers.at({ ...params, rev: 1 }).id;

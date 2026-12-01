@@ -73,11 +73,10 @@ const request = (id: string, wake: typeof Frontier | typeof OtherFrontier = Fron
   Effect.gen(function* () {
     const service = yield* Effect.service<
       Frontier | OtherFrontier,
-      Streamsy.Api<{}, Streamsy.FrontierEvent>
+      Streamsy.StreamHandle<Streamsy.FrontierEvent>
     >(wake);
 
     return yield* service.append(
-      {},
       DurableState.changes(wake.address({}), [
         DurableState.upsert("stream", {
           stream: Source.at({ id }).id,

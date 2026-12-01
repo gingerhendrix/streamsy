@@ -429,11 +429,14 @@ layer(BunServices.layer, { excludeTestServices: true })((it) => {
 
           const sessions = yield* Sessions;
 
-          const failing = {
+          const failing: typeof sessions = {
             ...sessions,
-            ...(operation === "read"
-              ? { collect: () => Effect.fail(fault) }
-              : { create: () => Effect.fail(fault) }),
+            at: (params) => ({
+              ...sessions.at(params),
+              ...(operation === "read"
+                ? { collect: () => Effect.fail(fault) }
+                : { create: () => Effect.fail(fault) }),
+            }),
           };
 
           const failure = yield* Effect.flip(

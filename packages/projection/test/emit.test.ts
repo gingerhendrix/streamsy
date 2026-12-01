@@ -370,14 +370,14 @@ test("state is an ordinary output name; duplicate streams fail at at", () => {
 
 // Compile-only public result constraints. Each invalid handler must be rejected.
 const checkTypes = () => {
-  Projection.emit({
+  void Projection.emit({
     commit: Commit.producer,
     id: "type",
     inputs: { input },
     outputs: declarations,
     emit: () => Effect.succeed({ a: [1] }),
   }).singleton;
-  Projection.emit({
+  void Projection.emit({
     commit: Commit.producer,
     id: "type",
     inputs: { input },
@@ -385,7 +385,7 @@ const checkTypes = () => {
     // @ts-expect-error undeclared c
     emit: () => Effect.succeed({ a: [1], b: [], c: [] }),
   }).singleton;
-  Projection.emit({
+  void Projection.emit({
     commit: Commit.producer,
     id: "type",
     inputs: { input },
@@ -393,7 +393,7 @@ const checkTypes = () => {
     // @ts-expect-error wrong a item type
     emit: () => Effect.succeed({ a: ["bad"], b: [] }),
   }).singleton;
-  Projection.emit({
+  void Projection.emit({
     commit: Commit.producer,
     id: "type",
     inputs: { input },
@@ -401,7 +401,7 @@ const checkTypes = () => {
     // @ts-expect-error each may return only declared output keys
     emit: () => Effect.succeed({ a: [1], b: [], wrong: [] }),
   }).singleton;
-  Projection.mapAccumBatch({
+  void Projection.mapAccumBatch({
     commit: Commit.producer,
     id: "type",
     inputs: { input },
@@ -410,7 +410,7 @@ const checkTypes = () => {
     // @ts-expect-error output keys are checked with state too
     mapAccumBatch: (state) => Effect.succeed([state, { a: [], b: [], wrong: [] }] as const),
   }).singleton;
-  Projection.mapAccumBatch({
+  void Projection.mapAccumBatch({
     commit: Commit.producer,
     id: "type",
     inputs: { input },
@@ -419,7 +419,7 @@ const checkTypes = () => {
     // @ts-expect-error the returned state must match the declared state schema
     mapAccumBatch: () => Effect.succeed(["bad", {}] as const),
   }).singleton;
-  Projection.emit({
+  void Projection.emit({
     commit: Commit.producer,
     id: "type",
     inputs: { input },

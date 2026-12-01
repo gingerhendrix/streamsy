@@ -152,10 +152,12 @@ test("a folder write reaches the user frontier stream through the object stub", 
   );
 
   const followed = Effect.runPromise(
-    Streamsy.followFrontier(
-      UserFrontier,
-      { user: "ann" },
-      { cursors: new Map([[StreamId.make(sourceId), first.offset]]) },
+    Stream.unwrap(
+      UserFrontier.useSync((wake) =>
+        Streamsy.followFrontier(wake.at({ user: "ann" }), {
+          cursors: new Map([[StreamId.make(sourceId), first.offset]]),
+        }),
+      ),
     ).pipe(
       Stream.flatMap((batch) => Stream.fromIterable(batch.items)),
       Stream.filter((item) => item._tag !== "Dirty" || item.offset !== first.offset),

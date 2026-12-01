@@ -25,19 +25,23 @@ it.each([false, true])(
         const stream = yield* PlayerActions;
         const raced = PlayerActions.of({
           ...stream,
-          append: (params, items, options) =>
-            Effect.gen(function* () {
-              // Let another writer win this exact producer tuple before the caller receives its result.
-              yield* stream
-                .at(params)
-                .append(
-                  [matching ? wanted : { ...wanted, winner: { id: "p2", name: "Bob" } }],
-                  options,
-                );
-              const duplicate = yield* stream.at(params).append(items, options);
-              sawDuplicate = AppendResult.$is("Duplicate")(duplicate);
-              return duplicate;
-            }),
+          at: (params) => {
+            const handle = stream.at(params);
+            return {
+              ...handle,
+              append: (items, options) =>
+                Effect.gen(function* () {
+                  // Let another writer win this exact producer tuple before the caller receives its result.
+                  yield* handle.append(
+                    [matching ? wanted : { ...wanted, winner: { id: "p2", name: "Bob" } }],
+                    options,
+                  );
+                  const duplicate = yield* handle.append(items, options);
+                  sawDuplicate = AppendResult.$is("Duplicate")(duplicate);
+                  return duplicate;
+                }),
+            };
+          },
         });
         return yield* reconcilePlayerActions("game", "p1", [wanted]).pipe(
           Effect.provideService(PlayerActions, raced),

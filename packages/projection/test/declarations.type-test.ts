@@ -205,7 +205,7 @@ const incomplete: Effect.Effect<unknown, ProjectionFault, StorageOwner> = missin
 void incomplete;
 
 // oxlint-enable effecttsgo/missing-effect-context
-Projection.process({
+void Projection.process({
   commit: Commit.transaction,
   id: "bare",
   params: {},
@@ -255,7 +255,7 @@ void cannotRunWidened;
 void cannotRunWidenedOutput;
 // oxlint-enable effecttsgo/any-unknown-in-error-context, effecttsgo/missing-effect-context
 
-Projection.process({
+void Projection.process({
   commit: Commit.transaction,
   id: "single-input-removed",
   params: {},
@@ -264,7 +264,7 @@ Projection.process({
   process: () => Effect.void,
 }).singleton;
 
-Projection.emit({
+void Projection.emit({
   commit: Commit.producer,
   id: "single-outputs-input-removed",
   params: {},
@@ -274,13 +274,13 @@ Projection.emit({
   emit: () => Effect.succeed({ output: [] }),
 }).singleton;
 
-// @ts-expect-error every projection declares its params, even when there are none.
-Projection.process({
+// A projection without params can omit them, and its bound value is `singleton`.
+void Projection.process({
   commit: Commit.transaction,
   id: "no-params",
   inputs: { input: Input.at({ id: "a" }) },
   process: () => Effect.void,
-});
+}).singleton;
 
 // @ts-expect-error at requires the declared params.
 declared.at({});
@@ -293,18 +293,18 @@ declared.at({ id: 1 });
 Projection.run(declared);
 // oxlint-enable effecttsgo/any-unknown-in-error-context, effecttsgo/floating-effect
 
-// @ts-expect-error fold needs a state: field
 Projection.fold({
   id: "fold-without-state",
   inputs: { input: Input.at({ id: "a" }) },
+  // @ts-expect-error fold needs a state: field
   fold: () => 0,
 });
 
 Projection.fold({
   id: "state-without-fold",
   inputs: { input: Input.at({ id: "a" }) },
-  state: { schema: Schema.Finite, initial: 0 },
   // @ts-expect-error fold takes fold, not process
+  state: { schema: Schema.Finite, initial: 0 },
   process: () => Effect.void,
 });
 
