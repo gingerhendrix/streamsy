@@ -1,11 +1,11 @@
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Array, Deferred, Effect, Exit, Layer, Order, Schema, Scope } from "effect";
-import { ProjectionMarks } from "@streamsy/core/internal";
 import { Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
 import { TestClock } from "effect/testing";
 import { Source, host, only, projection } from "./support/registry.ts";
 import { eventually } from "./support/eventually.ts";
+import { currentMarks } from "./support/owner-parts.ts";
 
 const ids = ["a", "b", "c", "d"];
 
@@ -19,7 +19,7 @@ const seed = (id: string, keys = ids) =>
       yield* source.append({ id: key }, [key]);
     }
 
-    const marks = yield* ProjectionMarks;
+    const marks = yield* currentMarks;
     yield* marks.mark(
       id,
       Array.map(keys, (key) => JSON.stringify({ id: key })),

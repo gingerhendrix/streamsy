@@ -2,7 +2,6 @@ import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Context, Deferred, Effect, Exit, Layer, Option, Ref, Schema, Scope } from "effect";
 import { MemoryStorage, Streamsy, ZERO_OFFSET } from "@streamsy/core";
-import { OwnerRecords } from "@streamsy/core/internal";
 import {
   CheckpointStore,
   Commit,
@@ -26,6 +25,7 @@ import {
   output,
 } from "./support/generation-outputs.ts";
 import { layerSqlite } from "./support/sqlite.ts";
+import { currentRecords } from "./support/owner-parts.ts";
 
 const host = withFamilies(layerSqlite(1), Facts, Numbers, Accepted);
 
@@ -250,7 +250,7 @@ layer(host)((it) => {
         Schema.Struct({ version: Schema.Literal(1), record: CheckpointRecord }),
       );
 
-      yield* (yield* OwnerRecords).write(
+      yield* (yield* currentRecords).write(
         slot,
         yield* Schema.encodeEffect(envelope)({
           version: 1,
@@ -380,7 +380,7 @@ layer(host)((it) => {
       const projection = numbers("malformed", 1);
       yield* Projection.run(projection.at(params));
 
-      yield* (yield* OwnerRecords).write(
+      yield* (yield* currentRecords).write(
         recordKey({ id: projection.id, generation: 7, params: { workspace: "bad" } }),
         "not a checkpoint",
       );

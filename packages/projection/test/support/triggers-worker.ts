@@ -16,8 +16,8 @@ import {
 } from "@streamsy/projection";
 import { StreamsyObject } from "@streamsy/serve/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
-import { OwnerRecords, ProjectionMarks } from "@streamsy/core/internal";
 import { SqlClient } from "effect/sql";
+import { currentRecords, currentMarks, withRecords } from "./owner-parts.ts";
 
 class Files extends Streamsy.json<Files>()("TriggersWorker/Files", "files/:folderId", {
   params: { folderId: Schema.String },
@@ -95,14 +95,14 @@ const app = Layer.mergeAll(
     "/atomic/:after",
     Effect.gen(function* () {
       const { after } = yield* HttpRouter.params;
-      const records = yield* OwnerRecords;
+      const records = yield* currentRecords;
       let cursorKey = "";
 
       const runner = yield* ProjectionWakeup.attach(projection, { triggers: [Frontier] }).pipe(
         // The fault-injection runner has its own registry; the host already attached this id.
         // oxlint-disable-next-line effecttsgo/strict-effect-provide -- This test-only HTTP handler owns the isolated runner scope.
         Effect.provide(Projection.Registry.layer),
-        Effect.provideService(OwnerRecords, {
+        withRecords({
           ...records,
           write: (key, value) =>
             Effect.gen(function* () {
@@ -121,7 +121,7 @@ const app = Layer.mergeAll(
 
       const result = yield* runner.run.pipe(Effect.result);
       const cursor = yield* records.read(cursorKey);
-      const marks = yield* (yield* ProjectionMarks).read(projection.id, ['{"folderId":"docs"}']);
+      const marks = yield* (yield* currentMarks).read(projection.id, ['{"folderId":"docs"}']);
 
       return HttpServerResponse.jsonUnsafe({
         failed: result._tag === "Failure",

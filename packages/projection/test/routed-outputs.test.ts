@@ -5,7 +5,7 @@ import { Array, Effect, Layer, Option, Result, Schedule, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { StorageFault, Streamsy, ZERO_OFFSET } from "@streamsy/core";
-import { OWNER_RECORDS_LIST_UNSUPPORTED, OwnerRecords } from "@streamsy/core/internal";
+import { OWNER_RECORDS_LIST_UNSUPPORTED, newOwnerId } from "@streamsy/core/internal";
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
 import {
   CheckpointStore,
@@ -19,6 +19,7 @@ import { eventually } from "./support/eventually.ts";
 import { withFamilies } from "./support/families.ts";
 import { Accepted, Numbers, Rows, accepted, output } from "./support/generation-outputs.ts";
 import { layerSqlite } from "./support/sqlite.ts";
+import { currentRecords, recordsLayer } from "./support/owner-parts.ts";
 
 class Source extends Streamsy.json<Source>()("Routed/Source", "routed/source/:workspace", {
   params: { workspace: Schema.String },
@@ -79,7 +80,7 @@ const host = withFamilies(layerSqlite(), Source, Output);
 
 it.live("absent routed forget skips removal when owner-record listing is unsupported", () =>
   Effect.gen(function* () {
-    const owner = yield* OwnerRecords;
+    const owner = yield* currentRecords;
 
     const fault = new StorageFault({
       operation: OWNER_RECORDS_LIST_UNSUPPORTED,
@@ -87,7 +88,7 @@ it.live("absent routed forget skips removal when owner-record listing is unsuppo
       isRetryable: false,
     });
 
-    const noListing = Layer.succeed(OwnerRecords, { ...owner, list: () => Effect.fail(fault) });
+    const noListing = recordsLayer({ ...owner, list: () => Effect.fail(fault) });
 
     const store = yield* CheckpointStore.pipe(
       Effect.provide(CheckpointStore.layer.pipe(Layer.fresh, Layer.provide(noListing))),
@@ -125,7 +126,7 @@ it.live(
   "absent routed forget propagates owner-record listing failures other than unsupported",
   () =>
     Effect.gen(function* () {
-      const owner = yield* OwnerRecords;
+      const owner = yield* currentRecords;
 
       const fault = new StorageFault({
         operation: "records.list",
@@ -133,7 +134,7 @@ it.live(
         isRetryable: true,
       });
 
-      const failedListing = Layer.succeed(OwnerRecords, {
+      const failedListing = recordsLayer({
         ...owner,
         list: () => Effect.fail(fault),
       });
@@ -357,7 +358,7 @@ it.live("replay after forget reclaims a route only if its stream starts empty an
   Effect.gen(function* () {
     const binding = declaration().at(params);
     const store = yield* CheckpointStore;
-    const records = yield* OwnerRecords;
+    const records = yield* currentRecords;
     const routes = store.routes!;
     const target = yield* Output;
     const id = Output.at(at("one")).id;
@@ -517,7 +518,7 @@ it.live("forget marks routes of an undecodable or absent checkpoint for retireme
   Effect.gen(function* () {
     const spec = declaration();
     const binding = spec.at(params);
-    const records = yield* OwnerRecords;
+    const records = yield* currentRecords;
     const store = yield* CheckpointStore;
     const routes = store.routes!;
     const one = Output.at(at("one")).id;
@@ -626,7 +627,7 @@ it.live("a malformed route value fails open and leaves the stream discoverable f
   Effect.gen(function* () {
     const spec = declaration();
     const binding = spec.at(params);
-    const records = yield* OwnerRecords;
+    const records = yield* currentRecords;
     const store = yield* CheckpointStore;
     const target = yield* Output;
     yield* seed([{ date: "one", n: 1 }]);
@@ -654,7 +655,7 @@ it.live("retires an undecodable checkpoint and removes its routed streams direct
   Effect.gen(function* () {
     const spec = declaration();
     const binding = spec.at(params);
-    const records = yield* OwnerRecords;
+    const records = yield* currentRecords;
     const target = yield* Output;
     const store = yield* CheckpointStore;
     const slot = recordKey(binding);
@@ -690,7 +691,7 @@ it.live("retire propagates a storage failure when replacing an undecodable check
   Effect.gen(function* () {
     const spec = declaration();
     const binding = spec.at(params);
-    const records = yield* OwnerRecords;
+    const records = yield* currentRecords;
     const sql = yield* SqlClient.SqlClient;
     const store = yield* CheckpointStore;
     const target = yield* Output;
@@ -832,7 +833,7 @@ it.live("requires a process transaction and shares the checkpoint owner", () =>
     });
     expect(
       yield* Projection.run(declaration().at(params)).pipe(
-        Effect.provideService(Output, { ...target, owner: {} }),
+        Effect.provideService(Output, { ...target, owner: newOwnerId("foreign") }),
         Effect.result,
       ),
     ).toMatchObject({

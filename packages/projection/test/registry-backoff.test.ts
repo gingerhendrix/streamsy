@@ -2,7 +2,6 @@ import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Effect, Exit, Layer, Option, Schedule, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
-import { ProjectionMarks } from "@streamsy/core/internal";
 import {
   CheckpointStore,
   Commit,
@@ -12,6 +11,7 @@ import {
 } from "@streamsy/projection";
 import { Source, host, only } from "./support/registry.ts";
 import { eventually } from "./support/eventually.ts";
+import { currentMarks } from "./support/owner-parts.ts";
 
 layer(
   Projection.Registry.layer.pipe(Layer.provideMerge(Transaction.layer), Layer.provideMerge(host)),
@@ -41,7 +41,7 @@ layer(
         const source = yield* Source;
         const params = { id: "bad" };
         const key = '{"id":"bad"}';
-        const marks = yield* ProjectionMarks;
+        const marks = yield* currentMarks;
         const mark = marks.read(declaration.id, [key]).pipe(Effect.map((rows) => rows.get(key)));
         yield* source.create(params);
         yield* source.append(params, ["one"]);
@@ -106,7 +106,7 @@ layer(
 
       const registry = yield* Projection.Registry;
       const wakeup = yield* ProjectionWakeup.attach(declaration);
-      const marks = yield* ProjectionMarks;
+      const marks = yield* currentMarks;
       const encoded = '{"id":"gone"}';
       const mark = marks.read(key.id, [encoded]).pipe(Effect.map((rows) => rows.get(encoded)));
       const source = yield* Source;
@@ -155,7 +155,7 @@ layer(
       yield* source.append(params, ["one"]);
       yield* Layer.build(Projection.attach(declaration, { durable: true }));
       const registry = yield* Projection.Registry;
-      const marks = yield* ProjectionMarks;
+      const marks = yield* currentMarks;
       const key = '{"id":"bun-bad"}';
       const mark = marks.read(declaration.id, [key]).pipe(Effect.map((rows) => rows.get(key)));
       yield* registry.schedule(declaration.at(params));

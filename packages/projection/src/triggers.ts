@@ -12,12 +12,12 @@ import {
   Semaphore,
 } from "effect";
 import {
-  CommitBoundary,
   DecodeFault,
   DurableState,
   type InvalidReadRequest,
-  Storage,
+  type OwnerId,
   StorageFault,
+  StorageOwner,
   StreamId,
   type StreamsFault,
   Streamsy,
@@ -25,7 +25,7 @@ import {
   ZERO_OFFSET,
 } from "@streamsy/core";
 import type { Reader } from "@streamsy/core/protocol";
-import { OwnerRecords, ownerOf, type ProjectionMarksApi } from "@streamsy/core/internal";
+import { ownerParts, type ProjectionMarksApi } from "@streamsy/core/internal";
 import { runnerFailure } from "./failure.ts";
 import type { RunnerFailure } from "./registry.ts";
 import { InvalidSource, ProjectionFault } from "./fault.ts";
@@ -68,19 +68,9 @@ export const triggersOf = <B>(
   host: "process" | "wakeup" = "process",
 ) =>
   Effect.gen(function* () {
-    const storage = yield* Storage;
-    const records = yield* Effect.serviceOption(OwnerRecords);
-    const boundary = yield* Effect.serviceOption(CommitBoundary);
-
-    if (Option.isNone(records) || Option.isNone(boundary))
-      return yield* Effect.die(
-        new Error(
-          `Projection ${projection} cannot attach triggers: use a local memory or SQL storage layer.`,
-        ),
-      );
-
-    const owner = records.value;
-    const transaction = boundary.value;
+    // Bridge for batch B: the local owner's parts in place of the removed storage tags.
+    const transaction = yield* StorageOwner;
+    const { storage, records: owner } = ownerParts(transaction);
     const permit = yield* Semaphore.make(1);
     const cursors = new Map<string, StreamsyOffset>();
     const stopped = new Map<string, RunnerFailure>();
@@ -88,11 +78,8 @@ export const triggersOf = <B>(
     const streams = new Map<StreamId, string>();
     const remote = new Map<StreamId, RemoteTrigger>();
 
-    // These services share one owner. Wrappers may drop its non-enumerable
-    // metadata, so check all three; at least one must remain unwrapped.
-    const isRemote = (service: Option.Option<{ readonly owner: object }>) =>
-      Option.isSome(service) &&
-      !Array.some([storage, owner, transaction], (local) => service.value.owner === ownerOf(local));
+    const isRemote = (service: Option.Option<{ readonly owner: OwnerId }>) =>
+      Option.isSome(service) && service.value.owner !== transaction.id;
 
     for (const declaration of declarations) {
       const { id } = declaration.address({});
@@ -517,9 +504,6 @@ export const triggersOf = <B>(
               new RangeError(`Projection ${projection} has no trigger ${id}`),
             );
           yield* transaction.withTransaction(owner.write(key, ZERO_OFFSET)).pipe(
-            Effect.catchTag("SqlError", (cause) =>
-              Effect.fail(storageFault("projection.triggers.rescan")(cause)),
-            ),
             Effect.tap(() =>
               Effect.sync(() => {
                 cursors.set(key, StreamsyOffset.make(ZERO_OFFSET));

@@ -1,5 +1,5 @@
-import { CommitBoundary } from "@streamsy/core";
-import { ownerOf } from "@streamsy/core/internal";
+import { StorageOwner } from "@streamsy/core";
+import { ownerParts } from "@streamsy/core/internal";
 import { Context, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { memoryStore } from "./state-table-memory.ts";
@@ -40,9 +40,10 @@ export class StateTableBackend extends Context.Service<StateTableBackend, Opaque
    * owner shares its rows. A read outside a unit, or on a fiber that the unit forked,
    * sees committed rows only.
    */
-  static readonly layerMemory: Layer.Layer<StateTableBackend, never, CommitBoundary> = Layer.effect(
+  static readonly layerMemory: Layer.Layer<StateTableBackend, never, StorageOwner> = Layer.effect(
     this,
-    Effect.map(CommitBoundary, (boundary) => new BackendService(memoryStore(ownerOf(boundary)))),
+    // Bridge for batch C: the owner's memory backend and slot.
+    Effect.map(StorageOwner, (owner) => new BackendService(memoryStore(ownerParts(owner)))),
   );
 }
 

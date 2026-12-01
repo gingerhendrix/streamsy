@@ -8,7 +8,7 @@
 import { describe, expect, test } from "vitest";
 import { Array, Context, Deferred, Effect, Layer, Option, Order, Result, Schema } from "effect";
 import { SqlClient, SqlError } from "effect/sql";
-import { Storage, StorageFault, StreamId, Streamsy } from "@streamsy/core";
+import { StorageFault, StreamId, Streamsy } from "@streamsy/core";
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
 import { BunStorage } from "@streamsy/storage/bun";
 import { SqlStorage } from "@streamsy/storage";
@@ -31,7 +31,6 @@ import { registerMysqlLifecycle } from "./support/mysql-lifecycle.ts";
 import { registerStateTableDialects } from "./support/state-table-dialects.ts";
 import { initialize, input, output, readAll } from "./support/scenarios.ts";
 import {
-  dialectClient,
   forkWaiting,
   freshDatabase,
   sqlDialects,
@@ -39,6 +38,7 @@ import {
   type ClientOptions,
   type SqlDialect,
 } from "../../storage/test/dialects/support.ts";
+import { currentStorage } from "./support/owner-parts.ts";
 
 const dialects: ReadonlyArray<SqlDialect> = [sqlDialects.pg, sqlDialects.mysql];
 
@@ -81,8 +81,7 @@ const onFreshDatabase = <A, E>(
 /** Checkpoints on the storage owner, over one pool. */
 const checkpoints = (dialect: SqlDialect, url: string) =>
   CheckpointStore.layer.pipe(
-    Layer.provideMerge(SqlStorage.layerProtocol()),
-    Layer.provideMerge(dialectClient(dialect, url)),
+    Layer.provideMerge(SqlStorage.layerProtocol({ client: dialect.client(url) })),
   );
 
 class RoutedResult extends Streamsy.json<RoutedResult>()(
@@ -96,8 +95,7 @@ const host = (dialect: SqlDialect, url: string, options?: ClientOptions) =>
   Layer.build(
     FamilyFixture.withFamilies(
       Layer.mergeAll(CheckpointStore.layer, Transaction.layer).pipe(
-        Layer.provideMerge(SqlStorage.layerProtocol()),
-        Layer.provideMerge(dialectClient(dialect, url, options)),
+        Layer.provideMerge(SqlStorage.layerProtocol({ client: dialect.client(url, options) })),
       ),
       RoutedResult,
     ),
@@ -523,7 +521,7 @@ for (const dialect of dialects) {
                 onFailure: (error) => `failed:${String(error)}`,
               });
 
-              const storage = yield* Storage;
+              const storage = yield* currentStorage;
               const id = StreamId.make(output.id);
               const messages = yield* storage.messages(id, {});
               const offsets = Array.map(messages, ({ offset }) => offset);
@@ -705,9 +703,9 @@ for (const dialect of dialects) {
             concurrentUnits(pool > 1).pipe(
               Effect.provide(
                 concurrentHost(
-                  SqlStorage.layerProtocol().pipe(
-                    Layer.provideMerge(dialectClient(dialect, fresh, { maxConnections: pool })),
-                  ),
+                  SqlStorage.layerProtocol({
+                    client: dialect.client(fresh, { maxConnections: pool }),
+                  }),
                 ),
               ),
             ),
@@ -799,9 +797,7 @@ for (const dialect of dialects) {
             }
           }).pipe(
             Effect.provide(
-              concurrentHost(
-                SqlStorage.layerProtocol().pipe(Layer.provideMerge(dialectClient(dialect, fresh))),
-              ),
+              concurrentHost(SqlStorage.layerProtocol({ client: dialect.client(fresh) })),
             ),
           ),
         );

@@ -1,9 +1,10 @@
 import { Array, Effect, Option, Record } from "effect";
 import { ZERO_OFFSET } from "@streamsy/core";
-import { CurrentOwner, isForeignOwner, ownerOf } from "@streamsy/core/internal";
+import { CurrentOwner, isForeignOwner } from "@streamsy/core/internal";
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
 import { make, type Commit, type RetireRequest } from "./model.ts";
 import {
+  checkpointOwner,
   CheckpointStore,
   loadLatest,
   type CheckpointStoreApi,
@@ -92,7 +93,7 @@ const retireInTransaction = <R>(tx: typeof Transaction.Service, request: RetireR
   Effect.gen(function* () {
     const store = yield* CheckpointStore;
 
-    if (ownerOf(store.load) !== tx.owner) return yield* checkpointOwnerFault(request.key);
+    if (checkpointOwner(store) !== tx.owner) return yield* checkpointOwnerFault(request.key);
 
     return yield* tx.withTransaction(retire(request).pipe(withOwner(tx, "checkpoint")));
   });
@@ -117,7 +118,7 @@ const removeInTransaction = <R>(
     Effect.gen(function* () {
       const store = yield* CheckpointStore;
 
-      if (ownerOf(store.load) !== tx.owner) return yield* checkpointOwnerFault(key);
+      if (checkpointOwner(store) !== tx.owner) return yield* checkpointOwnerFault(key);
 
       // An existing row is locked by the load. An absent row cannot be locked,
       // so do not remove a checkpoint that another runner might create afterward.
@@ -190,7 +191,8 @@ export const transaction: TransactionCommit<TransactionResult, CheckpointStore |
                 });
             }
 
-            if (ownerOf(store.load) !== tx.owner) return yield* checkpointOwnerFault(pending.key);
+            if (checkpointOwner(store) !== tx.owner)
+              return yield* checkpointOwnerFault(pending.key);
 
             if (prepare !== undefined) yield* prepare;
             yield* tx.withTransaction(

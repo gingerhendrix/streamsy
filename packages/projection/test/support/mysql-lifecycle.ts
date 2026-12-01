@@ -14,8 +14,7 @@ import {
   Schema,
 } from "effect";
 import { SqlClient, Statement } from "effect/sql";
-import { CommitBoundary, Streamsy } from "@streamsy/core";
-import { ProjectionMarks } from "@streamsy/core/internal";
+import { Streamsy, StorageOwner } from "@streamsy/core";
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
 import { SqlStorage } from "@streamsy/storage";
 import {
@@ -26,11 +25,12 @@ import {
   Transaction,
 } from "@streamsy/projection";
 import {
-  dialectClient,
+  type ClientOptions,
   forkWaiting,
   freshDatabase,
   sqlDialects,
 } from "../../../storage/test/dialects/support.ts";
+import { partsOf } from "./owner-parts.ts";
 
 class Source extends Streamsy.json<Source>()("VB3/Source", "vb3/source", {
   params: {},
@@ -102,14 +102,12 @@ const url = dialect.url;
 
 const group = Streamsy.group(Source, Output, LongSource);
 
-const projectionLayers = Layer.mergeAll(CheckpointStore.layer, Transaction.layer).pipe(
-  Layer.provideMerge(SqlStorage.layer(group)),
-);
-
-const projectionHost = (database: string) =>
-  projectionLayers.pipe(
-    Layer.provideMerge(dialectClient(dialect, database, { maxConnections: 1 })),
+const projectionLayers = (database: string, options?: ClientOptions) =>
+  Layer.mergeAll(CheckpointStore.layer, Transaction.layer).pipe(
+    Layer.provideMerge(SqlStorage.layer(group, { client: dialect.client(database, options) })),
   );
+
+const projectionHost = (database: string) => projectionLayers(database, { maxConnections: 1 });
 
 const readOwnerKeys = (client: SqlClient.SqlClient) =>
   client<{ readonly owner_key: string }>`SELECT owner_key FROM streamsy_owner_records`;
@@ -125,7 +123,7 @@ export const registerMysqlLifecycle = () => {
           const writer = yield* Layer.build(projectionHost(fresh));
           const reader = yield* Layer.build(projectionHost(fresh));
           const sql = Context.get(reader, SqlClient.SqlClient);
-          const boundary = Context.get(reader, CommitBoundary);
+          const boundary = Context.get(reader, StorageOwner);
           const store = Context.get(writer, CheckpointStore);
           const source = Context.get(writer, Source);
           const binding = routed(1).at({ tenant: "late-checkpoint" });
@@ -175,7 +173,7 @@ export const registerMysqlLifecycle = () => {
           const writer = yield* Layer.build(projectionHost(fresh));
           const reader = yield* Layer.build(projectionHost(fresh));
           const source = Context.get(writer, Source);
-          const boundary = Context.get(reader, CommitBoundary);
+          const boundary = Context.get(reader, StorageOwner);
           const sql = Context.get(reader, SqlClient.SqlClient);
           const projection = routed(1);
           const first = { tenant: "one" };
@@ -427,7 +425,7 @@ export const registerMysqlLifecycle = () => {
           const ctx = yield* Layer.build(projectionHost(fresh));
           const source = Context.get(ctx, LongSource);
           const store = Context.get(ctx, CheckpointStore);
-          const marks = Context.get(ctx, ProjectionMarks);
+          const marks = partsOf(ctx).marks;
           const spec = longProjection("vb3-durable-long", 1);
           const binding = spec.at(longBinding);
           const canonical = `{"${longField}":"${longBinding[longField]}"}`;
@@ -469,7 +467,7 @@ export const registerMysqlLifecycle = () => {
           const ctx = yield* Layer.build(projectionHost(fresh));
           const source = Context.get(ctx, LongSource);
           const store = Context.get(ctx, CheckpointStore);
-          const marks = Context.get(ctx, ProjectionMarks);
+          const marks = partsOf(ctx).marks;
           const original = longProjection("vb3-startup", 1);
           const current = longProjection(original.id, 2);
 
@@ -501,7 +499,7 @@ export const registerMysqlLifecycle = () => {
         Effect.gen(function* () {
           const fresh = yield* freshDatabase(dialect, url);
 
-          const host = projectionLayers.pipe(Layer.provide(dialectClient(dialect, fresh)));
+          const host = projectionLayers(fresh);
 
           yield* Effect.gen(function* () {
             const maximum = "𐀀".repeat(255);

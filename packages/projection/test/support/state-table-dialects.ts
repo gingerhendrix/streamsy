@@ -35,7 +35,6 @@ import {
 import { byCodePoint } from "../../src/state-table-memory.ts";
 import { Facts, Table as SumTable, Workspace, fold } from "./fold-by-key.ts";
 import {
-  dialectClient,
   freshDatabase,
   sqlDialects,
   type SqlDialect,
@@ -71,8 +70,7 @@ const migrated = <A, E, R>(layer: Layer.Layer<A, E, R>) =>
 const serverHost = (dialect: SqlDialect, url: string) =>
   migrated(
     commits.pipe(
-      Layer.provideMerge(SqlStorage.layer(group, { readLimit: 3 })),
-      Layer.provideMerge(dialectClient(dialect, url)),
+      Layer.provideMerge(SqlStorage.layer(group, { readLimit: 3, client: dialect.client(url) })),
     ),
   );
 

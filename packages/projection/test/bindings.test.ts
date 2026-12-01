@@ -2,13 +2,13 @@ import { layer } from "@effect/vitest";
 import { expect, expectTypeOf } from "vitest";
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import { Streamsy } from "@streamsy/core";
-import { OwnerRecords } from "@streamsy/core/internal";
 import { CheckpointStore, Projection } from "@streamsy/projection";
 import { recordKey } from "@streamsy/projection/checkpoint";
 import { canonicalParams, encodeKey } from "../src/unit.ts";
 import { withFamilies } from "./support/families.ts";
 import { memoryHost } from "./support/memory-host.ts";
 import { layerSqlite } from "./support/sqlite.ts";
+import { currentRecords } from "./support/owner-parts.ts";
 
 const params = { label: Schema.String, bucket: Schema.FiniteFromString };
 
@@ -59,7 +59,7 @@ for (const [name, host] of [
         yield* Projection.run(declaration(`${id}-suffix`).at(olderOnly));
         yield* Projection.run(declaration(id.toUpperCase()).at(olderOnly));
 
-        const records = yield* OwnerRecords;
+        const records = yield* currentRecords;
         const legacyParams = current.at(legacyOnly).params;
         yield* records.write(
           encodeKey(["streamsy.projection.v1", id, "3", "3", canonicalParams(legacyParams)]),

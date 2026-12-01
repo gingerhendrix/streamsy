@@ -4,15 +4,12 @@ import { Array, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Scope, Str
 import { TestClock } from "effect/testing";
 import {
   DurableState,
-  CommitBoundary,
   Offset,
-  Storage,
   StorageFault,
   StreamId,
   Streamsy,
   ZERO_OFFSET,
 } from "@streamsy/core";
-import { OwnerRecords, ProjectionMarks } from "@streamsy/core/internal";
 import { Protocol } from "@streamsy/core/protocol";
 import { BunStorage } from "@streamsy/storage/bun";
 import { CheckpointStore, Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
@@ -20,6 +17,15 @@ import { memoryHost } from "./support/memory-host.ts";
 import { eventually } from "./support/eventually.ts";
 import { triggersOf } from "../src/triggers.ts";
 import { encodeKey } from "../src/unit.ts";
+import {
+  currentStorage,
+  currentOwner,
+  currentRecords,
+  currentMarks,
+  withBoundary,
+  withRecords,
+  withStorage,
+} from "./support/owner-parts.ts";
 
 class Files extends Streamsy.json<Files>()("Triggers/Files", "folders/:folderId/files", {
   params: { folderId: Schema.String },
@@ -113,7 +119,7 @@ for (const [name, host] of [
             yield* source("docs");
             yield* (yield* Frontier).create({});
             const { offset } = yield* request("docs");
-            const records = yield* OwnerRecords;
+            const records = yield* currentRecords;
 
             yield* records.write(legacyKey, offset);
             yield* records.write(priorKey, offset);
@@ -132,7 +138,7 @@ for (const [name, host] of [
                 }),
             });
 
-            const storage = yield* Storage;
+            const storage = yield* currentStorage;
             const reads: Array<string | undefined> = [];
             const registry = yield* Projection.Registry;
             const attachOptions = { triggers: [Frontier], durable: true };
@@ -144,7 +150,7 @@ for (const [name, host] of [
                     Effect.as(undefined),
                   )
             ).pipe(
-              Effect.provideService(Storage, {
+              withStorage({
                 ...storage,
                 messages: (streamId, range) => {
                   if (streamId === stream) reads.push(range?.after);
@@ -210,9 +216,9 @@ for (const [name, host] of [
         Effect.gen(function* () {
           yield* (yield* Frontier).create({});
           yield* (yield* OtherFrontier).create({});
-          const records = yield* OwnerRecords;
+          const records = yield* currentRecords;
           const reads = new Map<string, number>();
-          const marks = yield* ProjectionMarks;
+          const marks = yield* currentMarks;
 
           const attach = triggersOf(
             "cached-cursors",
@@ -221,7 +227,7 @@ for (const [name, host] of [
             (id) => Option.some([id, id] as const),
             marks,
           ).pipe(
-            Effect.provideService(OwnerRecords, {
+            withRecords({
               ...records,
               read: (recordKey) =>
                 Effect.suspend(() => {
@@ -257,8 +263,8 @@ for (const [name, host] of [
       Effect.gen(function* () {
         yield* (yield* Frontier).create({});
         yield* request("docs");
-        const boundary = yield* CommitBoundary;
-        const marks = yield* ProjectionMarks;
+        const boundary = yield* currentOwner;
+        const marks = yield* currentMarks;
 
         const triggers = yield* triggersOf(
           "interrupted-cursor",
@@ -267,7 +273,7 @@ for (const [name, host] of [
           (id) => Option.some([id, id] as const),
           marks,
         ).pipe(
-          Effect.provideService(CommitBoundary, {
+          withBoundary({
             withTransaction: (body) =>
               boundary.withTransaction(body).pipe(Effect.tap(() => Effect.interrupt)),
           }),
@@ -290,14 +296,14 @@ for (const [name, host] of [
         yield* (yield* Frontier).create({});
         yield* (yield* OtherFrontier).create({});
         yield* request("docs");
-        const storage = yield* Storage;
+        const storage = yield* currentStorage;
         let broken = true;
 
         const runner = yield* ProjectionWakeup.attach(projection, {
           ...options,
           durable: false,
         }).pipe(
-          Effect.provideService(Storage, {
+          withStorage({
             ...storage,
             record: (id) =>
               Effect.suspend(() => {
@@ -506,12 +512,12 @@ for (const [name, host] of [
               yield* source("docs");
               yield* (yield* Frontier).create({});
               yield* request("docs");
-              const records = yield* OwnerRecords;
+              const records = yield* currentRecords;
               let failedKey = "";
               let fail = true;
 
               const runner = yield* ProjectionWakeup.attach(projection, options).pipe(
-                Effect.provideService(OwnerRecords, {
+                withRecords({
                   ...records,
                   write: (recordKey, encoded) =>
                     Effect.gen(function* () {
@@ -532,7 +538,7 @@ for (const [name, host] of [
               expect(Exit.isFailure(yield* Effect.exit(runner.run))).toBe(true);
               expect(runs).toEqual([]);
               expect(yield* records.read(failedKey)).toEqual(Option.none());
-              const marks = yield* ProjectionMarks;
+              const marks = yield* currentMarks;
               expect((yield* marks.read(projection.id, [key("docs")])).size).toBe(0);
               fail = false;
 

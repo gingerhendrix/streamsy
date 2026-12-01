@@ -14,12 +14,12 @@ import {
   Stream,
 } from "effect";
 import { DurableState, Offset, StorageFault, Streamsy, ZERO_OFFSET } from "@streamsy/core";
-import { ProjectionMarks } from "@streamsy/core/internal";
 import { Protocol } from "@streamsy/core/protocol";
 import { Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
 import { AlarmSlot } from "../../serve/src/cloudflare/alarm.ts";
 import { makeWakeups, Wakeups } from "../../serve/src/cloudflare/wakeup.ts";
 import { memoryHost } from "./support/memory-host.ts";
+import { currentMarks, withMarks } from "./support/owner-parts.ts";
 
 class Source extends Streamsy.json<Source>()("RegistryAlarm/Source", "source/:id", {
   params: { id: Schema.String },
@@ -152,7 +152,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
             }),
         });
 
-        const marks = yield* ProjectionMarks;
+        const marks = yield* currentMarks;
         const context = yield* Effect.context<Layer.Success<typeof host> | Projection.Registry>();
 
         const scheduler = yield* makeWakeups(
@@ -168,7 +168,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
                 Schedule.modifyDelay(() => Effect.die("broken policy")),
               ),
             }).pipe(
-              Effect.provideService(ProjectionMarks, {
+              withMarks({
                 ...marks,
                 due: (...args) =>
                   Effect.suspend(() =>
@@ -218,7 +218,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
           process: () => Effect.void,
         });
 
-        const marks = yield* ProjectionMarks;
+        const marks = yield* currentMarks;
         let broken = false;
         const context = yield* Effect.context<Layer.Success<typeof host> | Projection.Registry>();
 
@@ -230,7 +230,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
           }),
           [
             ProjectionWakeup.attach(declaration, { passRetry: Schedule.spaced("1 hour") }).pipe(
-              Effect.provideService(ProjectionMarks, {
+              withMarks({
                 ...marks,
                 nextDue: (projection) =>
                   Effect.suspend(() =>
@@ -427,7 +427,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         const registry = yield* Projection.Registry;
         yield* registry.schedule(declaration.at({ id }));
         yield* Effect.exit(wakeup.run);
-        const marks = yield* ProjectionMarks;
+        const marks = yield* currentMarks;
         const before = yield* marks.read(id, [canonicalParams({ id })]);
         yield* wakeup.bind({
           reconcile: Effect.void,
@@ -453,7 +453,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
       `object retry starts a pass after a storage fault with no failed binding (${exhausted})`,
       () =>
         Effect.gen(function* () {
-          const marks = yield* ProjectionMarks;
+          const marks = yield* currentMarks;
           const id = `empty-object-${exhausted}`;
           let broken = true;
           let passes = 0;
@@ -483,7 +483,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
               ProjectionWakeup.attach(declaration, {
                 passRetry: exhausted ? Schedule.recurs(0) : Schedule.spaced("1 hour"),
               }).pipe(
-                Effect.provideService(ProjectionMarks, {
+                withMarks({
                   ...marks,
                   nextDue: (projection) =>
                     Effect.suspend(() =>
@@ -522,7 +522,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
 
   it.effect("durable retry clears a deadline-read floor and preserves attempts", () =>
     Effect.gen(function* () {
-      const marks = yield* ProjectionMarks;
+      const marks = yield* currentMarks;
       const id = "durable-deadline-floor";
       yield* marks.fail(id, '{"id":"a"}', {
         attempts: 4,
@@ -554,7 +554,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         }),
         [
           ProjectionWakeup.attach(declaration, { passRetry: Schedule.spaced("1 hour") }).pipe(
-            Effect.provideService(ProjectionMarks, {
+            withMarks({
               ...marks,
               nextDue: (projection) =>
                 Effect.suspend(() =>
@@ -600,7 +600,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
             yield* source.create({ id });
             yield* source.append({ id }, ["one"]);
             let broken = true;
-            const marks = yield* ProjectionMarks;
+            const marks = yield* currentMarks;
             const entered = yield* Deferred.make<void>();
             const release = yield* Deferred.make<void>();
 
@@ -641,7 +641,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
                   durable: true,
                   passRetry: exhausted ? Schedule.recurs(0) : Schedule.spaced("1 hour"),
                 }).pipe(
-                  Effect.provideService(ProjectionMarks, {
+                  withMarks({
                     ...marks,
                     due: (...args) =>
                       Effect.suspend(() =>

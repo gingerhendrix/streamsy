@@ -16,8 +16,8 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { SqlClient } from "effect/sql";
-import { CommitBoundary, MemoryStorage, Streamsy, StorageFault } from "@streamsy/core";
-import { CurrentOwner, enlist, ownerOf, OwnerRecords } from "@streamsy/core/internal";
+import { MemoryStorage, Streamsy, StorageFault } from "@streamsy/core";
+import { CurrentOwner, newOwnerId } from "@streamsy/core/internal";
 import { Protocol, Streams, StreamsWriter } from "@streamsy/core/protocol";
 import { BunStorage } from "@streamsy/storage/bun";
 import {
@@ -29,6 +29,7 @@ import {
   TokenConflict,
 } from "@streamsy/projection";
 import { withFamilies } from "./support/families.ts";
+import { currentOwner, currentRecords } from "./support/owner-parts.ts";
 
 class Input extends Streamsy.json<Input>()("owner/Input", "owner/input", {
   params: {},
@@ -162,7 +163,7 @@ for (const [name, host] of [
       () =>
         Effect.gen(function* () {
           yield* seed;
-          const records = yield* OwnerRecords;
+          const records = yield* currentRecords;
           const sink = yield* Sink;
           const store = yield* CheckpointStore;
 
@@ -230,7 +231,7 @@ for (const [name, host] of [
         ).toMatchObject({ phase: "checkpoint", reason: { _tag: "UnsupportedComposition" } });
         expect(
           yield* Projection.run(withOutput).pipe(
-            Effect.provideService(Sink, { ...sink, owner: {} }),
+            Effect.provideService(Sink, { ...sink, owner: newOwnerId("foreign") }),
             Effect.flip,
           ),
         ).toMatchObject({ phase: "load", reason: { _tag: "UnsupportedComposition" } });
@@ -243,7 +244,7 @@ for (const [name, host] of [
     it.effect("rolls back a successful unit when the enclosing transaction fails", () =>
       Effect.gen(function* () {
         yield* seed;
-        const boundary = yield* CommitBoundary;
+        const boundary = yield* currentOwner;
         const sink = yield* Sink;
         const store = yield* CheckpointStore;
 
@@ -361,7 +362,7 @@ for (const [name, host] of [
           Effect.gen(function* () {
             yield* seed;
             const store = yield* CheckpointStore;
-            const records = yield* OwnerRecords;
+            const records = yield* currentRecords;
             const id = `appeared-${kind}-${created}`;
 
             // A memory or SQLite owner runs one transaction at a time, so the cleanup itself
@@ -401,7 +402,7 @@ for (const [name, host] of [
         Effect.gen(function* () {
           yield* seed;
           const store = yield* CheckpointStore;
-          const records = yield* OwnerRecords;
+          const records = yield* currentRecords;
           const id = `rewritten-${kind}`;
           const key = { id, generation, params: {} };
 
@@ -432,7 +433,7 @@ for (const [name, host] of [
         Effect.gen(function* () {
           yield* seed;
           const store = yield* CheckpointStore;
-          const records = yield* OwnerRecords;
+          const records = yield* currentRecords;
           const cleaning = yield* Deferred.make<void>();
           const resume = yield* Deferred.make<void>();
 
@@ -464,7 +465,7 @@ for (const [name, host] of [
 
       it.effect(`${kind} forget of an absent checkpoint still runs cleanup`, () =>
         Effect.gen(function* () {
-          const records = yield* OwnerRecords;
+          const records = yield* currentRecords;
           const id = `absent-${kind}`;
           const bound = declare(id, records.write("cleanup", id).pipe(Effect.orDie)).at({});
           yield* Projection.forget(bound);
@@ -478,7 +479,7 @@ for (const [name, host] of [
         Effect.gen(function* () {
           yield* seed;
           const fail = yield* Ref.make(true);
-          const records = yield* OwnerRecords;
+          const records = yield* currentRecords;
           const store = yield* CheckpointStore;
           const sink = yield* Sink;
 
@@ -487,7 +488,7 @@ for (const [name, host] of [
             id: `owner-${operation}`,
             commit: Commit.transactionWithCleanup((key) =>
               Effect.gen(function* () {
-                const ownerRecords = yield* OwnerRecords;
+                const ownerRecords = yield* currentRecords;
                 const checkpoints = yield* CheckpointStore;
 
                 if (operation === "forget") expect((yield* checkpoints.load(key)).token).toBe("0");
@@ -630,25 +631,6 @@ layer(sqlite, { buildPerTest: true })((it) => {
     }),
   );
 
-  it.effect("enlist reports a typed error inside a SQLite owner transaction", () =>
-    Effect.gen(function* () {
-      const boundary = yield* CommitBoundary;
-      const participant = { onCommit: () => {}, onRollback: () => {} };
-
-      const exit = yield* boundary
-        .withTransaction(enlist(ownerOf(boundary), participant))
-        .pipe(Effect.exit);
-
-      expect(Exit.isFailure(exit) && Cause.findErrorOption(exit.cause)).toMatchObject({
-        _tag: "Some",
-        value: {
-          _tag: "MemoryEnlistFault",
-          message: "Enlisting requires the active memory owner fiber",
-        },
-      });
-    }),
-  );
-
   const foreignSink = Layer.build(MemoryStorage.layer(Streamsy.group(Sink))).pipe(
     Effect.map(Context.get(Sink)),
   );
@@ -777,7 +759,7 @@ layer(sqlite, { buildPerTest: true })((it) => {
           Effect.gen(function* () {
             yield* seed;
             const sql = yield* SqlClient.SqlClient;
-            const boundary = yield* CommitBoundary;
+            const boundary = yield* currentOwner;
             const sink = yield* Sink;
             const store = yield* CheckpointStore;
             yield* sql`CREATE TABLE cleanup_effects (id TEXT NOT NULL)`;
@@ -884,7 +866,7 @@ layer(sqlite, { buildPerTest: true })((it) => {
       const tx = yield* Transaction;
 
       const result = yield* Projection.run({ ...base, commit: Commit.transaction }).pipe(
-        Effect.provideService(Transaction, { ...tx, owner: {} }),
+        Effect.provideService(Transaction, { ...tx, owner: newOwnerId("foreign") }),
         Effect.result,
       );
 

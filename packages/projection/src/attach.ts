@@ -1,5 +1,5 @@
 import { Clock, Duration, Effect, Exit, Layer, Option, Pull, Schedule, Schema } from "effect";
-import type { Storage, StorageFault } from "@streamsy/core";
+import type { StorageFault, StorageOwner } from "@streamsy/core";
 import type { InputMap, InputServices } from "./batch.ts";
 import type { DecodedParams } from "./declaration.ts";
 import type { Executable } from "./executable.ts";
@@ -62,7 +62,7 @@ class PassDefect extends Schema.TaggedError<PassDefect, { readonly brand: unique
 
 /**
  * Run a projection whenever a local commit writes one of its inputs. The layer
- * subscribes to `Storage.committed` when it is built, so build it with the
+ * subscribes to `StorageOwner.committed` when it is built, so build it with the
  * storage layer and before the app writes. For each written id, the input's
  * `parse` gives the params, and the runner runs `projection.at(params)`.
  * The background runner also queues startup replays from the checkpoint
@@ -107,7 +107,11 @@ export const attach = <
 >(
   projection: Attachable<Executable<I, E, R, Q, Result, P, unknown, OR>, HE, HR, Params>,
   options: AttachOptions<NoInfer<Params>, BE, BR> = {},
-): Layer.Layer<never, never, Storage | Exclude<R, P> | Q | OR | HR | InputServices<I> | BR> => {
+): Layer.Layer<
+  never,
+  never,
+  StorageOwner | Exclude<R, P> | Q | OR | HR | InputServices<I> | BR
+> => {
   const runner = runnerOf(projection, options);
 
   return Layer.effectDiscard(

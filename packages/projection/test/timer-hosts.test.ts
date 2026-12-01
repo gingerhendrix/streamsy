@@ -5,7 +5,6 @@ import { Clock, Cron, Effect, Exit, Layer, Match, Option, Schema, Scope, Stream 
 import { TestClock } from "effect/testing";
 import { SqlClient } from "effect/sql";
 import { Streamsy } from "@streamsy/core";
-import { ProjectionMarks } from "@streamsy/core/internal";
 import { Protocol, Streams } from "@streamsy/core/protocol";
 import {
   Commit,
@@ -20,6 +19,7 @@ import type { InputMap } from "../src/batch.ts";
 import { memoryHost } from "./support/memory-host.ts";
 import { layerSqlite } from "./support/sqlite.ts";
 import { eventually } from "./support/eventually.ts";
+import { currentMarks, withMarks } from "./support/owner-parts.ts";
 
 class Input extends Streamsy.json<Input>()("TimerHosts/Input", "timer-hosts/input", {
   params: {},
@@ -233,7 +233,7 @@ for (const [storage, local] of [
 
             // The committed checkpoint and fresh mark model a crash before marks.sleep.
             yield* Projection.run(timer.at({}));
-            const marks = yield* ProjectionMarks;
+            const marks = yield* currentMarks;
             yield* Effect.orDie(marks.mark(timer.id, ["{}"]));
             const { tick } = yield* launch(timer, alarm);
             expect((yield* settle(tick)).marks.sleeping).toBe(1);
@@ -518,10 +518,10 @@ layer(waitHost)((it) => {
           }),
       });
 
-      const marks = yield* ProjectionMarks;
+      const marks = yield* currentMarks;
       yield* Layer.build(Projection.attach(timer, { durable: true })).pipe(
         Effect.provideService(Clock.Clock, clock),
-        Effect.provideService(ProjectionMarks, {
+        withMarks({
           ...marks,
           nextDue: (id) =>
             Effect.suspend(() => {

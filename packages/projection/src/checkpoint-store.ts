@@ -9,16 +9,10 @@ import {
   Schema,
   Semaphore,
 } from "effect";
-import { SqlError } from "effect/sql";
-import { CommitBoundary, ZERO_OFFSET, type StorageFault } from "@streamsy/core";
-import {
-  OWNER_RECORDS_LIST_UNSUPPORTED,
-  OwnerRecords,
-  attachOwner,
-  ownerOf,
-} from "@streamsy/core/internal";
+import { type OwnerId, StorageOwner, ZERO_OFFSET, type StorageFault } from "@streamsy/core";
+import { OWNER_RECORDS_LIST_UNSUPPORTED, ownerParts } from "@streamsy/core/internal";
 import type { InputMap, Slice } from "./batch.ts";
-import { storageFault } from "./storage-fault.ts";
+import { inOwnerTransaction } from "./storage-fault.ts";
 import {
   ProjectionFault,
   TokenConflict,
@@ -192,6 +186,24 @@ const OWNER_RECORD_CONFLICT = "records.conflict";
 /** The load that `loadLatest` uses for a store, keyed by its `load` like the owner metadata. */
 const latestLoads = new WeakMap<CheckpointStoreApi["load"], CheckpointStoreApi["load"]>();
 
+/**
+ * The storage owner of a checkpoint store built by `CheckpointStore.layer`, kept on its
+ * `load` under a shared symbol, so copies of this module agree. A wrapper that replaces
+ * `load` drops it. Bridge until `Commit.transaction` reads checkpoints through the owner.
+ */
+const CheckpointOwner = Symbol.for("@streamsy/projection/internal/CheckpointOwner");
+
+/** The owner whose records hold this store's checkpoints, if it has one. */
+export const checkpointOwner = (store: CheckpointStoreApi): OwnerId | undefined => {
+  const owner: unknown = Predicate.hasProperty(store.load, CheckpointOwner)
+    ? store.load[CheckpointOwner]
+    : undefined;
+
+  // SAFETY: only CheckpointStore.layer writes this property, with the owner's id.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: the shared symbol holds an OwnerId.
+  return owner as OwnerId | undefined;
+};
+
 /** Load the latest committed record in a transaction whose snapshot can be older. */
 export const loadLatest = (store: CheckpointStoreApi, key: ProjectionKey) =>
   (latestLoads.get(store.load) ?? store.load)(key);
@@ -206,63 +218,54 @@ export class CheckpointStore extends Context.Service<CheckpointStore, Checkpoint
    * Checkpoints on the storage owner, in its transaction. Works over every Streamsy
    * storage host, so checkpoints and streams always share one owner.
    */
-  static readonly layer: Layer.Layer<CheckpointStore, never, CommitBoundary | OwnerRecords> =
-    Layer.effect(
-      this,
-      Effect.gen(function* () {
-        const boundary = yield* CommitBoundary;
-        const records = yield* OwnerRecords;
+  static readonly layer: Layer.Layer<CheckpointStore, never, StorageOwner> = Layer.effect(
+    this,
+    Effect.gen(function* () {
+      const boundary = yield* StorageOwner;
+      const { records } = ownerParts(boundary);
 
-        const checkpoints = fromStore({
-          list: (prefix) =>
-            records.list(prefix).pipe(
-              Effect.mapError(
-                (cause) =>
-                  new ProjectionFault({
-                    phase: "load",
-                    reason:
-                      cause.operation === OWNER_RECORDS_LIST_UNSUPPORTED
-                        ? new UnsupportedComposition({ message: cause.message, cause })
-                        : cause,
-                  }),
-              ),
+      const checkpoints = fromStore({
+        list: (prefix) =>
+          records.list(prefix).pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProjectionFault({
+                  phase: "load",
+                  reason:
+                    cause.operation === OWNER_RECORDS_LIST_UNSUPPORTED
+                      ? new UnsupportedComposition({ message: cause.message, cause })
+                      : cause,
+                }),
             ),
-          read: (key) => records.read(key).pipe(Effect.mapError(storageFailure("load"))),
-          write: (key, value) =>
-            records.write(key, value).pipe(
-              Effect.mapError((cause) =>
-                cause.operation === OWNER_RECORD_CONFLICT
-                  ? new ProjectionFault({
-                      phase: "checkpoint",
-                      reason: new TokenConflict({
-                        message:
-                          "A second writer on the same key likely created the checkpoint first. Use one writer per key: the follower or one run at a time.",
-                        cause,
-                      }),
-                    })
-                  : storageFailure("checkpoint")(cause),
-              ),
-            ),
-          remove: (key) => records.remove(key).pipe(Effect.mapError(storageFailure("checkpoint"))),
-          withTransaction: (body) =>
-            boundary.withTransaction(body).pipe(
-              // A SQL failure keeps its own retry flag instead of counting as retryable.
-              Effect.catchIf(SqlError.isSqlError, (cause) =>
-                Effect.fail(
-                  new ProjectionFault({
+          ),
+        read: (key) => records.read(key).pipe(Effect.mapError(storageFailure("load"))),
+        write: (key, value) =>
+          records.write(key, value).pipe(
+            Effect.mapError((cause) =>
+              cause.operation === OWNER_RECORD_CONFLICT
+                ? new ProjectionFault({
                     phase: "checkpoint",
-                    reason: storageFault("checkpoint.transaction")(cause),
-                  }),
-                ),
-              ),
+                    reason: new TokenConflict({
+                      message:
+                        "A second writer on the same key likely created the checkpoint first. Use one writer per key: the follower or one run at a time.",
+                      cause,
+                    }),
+                  })
+                : storageFailure("checkpoint")(cause),
             ),
-        });
+          ),
+        remove: (key) => records.remove(key).pipe(Effect.mapError(storageFailure("checkpoint"))),
+        withTransaction: inOwnerTransaction(boundary),
+      });
 
-        attachOwner(checkpoints.load, ownerOf(boundary));
+      Object.defineProperty(checkpoints.load, CheckpointOwner, {
+        value: boundary.id,
+        enumerable: false,
+      });
 
-        return checkpoints;
-      }),
-    );
+      return checkpoints;
+    }),
+  );
   /** An independent store for rebuilt values and tests. It shares no owner with streams. */
   static readonly layerMemory = Layer.effect(
     this,

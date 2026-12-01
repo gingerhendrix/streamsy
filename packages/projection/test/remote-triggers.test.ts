@@ -3,20 +3,17 @@ import { expect } from "vitest";
 import { Deferred, Effect, Exit, Fiber, Layer, Option, Schedule, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import {
-  CommitBoundary,
   InvalidReadRequest,
   StreamGone,
   DurableState,
   MemoryStorage,
   Offset,
-  Storage,
   StorageFault,
   StreamId,
   Streamsy,
   TransportFault,
   ZERO_OFFSET,
 } from "@streamsy/core";
-import { OwnerRecords, ProjectionMarks } from "@streamsy/core/internal";
 import { Protocol } from "@streamsy/core/protocol";
 import { BunStorage } from "@streamsy/storage/bun";
 import { CheckpointStore, Commit, Projection } from "@streamsy/projection";
@@ -24,6 +21,15 @@ import { triggersOf } from "../src/triggers.ts";
 import { encodeKey } from "../src/unit.ts";
 import { memoryHost } from "./support/memory-host.ts";
 import { eventually } from "./support/eventually.ts";
+import {
+  currentStorage,
+  currentOwner,
+  currentRecords,
+  currentMarks,
+  withBoundary,
+  withRecords,
+  withStorage,
+} from "./support/owner-parts.ts";
 
 class Source extends Streamsy.json<Source>()("RemoteTriggers/Source", "source/:id", {
   params: { id: Schema.String },
@@ -136,10 +142,10 @@ for (const [label, local] of [
 
   it.effect(`${label}: any unwrapped owner service keeps a wrapped local trigger local`, () =>
     Effect.gen(function* () {
-      const storage = yield* Storage;
-      const records = yield* OwnerRecords;
-      const boundary = yield* CommitBoundary;
-      const marks = yield* ProjectionMarks;
+      const storage = yield* currentStorage;
+      const records = yield* currentRecords;
+      const boundary = yield* currentOwner;
+      const marks = yield* currentMarks;
 
       for (const keep of ["storage", "records", "boundary"] as const) {
         const triggers = yield* triggersOf(
@@ -150,9 +156,9 @@ for (const [label, local] of [
           marks,
           "wakeup",
         ).pipe(
-          Effect.provideService(Storage, keep === "storage" ? storage : { ...storage }),
-          Effect.provideService(OwnerRecords, keep === "records" ? records : { ...records }),
-          Effect.provideService(CommitBoundary, keep === "boundary" ? boundary : { ...boundary }),
+          withStorage(keep === "storage" ? storage : { ...storage }),
+          withRecords(keep === "records" ? records : { ...records }),
+          withBoundary(keep === "boundary" ? boundary : { ...boundary }),
         );
 
         expect(triggers.status()).toEqual([
@@ -203,7 +209,7 @@ for (const [label, local] of [
               (n) => n === 1,
             ),
           ).toBe(1);
-          const records = yield* OwnerRecords;
+          const records = yield* currentRecords;
           expect(yield* records.read(cursorKey(projection.id))).toEqual(
             Option.some(appended.offset),
           );
@@ -299,7 +305,7 @@ for (const [label, local] of [
       const entered = yield* Deferred.make<void>();
       const release = yield* Deferred.make<void>();
 
-      const triggers = yield* triggersOf("race", 1, [Frontier], match, yield* ProjectionMarks).pipe(
+      const triggers = yield* triggersOf("race", 1, [Frontier], match, yield* currentMarks).pipe(
         Effect.provideService(Frontier, {
           ...wake,
           wire: {
@@ -326,7 +332,7 @@ for (const [label, local] of [
       yield* Deferred.succeed(release, undefined);
       yield* Fiber.join(read);
       yield* Fiber.join(reset);
-      expect(yield* (yield* OwnerRecords).read(cursorKey("race"))).toEqual(
+      expect(yield* (yield* currentRecords).read(cursorKey("race"))).toEqual(
         Option.some(ZERO_OFFSET),
       );
       expect(yield* triggers.next).toBe(true);
@@ -342,8 +348,8 @@ for (const [label, local] of [
         const offsets: Array<string> = [];
 
         for (const id of ["one", "two", "three"]) offsets.push((yield* request(id)).offset);
-        const marks = yield* ProjectionMarks;
-        const boundary = yield* CommitBoundary;
+        const marks = yield* currentMarks;
+        const boundary = yield* currentOwner;
         let inTransaction = false;
         let reads = 0;
 
@@ -360,7 +366,7 @@ for (const [label, local] of [
               },
             },
           }),
-          Effect.provideService(CommitBoundary, {
+          withBoundary({
             withTransaction: (body) =>
               boundary.withTransaction(
                 Effect.sync(() => {
@@ -379,7 +385,7 @@ for (const [label, local] of [
 
         expect(yield* triggers.next).toBe(true);
         expect(reads).toBe(0);
-        const records = yield* OwnerRecords;
+        const records = yield* currentRecords;
 
         for (let page = 0; page < 3; page++) {
           yield* triggers.readRemote;
@@ -397,12 +403,12 @@ for (const [label, local] of [
       const wake = yield* Frontier;
       yield* wake.create({});
       const appended = yield* request("atomic");
-      const records = yield* OwnerRecords;
-      const marks = yield* ProjectionMarks;
+      const records = yield* currentRecords;
+      const marks = yield* currentMarks;
       let broken = true;
 
       const triggers = yield* triggersOf("atomic", 1, [Frontier], match, marks).pipe(
-        Effect.provideService(OwnerRecords, {
+        withRecords({
           ...records,
           write: (key, value) =>
             records.write(key, value).pipe(
@@ -593,7 +599,7 @@ const it = {
               isRetryable: false,
             },
           });
-          expect(yield* (yield* OwnerRecords).read(cursorKey(projection.id))).toEqual(
+          expect(yield* (yield* currentRecords).read(cursorKey(projection.id))).toEqual(
             Option.none(),
           );
           yield* source("local");
@@ -628,7 +634,7 @@ const it = {
         yield* (yield* OtherFrontier).create({});
         yield* request("one");
         yield* request("two", OtherFrontier);
-        const marks = yield* ProjectionMarks;
+        const marks = yield* currentMarks;
 
         const triggers = yield* triggersOf(
           "partial",
@@ -656,7 +662,7 @@ const it = {
 
         yield* gone.readRemote;
         expect(yield* gone.next).toBe(false);
-        expect(yield* (yield* OwnerRecords).read(cursorKey("gone"))).toEqual(Option.none());
+        expect(yield* (yield* currentRecords).read(cursorKey("gone"))).toEqual(Option.none());
       }),
   );
 }

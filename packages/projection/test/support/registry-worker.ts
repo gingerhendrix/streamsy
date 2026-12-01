@@ -19,10 +19,10 @@ import {
 } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { StorageFault, Streamsy } from "@streamsy/core";
-import { ProjectionMarks } from "@streamsy/core/internal";
 import { CheckpointStore, Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
 import { StreamsyObject, Wakeups } from "@streamsy/serve/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
+import { currentMarks } from "./owner-parts.ts";
 
 class Source extends Streamsy.json<Source>()("Registry/WorkerdSource", "source/:id", {
   params: { id: Schema.String },
@@ -50,7 +50,7 @@ const declaration = Projection.process({
       const control = yield* Control;
       control.runs += 1;
       control.seen.push(unit.params.id);
-      const marks = yield* (yield* ProjectionMarks).read("workerd-registry", ['{"id":"a"}']);
+      const marks = yield* (yield* currentMarks).read("workerd-registry", ['{"id":"a"}']);
       control.attempts = marks.get('{"id":"a"}')?.attempts ?? null;
 
       if (control.mode === "binding" && unit.params.id === "a")
@@ -153,7 +153,7 @@ const app = Layer.mergeAll(
     "GET",
     "/defer",
     Effect.gen(function* () {
-      yield* (yield* ProjectionMarks).fail(declaration.id, '{"id":"a"}', {
+      yield* (yield* currentMarks).fail(declaration.id, '{"id":"a"}', {
         attempts: 4,
         dueAt: Option.some((yield* Clock.currentTimeMillis) + 60_000),
         failure: { at: 1, reason: Option.none(), message: "failed" },
@@ -185,7 +185,7 @@ const app = Layer.mergeAll(
       const control = yield* Control;
       const registry = yield* Projection.Registry;
       const status = (yield* registry.status)[0]!;
-      const marks = yield* (yield* ProjectionMarks).read(declaration.id, ['{"id":"a"}']);
+      const marks = yield* (yield* currentMarks).read(declaration.id, ['{"id":"a"}']);
 
       return HttpServerResponse.jsonUnsafe({
         runs: control.runs,

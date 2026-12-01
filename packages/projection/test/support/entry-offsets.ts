@@ -1,8 +1,8 @@
 import { Array, Context, Effect, Layer, Schema } from "effect";
-import { Storage } from "@streamsy/core";
 import { Protocol, Streams, StreamsReader } from "@streamsy/core/protocol";
 import { Commit, Projection, type Entry, type Slice } from "@streamsy/projection";
 import { json, provideReader } from "./families.ts";
+import { currentStorage } from "./owner-parts.ts";
 
 const input = json("entry-offsets", { schema: Schema.Finite });
 
@@ -13,7 +13,7 @@ export const entryOffsets = Effect.gen(function* () {
   yield* Streams.create(input);
   yield* Streams.create(idle);
   yield* Streams.append(input, [10, 20, 30, 40, 50]);
-  const storage = yield* Storage;
+  const storage = yield* currentStorage;
   const stored = yield* storage.messages(input.id, {});
   const expected = Array.map(stored, (message) => message.offset);
   const slices: Array<Slice<number>> = [];

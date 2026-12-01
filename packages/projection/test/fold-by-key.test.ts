@@ -5,7 +5,6 @@ import { TestClock } from "effect/testing";
 import { SqlClient } from "effect/sql";
 import { DurableState, StorageFault, Streamsy } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
-import { ProjectionMarks } from "@streamsy/core/internal";
 import {
   CheckpointStore,
   Commit,
@@ -20,6 +19,7 @@ import {
 import { Facts, Workspace, Table, fold, sums, type Row, type Fact } from "./support/fold-by-key.ts";
 import { layerSqlite } from "./support/sqlite.ts";
 import { eventually } from "./support/eventually.ts";
+import { currentMarks } from "./support/owner-parts.ts";
 
 const host = (readLimit = 1000) => {
   const local = layerSqlite(readLimit);
@@ -682,7 +682,7 @@ for (const durable of [true, false]) {
           expect(attempts).toBeGreaterThan(0);
 
           if (durable)
-            expect((yield* (yield* ProjectionMarks).failed(declaration.id, 1_000)).length).toBe(1);
+            expect((yield* (yield* currentMarks).failed(declaration.id, 1_000)).length).toBe(1);
           fixed = true;
           yield* TestClock.adjust("1 second");
           expect(yield* eventually(readGood, (events) => events.length === 2)).toHaveLength(2);

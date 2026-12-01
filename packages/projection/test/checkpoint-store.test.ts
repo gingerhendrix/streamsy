@@ -2,11 +2,11 @@ import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Array, Effect, Exit, Layer, Option, Order, Result } from "effect";
 import { SqlClient } from "effect/sql";
-import { CommitBoundary, MemoryStorage, Streamsy } from "@streamsy/core";
-import { ownerOf } from "@streamsy/core/internal";
+import { MemoryStorage, Streamsy } from "@streamsy/core";
 import { CheckpointStore, Commit, Projection, Transaction } from "@streamsy/projection";
 import { BunStorage } from "@streamsy/storage/bun";
 import { recordKey, type CheckpointRecord } from "@streamsy/projection/checkpoint";
+import { currentOwner } from "./support/owner-parts.ts";
 
 const key = { id: "storage", generation: 1, params: {} };
 
@@ -114,8 +114,8 @@ layer(sqlite)((it) => {
     Effect.gen(function* () {
       const store = yield* CheckpointStore;
       const transaction = yield* Transaction;
-      const boundary = yield* CommitBoundary;
-      expect(transaction.owner).toBe(ownerOf(boundary));
+      const boundary = yield* currentOwner;
+      expect(transaction.owner).toBe(boundary.id);
       const client = yield* SqlClient.SqlClient;
 
       const failed = yield* transaction
@@ -147,7 +147,7 @@ layer(CheckpointStore.layer.pipe(Layer.provideMerge(MemoryStorage.layer(Streamsy
     it.effect("memory owner checkpoints roll back with the boundary transaction", () =>
       Effect.gen(function* () {
         const store = yield* CheckpointStore;
-        const boundary = yield* CommitBoundary;
+        const boundary = yield* currentOwner;
 
         const failed = yield* boundary
           .withTransaction(

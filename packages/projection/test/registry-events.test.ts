@@ -15,7 +15,6 @@ import {
   Stream,
 } from "effect";
 import { Streamsy, StorageFault } from "@streamsy/core";
-import { ProjectionMarks } from "@streamsy/core/internal";
 import { Protocol } from "@streamsy/core/protocol";
 import {
   Commit,
@@ -27,6 +26,7 @@ import {
 } from "@streamsy/projection";
 import { TestClock } from "effect/testing";
 import { memoryHost } from "./support/memory-host.ts";
+import { currentMarks } from "./support/owner-parts.ts";
 
 class Source extends Streamsy.json<Source>()("RegistryEvents/Source", "source/:id", {
   params: { id: Schema.String },
@@ -139,7 +139,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
       const declaration = projection("durable-failed", Effect.fail("offline"));
       const registry = yield* Projection.Registry;
       const pull = yield* Stream.toPull(registry.events);
-      const marks = yield* ProjectionMarks;
+      const marks = yield* currentMarks;
       yield* marks.fail(declaration.id, key, {
         attempts: 3,
         dueAt: Option.some(60_000),

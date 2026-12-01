@@ -1,11 +1,14 @@
+// The accepted storage contract explicitly names StorageShape.
+/* oxlint-disable anti-slop/no-shape-in-symbol-names */
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Array, Effect, Exit, Layer, Option, Schema, Scope } from "effect";
-import { DurableState, MemoryStorage, Storage, Streamsy } from "@streamsy/core";
+import { DurableState, MemoryStorage, type StorageShape, Streamsy } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import type { Wakeup } from "@streamsy/serve/cloudflare";
 import { Projection, ProjectionWakeup } from "@streamsy/projection";
 import { memoryHost } from "./support/memory-host.ts";
+import { currentStorage, withStorage } from "./support/owner-parts.ts";
 
 class Files extends Streamsy.json<Files>()("Wakeup/Files", "users/:user/folders/:folderId/files", {
   params: { user: Schema.String, folderId: Schema.String },
@@ -112,10 +115,10 @@ layer(host())((it) => {
     "closing a wakeup scope releases its commit subscription while storage stays alive",
     () =>
       Effect.gen(function* () {
-        const storage = yield* Storage;
+        const storage = yield* currentStorage;
         let releases = 0;
 
-        const observed = Storage.of({
+        const observed: StorageShape = {
           ...storage,
           committed: Effect.tap(storage.committed, () =>
             Effect.addFinalizer(() =>
@@ -124,13 +127,13 @@ layer(host())((it) => {
               }),
             ),
           ),
-        });
+        };
 
         const scope = yield* Scope.fork(yield* Scope.Scope);
 
         // In-memory only: a durable mark would outlive the scope by design.
         const first = yield* ProjectionWakeup.attach(filesFrontier, { durable: false }).pipe(
-          Effect.provideService(Storage, observed),
+          withStorage(observed),
           Scope.provide(scope),
         );
 

@@ -1,7 +1,6 @@
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Array, Deferred, Effect, Exit, Layer, Option, Schedule, Schema, Scope } from "effect";
-import { ProjectionMarks } from "@streamsy/core/internal";
 import {
   Commit,
   InvalidBinding,
@@ -11,6 +10,7 @@ import {
 } from "@streamsy/projection";
 import { Source, NumericSource, host, projection, only } from "./support/registry.ts";
 import { eventually } from "./support/eventually.ts";
+import { currentMarks } from "./support/owner-parts.ts";
 
 layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
   for (const durable of [false, true]) {
@@ -98,7 +98,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
             expect(yield* registry.retry(binding)).toBe(0);
           }
 
-          const marks = yield* ProjectionMarks;
+          const marks = yield* currentMarks;
           expect(yield* marks.nextDue(declaration.id)).toEqual(Option.none());
           expect(only(yield* registry.status).queued).toBe(0);
         }),
@@ -129,7 +129,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
       expect(yield* registry.retry(other)).toBe(0);
       expect(yield* registry.retry(other.at({ id: "a" }))).toBe(0);
       expect(yield* registry.retry(declaration.id)).toBe(0);
-      const marks = yield* ProjectionMarks;
+      const marks = yield* currentMarks;
       yield* Scope.close(scope, Exit.void);
       expect(yield* Effect.flip(registry.schedule(declaration.at({ id: "a" })))).toEqual(
         new NotAttached({ projection: "identity" }),
@@ -205,7 +205,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
           Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(release))),
         );
 
-        const marks = yield* ProjectionMarks;
+        const marks = yield* currentMarks;
         yield* marks.fail(declaration.id, '{"id":"a"}', {
           attempts: 3,
           dueAt: Option.some(60_000),

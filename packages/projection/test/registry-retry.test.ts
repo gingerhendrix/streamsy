@@ -3,11 +3,11 @@ import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Effect, Layer, Match, Option, Schedule, Schema } from "effect";
 import { StorageFault } from "@streamsy/core";
-import { ProjectionMarks } from "@streamsy/core/internal";
 import { Commit, Projection, ProjectionFault } from "@streamsy/projection";
 import { TestClock } from "effect/testing";
 import { Source, host, projection, only } from "./support/registry.ts";
 import { eventually } from "./support/eventually.ts";
+import { currentMarks, withMarks } from "./support/owner-parts.ts";
 
 layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
   for (const failure of ["binding", "storage", "projection-storage"] as const) {
@@ -182,7 +182,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
             }),
         });
 
-        const marks = yield* ProjectionMarks;
+        const marks = yield* currentMarks;
         yield* marks.fail(id, keyA, {
           attempts: 3,
           dueAt: Option.some(0),
@@ -199,7 +199,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         yield* Layer.build(
           Projection.attach(declaration, { durable: true, passRetry: Schedule.spaced("1 second") }),
         ).pipe(
-          Effect.provideService(ProjectionMarks, {
+          withMarks({
             ...marks,
             nextDue: (projectionId) =>
               Effect.suspend(() =>
@@ -254,7 +254,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
       () =>
         Effect.gen(function* () {
           const declaration = projection(`empty-storage-${exhausted}`);
-          const marks = yield* ProjectionMarks;
+          const marks = yield* currentMarks;
           let broken = true;
           yield* Layer.build(
             Projection.attach(declaration, {
@@ -262,7 +262,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
               passRetry: exhausted ? Schedule.recurs(0) : Schedule.spaced("1 hour"),
             }),
           ).pipe(
-            Effect.provideService(ProjectionMarks, {
+            withMarks({
               ...marks,
               nextDue: (id) =>
                 Effect.suspend(() =>

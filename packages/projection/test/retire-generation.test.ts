@@ -3,7 +3,6 @@ import { expect } from "vitest";
 import { Context, Deferred, Effect, Fiber, Layer, Option, Ref, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { StreamBusy, ZERO_OFFSET, StorageFault } from "@streamsy/core";
-import { OwnerRecords } from "@streamsy/core/internal";
 import {
   CheckpointRecord,
   CheckpointStore,
@@ -28,6 +27,7 @@ import {
   table,
 } from "./support/generation-outputs.ts";
 import { layerSqlite } from "./support/sqlite.ts";
+import { currentRecords } from "./support/owner-parts.ts";
 
 const host = withFamilies(layerSqlite(), Facts, Numbers, Rows, Accepted);
 
@@ -64,7 +64,7 @@ layer(host)((it) => {
       const spec = numbers(Commit.producer, 1);
       const bound = spec.at(params);
       const store = yield* CheckpointStore;
-      const records = yield* OwnerRecords;
+      const records = yield* currentRecords;
       const slot = recordKey(bound);
       yield* seed(params);
       yield* Projection.run(bound);
@@ -204,7 +204,7 @@ layer(host)((it) => {
           const serving = numbers(commit, 2);
           const current = serving.at(params);
           const store = yield* CheckpointStore;
-          const records = yield* OwnerRecords;
+          const records = yield* currentRecords;
           const target = yield* Numbers;
           const accepted = yield* Accepted;
           const currentNumber = Numbers.at({ ...params, rev: 2 }).id;

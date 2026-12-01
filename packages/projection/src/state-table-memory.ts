@@ -1,4 +1,9 @@
-import { enlist } from "@streamsy/core/internal";
+import {
+  memoryEnlist,
+  OwnerSlot,
+  type MemoryBackend,
+  type OwnerParts,
+} from "@streamsy/core/internal";
 import { Array as Arr, Effect, Option, type Order } from "effect";
 import { ProjectionFault, UnsupportedComposition } from "./fault.ts";
 import type { Head, ListOptions, Store } from "./state-table-store.ts";
@@ -105,8 +110,7 @@ const page = (
  * fiber cannot enlist either, so it also sees committed rows only.
  */
 const makeStore = (
-  // oxlint-disable-next-line anti-slop/no-object-parameters -- The owner is the opaque core transaction identity.
-  owner: object,
+  enlist: MemoryBackend["enlist"],
 ): Store & {
   readonly [MemoryRows]: (id: string) => {
     readonly head: Head | undefined;
@@ -170,7 +174,7 @@ const makeStore = (
   };
 
   /** True on the owner fiber inside its transaction, which then commits or drops `written`. */
-  const inUnit = Effect.match(enlist(owner, participant), {
+  const inUnit = Effect.match(enlist(participant), {
     onFailure: () => false,
     onSuccess: () => true,
   });
@@ -346,19 +350,11 @@ const makeStore = (
   };
 };
 
-const stores = new WeakMap<object, Store>();
+/**
+ * The one store of each owner, so that every layer built over the owner shares its rows.
+ * Over a SQL owner no unit can enlist, so its rows are never writable, as before.
+ */
+const storeSlot = new OwnerSlot(({ backend }) => makeStore(memoryEnlist(backend)));
 
-/** The one store of `owner`, so that every layer built over the owner shares its rows. */
-export const memoryStore = (
-  // oxlint-disable-next-line anti-slop/no-object-parameters -- The owner is the opaque core transaction identity.
-  owner: object,
-) => {
-  let store = stores.get(owner);
-
-  if (store === undefined) {
-    store = makeStore(owner);
-    stores.set(owner, store);
-  }
-
-  return store;
-};
+/** The one store of the owner. */
+export const memoryStore = (parts: OwnerParts) => parts.slot(storeSlot);

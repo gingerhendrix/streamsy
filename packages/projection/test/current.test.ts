@@ -1,11 +1,12 @@
 import { BunStorage } from "@streamsy/storage/bun";
-import { CommitBoundary, StorageFault } from "@streamsy/core";
+import { StorageFault } from "@streamsy/core";
 import { Streams, StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import { CheckpointStore, Commit, Projection } from "@streamsy/projection";
 import { expect, layer } from "@effect/vitest";
 import { Array, Deferred, Effect, Fiber, Layer, Option, Schema, Stream } from "effect";
 import * as Families from "./support/families.ts";
 import { memoryHost } from "./support/memory-host.ts";
+import { currentOwner } from "./support/owner-parts.ts";
 
 const input = Families.json("current-input", { schema: Schema.Finite });
 
@@ -208,7 +209,7 @@ for (const [name, host] of hosts) {
         );
 
         yield* Deferred.await(reading);
-        const boundary = yield* CommitBoundary;
+        const boundary = yield* currentOwner;
         yield* boundary.withTransaction(
           Effect.gen(function* () {
             yield* Deferred.succeed(release, undefined);

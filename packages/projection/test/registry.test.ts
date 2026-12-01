@@ -14,11 +14,11 @@ import {
   Stream,
 } from "effect";
 import { StorageFault } from "@streamsy/core";
-import { ProjectionMarks } from "@streamsy/core/internal";
 import { Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
 import { TestClock } from "effect/testing";
 import { Source, Other, host, projection, only } from "./support/registry.ts";
 import { eventually } from "./support/eventually.ts";
+import { currentMarks, withMarks } from "./support/owner-parts.ts";
 
 layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
   it.effect("non-durable status and an initial changes snapshot exist before any pass", () =>
@@ -150,7 +150,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         yield* source.create({ id: "a" });
         yield* source.append({ id: "a" }, ["hello"]);
         yield* Deferred.await(entered);
-        const marks = yield* ProjectionMarks;
+        const marks = yield* currentMarks;
         yield* Effect.orDie(marks.mark("counts", ["fresh"]));
         yield* marks.fail("counts", "due", {
           attempts: 1,
@@ -186,7 +186,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         yield* source.append({ id }, ["hello"]);
       }
 
-      const marks = yield* ProjectionMarks;
+      const marks = yield* currentMarks;
       yield* Effect.orDie(marks.mark("queued", ['{"id":"a"}', '{"id":"b"}']));
       const entered = yield* Deferred.make<void>();
       yield* Layer.build(
@@ -341,7 +341,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
     Effect.gen(function* () {
       const source = yield* Source;
       yield* source.create({ id: "summary-cost" });
-      const marks = yield* ProjectionMarks;
+      const marks = yield* currentMarks;
       let summaries = 0;
       const nextReads = new Map<string, number>();
 
@@ -371,7 +371,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         });
 
         yield* Layer.build(Projection.attach(declaration, { durable: true })).pipe(
-          Effect.provideService(ProjectionMarks, counted),
+          withMarks(counted),
         );
       }
 
@@ -407,11 +407,11 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         const two = yield* Stream.toPull(registry.changes);
         expect(yield* one).toEqual([[]]);
         expect(yield* two).toEqual([[]]);
-        const marks = yield* ProjectionMarks;
+        const marks = yield* currentMarks;
         let summaries = 0;
         const scope = yield* Scope.make();
         yield* Layer.build(Projection.attach(projection("lazy-snapshots"), { durable: true })).pipe(
-          Effect.provideService(ProjectionMarks, {
+          withMarks({
             ...marks,
             summary: (id, now) =>
               Effect.suspend(() => {
@@ -457,7 +457,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
       () =>
         Effect.gen(function* () {
           const registry = yield* Projection.Registry;
-          const marks = yield* ProjectionMarks;
+          const marks = yield* currentMarks;
           const faultRead = yield* Deferred.make<void>();
           let broken = initialFault;
 
@@ -473,7 +473,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
           const declaration = projection("read-fault");
 
           const wakeup = yield* ProjectionWakeup.attach(declaration).pipe(
-            Effect.provideService(ProjectionMarks, {
+            withMarks({
               ...marks,
               summary: (id, now) =>
                 Effect.suspend(() =>

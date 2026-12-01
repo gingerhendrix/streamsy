@@ -13,11 +13,10 @@ import {
   Semaphore,
   Predicate,
 } from "effect";
-import { Storage, StorageFault, type StreamId } from "@streamsy/core";
+import { StorageFault, StorageOwner, type StreamId } from "@streamsy/core";
 import {
-  CommitHooks,
-  ProjectionMarks,
   compileSegments,
+  ownerParts,
   memoryProjectionMarks,
   type ProjectionMarksApi,
 } from "@streamsy/core/internal";
@@ -280,7 +279,11 @@ const durableMarks = (
   marks: Option.Option<ProjectionMarksApi>,
 ) =>
   Effect.gen(function* () {
-    const hooks = yield* Effect.serviceOption(CommitHooks);
+    // Bridge for batch B: the hooks of the owner in context.
+    const hooks = Option.map(
+      yield* Effect.serviceOption(StorageOwner),
+      (owner) => ownerParts(owner).hooks,
+    );
 
     if (Option.isNone(hooks) || Option.isNone(marks))
       return yield* Effect.die(
@@ -343,9 +346,10 @@ export const runnerOf = <I extends InputMap, E, R, Q, Result, P, OR, HE, HR, BE,
   type Binding = Executable<I, E, R, Q, Result, P, unknown, OR>;
 
   return Effect.gen(function* () {
-    const storage = yield* Storage;
+    // Bridge for batch B: the owner's marks in place of the removed ProjectionMarks tag.
+    const storage = yield* StorageOwner;
 
-    const storedMarks = durable ? yield* Effect.serviceOption(ProjectionMarks) : Option.none();
+    const storedMarks = durable ? Option.some(ownerParts(storage).marks) : Option.none();
     const maxIdLength = Option.getOrUndefined(storedMarks)?.maxProjectionIdLength;
 
     // An invalid declaration fails at acquisition, like other attach configuration errors.

@@ -2,16 +2,13 @@ import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Array, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Scope } from "effect";
 import {
-  CommitBoundary,
   DurableState,
   Offset,
-  Storage,
   StorageFault,
   Streamsy,
   type StreamId,
   ZERO_OFFSET,
 } from "@streamsy/core";
-import { OwnerRecords, ProjectionMarks } from "@streamsy/core/internal";
 import { SqlError } from "effect/sql";
 import { Protocol } from "@streamsy/core/protocol";
 import {
@@ -25,6 +22,16 @@ import { memoryHost } from "./support/memory-host.ts";
 import { eventually } from "./support/eventually.ts";
 import { canonicalParams } from "../src/unit.ts";
 import { triggersOf } from "../src/triggers.ts";
+import {
+  currentStorage,
+  currentOwner,
+  currentRecords,
+  currentMarks,
+  withBoundary,
+  withMarks,
+  withRecords,
+  withStorage,
+} from "./support/owner-parts.ts";
 
 class Source extends Streamsy.json<Source>()("Family/Source", "family/:id", {
   params: { id: Schema.FiniteFromString },
@@ -224,7 +231,7 @@ const it = {
         const seen: Array<number> = [];
         const projection = declaration("validate-array", seen);
         const runner = yield* ProjectionWakeup.attach(projection);
-        const marks = yield* ProjectionMarks;
+        const marks = yield* currentMarks;
         const valid = projection.at({ id: 1 });
         const invalid = { id: projection.id, params: { id: "1.0" } };
         expect(
@@ -257,8 +264,8 @@ const it = {
     () =>
       Effect.gen(function* () {
         yield* populateWake(500);
-        const marks = yield* ProjectionMarks;
-        const storage = yield* Storage;
+        const marks = yield* currentMarks;
+        const storage = yield* currentStorage;
         const entered = yield* Deferred.make<void>();
         const release = yield* Deferred.make<void>();
         let gated = true;
@@ -270,7 +277,7 @@ const it = {
           (id) => Option.some([id, id] as const),
           marks,
         ).pipe(
-          Effect.provideService(Storage, {
+          withStorage({
             ...storage,
             messages: (id, options) =>
               storage.messages(id, options).pipe(
@@ -302,7 +309,7 @@ const it = {
         expect(rows).toHaveLength(500);
         expect(Array.every(rows, (row) => row.seq === 2)).toBe(true);
         expect(yield* triggers.next).toBe(false);
-        const records = yield* OwnerRecords;
+        const records = yield* currentRecords;
         let saved = "";
 
         const restarted = yield* triggersOf(
@@ -312,7 +319,7 @@ const it = {
           (id) => Option.some([id, id] as const),
           marks,
         ).pipe(
-          Effect.provideService(OwnerRecords, {
+          withRecords({
             ...records,
             read: (key) =>
               records.read(key).pipe(
@@ -337,12 +344,12 @@ const it = {
     () =>
       Effect.gen(function* () {
         const projection = declaration("chunked", []);
-        const marks = yield* ProjectionMarks;
+        const marks = yield* currentMarks;
         const sizes: Array<number> = [];
         let broken = true;
 
         const runner = yield* ProjectionWakeup.attach(projection).pipe(
-          Effect.provideService(ProjectionMarks, {
+          withMarks({
             ...marks,
             mark: (id, keys) =>
               Effect.suspend(() => {
@@ -394,11 +401,11 @@ const it = {
       yield* populateWake(1);
       const seen: Array<number> = [];
       const projection = declaration("stopped-rescan", seen);
-      const storage = yield* Storage;
+      const storage = yield* currentStorage;
       let broken = true;
 
       const runner = yield* ProjectionWakeup.attach(projection, { triggers: [Frontier] }).pipe(
-        Effect.provideService(Storage, {
+        withStorage({
           ...storage,
           messages: (id, options) =>
             storage.messages(id, options).pipe(
@@ -437,9 +444,9 @@ const it = {
   it.effect("a failed rescan rolls back its cursor and drops its cached position", () =>
     Effect.gen(function* () {
       yield* populateWake(1);
-      const marks = yield* ProjectionMarks;
-      const records = yield* OwnerRecords;
-      const boundary = yield* CommitBoundary;
+      const marks = yield* currentMarks;
+      const records = yield* currentRecords;
+      const boundary = yield* currentOwner;
       let fail = false;
       let reads = 0;
 
@@ -450,7 +457,7 @@ const it = {
         (id) => Option.some([id, id] as const),
         marks,
       ).pipe(
-        Effect.provideService(OwnerRecords, {
+        withRecords({
           ...records,
           read: (key) =>
             records.read(key).pipe(
@@ -461,7 +468,7 @@ const it = {
               ),
             ),
         }),
-        Effect.provideService(CommitBoundary, {
+        withBoundary({
           withTransaction: (body) =>
             boundary.withTransaction(
               body.pipe(
@@ -500,15 +507,15 @@ const it = {
   it.effect("a deadline cursor load cannot overwrite a concurrent rescan", () =>
     Effect.gen(function* () {
       yield* populateWake(1);
-      const marks = yield* ProjectionMarks;
+      const marks = yield* currentMarks;
       const initial = yield* triggersOf("deadline-rescan", 1, [Frontier], match, marks);
       yield* initial.read;
-      const records = yield* OwnerRecords;
+      const records = yield* currentRecords;
       const entered = yield* Deferred.make<void>();
       const release = yield* Deferred.make<void>();
 
       const triggers = yield* triggersOf("deadline-rescan", 1, [Frontier], match, marks).pipe(
-        Effect.provideService(OwnerRecords, {
+        withRecords({
           ...records,
           read: (key) =>
             records

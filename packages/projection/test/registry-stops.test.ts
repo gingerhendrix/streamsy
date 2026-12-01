@@ -3,7 +3,6 @@ import { expect } from "vitest";
 import { Context, Effect, Exit, Layer, Option, Schedule, Schema, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { DurableState, Offset, StorageFault, Streamsy, ZERO_OFFSET } from "@streamsy/core";
-import { OwnerRecords, ProjectionMarks } from "@streamsy/core/internal";
 import { Protocol, StreamsWriter } from "@streamsy/core/protocol";
 import { BunStorage } from "@streamsy/storage/bun";
 import {
@@ -21,6 +20,7 @@ import { eventually } from "./support/eventually.ts";
 import type { Executable } from "../src/executable.ts";
 import type { Attachable, AttachOptions } from "@streamsy/projection";
 import { encodeKey } from "../src/unit.ts";
+import { currentRecords, currentMarks, withMarks } from "./support/owner-parts.ts";
 
 class Files extends Streamsy.json<Files>()("Stops/Files", "files/:id", {
   params: { id: Schema.String },
@@ -266,7 +266,7 @@ for (const [storageName, local] of [
                 (n) => n === 3,
               );
               expect(runs).toEqual(expect.arrayContaining(["local", "scheduled", "triggered"]));
-              const records = yield* OwnerRecords;
+              const records = yield* currentRecords;
 
               const cursor = records.read(
                 encodeKey([
@@ -302,7 +302,7 @@ for (const [storageName, local] of [
           () =>
             Effect.gen(function* () {
               yield* TestClock.setTime(0);
-              const marks = yield* ProjectionMarks;
+              const marks = yield* currentMarks;
               let broken = true;
               let steps = 0;
 
@@ -339,7 +339,7 @@ for (const [storageName, local] of [
                   ),
                 ),
               }).pipe(
-                Effect.provideService(ProjectionMarks, {
+                withMarks({
                   ...marks,
                   nextDue: (...args) => guard("nextDue", marks.nextDue(...args)),
                   due: (...args) => guard("due", marks.due(...args)),

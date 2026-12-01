@@ -3,7 +3,6 @@ import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Array, Effect, Exit, Layer, Option, Schedule, Schema, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import { ProjectionMarks } from "@streamsy/core/internal";
 import {
   Commit,
   Projection,
@@ -15,6 +14,7 @@ import { Source, NumericSource, host } from "./support/registry.ts";
 import { eventually } from "./support/eventually.ts";
 import { bindingDelay } from "../src/binding-retry.ts";
 import { deferDelay } from "../src/runner.ts";
+import { currentMarks } from "./support/owner-parts.ts";
 
 interface AttemptLog {
   readonly [id: string]: number[];
@@ -264,7 +264,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
           const source = yield* NumericSource;
           yield* source.create({ id: 42 });
           yield* source.append({ id: 42 }, ["one"]);
-          const marks = yield* ProjectionMarks;
+          const marks = yield* currentMarks;
           // A checkpoint load failure happens before unitOf.
           const base = declaration.at({ id: 42 });
 

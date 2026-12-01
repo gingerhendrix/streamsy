@@ -1,6 +1,6 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each binding runs with the context of its own SQLite host. */
 import { it } from "@effect/vitest";
-import { CommitBoundary, StorageFault } from "@streamsy/core";
+import { StorageFault, StorageOwner } from "@streamsy/core";
 import { CheckpointStore, Commit, Projection, ProjectionFault } from "@streamsy/projection";
 import { Context, Effect, Exit, Layer, Match, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
@@ -136,7 +136,7 @@ it.effect(
     Effect.gen(function* () {
       const left = yield* buildHost();
       const right = yield* buildHost();
-      const leftBoundary = Context.get(left, CommitBoundary);
+      const leftBoundary = Context.get(left, StorageOwner);
       const facts = Context.get(right, Facts);
       const store = Context.get(right, CheckpointStore);
       const output = { workspace: "non-transactional-output" };

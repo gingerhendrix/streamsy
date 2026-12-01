@@ -4,7 +4,6 @@ import * as FamilyFixture from "./support/families.ts";
 import { expect } from "vitest";
 import { Array, Cause, Deferred, Effect, Exit, Fiber, Option, Schema, Stream } from "effect";
 import { StorageFault, ZERO_OFFSET, type StreamsFault } from "@streamsy/core";
-import { attachOwner, ownerOf } from "@streamsy/core/internal";
 import { Streams, StreamsReader, type Reader } from "@streamsy/core/protocol";
 import { SqlClient } from "effect/sql";
 import { CheckpointStore, Projection, ProjectionFault } from "@streamsy/projection";
@@ -481,9 +480,15 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
         const observedLoad: typeof owner.load = (key) =>
           owner.load(key).pipe(Effect.tap(() => Deferred.succeed(loaded, undefined)));
 
+        // Batch A bridge: copy the checkpoint owner that CheckpointStore.layer puts on load.
+        const checkpointOwner = Symbol.for("@streamsy/projection/internal/CheckpointOwner");
+        Object.defineProperty(observedLoad, checkpointOwner, {
+          value: Object.getOwnPropertyDescriptor(owner.load, checkpointOwner)?.value,
+        });
+
         const observing = CheckpointStore.of({
           ...owner,
-          load: attachOwner(observedLoad, ownerOf(owner.load)),
+          load: observedLoad,
         });
 
         const second = yield* Effect.forkChild(

@@ -3,15 +3,15 @@ import { layer } from "@effect/vitest";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect } from "vitest";
-import { Array, Cause, Context, Effect, Exit, Layer, Option, Schema, Scope } from "effect";
+import { Array, Effect, Exit, Layer, Option, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
-import { DurableState, Storage, Streamsy } from "@streamsy/core";
-import { ProjectionMarks } from "@streamsy/core/internal";
+import { DurableState, Streamsy } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import { BunStorage } from "@streamsy/storage/bun";
 import { CheckpointStore, Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
 import { memoryHost } from "./support/memory-host.ts";
 import { eventually } from "./support/eventually.ts";
+import { currentMarks } from "./support/owner-parts.ts";
 
 class Files extends Streamsy.json<Files>()("Durable/Files", "folders/:folderId/files", {
   params: { folderId: Schema.String },
@@ -66,7 +66,7 @@ const rows = Effect.gen(function* () {
 }).pipe(Effect.catchTag("StreamNotFound", () => Effect.succeed([])));
 
 const markOf = (projection: string, folder: { readonly folderId: string }) =>
-  Effect.flatMap(ProjectionMarks, (marks) =>
+  Effect.flatMap(currentMarks, (marks) =>
     Effect.map(marks.read(projection, [keyOf(folder)]), (found) =>
       Option.fromUndefinedOr(found.get(keyOf(folder))),
     ),
@@ -232,7 +232,7 @@ layer(memory())((it) => {
 layer(memory())((it) => {
   it.effect("a mark whose params no longer decode is removed", () =>
     Effect.gen(function* () {
-      const marks = yield* ProjectionMarks;
+      const marks = yield* currentMarks;
       yield* Effect.orDie(marks.mark(filesFrontier.id, ["not json", keyOf({ other: "x" })]));
       const wakeup = yield* ProjectionWakeup.attach(filesFrontier);
       expect(yield* wakeup.next).toEqual(Option.some(0));
@@ -259,30 +259,6 @@ layer(memory())((it) => {
       expect(yield* restarted.run).toEqual({ more: false });
       expect(Array.map(yield* rows, ([operation]) => operation)).toEqual(["upsert", "upsert"]);
       void wakeup;
-    }),
-  );
-});
-
-layer(memory())((it) => {
-  it.effect("durable attach over storage with no marks fails with a clear defect", () =>
-    Effect.gen(function* () {
-      const storage = yield* Storage;
-
-      // A new root fiber, so no service of the test layer leaks in.
-      const attachWith = (durable: boolean) =>
-        Effect.runSyncExit(
-          ProjectionWakeup.attach(filesFrontier, { durable }).pipe(
-            Effect.provideContext(Context.make(Storage, storage)),
-            Effect.scoped,
-          ),
-        );
-
-      const exit = attachWith(true);
-      expect(Exit.isFailure(exit) ? String(Cause.squash(exit.cause)) : "attached").toContain(
-        "cannot attach durably: the storage layer keeps no projection marks",
-      );
-      // In-memory mode needs no marks.
-      expect(Exit.isSuccess(attachWith(false))).toBe(true);
     }),
   );
 });

@@ -3,12 +3,12 @@ import { expect, it } from "@effect/vitest";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { Streamsy } from "@streamsy/core";
-import { OwnerRecords } from "@streamsy/core/internal";
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
 import { Commit, Projection } from "@streamsy/projection";
 import { recordKey } from "@streamsy/projection/checkpoint";
 import { withFamilies } from "./support/families.ts";
 import { layerSqlite } from "./support/sqlite.ts";
+import { currentRecords } from "./support/owner-parts.ts";
 
 class Source extends Streamsy.json<Source>()("Layout/Source", "layout/source", {
   params: {},
@@ -88,7 +88,7 @@ it("pins checkpoint keys for declarations that omit version", () => {
 it.effect("pins the live route record, first checkpoint envelope and retired tombstone", () =>
   Effect.gen(function* () {
     yield* seed;
-    const records = yield* OwnerRecords;
+    const records = yield* currentRecords;
     const binding = routed.at(routedParams);
     const checkpointSlot = recordKey(Projection.key(binding));
 

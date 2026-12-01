@@ -26,7 +26,6 @@ import {
   Transaction,
 } from "@streamsy/projection";
 import {
-  dialectClient,
   freshDatabase,
   holdStatements,
   sqlDialects,
@@ -54,8 +53,9 @@ const group = Streamsy.group(Source, Output);
 
 const hostLayer = (dialect: (typeof sqlDialects)["pg" | "mysql"], url: string) =>
   Layer.mergeAll(CheckpointStore.layer, Transaction.layer).pipe(
-    Layer.provideMerge(SqlStorage.layer(group)),
-    Layer.provideMerge(dialectClient(dialect, url, { maxConnections: 1 })),
+    Layer.provideMerge(
+      SqlStorage.layer(group, { client: dialect.client(url, { maxConnections: 1 }) }),
+    ),
   );
 
 /** The unit writes one app row, and the cleanup deletes it with the checkpoint. */

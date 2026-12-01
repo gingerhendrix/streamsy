@@ -2,10 +2,10 @@ import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Effect, Layer, References, Schedule } from "effect";
 import { StorageFault } from "@streamsy/core";
-import { ProjectionMarks } from "@streamsy/core/internal";
 import { Projection } from "@streamsy/projection";
 import { host, only, projection, Source } from "./support/registry.ts";
 import { eventually } from "./support/eventually.ts";
+import { currentMarks, withMarks } from "./support/owner-parts.ts";
 
 layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)), { excludeTestServices: true })(
   (it) => {
@@ -16,13 +16,13 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)), { excludeTestSer
       it.effect(`a request permits one empty drain without spinning on nextDue (${label})`, () =>
         Effect.gen(function* () {
           const declaration = projection(`bounded-${label}`);
-          const marks = yield* ProjectionMarks;
+          const marks = yield* currentMarks;
           let reads = 0;
           let drains = 0;
           yield* Layer.build(
             Projection.attach(declaration, { durable: true, passRetry: retry }),
           ).pipe(
-            Effect.provideService(ProjectionMarks, {
+            withMarks({
               ...marks,
               nextDue: () =>
                 Effect.suspend(() => {
@@ -74,7 +74,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
       let broken = true;
 
       const declaration = projection(id);
-      const marks = yield* ProjectionMarks;
+      const marks = yield* currentMarks;
 
       yield* Layer.build(
         Projection.attach(declaration, {
@@ -84,7 +84,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
           ),
         }),
       ).pipe(
-        Effect.provideService(ProjectionMarks, {
+        withMarks({
           ...marks,
           due: (...args) =>
             Effect.suspend(() =>
