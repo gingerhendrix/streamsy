@@ -12,8 +12,13 @@ import {
   Stream,
   type Scope,
 } from "effect";
-import { compare, type StorageFault } from "@streamsy/core";
-import type { MarkFailure, ProjectionMarkSummary } from "@streamsy/core/internal";
+import { compare, type StorageFault, StorageOwner } from "@streamsy/core";
+import {
+  OwnerSlot,
+  ownerParts,
+  type MarkFailure,
+  type ProjectionMarkSummary,
+} from "@streamsy/core/internal";
 import { read, type Readable } from "./snapshot.ts";
 import type { InputMap } from "./batch.ts";
 import {
@@ -160,13 +165,11 @@ interface RegisteredRunner {
 }
 
 interface Registration {
+  readonly registry: RegistryApi;
   readonly register: (runner: RegisteredRunner) => Effect.Effect<void, never, Scope.Scope>;
   readonly publish: Effect.Effect<void>;
   readonly event: (event: RunnerEvent) => Effect.Effect<void>;
 }
-
-// Registration stays private to the host adapters.
-const registrations = new WeakMap<RegistryApi, Registration>();
 
 /** Optional in-process view of Projection.attach runners. */
 export class Registry extends Context.Service<Registry, RegistryApi>()(
@@ -180,204 +183,186 @@ export class Registry extends Context.Service<Registry, RegistryApi>()(
       Record.size(event.params) === Record.size(binding.params) &&
       Array.every(Record.toEntries(binding.params), ([key, value]) => event.params[key] === value);
 
-  /** Provide below the attach layers so they see this same registry. */
-  static readonly layer: Layer.Layer<Registry> = Layer.effect(
+  /**
+   * The runners attached to the storage owner. The state lives on the owner, so this
+   * layer can sit anywhere beside the attach layers, and building it twice is harmless.
+   */
+  static readonly layer: Layer.Layer<Registry, never, StorageOwner> = Layer.effect(
     this,
-    Effect.gen(function* () {
-      const runners = new Map<string, RegisteredRunner>();
-      let registered = false;
-
-      const updates = yield* Effect.acquireRelease(PubSub.sliding<void>(1), PubSub.shutdown);
-
-      const events = yield* Effect.acquireRelease(PubSub.unbounded<RunnerEvent>(), PubSub.shutdown);
-
-      const status = Effect.suspend(() =>
-        Effect.forEach(runners.values(), (runner) => runner.status),
-      );
-
-      const find = (target: string | Declaration | Binding) =>
-        Effect.suspend(() => {
-          const id = Predicate.isString(target) ? target : target.id;
-          const found = Option.fromUndefinedOr(runners.get(id));
-
-          return Effect.fromOption(found).pipe(
-            Effect.mapError(() => new NotAttached({ projection: id })),
-          );
-        });
-
-      // Snapshot reads belong to subscribers, never to the projection pass.
-      const publish = PubSub.publish(updates, undefined).pipe(Effect.asVoid);
-
-      const snapshot = status.pipe(
-        Effect.asSome,
-        Effect.catch((fault) =>
-          Effect.logWarning("Projection.Registry changes snapshot failed", fault).pipe(
-            Effect.as(Option.none<ReadonlyArray<RunnerStatus>>()),
-          ),
-        ),
-      );
-
-      // Eager acquisition matters: a run between subscription and the first pull is retained.
-      const observations = Stream.fromPull(
-        Effect.map(PubSub.subscribe(events), PubSub.takeAll),
-      ).pipe(Stream.scoped);
-
-      const registry = Registry.of({
-        status,
-        events: observations,
-        awaitOffset: Effect.fn("Projection.Registry.awaitOffset")(function* <
-          Inputs extends InputMap,
-          S = never,
-          Q = never,
-        >(binding: Readable<Inputs, S, Q>, input: keyof Inputs & string, offset: string) {
-          const reached = (value: string | undefined) =>
-            value !== undefined && compare(value, offset) >= 0;
-
-          return yield* Effect.scoped(
-            Effect.gen(function* () {
-              const runner = yield* find(binding);
-
-              if (runner.generation !== binding.generation)
-                return yield* new ProjectionFault({
-                  phase: "load",
-                  reason: new GenerationMismatch({
-                    message: `Attached generation of ${binding.id} is ${runner.generation}, but the binding uses generation ${binding.generation}`,
-                  }),
-                });
-
-              const pull = yield* Stream.toPull(observations);
-              const checkpoint = yield* read(binding);
-
-              if (reached(checkpoint.offsets[input])) return yield* Effect.void;
-
-              return yield* Stream.fromPull(Effect.succeed(pull)).pipe(
-                Stream.filter(Registry.isFor(binding)),
-                Stream.mapEffect(
-                  RunnerEvent.$match({
-                    Ran: (event) => Effect.succeed(reached(event.offsets[input])),
-                    Failed: () =>
-                      read(binding).pipe(Effect.map((value) => reached(value.offsets[input]))),
-                    Dropped: () => Effect.succeed(false),
-                  }),
-                ),
-                Stream.filter((satisfied) => satisfied),
-                Stream.runHead,
-                Effect.flatMap((event) => (Option.isSome(event) ? Effect.void : Effect.never)),
-              );
-            }),
-          );
-        }),
-        schedule: Effect.fn("Projection.Registry.schedule")(function* (
-          binding: Binding | ReadonlyArray<Binding>,
-        ) {
-          const bindings = "id" in binding ? [binding] : binding;
-          const first = bindings[0];
-
-          if (first === undefined) return yield* Effect.void;
-
-          if (Array.some(bindings, (item) => item.id !== first.id))
-            return yield* Effect.die(
-              new RangeError("schedule bindings must have one projection id"),
-            );
-          const runner = yield* find(first);
-          yield* runner.schedule(bindings);
-
-          return undefined;
-        }),
-        rescan: Effect.fn("Projection.Registry.rescan")(function* (
-          target: string | Declaration,
-          trigger: FrontierStream<{}> | string,
-        ) {
-          const runner = yield* find(target);
-          yield* runner.rescan(Predicate.isString(trigger) ? trigger : trigger.address({}).id);
-        }),
-        failed: Effect.fn("Projection.Registry.failed")(function* (
-          target: string | Declaration | Binding,
-          options: { readonly limit?: number } = {},
-        ) {
-          const limit = options.limit ?? 100;
-
-          if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1_000)
-            return yield* Effect.die(
-              new RangeError("failed limit must be an integer from 1 to 1,000"),
-            );
-          const runner = yield* find(target);
-
-          return yield* runner.failed(
-            limit,
-            Predicate.isString(target) || "at" in target ? undefined : target,
-          );
-        }),
-        retry: Effect.fn("Projection.Registry.retry")(function* (
-          target: string | Declaration | Binding,
-        ) {
-          const runner = yield* find(target);
-
-          return yield* runner.retry(
-            Predicate.isString(target) || "at" in target ? undefined : target,
-          );
-        }),
-        changes: Stream.unwrap(
-          Effect.gen(function* () {
-            // Subscribe before the initial read, so a pass cannot fall into a gap.
-            const subscription = yield* PubSub.subscribe(updates);
-
-            return Stream.concat(
-              Stream.fromEffect(snapshot),
-              Stream.fromSubscription(subscription).pipe(Stream.mapEffect(() => snapshot)),
-            ).pipe(Stream.filterMap((value) => Result.fromOption(value, () => undefined)));
-          }),
-        ),
-      });
-
-      registrations.set(registry, {
-        publish,
-        event: (event) => PubSub.publish(events, event).pipe(Effect.asVoid),
-        register: (runner) =>
-          Effect.acquireRelease(
-            Effect.sync(() => {
-              registered = true;
-
-              if (runners.has(runner.id))
-                throw new RangeError(
-                  `Projection ${runner.id} is already attached to this registry`,
-                );
-              runners.set(runner.id, runner);
-            }).pipe(Effect.andThen(publish)),
-            () =>
-              Effect.sync(() => {
-                runners.delete(runner.id);
-              }).pipe(Effect.andThen(publish)),
-          ).pipe(Effect.asVoid),
-      });
-      yield* Effect.addFinalizer(() =>
-        registered
-          ? Effect.void
-          : Effect.logDebug(
-              "Projection.Registry closed without any runner registrations; provide Registry.layer below the attach layers",
-            ),
-      );
-
-      return registry;
-    }),
+    Effect.map(StorageOwner, (owner) => registrationOf(owner).registry),
   );
 }
 
-/** @internal The event publisher installed by Registry.layer. */
-export const eventPublisher = (registry: RegistryApi) => registrations.get(registry)?.event;
+/**
+ * The runners attached to one storage owner and their observations. Every
+ * `Registry.layer` over the owner is a view of this one state.
+ */
+const RegistrySlot = new OwnerSlot<Registration>(() => {
+  const runners = new Map<string, RegisteredRunner>();
+  // A PubSub needs no services, so the slot builds it synchronously.
+  const updates = Effect.runSync(PubSub.sliding<void>(1));
+  const events = Effect.runSync(PubSub.unbounded<RunnerEvent>());
+
+  const status = Effect.suspend(() => Effect.forEach(runners.values(), (runner) => runner.status));
+
+  const find = (target: string | Declaration | Binding) =>
+    Effect.suspend(() => {
+      const id = Predicate.isString(target) ? target : target.id;
+      const found = Option.fromUndefinedOr(runners.get(id));
+
+      return Effect.fromOption(found).pipe(
+        Effect.mapError(() => new NotAttached({ projection: id })),
+      );
+    });
+
+  // Snapshot reads belong to subscribers, never to the projection pass.
+  const publish = PubSub.publish(updates, undefined).pipe(Effect.asVoid);
+
+  const snapshot = status.pipe(
+    Effect.asSome,
+    Effect.catch((fault) =>
+      Effect.logWarning("Projection.Registry changes snapshot failed", fault).pipe(
+        Effect.as(Option.none<ReadonlyArray<RunnerStatus>>()),
+      ),
+    ),
+  );
+
+  // Eager acquisition matters: a run between subscription and the first pull is retained.
+  const observations = Stream.fromPull(Effect.map(PubSub.subscribe(events), PubSub.takeAll)).pipe(
+    Stream.scoped,
+  );
+
+  const registry = Registry.of({
+    status,
+    events: observations,
+    awaitOffset: Effect.fn("Projection.Registry.awaitOffset")(function* <
+      Inputs extends InputMap,
+      S = never,
+      Q = never,
+    >(binding: Readable<Inputs, S, Q>, input: keyof Inputs & string, offset: string) {
+      const reached = (value: string | undefined) =>
+        value !== undefined && compare(value, offset) >= 0;
+
+      return yield* Effect.scoped(
+        Effect.gen(function* () {
+          const runner = yield* find(binding);
+
+          if (runner.generation !== binding.generation)
+            return yield* new ProjectionFault({
+              phase: "load",
+              reason: new GenerationMismatch({
+                message: `Attached generation of ${binding.id} is ${runner.generation}, but the binding uses generation ${binding.generation}`,
+              }),
+            });
+
+          const pull = yield* Stream.toPull(observations);
+          const checkpoint = yield* read(binding);
+
+          if (reached(checkpoint.offsets[input])) return yield* Effect.void;
+
+          return yield* Stream.fromPull(Effect.succeed(pull)).pipe(
+            Stream.filter(Registry.isFor(binding)),
+            Stream.mapEffect(
+              RunnerEvent.$match({
+                Ran: (event) => Effect.succeed(reached(event.offsets[input])),
+                Failed: () =>
+                  read(binding).pipe(Effect.map((value) => reached(value.offsets[input]))),
+                Dropped: () => Effect.succeed(false),
+              }),
+            ),
+            Stream.filter((satisfied) => satisfied),
+            Stream.runHead,
+            Effect.flatMap((event) => (Option.isSome(event) ? Effect.void : Effect.never)),
+          );
+        }),
+      );
+    }),
+    schedule: Effect.fn("Projection.Registry.schedule")(function* (
+      binding: Binding | ReadonlyArray<Binding>,
+    ) {
+      const bindings = "id" in binding ? [binding] : binding;
+      const first = bindings[0];
+
+      if (first === undefined) return yield* Effect.void;
+
+      if (Array.some(bindings, (item) => item.id !== first.id))
+        return yield* Effect.die(new RangeError("schedule bindings must have one projection id"));
+      const runner = yield* find(first);
+      yield* runner.schedule(bindings);
+
+      return undefined;
+    }),
+    rescan: Effect.fn("Projection.Registry.rescan")(function* (
+      target: string | Declaration,
+      trigger: FrontierStream<{}> | string,
+    ) {
+      const runner = yield* find(target);
+      yield* runner.rescan(Predicate.isString(trigger) ? trigger : trigger.address({}).id);
+    }),
+    failed: Effect.fn("Projection.Registry.failed")(function* (
+      target: string | Declaration | Binding,
+      options: { readonly limit?: number } = {},
+    ) {
+      const limit = options.limit ?? 100;
+
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1_000)
+        return yield* Effect.die(new RangeError("failed limit must be an integer from 1 to 1,000"));
+      const runner = yield* find(target);
+
+      return yield* runner.failed(
+        limit,
+        Predicate.isString(target) || "at" in target ? undefined : target,
+      );
+    }),
+    retry: Effect.fn("Projection.Registry.retry")(function* (
+      target: string | Declaration | Binding,
+    ) {
+      const runner = yield* find(target);
+
+      return yield* runner.retry(Predicate.isString(target) || "at" in target ? undefined : target);
+    }),
+    changes: Stream.unwrap(
+      Effect.gen(function* () {
+        // Subscribe before the initial read, so a pass cannot fall into a gap.
+        const subscription = yield* PubSub.subscribe(updates);
+
+        return Stream.concat(
+          Stream.fromEffect(snapshot),
+          Stream.fromSubscription(subscription).pipe(Stream.mapEffect(() => snapshot)),
+        ).pipe(Stream.filterMap((value) => Result.fromOption(value, () => undefined)));
+      }),
+    ),
+  });
+
+  return {
+    registry,
+    publish,
+    event: (event) => PubSub.publish(events, event).pipe(Effect.asVoid),
+    register: (runner) =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          if (runners.has(runner.id))
+            throw new RangeError(`Projection ${runner.id} is already attached to this registry`);
+          runners.set(runner.id, runner);
+        }).pipe(Effect.andThen(publish)),
+        () =>
+          Effect.sync(() => {
+            runners.delete(runner.id);
+          }).pipe(Effect.andThen(publish)),
+      ).pipe(Effect.asVoid),
+  };
+});
+
+/** @internal The registry state of a storage owner. */
+export const registrationOf = (owner: typeof StorageOwner.Service): Registration =>
+  ownerParts(owner).slot(RegistrySlot);
 
 /** @internal Register in the attach scope and return its pass notification. */
 export const registerRunner = (
-  registry: RegistryApi,
+  owner: typeof StorageOwner.Service,
   runner: RegisteredRunner,
 ): Effect.Effect<Effect.Effect<void>, never, Scope.Scope> => {
-  const registration = registrations.get(registry);
+  const registration = registrationOf(owner);
 
-  return registration === undefined
-    ? Effect.die(
-        new Error(
-          "Projection runners require Registry.layer; a hand-built Registry has no registration support",
-        ),
-      )
-    : registration.register(runner).pipe(Effect.as(registration.publish));
+  return registration.register(runner).pipe(Effect.as(registration.publish));
 };

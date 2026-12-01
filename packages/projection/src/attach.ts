@@ -1,10 +1,10 @@
 import { Clock, Duration, Effect, Exit, Layer, Option, Pull, Schedule, Schema } from "effect";
-import type { StorageFault, StorageOwner } from "@streamsy/core";
+import { type StorageFault, StorageOwner } from "@streamsy/core";
 import type { InputMap, InputServices } from "./batch.ts";
 import type { DecodedParams } from "./declaration.ts";
 import type { Executable } from "./executable.ts";
 import { runnerOf, type Attachable } from "./runner.ts";
-import { Registry, registerRunner, type RunnerStatus } from "./registry.ts";
+import { registerRunner, type RunnerStatus } from "./registry.ts";
 import { retryable } from "./failure.ts";
 import { ProjectionRetry } from "./retry.ts";
 import type { FrontierStream } from "./frontier-projection.ts";
@@ -149,28 +149,24 @@ export const attach = <
         step,
       };
 
-      const registry = yield* Effect.serviceOption(Registry);
-
-      const changed = Option.isNone(registry)
-        ? Effect.void
-        : yield* registerRunner(registry.value, {
-            id: projection.id,
-            generation: projection.generation,
-            schedule,
-            rescan,
-            retry,
-            failed,
-            status: status.pipe(
-              Effect.map((runnerStatus): RunnerStatus => ({
-                projection: projection.id,
-                state: current.state,
-                failures: current.failures,
-                retryAt: current.retryAt,
-                lastPassAt: current.lastPassAt,
-                ...runnerStatus,
-              })),
-            ),
-          });
+      const changed = yield* registerRunner(yield* StorageOwner, {
+        id: projection.id,
+        generation: projection.generation,
+        schedule,
+        rescan,
+        retry,
+        failed,
+        status: status.pipe(
+          Effect.map((runnerStatus): RunnerStatus => ({
+            projection: projection.id,
+            state: current.state,
+            failures: current.failures,
+            retryAt: current.retryAt,
+            lastPassAt: current.lastPassAt,
+            ...runnerStatus,
+          })),
+        ),
+      });
 
       // A wait reads marks, so a failed read retries like a failed drain.
       yield* Effect.gen(function* () {

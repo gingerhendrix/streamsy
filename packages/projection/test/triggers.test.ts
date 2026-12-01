@@ -382,11 +382,18 @@ for (const [name, host] of [
             paused = false;
             // This row is written with no runner subscribed at all.
             yield* request("later");
-            const second = yield* ProjectionWakeup.attach(projection, { ...options, durable });
+            // One runner for each projection id on an owner: close each before the next.
+            const restarted = yield* Scope.fork(yield* Scope.Scope);
+
+            const second = yield* ProjectionWakeup.attach(projection, { ...options, durable }).pipe(
+              Scope.provide(restarted),
+            );
+
             yield* second.run;
             expect(Array.filter(runs, (folder) => folder === "docs")).toHaveLength(durable ? 2 : 1);
             expect(Array.filter(runs, (folder) => folder === "later")).toHaveLength(1);
             expect(yield* second.next).toEqual(Option.none());
+            yield* Scope.close(restarted, Exit.void);
             const third = yield* ProjectionWakeup.attach(projection, { ...options, durable });
             expect(yield* third.next).toEqual(Option.none());
             yield* third.run;
@@ -515,6 +522,7 @@ for (const [name, host] of [
               const records = yield* currentRecords;
               let failedKey = "";
               let fail = true;
+              const scope = yield* Scope.fork(yield* Scope.Scope);
 
               const runner = yield* ProjectionWakeup.attach(projection, options).pipe(
                 withRecords({
@@ -533,6 +541,7 @@ for (const [name, host] of [
                       });
                     }),
                 }),
+                Scope.provide(scope),
               );
 
               expect(Exit.isFailure(yield* Effect.exit(runner.run))).toBe(true);
@@ -541,6 +550,9 @@ for (const [name, host] of [
               const marks = yield* currentMarks;
               expect((yield* marks.read(projection.id, [key("docs")])).size).toBe(0);
               fail = false;
+
+              // One runner for each projection id on an owner: a restart closes the first.
+              if (restart) yield* Scope.close(scope, Exit.void);
 
               const recovered = restart
                 ? yield* ProjectionWakeup.attach(projection, options)

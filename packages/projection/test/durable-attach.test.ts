@@ -246,19 +246,20 @@ layer(memory())((it) => {
   it.effect("one pass reads at most `batch` due marks and reports more", () =>
     Effect.gen(function* () {
       const files = yield* Files;
-      const wakeup = yield* ProjectionWakeup.attach(filesFrontier, { batch: 1 });
+      const scope = yield* Scope.make();
+      yield* ProjectionWakeup.attach(filesFrontier, { batch: 1 }).pipe(Scope.provide(scope));
 
       for (const folder of [docs, notes]) {
         yield* files.create(folder);
         yield* files.append(folder, ["a"]);
       }
 
-      // A fresh runner sees only marks, as after a restart.
+      // A fresh runner sees only marks, as after a restart. The owner holds one runner for each id.
+      yield* Scope.close(scope, Exit.void);
       const restarted = yield* ProjectionWakeup.attach(filesFrontier, { batch: 1 });
       expect(yield* restarted.run).toEqual({ more: true });
       expect(yield* restarted.run).toEqual({ more: false });
       expect(Array.map(yield* rows, ([operation]) => operation)).toEqual(["upsert", "upsert"]);
-      void wakeup;
     }),
   );
 });

@@ -6,7 +6,8 @@ import { runnerOf, type Attachable } from "./runner.ts";
 import { retryable } from "./failure.ts";
 import { ProjectionRetry } from "./retry.ts";
 import type { AttachOptions } from "./attach.ts";
-import { Registry, registerRunner, type RunnerStatus } from "./registry.ts";
+import { registerRunner, type RunnerStatus } from "./registry.ts";
+import { StorageOwner } from "@streamsy/core";
 
 // Structural host contract: projection never imports the serve package.
 interface WakeupHost {
@@ -59,44 +60,39 @@ const attach = <
     let host: WakeupHost | undefined;
     let running = false;
     let lastPassAt = Option.none<number>();
-    const registry = yield* Effect.serviceOption(Registry);
 
-    const changed: Effect.Effect<void> = Option.isNone(registry)
-      ? Effect.void
-      : yield* registerRunner(registry.value, {
-          id: projection.id,
-          generation: projection.generation,
-          status: Effect.gen(function* () {
-            const state =
-              host === undefined
-                ? { failures: 0, retryAt: Option.none<number>() }
-                : yield* host.state;
+    const changed: Effect.Effect<void> = yield* registerRunner(yield* StorageOwner, {
+      id: projection.id,
+      generation: projection.generation,
+      status: Effect.gen(function* () {
+        const state =
+          host === undefined ? { failures: 0, retryAt: Option.none<number>() } : yield* host.state;
 
-            return {
-              projection: projection.id,
-              state: running
-                ? "running"
-                : Option.isSome(state.retryAt)
-                  ? "retrying"
-                  : state.failures > 0
-                    ? "failed"
-                    : "running",
-              failures: state.failures,
-              retryAt: running ? Option.none<number>() : state.retryAt,
-              lastPassAt,
-              ...(yield* status),
-            } satisfies RunnerStatus;
-          }),
-          failed,
-          schedule: (binding) =>
-            schedule(binding).pipe(Effect.andThen(request), Effect.uninterruptible),
-          rescan: (stream) => rescan(stream).pipe(Effect.andThen(request), Effect.uninterruptible),
-          retry: (binding) =>
-            retry(binding).pipe(
-              Effect.tap(() => request),
-              Effect.uninterruptible,
-            ),
-        });
+        return {
+          projection: projection.id,
+          state: running
+            ? "running"
+            : Option.isSome(state.retryAt)
+              ? "retrying"
+              : state.failures > 0
+                ? "failed"
+                : "running",
+          failures: state.failures,
+          retryAt: running ? Option.none<number>() : state.retryAt,
+          lastPassAt,
+          ...(yield* status),
+        } satisfies RunnerStatus;
+      }),
+      failed,
+      schedule: (binding) =>
+        schedule(binding).pipe(Effect.andThen(request), Effect.uninterruptible),
+      rescan: (stream) => rescan(stream).pipe(Effect.andThen(request), Effect.uninterruptible),
+      retry: (binding) =>
+        retry(binding).pipe(
+          Effect.tap(() => request),
+          Effect.uninterruptible,
+        ),
+    });
 
     const request = Effect.gen(function* () {
       if (host === undefined) return;

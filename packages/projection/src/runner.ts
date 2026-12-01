@@ -37,7 +37,7 @@ import { canonicalParams, withParams, type Unit } from "./unit.ts";
 import { catchUp, progressOf, type RunContext } from "./run.ts";
 import { bindingDelay } from "./binding-retry.ts";
 
-import { Registry, RunnerEvent, eventPublisher, type RunnerFailure } from "./registry.ts";
+import { RunnerEvent, registrationOf, type RunnerFailure } from "./registry.ts";
 import {
   hasNonRetryableHandler,
   knownMarkReason,
@@ -371,8 +371,8 @@ export const runnerOf = <I extends InputMap, E, R, Q, Result, P, OR, HE, HR, BE,
         }),
       );
 
-    const registry = yield* Effect.serviceOption(Registry);
-    const publish = Option.isSome(registry) ? eventPublisher(registry.value) : undefined;
+    // Every runner publishes to its owner's registry, whether or not a Registry is in context.
+    const publish = registrationOf(storage).event;
 
     const committed = yield* storage.committed;
     const pending = new Map<string, Binding>();
@@ -394,22 +394,20 @@ export const runnerOf = <I extends InputMap, E, R, Q, Result, P, OR, HE, HR, BE,
             Effect.flatMap((cycle) => progressOf(binding, cycle)),
           );
 
-          return publish === undefined
-            ? running
-            : running.pipe(
-                Effect.tap((progress) =>
-                  publish(
-                    RunnerEvent.Ran({
-                      projection: declaration.id,
-                      params: binding.params,
-                      status: progress.status,
-                      units: progress.units,
-                      offsets: progress.offsets,
-                      wakeAt: progress.wakeAt,
-                    }),
-                  ),
-                ),
-              );
+          return running.pipe(
+            Effect.tap((progress) =>
+              publish(
+                RunnerEvent.Ran({
+                  projection: declaration.id,
+                  params: binding.params,
+                  status: progress.status,
+                  units: progress.units,
+                  offsets: progress.offsets,
+                  wakeAt: progress.wakeAt,
+                }),
+              ),
+            ),
+          );
         },
         () =>
           Effect.sync(() => {
@@ -605,14 +603,12 @@ export const runnerOf = <I extends InputMap, E, R, Q, Result, P, OR, HE, HR, BE,
         `Projection ${declaration.id} dropped binding ${key}: its source was removed before its first run`,
       ).pipe(
         Effect.andThen(
-          publish === undefined
-            ? Effect.void
-            : publish(
-                RunnerEvent.Dropped({
-                  projection: declaration.id,
-                  params: binding.params,
-                }),
-              ),
+          publish(
+            RunnerEvent.Dropped({
+              projection: declaration.id,
+              params: binding.params,
+            }),
+          ),
         ),
       );
 
@@ -731,17 +727,16 @@ export const runnerOf = <I extends InputMap, E, R, Q, Result, P, OR, HE, HR, BE,
 
           yield* marks.fail(id, key, { attempts, dueAt, failure: { ...failed, reason } });
 
-          if (publish !== undefined)
-            yield* publish(
-              RunnerEvent.Failed({
-                projection: id,
-                params: binding.params,
-                attempts,
-                dueAt,
-                failure: failed,
-                stopped: Option.isNone(dueAt),
-              }),
-            );
+          yield* publish(
+            RunnerEvent.Failed({
+              projection: id,
+              params: binding.params,
+              attempts,
+              dueAt,
+              failure: failed,
+              stopped: Option.isNone(dueAt),
+            }),
+          );
           yield* Effect.logWarning(
             `Projection ${id} binding ${key} failed (attempt ${attempts}); ${Option.isSome(delay) ? `it runs again in ${delay.value} ms` : "stopped until retry or restart"}`,
             exit.cause,

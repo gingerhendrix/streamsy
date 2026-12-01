@@ -497,8 +497,12 @@ export const registerMysqlLifecycle = () => {
 
           yield* Effect.gen(function* () {
             const maximum = "𐀀".repeat(255);
-            yield* ProjectionWakeup.attach(attachable(maximum), { durable: true });
-            yield* Layer.build(Projection.attach(attachable(maximum), { durable: true }));
+            // The owner holds one runner for each projection id, so each attach gets its own scope.
+            yield* Effect.scoped(ProjectionWakeup.attach(attachable(maximum), { durable: true }));
+
+            yield* Effect.scoped(
+              Layer.build(Projection.attach(attachable(maximum), { durable: true })),
+            );
 
             const oversized = attachable(maximum + "x");
 
@@ -523,8 +527,8 @@ export const registerMysqlLifecycle = () => {
                 });
             }
 
-            yield* ProjectionWakeup.attach(oversized, { durable: false });
-            yield* Layer.build(Projection.attach(oversized, { durable: false }));
+            yield* Effect.scoped(ProjectionWakeup.attach(oversized, { durable: false }));
+            yield* Effect.scoped(Layer.build(Projection.attach(oversized, { durable: false })));
           }).pipe(Effect.provide(host));
         }).pipe(Effect.scoped),
       );

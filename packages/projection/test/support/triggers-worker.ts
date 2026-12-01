@@ -22,17 +22,24 @@ class Frontier extends Streamsy.frontierStream<Frontier>()("TriggersWorker/Front
   params: {},
 }) {}
 
-const projection = Projection.process({
-  id: "trigger-index",
-  params: { folderId: Schema.String },
-  inputs: { files: Files },
-  commit: Commit.transaction,
-  process: (_batch, unit) =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`INSERT INTO runs (folder, count) VALUES (${unit.params.folderId}, 1) ON CONFLICT(folder) DO UPDATE SET count = count + 1`;
-    }),
-});
+const indexed = (id: string) =>
+  Projection.process({
+    id,
+    params: { folderId: Schema.String },
+    inputs: { files: Files },
+    commit: Commit.transaction,
+    process: (_batch, unit) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO runs (folder, count) VALUES (${unit.params.folderId}, 1) ON CONFLICT(folder) DO UPDATE SET count = count + 1`;
+      }),
+  });
+
+const projection = indexed("trigger-index");
+
+// The owner allows one runner for each projection id, and the host already attached
+// `projection`, so the fault-injection runner uses its own id, cursor and marks.
+const injected = indexed("trigger-index-injected");
 
 const initialise = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -87,10 +94,7 @@ const app = Layer.mergeAll(
       const records = yield* currentRecords;
       let cursorKey = "";
 
-      const runner = yield* ProjectionWakeup.attach(projection, { triggers: [Frontier] }).pipe(
-        // The fault-injection runner has its own registry; the host already attached this id.
-        // oxlint-disable-next-line effecttsgo/strict-effect-provide -- This test-only HTTP handler owns the isolated runner scope.
-        Effect.provide(Projection.Registry.layer),
+      const runner = yield* ProjectionWakeup.attach(injected, { triggers: [Frontier] }).pipe(
         withRecords({
           ...records,
           write: (key, value) =>
@@ -110,7 +114,7 @@ const app = Layer.mergeAll(
 
       const result = yield* runner.run.pipe(Effect.result);
       const cursor = yield* records.read(cursorKey);
-      const marks = yield* (yield* currentMarks).read(projection.id, ['{"folderId":"docs"}']);
+      const marks = yield* (yield* currentMarks).read(injected.id, ['{"folderId":"docs"}']);
 
       return HttpServerResponse.jsonUnsafe({
         failed: result._tag === "Failure",

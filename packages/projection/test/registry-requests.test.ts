@@ -1,6 +1,17 @@
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
-import { Array, Deferred, Effect, Exit, Layer, Option, Schedule, Schema, Scope } from "effect";
+import {
+  Array,
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Schedule,
+  Schema,
+  Scope,
+} from "effect";
 import {
   Commit,
   InvalidBinding,
@@ -143,27 +154,21 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
   );
 
   for (const objectHost of [false, true]) {
-    it.effect(`a hand-built registry dies at attachment (object host: ${objectHost})`, () =>
-      Effect.gen(function* () {
-        const registry = yield* Projection.Registry;
-        const manual = Projection.Registry.of({ ...registry });
-        const declaration = projection("manual-registry");
+    it.effect(
+      `a Registry in context does not decide where runners register (object host: ${objectHost})`,
+      () =>
+        Effect.gen(function* () {
+          const registry = yield* Projection.Registry;
+          const manual = Projection.Registry.of({ ...registry, status: Effect.succeed([]) });
+          const declaration = projection("manual-registry");
 
-        const registration = objectHost
-          ? ProjectionWakeup.attach(declaration).pipe(Effect.asVoid)
-          : Layer.build(Projection.attach(declaration)).pipe(Effect.asVoid);
+          const registration = objectHost
+            ? ProjectionWakeup.attach(declaration).pipe(Effect.asVoid)
+            : Layer.build(Projection.attach(declaration)).pipe(Effect.asVoid);
 
-        const exit = yield* registration.pipe(
-          Effect.provideService(Projection.Registry, manual),
-          Effect.exit,
-        );
-
-        expect(Exit.isFailure(exit)).toBe(true);
-
-        if (Exit.isFailure(exit))
-          expect(String(exit.cause)).toContain("Projection runners require Registry.layer");
-        expect(yield* registry.status).toEqual([]);
-      }),
+          yield* registration.pipe(Effect.provideService(Projection.Registry, manual));
+          expect(only(yield* registry.status).projection).toBe(declaration.id);
+        }),
     );
 
     it.effect(`duplicate ids die at registration (object host: ${objectHost})`, () =>
@@ -323,5 +328,39 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         yield* wakeup.run;
         expect(yield* registry.retry(declaration.at({ id: "missing" }))).toBe(0);
       }),
+  );
+});
+
+// The registry state lives on the storage owner, so layer order does not matter.
+layer(host)((it) => {
+  it.effect(
+    "Layer.mergeAll(Projection.attach, Projection.Registry.layer) registers the runner",
+    () =>
+      Effect.gen(function* () {
+        const declaration = projection("merged-order");
+
+        const context = yield* Layer.build(
+          Layer.mergeAll(Projection.attach(declaration), Projection.Registry.layer),
+        );
+
+        const registry = Context.get(context, Projection.Registry);
+        expect(only(yield* registry.status).projection).toBe(declaration.id);
+      }),
+  );
+
+  it.effect("two Registry layers over one owner see the same runners", () =>
+    Effect.gen(function* () {
+      const declaration = projection("built-twice");
+      const first = Context.get(yield* Layer.build(Projection.Registry.layer), Projection.Registry);
+      yield* Layer.build(Projection.attach(declaration));
+
+      const second = Context.get(
+        yield* Layer.build(Projection.Registry.layer),
+        Projection.Registry,
+      );
+
+      expect(only(yield* first.status).projection).toBe(declaration.id);
+      expect(only(yield* second.status).projection).toBe(declaration.id);
+    }),
   );
 });

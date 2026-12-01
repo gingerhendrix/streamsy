@@ -585,7 +585,7 @@ it.effect("a missing live route rolls back and the attached handler retries Stre
     ]);
     expect(yield* store.load(binding)).toEqual(before);
     expect(yield* routes.state(binding, "out", id)).toBe("live");
-  }).pipe(Effect.provide(Layer.merge(host, Projection.Registry.layer))),
+  }).pipe(Effect.provide(Projection.Registry.layer.pipe(Layer.provideMerge(host)))),
 );
 
 it.live("forget and retire keep route records of a and ab separate", () =>
