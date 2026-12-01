@@ -9,7 +9,7 @@ packages:
 
 `@streamsy/projection` exports the reason classes, the `ProjectionFaultReason` union and the `ProjectionFaultReasonTag` type. Where a core error already says why, it is the reason itself: `StorageFault`, `TransportFault`, `StreamBusy`, `DecodeFault`, `EncodeFault` and `InvalidStreamParams`.
 
-**Breaking change:** A SQL failure is now a `StorageFault` reason that keeps the retry flag of the SQL error. Before, every SQL failure in a projection counted as retryable, so a SQL error that can never succeed was retried for ever. A unique violation is not retryable, so the slower of two hosts that race the first unit of a Views circuit now stops its binding until you call `Registry.retry`, where it retried before.
+**Breaking change:** A SQL failure is now a `StorageFault` reason that keeps the retry flag of the SQL error. Before, every SQL failure in a projection counted as retryable, so a SQL error that can never succeed was retried for ever. A unique violation is not retryable, with one exception: when two hosts race the first unit of a Views circuit, the slower host gets a retryable `TokenConflict` in phase `checkpoint`, whose `cause` is the SQL error, and retries as it did before.
 
 **Breaking change:** A bad `limit` or `repairIntervalMs`, a bad `StateTable` list `limit`, an undeclared output and a handler output value that is not an array are defects. The effect dies with a `RangeError` that names the option or output, where it failed with reason `invalid-options` or `invalid-output` before.
 

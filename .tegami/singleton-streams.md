@@ -9,6 +9,8 @@ A stream whose template has no `:name`, such as `"notes"`, is now a **singleton 
 
 `Streamsy.bytes` and `Streamsy.frontierStream` have no other required option, so a singleton declaration of either needs no options argument: `Streamsy.bytes<Avatar>()("App/Avatar", "avatar")`.
 
+**Breaking change:** `Projection.retire` and the `open` of a `View.local` definition take no params argument for a declaration without params: `Projection.retire(declaration, { generation })` and `definition.open(host, { seed })`. Passing `{}` no longer compiles.
+
 **Breaking change:** a declaration without params has a `singleton` property in place of `at({})`, and no `at` or `resolve`. A declaration with params keeps `at(params)` and `resolve(params)` and has no `singleton`. The compiler reports either mistake. `singleton` is cached: every read returns the same object, where `at({})` built a new one on each call.
 
 | Kind                          | Before                                                                 | After                                                      |
@@ -22,6 +24,8 @@ A stream whose template has no `:name`, such as `"notes"`, is now a **singleton 
 | View circuit                  | `dayRows.at({})`                                                       | `dayRows.singleton`                                        |
 | `View.live` reader            | `yield* reader.at({})`                                                 | `yield* reader.singleton`                                  |
 | `@streamsy/sync` transaction  | `tx.at(Workspace, {})`                                                 | `tx.at(Workspace)`                                         |
+| Retire a generation           | `Projection.retire(orderTotals, {}, { generation: 1 })`                | `Projection.retire(orderTotals, { generation: 1 })`        |
+| `View.local` definition       | `definition.open(host, {}, { seed })`                                  | `definition.open(host, { seed })`                          |
 
 ```ts
 import { Streamsy } from "@streamsy/core";

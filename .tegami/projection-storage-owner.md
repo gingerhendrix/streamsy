@@ -13,6 +13,8 @@ packages:
 
 **Breaking change:** A declared output of a `Commit.transaction` projection that is on another owner is a defect, not a `ProjectionFault` with `UnsupportedComposition`. `Projection.attach` checks every declared output when its layer is built and dies with a message that names the projection, the output and both owners, so the app does not start. A direct `Projection.run` dies in the call. `UnsupportedComposition` stays for capability limits: a commit that cannot retire, a store that cannot list, a remote output that lacks a protocol feature, and a handler that writes to a stream on another owner inside a transactional unit.
 
+`CheckpointStoreApi` has an optional `owner`, the `OwnerId` of the storage owner whose records hold the checkpoints. `CheckpointStore.layer` sets it, and `Commit.producer` creates a missing output only on that owner. A store that wraps another by spread, for example to wrap `load`, keeps it.
+
 `Commit` has an optional `list(id)` member that returns the bindings with a live checkpoint. The built-in commits implement it, and `Projection.attach` uses the declared commit's `list` for startup replay. A durable attachment no longer fails on a host without marks, because every owner has them. A transaction or rescan failure of a checkpoint or trigger now carries the owner's `StorageFault` with the operation `transaction`.
 
 | Before                                                                                                         | After                                                                                                  |
