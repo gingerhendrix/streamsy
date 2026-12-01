@@ -108,7 +108,7 @@ InnoDB caps primary keys at 3,072 bytes, and the 512-character stream id uses 2,
 
 - **Collection names:** at most **64 Unicode code points**.
 - **Row keys:** at most **192 Unicode code points** (192 emoji fit).
-- A table run that encounters an upsert past either limit fails before writing with a non-retryable `ProjectionFault` (`phase: "process"`, `reason: "InvalidRecord"`). `StateTable.rebuild` cannot recover because it replays the same message; enforce limits at write time.
+- A table run that encounters an upsert past either limit fails before writing with a non-retryable `ProjectionFault` with phase `process` and reason `InvalidRecord`. `StateTable.rebuild` cannot recover because it replays the same message; enforce limits at write time.
 - Deletes of overlong keys are no-ops, and `get` / `getMany` return absent.
 - `FoldByKey.process` validates keys before appending and fails with `OutputRejected` so invalid rows never enter the State stream.
 

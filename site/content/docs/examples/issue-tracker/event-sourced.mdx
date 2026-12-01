@@ -69,7 +69,7 @@ export class WorkspaceEvents extends Streamsy.json<WorkspaceEvents>()(
 ) {}
 ```
 
-`commandView` folds `WorkspaceEvents` into the minimal state needed for command checks, and `decideAt` wraps `Projection.decide` in the same error-preserving shape as the base app's `mutate`:
+`commandView` folds `WorkspaceEvents` into the minimal state needed for command checks, and `decideAt` wraps `Projection.decide` in the same error-preserving shape as the base app's `mutate`. The workspace id comes from the request, so `decideAt` binds it with `commandView.resolve`, which fails with `InvalidStreamParams` instead of throwing:
 
 ```ts title="server/command-view.ts"
 export const commandView = Projection.fold({
@@ -86,15 +86,18 @@ const decideAt = <A, E>(
   workspaceId: string,
   decision: (view: CommandView) => Effect.Effect<Decision<A>, E>,
 ) =>
-  Projection.decide(commandView.at({ workspaceId }), {
-    input: "events",
-    // A domain failure is an answer at the offset that was read, so it appends nothing.
-    decide: ({ state }) =>
-      Effect.map(Effect.result(decision(state)), (answer) => ({
-        value: answer,
-        items: Result.isSuccess(answer) ? answer.success.events : [],
-      })),
-  }).pipe(
+  commandView.resolve({ workspaceId }).pipe(
+    Effect.flatMap((bound) =>
+      Projection.decide(bound, {
+        input: "events",
+        // A domain failure is an answer at the offset that was read, so it appends nothing.
+        decide: ({ state }) =>
+          Effect.map(Effect.result(decision(state)), (answer) => ({
+            value: answer,
+            items: Result.isSuccess(answer) ? answer.success.events : [],
+          })),
+      }),
+    ),
     Effect.catchTag("OffsetMismatch", () => Effect.fail(new WriteConflict({ workspaceId }))),
 ```
 

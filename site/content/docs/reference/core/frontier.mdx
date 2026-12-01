@@ -62,14 +62,14 @@ The rules for `name`, `template`, and `params` are the same as for [`Streamsy.js
 ```ts
 // ---cut-start---
 import type { Context, Stream } from "effect";
-import { Streamsy, type FollowFailure } from "@streamsy/core";
+import { Streamsy, type FollowFailure, type InvalidStreamParams } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare function followFrontier<Self, P>(
   declaration: Context.Key<Self, Streamsy.Api<P, Streamsy.FrontierEvent>>,
   params: P,
   options: Streamsy.FollowFrontierOptions,
-): Stream.Stream<Streamsy.FrontierBatch, FollowFailure, Self>;
+): Stream.Stream<Streamsy.FrontierBatch, FollowFailure | InvalidStreamParams, Self>;
 // ---cut-after---
 same<typeof followFrontier, typeof Streamsy.followFrontier>(true);
 ```
@@ -105,7 +105,12 @@ const batches = Streamsy.followFrontier(UserFrontier, { user: "ann" }, { from: "
 ```ts
 // ---cut-start---
 import type { Context, Effect } from "effect";
-import { Streamsy, type FollowFailure, type StreamAddress } from "@streamsy/core";
+import {
+  Streamsy,
+  type FollowFailure,
+  type InvalidStreamParams,
+  type StreamAddress,
+} from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare function awaitFrontier<Self, P, C extends StreamAddress.Collections>(
@@ -115,7 +120,7 @@ declare function awaitFrontier<Self, P, C extends StreamAddress.Collections>(
   params: P,
   target: { readonly stream: string; readonly offset: string },
   options?: Streamsy.AwaitFrontierOptions,
-): Effect.Effect<void, FollowFailure, Self>;
+): Effect.Effect<void, FollowFailure | InvalidStreamParams, Self>;
 // ---cut-after---
 same<typeof awaitFrontier, typeof Streamsy.awaitFrontier>(true);
 ```

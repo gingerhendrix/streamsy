@@ -124,7 +124,7 @@ const mutate = <A, E>(
     .pipe(
       Effect.catchTag("OffsetMismatch", () => Effect.fail(new WriteConflict({ workspaceId }))),
       Effect.catchTag(
-        ["StreamNotFound", "StreamGone"],
+        ["StreamNotFound", "StreamGone", "InvalidStreamParams"],
         () => new WorkspaceNotFound({ workspaceId }),
       ),
       Effect.flatMap(({ value: answer, offset }) =>

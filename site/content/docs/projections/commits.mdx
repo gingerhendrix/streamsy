@@ -142,6 +142,7 @@ import {
   CheckpointRecord,
   Commit,
   Projection,
+  InvalidRecord,
   ProjectionFault,
   type Folded,
 } from "@streamsy/projection";
@@ -177,9 +178,7 @@ const bucket = Commit.make({
           (cause) =>
             new ProjectionFault({
               phase: "load",
-              reason: "InvalidRecord",
-              message: "Bad bucket snapshot",
-              cause,
+              reason: new InvalidRecord({ message: "Bad bucket snapshot", cause }),
             }),
         ),
       );
@@ -196,9 +195,7 @@ const bucket = Commit.make({
           (cause) =>
             new ProjectionFault({
               phase: "checkpoint",
-              reason: "InvalidRecord",
-              message: "Bad snapshot encoding",
-              cause,
+              reason: new InvalidRecord({ message: "Bad snapshot encoding", cause }),
             }),
         ),
       );

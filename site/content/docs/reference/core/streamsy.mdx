@@ -253,8 +253,8 @@ same<Wildcard, Streamsy.Wildcard>(true);
 
 ```ts
 // ---cut-start---
-import type { Context, Schema } from "effect";
-import { Streamsy } from "@streamsy/core";
+import type { Context, Effect, Schema } from "effect";
+import { Streamsy, type InvalidStreamParams } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import { same } from "./reference-check.ts";
 // ---cut-end---
@@ -269,6 +269,12 @@ type Class<
 > = Context.ServiceClass<Self, `@streamsy/core/Stream/${Name}`, Streamsy.Api<P, A, RD, RE>> &
   R & {
     readonly at: (params: P) => ReturnType<R["address"]> & Streamsy.Address<A, Self, RD, RE>;
+    readonly resolve: (
+      params: P,
+    ) => Effect.Effect<
+      ReturnType<R["address"]> & Streamsy.Address<A, Self, RD, RE>,
+      InvalidStreamParams
+    >;
   };
 // ---cut-after---
 interface Self {

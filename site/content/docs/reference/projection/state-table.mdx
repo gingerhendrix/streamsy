@@ -81,6 +81,12 @@ interface Declaration<
   readonly params: Codecs;
   readonly parse: (id: string) => Option.Option<StreamRoute.Params<Codecs>>;
   readonly at: (params: StreamRoute.Params<Codecs>) => StateTable.Bound<C, R>;
+  readonly resolve: (
+    params: StreamRoute.Params<Codecs>,
+  ) => import("effect").Effect.Effect<
+    StateTable.Bound<C, R>,
+    import("@streamsy/core").InvalidStreamParams
+  >;
   readonly retry?: import("@streamsy/projection").Declaration<
     Codecs,
     StateTable.Bound<C, R>
