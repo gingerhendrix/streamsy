@@ -3,7 +3,7 @@
 import { runConformanceTests } from "@durable-streams/server-conformance-tests";
 import { PgClient } from "@effect/sql-pg";
 import { afterAll, beforeAll, describe } from "vitest";
-import { Effect, Exit, Layer, Redacted, Scope } from "effect";
+import { Effect, Exit, Redacted, Scope } from "effect";
 import { SqlStorage } from "@streamsy/storage";
 import { testHost, type TestHost } from "../../serve/test/support/scoped-host.ts";
 import { freshDatabase, sqlDialects } from "../../storage/test/dialects/support.ts";
@@ -26,9 +26,10 @@ describe.skipIf(url === undefined)("Effect SQL Bun host on Postgres", () => {
 
     host = await Effect.runPromise(
       testHost({
-        layer: SqlStorage.layerProtocol({ longPollTimeoutMs: 1_500 }).pipe(
-          Layer.provideMerge(SqlStorage.clientLayer(PgClient.make({ url: Redacted.make(fresh) }))),
-        ),
+        layer: SqlStorage.layerProtocol({
+          longPollTimeoutMs: 1_500,
+          client: PgClient.make({ url: Redacted.make(fresh) }),
+        }),
         port: 0,
       }),
     );

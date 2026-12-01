@@ -3,9 +3,8 @@ import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { Database } from "bun:sqlite";
 import { expect, test } from "vitest";
 import { Array, Cause, Config, Context, Effect, Exit, Layer, Option, Scope } from "effect";
-import { Storage, StorageFault, StreamId } from "@streamsy/core";
+import { StorageFault, StreamId } from "@streamsy/core";
 import { SqlClient as SqlClientTag } from "effect/sql";
-import { ProjectionMarks } from "@streamsy/core/internal";
 import { BunStorage } from "@streamsy/storage/bun";
 import { sharedSqlClientLayer } from "../src/boundary.ts";
 import { migrate } from "../src/migrations.ts";
@@ -14,6 +13,7 @@ import {
   STORAGE_SCHEMA_VERSION,
   STORAGE_VERSION_TABLE,
 } from "../src/schema.ts";
+import { partsOf } from "./support/owner-parts.ts";
 
 const scratch = Effect.runSync(
   Config.String("STREAMSY_STORAGE_SCRATCH").pipe(Config.withDefault("/tmp")),
@@ -30,7 +30,7 @@ const acquire = (path: string) =>
       BunStorage.layerProtocol({ client: { filename: path, busyTimeout: "50 millis" } }),
     ).pipe(Scope.provide(scope));
 
-    return { scope, storage: Context.get(context, Storage) };
+    return { scope, storage: partsOf(context).storage };
   });
 
 test("fresh creation and repeated open retain the current version", async () => {
@@ -156,7 +156,7 @@ test("public Bun acquisition upgrades v2 marks without changing seq, attempts or
           BunStorage.layerProtocol({ client: { filename: path } }),
         );
 
-        return (yield* Context.get(context, ProjectionMarks).read("kept", ["a"])).get("a");
+        return (yield* partsOf(context).marks.read("kept", ["a"])).get("a");
       }),
     ),
   );

@@ -14,7 +14,7 @@ import {
 } from "effect";
 import { Reactivity } from "effect/reactivity";
 import { SqlClient, SqlError } from "effect/sql";
-import type { CommitBoundaryApi, StreamId } from "@streamsy/core";
+import type { StreamId } from "@streamsy/core";
 import { commitHookRegistry, type CommitHooksApi } from "@streamsy/core/internal";
 import { retryWithPolicy, type TransactionRetryPolicy } from "./transaction-retry.ts";
 
@@ -66,7 +66,13 @@ export const makeBoundaryTestProbe = (): BoundaryTestProbe => ({
 
 const noop = () => {};
 
-export interface BoundaryRuntime extends CommitBoundaryApi, CommitHooksApi {
+/** The owner's transaction before the host maps `SqlError` to `StorageFault`. */
+type WithSqlTransaction = <A, E, R>(
+  body: Effect.Effect<A, E, R>,
+) => Effect.Effect<A, E | SqlError.SqlError, R>;
+
+export interface BoundaryRuntime extends CommitHooksApi {
+  readonly withTransaction: WithSqlTransaction;
   readonly mutation: <A, E, R>(options: {
     readonly keys: ReadonlyArray<string>;
     readonly ids: ReadonlyArray<StreamId>;
@@ -108,21 +114,6 @@ export const sharedSqlClientLayer = <A extends SqlClient.SqlClient, E>(
       ),
     ),
   );
-
-/**
- * Build a `SqlClient` and provide it with the `Reactivity` it captured, so the
- * client and the storage boundary share one change graph.
- *
- * ```ts
- * const storage = Storage.layer(streams).pipe(
- *   Layer.provide(Storage.clientLayer(PgClient.make({ url: Redacted.make(url) }))),
- * );
- * ```
- */
-export const clientLayer = <A extends SqlClient.SqlClient, E>(
-  makeClient: Effect.Effect<A, E, Scope.Scope | Reactivity.Reactivity>,
-): Layer.Layer<SqlClient.SqlClient | Reactivity.Reactivity, E> =>
-  Layer.effectContext(sharedSqlClientLayer(makeClient));
 
 const makeBoundary = (
   repairIntervalMs: number,
@@ -270,7 +261,7 @@ const makeBoundary = (
         );
       });
 
-    const withTransaction: CommitBoundaryApi["withTransaction"] = (body) =>
+    const withTransaction: WithSqlTransaction = (body) =>
       Effect.flatMap(ownedPending, (pending) => {
         if (Option.isSome(pending)) return body;
 

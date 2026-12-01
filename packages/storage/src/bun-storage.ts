@@ -1,5 +1,5 @@
-import type { SqlError } from "effect/sql";
-import { StorageFault, type Streamsy } from "@streamsy/core";
+import type { SqlClient, SqlError } from "effect/sql";
+import { StorageFault, type StorageOwner, type Streamsy } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
 import * as BunPath from "@effect/platform-bun/BunPath";
@@ -8,7 +8,13 @@ import { Database } from "bun:sqlite";
 import { Cause, Effect, Layer, Option, Result, Schema } from "effect";
 import { sharedSqlClientLayer } from "./boundary.ts";
 import * as SqliteFile from "./sqlite-file.ts";
-import { storageLayer as sqlLayer, type SqlStorageOptions } from "./storage.ts";
+import {
+  hostOver,
+  ownedClient,
+  protocolOver,
+  storageLayer as sqlLayer,
+  type SqlStorageOptions,
+} from "./storage.ts";
 import { transactionRetryPolicy } from "./transaction-retry.ts";
 
 interface BunStorageOptions extends SqlStorageOptions {
@@ -86,7 +92,7 @@ const bunDriver: SqliteFile.SqliteFileDriver = {
 
 const BunPlatform = Layer.mergeAll(BunFileSystem.layer, BunPath.layer);
 
-/** Official Bun SQLite host layer with one shared SqlClient/Reactivity graph. */
+/** Official Bun SQLite owner and its client, over one shared SqlClient/Reactivity graph. */
 const storageLayer = (options: BunStorageOptions) => {
   const retryPolicy = transactionRetryPolicy(options);
 
@@ -109,25 +115,19 @@ const storageLayer = (options: BunStorageOptions) => {
 
   return Layer.unwrap(
     SqliteFile.prepare(bunDriver, options.client, retryPolicy).pipe(
-      Effect.as(sqlLayer(options).pipe(Layer.provideMerge(clientLayer))),
+      Effect.as(ownedClient(sqlLayer(options), clientLayer)),
     ),
   ).pipe(Layer.provide(BunPlatform));
 };
 
 /** Complete persistent protocol Layer for an HttpRouter application. */
-export const layerProtocol = (options: Options) =>
-  Protocol.layer(options).pipe(Layer.provideMerge(storageLayer(options)));
+export const layerProtocol = (options: Options) => protocolOver(storageLayer(options), options);
 
-export function layer<const Keys extends ReadonlyArray<Streamsy.Any>>(
+/** Bun SQLite host for a group: its streams, the owner and the client. */
+export const layer = <const Keys extends ReadonlyArray<Streamsy.Any>>(
   group: Streamsy.Group<Keys>,
   options: Options,
 ): Layer.Layer<
-  Layer.Success<ReturnType<typeof storageLayer>> | Streamsy.Host<Streamsy.Group<Keys>>,
-  Layer.Error<ReturnType<typeof storageLayer>>
->;
-export function layer(group: Streamsy.Group, options: Options) {
-  const storage = storageLayer(options);
-  const protocol = Protocol.layer(options).pipe(Layer.provideMerge(storage));
-
-  return Protocol.bind(protocol, group).pipe(Layer.provideMerge(storage));
-}
+  Streamsy.Host<Streamsy.Group<Keys>> | StorageOwner | SqlClient.SqlClient,
+  StorageFault
+> => hostOver(storageLayer(options), options, group);

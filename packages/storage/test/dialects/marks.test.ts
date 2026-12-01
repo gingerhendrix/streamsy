@@ -1,10 +1,11 @@
 /* oxlint-disable effecttsgo/async-function -- Bun owns the database fixtures. */
 import { describe, expect, test } from "vitest";
 import { Array, Context, Effect, Layer, Option } from "effect";
-import { ProjectionMarks, fitKey } from "@streamsy/core/internal";
+import { fitKey } from "@streamsy/core/internal";
 import { SqlClient, Statement } from "effect/sql";
 import { storageLayer } from "../../src/storage.ts";
 import { dialectClient, freshDatabase, sqlDialects } from "./support.ts";
+import { partsOf } from "../support/owner-parts.ts";
 
 const dialect = sqlDialects.mysql;
 
@@ -26,7 +27,7 @@ describe.skipIf(url === undefined)("mysql projection marks", () => {
     await Effect.runPromise(
       Effect.gen(function* () {
         const context = yield* marksContext(url);
-        const marks = Context.get(context, ProjectionMarks);
+        const marks = partsOf(context).marks;
         const sql = Context.get(context, SqlClient.SqlClient);
         const first = `{"id":"${"x".repeat(590)}a"}`;
         const second = `{"id":"${"x".repeat(590)}b"}`;
@@ -84,7 +85,7 @@ describe.skipIf(url === undefined)("mysql projection marks", () => {
     await Effect.runPromise(
       Effect.gen(function* () {
         const context = yield* marksContext(url);
-        const marks = Context.get(context, ProjectionMarks);
+        const marks = partsOf(context).marks;
         const sql = Context.get(context, SqlClient.SqlClient);
         const projection = "fit-boundary";
 
@@ -110,7 +111,7 @@ describe.skipIf(url === undefined)("mysql projection marks", () => {
       Effect.gen(function* () {
         const context = yield* marksContext(url);
 
-        const marks = Context.get(context, ProjectionMarks);
+        const marks = partsOf(context).marks;
         const sql = Context.get(context, SqlClient.SqlClient);
         const projection = "long-params";
         const params = `{"id":"${"𐀀".repeat(591)}"}`;

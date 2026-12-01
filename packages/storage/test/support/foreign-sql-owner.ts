@@ -1,16 +1,16 @@
-import { CommitBoundary } from "@streamsy/core";
 import { Context, Effect, Exit } from "effect";
 import { SqlClient } from "effect/sql";
 import { expect } from "vitest";
+import { StorageOwner } from "@streamsy/core";
 
-type Host = Context.Context<CommitBoundary | SqlClient.SqlClient>;
+type Host = Context.Context<StorageOwner | SqlClient.SqlClient>;
 
 export const checkForeignTransaction = (left: Host, right: Host) =>
   Effect.gen(function* () {
     const leftSql = Context.get(left, SqlClient.SqlClient);
     const rightSql = Context.get(right, SqlClient.SqlClient);
-    const leftBoundary = Context.get(left, CommitBoundary);
-    const rightBoundary = Context.get(right, CommitBoundary);
+    const leftBoundary = Context.get(left, StorageOwner);
+    const rightBoundary = Context.get(right, StorageOwner);
     yield* leftSql`CREATE TABLE app_rows (id INTEGER PRIMARY KEY)`;
     yield* rightSql`CREATE TABLE app_rows (id INTEGER PRIMARY KEY)`;
 

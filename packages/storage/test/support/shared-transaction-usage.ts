@@ -3,9 +3,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Context, Effect, Exit, Layer, Scope } from "effect";
-import { CommitBoundary, Storage, StreamId, ZERO_OFFSET, type Mutation } from "@streamsy/core";
+import { StreamId, ZERO_OFFSET, type Mutation } from "@streamsy/core";
 import { BunStorage } from "@streamsy/storage/bun";
 import { SqlClient } from "effect/sql";
+import { currentStorage, currentOwner } from "./owner-parts.ts";
 
 const id = StreamId.make("compiled-shared-transaction");
 
@@ -40,8 +41,8 @@ try {
 
   const result = await Effect.runPromise(
     Effect.gen(function* () {
-      const storage = yield* Storage;
-      const boundary = yield* CommitBoundary;
+      const storage = yield* currentStorage;
+      const boundary = yield* currentOwner;
       yield* sql.unsafe("CREATE TABLE application_rows(id TEXT PRIMARY KEY)");
       yield* storage.mutate(create);
 

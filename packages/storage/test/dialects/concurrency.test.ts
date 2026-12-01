@@ -17,7 +17,7 @@ import {
   Result,
   type Scope,
 } from "effect";
-import { CommitBoundary, Storage, StreamId, ZERO_OFFSET, type Mutation } from "@streamsy/core";
+import { StreamId, ZERO_OFFSET, type Mutation, StorageOwner } from "@streamsy/core";
 import { Protocol, StreamsWriter } from "@streamsy/core/protocol";
 import { SqlClient } from "effect/sql";
 import { makeBoundaryTestProbe } from "../../src/boundary.ts";
@@ -30,6 +30,7 @@ import {
   withRepeatableRead,
   type SqlDialect,
 } from "./support.ts";
+import { partsOf } from "../support/owner-parts.ts";
 
 const dialects: ReadonlyArray<SqlDialect> = [sqlDialects.pg, sqlDialects.mysql];
 
@@ -55,9 +56,9 @@ const host = (dialect: SqlDialect, url: string, maxConnections: number) => {
   ).pipe(
     Effect.map((context) => ({
       writer: Context.get(context, StreamsWriter),
-      storage: Context.get(context, Storage),
+      storage: partsOf(context).storage,
       sql: Context.get(context, SqlClient.SqlClient),
-      boundary: Context.get(context, CommitBoundary),
+      boundary: Context.get(context, StorageOwner),
       probe,
     })),
   );

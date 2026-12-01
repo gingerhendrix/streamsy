@@ -1,12 +1,12 @@
+// The accepted storage contract explicitly names StorageShape.
+/* oxlint-disable anti-slop/no-shape-in-symbol-names */
 import {
-  CommitHooks,
   MAX_PRODUCER_ID_LENGTH,
   OWNER_RECORDS_LIST_UNSUPPORTED,
-  OwnerRecords,
-  ProjectionMarks,
-  attachOwner,
   fitKey,
-  ownerOf,
+  buildStorageOwner,
+  OwnerBackend,
+  type OwnerRecordsApi,
 } from "@streamsy/core/internal";
 import {
   Array,
@@ -17,17 +17,18 @@ import {
   Order,
   Predicate,
   Schema,
+  type Scope,
   type Stream,
 } from "effect";
 import {
   type Streamsy,
   ChangeSnapshot,
-  CommitBoundary,
   type MessageWindow,
   StreamsyOffset,
   ProducerState,
-  Storage,
   StorageFault,
+  StorageOwner,
+  type StorageShape,
   StoredMessage,
   StreamId,
   StreamRecord,
@@ -40,12 +41,13 @@ import {
   type OperationResult,
   type RecordPatch,
 } from "@streamsy/core";
-import { Protocol } from "@streamsy/core/protocol";
+import { Protocol, type StreamsReader, type StreamsWriter } from "@streamsy/core/protocol";
 import { Reactivity } from "effect/reactivity";
 import { SqlClient, SqlError } from "effect/sql";
 import {
   BoundaryRuntimeService,
   boundaryLayer,
+  sharedSqlClientLayer,
   type BoundaryTestProbe,
   type BoundaryRuntime,
 } from "./boundary.ts";
@@ -747,60 +749,59 @@ const snapshot = (sql: SqlClient.SqlClient, id: StreamId) =>
     })),
   );
 
-const makeStorage = (sql: SqlClient.SqlClient, boundary: BoundaryRuntime) =>
-  Storage.of({
-    capabilities: { fork: "chain", atomicScope: "store", wake: "push", expiryIndex: "indexed" },
-    record: Effect.fn("SqlStorage.record")((id) =>
-      Effect.flatMap(planningLock(sql), (lock) => readRecord(sql, id, lock)),
+const makeStorage = (sql: SqlClient.SqlClient, boundary: BoundaryRuntime): StorageShape => ({
+  capabilities: { fork: "chain", atomicScope: "store", wake: "push", expiryIndex: "indexed" },
+  record: Effect.fn("SqlStorage.record")((id) =>
+    Effect.flatMap(planningLock(sql), (lock) => readRecord(sql, id, lock)),
+  ),
+  messages: Effect.fn("SqlStorage.messages")((id, window) => readMessages(sql, id, window)),
+  producer: Effect.fn("SqlStorage.producer")((id, producerId) =>
+    Effect.flatMap(planningLock(sql), (lock) =>
+      readProducer(sql, "producer", id, producerId, lock),
     ),
-    messages: Effect.fn("SqlStorage.messages")((id, window) => readMessages(sql, id, window)),
-    producer: Effect.fn("SqlStorage.producer")((id, producerId) =>
-      Effect.flatMap(planningLock(sql), (lock) =>
-        readProducer(sql, "producer", id, producerId, lock),
-      ),
-    ),
-    mutate: Effect.fn("SqlStorage.mutate")((mutation) => {
-      const ids = Array.map(mutation.operations, (operation) =>
-        Predicate.isTagged(operation, "Create") ? operation.record.id : operation.streamId,
+  ),
+  mutate: Effect.fn("SqlStorage.mutate")((mutation) => {
+    const ids = Array.map(mutation.operations, (operation) =>
+      Predicate.isTagged(operation, "Create") ? operation.record.id : operation.streamId,
+    );
+
+    if (ids.length === 0 || new Set(ids).size !== ids.length)
+      return Effect.die(new Error("Mutation requires distinct streams within atomicScope"));
+    const oversized = oversizedKey(mutation);
+
+    if (Option.isSome(oversized)) return Effect.fail(oversized.value);
+
+    return boundary
+      .mutation({
+        keys: [STORAGE_KEY],
+        ids,
+        effect: applyMutation(sql, mutation),
+        retryable: (error) => Predicate.isTagged(error, "StorageFault") && error.isRetryable,
+      })
+      .pipe(
+        Effect.catchIf(SqlError.isSqlError, (error) =>
+          Effect.fail(sqlFault("mutate.transaction", error)),
+        ),
       );
-
-      if (ids.length === 0 || new Set(ids).size !== ids.length)
-        return Effect.die(new Error("Mutation requires distinct streams within atomicScope"));
-      const oversized = oversizedKey(mutation);
-
-      if (Option.isSome(oversized)) return Effect.fail(oversized.value);
-
-      return boundary
-        .mutation({
-          keys: [STORAGE_KEY],
-          ids,
-          effect: applyMutation(sql, mutation),
-          retryable: (error) => Predicate.isTagged(error, "StorageFault") && error.isRetryable,
-        })
-        .pipe(
-          Effect.catchIf(SqlError.isSqlError, (error) =>
-            Effect.fail(sqlFault("mutate.transaction", error)),
-          ),
-        );
-    }),
-    changes: (id): Stream.Stream<ChangeSnapshot, StorageFault> =>
-      boundary.changes({ keys: [STORAGE_KEY], read: snapshot(sql, id) }),
-    committed: boundary.committed,
-    nextExpiry: attempt(
-      "nextExpiry",
-      sql<ExpiryDatabaseRow>`SELECT expires_at_ms AS at, stream_id FROM streamsy_streams
+  }),
+  changes: (id): Stream.Stream<ChangeSnapshot, StorageFault> =>
+    boundary.changes({ keys: [STORAGE_KEY], read: snapshot(sql, id) }),
+  committed: boundary.committed,
+  nextExpiry: attempt(
+    "nextExpiry",
+    sql<ExpiryDatabaseRow>`SELECT expires_at_ms AS at, stream_id FROM streamsy_streams
  WHERE expires_at_ms IS NOT NULL AND soft_deleted = 0
  ORDER BY expires_at_ms, stream_id LIMIT 1`,
-    ).pipe(
-      Effect.flatMap((rows) =>
-        rows[0] === undefined
-          ? Effect.succeed(Option.none<{ readonly at: number; readonly streamId: StreamId }>())
-          : decodeExpiryRow(rows[0]).pipe(
-              Effect.map(({ at, stream_id: streamId }) => Option.some({ at, streamId })),
-            ),
-      ),
+  ).pipe(
+    Effect.flatMap((rows) =>
+      rows[0] === undefined
+        ? Effect.succeed(Option.none<{ readonly at: number; readonly streamId: StreamId }>())
+        : decodeExpiryRow(rows[0]).pipe(
+            Effect.map(({ at, stream_id: streamId }) => Option.some({ at, streamId })),
+          ),
     ),
-  });
+  ),
+});
 
 /**
  * The fault operation of an owner record write that lost a first-write race.
@@ -920,7 +921,7 @@ const makeOwnerRecords = (sql: SqlClient.SqlClient) => {
       Effect.asVoid,
     );
 
-  return OwnerRecords.of({
+  const records: OwnerRecordsApi = {
     read: Effect.fn("SqlStorage.records.read")(function* (requested: string) {
       const key = yield* storedKey(requested);
       const transaction = yield* Effect.serviceOption(sql.transactionService);
@@ -1025,7 +1026,9 @@ const makeOwnerRecords = (sql: SqlClient.SqlClient) => {
         sql`DELETE FROM streamsy_owner_records WHERE owner_key = ${key}`,
       );
     }),
-  });
+  };
+
+  return records;
 };
 
 const makeLayer = (
@@ -1035,7 +1038,8 @@ const makeLayer = (
 ) => {
   const transactionRetry = transactionRetryPolicy(options);
 
-  const services = Layer.effectContext(
+  const services = Layer.effect(
+    StorageOwner,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* migrate(
@@ -1051,18 +1055,29 @@ const makeLayer = (
         transactionRetry,
       );
       const boundary = yield* BoundaryRuntimeService;
-      const owner = ownerOf(boundary);
 
-      return Context.empty().pipe(
-        Context.add(Storage, attachOwner(makeStorage(sql, boundary), owner)),
-        Context.add(CommitBoundary, CommitBoundary.of(boundary)),
-        Context.add(OwnerRecords, attachOwner(makeOwnerRecords(sql), owner)),
-        Context.add(
-          CommitHooks,
-          attachOwner(CommitHooks.of({ beforeCommit: boundary.beforeCommit }), owner),
-        ),
-        Context.add(ProjectionMarks, attachOwner(sqlProjectionMarks(sql), owner)),
-      );
+      return buildStorageOwner({
+        label: "sql",
+        storage: makeStorage(sql, boundary),
+        records: makeOwnerRecords(sql),
+        hooks: { beforeCommit: boundary.beforeCommit },
+        marks: sqlProjectionMarks(sql),
+        backend: OwnerBackend.Sql({ client: sql }),
+        withTransaction: (body) =>
+          boundary.withTransaction(body).pipe(
+            // Map each SQL failure once, keeping its own retry flag.
+            Effect.catchIf(SqlError.isSqlError, (cause) =>
+              Effect.fail(
+                new StorageFault({
+                  operation: "transaction",
+                  message: cause.message,
+                  isRetryable: cause.isRetryable,
+                  cause,
+                }),
+              ),
+            ),
+          ),
+      });
     }),
   );
 
@@ -1078,14 +1093,11 @@ const makeLayer = (
   );
 };
 
-/** Generic SQLite-stream SQL layer. Hosts supply one matching SqlClient/Reactivity graph. */
+/** Generic SQL owner layer. Hosts supply one matching SqlClient/Reactivity graph. */
 export const storageLayer = (
   options: SqlStorageOptions = {},
-): Layer.Layer<
-  Storage | CommitBoundary | OwnerRecords | CommitHooks | ProjectionMarks,
-  StorageFault,
-  SqlClient.SqlClient | Reactivity.Reactivity
-> => makeLayer(options);
+): Layer.Layer<StorageOwner, StorageFault, SqlClient.SqlClient | Reactivity.Reactivity> =>
+  makeLayer(options);
 
 /** Internal host seam for the official Durable Object transaction boundary. */
 export const layerWithDurableObjectTransactions = (options: SqlStorageOptions) =>
@@ -1095,24 +1107,58 @@ export const layerWithDurableObjectTransactions = (options: SqlStorageOptions) =
 export const layerWithTestProbe = (options: SqlStorageOptions, probe: BoundaryTestProbe) =>
   makeLayer(options, probe);
 
-/** Options for `layer` and `layerProtocol`. */
-export interface Options extends SqlStorageOptions, Protocol.ProtocolOptions {}
+/**
+ * The owner over the client graph, with the client in the output and its `Reactivity`
+ * hidden. The client and the owner share that one `Reactivity`.
+ */
+export const ownedClient = <E1, E2, R>(
+  owner: Layer.Layer<StorageOwner, E1, SqlClient.SqlClient | Reactivity.Reactivity>,
+  client: Layer.Layer<SqlClient.SqlClient | Reactivity.Reactivity, E2, R>,
+): Layer.Layer<StorageOwner | SqlClient.SqlClient, E1 | E2, R> =>
+  owner.pipe(
+    Layer.provideMerge(client),
+    Layer.flatMap((context) => Layer.succeedContext(Context.omit(Reactivity.Reactivity)(context))),
+  );
 
-/** Protocol over SQL storage. */
-export const layerProtocol = (options: Options = {}) =>
-  Protocol.layer(options).pipe(Layer.provideMerge(storageLayer(options)));
+/** The protocol wires over an owner, beside the owner's own output. */
+export const protocolOver = <A, E, R>(
+  owner: Layer.Layer<A | StorageOwner, E, R>,
+  options: Protocol.ProtocolOptions,
+) => Protocol.layer(options).pipe(Layer.provideMerge(owner));
 
-export function layer<const Keys extends ReadonlyArray<Streamsy.Any>>(
+/** A host: the group's streams bound to the owner's wires, beside the owner's own output. */
+export const hostOver = <A, E, R, const Keys extends ReadonlyArray<Streamsy.Any>>(
+  owner: Layer.Layer<A | StorageOwner, E, R>,
+  options: Protocol.ProtocolOptions,
   group: Streamsy.Group<Keys>,
-  options?: Options,
-): Layer.Layer<
-  Layer.Success<ReturnType<typeof storageLayer>> | Streamsy.Host<Streamsy.Group<Keys>>,
-  Layer.Error<ReturnType<typeof storageLayer>>,
-  Layer.Services<ReturnType<typeof storageLayer>>
->;
-export function layer(group: Streamsy.Group, options: Options = {}) {
-  const storage = storageLayer(options);
-  const protocol = Protocol.layer(options).pipe(Layer.provideMerge(storage));
+): Layer.Layer<A | StorageOwner | Streamsy.Host<Streamsy.Group<Keys>>, E, R> =>
+  Protocol.bind(protocolOver(owner, options), group).pipe(Layer.provideMerge(owner));
 
-  return Protocol.bind(protocol, group).pipe(Layer.provideMerge(storage));
+/** Options for `layer` and `layerProtocol`. */
+export interface Options<E = never> extends SqlStorageOptions, Protocol.ProtocolOptions {
+  /**
+   * Builds the host's client, such as `PgClient.make({ url })`. The host gives it the
+   * `Reactivity` that the owner uses, and closes it with the layer.
+   */
+  readonly client: Effect.Effect<SqlClient.SqlClient, E, Scope.Scope | Reactivity.Reactivity>;
 }
+
+const sqlOwner = <E>(options: Options<E>) =>
+  ownedClient(storageLayer(options), Layer.effectContext(sharedSqlClientLayer(options.client)));
+
+/** Protocol over SQL storage, with the owner and its client. */
+export const layerProtocol = <E = never>(
+  options: Options<E>,
+): Layer.Layer<
+  StreamsReader | StreamsWriter | StorageOwner | SqlClient.SqlClient,
+  StorageFault | E
+> => protocolOver(sqlOwner(options), options);
+
+/** SQL host for a group: its streams, the owner and the client. */
+export const layer = <const Keys extends ReadonlyArray<Streamsy.Any>, E = never>(
+  group: Streamsy.Group<Keys>,
+  options: Options<E>,
+): Layer.Layer<
+  Streamsy.Host<Streamsy.Group<Keys>> | StorageOwner | SqlClient.SqlClient,
+  StorageFault | E
+> => hostOver(sqlOwner(options), options, group);

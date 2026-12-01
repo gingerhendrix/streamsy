@@ -1,8 +1,7 @@
 /* oxlint-disable effecttsgo/async-function -- Bun owns the database fixtures. */
 import { describe, expect, test } from "vitest";
 import { Array, Context, Effect, Layer, Option, type Scope } from "effect";
-import { StreamsyOffset, Storage, StreamId } from "@streamsy/core";
-import { ProjectionMarks } from "@streamsy/core/internal";
+import { StreamsyOffset, StreamId } from "@streamsy/core";
 import { SqlClient } from "effect/sql";
 import { migrate } from "../../src/migrations.ts";
 import {
@@ -12,6 +11,7 @@ import {
 } from "../../src/schema.ts";
 import { storageLayer } from "../../src/storage.ts";
 import { dialectClient, freshDatabase, sqlDialects, type SqlDialect } from "./support.ts";
+import { partsOf } from "../support/owner-parts.ts";
 
 /** Run `use` against a new database, dropped afterwards. */
 const withFreshDatabase = <A, E>(
@@ -97,7 +97,7 @@ for (const dialect of [sqlDialects.pg, sqlDialects.mysql]) {
                 storageLayer().pipe(Layer.provideMerge(dialectClient(dialect, fresh))),
               );
 
-              const marks = Context.get(opened, ProjectionMarks);
+              const marks = partsOf(opened).marks;
               const row = (yield* marks.read("kept", ["a"])).get("a");
               yield* migrate(Context.get(opened, SqlClient.SqlClient));
 
@@ -139,7 +139,7 @@ for (const dialect of [sqlDialects.pg, sqlDialects.mysql]) {
               storageLayer().pipe(Layer.provideMerge(dialectClient(dialect, fresh))),
             );
 
-            const storage = Context.get(context, Storage);
+            const storage = partsOf(context).storage;
             yield* storage.mutate({
               operations: [
                 {

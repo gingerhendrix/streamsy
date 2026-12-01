@@ -7,14 +7,13 @@
 import { describe, expect, test } from "vitest";
 import { Array, Context, Effect, Layer, Option, Tracer } from "effect";
 import {
-  CommitBoundary,
   StreamsyOffset,
   ProducerId,
-  Storage,
   StreamId,
   ZERO_OFFSET,
   type Mutation,
   type StreamLifecycle,
+  StorageOwner,
 } from "@streamsy/core";
 import { SqlClient } from "effect/sql";
 import { storageLayer } from "../../src/storage.ts";
@@ -26,6 +25,7 @@ import {
   withRepeatableRead,
   type SqlDialect,
 } from "./support.ts";
+import { partsOf } from "../support/owner-parts.ts";
 
 const dialects: ReadonlyArray<SqlDialect> = [sqlDialects.pg, sqlDialects.mysql];
 
@@ -168,7 +168,7 @@ for (const dialect of dialects) {
                 storageLayer().pipe(Layer.provideMerge(dialectClient(dialect, fresh))),
               );
 
-              const storage = Context.get(context, Storage);
+              const storage = partsOf(context).storage;
               const outcomes: globalThis.Array<string> = [];
               yield* Effect.gen(function* () {
                 for (const mutation of workload)
@@ -235,8 +235,8 @@ for (const dialect of dialects) {
                 storageLayer().pipe(Layer.provideMerge(dialectClient(dialect, fresh))),
               );
 
-              const storage = Context.get(context, Storage);
-              const boundary = Context.get(context, CommitBoundary);
+              const storage = partsOf(context).storage;
+              const boundary = Context.get(context, StorageOwner);
               const sql = Context.get(context, SqlClient.SqlClient);
               // App SQL runs first in the owner transaction, so the storage lock is second.
               yield* boundary
@@ -287,11 +287,11 @@ for (const dialect of dialects) {
                 );
 
                 const context = yield* open;
-                const storage = Context.get(context, Storage);
-                const boundary = Context.get(context, CommitBoundary);
+                const storage = partsOf(context).storage;
+                const boundary = Context.get(context, StorageOwner);
                 const sql = Context.get(context, SqlClient.SqlClient);
                 // A second pool stands in for another process.
-                const other = Context.get(yield* open, Storage);
+                const other = partsOf(yield* open).storage;
                 yield* other.mutate({
                   operations: [{ _tag: "Create", record: record("stream"), initialMessages: [] }],
                 });

@@ -1,18 +1,20 @@
+// The accepted storage contract explicitly names StorageShape.
+/* oxlint-disable anti-slop/no-shape-in-symbol-names */
 /* oxlint-disable effecttsgo/strict-effect-provide -- The proof composes protocol services over the supplied SQL host. */
 /* oxlint-disable eslint/no-underscore-dangle -- Test results use the public tagged-outcome `_tag`. */
 import { Array, Cause, Deferred, Effect, Exit, Fiber, Option, Queue, Scope, Stream } from "effect";
 import {
-  CommitBoundary,
   StreamsyOffset,
-  Storage,
   StreamId,
   ZERO_OFFSET,
   type Mutation,
   type StreamRecord,
+  type StorageShape,
 } from "@streamsy/core";
 import { Protocol, StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import { SqlClient } from "effect/sql";
 import type { BoundaryTestProbe } from "../../src/boundary.ts";
+import { currentStorage, currentOwner } from "./owner-parts.ts";
 
 const one = StreamsyOffset.make("0000000000000001_0000000000000000");
 
@@ -59,8 +61,8 @@ const retainedWakes = (probe: BoundaryTestProbe) =>
 export const runBoundaryScenarios = (probe: BoundaryTestProbe) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    const storage = yield* Storage;
-    const boundary = yield* CommitBoundary;
+    const storage = yield* currentStorage;
+    const boundary = yield* currentOwner;
     yield* sql.unsafe(
       "CREATE TABLE IF NOT EXISTS application_state(id TEXT PRIMARY KEY,value TEXT)",
     );
@@ -425,7 +427,7 @@ export const runBoundaryScenarios = (probe: BoundaryTestProbe) =>
 
 export const runExternalRepair = (externalWrite: Effect.Effect<void>, probe: BoundaryTestProbe) =>
   Effect.gen(function* () {
-    const storage = yield* Storage;
+    const storage = yield* currentStorage;
     const id = StreamId.make("external");
     // Hold the repair poll until the commit check. A poll tick between the
     // external commit and the check wakes the pull early, and a slow host
@@ -451,14 +453,14 @@ export const runExternalRepair = (externalWrite: Effect.Effect<void>, probe: Bou
 export interface PendingOwnerCleanupProof {
   readonly subscriberScope: Scope.Closeable;
   readonly pending: Fiber.Fiber<unknown, unknown>;
-  readonly storage: ReturnType<typeof Storage.of>;
+  readonly storage: StorageShape;
   readonly pendingBeforeClose: boolean;
   readonly resourcesBeforeClose: readonly [number, number, number];
 }
 
 export const prepareOwnerCleanupProof = (probe: BoundaryTestProbe) =>
   Effect.gen(function* () {
-    const storage = yield* Storage;
+    const storage = yield* currentStorage;
     const subscriberScope = yield* Scope.make();
 
     const pull = yield* Stream.toPull(storage.changes(StreamId.make("owner-cleanup"))).pipe(

@@ -22,10 +22,6 @@ export type HostConfig = typeof HostConfig extends Config.Config<infer A> ? A : 
 
 const streams = Streamsy.group(Streamsy.Wildcard);
 
-// `clientLayer` gives the client and the storage boundary one Reactivity.
-const clientLayer = (filename: string, beforeOpen: Effect.Effect<void>) =>
-  SqlStorage.clientLayer(beforeOpen.pipe(Effect.andThen(SqliteClient.make({ filename }))));
-
 // Built after the serve layer, so the URL is printed once the routes answer.
 const announce = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -59,8 +55,14 @@ export const hostLayer = <A, E>(options: HostOptions<A, E>) =>
       });
 
       const serve = Serve.layer(routes, { disableLogger: true, disableListenLog: true }).pipe(
-        Layer.provide(SqlStorage.layer(streams, { longPollTimeoutMs: config.longPollTimeoutMs })),
-        Layer.provide(clientLayer(config.filename, options.beforeOpen ?? Effect.void)),
+        Layer.provide(
+          SqlStorage.layer(streams, {
+            longPollTimeoutMs: config.longPollTimeoutMs,
+            client: (options.beforeOpen ?? Effect.void).pipe(
+              Effect.andThen(SqliteClient.make({ filename: config.filename })),
+            ),
+          }),
+        ),
       );
 
       return announce.pipe(Layer.provide(serve), Layer.provideMerge(options.listener(config)));

@@ -1,15 +1,9 @@
 /* oxlint-disable effecttsgo/async-function, effecttsgo/global-console -- Executable Bun process boundary writes its JSON protocol to stdout. */
 import { Array, Clock, Effect, ManagedRuntime, Option } from "effect";
-import {
-  Offset,
-  ProducerId,
-  Storage,
-  StreamId,
-  ZERO_OFFSET,
-  type ProtocolError,
-} from "@streamsy/core";
+import { Offset, ProducerId, StreamId, ZERO_OFFSET, type ProtocolError } from "@streamsy/core";
 import { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import { BunStorage } from "@streamsy/storage/bun";
+import { currentStorage } from "./owner-parts.ts";
 
 const argument = (index: number, name: string): string => {
   const value = Bun.argv[index + 2];
@@ -110,12 +104,12 @@ const operation = Effect.gen(function* () {
     case "head":
       return yield* reader.head(StreamId.make(argument(2, "id")));
     case "producer":
-      return yield* (yield* Storage).producer(
+      return yield* (yield* currentStorage).producer(
         StreamId.make(argument(2, "id")),
         ProducerId.make(argument(3, "producerId")),
       );
     case "multi-fail": {
-      const storage = yield* Storage;
+      const storage = yield* currentStorage;
       const fresh = StreamId.make(argument(2, "freshId"));
       const existing = StreamId.make(argument(3, "existingId"));
 

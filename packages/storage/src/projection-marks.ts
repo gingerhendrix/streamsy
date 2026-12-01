@@ -1,12 +1,7 @@
 import { Array, Effect, Option } from "effect";
 import type { SqlClient, SqlError } from "effect/sql";
 import { StorageFault } from "@streamsy/core";
-import {
-  ProjectionMarks,
-  fitKey,
-  type ProjectionMarksApi,
-  type PendingMark,
-} from "@streamsy/core/internal";
+import { fitKey, type ProjectionMarksApi, type PendingMark } from "@streamsy/core/internal";
 import { MYSQL_PROJECTION_ID_LENGTH, MYSQL_PROJECTION_PARAMS_LENGTH } from "./schema.ts";
 
 const TABLE = "streamsy_projection_pending";
@@ -324,7 +319,9 @@ export const sqlProjectionMarks = (sql: SqlClient.SqlClient) => {
     retry,
   };
 
-  return ProjectionMarks.of(
-    mysql ? { ...marks, maxProjectionIdLength: MYSQL_PROJECTION_ID_LENGTH } : marks,
-  );
+  const api: ProjectionMarksApi = mysql
+    ? { ...marks, maxProjectionIdLength: MYSQL_PROJECTION_ID_LENGTH }
+    : marks;
+
+  return api;
 };

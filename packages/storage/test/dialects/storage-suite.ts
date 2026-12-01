@@ -1,3 +1,5 @@
+// The accepted storage contract explicitly names StorageShape.
+/* oxlint-disable anti-slop/no-shape-in-symbol-names */
 /* oxlint-disable effecttsgo/async-function -- Bun owns the database fixtures and hooks. */
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- a second SHA-256 checks the WebCrypto digest
 import { createHash } from "node:crypto";
@@ -24,13 +26,12 @@ import {
 import {
   StreamsyOffset,
   ProducerId,
-  Storage,
   StorageFault,
   StreamId,
   ZERO_OFFSET,
   type StreamRecord,
+  type StorageShape,
 } from "@streamsy/core";
-import { OwnerRecords } from "@streamsy/core/internal";
 import { StorageContract } from "@streamsy/core/testing";
 import { SqlClient } from "effect/sql";
 import { migrate } from "../../src/migrations.ts";
@@ -38,6 +39,7 @@ import { STORAGE_SCHEMA_VERSION, STORAGE_VERSION_TABLE } from "../../src/schema.
 import { storageLayer } from "../../src/storage.ts";
 import { checkForeignTransaction } from "../support/foreign-sql-owner.ts";
 import { dialectClient, freshDatabase, type SqlDialect } from "./support.ts";
+import { partsOf } from "../support/owner-parts.ts";
 
 const STORAGE_TABLES = [
   "streamsy_messages",
@@ -146,15 +148,12 @@ export const storageDialectSuite = (dialect: SqlDialect): void => {
   });
 
   const withStore = <A, E>(
-    use: (
-      storage: typeof Storage.Service,
-      sql: SqlClient.SqlClient,
-    ) => Effect.Effect<A, E, ScopeType.Scope>,
+    use: (storage: StorageShape, sql: SqlClient.SqlClient) => Effect.Effect<A, E, ScopeType.Scope>,
   ) =>
     Effect.gen(function* () {
       const context = yield* Layer.build(storeLayer);
 
-      return yield* use(Context.get(context, Storage), Context.get(context, SqlClient.SqlClient));
+      return yield* use(partsOf(context).storage, Context.get(context, SqlClient.SqlClient));
     }).pipe(Effect.scoped);
 
   /** A fresh database for cases that inspect or break the schema itself. */
@@ -233,7 +232,7 @@ export const storageDialectSuite = (dialect: SqlDialect): void => {
       const stored = await Effect.runPromise(
         Effect.gen(function* () {
           const context = yield* Layer.build(storeLayer);
-          const records = Context.get(context, OwnerRecords);
+          const records = partsOf(context).records;
           const sql = Context.get(context, SqlClient.SqlClient);
           yield* records.write(key, "1");
 
@@ -258,7 +257,7 @@ export const storageDialectSuite = (dialect: SqlDialect): void => {
               storageLayer().pipe(Layer.provideMerge(dialectClient(dialect, fresh))),
             );
 
-            const storage = Context.get(context, Storage);
+            const storage = partsOf(context).storage;
             const sql = Context.get(context, SqlClient.SqlClient);
             yield* storage.mutate({
               operations: [{ _tag: "Create", record: record("race"), initialMessages: [] }],
@@ -488,14 +487,11 @@ export const storageDialectSuite = (dialect: SqlDialect): void => {
               expires_at_ms: 42,
             })}`;
 
-            const reopened = Context.get(
-              yield* Layer.build(
-                storageLayer().pipe(Layer.provideMerge(dialectClient(dialect, fresh))),
-              ),
-              Storage,
+            const reopened = yield* Layer.build(
+              storageLayer().pipe(Layer.provideMerge(dialectClient(dialect, fresh))),
             );
 
-            return yield* reopened.nextExpiry;
+            return yield* partsOf(reopened).storage.nextExpiry;
           }),
         ),
       );
@@ -607,7 +603,7 @@ export const storageDialectSuite = (dialect: SqlDialect): void => {
           Effect.gen(function* () {
             const open = Layer.build(
               storageLayer().pipe(Layer.provideMerge(dialectClient(dialect, fresh))),
-            ).pipe(Effect.map((context) => Context.get(context, Storage)));
+            ).pipe(Effect.map((context) => partsOf(context).storage));
 
             const [left, right] = yield* Effect.all([open, open], { concurrency: 2 });
 

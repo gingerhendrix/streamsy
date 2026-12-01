@@ -3,8 +3,7 @@
 import { describe, expect, test } from "vitest";
 import { Array, Context, Deferred, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
-import { CommitBoundary } from "@streamsy/core";
-import { OWNER_RECORDS_LIST_UNSUPPORTED, OwnerRecords, fitKey } from "@streamsy/core/internal";
+import { OWNER_RECORDS_LIST_UNSUPPORTED, fitKey } from "@streamsy/core/internal";
 import { STORAGE_MIGRATIONS, STORAGE_VERSION_TABLE_DDL } from "../../src/schema.ts";
 import { storageLayer } from "../../src/storage.ts";
 import {
@@ -13,6 +12,8 @@ import {
   rejectsMalformedPrefixes,
 } from "../support/owner-records.ts";
 import { dialectClient, freshDatabase, sqlDialects } from "./support.ts";
+import { currentRecords, partsOf } from "../support/owner-parts.ts";
+import { StorageOwner } from "@streamsy/core";
 
 const dialect = sqlDialects.mysql;
 
@@ -32,16 +33,15 @@ describe.skipIf(url === undefined)("mysql owner record transactions", () => {
         const hosts = [yield* host(), yield* host()];
         const routes = ["route:a", "route:b"];
 
-        for (const route of routes)
-          yield* Context.get(hosts[0]!, OwnerRecords).write(route, "live");
+        for (const route of routes) yield* partsOf(hosts[0]!).records.write(route, "live");
 
         let listing = 0;
         const bothListed = yield* Deferred.make<void>();
 
         const rewrite = (context: (typeof hosts)[number]) => {
-          const records = Context.get(context, OwnerRecords);
+          const records = partsOf(context).records;
 
-          return Context.get(context, CommitBoundary).withTransaction(
+          return Context.get(context, StorageOwner).withTransaction(
             Effect.gen(function* () {
               const rows = yield* records.list("route:");
 
@@ -56,7 +56,7 @@ describe.skipIf(url === undefined)("mysql owner record transactions", () => {
 
         yield* Effect.all(Array.map(hosts, rewrite), { concurrency: "unbounded" });
 
-        expect(yield* Context.get(hosts[0]!, OwnerRecords).list("route:")).toEqual(
+        expect(yield* partsOf(hosts[0]!).records.list("route:")).toEqual(
           Array.map(routes, (route) => [route, "forgotten"]),
         );
       }).pipe(Effect.scoped),
@@ -75,10 +75,10 @@ describe.skipIf(url === undefined)("mysql owner record transactions", () => {
 
         const left = yield* host();
         const right = yield* host();
-        const first = Context.get(left, OwnerRecords);
-        const second = Context.get(right, OwnerRecords);
-        const leftBoundary = Context.get(left, CommitBoundary);
-        const rightBoundary = Context.get(right, CommitBoundary);
+        const first = partsOf(left).records;
+        const second = partsOf(right).records;
+        const leftBoundary = Context.get(left, StorageOwner);
+        const rightBoundary = Context.get(right, StorageOwner);
         const sql = Context.get(left, SqlClient.SqlClient);
 
         const checkpoint = "checkpoint";
@@ -165,7 +165,7 @@ describe.skipIf(pgUrl === undefined)("pg owner record collations", () => {
   const icu = "TEMPLATE template0 LOCALE_PROVIDER icu ICU_LOCALE 'en-US'";
 
   const list = <A, E>(
-    use: Effect.Effect<A, E, OwnerRecords | SqlClient.SqlClient>,
+    use: Effect.Effect<A, E, StorageOwner | SqlClient.SqlClient>,
     baseUrl: string,
   ) =>
     freshDatabase(sqlDialects.pg, baseUrl, icu).pipe(
@@ -192,7 +192,7 @@ describe.skipIf(pgUrl === undefined)("pg owner record collations", () => {
       list(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          const records = yield* OwnerRecords;
+          const records = yield* currentRecords;
           yield* sql`ALTER TABLE streamsy_owner_records
  ALTER COLUMN owner_key TYPE TEXT COLLATE "en-US-x-icu"`;
 
@@ -241,7 +241,7 @@ describe.skipIf(url === undefined)("mysql legacy owner records", () => {
         for (const key of [short, exact, uppercase, checkpoint, route]) yield* oldWrite(key);
 
         const opened = yield* Layer.build(storageLayer().pipe(Layer.provide(client)));
-        const records = Context.get(opened, OwnerRecords);
+        const records = partsOf(opened).records;
 
         expect(yield* records.list("short:")).toEqual([[short, "value"]]);
         expect(yield* records.list("limit:")).toEqual([[exact, "value"]]);

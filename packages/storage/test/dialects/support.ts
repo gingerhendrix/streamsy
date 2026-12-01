@@ -15,7 +15,7 @@ import {
 } from "effect";
 import type { Reactivity } from "effect/reactivity";
 import { SqlClient, Statement, type SqlError } from "effect/sql";
-import { clientLayer } from "../../src/boundary.ts";
+import { sharedSqlClientLayer } from "../../src/boundary.ts";
 
 const optionalUrl = (name: string) =>
   Effect.runSync(Config.option(Config.String(name))).pipe(Option.getOrUndefined);
@@ -57,9 +57,9 @@ export const sqlDialects = {
   },
 } satisfies Record<SqlDialect["name"], SqlDialect>;
 
-/** A client layer through the public `clientLayer`, so client and storage share Reactivity. */
+/** A client layer that shares its Reactivity with the storage owner. */
 export const dialectClient = (dialect: SqlDialect, url: string, options?: ClientOptions) =>
-  clientLayer(dialect.client(url, options));
+  Layer.effectContext(sharedSqlClientLayer(dialect.client(url, options)));
 
 /** Fork before entering a transaction so the other host has its own transaction context. */
 export const forkWaiting = <A, E, R>(effect: Effect.Effect<A, E, R>) =>

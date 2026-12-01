@@ -2,8 +2,7 @@
 import { SqliteClient } from "@effect/sql-sqlite-do";
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import { Cause, Context, Effect, Exit, Layer, ManagedRuntime, Option } from "effect";
-import { CommitBoundary, Storage, StreamId, ZERO_OFFSET, type Mutation } from "@streamsy/core";
-import { ProjectionMarks } from "@streamsy/core/internal";
+import { StreamId, ZERO_OFFSET, type Mutation, StorageOwner } from "@streamsy/core";
 import { makeBoundaryTestProbe, sharedSqlClientLayer } from "../../src/boundary.ts";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import { STORAGE_MIGRATIONS, STORAGE_VERSION_TABLE_DDL } from "../../src/schema.ts";
@@ -19,6 +18,7 @@ import {
   projectionMarksContract,
   projectionMarksTransactionContract,
 } from "../../../core/src/testing/projection-marks-contract.ts";
+import { currentStorage, currentOwner, currentMarks, partsOf } from "./owner-parts.ts";
 
 interface ObjectId {
   readonly toString: () => string;
@@ -95,7 +95,7 @@ export class StorageObject {
 
       const row = await runtime.runPromise(
         Effect.gen(function* () {
-          const marks = yield* ProjectionMarks;
+          const marks = yield* currentMarks;
 
           return (yield* marks.read("kept", ["a"])).get("a");
         }),
@@ -149,8 +149,8 @@ export class StorageObject {
 
     const entry = await entryRuntime.runPromise(
       Effect.gen(function* () {
-        const storage = yield* Storage;
-        const marks = yield* ProjectionMarks;
+        const storage = yield* currentStorage;
+        const marks = yield* currentMarks;
 
         const summary = (now: number) =>
           marks.summary("summary", now).pipe(
@@ -187,7 +187,7 @@ export class StorageObject {
         const allDue = yield* summary(4_000);
 
         yield* projectionMarksContract(marks);
-        yield* projectionMarksTransactionContract(marks, yield* CommitBoundary);
+        yield* projectionMarksTransactionContract(marks, yield* currentOwner);
 
         const outcome = yield* storage.mutate(createStream(StreamId.make("exported-entry")));
 
@@ -207,10 +207,10 @@ export class StorageObject {
           DurableObjectStorage.layerProtocol({ client: { storage: this.#ctx.storage } }),
         );
 
-        const storage = yield* Storage;
-        const firstBoundary = yield* CommitBoundary;
-        const secondStorage = Context.get(second, Storage);
-        const secondBoundary = Context.get(second, CommitBoundary);
+        const storage = yield* currentStorage;
+        const firstBoundary = yield* currentOwner;
+        const secondStorage = partsOf(second).storage;
+        const secondBoundary = Context.get(second, StorageOwner);
         const nested = StreamId.make("shared-storage-nested");
         const lone = StreamId.make("shared-storage-lone");
         let visibleInside = false;

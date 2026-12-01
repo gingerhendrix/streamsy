@@ -1,10 +1,11 @@
-import { CommitBoundary, Operations, Storage, StreamId, ZERO_OFFSET } from "@streamsy/core";
+import { Operations, StreamId, ZERO_OFFSET, StorageOwner } from "@streamsy/core";
 import { Context, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { expect, test } from "vitest";
 import { storageLayer } from "../../src/storage.ts";
 import { storageDialectSuite } from "./storage-suite.ts";
 import { dialectClient, freshDatabase, sqlDialects } from "./support.ts";
+import { partsOf } from "../support/owner-parts.ts";
 
 storageDialectSuite(sqlDialects.pg);
 
@@ -36,8 +37,8 @@ test.skipIf(dialect.url === undefined)(
         );
 
         const sql = Context.get(host, SqlClient.SqlClient);
-        const storage = Context.get(host, Storage);
-        const boundary = Context.get(host, CommitBoundary);
+        const storage = partsOf(host).storage;
+        const boundary = Context.get(host, StorageOwner);
         const first = StreamId.make("first");
         const rejected = StreamId.make("rejected");
         yield* sql`CREATE TABLE outer_rows (id INTEGER PRIMARY KEY)`;

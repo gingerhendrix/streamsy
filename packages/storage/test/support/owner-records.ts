@@ -1,7 +1,7 @@
 import { expect } from "vitest";
 import { Array, Effect, Schema } from "effect";
 import { SqlClient, Statement } from "effect/sql";
-import { OwnerRecords } from "@streamsy/core/internal";
+import { currentRecords } from "./owner-parts.ts";
 
 const json = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
@@ -54,7 +54,7 @@ const prefixes = new Set([
 ]);
 
 export const checkOwnerRecordPrefixes = Effect.gen(function* () {
-  const owner = yield* OwnerRecords;
+  const owner = yield* currentRecords;
   // Protect the fixture against editor normalization before testing the owner.
   expect(Array.fromIterable("\u00e9")).toHaveLength(1);
   expect(Array.fromIterable("e\u0301")).toHaveLength(2);
@@ -70,7 +70,7 @@ export const checkOwnerRecordPrefixes = Effect.gen(function* () {
 });
 
 export const rejectsMalformedPrefixes = Effect.gen(function* () {
-  const owner = yield* OwnerRecords;
+  const owner = yield* currentRecords;
 
   for (const prefix of ["a\ud800", "a\udfff"]) {
     expect(yield* owner.list(prefix).pipe(Effect.flip)).toMatchObject({
@@ -83,7 +83,7 @@ export const rejectsMalformedPrefixes = Effect.gen(function* () {
 
 /** Explain the statement actually used by OwnerRecords.list. */
 export const explainList = Effect.fnUntraced(function* (prefix: string) {
-  const records = yield* OwnerRecords;
+  const records = yield* currentRecords;
   const sql = yield* SqlClient.SqlClient;
 
   const explain = sql.onDialectOrElse({

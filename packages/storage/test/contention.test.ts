@@ -19,13 +19,12 @@ import {
   Stream,
 } from "effect";
 import {
-  CommitBoundary,
   StreamsyOffset,
-  Storage,
   StreamId,
   ZERO_OFFSET,
   type Mutation,
   type StorageFault,
+  StorageOwner,
 } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import {
@@ -37,6 +36,7 @@ import { SqlClient, SqlError } from "effect/sql";
 import { BunStorage } from "@streamsy/storage/bun";
 import { makeBoundaryTestProbe, sharedSqlClientLayer } from "../src/boundary.ts";
 import { layerWithTestProbe } from "../src/storage.ts";
+import { currentOwner, partsOf } from "./support/owner-parts.ts";
 
 /**
  * Start one Bun host for this suite. `testHost` owns the host scope, so the
@@ -262,9 +262,9 @@ test("owned retries yield, progress after release, exhaust exactly, and preserve
     Effect.scoped(
       Effect.gen(function* () {
         const context = yield* Layer.build(storageLayer);
-        const storage = Context.get(context, Storage);
+        const storage = partsOf(context).storage;
         const sql = Context.get(context, SqlClient.SqlClient);
-        const boundary = Context.get(context, CommitBoundary);
+        const boundary = Context.get(context, StorageOwner);
         yield* storage.mutate(create("eventual"));
 
         const released = yield* Effect.promise(() => startHolder(filename, "write", 150));
@@ -444,7 +444,7 @@ test("commit contention defects once and is never replayed", async () => {
   const { storage: storageLayer, probe } = makeTestLayer(filename, { disableWAL: true });
   const scope = await Effect.runPromise(Scope.make());
   const context = await Effect.runPromise(Layer.build(storageLayer).pipe(Scope.provide(scope)));
-  const storage = Context.get(context, Storage);
+  const storage = partsOf(context).storage;
   const reader = await startHolder(filename, "read", 300);
   const before = probe.transactionAttempts;
   const result = await Effect.runPromiseExit(storage.mutate(create("uncertain")));
@@ -619,7 +619,7 @@ test("a host-scoped held transaction is interrupted and rolled back on stop", as
 
   const transactionHolder = Layer.effectDiscard(
     Effect.gen(function* () {
-      const boundary = yield* CommitBoundary;
+      const boundary = yield* currentOwner;
       yield* Deferred.await(trigger).pipe(
         Effect.andThen(
           boundary.withTransaction(

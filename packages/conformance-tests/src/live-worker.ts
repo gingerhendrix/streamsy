@@ -7,7 +7,8 @@ import type {
 } from "@cloudflare/workers-types";
 import { Effect, Layer, Option } from "effect";
 import { HttpRouter, HttpServerRequest } from "effect/http";
-import { Http, Storage, StreamId, Streamsy } from "@streamsy/core";
+import { Http, StorageOwner, StreamId, Streamsy } from "@streamsy/core";
+import { ownerParts } from "@streamsy/core/internal";
 import {
   Placement,
   StreamsyObject,
@@ -49,11 +50,11 @@ const countReads = HttpRouter.middleware(
 );
 
 /** While `alarm/trigger` exists, the alarm appends to `alarm/target` and removes the trigger. */
-const alarmAppend = Wakeup.make<Storage | Streamsy.Wildcard>({
+const alarmAppend = Wakeup.make<StorageOwner | Streamsy.Wildcard>({
   name: "test/alarm-append",
-  next: Storage.use((storage) => storage.record(StreamId.make("alarm/trigger"))).pipe(
-    Effect.map(Option.map(() => 0)),
-  ),
+  next: StorageOwner.use((owner) =>
+    ownerParts(owner).storage.record(StreamId.make("alarm/trigger")),
+  ).pipe(Effect.map(Option.map(() => 0))),
   run: Effect.gen(function* () {
     const wildcard = yield* Streamsy.Wildcard;
     yield* wildcard.wire.append(StreamId.make("alarm/target"), {

@@ -1,11 +1,11 @@
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { it } from "@effect/vitest";
-import { CommitBoundary } from "@streamsy/core";
 import { Context, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { describe, expect } from "vitest";
 import { storageLayer } from "../../src/storage.ts";
 import { dialectClient, forkWaiting, freshDatabase, sqlDialects } from "./support.ts";
+import { StorageOwner } from "@streamsy/core";
 
 const mysql = sqlDialects.mysql;
 
@@ -15,7 +15,7 @@ const fixture = Effect.gen(function* () {
   const client = dialectClient(mysql, url, { maxConnections: 1 });
   const host = yield* Layer.build(storageLayer().pipe(Layer.provideMerge(client)));
   const sql = Context.get(host, SqlClient.SqlClient);
-  const boundary = Context.get(host, CommitBoundary);
+  const boundary = Context.get(host, StorageOwner);
 
   yield* sql`SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ`;
   yield* sql`CREATE TABLE boundary_probe (id INT PRIMARY KEY) ENGINE=InnoDB`;
@@ -186,7 +186,11 @@ describe.skipIf(mysql.url === undefined)("MySQL commit boundary", () => {
         )
         .pipe(Effect.provideService(SqlClient.BeginTransaction, statement), Effect.flip);
 
-      expect(failure).toMatchObject({ _tag: "SqlError", reason: { cause: { errno: 1792 } } });
+      // The owner maps the SQL failure to a StorageFault that keeps the SqlError as its cause.
+      expect(failure).toMatchObject({
+        _tag: "StorageFault",
+        cause: { _tag: "SqlError", reason: { cause: { errno: 1792 } } },
+      });
       expect(yield* readRows(sql)).toEqual([]);
     }),
   );

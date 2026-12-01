@@ -1,3 +1,5 @@
+// The accepted storage contract explicitly names StorageShape.
+/* oxlint-disable anti-slop/no-shape-in-symbol-names */
 /* oxlint-disable effecttsgo/async-function, effecttsgo/crypto-random-uuid -- Bun owns retained SQLite edge fixtures. */
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { expect, test } from "vitest";
@@ -17,15 +19,16 @@ import {
 import {
   StreamsyOffset,
   ProducerId,
-  Storage,
   StorageFault,
   StreamId,
   ZERO_OFFSET,
   type StreamRecord,
+  type StorageShape,
 } from "@streamsy/core";
 import { SqlClient } from "effect/sql";
 import { sharedSqlClientLayer } from "../src/boundary.ts";
 import { storageLayer as sqlLayer } from "../src/storage.ts";
+import { partsOf } from "./support/owner-parts.ts";
 
 const scratch = Effect.runSync(
   Config.String("STREAMSY_STORAGE_SCRATCH").pipe(Config.withDefault("/tmp")),
@@ -65,7 +68,7 @@ const record = (id: string, expiresAtMs?: number): StreamRecord => {
 
 const withStore = <A, E>(
   label: string,
-  use: (storage: ReturnType<typeof Storage.of>, sql: SqlClient.SqlClient) => Effect.Effect<A, E>,
+  use: (storage: StorageShape, sql: SqlClient.SqlClient) => Effect.Effect<A, E>,
 ) =>
   Effect.gen(function* () {
     const filename = `${scratch}/${label}-${process.pid}-${nextFixture++}.sqlite`;
@@ -78,7 +81,7 @@ const withStore = <A, E>(
       sqlLayer({ repairIntervalMs: 1_000 }).pipe(Layer.provideMerge(client)),
     );
 
-    return yield* use(Context.get(context, Storage), Context.get(context, SqlClient.SqlClient));
+    return yield* use(partsOf(context).storage, Context.get(context, SqlClient.SqlClient));
   }).pipe(Effect.scoped);
 
 test("persisted record, producer, and expiry corruption defects at decoded edges", async () => {

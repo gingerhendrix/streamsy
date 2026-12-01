@@ -1,21 +1,25 @@
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { it, live } from "@effect/vitest";
-import { CommitBoundary, Storage, StreamId, ZERO_OFFSET, type Mutation } from "@streamsy/core";
-import { CommitHooks, OwnerRecords, ProjectionMarks } from "@streamsy/core/internal";
+import { StreamId, ZERO_OFFSET, type Mutation, StorageOwner } from "@streamsy/core";
 import { SqlStorage } from "@streamsy/storage";
 import { BunStorage } from "@streamsy/storage/bun";
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Option, PubSub } from "effect";
 import { SqlClient, SqlError } from "effect/sql";
 import { expect } from "vitest";
-import { makeBoundaryTestProbe } from "../src/boundary.ts";
+import { makeBoundaryTestProbe, sharedSqlClientLayer } from "../src/boundary.ts";
+import { Reactivity } from "effect/reactivity";
 import { layerWithTestProbe } from "../src/storage.ts";
 import { checkForeignTransaction } from "./support/foreign-sql-owner.ts";
+import { partsOf } from "./support/owner-parts.ts";
 
 const buildHost = () => Layer.build(BunStorage.layerProtocol({ client: { filename: ":memory:" } }));
 
 const buildProbedHost = () => {
   const probe = makeBoundaryTestProbe();
-  const client = SqlStorage.clientLayer(SqliteClient.make({ filename: ":memory:" }));
+
+  const client = Layer.effectContext(
+    sharedSqlClientLayer(SqliteClient.make({ filename: ":memory:" })),
+  );
 
   return Layer.build(
     layerWithTestProbe({ transactionRetryAttempts: 2, transactionRetryDelayMs: 1 }, probe).pipe(
@@ -54,11 +58,11 @@ for (const rollback of [false, true]) {
       Effect.gen(function* () {
         const left = yield* buildProbedHost();
         const right = yield* buildProbedHost();
-        const leftBoundary = Context.get(left.context, CommitBoundary);
-        const rightBoundary = Context.get(right.context, CommitBoundary);
+        const leftBoundary = Context.get(left.context, StorageOwner);
+        const rightBoundary = Context.get(right.context, StorageOwner);
         const rightSql = Context.get(right.context, SqlClient.SqlClient);
-        const leftStorage = Context.get(left.context, Storage);
-        const rightStorage = Context.get(right.context, Storage);
+        const leftStorage = partsOf(left.context).storage;
+        const rightStorage = partsOf(right.context).storage;
         const leftFeed = yield* leftStorage.committed;
         const rightFeed = yield* rightStorage.committed;
         const leftIds: StreamId[][] = [];
@@ -70,12 +74,12 @@ for (const rollback of [false, true]) {
         const rightId = StreamId.make("nested-right");
         const expectedLeftIds = [nested, lone, hook, callback];
 
-        yield* Context.get(left.context, CommitHooks).beforeCommit((ids) =>
+        yield* partsOf(left.context).hooks.beforeCommit((ids) =>
           Effect.sync(() => {
             leftIds.push([...ids]);
           }),
         );
-        yield* Context.get(right.context, CommitHooks).beforeCommit((ids) =>
+        yield* partsOf(right.context).hooks.beforeCommit((ids) =>
           Effect.gen(function* () {
             rightIds.push([...ids]);
             expect(yield* PubSub.takeUpTo(rightFeed, Infinity)).toEqual([]);
@@ -135,11 +139,11 @@ it.effect(
   "nested calls and mutations join a client with a freshly bound transaction function",
   () =>
     Effect.gen(function* () {
-      const client = yield* Layer.build(
-        SqlStorage.clientLayer(SqliteClient.make({ filename: ":memory:" })),
+      const client = yield* SqliteClient.make({ filename: ":memory:" }).pipe(
+        Effect.provideServiceEffect(Reactivity.Reactivity, Reactivity.make),
       );
 
-      const sql = new Proxy(Context.get(client, SqlClient.SqlClient), {
+      const sql = new Proxy(client, {
         get(target, key, receiver) {
           if (key === "withTransaction") return target.withTransaction.bind(target);
 
@@ -150,14 +154,10 @@ it.effect(
 
       expect(sql.withTransaction).not.toBe(sql.withTransaction);
 
-      const host = yield* Layer.build(
-        SqlStorage.layerProtocol().pipe(
-          Layer.provide(Layer.succeedContext(Context.add(client, SqlClient.SqlClient, sql))),
-        ),
-      );
+      const host = yield* Layer.build(SqlStorage.layerProtocol({ client: Effect.succeed(sql) }));
 
-      const boundary = Context.get(host, CommitBoundary);
-      const storage = Context.get(host, Storage);
+      const boundary = Context.get(host, StorageOwner);
+      const storage = partsOf(host).storage;
       const feed = yield* storage.committed;
       const id = StreamId.make("freshly-bound");
 
@@ -174,8 +174,8 @@ for (const interrupted of [false, true]) {
       Effect.gen(function* () {
         const outerScope = yield* Effect.scope;
         const host = yield* buildHost();
-        const boundary = Context.get(host, CommitBoundary);
-        const storage = Context.get(host, Storage);
+        const boundary = Context.get(host, StorageOwner);
+        const storage = partsOf(host).storage;
         const written = StreamId.make("before-failure");
         const stale = StreamId.make("after-failure");
         const resume = yield* Deferred.make<void>();
@@ -238,18 +238,18 @@ live("a lone mutation on another client owns its retry, hooks and notifications"
   Effect.gen(function* () {
     const left = yield* buildProbedHost();
     const right = yield* buildProbedHost();
-    const leftStorage = Context.get(left.context, Storage);
-    const rightStorage = Context.get(right.context, Storage);
+    const leftStorage = partsOf(left.context).storage;
+    const rightStorage = partsOf(right.context).storage;
     const leftFeed = yield* leftStorage.committed;
     const rightFeed = yield* rightStorage.committed;
     const leftIds: StreamId[][] = [];
     const rightIds: StreamId[][] = [];
-    yield* Context.get(left.context, CommitHooks).beforeCommit((ids) =>
+    yield* partsOf(left.context).hooks.beforeCommit((ids) =>
       Effect.sync(() => {
         leftIds.push([...ids]);
       }),
     );
-    yield* Context.get(right.context, CommitHooks).beforeCommit((ids) =>
+    yield* partsOf(right.context).hooks.beforeCommit((ids) =>
       Effect.suspend(() => {
         rightIds.push([...ids]);
 
@@ -263,7 +263,7 @@ live("a lone mutation on another client owns its retry, hooks and notifications"
     const leftId = StreamId.make("left-rollback");
     const rightId = StreamId.make("right-retry");
     const nextRightId = StreamId.make("right-standalone");
-    const leftBoundary = Context.get(left.context, CommitBoundary);
+    const leftBoundary = Context.get(left.context, StorageOwner);
 
     const rolledBack = yield* leftBoundary
       .withTransaction(
@@ -296,14 +296,14 @@ it.effect("a raw ambient transaction cannot use a different client's pending own
     const left = yield* buildHost();
     const right = yield* buildHost();
     const rightSql = Context.get(right, SqlClient.SqlClient);
-    const rightBoundary = Context.get(right, CommitBoundary);
-    const rightStorage = Context.get(right, Storage);
-    const leftFeed = yield* Context.get(left, Storage).committed;
+    const rightBoundary = Context.get(right, StorageOwner);
+    const rightStorage = partsOf(right).storage;
+    const leftFeed = yield* partsOf(left).storage.committed;
     const rightFeed = yield* rightStorage.committed;
     const id = StreamId.make("foreign-raw");
 
     // Both transactions commit after the attempt, exposing any leaked write and notification.
-    const leftBoundary = Context.get(left, CommitBoundary);
+    const leftBoundary = Context.get(left, StorageOwner);
 
     const mutationExit = yield* rightSql.withTransaction(
       leftBoundary.withTransaction(rightStorage.mutate(create(id)).pipe(Effect.exit)),
@@ -346,13 +346,13 @@ it.effect("a SQL afterCommit callback opens a fresh transaction on its own clien
   Effect.gen(function* () {
     const host = yield* buildHost();
     const sql = Context.get(host, SqlClient.SqlClient);
-    const boundary = Context.get(host, CommitBoundary);
-    const storage = Context.get(host, Storage);
+    const boundary = Context.get(host, StorageOwner);
+    const storage = partsOf(host).storage;
     const feed = yield* storage.committed;
     const rolledBack = StreamId.make("rolled-back-callback");
     const committed = StreamId.make("committed-callback");
     const hookIds: StreamId[][] = [];
-    yield* Context.get(host, CommitHooks).beforeCommit((ids) =>
+    yield* partsOf(host).hooks.beforeCommit((ids) =>
       Effect.sync(() => {
         hookIds.push([...ids]);
       }),
@@ -406,8 +406,8 @@ it.effect("a nested SQLite COMMIT failure defects once and rolls back both owner
   Effect.gen(function* () {
     const left = yield* buildHost();
     const right = yield* buildHost();
-    const leftStorage = Context.get(left, Storage);
-    const rightStorage = Context.get(right, Storage);
+    const leftStorage = partsOf(left).storage;
+    const rightStorage = partsOf(right).storage;
     const leftFeed = yield* leftStorage.committed;
     const rightFeed = yield* rightStorage.committed;
     const leftId = StreamId.make("outer-commit-failure");
@@ -419,11 +419,11 @@ it.effect("a nested SQLite COMMIT failure defects once and rolls back both owner
 
     let bodies = 0;
 
-    const exit = yield* Context.get(left, CommitBoundary)
+    const exit = yield* Context.get(left, StorageOwner)
       .withTransaction(
         leftStorage.mutate(create(leftId)).pipe(
           Effect.andThen(
-            Context.get(right, CommitBoundary).withTransaction(
+            Context.get(right, StorageOwner).withTransaction(
               Effect.gen(function* () {
                 bodies += 1;
                 yield* rightStorage.mutate(create(rightId));
@@ -453,21 +453,21 @@ it.effect("interrupting A while B is open rolls back both owners without publish
   Effect.gen(function* () {
     const left = yield* buildHost();
     const right = yield* buildHost();
-    const leftStorage = Context.get(left, Storage);
-    const rightStorage = Context.get(right, Storage);
+    const leftStorage = partsOf(left).storage;
+    const rightStorage = partsOf(right).storage;
     const leftFeed = yield* leftStorage.committed;
     const rightFeed = yield* rightStorage.committed;
     const leftId = StreamId.make("outer-interrupt");
     const rightId = StreamId.make("inner-interrupt");
     const written = yield* Deferred.make<void>();
 
-    const fiber = yield* Context.get(left, CommitBoundary)
+    const fiber = yield* Context.get(left, StorageOwner)
       .withTransaction(
         leftStorage
           .mutate(create(leftId))
           .pipe(
             Effect.andThen(
-              Context.get(right, CommitBoundary).withTransaction(
+              Context.get(right, StorageOwner).withTransaction(
                 rightStorage
                   .mutate(create(rightId))
                   .pipe(
@@ -496,12 +496,12 @@ it.effect("direct owner records and marks on another client survive the outer ro
   Effect.gen(function* () {
     const left = yield* buildHost();
     const right = yield* buildHost();
-    const leftRecords = Context.get(left, OwnerRecords);
-    const rightRecords = Context.get(right, OwnerRecords);
-    const leftMarks = Context.get(left, ProjectionMarks);
-    const rightMarks = Context.get(right, ProjectionMarks);
+    const leftRecords = partsOf(left).records;
+    const rightRecords = partsOf(right).records;
+    const leftMarks = partsOf(left).marks;
+    const rightMarks = partsOf(right).marks;
 
-    const exit = yield* Context.get(left, CommitBoundary)
+    const exit = yield* Context.get(left, StorageOwner)
       .withTransaction(
         Effect.gen(function* () {
           yield* leftRecords.write("checkpoint", "left");
@@ -530,18 +530,18 @@ it.effect("a later owner runs its own hooks and publishes only its own committed
   Effect.gen(function* () {
     const left = yield* buildHost();
     const right = yield* buildHost();
-    const leftStorage = Context.get(left, Storage);
-    const rightStorage = Context.get(right, Storage);
+    const leftStorage = partsOf(left).storage;
+    const rightStorage = partsOf(right).storage;
     const leftFeed = yield* leftStorage.committed;
     const rightFeed = yield* rightStorage.committed;
     const leftIds: StreamId[][] = [];
     const rightIds: StreamId[][] = [];
-    yield* Context.get(left, CommitHooks).beforeCommit((ids) =>
+    yield* partsOf(left).hooks.beforeCommit((ids) =>
       Effect.sync(() => {
         leftIds.push([...ids]);
       }),
     );
-    yield* Context.get(right, CommitHooks).beforeCommit((ids) =>
+    yield* partsOf(right).hooks.beforeCommit((ids) =>
       Effect.sync(() => {
         rightIds.push([...ids]);
       }),
@@ -549,7 +549,7 @@ it.effect("a later owner runs its own hooks and publishes only its own committed
     const a = StreamId.make("left");
     const b = StreamId.make("right");
     const rolledBack = StreamId.make("rolled-back");
-    const leftBoundary = Context.get(left, CommitBoundary);
+    const leftBoundary = Context.get(left, StorageOwner);
 
     yield* leftBoundary.withTransaction(leftStorage.mutate(create(a)));
     yield* leftBoundary
@@ -557,7 +557,7 @@ it.effect("a later owner runs its own hooks and publishes only its own committed
         leftStorage.mutate(create(rolledBack)).pipe(Effect.andThen(Effect.fail("rollback"))),
       )
       .pipe(Effect.flip);
-    yield* Context.get(right, CommitBoundary).withTransaction(rightStorage.mutate(create(b)));
+    yield* Context.get(right, StorageOwner).withTransaction(rightStorage.mutate(create(b)));
 
     expect(leftIds).toEqual([[a]]);
     expect(rightIds).toEqual([[b]]);
@@ -572,12 +572,12 @@ it.effect("a SQL afterCommit callback can open another owner's transaction", () 
     const right = yield* buildHost();
     const leftSql = Context.get(left, SqlClient.SqlClient);
     const rightSql = Context.get(right, SqlClient.SqlClient);
-    const rightStorage = Context.get(right, Storage);
-    const rightBoundary = Context.get(right, CommitBoundary);
+    const rightStorage = partsOf(right).storage;
+    const rightBoundary = Context.get(right, StorageOwner);
     const feed = yield* rightStorage.committed;
     const id = StreamId.make("after-commit");
     const calls: StreamId[][] = [];
-    yield* Context.get(right, CommitHooks).beforeCommit((ids) =>
+    yield* partsOf(right).hooks.beforeCommit((ids) =>
       Effect.sync(() => {
         calls.push([...ids]);
       }),
@@ -592,7 +592,7 @@ it.effect("a SQL afterCommit callback can open another owner's transaction", () 
       .withTransaction(write.pipe(Effect.andThen(Effect.fail("after callback write"))))
       .pipe(Effect.exit);
 
-    const leftBoundary = Context.get(left, CommitBoundary);
+    const leftBoundary = Context.get(left, StorageOwner);
 
     yield* leftBoundary.withTransaction(leftSql.afterCommit(Effect.asVoid(rolledBack)));
     expect(yield* rightSql`SELECT id FROM app_rows`).toEqual([]);
@@ -612,30 +612,24 @@ for (const withoutTransforms of [false, true]) {
     `SqlStorage layers join a shared client transaction (withoutTransforms: ${withoutTransforms})`,
     () =>
       Effect.gen(function* () {
-        const client = yield* Layer.build(
-          SqlStorage.clientLayer(
-            SqliteClient.make({ filename: ":memory:", transformResultNames: (name) => name }),
-          ),
-        );
+        const sql = yield* SqliteClient.make({
+          filename: ":memory:",
+          transformResultNames: (name) => name,
+        }).pipe(Effect.provideServiceEffect(Reactivity.Reactivity, Reactivity.make));
 
-        const sql = Context.get(client, SqlClient.SqlClient);
         const rightSql = withoutTransforms ? sql.withoutTransforms() : sql;
 
         if (withoutTransforms) expect(rightSql).not.toBe(sql);
 
-        const left = yield* Layer.build(
-          SqlStorage.layerProtocol().pipe(Layer.provide(Layer.succeedContext(client))),
-        );
+        const left = yield* Layer.build(SqlStorage.layerProtocol({ client: Effect.succeed(sql) }));
 
         const right = yield* Layer.build(
-          SqlStorage.layerProtocol().pipe(
-            Layer.provide(Layer.succeedContext(Context.add(client, SqlClient.SqlClient, rightSql))),
-          ),
+          SqlStorage.layerProtocol({ client: Effect.succeed(rightSql) }),
         );
 
-        const leftBoundary = Context.get(left, CommitBoundary);
-        const rightBoundary = Context.get(right, CommitBoundary);
-        const rightStorage = Context.get(right, Storage);
+        const leftBoundary = Context.get(left, StorageOwner);
+        const rightBoundary = Context.get(right, StorageOwner);
+        const rightStorage = partsOf(right).storage;
         const id = StreamId.make("shared-client");
         expect(rightBoundary).not.toBe(leftBoundary);
 
