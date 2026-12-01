@@ -44,7 +44,7 @@ declare function json<Self>(): <
   RE = never,
 >(
   name: Name,
-  template: Template,
+  template: Template & StreamRoute.LiteralTemplate<Template>,
   options: StreamRoute.ParamsOption<Template, Codecs> & {
     readonly schema: Schema.Codec<A, I, RD, RE>;
   },
@@ -72,8 +72,8 @@ class Drafts extends Streamsy.json<Drafts>()("Notes/Drafts", "drafts/:draftId", 
 Each argument has its own rules:
 
 - `name` is the global name of the service, and the service key is `@streamsy/core/Stream/<name>`. Two classes with the same name are the same service, so prefix each name with an application namespace, as in `Notes/Drafts`. The name `Wildcard` is reserved.
-- `template` is a relative path in which a `:name` segment is a param, for example `drafts/:draftId`.
-- `params` has one codec for each `:name` in the template, and no other codec. A template without a `:name` declares a [singleton stream](/docs/streams/declare#singleton-streams) and needs no `params`: omit the option, or pass `{}`. The compiler checks this when `template` is a string literal. The call also checks it at run time and throws a `RangeError` on a mismatch, which catches a `template` typed as a plain `string`.
+- `template` is a relative path in which a `:name` segment is a param, for example `drafts/:draftId`. Its type must be a string literal, a union of literals, or a template literal type: a template typed `string` does not compile. See [`StreamRoute.LiteralTemplate`](/docs/reference/core/stream-route#streamrouteliteraltemplate).
+- `params` has one codec for each `:name` in the template, and no other codec. A template without a `:name` declares a [singleton stream](/docs/streams/declare#singleton-streams) and needs no `params`: omit the option, or pass `{}`. The compiler checks the `:name` segments in the literal parts of `template`. The call also checks it at run time and throws a `RangeError` on a mismatch, which catches a hole in a template literal whose value adds a `:name`, and a `template` cast to a plain `string`.
 
 ## `Streamsy.bytes`
 
@@ -89,7 +89,10 @@ declare function bytes<Self>(): <
   Codecs extends StreamRoute.ParamCodecs = {},
 >(
   name: Name,
-  ...args: [template: Template, ...options: StreamRoute.BytesOptions<Template, Codecs>]
+  ...args: [
+    template: Template & StreamRoute.LiteralTemplate<Template>,
+    ...options: StreamRoute.BytesOptions<Template, Codecs>,
+  ]
 ) => Streamsy.BytesClass<Self, Name, Template, Codecs>;
 // ---cut-after---
 same<typeof bytes, typeof Streamsy.bytes>(true);
@@ -114,7 +117,7 @@ declare function state<Self>(): <
   const Collections extends DurableState.Collections = {},
 >(
   name: Name,
-  template: Template,
+  template: Template & StreamRoute.LiteralTemplate<Template>,
   options: StreamRoute.ParamsOption<Template, Codecs> & {
     readonly collections: Collections & DurableState.ValidCollections<Collections>;
     readonly strict?: boolean;

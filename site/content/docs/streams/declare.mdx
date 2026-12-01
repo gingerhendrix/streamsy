@@ -47,6 +47,23 @@ The same rule holds for the declarations built on streams. A [projection](/docs/
 
 `singleton` is cached: every read returns the same object, so you can read it where you need it. A declaration with params has no `singleton`, and a singleton declaration has no `at` or `resolve`. The compiler reports either mistake.
 
+The compiler reads the template's type to decide between `singleton` and `at`, so the template must be a string literal. Write it inline, or hold it in a `const`. A template literal expression such as `` `pg/${publication}` `` widens to `string` in a variable, so declare it `as const`. A template typed `string` does not compile. A template literal with a hole, such as `` `results/g/${generation}` ``, is accepted, and its `:name` segments must be in the literal parts. For a stream id that is known only at run time, use [`Streamsy.custom`](/docs/streams/custom).
+
+```ts
+import { Schema } from "effect";
+import { Streamsy } from "@streamsy/core";
+
+const publication = "main";
+
+const changesId = `pg/${publication}` as const;
+
+export class Changes extends Streamsy.json<Changes>()("Notes/Changes", changesId, {
+  schema: Schema.String,
+}) {}
+
+export const changes = Changes.singleton;
+```
+
 ## Factories
 
 | Factory                   | Items                                    | Page                                                 |

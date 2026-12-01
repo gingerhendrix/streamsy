@@ -47,6 +47,13 @@ const AgentsTable = StateTable.define(Agents);
 const run = Projection.run(AgentsTable.singleton);
 ```
 
+**Breaking change:** a stream template must be a string literal. `Streamsy.json`, `Streamsy.state`, `Streamsy.bytes`, `Streamsy.frontierStream` and the `StreamRoute` constructors reject a template whose type is `string`, because the compiler reads the template to choose between `singleton` and `at` and to check `params`. Write the template inline or declare it `as const`. Unions of literals and template literals with a hole, such as `` `results/g/${generation}` ``, still compile. Use `Streamsy.custom` for a stream id known only at run time.
+
+| Kind              | Before                         | After                                |
+| ----------------- | ------------------------------ | ------------------------------------ |
+| Template variable | `const id: string = "pg/main"` | `const id = "pg/main"`               |
+| Built template    | `` const id = `pg/${name}` ``  | ``const id = `pg/${name}` as const`` |
+
 A `ts-morph` codemod that rewrites these call sites from the types exists for migrating downstream code. Removing `params: {}` is optional, because it stays legal.
 
 See [Singleton streams](https://streamsy.dev/docs/streams/declare#singleton-streams).

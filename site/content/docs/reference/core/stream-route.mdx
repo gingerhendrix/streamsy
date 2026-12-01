@@ -14,10 +14,10 @@ A route owns an id grammar and builds the address of each id that it owns. Each 
 
 The template functions share these rules:
 
-- A `template` is a relative path. Each segment is a literal or a `:name` param.
-- `params` has one codec for each `:name` in the template, and no other codec. A template without a `:name` needs no `params`: [`ParamsOption`](#streamrouteparamsoption) makes it optional. The compiler checks this through [`ExactTemplateParams`](#streamrouteexacttemplateparams) when `template` is a string literal.
+- A `template` is a relative path. Each segment is a literal or a `:name` param. Its type must not be the widened `string`: [`LiteralTemplate`](#streamrouteliteraltemplate) rejects it.
+- `params` has one codec for each `:name` in the template, and no other codec. A template without a `:name` needs no `params`: [`ParamsOption`](#streamrouteparamsoption) makes it optional. The compiler checks this through [`ExactTemplateParams`](#streamrouteexacttemplateparams) for the `:name` segments in the literal parts of `template`.
 - Each template function throws a `RangeError` when `template` is empty, starts with `/`, or has an empty segment. It also throws for `?`, `#`, or `*` in the template, a param with no name, a repeated param, or a literal segment that is not a canonical id segment.
-- Each template function also throws a `RangeError` when the params and the codecs differ. This check catches a `template` that is typed as a plain `string`, which the compiler cannot check.
+- Each template function also throws a `RangeError` when the params and the codecs differ. This check catches a hole in a template literal whose value adds a `:name`, and a `template` cast to a plain `string`, which the compiler cannot check.
 
 A canonical id segment is not empty, is not `.` or `..`, and has no `%`, `?`, `#`, `/`, or `\`.
 
@@ -37,7 +37,7 @@ declare function json<
   RD = never,
   RE = never,
 >(
-  template: Template,
+  template: Template & StreamRoute.LiteralTemplate<Template>,
   options: StreamRoute.ParamsOption<Template, Codecs> & {
     readonly schema: Schema.Codec<A, I, RD, RE>;
   },
@@ -65,7 +65,7 @@ declare function state<
   Codecs extends StreamRoute.ParamCodecs = {},
   const C extends DurableState.Collections = {},
 >(
-  template: Template,
+  template: Template & StreamRoute.LiteralTemplate<Template>,
   options: StreamRoute.ParamsOption<Template, Codecs> & {
     readonly collections: C & DurableState.ValidCollections<C>;
     readonly strict?: boolean;
@@ -92,7 +92,7 @@ import { StreamRoute } from "@streamsy/core/protocol";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare function bytes<const Template extends string, Codecs extends StreamRoute.ParamCodecs = {}>(
-  template: Template,
+  template: Template & StreamRoute.LiteralTemplate<Template>,
   ...options: StreamRoute.BytesOptions<Template, Codecs>
 ): StreamRoute.StreamRoute<StreamRoute.Params<Codecs>, Uint8Array, never, never, Template> &
   WithPathSchema<StreamRoute.Params<Codecs>>;
@@ -299,6 +299,31 @@ same<WideTemplate, unknown>(true);
 
 `ExactTemplateParams<Template, Codecs>` is `unknown` when the `:name` params of `Template` and the keys of `Codecs` are the same set. When they differ, it is a record whose keys are the wrong names and whose values say what to fix. The template functions intersect `params` with it, so the compiler reports a mismatch with that message. When `Template` is a plain `string`, the type is `unknown` and the run-time check applies.
 
+### `StreamRoute.LiteralTemplate`
+
+```ts
+// ---cut-start---
+import { StreamRoute } from "@streamsy/core/protocol";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+type Literal = StreamRoute.LiteralTemplate<"games/:seat">;
+// unknown
+
+type WithHole = StreamRoute.LiteralTemplate<`games/${number}`>;
+// unknown
+
+type Widened = StreamRoute.LiteralTemplate<string>;
+// "The template must be a string literal: write it inline, or declare it `as const`"
+// ---cut-after---
+same<Literal, unknown>(true);
+same<WithHole, unknown>(true);
+same<Widened, "The template must be a string literal: write it inline, or declare it `as const`">(
+  true,
+);
+```
+
+`LiteralTemplate<Template>` is `unknown` unless `Template` is the widened `string`, where it is a message that says what to fix. The template functions and the `Streamsy` class factories intersect `template` with it, so a template typed `string` does not compile. The compiler reads the template type to check `params` and to choose between `singleton` and `at`, and it cannot read a `string`. A string literal, a union of literals, and a template literal type with a `${number}` or `${string}` hole are accepted. Use [`StreamRoute.custom`](#streamroutecustom) for an id grammar known only at run time.
+
 ### `StreamRoute.ParamsOption`
 
 ```ts
@@ -321,4 +346,4 @@ same<WithParams, { readonly params: Seat & StreamRoute.ExactTemplateParams<"game
 same<Singleton, { readonly params?: {} & StreamRoute.ExactTemplateParams<"games", {}> }>(true);
 ```
 
-`ParamsOption<Template, Codecs>` is the `params` option of the template functions, checked with `ExactTemplateParams`. It is optional only when `Template` is a string literal with no `:name`, and required otherwise, including for a plain `string`. `StreamRoute.BytesOptions<Template, Codecs>` makes the whole options argument of `bytes` optional in the same case.
+`ParamsOption<Template, Codecs>` is the `params` option of the template functions, checked with `ExactTemplateParams`. It is optional only when `Template` is a string literal with no `:name`, and required otherwise, including for a plain `string` that reaches it through a cast. `StreamRoute.BytesOptions<Template, Codecs>` makes the whole options argument of `bytes` optional in the same case.

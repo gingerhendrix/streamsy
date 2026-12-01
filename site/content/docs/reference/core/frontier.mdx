@@ -31,7 +31,7 @@ declare function frontierStream<Self>(): <
   C extends StreamRoute.ParamCodecs = {},
 >(
   name: Name,
-  template: Template,
+  template: Template & StreamRoute.LiteralTemplate<Template>,
   ...options: Streamsy.FrontierStreamOptions<Template, C>
 ) => Streamsy.StateClass<Self, Name, Template, C, Streamsy.FrontierStreamCollections>;
 // ---cut-after---
