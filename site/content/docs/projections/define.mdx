@@ -154,7 +154,6 @@ import { Orders } from "./streams.ts";
 
 const logOrders = Projection.process({
   id: "log-orders",
-  params: {},
   inputs: { input: Orders },
   commit: Commit.atLeastOnce,
   process: Projection.each(({ item }, unit) => Effect.log(`${item.orderId} in ${unit.key}`)),

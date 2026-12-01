@@ -247,7 +247,7 @@ export interface Common<
   HE = never,
   HR = never,
 > {
-  readonly retry?: BindingRetry<StreamRoute.Params<C>, HE, HR>;
+  readonly retry?: BindingRetry<StreamRoute.Params<NoInfer<C>>, HE, HR>;
   readonly id: string;
   readonly generation?: number;
   /** The param codecs. Omit them, or pass `{}`, for a declaration without params. */

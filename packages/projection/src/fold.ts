@@ -36,11 +36,11 @@ export function fold<
     ([W] extends [undefined]
       ? Partial<Committing<FrontierResult<Folded<NoInfer<A>>, W>, P, Q>>
       : Committing<FrontierResult<Folded<NoInfer<A>>, W>, P, Q>) & {
-      readonly state: StateDefinition<A, SI, StreamRoute.Params<C>>;
+      readonly state: StateDefinition<A, SI, StreamRoute.Params<NoInfer<C>>>;
       readonly fold: (
         state: NoInfer<A>,
         entry: Entry<Addresses<I>>,
-        unit: Unit<StreamRoute.Params<C>>,
+        unit: Unit<StreamRoute.Params<NoInfer<C>>>,
       ) => Step<A, E, R>;
     },
 ): StatefulDeclaration<C, I, A, E, R, Folded<A>, P, Q, FrontierServices<W>, HE, HR>;

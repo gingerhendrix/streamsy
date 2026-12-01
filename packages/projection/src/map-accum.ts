@@ -32,7 +32,7 @@ type Definition<
 > = Common<C, I, W, HE, HR> &
   Committing<Accumulated<NoInfer<A>, NoInfer<O>>, P, Q> & {
     readonly outputs: O & OutputsWithin<C, O>;
-    readonly state: StateDefinition<A, SI, StreamRoute.Params<C>>;
+    readonly state: StateDefinition<A, SI, StreamRoute.Params<NoInfer<C>>>;
   };
 
 /** Thread the value and collect outputs, once per entry. */
@@ -55,7 +55,7 @@ export function mapAccum<
     readonly mapAccum: ((
       state: NoInfer<A>,
       entry: Entry<Addresses<I>>,
-      unit: Unit<StreamRoute.Params<C>>,
+      unit: Unit<StreamRoute.Params<NoInfer<C>>>,
     ) => Step<readonly [A, X], E, R>) &
       (Exclude<keyof X, keyof O> extends never
         ? unknown
@@ -86,7 +86,7 @@ export function mapAccumBatch<
     readonly mapAccumBatch: ((
       state: NoInfer<A>,
       batch: Slices<Addresses<I>>,
-      unit: Unit<StreamRoute.Params<C>>,
+      unit: Unit<StreamRoute.Params<NoInfer<C>>>,
     ) => Step<readonly [A, X], E, R>) &
       (Exclude<keyof X, keyof O> extends never
         ? unknown

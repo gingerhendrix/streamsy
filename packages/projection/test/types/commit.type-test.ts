@@ -30,7 +30,6 @@ type Assert<T extends true> = T;
 const process = Projection.process({
   commit: Commit.transaction,
   id: "types",
-  params: {},
   inputs: { input: Input },
   process: Projection.each(() =>
     Effect.gen(function* () {

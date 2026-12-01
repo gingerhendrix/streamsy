@@ -74,11 +74,11 @@ export function process<
       readonly outputs?: never;
       readonly prepare?: (
         batch: Slices<Addresses<I>>,
-        unit: Unit<StreamRoute.Params<C>>,
+        unit: Unit<StreamRoute.Params<NoInfer<C>>>,
       ) => Effect.Effect<Prepared, PE, PR>;
       readonly process: (
         batch: Slices<Addresses<I>>,
-        unit: Unit<StreamRoute.Params<C>>,
+        unit: Unit<StreamRoute.Params<NoInfer<C>>>,
         context: ProcessContext<Prepared>,
       ) => Effect.Effect<A, E, R>;
     },
@@ -116,12 +116,12 @@ export function process<
       readonly outputs: O & OutputsWithin<C, O>;
       readonly prepare?: (
         batch: Slices<Addresses<I>>,
-        unit: Unit<StreamRoute.Params<C>>,
+        unit: Unit<StreamRoute.Params<NoInfer<C>>>,
         context: OutputsContext<O>,
       ) => Effect.Effect<Prepared, PE, PR>;
       readonly process: (
         batch: Slices<Addresses<I>>,
-        unit: Unit<StreamRoute.Params<C>>,
+        unit: Unit<StreamRoute.Params<NoInfer<C>>>,
         context: ProcessContext<Prepared> & OutputsContext<O>,
       ) => Effect.Effect<A, E, R>;
     },

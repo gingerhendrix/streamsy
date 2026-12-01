@@ -208,7 +208,6 @@ void incomplete;
 void Projection.process({
   commit: Commit.transaction,
   id: "bare",
-  params: {},
   // @ts-expect-error plain refs do not carry a stream key
   inputs: { input: StreamAddress.json("plain", { schema: Schema.Finite }) },
   process: () => Effect.void,
@@ -258,7 +257,6 @@ void cannotRunWidenedOutput;
 void Projection.process({
   commit: Commit.transaction,
   id: "single-input-removed",
-  params: {},
   // @ts-expect-error A projection requires an inputs map.
   input: Input.at({ id: "a" }),
   process: () => Effect.void,
@@ -267,7 +265,6 @@ void Projection.process({
 void Projection.emit({
   commit: Commit.producer,
   id: "single-outputs-input-removed",
-  params: {},
   // @ts-expect-error An outputs projection also requires an inputs map.
   input: Input.at({ id: "a" }),
   outputs: { output: Other.at({ id: "a" }) },

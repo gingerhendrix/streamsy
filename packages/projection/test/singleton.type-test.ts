@@ -74,6 +74,19 @@ const accumulated = Projection.mapAccum({
   mapAccum: (total, { item }) => [total + item, { output: [total + item] }] as const,
 });
 
+// A `Projection.each` handler does not set the codec record: `params` omitted stays a singleton.
+const each = Projection.process({
+  id: "singleton-each",
+  inputs: { input: Numbers },
+  commit: Commit.atLeastOnce,
+  process: Projection.each(() => Effect.void),
+});
+
+export const eachBound = each.singleton;
+
+// @ts-expect-error a `Projection.each` projection without params has no `at`
+each.at({});
+
 // `singleton` is the bound value, one cached object.
 export const bound = [
   doubled.singleton,

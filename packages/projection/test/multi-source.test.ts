@@ -33,7 +33,6 @@ const recorder = (inputs: Inputs, id = "multi") => {
 
   const projection = Projection.process({
     commit: Commit.atLeastOnce,
-    params: {},
     id,
     inputs,
     process: Projection.each<Inputs, never, never>((entry, unit) =>

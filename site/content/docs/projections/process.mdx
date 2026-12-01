@@ -113,7 +113,6 @@ import { Orders } from "./streams.ts";
 
 const rows = Projection.process({
   id: "order-rows",
-  params: {},
   inputs: { orders: Orders },
   commit: Commit.transaction,
   process: Projection.each(({ item }) =>

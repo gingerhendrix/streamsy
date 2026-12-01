@@ -62,7 +62,6 @@ layer(BunServices.layer, { excludeTestServices: true })((it) => {
             const projection = Projection.process({
               commit: Commit.transaction,
               id: "seen",
-              params: {},
               inputs: { input },
               process: Projection.each(({ item }) =>
                 sql.unsafe("INSERT INTO seen (item) VALUES (?)", [item]),

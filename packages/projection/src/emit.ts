@@ -36,7 +36,7 @@ export function emit<
       readonly outputs: O & OutputsWithin<C, O>;
       readonly emit: ((
         entry: Entry<Addresses<I>>,
-        unit: Unit<StreamRoute.Params<C>>,
+        unit: Unit<StreamRoute.Params<NoInfer<C>>>,
       ) => Step<X, E, R>) &
         (Exclude<keyof X, keyof O> extends never
           ? unknown

@@ -101,7 +101,6 @@ const commit = Commit.withCompensation(Commit.atLeastOnce, (_result, cause, unit
 
 export const notify = Projection.process({
   id: "notify-orders",
-  params: {},
   inputs: { orders: Orders },
   commit,
   process: Projection.each(({ item }) => Effect.log(`Order ${item.orderId}`)),
