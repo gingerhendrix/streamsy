@@ -12,9 +12,9 @@ const input = Family.state("state-subset", { collections: { row } });
 
 const source = Family.state(input.id, { collections: { row, extra: row } });
 
-const [hidden] = DurableState.changes(source, {}, [DurableState.upsert("extra", { id: "x" })]);
+const [hidden] = DurableState.changes(source, [DurableState.upsert("extra", { id: "x" })]);
 
-const [visible] = DurableState.changes(source, {}, [DurableState.upsert("row", { id: "a" })]);
+const [visible] = DurableState.changes(source, [DurableState.upsert("row", { id: "a" })]);
 
 layer(Family.withFamilies(memoryHost({ readLimit: 3 })))((it) => {
   it.effect("State inputs advance past skipped pages and replay their original stored range", () =>

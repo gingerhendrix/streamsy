@@ -78,7 +78,7 @@ const requestRun = Effect.gen(function* () {
   const stream = Files.at({ folderId }).id;
   yield* (yield* Frontier).append(
     {},
-    DurableState.changes(Frontier.address({}), {}, [
+    DurableState.changes(Frontier.address({}), [
       DurableState.upsert("stream", { stream, offset: Offset.make(ZERO_OFFSET) }),
     ]),
   );

@@ -83,7 +83,7 @@ const flow = Effect.gen(function* () {
   const cronAt = Cron.next(Cron.parseUnsafe(expression, "UTC"), onceAt).getTime();
   yield* timers.append(
     {},
-    DurableState.changes(Timers.at({}), {}, [
+    DurableState.changes(Timers, [
       DurableState.upsert("timer", { id: "once", dueAt: onceAt, cron: null }),
       DurableState.upsert("timer", { id: "cancelled", dueAt: onceAt, cron: null }),
       DurableState.upsert("timer", { id: "cron", dueAt: cronAt, cron: expression }),
@@ -92,7 +92,7 @@ const flow = Effect.gen(function* () {
 
   const cancelled = yield* timers.append(
     {},
-    DurableState.changes(Timers.at({}), {}, [DurableState.remove("timer", "cancelled")]),
+    DurableState.changes(Timers, [DurableState.remove("timer", "cancelled")]),
   );
 
   yield* Streamsy.awaitFrontier(

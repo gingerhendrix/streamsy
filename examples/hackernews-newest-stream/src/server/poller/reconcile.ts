@@ -25,7 +25,7 @@ export const reconcileNewest = (
     decide: ({ state: rows, offsets }) => {
       const changes = diffNewest(rows, fetched);
       // No change gives no events: `decide` then appends nothing and does not check the tail.
-      const events = DurableState.changes(storiesAddress, { offset: offsets.input }, changes);
+      const events = DurableState.changes(storiesAddress, changes, { offset: offsets.input });
 
       return Effect.succeed({
         value: { rows: Array.reduce(events, rows, applyChange), changes },

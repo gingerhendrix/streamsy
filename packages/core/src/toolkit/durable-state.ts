@@ -218,24 +218,26 @@ const keyOf = (raw: string | number | null | undefined): string =>
 const readKey = <A>(field: Key<A>, value: A): string => String(value[field] ?? "");
 
 /**
- * Stamp Durable State changes with their key and headers. With an `offset`, each
- * change gets that offset and a default txid of `<offset>:<index>`. A control
- * entry passes through. It gets the `offset` only when it has none of its own.
+ * Stamp Durable State changes with their key and headers. `source` gives the
+ * collections: a `Streamsy.state` class, a bound State address, or a
+ * `StreamAddress.state` address. With an `offset`, each change gets that offset
+ * and a default txid of `<offset>:<index>`. A control entry passes through. It
+ * gets the `offset` only when it has none of its own.
  */
 export function changes<C extends Collections>(
   source: { readonly collections: C },
-  options: { readonly offset?: string },
   entries: Array.NonEmptyReadonlyArray<Entry<C>>,
+  options?: { readonly offset?: string },
 ): Array.NonEmptyReadonlyArray<CollectionsEvent<C>>;
 export function changes<C extends Collections>(
   source: { readonly collections: C },
-  options: { readonly offset?: string },
   entries: ReadonlyArray<Entry<C>>,
+  options?: { readonly offset?: string },
 ): ReadonlyArray<CollectionsEvent<C>>;
 export function changes<C extends Collections>(
   source: { readonly collections: C },
-  options: { readonly offset?: string },
   entries: ReadonlyArray<Entry<C>>,
+  options: { readonly offset?: string } = {},
 ): ReadonlyArray<CollectionsEvent<C>> {
   const { offset } = options;
 

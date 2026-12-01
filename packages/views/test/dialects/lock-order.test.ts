@@ -20,7 +20,7 @@ const append = (orderId: string, total: number) =>
   Shop.use((input) =>
     input.append(
       params,
-      DurableState.changes(Shop.at(params), {}, [
+      DurableState.changes(Shop, [
         DurableState.upsert("order", { orderId, customerId: "c", total }),
       ]),
     ),

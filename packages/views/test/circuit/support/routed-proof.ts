@@ -119,7 +119,7 @@ export const routedProof = Effect.fn("ViewsTest.routedProof")(function* (wakeup:
 
   const append = (
     facts: Array.NonEmptyReadonlyArray<DurableState.Entry<typeof RoutedFacts.collections>>,
-  ) => input.append({}, DurableState.changes(RoutedFacts.at({}), {}, facts));
+  ) => input.append({}, DurableState.changes(RoutedFacts, facts));
 
   yield* input.create({});
   yield* Projection.createOutputs(binding);

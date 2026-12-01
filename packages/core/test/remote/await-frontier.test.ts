@@ -46,9 +46,7 @@ it.live("awaitFrontier follows a frontier row over the remote layer", () =>
 
       yield* accepted.append(
         params,
-        DurableState.changes(Accepted.at(params), {}, [
-          DurableState.upsert("stream", { stream, offset }),
-        ]),
+        DurableState.changes(Accepted, [DurableState.upsert("stream", { stream, offset })]),
       );
       expect(yield* Fiber.join(waiting).pipe(Effect.timeout("2 seconds"))).toBeUndefined();
     }).pipe(Effect.provideContext(yield* Layer.build(remote)));

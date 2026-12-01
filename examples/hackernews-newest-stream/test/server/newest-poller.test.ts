@@ -119,9 +119,9 @@ for (const exhaust of [false, true]) {
                 yield* service
                   .append(
                     {},
-                    DurableState.changes(storiesAddress, { offset: ZERO_OFFSET }, [
-                      DurableState.upsert("hn-story", b),
-                    ]),
+                    DurableState.changes(storiesAddress, [DurableState.upsert("hn-story", b)], {
+                      offset: ZERO_OFFSET,
+                    }),
                   )
                   .pipe(Effect.orDie);
               }

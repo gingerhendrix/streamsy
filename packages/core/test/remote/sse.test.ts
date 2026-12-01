@@ -125,15 +125,15 @@ for (const live of ["long-poll", "sse"] as const) {
         yield* writer.create({});
         const address = StateWriter.at({});
 
-        const [initial] = DurableState.changes(address, {}, [
+        const [initial] = DurableState.changes(address, [
           DurableState.upsert("note", { id: "first" }),
         ]);
 
-        const [hidden] = DurableState.changes(address, {}, [
+        const [hidden] = DurableState.changes(address, [
           DurableState.upsert("reflected", { stream: "upstream", offset: ZERO_OFFSET }),
         ]);
 
-        const [final] = DurableState.changes(address, {}, [
+        const [final] = DurableState.changes(address, [
           DurableState.upsert("note", { id: "last" }),
         ]);
 

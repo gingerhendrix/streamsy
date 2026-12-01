@@ -53,9 +53,7 @@ const seedRow = Effect.gen(function* () {
   yield* state.create(workspace);
   yield* state.append(
     workspace,
-    DurableState.changes(Workspace.at(workspace), {}, [
-      DurableState.upsert("sum", { id: "a", count: 5 }),
-    ]),
+    DurableState.changes(Workspace, [DurableState.upsert("sum", { id: "a", count: 5 })]),
   );
 });
 

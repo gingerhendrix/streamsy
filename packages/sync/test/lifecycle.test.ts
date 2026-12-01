@@ -90,7 +90,7 @@ const put = Effect.fn("SyncTest.put")(function* (total: number, txid?: string) {
 
   return yield* state.append(
     params,
-    DurableState.changes(address, {}, [DurableState.upsert("item", { id: "i1", total }, options)]),
+    DurableState.changes(address, [DurableState.upsert("item", { id: "i1", total }, options)]),
   );
 });
 
@@ -798,7 +798,7 @@ test("a query joins two State streams and separates routing and view arguments",
 
       const labeled = yield* labels.append(
         library,
-        DurableState.changes(labelAddress, {}, [
+        DurableState.changes(labelAddress, [
           DurableState.upsert("label", { id: "i1", title: "Inventory" }),
         ]),
       );

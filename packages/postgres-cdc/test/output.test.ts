@@ -9,9 +9,11 @@ it.effect("the output writes upserts through the declaration's bound service", (
   Effect.gen(function* () {
     const data = yield* (yield* CdcOutput).open;
 
-    const items = DurableState.changes(data.address, { offset: "pos" }, [
-      DurableState.upsert("projects", { id: 1, name: "wire" }),
-    ]);
+    const items = DurableState.changes(
+      data.address,
+      [DurableState.upsert("projects", { id: 1, name: "wire" })],
+      { offset: "pos" },
+    );
 
     expect(yield* data.append("pos", items)).toBe("appended");
     expect(yield* wire).toMatchObject([{ headers: { operation: "upsert", offset: "pos" } }]);
@@ -23,9 +25,11 @@ it.effect("a repeated Stream-Seq is a duplicate because the conflict reason is s
   Effect.gen(function* () {
     const data = yield* (yield* CdcOutput).open;
 
-    const items = DurableState.changes(data.address, { offset: "pos" }, [
-      DurableState.upsert("projects", { id: 1, name: "wire" }),
-    ]);
+    const items = DurableState.changes(
+      data.address,
+      [DurableState.upsert("projects", { id: 1, name: "wire" })],
+      { offset: "pos" },
+    );
 
     expect(yield* data.append("pos", items)).toBe("appended");
     expect(yield* data.append("pos", items)).toBe("duplicate");

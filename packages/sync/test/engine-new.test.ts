@@ -329,7 +329,7 @@ const DirectRename: Sync.Mutation<
       const row = { ...issue(id, "p1"), title };
       const address = Workspaces.at({ workspaceId });
 
-      const entries = DurableState.changes(address, {}, [
+      const entries = DurableState.changes(address, [
         DurableState.upsert("issue", row, { headers: { txid } }),
       ]);
 

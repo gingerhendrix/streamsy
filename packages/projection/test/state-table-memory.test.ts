@@ -35,7 +35,7 @@ const upsert = (id: string, count: number) => DurableState.upsert("issue", { id,
 const append = (entries: ReadonlyArray<DurableState.Entry<typeof Board.collections>>) =>
   Effect.gen(function* () {
     const stream = yield* Board;
-    const changes = DurableState.changes(Board.at(params), {}, entries);
+    const changes = DurableState.changes(Board, entries);
 
     if (!Array.isReadonlyArrayNonEmpty(changes)) throw new Error("Expected changes");
 

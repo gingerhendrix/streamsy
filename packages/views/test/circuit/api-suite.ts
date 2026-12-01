@@ -83,7 +83,7 @@ const append = (
   Source.use((source) =>
     Effect.forEach(
       bindings,
-      (params) => source.append(params, DurableState.changes(Source.at(params), {}, entries)),
+      (params) => source.append(params, DurableState.changes(Source, entries)),
       { discard: true },
     ),
   );

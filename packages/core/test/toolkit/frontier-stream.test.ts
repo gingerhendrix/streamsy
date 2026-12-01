@@ -48,7 +48,7 @@ const writeWake = (
     );
 
     yield* Streams.create(address).pipe(Effect.provide(context));
-    yield* Streams.append(address, DurableState.changes(address, {}, changes)).pipe(
+    yield* Streams.append(address, DurableState.changes(address, changes)).pipe(
       Effect.provide(context),
     );
   });
@@ -71,7 +71,7 @@ layer(MemoryStorage.layer(streams))((it) => {
       yield* wake.create({ user: "ann" });
       yield* wake.append(
         { user: "ann" },
-        DurableState.changes(UserFrontier.at({ user: "ann" }), {}, [upsert(annId, tail.offset)]),
+        DurableState.changes(UserFrontier, [upsert(annId, tail.offset)]),
       );
 
       const { items } = yield* wake.collect({ user: "ann" });
@@ -573,12 +573,12 @@ baseIt.live("awaitFrontier waits on the frontier collection of any State class",
     // A data row keyed like the source is not a frontier row.
     yield* reflected.append(
       params,
-      DurableState.changes(Reflected.at(params), {}, [DurableState.upsert("row", { id: "slot" })]),
+      DurableState.changes(Reflected, [DurableState.upsert("row", { id: "slot" })]),
     );
     expect(waiting.pollUnsafe()).toBeUndefined();
     yield* reflected.append(
       params,
-      DurableState.changes(Reflected.at(params), {}, [
+      DurableState.changes(Reflected, [
         DurableState.upsert("position", { stream: "slot", offset: lsn }),
       ]),
     );

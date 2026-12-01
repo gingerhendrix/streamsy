@@ -50,7 +50,7 @@ const request = (folderId: string, wake: typeof Frontier | typeof OtherFrontier 
     (service) =>
       service.append(
         {},
-        DurableState.changes(wake.address({}), {}, [
+        DurableState.changes(wake.address({}), [
           DurableState.upsert("stream", {
             stream: Files.at({ folderId }).id,
             offset: Offset.make(ZERO_OFFSET),
@@ -402,7 +402,7 @@ for (const [name, host] of [
           const runner = yield* ProjectionWakeup.attach(projection, options);
           yield* (yield* Frontier).append(
             {},
-            DurableState.changes(Frontier.address({}), {}, [
+            DurableState.changes(Frontier.address({}), [
               DurableState.upsert("stream", {
                 stream: StreamId.make("unmatched"),
                 offset: Offset.make(ZERO_OFFSET),

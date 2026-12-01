@@ -147,7 +147,7 @@ it.live(
 
       expect(txid).toBeTruthy();
       expect(items).toEqual(
-        DurableState.changes(results, {}, [
+        DurableState.changes(results, [
           DurableState.upsert("row", { id: "a", score: 6 }, { headers: { txid } }),
           DurableState.upsert("position", { stream: events.id, offset }, { headers: { txid } }),
           DurableState.upsert(
@@ -171,7 +171,7 @@ it.live(
 
       const tail = yield* (yield* Rows).append(
         {},
-        DurableState.changes(rows, {}, [
+        DurableState.changes(rows, [
           DurableState.upsert("reflected", higher),
           DurableState.upsert("reflected", other),
           DurableState.upsert("reflected", lower),
@@ -195,7 +195,7 @@ it.live(
 
       expect(txid).toBeTruthy();
       expect(items).toEqual(
-        DurableState.changes(results, {}, [
+        DurableState.changes(results, [
           DurableState.upsert("position", higher, { headers: { txid } }),
           DurableState.upsert("position", other, { headers: { txid } }),
           DurableState.upsert(
@@ -333,7 +333,7 @@ it.live("keeps ordinary circuit output and the relation plan hash when the optio
     const txid = Option.getOrUndefined(Array.findFirst(items, DurableState.isUpsert))?.headers.txid;
 
     expect(items).toEqual(
-      DurableState.changes(plain, {}, [
+      DurableState.changes(plain, [
         DurableState.upsert("row", { id: "a", score: 6 }, { headers: { txid } }),
       ]),
     );

@@ -23,15 +23,19 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
       yield* createInputs("live");
       yield* (yield* Labels).append(
         { workspaceId: "live" },
-        DurableState.changes(Labels.at({ workspaceId: "live" }), { offset: ZERO_OFFSET }, [
-          DurableState.upsert("label", {
-            workspaceId: "live",
-            labelId: "bug",
-            name: "Bug",
-            color: "#ff0000",
-            updatedAt: at,
-          }),
-        ]),
+        DurableState.changes(
+          Labels,
+          [
+            DurableState.upsert("label", {
+              workspaceId: "live",
+              labelId: "bug",
+              name: "Bug",
+              color: "#ff0000",
+              updatedAt: at,
+            }),
+          ],
+          { offset: ZERO_OFFSET },
+        ),
       );
       yield* (yield* Events).append({ workspaceId: "live" }, [
         {

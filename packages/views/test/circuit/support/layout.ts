@@ -78,7 +78,7 @@ const appendLayout = (
   changes: Array.NonEmptyReadonlyArray<DurableState.Entry<typeof Source.collections>>,
 ) =>
   Effect.flatMap(Source, (source) =>
-    source.append(layoutParams, DurableState.changes(Source.at(layoutParams), {}, changes)),
+    source.append(layoutParams, DurableState.changes(Source, changes)),
   );
 
 export const editLayout = appendLayout([

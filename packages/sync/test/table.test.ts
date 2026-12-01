@@ -163,7 +163,7 @@ const run = <A, E>(
 const append = (workspaceId: string, entries: ReadonlyArray<Entry>) =>
   Effect.gen(function* () {
     const params = { workspaceId };
-    const changes = DurableState.changes(Workspaces.at(params), {}, entries);
+    const changes = DurableState.changes(Workspaces, entries);
 
     if (changes.length === 0) return yield* Effect.die(new Error("Expected State entries"));
 

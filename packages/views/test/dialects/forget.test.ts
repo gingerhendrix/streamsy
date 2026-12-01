@@ -100,7 +100,7 @@ const seed = (shop: string) =>
         Effect.andThen(
           input.append(
             { shop },
-            DurableState.changes(Shop.at({ shop }), {}, [
+            DurableState.changes(Shop, [
               DurableState.upsert("customer", customerRows[0]),
               DurableState.upsert("customer", customerRows[1]),
               DurableState.upsert("order", first[0]),
@@ -117,7 +117,7 @@ const change = (shop: string) =>
   Shop.use((input) =>
     input.append(
       { shop },
-      DurableState.changes(Shop.at({ shop }), {}, [
+      DurableState.changes(Shop, [
         DurableState.upsert("order", order("a", 5)),
         DurableState.upsert("order", child("e", 7, "b")),
         DurableState.remove("order", "other"),

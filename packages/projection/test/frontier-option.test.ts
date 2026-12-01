@@ -84,7 +84,7 @@ layer(host)((it) => {
         frontierRow("stream", { stream: input.id, offset: tail.offset }),
       ]);
       expect((yield* (yield* Rows).collect({})).items).toEqual(
-        DurableState.changes(Rows.at({}), {}, [upsert("a")]),
+        DurableState.changes(Rows, [upsert("a")]),
       );
     }),
   );
@@ -201,10 +201,7 @@ layer(host)((it) => {
 
       const tail = yield* table.append(
         {},
-        DurableState.changes(Table.at({}), {}, [
-          upsert("a"),
-          DurableState.upsert("reflected", upstream),
-        ]),
+        DurableState.changes(Table, [upsert("a"), DurableState.upsert("reflected", upstream)]),
       );
 
       yield* Projection.run(projection);
@@ -226,7 +223,7 @@ layer(host)((it) => {
 
       const tail = yield* table.append(
         {},
-        DurableState.changes(Table.at({}), {}, [DurableState.upsert("reflected", upstream)]),
+        DurableState.changes(Table, [DurableState.upsert("reflected", upstream)]),
       );
 
       yield* Projection.run(bound);

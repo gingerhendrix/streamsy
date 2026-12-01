@@ -140,7 +140,7 @@ it.live("keeps a separate committed offset for each input", () =>
 
     const { offset } = yield* catalog.append(
       params,
-      DurableState.changes(Catalog.at(params), {}, [DurableState.upsert("customer", customer)]),
+      DurableState.changes(Catalog, [DurableState.upsert("customer", customer)]),
     );
 
     const after = yield* awaitMatch(
@@ -354,7 +354,7 @@ it.live("keeps an active subscriber current and ends both beside a stalled subsc
 
     yield* shop.append(
       params,
-      DurableState.changes(Shop.at(params), {}, [
+      DurableState.changes(Shop, [
         DurableState.upsert("order", { orderId: "o1", customerId: "c1", total: 5 }),
       ]),
       { close: true },

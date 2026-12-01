@@ -185,7 +185,7 @@ layer(host)((it) => {
 
       const tail = yield* rows.append(
         params,
-        DurableState.changes(Rows.at(params), {}, [DurableState.upsert("row", { id: "a" })]),
+        DurableState.changes(Rows, [DurableState.upsert("row", { id: "a" })]),
       );
 
       yield* Projection.run(table);

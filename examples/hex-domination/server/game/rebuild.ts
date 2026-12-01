@@ -88,7 +88,6 @@ async function verifyOutput(
   }
   const expected = DurableState.changes(
     address,
-    {},
     boardChanges(initialProjection(gameId), rebuilt.state),
   );
   const rowsEqual =

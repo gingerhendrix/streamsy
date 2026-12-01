@@ -182,7 +182,7 @@ const measure = Effect.fn("SyncBench.measure")(function* (
 
         const appended = yield* server.workspaces.append(
           params,
-          DurableState.changes(address, {}, [issueEntry(row, "bench")]),
+          DurableState.changes(address, [issueEntry(row, "bench")]),
         );
 
         yield* waitForOffset(appended.offset);

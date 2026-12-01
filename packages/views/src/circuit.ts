@@ -739,7 +739,7 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
           > = output.stream;
 
           const { wire } = yield* service;
-          yield* Streams.append(output, DurableState.changes(output, {}, entries)).pipe(
+          yield* Streams.append(output, DurableState.changes(output, entries)).pipe(
             Effect.provideService(StreamsWriter, wire),
             Effect.mapError(
               (cause) =>

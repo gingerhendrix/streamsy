@@ -49,7 +49,7 @@ const seed = Effect.gen(function* () {
   yield* input.create(params);
   yield* input.append(
     params,
-    DurableState.changes(Shop.at(params), {}, [
+    DurableState.changes(Shop, [
       DurableState.upsert("order", order),
       DurableState.upsert("customer", customer),
     ]),
@@ -60,9 +60,7 @@ const seed = Effect.gen(function* () {
 const update = Effect.gen(function* () {
   yield* (yield* Shop).append(
     params,
-    DurableState.changes(Shop.at(params), {}, [
-      DurableState.upsert("order", { ...order, total: 20 }),
-    ]),
+    DurableState.changes(Shop, [DurableState.upsert("order", { ...order, total: 20 })]),
   );
 });
 
@@ -320,7 +318,7 @@ export function registerLifecycle(fixture: Fixture) {
         const input = yield* Shop;
         yield* input.append(
           params,
-          DurableState.changes(Shop.at(params), {}, [
+          DurableState.changes(Shop, [
             DurableState.upsert("order", { ...order, orderId: "o2" }),
             DurableState.upsert("order", { ...order, orderId: "o3" }),
             DurableState.upsert("order", { ...order, orderId: "o4" }),
@@ -334,7 +332,7 @@ export function registerLifecycle(fixture: Fixture) {
         const head = yield* output.head(first);
         yield* input.append(
           params,
-          DurableState.changes(Shop.at(params), {}, [
+          DurableState.changes(Shop, [
             DurableState.upsert("customer", { customerId: "c1", name: "Renamed", tier: "gold" }),
           ]),
         );
@@ -364,7 +362,7 @@ export function registerLifecycle(fixture: Fixture) {
 
       yield* input.append(
         params,
-        DurableState.changes(Shop.at(params), {}, [DurableState.upsert("order", small)]),
+        DurableState.changes(Shop, [DurableState.upsert("order", small)]),
       );
       yield* Projection.run(circuit().at(params));
       const before = yield* resultRows(first, "goldOrder");
@@ -577,9 +575,7 @@ export function registerLifecycle(fixture: Fixture) {
       yield* input.create(other);
       yield* input.append(
         other,
-        DurableState.changes(Shop.at(other), {}, [
-          DurableState.upsert("order", { ...order, total: 99 }),
-        ]),
+        DurableState.changes(Shop, [DurableState.upsert("order", { ...order, total: 99 })]),
       );
       yield* Projection.run(circuit().at(other));
       expect((yield* resultRows(first, "customerTotals")).get("c1")?.revenue).toBe(10);
@@ -623,7 +619,7 @@ export function registerLifecycle(fixture: Fixture) {
         entries: Array.NonEmptyReadonlyArray<DurableState.Entry<typeof Numeric.collections>>,
       ) =>
         Effect.gen(function* () {
-          yield* input.append({}, DurableState.changes(Numeric.at({}), {}, entries));
+          yield* input.append({}, DurableState.changes(Numeric, entries));
           yield* Projection.run(numericCircuit.at({}));
 
           return yield* numericIds;
@@ -676,7 +672,7 @@ export function registerLifecycle(fixture: Fixture) {
         entries: Array.NonEmptyReadonlyArray<DurableState.Entry<typeof Numeric.collections>>,
       ) =>
         Effect.gen(function* () {
-          yield* input.append({}, DurableState.changes(Numeric.at({}), {}, entries));
+          yield* input.append({}, DurableState.changes(Numeric, entries));
           yield* Projection.run(binding);
 
           return yield* numericIds;
@@ -730,7 +726,7 @@ export function registerLifecycle(fixture: Fixture) {
 
       const receipt = yield* input.append(
         params,
-        DurableState.changes(Shop.at(params), {}, [DurableState.upsert("order", order)]),
+        DurableState.changes(Shop, [DurableState.upsert("order", order)]),
       );
 
       yield* registry
@@ -758,9 +754,7 @@ export function registerLifecycle(fixture: Fixture) {
         yield* input.create({});
         yield* input.append(
           {},
-          DurableState.changes(WireInput.at({}), {}, [
-            DurableState.upsert("row", { id: "one", target: 1 }),
-          ]),
+          DurableState.changes(WireInput, [DurableState.upsert("row", { id: "one", target: 1 })]),
         );
         yield* Projection.run(declaration);
         const before = yield* Projection.read(declaration);
@@ -768,9 +762,7 @@ export function registerLifecycle(fixture: Fixture) {
         const head = yield* stream.head({ generation: 1 });
         yield* input.append(
           {},
-          DurableState.changes(WireInput.at({}), {}, [
-            DurableState.upsert("row", { id: "two", target: "1" }),
-          ]),
+          DurableState.changes(WireInput, [DurableState.upsert("row", { id: "two", target: "1" })]),
         );
         const fault = yield* Projection.run(declaration).pipe(Effect.flip);
         expect(fault).toMatchObject({

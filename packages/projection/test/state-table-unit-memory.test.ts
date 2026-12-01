@@ -59,10 +59,8 @@ const items = (workspace: string) =>
     return (yield* (yield* Notes).collect({ workspace })).items;
   });
 
-const rowsOf = (
-  workspace: string,
-  entries: ReadonlyArray<DurableState.Entry<typeof Notes.collections>>,
-) => DurableState.changes(Notes.at({ workspace }), {}, entries);
+const rowsOf = (entries: ReadonlyArray<DurableState.Entry<typeof Notes.collections>>) =>
+  DurableState.changes(Notes, entries);
 
 /** The committed rows of the table, after a table run brings it to the stream's tail. */
 const tableRows = (workspace: string) =>
@@ -111,12 +109,12 @@ layer(host, { buildPerTest: true })((it) => {
       yield* counted;
       expect(appends).toBe(2);
       expect(yield* items(workspace)).toEqual([
-        ...rowsOf(workspace, [
+        ...rowsOf([
           DurableState.upsert("note", note("a", 1), { headers: { txid: "t1" } }),
           DurableState.upsert("note", note("b", 2), { headers: { txid: "t2" } }),
         ]),
         progress(workspace, first.offset),
-        ...rowsOf(workspace, [
+        ...rowsOf([
           DurableState.upsert("note", note("a", 2), { headers: { txid: "t3" } }),
           DurableState.remove("note", "b", { headers: { txid: "t4" } }),
         ]),
@@ -150,10 +148,7 @@ layer(host, { buildPerTest: true })((it) => {
       yield* Projection.run(binding);
       expect(seen).toEqual([false, undefined, true, note("b", 5), true, undefined, 2]);
       expect((yield* items(workspace)).slice(2)).toEqual([
-        ...rowsOf(workspace, [
-          DurableState.upsert("note", note("b", 5)),
-          DurableState.remove("note", "a"),
-        ]),
+        ...rowsOf([DurableState.upsert("note", note("b", 5)), DurableState.remove("note", "a")]),
         progress(workspace, last.offset),
       ]);
     }),

@@ -67,12 +67,16 @@ baseIt("tells controls and changes apart", () => {
 });
 
 baseIt("passes controls through DurableState.changes and stamps a missing offset", () => {
-  const events = DurableState.changes(stories, { offset: "source:3" }, [
-    DurableState.reset(),
-    DurableState.upsert("story", { id: 1, title: "a" }),
-    DurableState.snapshotStart({ offset: Offset.make("own") }),
-    DurableState.remove("story", 2),
-  ]);
+  const events = DurableState.changes(
+    stories,
+    [
+      DurableState.reset(),
+      DurableState.upsert("story", { id: 1, title: "a" }),
+      DurableState.snapshotStart({ offset: Offset.make("own") }),
+      DurableState.remove("story", 2),
+    ],
+    { offset: "source:3" },
+  );
 
   expect(events).toEqual([
     { headers: { control: "reset", offset: "source:3" } },
@@ -91,13 +95,13 @@ baseIt("passes controls through DurableState.changes and stamps a missing offset
   ]);
 
   const reset = DurableState.reset();
-  expect(DurableState.changes(stories, {}, [reset])[0]).toBe(reset);
+  expect(DurableState.changes(stories, [reset])[0]).toBe(reset);
 });
 
 layer(MemoryStorage.layerProtocol())((it) => {
   it.effect("a typed append writes a mixed batch of changes and controls", () =>
     Effect.gen(function* () {
-      const batch = DurableState.changes(stories, {}, [
+      const batch = DurableState.changes(stories, [
         DurableState.reset(),
         DurableState.snapshotStart(),
         DurableState.upsert("story", { id: 1, title: "a" }),

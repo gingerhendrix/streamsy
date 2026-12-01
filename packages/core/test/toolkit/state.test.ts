@@ -23,10 +23,14 @@ layer(MemoryStorage.layerProtocol())((it) => {
       const first = { id: 7, title: "first" };
       const second = { id: 8, title: "second" };
 
-      const facts = DurableState.changes(stories, { offset: "source:4" }, [
-        DurableState.upsert("story", first),
-        DurableState.remove("story", second.id, { oldValue: second }),
-      ]);
+      const facts = DurableState.changes(
+        stories,
+        [
+          DurableState.upsert("story", first),
+          DurableState.remove("story", second.id, { oldValue: second }),
+        ],
+        { offset: "source:4" },
+      );
 
       yield* Streams.create(stories);
       yield* Streams.append(stories, facts);
@@ -57,9 +61,7 @@ baseIt("encodes the row with the collection codec and a string key", () => {
     collections: { card: { schema: Card, key: "id" } },
   });
 
-  const [event] = DurableState.changes(cards, {}, [
-    DurableState.upsert("card", { id: "a", total: 2 }),
-  ]);
+  const [event] = DurableState.changes(cards, [DurableState.upsert("card", { id: "a", total: 2 })]);
 
   expect(
     Schema.decodeSync(Schema.fromJsonString(Schema.Unknown))(
@@ -75,9 +77,9 @@ baseIt("encodes the row with the collection codec and a string key", () => {
 
 baseIt("supports string keys and keeps an empty derived key for append to reject", () => {
   expect(
-    DurableState.changes(slugs, { offset: "source:5" }, [
-      DurableState.upsert("slug", { slug: "a", title: "A" }),
-    ]),
+    DurableState.changes(slugs, [DurableState.upsert("slug", { slug: "a", title: "A" })], {
+      offset: "source:5",
+    }),
   ).toEqual([
     {
       type: "slug",
@@ -87,9 +89,9 @@ baseIt("supports string keys and keeps an empty derived key for append to reject
     },
   ]);
   expect(
-    DurableState.changes(slugs, { offset: "source:6" }, [
-      DurableState.upsert("slug", { slug: "", title: "empty" }),
-    ])[0],
+    DurableState.changes(slugs, [DurableState.upsert("slug", { slug: "", title: "empty" })], {
+      offset: "source:6",
+    })[0],
   ).toMatchObject({ type: "slug", key: "" });
 });
 
@@ -100,7 +102,7 @@ layer(MemoryStorage.layerProtocol())((it) => {
 
       const upsert = yield* Streams.append(
         slugs,
-        DurableState.changes(slugs, {}, [DurableState.upsert("slug", { slug: "", title: "x" })]),
+        DurableState.changes(slugs, [DurableState.upsert("slug", { slug: "", title: "x" })]),
       ).pipe(Effect.flip);
 
       expect(upsert).toBeInstanceOf(EncodeFault);
@@ -108,7 +110,7 @@ layer(MemoryStorage.layerProtocol())((it) => {
 
       const remove = yield* Streams.append(
         slugs,
-        DurableState.changes(slugs, {}, [DurableState.remove("slug", "")]),
+        DurableState.changes(slugs, [DurableState.remove("slug", "")]),
       ).pipe(Effect.flip);
 
       expect(remove).toBeInstanceOf(EncodeFault);
@@ -130,30 +132,32 @@ baseIt("keeps an omitted optional key empty for append to reject", () => {
   });
 
   expect(
-    DurableState.changes(optionalSlugs, { offset: "source:7" }, [
-      DurableState.upsert("slug", { title: "missing" }),
-    ])[0],
+    DurableState.changes(optionalSlugs, [DurableState.upsert("slug", { title: "missing" })], {
+      offset: "source:7",
+    })[0],
   ).toMatchObject({ key: "" });
   expect(() =>
     Schema.encodeSync(optionalSlugs.codec)(
-      DurableState.changes(optionalSlugs, {}, [
-        DurableState.upsert("slug", { title: "missing" }),
-      ])[0],
+      DurableState.changes(optionalSlugs, [DurableState.upsert("slug", { title: "missing" })])[0],
     ),
   ).toThrow('Invalid state key for type "slug"');
 });
 
 baseIt("lets a change override txid and add source headers without replacing offset", () => {
-  const facts = DurableState.changes(stories, { offset: "source:8" }, [
-    DurableState.upsert(
-      "story",
-      { id: 7, title: "first" },
-      {
-        headers: { txid: "client-uuid", timestamp: "2026-09-20T10:00:00Z" },
-      },
-    ),
-    DurableState.upsert("story", { id: 8, title: "second" }),
-  ]);
+  const facts = DurableState.changes(
+    stories,
+    [
+      DurableState.upsert(
+        "story",
+        { id: 7, title: "first" },
+        {
+          headers: { txid: "client-uuid", timestamp: "2026-09-20T10:00:00Z" },
+        },
+      ),
+      DurableState.upsert("story", { id: 8, title: "second" }),
+    ],
+    { offset: "source:8" },
+  );
 
   expect(Array.map(facts, (fact) => fact.headers)).toEqual([
     {
@@ -170,7 +174,7 @@ baseIt("lets a change override txid and add source headers without replacing off
 });
 
 baseIt("stamps no offset and no default txid when the batch has no source offset", () => {
-  const facts = DurableState.changes(stories, {}, [
+  const facts = DurableState.changes(stories, [
     DurableState.upsert("story", { id: 7, title: "first" }),
     DurableState.upsert("story", { id: 8, title: "second" }, { headers: { txid: "client-uuid" } }),
     DurableState.remove("story", 9),
@@ -196,12 +200,12 @@ baseIt("stamps no offset and no default txid when the batch has no source offset
 baseIt("rejects an empty delete key on encode and an unknown collection", () => {
   expect(() =>
     Schema.encodeSync(slugs.codec)(
-      DurableState.changes(slugs, {}, [DurableState.remove("slug", "")])[0],
+      DurableState.changes(slugs, [DurableState.remove("slug", "")])[0],
     ),
   ).toThrow('Invalid state key for type "slug"');
   expect(() =>
     // @ts-expect-error unknown collection names are rejected at both boundaries
-    DurableState.changes(slugs, {}, [DurableState.remove("missing", "a")]),
+    DurableState.changes(slugs, [DurableState.remove("missing", "a")]),
   ).toThrow(TypeError);
 });
 
@@ -217,11 +221,15 @@ layer(MemoryStorage.layerProtocol())((it) => {
         },
       });
 
-      const facts = DurableState.changes(workspace, { offset: "source:9" }, [
-        DurableState.upsert("project", { id: "p1", name: "Streamsy" }),
-        DurableState.upsert("story", { id: 7, title: "first" }),
-        DurableState.remove("project", "p1"),
-      ]);
+      const facts = DurableState.changes(
+        workspace,
+        [
+          DurableState.upsert("project", { id: "p1", name: "Streamsy" }),
+          DurableState.upsert("story", { id: 7, title: "first" }),
+          DurableState.remove("project", "p1"),
+        ],
+        { offset: "source:9" },
+      );
 
       const changes = Array.filter(facts, DurableState.isChange);
 
@@ -256,11 +264,11 @@ layer(MemoryStorage.layerProtocol({ readLimit: 1 }))((it) => {
     collections: { ...options.collections, comment: { schema: Story, key: "id" } },
   });
 
-  const [comment] = DurableState.changes(writer, {}, [
+  const [comment] = DurableState.changes(writer, [
     DurableState.upsert("comment", { id: 3, title: "hidden" }),
   ]);
 
-  const [story] = DurableState.changes(writer, {}, [
+  const [story] = DurableState.changes(writer, [
     DurableState.upsert("story", { id: 4, title: "visible" }),
   ]);
 

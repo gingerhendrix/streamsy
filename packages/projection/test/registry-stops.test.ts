@@ -227,7 +227,7 @@ for (const [storageName, local] of [
               });
               yield* (yield* OtherFrontier).append(
                 {},
-                DurableState.changes(OtherFrontier.address({}), {}, [
+                DurableState.changes(OtherFrontier.address({}), [
                   DurableState.upsert("stream", {
                     stream: Files.at({ id: "triggered" }).id,
                     offset: Offset.make(ZERO_OFFSET),

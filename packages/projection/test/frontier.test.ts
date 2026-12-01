@@ -122,7 +122,7 @@ for (const kind of ["emit", "mapAccum", "mapAccumBatch"] as const) {
           }),
         );
 
-        const rows = DurableState.changes(output, {}, [upsert("a"), upsert("b")]);
+        const rows = DurableState.changes(output, [upsert("a"), upsert("b")]);
         const items = [...rows, progress(last.offset)];
 
         expect(result).toMatchObject({ units: 1, items: 2 });
@@ -182,9 +182,7 @@ layer(host)((it) => {
       yield* Streams.create(output);
       yield* Streams.append(manualInput, ["a"]);
       yield* Projection.run(projection);
-      expect((yield* Streams.collect(output)).items).toEqual(
-        DurableState.changes(output, {}, [entry]),
-      );
+      expect((yield* Streams.collect(output)).items).toEqual(DurableState.changes(output, [entry]));
     }),
   );
 });

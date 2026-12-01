@@ -47,9 +47,11 @@ export const registerFolder = Effect.fn("Folder.register")(function* <E = never,
       const value: Folder = { folderId: input.folderId, title: input.title };
       const timestamp = DateTime.formatIso(yield* DateTime.now);
 
-      const changes = DurableState.changes(Folders.at({}), { offset }, [
-        DurableState.upsert("folder", value, { headers: { txid: input.txid, timestamp } }),
-      ]);
+      const changes = DurableState.changes(
+        Folders,
+        [DurableState.upsert("folder", value, { headers: { txid: input.txid, timestamp } })],
+        { offset },
+      );
 
       yield* folders.append({}, changes, { expectedOffset: offset });
 

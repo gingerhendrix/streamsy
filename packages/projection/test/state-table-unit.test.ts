@@ -84,7 +84,7 @@ const items = (workspace: string) =>
 const rowsOf = (
   address: ReturnType<typeof Notes.at>,
   entries: ReadonlyArray<DurableState.Entry<typeof Notes.collections>>,
-) => DurableState.changes(address, {}, entries);
+) => DurableState.changes(address, entries);
 
 layer(host())((it) => {
   it.effect("get returns the unit's own write and undefined after remove", () =>

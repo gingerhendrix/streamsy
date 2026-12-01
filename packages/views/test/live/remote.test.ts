@@ -55,9 +55,7 @@ it.live("follows and catches up with a State stream on a real HTTP server", () =
       yield* shop.create(params);
       const order = { orderId: "o1", customerId: "c1", total: 10 };
 
-      const change = DurableState.changes(Shop.at(params), {}, [
-        DurableState.upsert("order", order),
-      ]);
+      const change = DurableState.changes(Shop, [DurableState.upsert("order", order)]);
 
       const initial = yield* shop.append(params, change);
 
@@ -78,7 +76,7 @@ it.live("follows and catches up with a State stream on a real HTTP server", () =
 
       const next = yield* shop.append(
         params,
-        DurableState.changes(Shop.at(params), {}, [DurableState.upsert("order", nextOrder)]),
+        DurableState.changes(Shop, [DurableState.upsert("order", nextOrder)]),
       );
 
       const snapshots = yield* live.snapshots.pipe(
@@ -133,9 +131,7 @@ it.live("replays and follows the same remote State from two independent page lay
       Shop.use((shop) =>
         shop.append(
           params,
-          DurableState.changes(Shop.at(params), {}, [
-            DurableState.upsert("order", { ...order, total }),
-          ]),
+          DurableState.changes(Shop, [DurableState.upsert("order", { ...order, total })]),
         ),
       ).pipe(Effect.provideContext(firstPage));
 
@@ -211,7 +207,7 @@ it.live("recovers from refused HTTP heads and reads, and signals caughtUp once",
 
       const { offset } = yield* shop.append(
         params,
-        DurableState.changes(Shop.at(params), {}, [DurableState.upsert("order", order)]),
+        DurableState.changes(Shop, [DurableState.upsert("order", order)]),
       );
 
       const retryHead = yield* Deferred.make<void>();

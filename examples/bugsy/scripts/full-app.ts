@@ -47,30 +47,30 @@ const produce = Effect.gen(function* () {
     { workspaceId: "acme" },
     DurableState.changes(
       projectRef,
-      { offset: ZERO_OFFSET },
       Array.map(yield* nonEmpty(recording.catalog.projects), (row) =>
         DurableState.upsert("project", row),
       ),
+      { offset: ZERO_OFFSET },
     ),
   );
   yield* (yield* Users).append(
     { workspaceId: "acme" },
     DurableState.changes(
       userRef,
-      { offset: ZERO_OFFSET },
       Array.map(yield* nonEmpty(recording.catalog.users), (row) =>
         DurableState.upsert("user", row),
       ),
+      { offset: ZERO_OFFSET },
     ),
   );
   yield* (yield* Labels).append(
     { workspaceId: "acme" },
     DurableState.changes(
       labelRef,
-      { offset: ZERO_OFFSET },
       Array.map(yield* nonEmpty(recording.catalog.labels), (row) =>
         DurableState.upsert("label", row),
       ),
+      { offset: ZERO_OFFSET },
     ),
   );
   yield* Projection.run(issueRows.at({ workspaceId: "acme" }));

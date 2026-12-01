@@ -29,7 +29,7 @@ export async function demoHarness(readLimit = 1000) {
         Effect.flatMap(HackerNewsStories, (stories) =>
           stories.append(
             {},
-            DurableState.changes(storiesAddress, { offset: ZERO_OFFSET }, changes),
+            DurableState.changes(storiesAddress, changes, { offset: ZERO_OFFSET }),
           ),
         ),
       ),

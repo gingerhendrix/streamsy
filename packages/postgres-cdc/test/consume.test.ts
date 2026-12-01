@@ -229,7 +229,7 @@ for (const [table, full] of [
           const value = { id: 2, name: "moved" };
           yield* data.append(
             "000000",
-            DurableState.changes(data.address, {}, [DurableState.upsert(table.collection, old)]),
+            DurableState.changes(data.address, [DurableState.upsert(table.collection, old)]),
           );
           const appends: string[] = [];
 

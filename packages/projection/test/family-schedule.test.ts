@@ -80,7 +80,6 @@ const populateWake = (count: number) =>
       {},
       DurableState.changes(
         Frontier.address({}),
-        {},
         Array.makeBy(count, (id) =>
           DurableState.upsert("stream", {
             stream: Source.at({ id }).id,

@@ -232,7 +232,6 @@ export const collect = (
                 DurableState.changes(
                   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The address's state marker establishes this collection shape.
                   output as StreamAddress.StateAddress<DurableState.Collections, any, any>,
-                  {},
                   entries,
                 )
               : entries,

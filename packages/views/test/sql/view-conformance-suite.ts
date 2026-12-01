@@ -418,7 +418,7 @@ export function registerViewConformance(fixture: Fixture) {
 
           const appendOrders = (
             entries: Arr.NonEmptyReadonlyArray<DurableState.Entry<typeof Orders.collections>>,
-          ) => inputStream.append(params, DurableState.changes(Orders.at(params), {}, entries));
+          ) => inputStream.append(params, DurableState.changes(Orders, entries));
 
           const lifecycleRandom = seeded(seed + 48);
           let generation = 1;
@@ -594,7 +594,7 @@ export function registerViewConformance(fixture: Fixture) {
 
           const applyBatch = (entries: readonly GraphEntry[]) =>
             Effect.gen(function* () {
-              const events = DurableState.changes(Graph.at({}), {}, entries);
+              const events = DurableState.changes(Graph, entries);
               const snapshotOpen = state.snapshot !== undefined;
 
               const nodeChanges = yield* normalize(

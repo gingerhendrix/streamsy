@@ -494,16 +494,12 @@ for (const step of [
             yield* stream.create(values);
             yield* stream.append(
               values,
-              DurableState.changes(address, {}, [
-                DurableState.upsert("sum", { id: "a", count: 8 }),
-              ]),
+              DurableState.changes(address, [DurableState.upsert("sum", { id: "a", count: 8 })]),
             );
             yield* sync(workspace);
             yield* stream.append(
               values,
-              DurableState.changes(address, {}, [
-                DurableState.upsert("sum", { id: "a", count: 10 }),
-              ]),
+              DurableState.changes(address, [DurableState.upsert("sum", { id: "a", count: 10 })]),
             );
           }
 

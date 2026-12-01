@@ -67,7 +67,7 @@ const seed = (shop: string) =>
     yield* input.create({ shop });
     yield* input.append(
       { shop },
-      DurableState.changes(Shop.at({ shop }), {}, [
+      DurableState.changes(Shop, [
         DurableState.upsert("order", { orderId: "o", customerId: "c", total: 1 }),
       ]),
     );
@@ -253,7 +253,7 @@ describe.skipIf(pg.url === undefined)("Postgres Views concurrency", () => {
           const params = { shop: "b" };
           yield* input.append(
             params,
-            DurableState.changes(Shop.at(params), {}, [
+            DurableState.changes(Shop, [
               DurableState.upsert("order", { orderId: "o", customerId: "c", total: 2 }),
             ]),
           );

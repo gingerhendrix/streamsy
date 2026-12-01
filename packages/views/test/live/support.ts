@@ -18,10 +18,7 @@ export const createShop = Effect.flatMap(Shop, (shop) => shop.create(params));
 
 export const append = (
   changes: Array.NonEmptyReadonlyArray<DurableState.Entry<typeof Shop.collections>>,
-) =>
-  Effect.flatMap(Shop, (shop) =>
-    shop.append(params, DurableState.changes(Shop.at(params), {}, changes)),
-  );
+) => Effect.flatMap(Shop, (shop) => shop.append(params, DurableState.changes(Shop, changes)));
 
 export const putOrder = (total: number, orderId = "o1") =>
   append([DurableState.upsert("order", { orderId, customerId: "c1", total })]);

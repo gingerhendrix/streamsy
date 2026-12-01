@@ -18,20 +18,24 @@ const workspace = StreamAddress.state("entries", {
   },
 });
 
-DurableState.changes(workspace, { offset: "0" }, [
-  DurableState.upsert("entry", { id: "a", metadata: { source: "s" } }),
-  DurableState.remove("note", 1, { oldValue: { noteId: 1, text: "t" } }),
-  DurableState.remove("entry", "a"),
-]);
+DurableState.changes(
+  workspace,
+  [
+    DurableState.upsert("entry", { id: "a", metadata: { source: "s" } }),
+    DurableState.remove("note", 1, { oldValue: { noteId: 1, text: "t" } }),
+    DurableState.remove("entry", "a"),
+  ],
+  { offset: "0" },
+);
 
-DurableState.changes(workspace, {}, [DurableState.upsert("note", { noteId: 2, text: "u" })]);
+DurableState.changes(workspace, [DurableState.upsert("note", { noteId: 2, text: "u" })]);
 
 const change: DurableState.Change<typeof workspace.collections> = DurableState.remove("note", 1);
 
 export const tag: "Upsert" | "Delete" = change._tag;
 
 // @ts-expect-error the old value must match the named collection's schema
-DurableState.changes(workspace, {}, [DurableState.remove("note", 1, { oldValue: { id: "a" } })]);
+DurableState.changes(workspace, [DurableState.remove("note", 1, { oldValue: { id: "a" } })]);
 
 // @ts-expect-error the collection name is required
 DurableState.upsert({ noteId: 1, text: "t" });
@@ -43,12 +47,12 @@ StreamAddress.state("entries", { collections: { entry: { schema: Entry, key: "me
 StreamAddress.state("entries", { collections: { note: { schema: Note, key: "id" } } });
 
 // @ts-expect-error the change type must be a declared collection
-DurableState.changes(workspace, { offset: "0" }, [DurableState.upsert("comment", { id: "c" })]);
+DurableState.changes(workspace, [DurableState.upsert("comment", { id: "c" })], { offset: "0" });
 
 const noteWithoutFields = DurableState.upsert("note", { id: "a" });
 
 // @ts-expect-error the value must match the named collection's schema
-DurableState.changes(workspace, { offset: "0" }, [noteWithoutFields]);
+DurableState.changes(workspace, [noteWithoutFields], { offset: "0" });
 
 // State addresses carry changes and controls.
 type Item = Schema.Schema.Type<typeof workspace.codec>;
@@ -110,12 +114,16 @@ declare const item: Item;
 export const unnarrowed = item.key;
 
 const mixed: ReadonlyArray<DurableState.CollectionsEvent<typeof workspace.collections>> =
-  DurableState.changes(workspace, { offset: "0" }, [
-    DurableState.reset(),
-    DurableState.upsert("note", { noteId: 3, text: "v" }),
-    DurableState.snapshotStart({ offset: Offset.make("0") }),
-    DurableState.snapshotEnd(),
-  ]);
+  DurableState.changes(
+    workspace,
+    [
+      DurableState.reset(),
+      DurableState.upsert("note", { noteId: 3, text: "v" }),
+      DurableState.snapshotStart({ offset: Offset.make("0") }),
+      DurableState.snapshotEnd(),
+    ],
+    { offset: "0" },
+  );
 
 export const entries: ReadonlyArray<DurableState.Entry<typeof workspace.collections>> = [
   DurableState.reset(),

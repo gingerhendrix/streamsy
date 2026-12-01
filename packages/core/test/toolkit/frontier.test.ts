@@ -65,9 +65,7 @@ layer(MemoryStorage.layer(Streamsy.group(Rows)))((it) => {
       const rows = yield* Rows;
       const value: Streamsy.Frontier = { stream, offset: lsn };
 
-      const change = DurableState.changes(Rows.at({}), {}, [
-        DurableState.upsert("reflected", value),
-      ]);
+      const change = DurableState.changes(Rows, [DurableState.upsert("reflected", value)]);
 
       expect(Rows.collections.reflected.schema).toBe(Streamsy.Frontier);
       yield* rows.create({});

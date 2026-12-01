@@ -42,10 +42,11 @@ const produce = Effect.gen(function* () {
   const removed = { ...label, labelId: "remove", name: "Remove" };
   yield* (yield* Labels).append(
     { workspaceId: "live" },
-    DurableState.changes(ref, { offset: ZERO_OFFSET }, [
-      DurableState.upsert("label", label),
-      DurableState.upsert("label", removed),
-    ]),
+    DurableState.changes(
+      ref,
+      [DurableState.upsert("label", label), DurableState.upsert("label", removed)],
+      { offset: ZERO_OFFSET },
+    ),
   );
   yield* Projection.run(tracker.at({ workspaceId: "live" }));
   yield* (yield* Labels).append({ workspaceId: "live" }, [

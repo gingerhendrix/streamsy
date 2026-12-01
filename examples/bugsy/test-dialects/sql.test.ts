@@ -165,10 +165,11 @@ const scenario = Effect.gen(function* () {
   const users = Users.at({ workspaceId: "live" });
   yield* (yield* Users).append(
     { workspaceId: "live" },
-    DurableState.changes(users, { offset: ZERO_OFFSET }, [
-      DurableState.upsert("user", ada),
-      DurableState.upsert("user", { ...ada, name: "Ada L." }),
-    ]),
+    DurableState.changes(
+      users,
+      [DurableState.upsert("user", ada), DurableState.upsert("user", { ...ada, name: "Ada L." })],
+      { offset: ZERO_OFFSET },
+    ),
   );
   yield* Projection.run(rows);
 
@@ -210,11 +211,9 @@ const scenario = Effect.gen(function* () {
 
   yield* (yield* Users).append(
     { workspaceId: "live" },
-    DurableState.changes(
-      users,
-      { offset: (yield* (yield* Users).head({ workspaceId: "live" })).nextOffset },
-      [DurableState.remove("user", ada.userId)],
-    ),
+    DurableState.changes(users, [DurableState.remove("user", ada.userId)], {
+      offset: (yield* (yield* Users).head({ workspaceId: "live" })).nextOffset,
+    }),
   );
   yield* Projection.run(rows);
   expect(yield* sql`SELECT * FROM users`).toEqual([]);

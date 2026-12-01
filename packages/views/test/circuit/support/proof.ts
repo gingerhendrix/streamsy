@@ -140,7 +140,7 @@ export const proof = Effect.fn("ViewsTest.proof")(function* (measure: Measure = 
   for (const row of orders) orderRows.set(row.orderId, row);
   yield* input.append(
     params,
-    DurableState.changes(Shop.at(params), {}, [
+    DurableState.changes(Shop, [
       ...Array.map(customers, (row) => DurableState.upsert("customer", row)),
       ...Array.map(orders, (row) => DurableState.upsert("order", row)),
     ]),
@@ -148,16 +148,13 @@ export const proof = Effect.fn("ViewsTest.proof")(function* (measure: Measure = 
   yield* run("load");
   const order = { orderId: "o000", customerId: "c0", total: 250, parentOrderId: "external" };
   orderRows.set(order.orderId, order);
-  yield* input.append(
-    params,
-    DurableState.changes(Shop.at(params), {}, [DurableState.upsert("order", order)]),
-  );
+  yield* input.append(params, DurableState.changes(Shop, [DurableState.upsert("order", order)]));
   yield* run("single-order");
   const customer = { customerId: "c0", name: "Renamed", tier: "gold" };
   customerRows.set(customer.customerId, customer);
   yield* input.append(
     params,
-    DurableState.changes(Shop.at(params), {}, [DurableState.upsert("customer", customer)]),
+    DurableState.changes(Shop, [DurableState.upsert("customer", customer)]),
   );
   yield* run("customer-rename");
   const updated = Array.map(orders, (row) => ({ ...row, total: row.total + 500 }));
@@ -166,8 +163,7 @@ export const proof = Effect.fn("ViewsTest.proof")(function* (measure: Measure = 
   yield* input.append(
     params,
     DurableState.changes(
-      Shop.at(params),
-      {},
+      Shop,
       Array.map(updated, (row) => DurableState.upsert("order", row)),
     ),
   );
@@ -177,8 +173,7 @@ export const proof = Effect.fn("ViewsTest.proof")(function* (measure: Measure = 
   yield* input.append(
     params,
     DurableState.changes(
-      Shop.at(params),
-      {},
+      Shop,
       Array.map(updated, (row) => DurableState.upsert("order", row)),
     ),
   );

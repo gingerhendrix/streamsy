@@ -24,7 +24,7 @@ export const smoke = Effect.gen(function* () {
 
   const append = (
     ...entries: Array.NonEmptyReadonlyArray<DurableState.Entry<typeof Orders.collections>>
-  ) => input.append(params, DurableState.changes(Orders.at(params), {}, entries));
+  ) => input.append(params, DurableState.changes(Orders, entries));
 
   const checkViews = (
     step: string,

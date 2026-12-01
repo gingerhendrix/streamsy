@@ -163,7 +163,7 @@ const add = HtmlLocator.role("button", { name: "Add" });
 const append = (state: Items["Service"], id: string, txid = id) =>
   state.append(
     params,
-    DurableState.changes(address, {}, [
+    DurableState.changes(address, [
       DurableState.upsert("item", { id, board: props.board }, { headers: { txid } }),
     ]),
   );

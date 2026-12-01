@@ -119,7 +119,7 @@ for (const scenario of ["lost", "interrupted", "changed", "orphan"] as const) {
           const data = yield* output.open;
           yield* data.append(
             "000000",
-            DurableState.changes(data.address, {}, [
+            DurableState.changes(data.address, [
               DurableState.upsert("projects", { id: 1, name: "stale" }),
             ]),
           );
@@ -270,7 +270,7 @@ for (const stopAt of ["intent", "drop", "export", "exported-status"] as const) {
             let connects = 0;
             yield* data.append(
               "000001-0000000000000010-1-00000000",
-              DurableState.changes(data.address, {}, [
+              DurableState.changes(data.address, [
                 DurableState.upsert("projects", { id: 1, name: "deleted while stopped" }),
               ]),
             );

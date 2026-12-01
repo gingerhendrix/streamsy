@@ -113,10 +113,7 @@ const checkCircuit = (params: typeof raceParams, rows: ReadonlyArray<typeof Orde
 
 const append = (row: typeof Order.Type) =>
   Shop.use((input) =>
-    input.append(
-      raceParams,
-      DurableState.changes(Shop.at(raceParams), {}, [DurableState.upsert("order", row)]),
-    ),
+    input.append(raceParams, DurableState.changes(Shop, [DurableState.upsert("order", row)])),
   );
 
 const twoHosts = <const Keys extends readonly Streamsy.Any[]>(
@@ -290,7 +287,7 @@ describe.skipIf(mysql.url === undefined)("MySQL Views concurrency", () => {
                 Effect.andThen(
                   input.append(
                     params,
-                    DurableState.changes(Shop.at(params), {}, [
+                    DurableState.changes(Shop, [
                       DurableState.upsert("order", first),
                       DurableState.upsert("order", other),
                       DurableState.upsert("customer", firstCustomer),
@@ -377,7 +374,7 @@ describe.skipIf(mysql.url === undefined)("MySQL Views concurrency", () => {
         const snapshot = (params: (typeof bindings)[number], row: ReturnType<typeof order>) =>
           input.append(
             params,
-            DurableState.changes(Shop.at(params), {}, [
+            DurableState.changes(Shop, [
               DurableState.snapshotStart(),
               DurableState.upsert("order", row),
               DurableState.snapshotEnd(),

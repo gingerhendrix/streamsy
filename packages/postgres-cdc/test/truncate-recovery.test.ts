@@ -58,10 +58,14 @@ for (const boundary of ["reset", "marker", "reset-ack", "snapshot-start", "page"
         const seed = encodePosition({ generation: 1, lsn: confirmed, phase: 1 });
         yield* data.append(
           seed,
-          DurableState.changes(data.address, { offset: seed }, [
-            DurableState.upsert("projects", fixture.projects[0]),
-            DurableState.upsert("labels", { id: 1, name: "truncated" }),
-          ]),
+          DurableState.changes(
+            data.address,
+            [
+              DurableState.upsert("projects", fixture.projects[0]),
+              DurableState.upsert("labels", { id: 1, name: "truncated" }),
+            ],
+            { offset: seed },
+          ),
         );
         yield* output.writeRecord(streaming);
 

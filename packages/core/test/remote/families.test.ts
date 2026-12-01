@@ -129,11 +129,11 @@ baseIt.live("typed remote State reads skip undeclared changes and deliver their 
       const strict = yield* StrictReader;
       yield* writer.create({});
 
-      const [visible] = DurableState.changes(StateWriter.at({}), {}, [
+      const [visible] = DurableState.changes(StateWriter, [
         DurableState.upsert("note", { id: "n1" }),
       ]);
 
-      const [hidden] = DurableState.changes(StateWriter.at({}), {}, [
+      const [hidden] = DurableState.changes(StateWriter, [
         DurableState.upsert("reflected", { stream: "upstream", offset: "0000000000000001" }),
       ]);
 

@@ -148,7 +148,7 @@ layer(Family.withFamilies(memoryHost()))((it) => {
 
         const tail = yield* Streams.append(
           rows,
-          DurableState.changes(rows, {}, [
+          DurableState.changes(rows, [
             DurableState.upsert("reflected", higher),
             DurableState.upsert("reflected", other),
             DurableState.upsert("reflected", lower),
@@ -158,7 +158,7 @@ layer(Family.withFamilies(memoryHost()))((it) => {
 
         yield* Projection.run(second);
 
-        const expected = DurableState.changes(view, {}, [
+        const expected = DurableState.changes(view, [
           DurableState.upsert("position", higher),
           DurableState.upsert("position", other),
           DurableState.upsert("position", { stream: rows.id, offset: tail.offset }),

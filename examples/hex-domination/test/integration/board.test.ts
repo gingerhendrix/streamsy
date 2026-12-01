@@ -42,7 +42,7 @@ function writeLegacyGeneration(h: ReturnType<typeof riskHarness>, gameId: string
       yield* stream.create(params);
       yield* stream.append(
         params,
-        DurableState.changes(address, {}, [
+        DurableState.changes(address, [
           DurableState.upsert("game", { id: gameId, status: "lobby", round: 0 }),
         ]),
       );
@@ -355,9 +355,7 @@ describe("Hex Domination board projection surface", () => {
           Effect.flatMap(BoardStream, (stream) =>
             stream.append(
               params,
-              DurableState.changes(BoardStream.at(params), {}, [
-                DurableState.remove("game", gameId),
-              ]),
+              DurableState.changes(BoardStream, [DurableState.remove("game", gameId)]),
             ),
           ),
         );

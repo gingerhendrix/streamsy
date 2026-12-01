@@ -96,7 +96,6 @@ for (const durable of [false, true]) {
           {},
           DurableState.changes(
             FamilyFrontier.address({}),
-            {},
             Array.map(["family-a", "family-b"] as const, (id) =>
               DurableState.upsert("stream", {
                 stream: Source.at({ id }).id,

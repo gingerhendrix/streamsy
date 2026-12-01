@@ -64,7 +64,7 @@ for (const fixture of serverFixtures) {
               ? ([DurableState.snapshotStart(), entry] as const)
               : ([entry] as const);
 
-          yield* source.append({}, DurableState.changes(Input.at({}), {}, events));
+          yield* source.append({}, DurableState.changes(Input, events));
 
           const fault = yield* Projection.run(binding).pipe(Effect.flip);
           expect(fault).toBeInstanceOf(ViewDataFault);
@@ -122,9 +122,7 @@ for (const fixture of serverFixtures) {
         yield* source.create({});
         yield* source.append(
           {},
-          DurableState.changes(WideSource.at({}), {}, [
-            DurableState.upsert("row", { id: "a", target: "b" }),
-          ]),
+          DurableState.changes(WideSource, [DurableState.upsert("row", { id: "a", target: "b" })]),
         );
 
         const binding = View.circuit({

@@ -29,7 +29,7 @@ const send = (status: number, body: string) => {
     yield* state.create(props);
     yield* state.append(
       props,
-      DurableState.changes(Workspaces.at(props), {}, [DurableState.upsert("project", project)]),
+      DurableState.changes(Workspaces, [DurableState.upsert("project", project)]),
     );
     const play = yield* HtmlPlay.make(Page, props);
     const intent = Intent.CreateIssue({ projectId: project.id, title: "Ship" });

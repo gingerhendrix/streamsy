@@ -105,7 +105,7 @@ const make = Effect.gen(function* () {
             items:
               items.length === 0
                 ? []
-                : DurableState.changes(Files.at({ folderId }), { offset: offsets.files }, items),
+                : DurableState.changes(Files, items, { offset: offsets.files }),
           })),
         ),
     }).pipe(

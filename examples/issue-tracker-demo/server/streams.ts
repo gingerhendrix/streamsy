@@ -31,7 +31,7 @@ export const workspaceEvents = (
   workspaceId: string,
   sourceOffset: string,
   changes: Array.NonEmptyReadonlyArray<WorkspaceChange>,
-) => DurableState.changes(Workspaces.at({ workspaceId }), { offset: sourceOffset }, changes);
+) => DurableState.changes(Workspaces, changes, { offset: sourceOffset });
 
 /** SQLite when `ISSUE_TRACKER_DB` is set, otherwise a process-local memory store. */
 export const StorageLive = Layer.unwrap(

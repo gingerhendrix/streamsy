@@ -32,7 +32,7 @@ const body = (text: string, txid: string, parent: number | null = null) =>
 
 /** A file upsert as the owner writes it, for folds of the view. */
 const upsert = (path: string, version: number, txid: string) =>
-  DurableState.changes(Files.at({ folderId: "fold" }), {}, [
+  DurableState.changes(Files, [
     DurableState.upsert(
       "file",
       { path, version, parent: null, hash: "a".repeat(64), size: 1, author: "test" },
@@ -453,9 +453,7 @@ for (const [name, storage] of [
         // The aborted txid did not land, so the retry memory does not know it.
         expect((yield* store.commit("rollback", "b", { ...one, txid: "aborted" })).version).toBe(2);
 
-        const append = DurableState.changes(Files.at({ folderId: "rollback" }), {}, [
-          DurableState.remove("file", "missing"),
-        ]);
+        const append = DurableState.changes(Files, [DurableState.remove("file", "missing")]);
 
         expect(append[0]).toMatchObject({ headers: { operation: "delete" } });
       }),
