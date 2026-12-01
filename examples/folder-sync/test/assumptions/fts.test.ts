@@ -39,7 +39,7 @@ layer(host(":memory:"))((it) => {
                 reason: new StorageFault({
                   operation: "test.injected",
                   message: "rollback",
-                  retryable: true,
+                  isRetryable: true,
                 }),
               }),
             ),

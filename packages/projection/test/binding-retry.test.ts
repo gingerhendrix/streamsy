@@ -69,7 +69,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
                 maxAttempts: 3,
                 onExhausted: (unit, failure) =>
                   Effect.sync(() => {
-                    expect(failure.retryable).toBe(true);
+                    expect(failure.isRetryable).toBe(true);
                     hooks.push(unit.params.id);
                   }),
               },
@@ -283,7 +283,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
                             reason: new StorageFault({
                               operation: "test",
                               message: "offline",
-                              retryable: true,
+                              isRetryable: true,
                             }),
                           }),
                         ),

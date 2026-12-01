@@ -1,9 +1,9 @@
-import { Schema } from "effect";
+import { Predicate, Schema } from "effect";
 
 export class StorageFault extends Schema.TaggedError<StorageFault>()("StorageFault", {
   operation: Schema.String,
   message: Schema.String,
-  retryable: Schema.Boolean,
+  isRetryable: Schema.Boolean,
   cause: Schema.optionalKey(Schema.Defect()),
 }) {}
 
@@ -40,7 +40,7 @@ export class TransportFault extends Schema.TaggedError<TransportFault>()("Transp
   cause: Schema.optionalKey(Schema.Defect()),
 }) {
   /** Failed requests, 429s and 5xx responses can succeed later. */
-  get retryable(): boolean {
+  get isRetryable(): boolean {
     return (
       this.reason === "request" ||
       (this.status !== undefined && (this.status === 429 || this.status >= 500))
@@ -55,7 +55,12 @@ export type StreamsFault = typeof StreamsFault.Type;
 /** A storage or transport failure, as opposed to a protocol rejection. */
 export const isStreamsFault = Schema.is(StreamsFault);
 
-/** A storage or transport failure that can succeed later. */
-// oxlint-disable-next-line anti-slop/no-unknown-parameters -- This public guard validates unknown failures with the StreamsFault schema.
-export const isRetryableFault = (error: unknown): error is StreamsFault =>
-  isStreamsFault(error) && error.retryable;
+/**
+ * True for an error that can succeed later: any error with a boolean `isRetryable` that is
+ * `true`, such as a `StorageFault`, a `TransportFault` or a `ProjectionFault`.
+ */
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- This public guard reads the retry flag of any failure.
+export const isRetryableFault = (error: unknown): boolean =>
+  Predicate.hasProperty(error, "isRetryable") &&
+  Predicate.isBoolean(error.isRetryable) &&
+  error.isRetryable;

@@ -81,7 +81,7 @@ layer(BunServices.layer, { excludeTestServices: true })((it) => {
                 Effect.fail(
                   new ProjectionFault({
                     phase: "checkpoint",
-                    reason: new StorageFault({ operation: "test", message: "", retryable: true }),
+                    reason: new StorageFault({ operation: "test", message: "", isRetryable: true }),
                   }),
                 ),
             });

@@ -30,7 +30,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
             Match.when("binding", () => "offline"),
             Match.when(
               "storage",
-              () => new StorageFault({ operation: "test", message: "offline", retryable: true }),
+              () => new StorageFault({ operation: "test", message: "offline", isRetryable: true }),
             ),
             Match.orElse(
               () =>
@@ -39,7 +39,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
                   reason: new StorageFault({
                     operation: "test",
                     message: "offline",
-                    retryable: true,
+                    isRetryable: true,
                   }),
                 }),
             ),
@@ -116,7 +116,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
               runs += 1;
 
               return Effect.fail(
-                new StorageFault({ operation: "test", message: "offline", retryable: true }),
+                new StorageFault({ operation: "test", message: "offline", isRetryable: true }),
               );
             }),
         });
@@ -208,7 +208,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
                       new StorageFault({
                         operation: "marks.nextDue",
                         message: "offline",
-                        retryable: true,
+                        isRetryable: true,
                       }),
                     )
                   : marks.nextDue(projectionId),
@@ -271,7 +271,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
                         new StorageFault({
                           operation: "marks.nextDue",
                           message: "offline",
-                          retryable: true,
+                          isRetryable: true,
                         }),
                       )
                     : marks.nextDue(id),
@@ -307,7 +307,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
             runs += 1;
 
             return Effect.fail(
-              new StorageFault({ operation: "test", message: "offline", retryable: true }),
+              new StorageFault({ operation: "test", message: "offline", isRetryable: true }),
             );
           }),
       });

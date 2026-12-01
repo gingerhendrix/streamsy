@@ -324,7 +324,7 @@ for (const [name, host] of hosts) {
                   reason: new StorageFault({
                     operation: "test",
                     message: "before-settle",
-                    retryable: true,
+                    isRetryable: true,
                   }),
                 }),
               ),

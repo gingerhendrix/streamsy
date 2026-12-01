@@ -216,7 +216,7 @@ const catchUpBackoff = Effect.gen(function* () {
   const offline = new StorageFault({
     operation: "head",
     message: "head remains unavailable",
-    retryable: true,
+    isRetryable: true,
   });
 
   const clock: Clock.Clock = {
@@ -255,7 +255,12 @@ it.live("a fatal follower fault interrupts the catch-up backoff and fails its wa
     const shop = yield* Shop;
     const { open, sleeping, stopped } = yield* catchUpBackoff;
     const failRead = yield* Deferred.make<void>();
-    const fault = new StorageFault({ operation: "read", message: "fatal read", retryable: false });
+
+    const fault = new StorageFault({
+      operation: "read",
+      message: "fatal read",
+      isRetryable: false,
+    });
 
     const live = yield* open({
       ...shop.wire,
@@ -347,7 +352,12 @@ it.live("fails snapshots with a terminal startup HEAD fault", () =>
     yield* putOrder(7);
     const shop = yield* Shop;
     const failHead = yield* Deferred.make<void>();
-    const fault = new StorageFault({ operation: "head", message: "fatal head", retryable: false });
+
+    const fault = new StorageFault({
+      operation: "head",
+      message: "fatal head",
+      isRetryable: false,
+    });
 
     const live = yield* liveOrders.at(params).pipe(
       Effect.provideService(Shop, {
@@ -380,7 +390,7 @@ it.live("fails snapshots when a finite retry schedule for HEAD runs out", () =>
     const offline = new StorageFault({
       operation: "head",
       message: "head unavailable",
-      retryable: true,
+      isRetryable: true,
     });
 
     const live = yield* View.live({
@@ -409,7 +419,7 @@ it.live("fails snapshots when a finite retry schedule for HEAD runs out", () =>
     expect(error).toMatchObject({
       reason: { _tag: "StorageFault" },
       cause: offline,
-      retryable: true,
+      isRetryable: true,
     });
     expect(yield* live.caughtUp.pipe(Effect.flip)).toBe(error);
     expect(heads).toBe(2);

@@ -129,7 +129,7 @@ export const sseReadNext = (owner: Scope.Scope, open: Open): Reader<TransportFau
           // A cached body may have gone away while the caller was between pulls.
           // Open once from the requested position before surfacing a retryable fault.
           Effect.catchTag("TransportFault", (fault) =>
-            fault.retryable ? Effect.void : Effect.fail(fault),
+            fault.isRetryable ? Effect.void : Effect.fail(fault),
           ),
         );
 

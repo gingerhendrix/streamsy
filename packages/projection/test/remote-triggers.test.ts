@@ -412,7 +412,7 @@ for (const [label, local] of [
                     ? Effect.fail(
                         new StorageFault({
                           operation: "test.cursor",
-                          retryable: true,
+                          isRetryable: true,
                           message: "rollback",
                         }),
                       )
@@ -496,7 +496,7 @@ const it = {
           ),
         ).toBe(true);
         expect((yield* status).failure).toMatchObject({
-          value: { retryable: true, message: expect.stringContaining("wake") },
+          value: { isRetryable: true, message: expect.stringContaining("wake") },
         });
         expect(reads).toBe(2);
         expect(polls).toBeLessThanOrEqual(2);
@@ -590,7 +590,7 @@ const it = {
           expect((yield* registry.status)[0]!.triggers[0]!.failure).toMatchObject({
             value: {
               reason: Option.some(fault === "request" ? "InvalidSource" : "DecodeFault"),
-              retryable: false,
+              isRetryable: false,
             },
           });
           expect(yield* (yield* OwnerRecords).read(cursorKey(projection.id))).toEqual(
@@ -643,7 +643,7 @@ const it = {
           }),
         );
 
-        expect((yield* Effect.flip(triggers.readRemote)).retryable).toBe(true);
+        expect((yield* Effect.flip(triggers.readRemote)).isRetryable).toBe(true);
         expect((yield* marks.summary("partial", 0)).fresh).toBe(1);
         expect(yield* triggers.next).toBe(false);
 

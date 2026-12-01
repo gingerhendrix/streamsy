@@ -308,7 +308,7 @@ for (const [name, host] of [
                   new StorageFault({
                     operation: "test.trigger",
                     message: "offline",
-                    retryable: true,
+                    isRetryable: true,
                   }),
                 );
               }),
@@ -523,7 +523,7 @@ for (const [name, host] of [
                       return yield* new StorageFault({
                         operation: "test.cursor",
                         message: "injected",
-                        retryable: true,
+                        isRetryable: true,
                       });
                     }),
                 }),

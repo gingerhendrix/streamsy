@@ -75,7 +75,7 @@ export const rejectsMalformedPrefixes = Effect.gen(function* () {
   for (const prefix of ["a\ud800", "a\udfff"]) {
     expect(yield* owner.list(prefix).pipe(Effect.flip)).toMatchObject({
       operation: "records.list",
-      retryable: false,
+      isRetryable: false,
       message: expect.stringContaining("well-formed UTF-16"),
     });
   }

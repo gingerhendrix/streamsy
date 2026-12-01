@@ -308,7 +308,7 @@ layer(Protocol.bind(sqlite, Streamsy.group(Input, Accepted)).pipe(Layer.provideM
           reason: new StorageFault({
             operation: "test",
             message: "checkpoint failed",
-            retryable: true,
+            isRetryable: true,
           }),
         });
 

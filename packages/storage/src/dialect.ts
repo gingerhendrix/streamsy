@@ -24,7 +24,7 @@ export const storageDialect = (
         new StorageFault({
           operation: "storage.dialect",
           message: "Unsupported SQL dialect; Streamsy storage supports sqlite, pg and mysql",
-          retryable: false,
+          isRetryable: false,
         }),
       ),
   });

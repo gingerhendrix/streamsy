@@ -37,7 +37,7 @@ const openFault = (error: SqliteOpenError, rendered: string) =>
   new StorageFault({
     operation: "migration.open",
     message: rendered,
-    retryable: isBusy(error),
+    isRetryable: isBusy(error),
   });
 
 const normalizeSqliteDefect = <A, R>(

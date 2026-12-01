@@ -44,7 +44,7 @@ const folderLayer = (state: DurableObjectState, env: Env) => {
           new StorageFault({
             operation: "folder-sync.acquire",
             message: Cause.pretty(cause),
-            retryable: true,
+            isRetryable: true,
           }),
         ),
       ),

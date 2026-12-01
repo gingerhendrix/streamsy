@@ -324,7 +324,7 @@ for (const [name, storage] of [
                   reason: new StorageFault({
                     operation: "test.injected",
                     message: "row too large",
-                    retryable: true,
+                    isRetryable: true,
                   }),
                 }),
               );

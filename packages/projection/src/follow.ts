@@ -114,7 +114,7 @@ export const follow = <Inputs extends InputMap, E, R, Q, Result, P, S = never, O
 
       const schedule = (options.retry ?? (yield* ProjectionRetry)).pipe(
         Schedule.tap(({ input }) =>
-          Schema.is(ProjectionFault)(input) && input.retryable
+          Schema.is(ProjectionFault)(input) && input.isRetryable
             ? Effect.logWarning("Projection.follow retry", input)
             : Effect.void,
         ),
@@ -122,7 +122,7 @@ export const follow = <Inputs extends InputMap, E, R, Q, Result, P, S = never, O
 
       const retrying = <A, EA, RA>(effect: Effect.Effect<A, EA, RA>) =>
         Effect.retry(effect, {
-          while: (fault) => Schema.is(ProjectionFault)(fault) && fault.retryable,
+          while: (fault) => Schema.is(ProjectionFault)(fault) && fault.isRetryable,
           schedule,
         });
 

@@ -84,7 +84,7 @@ it.live("absent routed forget skips removal when owner-record listing is unsuppo
     const fault = new StorageFault({
       operation: OWNER_RECORDS_LIST_UNSUPPORTED,
       message: "Owner-record listing is unsupported",
-      retryable: false,
+      isRetryable: false,
     });
 
     const noListing = Layer.succeed(OwnerRecords, { ...owner, list: () => Effect.fail(fault) });
@@ -130,7 +130,7 @@ it.live(
       const fault = new StorageFault({
         operation: "records.list",
         message: "Listing failed",
-        retryable: true,
+        isRetryable: true,
       });
 
       const failedListing = Layer.succeed(OwnerRecords, {
@@ -459,7 +459,7 @@ it.live("a failing forget cleanup restores a live route and its checkpoint", () 
 
     const failure = new ProjectionFault({
       phase: "checkpoint",
-      reason: new StorageFault({ operation: "test", message: "Cleanup failed", retryable: true }),
+      reason: new StorageFault({ operation: "test", message: "Cleanup failed", isRetryable: true }),
     });
 
     const commit = Commit.transactionWithCleanup((key) =>
@@ -575,7 +575,7 @@ it.effect("a missing live route rolls back and the attached handler retries Stre
     const failed = registry.failed(spec);
 
     const failure = Option.some({
-      retryable: true,
+      isRetryable: true,
       message: expect.stringContaining("StreamNotFound"),
     });
 

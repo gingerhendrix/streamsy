@@ -61,7 +61,7 @@ test("a read-only or no-create open does not create the folder", async () => {
         expect(failure(exit)).toMatchObject({
           _tag: "StorageFault",
           operation: "migration.open",
-          retryable: false,
+          isRetryable: false,
         });
         expect(yield* fs.exists(path.join(folder, "x"))).toBe(false);
       }
@@ -79,7 +79,7 @@ test("a folder that cannot be created fails with a StorageFault", async () => {
         _tag: "StorageFault",
         operation: "migration.open",
         message: expect.stringContaining("Cannot create the folder"),
-        retryable: false,
+        isRetryable: false,
       });
     }),
   );

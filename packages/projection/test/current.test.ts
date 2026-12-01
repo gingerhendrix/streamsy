@@ -82,7 +82,7 @@ for (const [name, host] of hosts) {
                   new StorageFault({
                     operation: "append",
                     message: "crash after pin",
-                    retryable: false,
+                    isRetryable: false,
                   }),
                 ),
             }),

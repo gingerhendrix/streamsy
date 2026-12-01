@@ -137,7 +137,7 @@ const retryProjection = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.retry({
       times: 8,
       schedule: Schedule.spaced("10 millis"),
-      while: (error) => Schema.is(ProjectionFault)(error) && error.retryable,
+      while: (error) => Schema.is(ProjectionFault)(error) && error.isRetryable,
     }),
   );
 
@@ -188,7 +188,7 @@ describe.skipIf(mysql.url === undefined)("MySQL Views concurrency", () => {
           // The SQL error classifies a unique violation as not retryable.
           expect(result.failure).toMatchObject({
             reason: { _tag: "StorageFault", cause: { reason: { _tag: "UniqueViolation" } } },
-            retryable: false,
+            isRetryable: false,
           });
           expect((yield* run.pipe(Effect.provide(index === 0 ? left : right))).units).toBe(0);
         }
@@ -249,7 +249,7 @@ describe.skipIf(mysql.url === undefined)("MySQL Views concurrency", () => {
         yield* Deferred.succeed(proceed, undefined);
         expect(yield* Fiber.join(waiting)).toMatchObject({
           _tag: "Failure",
-          failure: { reason: { _tag: "TokenConflict" }, retryable: true },
+          failure: { reason: { _tag: "TokenConflict" }, isRetryable: true },
         });
         expect((yield* run.pipe(Effect.provide(reader))).units).toBe(1);
 

@@ -129,7 +129,7 @@ const recordingAppends = () => {
   return { positions, patch };
 };
 
-const appendFault = new StorageFault({ operation: "append", message: "lost", retryable: true });
+const appendFault = new StorageFault({ operation: "append", message: "lost", isRetryable: true });
 
 /** Fails the first `count` appends; later appends go through and their outcomes are recorded. */
 const failingAppends = (count: number) => {
@@ -219,7 +219,7 @@ layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
                     reason: new StorageFault({
                       operation: "test",
                       message: "after-append",
-                      retryable: true,
+                      isRetryable: true,
                     }),
                   }),
                 )
@@ -470,7 +470,7 @@ for (const appended of [false, true]) {
                           reason: new StorageFault({
                             operation: "test",
                             message: "after append",
-                            retryable: true,
+                            isRetryable: true,
                           }),
                         }),
                       )
@@ -805,7 +805,7 @@ layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
                     reason: new StorageFault({
                       operation: "test",
                       message: "crash",
-                      retryable: true,
+                      isRetryable: true,
                     }),
                   }),
                 )
@@ -911,7 +911,7 @@ layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
       const headFault = new StorageFault({
         operation: "head",
         message: "output unavailable",
-        retryable: true,
+        isRetryable: true,
       });
 
       let inspected = 0;

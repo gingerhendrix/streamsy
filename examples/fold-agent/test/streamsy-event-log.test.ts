@@ -424,7 +424,7 @@ layer(BunServices.layer, { excludeTestServices: true })((it) => {
           const fault = new StorageFault({
             operation,
             message: "scripted outage",
-            retryable: true,
+            isRetryable: true,
           });
 
           const sessions = yield* Sessions;

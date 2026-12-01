@@ -208,7 +208,7 @@ describe.skipIf(pgUrl === undefined)("pg owner record collations", () => {
 
 const unsupported = (count: number) => ({
   operation: OWNER_RECORDS_LIST_UNSUPPORTED,
-  retryable: false,
+  isRetryable: false,
   message: expect.stringContaining(`${count} legacy hashed keys`),
 });
 

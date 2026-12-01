@@ -83,7 +83,7 @@ const probeLayer = (
         new StorageFault({
           operation: "fixture.layer",
           message: "fixture layer failure",
-          retryable: true,
+          isRetryable: true,
         }),
       ),
     );
@@ -125,7 +125,7 @@ const probeLayer = (
               new StorageFault({
                 operation: "fixture.nextExpiry",
                 message: "fixture expiry failure",
-                retryable: true,
+                isRetryable: true,
               }),
             );
           }

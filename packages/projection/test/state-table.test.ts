@@ -533,7 +533,7 @@ layer(host())((it) => {
 
       const failure = new ProjectionFault({
         phase: "checkpoint",
-        reason: new StorageFault({ operation: "test", message: "save failed", retryable: true }),
+        reason: new StorageFault({ operation: "test", message: "save failed", isRetryable: true }),
       });
 
       expect(

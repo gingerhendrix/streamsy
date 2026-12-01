@@ -388,7 +388,7 @@ for (const [name, host] of [
             expect(yield* Projection.forget(bound).pipe(Effect.flip)).toMatchObject({
               phase: "checkpoint",
               reason: { _tag: "TokenConflict" },
-              retryable: true,
+              isRetryable: true,
             });
             expect((yield* store.load(key)).token).toBe("0");
             expect(yield* records.read("cleanup")).toEqual(Option.none());
@@ -975,7 +975,7 @@ baseIt.effect("SQL from the host rolls back with the checkpoint", () =>
         reason: new StorageFault({
           operation: "test",
           message: "before checkpoint",
-          retryable: true,
+          isRetryable: true,
         }),
       });
 

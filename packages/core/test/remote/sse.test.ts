@@ -330,6 +330,6 @@ it.live("reports an SSE connection failure as a retryable transport fault", () =
       reader.readNext(StreamId.make("gone"), { offset: ZERO_OFFSET }),
     ).pipe(Effect.flip, Effect.provideContext(yield* Layer.build(layer)));
 
-    expect(fault).toMatchObject({ _tag: "TransportFault", reason: "request", retryable: true });
+    expect(fault).toMatchObject({ _tag: "TransportFault", reason: "request", isRetryable: true });
   }),
 );

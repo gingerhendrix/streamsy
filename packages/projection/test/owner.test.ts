@@ -223,7 +223,7 @@ layer(host)((it) => {
                       reason: new StorageFault({
                         operation: "test",
                         message: "after foreign append",
-                        retryable: true,
+                        isRetryable: true,
                       }),
                     }),
                   )

@@ -212,7 +212,7 @@ const sqlFault = (operation: string, error: SqlError.SqlError): StorageFault =>
   new StorageFault({
     operation,
     message: error.message,
-    retryable: error.isRetryable,
+    isRetryable: error.isRetryable,
     cause: error,
   });
 
@@ -223,7 +223,7 @@ const createFault = (error: SqlError.SqlError): StorageFault =>
     ? new StorageFault({
         operation: "mutate.create-record",
         message: error.message,
-        retryable: true,
+        isRetryable: true,
         cause: error,
       })
     : sqlFault("mutate.create-record", error);
@@ -255,7 +255,7 @@ const tooLong = (
         new StorageFault({
           operation,
           message: `${label} has ${length} characters; the limit is ${limit}`,
-          retryable: false,
+          isRetryable: false,
         }),
       )
     : Option.none();
@@ -718,7 +718,7 @@ const readMessages = (sql: SqlClient.SqlClient, id: StreamId, window: MessageWin
               new StorageFault({
                 operation: "messages",
                 message: "Corrupt persisted message row",
-                retryable: false,
+                isRetryable: false,
                 cause,
               }),
           }),
@@ -775,7 +775,7 @@ const makeStorage = (sql: SqlClient.SqlClient, boundary: BoundaryRuntime) =>
           keys: [STORAGE_KEY],
           ids,
           effect: applyMutation(sql, mutation),
-          retryable: (error) => Predicate.isTagged(error, "StorageFault") && error.retryable,
+          retryable: (error) => Predicate.isTagged(error, "StorageFault") && error.isRetryable,
         })
         .pipe(
           Effect.catchIf(SqlError.isSqlError, (error) =>
@@ -912,7 +912,7 @@ const makeOwnerRecords = (sql: SqlClient.SqlClient) => {
           ? new StorageFault({
               operation: OWNER_RECORD_CONFLICT,
               message: `Owner record ${key} was created by a concurrent writer`,
-              retryable: false,
+              isRetryable: false,
               cause: error,
             })
           : sqlFault("records.write", error),
@@ -940,7 +940,7 @@ const makeOwnerRecords = (sql: SqlClient.SqlClient) => {
         return yield* new StorageFault({
           operation: "records.list",
           message: "Owner record prefix must be well-formed UTF-16",
-          retryable: false,
+          isRetryable: false,
         });
 
       const range = (lower: string) => {
@@ -988,7 +988,7 @@ const makeOwnerRecords = (sql: SqlClient.SqlClient) => {
               return yield* new StorageFault({
                 operation: OWNER_RECORDS_LIST_UNSUPPORTED,
                 message: `MySQL owner record range contains ${unlistable} legacy hashed keys without full keys. Writing the original keys restores listing.`,
-                retryable: false,
+                isRetryable: false,
               });
 
             return entries;

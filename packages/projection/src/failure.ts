@@ -31,13 +31,13 @@ export const retryable = (cause: Cause.Cause<unknown>): boolean =>
     if (marked(reason)) return true;
 
     return (
-      (Schema.is(ProjectionFault)(error) || Schema.is(StorageFault)(error)) && !error.retryable
+      (Schema.is(ProjectionFault)(error) || Schema.is(StorageFault)(error)) && !error.isRetryable
     );
   });
 
 export const runnerFailure = (cause: Cause.Cause<unknown>, at: number): RunnerFailure => ({
   at,
-  retryable: retryable(cause),
+  isRetryable: retryable(cause),
   reason: Cause.findErrorOption(cause).pipe(
     Option.filter(Schema.is(ProjectionFault)),
     Option.map((fault) => fault.reason._tag),

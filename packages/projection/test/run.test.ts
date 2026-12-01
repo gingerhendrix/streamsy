@@ -306,7 +306,7 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
                 reason: new StorageFault({
                   operation: "test",
                   message: "forget failed",
-                  retryable: true,
+                  isRetryable: true,
                 }),
               }),
             ),
@@ -579,7 +579,11 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
           ...reader,
           head: () =>
             Effect.fail(
-              new StorageFault({ operation: "head", message: "head unavailable", retryable: true }),
+              new StorageFault({
+                operation: "head",
+                message: "head unavailable",
+                isRetryable: true,
+              }),
             ),
         }),
         Effect.result,
@@ -625,7 +629,7 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
                   reason: new StorageFault({
                     operation: "test",
                     message: "forget failed",
-                    retryable: true,
+                    isRetryable: true,
                   }),
                 }),
               ),

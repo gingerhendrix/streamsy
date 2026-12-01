@@ -449,7 +449,7 @@ for (const step of [
           const storageFailure = new StorageFault({
             operation: "fold-test",
             message: "injected wire failure",
-            retryable: true,
+            isRetryable: true,
           });
 
           const checkpointFailure = new ProjectionFault({
@@ -457,7 +457,7 @@ for (const step of [
             reason: new StorageFault({
               operation: "test",
               message: "injected save failure",
-              retryable: true,
+              isRetryable: true,
             }),
           });
 

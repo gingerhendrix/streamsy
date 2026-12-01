@@ -32,7 +32,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)), { excludeTestSer
                     new StorageFault({
                       operation: "marks.nextDue",
                       message: "offline",
-                      retryable: true,
+                      isRetryable: true,
                     }),
                   );
                 }),
@@ -93,7 +93,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
                     new StorageFault({
                       operation: "marks.due",
                       message: "offline",
-                      retryable: true,
+                      isRetryable: true,
                     }),
                   )
                 : marks.due(...args),

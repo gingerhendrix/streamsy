@@ -20,7 +20,7 @@ const seed = Effect.gen(function* () {
 
 const fault = new ProjectionFault({
   phase: "checkpoint",
-  reason: new StorageFault({ operation: "test", message: "settle failed", retryable: true }),
+  reason: new StorageFault({ operation: "test", message: "settle failed", isRetryable: true }),
 });
 
 for (const failHandler of [true, false]) {

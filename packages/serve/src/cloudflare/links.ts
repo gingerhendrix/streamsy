@@ -36,7 +36,7 @@ export function withLinks<Out, E, In, L>(
               new StorageFault({
                 operation: "streamsy.links",
                 message: clashMessage(stream),
-                retryable: false,
+                isRetryable: false,
               }),
             ),
         },

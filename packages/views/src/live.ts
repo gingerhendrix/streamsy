@@ -164,7 +164,7 @@ export function live<C extends StreamRoute.ParamCodecs, const V extends Views>(
         const schedule = retry ?? (yield* ProjectionRetry);
 
         const captureTails = Projection.tails(binding).pipe(
-          Effect.retry({ while: (fault) => fault.retryable, schedule }),
+          Effect.retry({ while: (fault) => fault.isRetryable, schedule }),
           Effect.flatMap(outputs.captureTails),
         );
 

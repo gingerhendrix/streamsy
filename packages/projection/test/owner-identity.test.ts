@@ -47,7 +47,7 @@ for (const operation of ["run", "retire", "forget"] as const) {
         reason: new StorageFault({
           operation: "test",
           message: "after cleanup write",
-          retryable: true,
+          isRetryable: true,
         }),
       });
 

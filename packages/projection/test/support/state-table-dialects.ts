@@ -276,7 +276,7 @@ const failingCheckpoints = Effect.map(CheckpointStore, (owner) =>
       Effect.fail(
         new ProjectionFault({
           phase: "checkpoint",
-          reason: new StorageFault({ operation: "test", message: "forced", retryable: true }),
+          reason: new StorageFault({ operation: "test", message: "forced", isRetryable: true }),
         }),
       ),
   }),
@@ -524,7 +524,7 @@ export const registerStateTableDialects = () => {
                 phase: "process",
                 reason: { _tag: "InvalidRecord" },
               });
-              expect(Schema.is(ProjectionFault)(failed) && failed.retryable).toBe(false);
+              expect(Schema.is(ProjectionFault)(failed) && failed.isRetryable).toBe(false);
               expect(failed.message).toContain(bad.message);
               expect(yield* database(id)).toEqual(before);
               // Reads of such a key find no row instead of failing.
@@ -706,7 +706,7 @@ export const registerStateTableDialects = () => {
               for (const outcome of outcomes)
                 if (Result.isFailure(outcome))
                   expect(
-                    Schema.is(ProjectionFault)(outcome.failure) && outcome.failure.retryable,
+                    Schema.is(ProjectionFault)(outcome.failure) && outcome.failure.isRetryable,
                   ).toBe(true);
               expect(Array.some(outcomes, Result.isSuccess)).toBe(true);
 

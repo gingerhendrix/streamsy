@@ -198,8 +198,8 @@ void reasonTagsMatch;
 /** Whether a reason can succeed later. Core reasons without a retry property keep their old rule. */
 const reasonRetryable = (reason: ProjectionFaultReason): boolean =>
   Match.valueTags(reason, {
-    StorageFault: (fault) => fault.retryable,
-    TransportFault: (fault) => fault.retryable,
+    StorageFault: (fault) => fault.isRetryable,
+    TransportFault: (fault) => fault.isRetryable,
     StreamBusy: () => true,
     DecodeFault: () => false,
     EncodeFault: () => false,
@@ -233,7 +233,7 @@ export class ProjectionFault extends Schema.TaggedError<ProjectionFault>()("Proj
     return this.reason.message;
   }
 
-  get retryable(): boolean {
+  get isRetryable(): boolean {
     return reasonRetryable(this.reason);
   }
 }

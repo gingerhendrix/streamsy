@@ -87,7 +87,7 @@ export const circuitErrors = <A, R>(
           reason: new StorageFault({
             operation: "views.circuit",
             message: "Cannot update circuit state",
-            retryable: cause.isRetryable,
+            isRetryable: cause.isRetryable,
             cause,
           }),
         }),

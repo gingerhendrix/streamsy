@@ -66,7 +66,7 @@ const seed = (params: { id: string }) =>
 
 const failure = new ProjectionFault({
   phase: "checkpoint",
-  reason: new StorageFault({ operation: "test", message: "failed settle", retryable: true }),
+  reason: new StorageFault({ operation: "test", message: "failed settle", isRetryable: true }),
 });
 
 layer(host)((it) => {

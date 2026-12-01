@@ -330,7 +330,7 @@ const commit = Commit.transactionWithCleanup((key) =>
           : new StorageFault({
               operation: "views.clear",
               message: "Cannot clear circuit state",
-              retryable: cause.isRetryable,
+              isRetryable: cause.isRetryable,
               cause,
             }),
       });

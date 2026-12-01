@@ -71,7 +71,7 @@ const commit = Commit.transactionWithCleanup(() =>
           reason: new StorageFault({
             operation: "test.cleanup",
             message: "Cannot delete app rows",
-            retryable: cause.isRetryable,
+            isRetryable: cause.isRetryable,
             cause,
           }),
         }),
@@ -144,7 +144,7 @@ const tokenConflict = {
   _tag: "ProjectionFault",
   phase: "checkpoint",
   reason: { _tag: "TokenConflict" },
-  retryable: true,
+  isRetryable: true,
 };
 
 const levels = [
@@ -368,7 +368,7 @@ export const registerFirstUnitRaces = () => {
                 expect((yield* Fiber.join(unit))._tag).toBe("Success");
 
                 if (kind === "routed" && level.repeatableRead)
-                  expect(fault).toMatchObject({ _tag: "ProjectionFault", retryable: true });
+                  expect(fault).toMatchObject({ _tag: "ProjectionFault", isRetryable: true });
                 else expect(fault).toMatchObject(tokenConflict);
                 expect(Option.isSome((yield* f.store.load(binding)).record)).toBe(true);
                 expect(yield* f.rows).toBe(1);

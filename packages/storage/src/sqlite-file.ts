@@ -43,7 +43,7 @@ export interface SqliteFileOptions {
 }
 
 const openFault = (message: string) =>
-  new StorageFault({ operation: "migration.open", message, retryable: false });
+  new StorageFault({ operation: "migration.open", message, isRetryable: false });
 
 const decodeTableNames = Schema.decodeUnknownSync(
   Schema.Array(Schema.Struct({ name: Schema.String })),
@@ -79,7 +79,7 @@ const preflight = (
     const state = yield* retryWithPolicy(
       driver.read(filename, readFormat),
       retry,
-      (error) => error.retryable,
+      (error) => error.isRetryable,
     );
 
     yield* inspectFormat(state.names);
@@ -134,7 +134,7 @@ export const prepare = (
     if (exists) yield* preflight(filename, driver, retry);
 
     const retried = (step: Effect.Effect<void, StorageFault>) =>
-      retryWithPolicy(step, retry, (error) => error.retryable);
+      retryWithPolicy(step, retry, (error) => error.isRetryable);
 
     yield* retried(driver.run(filename, mode, []));
 

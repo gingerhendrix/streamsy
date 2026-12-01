@@ -36,7 +36,7 @@ type Declaration = Omit<Attachable<Binding>, "retry">;
 /** Last failure of a binding, trigger stream or runner pass. */
 export interface RunnerFailure {
   readonly at: number;
-  readonly retryable: boolean;
+  readonly isRetryable: boolean;
   /** The `_tag` of the fault's reason, such as `TokenConflict`. */
   readonly reason: Option.Option<ProjectionFaultReasonTag>;
   readonly message: string;

@@ -144,7 +144,7 @@ for (const [storageName, local] of [
                 stopped: true,
                 dueAt: Option.none(),
                 failure: {
-                  retryable: false,
+                  isRetryable: false,
                   reason: Option.some("OutputRejected"),
                   message: expect.stringContaining("broken output"),
                 },
@@ -249,7 +249,7 @@ for (const [storageName, local] of [
                     stream: Frontier.address({}).id,
                     failure: Option.some({
                       at: 0,
-                      retryable: false,
+                      isRetryable: false,
                       reason: Option.some("DecodeFault"),
                       message: expect.stringContaining("at offset 000"),
                     }),
@@ -320,7 +320,7 @@ for (const [storageName, local] of [
                     ? Effect.fail(
                         new StorageFault({
                           operation,
-                          retryable: false,
+                          isRetryable: false,
                           message: "store cannot open",
                         }),
                       )
@@ -358,7 +358,7 @@ for (const [storageName, local] of [
                 retryAt: Option.none(),
                 failure: Option.some({
                   at: 0,
-                  retryable: false,
+                  isRetryable: false,
                   reason: Option.none(),
                   message: expect.stringContaining("store cannot open"),
                 }),
@@ -393,7 +393,11 @@ for (const [storageName, local] of [
                   runs += 1;
 
                   return Effect.fail(
-                    new StorageFault({ operation: "handler", retryable: false, message: "broken" }),
+                    new StorageFault({
+                      operation: "handler",
+                      isRetryable: false,
+                      message: "broken",
+                    }),
                   );
                 }),
             });

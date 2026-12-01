@@ -220,10 +220,10 @@ describe.skipIf(pg.url === undefined)("Postgres Views concurrency", () => {
             // The SQL error classifies a unique violation as not retryable.
             reason: {
               _tag: "StorageFault",
-              retryable: false,
+              isRetryable: false,
               cause: { reason: { _tag: "UniqueViolation" } },
             },
-            retryable: false,
+            isRetryable: false,
           },
         });
 

@@ -55,7 +55,7 @@ const corruptRow = <A, E>(exit: Exit.Exit<A, E>): boolean =>
   Exit.isFailure(exit) &&
   Option.exists(
     Cause.findErrorOption(exit.cause),
-    (error) => Schema.is(StorageFault)(error) && !error.retryable,
+    (error) => Schema.is(StorageFault)(error) && !error.isRetryable,
   );
 
 const record = (id: string, expiresAtMs?: number): StreamRecord => ({
@@ -332,7 +332,7 @@ export const storageDialectSuite = (dialect: SqlDialect): void => {
 
             return {
               fault: Predicate.isTagged(tooLong, "StorageFault")
-                ? { operation: tooLong.operation, retryable: tooLong.retryable }
+                ? { operation: tooLong.operation, isRetryable: tooLong.isRetryable }
                 : tooLong,
               count: yield* count(sql, "streamsy_streams"),
             };
@@ -341,7 +341,7 @@ export const storageDialectSuite = (dialect: SqlDialect): void => {
       );
 
       expect(result).toEqual({
-        fault: { operation: "mutate.stream-id", retryable: false },
+        fault: { operation: "mutate.stream-id", isRetryable: false },
         count: 2,
       });
     });
@@ -382,7 +382,7 @@ export const storageDialectSuite = (dialect: SqlDialect): void => {
 
             return {
               fault: Predicate.isTagged(tooLong, "StorageFault")
-                ? { operation: tooLong.operation, retryable: tooLong.retryable }
+                ? { operation: tooLong.operation, isRetryable: tooLong.isRetryable }
                 : tooLong,
               before,
               after: yield* count(sql, "streamsy_producers"),
@@ -392,7 +392,7 @@ export const storageDialectSuite = (dialect: SqlDialect): void => {
       );
 
       expect(result).toEqual({
-        fault: { operation: "mutate.producer-id", retryable: false },
+        fault: { operation: "mutate.producer-id", isRetryable: false },
         before: [0, 0],
         after: 1,
       });
@@ -519,7 +519,7 @@ export const storageDialectSuite = (dialect: SqlDialect): void => {
                       new StorageFault({
                         operation: "migration.injected",
                         message: "injected",
-                        retryable: false,
+                        isRetryable: false,
                       }),
                     )
                   : Effect.void,
@@ -584,7 +584,7 @@ export const storageDialectSuite = (dialect: SqlDialect): void => {
                 return {
                   kind,
                   operation: fault?.operation,
-                  retryable: fault?.retryable,
+                  isRetryable: fault?.isRetryable,
                   tables: yield* tableNames(sql),
                 };
               }),
@@ -593,7 +593,7 @@ export const storageDialectSuite = (dialect: SqlDialect): void => {
         );
       }
 
-      const rejected = { operation: "migration.open", retryable: false };
+      const rejected = { operation: "migration.open", isRetryable: false };
       expect(outcomes).toEqual([
         { kind: "legacy", ...rejected, tables: ["streamsy_schema_version"] },
         { kind: "legacy-0.4", ...rejected, tables: ["streamsy_storage_schema_version"] },

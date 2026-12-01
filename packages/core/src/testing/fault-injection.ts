@@ -24,7 +24,7 @@ export function faultyStorage(
           const fault = new StorageFault({
             operation: "mutate",
             message: `Injected ${options.when} mutation failure`,
-            retryable: true,
+            isRetryable: true,
           });
 
           if (fail && options.when === "before") return yield* fault;

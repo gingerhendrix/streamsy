@@ -46,7 +46,7 @@ const fault = (operation: string, error: SqlError.SqlError): StorageFault =>
   new StorageFault({
     operation,
     message: error.message,
-    retryable: error.isRetryable,
+    isRetryable: error.isRetryable,
     cause: error,
   });
 
@@ -69,7 +69,7 @@ export const inspectFormat = (
           operation: "migration.open",
           message:
             "Unsupported older Streamsy storage format; use a fresh database path (the database was not modified)",
-          retryable: false,
+          isRetryable: false,
         }),
       )
     : Effect.succeed(ownsFormat);
@@ -79,7 +79,7 @@ export const newerVersionFault = (version: number, dialect: StorageDialect) =>
   new StorageFault({
     operation: "migration.open",
     message: `Unsupported newer Streamsy storage schema version ${version}; supported version is ${STORAGE_SCHEMA_VERSION[dialect]}`,
-    retryable: false,
+    isRetryable: false,
   });
 
 const listTables = (sql: SqlClient.SqlClient, dialect: StorageDialect) =>
@@ -189,7 +189,7 @@ const migrateMysql = (sql: SqlClient.SqlClient, hooks: MigrationHooks) =>
                     new StorageFault({
                       operation: "migration.lock",
                       message: `Timed out waiting for the MySQL migration lock ${MYSQL_MIGRATION_LOCK}`,
-                      retryable: false,
+                      isRetryable: false,
                     }),
                   ),
             ),
@@ -233,7 +233,7 @@ export const migrate = (
         );
       }),
       transactionRetry,
-      (error) => (SqlError.isSqlError(error) ? error.isRetryable : error.retryable),
+      (error) => (SqlError.isSqlError(error) ? error.isRetryable : error.isRetryable),
     ).pipe(
       Effect.catchIf(SqlError.isSqlError, (error) =>
         Effect.fail(fault("migration.transaction", error)),

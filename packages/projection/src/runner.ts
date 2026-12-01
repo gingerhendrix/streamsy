@@ -354,7 +354,7 @@ export const runnerOf = <I extends InputMap, E, R, Q, Result, P, OR, HE, HR, BE,
         new StorageFault({
           operation: "projection.attach",
           message: `MySQL projection id must be at most ${maxIdLength} characters`,
-          retryable: false,
+          isRetryable: false,
         }),
       );
 
@@ -469,7 +469,7 @@ export const runnerOf = <I extends InputMap, E, R, Q, Result, P, OR, HE, HR, BE,
           new StorageFault({
             operation: "projection.startup",
             message: `Cannot queue startup replay for ${declaration.id}`,
-            retryable: retryable(Cause.fail(cause)),
+            isRetryable: retryable(Cause.fail(cause)),
             cause,
           }),
       ),
@@ -676,11 +676,11 @@ export const runnerOf = <I extends InputMap, E, R, Q, Result, P, OR, HE, HR, BE,
             attempts >= (declaration.retry?.maxAttempts ?? Number.POSITIVE_INFINITY);
 
           const delay =
-            !failed.retryable || budgetEnded
+            !failed.isRetryable || budgetEnded
               ? Option.none<number>()
               : yield* bindingDelay(declaration.retry?.schedule, attempts);
 
-          const exhausted = failed.retryable && Option.isNone(delay);
+          const exhausted = failed.isRetryable && Option.isNone(delay);
 
           if (exhausted && declaration.retry?.onExhausted !== undefined) {
             const hook = declaration.retry.onExhausted;
@@ -841,7 +841,7 @@ export const runnerOf = <I extends InputMap, E, R, Q, Result, P, OR, HE, HR, BE,
                   (cause) =>
                     new StorageFault({
                       operation: "marks.failed",
-                      retryable: false,
+                      isRetryable: false,
                       message: "Invalid stored binding params",
                       cause,
                     }),

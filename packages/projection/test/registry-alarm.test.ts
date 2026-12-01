@@ -178,7 +178,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
                           new StorageFault({
                             operation: "marks.due",
                             message: "offline",
-                            retryable: true,
+                            isRetryable: true,
                           }),
                         )
                       : marks.due(...args),
@@ -240,7 +240,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
                           new StorageFault({
                             operation: "marks.nextDue",
                             message: "offline",
-                            retryable: true,
+                            isRetryable: true,
                           }),
                         )
                       : marks.nextDue(projection),
@@ -303,7 +303,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
                         new StorageFault({
                           operation: "test",
                           message: "offline",
-                          retryable: true,
+                          isRetryable: true,
                         }),
                       );
                 }),
@@ -367,7 +367,9 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         inputs: { source: Source },
         commit: Commit.atLeastOnce,
         process: () =>
-          Effect.fail(new StorageFault({ operation: "test", message: "offline", retryable: true })),
+          Effect.fail(
+            new StorageFault({ operation: "test", message: "offline", isRetryable: true }),
+          ),
       });
 
       let armed = Option.none<number>();
@@ -491,7 +493,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
                             new StorageFault({
                               operation: "marks.nextDue",
                               message: "offline",
-                              retryable: true,
+                              isRetryable: true,
                             }),
                           )
                         : marks.nextDue(projection),
@@ -562,7 +564,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
                         new StorageFault({
                           operation: "marks.nextDue",
                           message: "offline",
-                          retryable: true,
+                          isRetryable: true,
                         }),
                       )
                     : marks.nextDue(projection),
@@ -649,7 +651,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
                               new StorageFault({
                                 operation: "marks.due",
                                 message: "offline",
-                                retryable: true,
+                                isRetryable: true,
                               }),
                             )
                           : marks.due(...args),

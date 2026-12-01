@@ -113,7 +113,7 @@ const app = Layer.mergeAll(
               return yield* new StorageFault({
                 operation: "test.cursor",
                 message: "injected",
-                retryable: true,
+                isRetryable: true,
               });
             }),
         }),

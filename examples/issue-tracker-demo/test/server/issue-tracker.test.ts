@@ -284,7 +284,7 @@ baseIt.live("materialize and mutate preserve operational failures in the error c
         const fault = new StorageFault({
           operation: "read",
           message: "store busy",
-          retryable: true,
+          isRetryable: true,
         });
 
         const failing = Layer.succeed(Workspaces, {
@@ -316,7 +316,7 @@ baseIt.live("create and the seed layer expose typed storage failures", () =>
         const fault = new StorageFault({
           operation: "create",
           message: "store busy",
-          retryable: true,
+          isRetryable: true,
         });
 
         const failing = Layer.succeed(Workspaces, {

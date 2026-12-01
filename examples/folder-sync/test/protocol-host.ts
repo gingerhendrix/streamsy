@@ -34,7 +34,7 @@ export const protocolHost = (options: { failStorage?: () => boolean } = {}) => {
                   reason: new StorageFault({
                     operation: "test.injected",
                     message: "injected disk failure",
-                    retryable: true,
+                    isRetryable: true,
                   }),
                 }),
               )

@@ -129,7 +129,7 @@ export const consume = Effect.fn("PostgresCdc.consume")(function* (
               new PostgresFault({
                 operation: "stream",
                 message: "A commit message has no end LSN",
-                retryable: true,
+                isRetryable: true,
               }),
             )
           : commit(message.commitEndLsn, Number(message.commitTime)).pipe(

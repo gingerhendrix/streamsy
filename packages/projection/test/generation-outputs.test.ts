@@ -173,7 +173,7 @@ for (const commit of [Commit.transaction, Commit.producer]) {
         expect(yield* Projection.follow(bound).pipe(Stream.runDrain, Effect.flip)).toMatchObject({
           phase,
           reason: { _tag: "OutputRejected" },
-          retryable: false,
+          isRetryable: false,
         });
         expect((yield* commit.load(bound)).record).toEqual(Option.none());
         expect((yield* target.collect(address)).items).toEqual([3, 5]);
@@ -215,7 +215,7 @@ for (const commit of [Commit.transaction, Commit.producer]) {
         expect(yield* Projection.run(bound).pipe(Effect.flip)).toMatchObject({
           phase: commit === Commit.transaction ? "process" : "pin",
           reason: { _tag: "OutputRejected" },
-          retryable: false,
+          isRetryable: false,
         });
         expect((yield* commit.load(bound)).record).toEqual(Option.none());
 
@@ -398,7 +398,7 @@ layer(host)((it) => {
                     reason: new StorageFault({
                       operation: "test",
                       message: "failed settle",
-                      retryable: true,
+                      isRetryable: true,
                     }),
                   }),
                 )
@@ -426,7 +426,7 @@ layer(host)((it) => {
 
       const failedPin = new ProjectionFault({
         phase: "pin",
-        reason: new StorageFault({ operation: "test", message: "failed pin", retryable: true }),
+        reason: new StorageFault({ operation: "test", message: "failed pin", isRetryable: true }),
       });
 
       expect(
@@ -471,7 +471,7 @@ layer(host)((it) => {
       expect(yield* Projection.run(bound).pipe(Effect.flip)).toMatchObject({
         phase: "pin",
         reason: { _tag: "OutputRejected" },
-        retryable: false,
+        isRetryable: false,
       });
       expect((yield* target.collect(address)).items).toEqual([100]);
     }),

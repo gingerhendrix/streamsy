@@ -7,7 +7,7 @@ for (const status of [400, 429, 500, 503]) {
     const fault = unexpectedWith("read", status, " busy ");
     expect(fault.status).toBe(status);
     expect(fault.message).toBe(`Unexpected HTTP ${status}: busy`);
-    expect(fault.retryable).toBe(status !== 400);
+    expect(fault.isRetryable).toBe(status !== 400);
     expect(unexpectedWith("read", status, " ").message).toBe(`Unexpected HTTP ${status}`);
   });
 }
@@ -15,6 +15,6 @@ for (const status of [400, 429, 500, 503]) {
 test("request faults omit an absent status and pass the public guard", () => {
   const fault = failure("read", "request", "offline");
   expect(isStreamsFault(fault)).toBe(true);
-  expect(fault.retryable).toBe(true);
+  expect(fault.isRetryable).toBe(true);
   expect(fault).not.toHaveProperty("status");
 });

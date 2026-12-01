@@ -60,7 +60,7 @@ const declaration = Projection.process({
         return yield* new StorageFault({
           operation: "test.storage",
           message: "offline",
-          retryable: true,
+          isRetryable: true,
         });
 
       return undefined;

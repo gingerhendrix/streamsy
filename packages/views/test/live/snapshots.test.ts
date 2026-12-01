@@ -230,7 +230,7 @@ it.live("reports missing input history and ends normally when a known input is r
         const live = yield* liveOrders.at(params);
         expect(yield* live.caughtUp.pipe(Effect.flip)).toMatchObject({
           reason: { _tag: "HistoryUnavailable" },
-          retryable: false,
+          isRetryable: false,
         });
         expect(yield* live.snapshot).toEqual({
           rows: { orders: [] },
@@ -242,7 +242,7 @@ it.live("reports missing input history and ends normally when a known input is r
       }),
     );
 
-    expect(missing).toMatchObject({ reason: { _tag: "HistoryUnavailable" }, retryable: false });
+    expect(missing).toMatchObject({ reason: { _tag: "HistoryUnavailable" }, isRetryable: false });
     yield* createShop;
     const { offset } = yield* putOrder(1);
     const live = yield* liveOrders.at(params);
@@ -268,7 +268,7 @@ it.live("retries a read and keeps an unchanged view's row array when the offset 
     const fault = new StorageFault({
       operation: "read",
       message: "retry one read",
-      retryable: true,
+      isRetryable: true,
     });
 
     const live = yield* View.live({
@@ -418,7 +418,7 @@ it.live(
       const fault = new StorageFault({
         operation: "read",
         message: "fail after the last successful snapshot",
-        retryable: false,
+        isRetryable: false,
       });
 
       const live = yield* liveOrders.at(params).pipe(

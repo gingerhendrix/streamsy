@@ -38,7 +38,7 @@ layer(BunServices.layer)((it) => {
                           reason: new StorageFault({
                             operation: "test.injected",
                             message: "crash after append",
-                            retryable: true,
+                            isRetryable: true,
                           }),
                         }),
                       )

@@ -50,7 +50,7 @@ type LogFailure =
   | Schema.SchemaError;
 
 const toUnavailable = (error: LogFailure) =>
-  unavailable(error.message, isStreamsFault(error) && error.retryable, error);
+  unavailable(error.message, isStreamsFault(error) && error.isRetryable, error);
 
 const toFoldError = (
   failure:

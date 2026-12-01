@@ -66,7 +66,7 @@ export const failAtSave = Effect.gen(function* () {
           reason: new StorageFault({
             operation: "test",
             message: "after-handler",
-            retryable: true,
+            isRetryable: true,
           }),
         }),
       ),

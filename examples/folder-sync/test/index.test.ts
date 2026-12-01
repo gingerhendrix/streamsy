@@ -367,7 +367,7 @@ layer(graph, { excludeTestServices: true })((it) => {
                 reason: new StorageFault({
                   operation: "test.injected",
                   message: "injected",
-                  retryable: true,
+                  isRetryable: true,
                 }),
               }),
             ),

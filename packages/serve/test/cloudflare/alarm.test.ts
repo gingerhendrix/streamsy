@@ -203,7 +203,7 @@ layer(
               host = bound;
             }),
           run: Effect.fail(
-            new StorageFault({ operation: "test", message: "offline", retryable: true }),
+            new StorageFault({ operation: "test", message: "offline", isRetryable: true }),
           ),
         },
       ]);
@@ -263,7 +263,7 @@ layer(
           name: "deadline-failure",
           retry: Schedule.exponential("1 hour"),
           next: Effect.fail(
-            new StorageFault({ operation: "test.next", message: "offline", retryable: true }),
+            new StorageFault({ operation: "test.next", message: "offline", isRetryable: true }),
           ),
           bind: (bound) =>
             Effect.sync(() => {
@@ -303,7 +303,7 @@ layer(
         {
           name: "unreadable",
           next: Effect.fail(
-            new StorageFault({ operation: "test.next", message: "offline", retryable: true }),
+            new StorageFault({ operation: "test.next", message: "offline", isRetryable: true }),
           ),
           run: Effect.die("must not run"),
           changed: Effect.sync(() => {

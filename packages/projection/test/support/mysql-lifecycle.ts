@@ -330,8 +330,8 @@ export const registerMysqlLifecycle = () => {
             expect(fault).toMatchObject({
               _tag: "ProjectionFault",
               reason: { _tag: "StorageFault" },
-              retryable: true,
-              cause: { retryable: true, cause: { reason: { cause: { errno: 1213 } } } },
+              isRetryable: true,
+              cause: { isRetryable: true, cause: { reason: { cause: { errno: 1213 } } } },
             });
             yield* Effect.logInfo(
               "MySQL error 1213 reached Projection as a retryable retire failure; first unit succeeded",
@@ -408,7 +408,7 @@ export const registerMysqlLifecycle = () => {
             expect(fault).toMatchObject({
               _tag: "ProjectionFault",
               reason: { _tag: "UnsupportedComposition" },
-              retryable: false,
+              isRetryable: false,
               message: expect.stringContaining("1 legacy hashed keys"),
             });
             expect(yield* snapshot).toEqual(before);
@@ -526,7 +526,7 @@ export const registerMysqlLifecycle = () => {
                 expect(Result.getOrThrow(Cause.findDefect(exit.cause))).toMatchObject({
                   _tag: "StorageFault",
                   operation: "projection.attach",
-                  retryable: false,
+                  isRetryable: false,
                   message: expect.stringContaining("255 characters"),
                 });
             }

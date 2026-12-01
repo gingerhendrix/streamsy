@@ -116,7 +116,7 @@ const commit = Commit.transactionWithCleanup((key) =>
           reason: new StorageFault({
             operation: "test.cleanup",
             message: "Cannot clear the wip index",
-            retryable: cause.isRetryable,
+            isRetryable: cause.isRetryable,
             cause,
           }),
         }),

@@ -123,7 +123,7 @@ baseIt.effect.each(["typed", "defect"])(
             return yield* new StorageFault({
               operation: "fixture.acquire",
               message: "first build fails",
-              retryable: true,
+              isRetryable: true,
             });
 
           return Layer.mergeAll(
@@ -279,7 +279,7 @@ baseIt.effect("a failing next at acquire leaves the object available and arms a 
       Wakeup.make({
         name: "app/broken",
         next: Effect.fail(
-          new StorageFault({ operation: "fixture.next", message: "down", retryable: true }),
+          new StorageFault({ operation: "fixture.next", message: "down", isRetryable: true }),
         ),
         run: Effect.void,
       }),
@@ -297,7 +297,7 @@ baseIt.effect("an alarm whose acquisition fails rejects for platform retry", () 
       layer: Layer.effect(
         AlarmSlot,
         Effect.fail(
-          new StorageFault({ operation: "fixture.acquire", message: "down", retryable: true }),
+          new StorageFault({ operation: "fixture.acquire", message: "down", isRetryable: true }),
         ),
       ).pipe(Layer.merge(MemoryStorage.layerProtocol())),
     });
@@ -475,7 +475,7 @@ baseIt.effect("a failing app next still arms expiry after a PUT with a TTL", () 
             nextCalls += 1;
 
             return Effect.fail(
-              new StorageFault({ operation: "fixture.next", message: "down", retryable: true }),
+              new StorageFault({ operation: "fixture.next", message: "down", isRetryable: true }),
             );
           }),
           run: Effect.void,
@@ -504,7 +504,7 @@ baseIt.effect("a failing next grows its backoff once per floor, not once per req
       Wakeup.make({
         name: "app/broken-next",
         next: Effect.fail(
-          new StorageFault({ operation: "fixture.next", message: "down", retryable: true }),
+          new StorageFault({ operation: "fixture.next", message: "down", isRetryable: true }),
         ),
         run: Effect.void,
       }),

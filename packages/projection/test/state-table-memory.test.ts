@@ -143,7 +143,7 @@ layer(host, { buildPerTest: true })((it) => {
         _tag: "ProjectionFault",
         phase: "process",
         reason: { _tag: "UnsupportedComposition" },
-        retryable: false,
+        isRetryable: false,
       });
       expect(yield* keys).toEqual(["a"]);
     }),

@@ -36,7 +36,7 @@ const workspace = { workspace: "main" };
 const rejected = {
   _tag: "ProjectionFault",
   reason: { _tag: "UnsupportedComposition" },
-  retryable: false,
+  isRetryable: false,
 };
 
 const rows = Effect.gen(function* () {

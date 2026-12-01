@@ -36,7 +36,7 @@ import { snapshotLayer, SnapshotCopy } from "./snapshot.ts";
 export interface Failure {
   /** Epoch milliseconds. */
   readonly at: number;
-  readonly retryable: boolean;
+  readonly isRetryable: boolean;
   readonly tag: PostgresCdcError["_tag"];
   readonly message: string;
 }
@@ -210,7 +210,7 @@ export const pass = Effect.fn("PostgresCdc.pass")(function* (resolved: Resolved,
 
 /** The retry rule. A `PostgresFault` carries its own classification. */
 export const isRetryable = (error: PostgresCdcError) =>
-  Predicate.isTagged(error, "PostgresFault") ? error.retryable : isRetryableFault(error);
+  Predicate.isTagged(error, "PostgresFault") ? error.isRetryable : isRetryableFault(error);
 
 const backoff = Schedule.exponential("200 millis").pipe(
   Schedule.modifyDelay(({ duration }) =>
@@ -222,13 +222,13 @@ const backoff = Schedule.exponential("200 millis").pipe(
 const streamEnded = new PostgresFault({
   operation: "stream",
   message: "The replication stream ended",
-  retryable: true,
+  isRetryable: true,
 });
 
 const failure = Effect.fnUntraced(function* (error: PostgresCdcError) {
   return {
     at: yield* Clock.currentTimeMillis,
-    retryable: isRetryable(error),
+    isRetryable: isRetryable(error),
     tag: error._tag,
     message: error.message,
   } satisfies Failure;
@@ -265,11 +265,11 @@ export const loop = <R>(
 
         yield* sink((status) => ({
           ...status,
-          state: failed.retryable ? "retrying" : "failed",
+          state: failed.isRetryable ? "retrying" : "failed",
           failure: Option.some(failed),
         }));
 
-        if (failed.retryable) yield* Effect.logWarning("PostgresCdc retrying", error);
+        if (failed.isRetryable) yield* Effect.logWarning("PostgresCdc retrying", error);
       }),
     ),
     Effect.retry({ schedule: backoff, while: isRetryable }),

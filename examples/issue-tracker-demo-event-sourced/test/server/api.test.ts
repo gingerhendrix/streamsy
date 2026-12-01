@@ -230,7 +230,7 @@ it.live("an operational failure is logged and answered as 500", () =>
     const fault = new StorageFault({
       operation: "read",
       message: "store busy",
-      retryable: true,
+      isRetryable: true,
     });
 
     const failingTracker = Layer.effect(

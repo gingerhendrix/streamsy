@@ -33,7 +33,7 @@ for (const [code, retryable] of [
 ] as const) {
   it(`SQLSTATE ${code} is ${retryable ? "" : "not "}retried`, () => {
     const fault = postgresFault("connect", serverError(code));
-    expect(fault).toMatchObject({ operation: "connect", retryable });
+    expect(fault).toMatchObject({ operation: "connect", isRetryable: retryable });
     expect(fault.message).toContain(code);
     expect(isRetryable(fault)).toBe(retryable);
   });
@@ -42,27 +42,27 @@ for (const [code, retryable] of [
 it("a socket failure without a SQLSTATE is retried", () => {
   const socket = Object.assign(new Error("write EPIPE"), { code: "EPIPE" });
   expect(findSqlState(socket)).toBeUndefined();
-  expect(postgresFault("stream", socket).retryable).toBe(true);
-  expect(postgresFault("stream", "Connection terminated").retryable).toBe(true);
+  expect(postgresFault("stream", socket).isRetryable).toBe(true);
+  expect(postgresFault("stream", "Connection terminated").isRetryable).toBe(true);
 });
 
 it("the SQLSTATE is found inside wrapping errors", () => {
   const wrapped = { _tag: "SqlError", reason: { cause: serverError("28P01") } };
   expect(findSqlState(wrapped)).toBe("28P01");
-  expect(postgresFault("inspect", wrapped).retryable).toBe(false);
+  expect(postgresFault("inspect", wrapped).isRetryable).toBe(false);
 });
 
 it("a catalog result that does not decode is not retried", () => {
-  expect(malformedResult("inspect", new Error("bad row")).retryable).toBe(false);
+  expect(malformedResult("inspect", new Error("bad row")).isRetryable).toBe(false);
 });
 
 it("core faults follow isRetryableFault and other connector errors are not retried", () => {
   const id = StreamId.make("pg/changes");
   expect(
-    isRetryable(new StorageFault({ operation: "append", message: "busy", retryable: true })),
+    isRetryable(new StorageFault({ operation: "append", message: "busy", isRetryable: true })),
   ).toBe(true);
   expect(
-    isRetryable(new StorageFault({ operation: "append", message: "full", retryable: false })),
+    isRetryable(new StorageFault({ operation: "append", message: "full", isRetryable: false })),
   ).toBe(false);
   expect(isRetryable(new AppendConflict({ id, message: "Sequence conflict" }))).toBe(false);
   expect(isRetryable(new PublicationMismatch({ message: "no" }))).toBe(false);
@@ -107,7 +107,7 @@ it.effect("layer exposes the failed status and await fails with the error", () =
     expect(status).toMatchObject({ state: "failed", generation: Option.none() });
     expect(Option.getOrThrow(status.failure)).toMatchObject({
       tag: "PublicationMismatch",
-      retryable: false,
+      isRetryable: false,
       message: "Publication changes is empty",
     });
   }).pipe(Effect.provide(layerWith(options, services(failingAdmin)).pipe(Layer.provide(storage)))),
@@ -122,7 +122,7 @@ it.live("a retryable failure reports retrying, then the next pass streams", () =
       inspect: Effect.suspend(() =>
         ++attempts === 1
           ? Effect.fail(
-              new PostgresFault({ operation: "inspect", message: "refused", retryable: true }),
+              new PostgresFault({ operation: "inspect", message: "refused", isRetryable: true }),
             )
           : Effect.succeed({ tables: [projects, labels], slot: undefined }),
       ),
@@ -147,7 +147,7 @@ it.live("a retryable failure reports retrying, then the next pass streams", () =
     ]);
     expect(Option.getOrThrow(states[1]!.failure)).toMatchObject({
       tag: "PostgresFault",
-      retryable: true,
+      isRetryable: true,
     });
     expect(states[4]).toMatchObject({
       generation: Option.some(1),
@@ -171,7 +171,11 @@ const broken: MakeServices<Error> = (resolved, data, slots) =>
 it.effect("a run whose services cannot be built fails with a PostgresFault", () =>
   Effect.gen(function* () {
     const error = yield* Effect.flip(runWith(options, broken));
-    expect(error).toMatchObject({ _tag: "PostgresFault", operation: "connect", retryable: false });
+    expect(error).toMatchObject({
+      _tag: "PostgresFault",
+      operation: "connect",
+      isRetryable: false,
+    });
   }).pipe(Effect.provide(storage)),
 );
 
@@ -225,7 +229,7 @@ it.live("a live append conflict with no reason stops the connector without an AC
     expect(status.state).toBe("failed");
     expect(Option.getOrThrow(status.failure)).toMatchObject({
       tag: "AppendConflict",
-      retryable: false,
+      isRetryable: false,
     });
     expect(yield* Queue.size(feed.acknowledgements)).toBe(0);
   }).pipe(Effect.scoped, Effect.provide(storage)),

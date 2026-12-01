@@ -47,7 +47,7 @@ const binding = (workspace: string) => {
   return { params, rev, epoch, numberId: Numbers.at(rev).id, acceptedId: Accepted.at(epoch).id };
 };
 
-const retired = { phase: "load", reason: { _tag: "RetiredGeneration" }, retryable: false };
+const retired = { phase: "load", reason: { _tag: "RetiredGeneration" }, isRetryable: false };
 
 const missing = { _tag: "StreamNotFound" };
 
@@ -96,7 +96,7 @@ layer(host)((it) => {
         reason: new StorageFault({
           operation: "test",
           message: "forget cleanup failed",
-          retryable: true,
+          isRetryable: true,
         }),
       });
 
@@ -137,7 +137,7 @@ layer(host)((it) => {
         reason: new StorageFault({
           operation: "test",
           message: "retire cleanup failed",
-          retryable: true,
+          isRetryable: true,
         }),
       });
 
@@ -331,7 +331,7 @@ layer(host)((it) => {
             }),
             Effect.flip,
           ),
-        ).toMatchObject({ phase: "checkpoint", reason: { _tag: "StreamBusy" }, retryable: true });
+        ).toMatchObject({ phase: "checkpoint", reason: { _tag: "StreamBusy" }, isRetryable: true });
         expect((yield* accepted.collect(epoch)).items).toHaveLength(1);
 
         if (commit === Commit.transaction) {

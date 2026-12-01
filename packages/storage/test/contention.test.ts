@@ -217,7 +217,7 @@ test("public Bun acquisition bounds preflight and WAL preparation contention", a
 
   if (Exit.isFailure(preflightExhausted.exit)) {
     const error = Option.getOrThrow(Cause.findErrorOption(preflightExhausted.exit.cause));
-    expect(error).toMatchObject({ _tag: "StorageFault", retryable: true });
+    expect(error).toMatchObject({ _tag: "StorageFault", isRetryable: true });
   }
 
   const walProgress = `${scratch}/contention-public-wal-progress-${process.pid}-${crypto.randomUUID()}.sqlite`;
@@ -235,7 +235,7 @@ test("public Bun acquisition bounds preflight and WAL preparation contention", a
 
   if (Exit.isFailure(exhaustedWal.exit)) {
     const error = Option.getOrThrow(Cause.findErrorOption(exhaustedWal.exit.cause));
-    expect(error).toMatchObject({ _tag: "StorageFault", retryable: true });
+    expect(error).toMatchObject({ _tag: "StorageFault", isRetryable: true });
   }
 
   expect(streamsyTables(walExhaustion)).toEqual([]);
@@ -321,7 +321,7 @@ test("owned retries yield, progress after release, exhaust exactly, and preserve
 
         if (Exit.isFailure(exhausted)) {
           const error = Option.getOrThrow(Cause.findErrorOption(exhausted.cause));
-          expect(error).toMatchObject({ _tag: "StorageFault", retryable: true });
+          expect(error).toMatchObject({ _tag: "StorageFault", isRetryable: true });
         }
 
         expect(Option.isNone(yield* storage.record(StreamId.make("exhausted")))).toBe(true);
@@ -340,7 +340,7 @@ test("owned retries yield, progress after release, exhaust exactly, and preserve
 
         if (Exit.isFailure(permanent)) {
           const error = Option.getOrThrow(Cause.findErrorOption(permanent.cause));
-          expect(error).toMatchObject({ _tag: "StorageFault", retryable: false });
+          expect(error).toMatchObject({ _tag: "StorageFault", isRetryable: false });
         }
 
         yield* sql.unsafe("DROP TRIGGER reject_batch_c");
@@ -410,7 +410,7 @@ test("migration acquisition retries are bounded and never expose partial schema"
 
   if (Exit.isFailure(exhausted)) {
     const error = Option.getOrThrow(Cause.findErrorOption(exhausted.cause));
-    expect(error).toMatchObject({ _tag: "StorageFault", retryable: true });
+    expect(error).toMatchObject({ _tag: "StorageFault", isRetryable: true });
   }
 
   await held.exited;

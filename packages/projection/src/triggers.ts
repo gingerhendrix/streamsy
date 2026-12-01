@@ -142,7 +142,7 @@ export const triggersOf = <B>(
                 (cause) =>
                   new StorageFault({
                     operation: "projection.trigger.cursor",
-                    retryable: false,
+                    isRetryable: false,
                     message: `Invalid trigger cursor for ${projection}`,
                     cause,
                   }),
@@ -307,7 +307,7 @@ export const triggersOf = <B>(
                           Effect.fail(
                             new StorageFault({
                               operation: "projection.triggers.remote",
-                              retryable: true,
+                              isRetryable: true,
                               message: `Cannot read remote trigger ${id}`,
                               cause,
                             }),
@@ -316,7 +316,7 @@ export const triggersOf = <B>(
                           Effect.fail(
                             new StorageFault({
                               operation: "projection.triggers.remote",
-                              retryable: true,
+                              isRetryable: true,
                               message: `Cannot read remote trigger ${id}`,
                               cause,
                             }),

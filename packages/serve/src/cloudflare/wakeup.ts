@@ -139,7 +139,7 @@ export const expiry: Wakeup<Storage> = Wakeup.make({
 });
 
 const deadlineRetryable = (cause: Cause.Cause<StorageFault>) =>
-  !Array.some(cause.reasons, (reason) => Cause.isFailReason(reason) && !reason.error.retryable);
+  !Array.some(cause.reasons, (reason) => Cause.isFailReason(reason) && !reason.error.isRetryable);
 
 /** Internal object owner. Its context closes over the same services as fetch. */
 export const makeWakeups = <R>(

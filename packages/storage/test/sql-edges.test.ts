@@ -41,7 +41,7 @@ const corruptRow = <A, E>(exit: Exit.Exit<A, E>): boolean =>
   Exit.isFailure(exit) &&
   Option.exists(
     Cause.findErrorOption(exit.cause),
-    (error) => Schema.is(StorageFault)(error) && !error.retryable,
+    (error) => Schema.is(StorageFault)(error) && !error.isRetryable,
   );
 
 interface FixtureLifecycle {
@@ -270,7 +270,7 @@ test("stream ids longer than 512 characters fail before any insert", async () =>
 
         return {
           fault: Predicate.isTagged(tooLong, "StorageFault")
-            ? { operation: tooLong.operation, retryable: tooLong.retryable }
+            ? { operation: tooLong.operation, isRetryable: tooLong.isRetryable }
             : tooLong,
           count: rows[0]?.count,
         };
@@ -279,7 +279,7 @@ test("stream ids longer than 512 characters fail before any insert", async () =>
   );
 
   expect(result).toEqual({
-    fault: { operation: "mutate.stream-id", retryable: false },
+    fault: { operation: "mutate.stream-id", isRetryable: false },
     count: 2,
   });
 });
@@ -325,7 +325,7 @@ test("producer ids longer than 255 characters fail before any write", async () =
 
         return {
           fault: Predicate.isTagged(tooLong, "StorageFault")
-            ? { operation: tooLong.operation, retryable: tooLong.retryable }
+            ? { operation: tooLong.operation, isRetryable: tooLong.isRetryable }
             : tooLong,
           before: [producers[0]?.count, messages[0]?.count],
           after: Option.getOrThrow(yield* storage.record(StreamId.make("producers"))).currentOffset,
@@ -335,7 +335,7 @@ test("producer ids longer than 255 characters fail before any write", async () =
   );
 
   expect(result).toEqual({
-    fault: { operation: "mutate.producer-id", retryable: false },
+    fault: { operation: "mutate.producer-id", isRetryable: false },
     before: [0, 0],
     after: StreamsyOffset.make("0000000000000001_0000000000000000"),
   });

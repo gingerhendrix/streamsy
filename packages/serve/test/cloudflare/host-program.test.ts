@@ -21,7 +21,7 @@ const failingStorage = Storage.of({
           new StorageFault({
             operation: "test.nextExpiry",
             message: "test failure",
-            retryable: true,
+            isRetryable: true,
           }),
         )
       : Effect.succeedNone,

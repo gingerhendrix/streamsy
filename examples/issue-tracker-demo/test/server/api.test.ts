@@ -258,7 +258,7 @@ baseIt.live("an operational failure is logged and answered as 500", () =>
       const fault = new StorageFault({
         operation: "read",
         message: "store busy",
-        retryable: true,
+        isRetryable: true,
       });
 
       const failingTracker = Layer.effect(
@@ -312,7 +312,7 @@ baseIt.live("a typed workspace create failure answers 500", () =>
       const fault = new StorageFault({
         operation: "create",
         message: "store busy",
-        retryable: true,
+        isRetryable: true,
       });
 
       const failingTracker = Layer.effect(

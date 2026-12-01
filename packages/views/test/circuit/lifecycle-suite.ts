@@ -483,7 +483,7 @@ export function registerLifecycle(fixture: Fixture) {
       expect(yield* Projection.run(old).pipe(Effect.flip)).toMatchObject({
         phase: "load",
         reason: { _tag: "RetiredGeneration" },
-        retryable: false,
+        isRetryable: false,
       });
       expect(yield* retire).toEqual({
         record: "already-retired",
@@ -532,7 +532,7 @@ export function registerLifecycle(fixture: Fixture) {
         expect(yield* Projection.run(binding).pipe(Effect.flip)).toMatchObject({
           phase: "process",
           reason: { _tag: "OutputRejected" },
-          retryable: false,
+          isRetryable: false,
         });
         yield* keepNeighbor;
         expect((yield* Projection.read(binding)).offsets).toEqual({ [Shop.key]: ZERO_OFFSET });

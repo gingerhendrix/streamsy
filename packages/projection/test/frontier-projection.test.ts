@@ -181,7 +181,7 @@ const failSettle = <A, E, R>(body: Effect.Effect<A, E, R>) =>
                   reason: new StorageFault({
                     operation: "test",
                     message: "after the wake append",
-                    retryable: true,
+                    isRetryable: true,
                   }),
                 }),
               )
@@ -337,7 +337,7 @@ for (const appended of [false, true]) {
                         new StorageFault({
                           operation: "append",
                           message: "before append",
-                          retryable: true,
+                          isRetryable: true,
                         }),
                       ),
                   },

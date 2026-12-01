@@ -3,4 +3,4 @@ import { StorageFault } from "@streamsy/core";
 
 /** Preserve SQL retryability at the runner's storage boundary. */
 export const storageFault = (operation: string) => (cause: SqlError.SqlError) =>
-  new StorageFault({ operation, message: cause.message, retryable: cause.isRetryable, cause });
+  new StorageFault({ operation, message: cause.message, isRetryable: cause.isRetryable, cause });

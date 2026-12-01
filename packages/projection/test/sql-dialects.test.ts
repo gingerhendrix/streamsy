@@ -132,7 +132,7 @@ const failingCheckpoints = Effect.map(CheckpointStore, (owner) =>
       Effect.fail(
         new ProjectionFault({
           phase: "checkpoint",
-          reason: new StorageFault({ operation: "test", message: "forced", retryable: true }),
+          reason: new StorageFault({ operation: "test", message: "forced", isRetryable: true }),
         }),
       ),
   }),
@@ -596,7 +596,7 @@ test.skipIf(sqlDialects.pg.url === undefined)(
           ).toMatchObject({
             phase: "checkpoint",
             reason: { _tag: "TokenConflict" },
-            retryable: true,
+            isRetryable: true,
           });
           expect((yield* store.load(binding)).token).toBe("1");
           const id = RoutedResult.at({ shard: binding.id, generation: 1 }).id;

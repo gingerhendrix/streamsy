@@ -109,7 +109,7 @@ for (const backend of ["second SQL client", "memory on a SQL owner"] as const) {
             cause: { _tag: "ViewFault", message, [NonRetryable]: true },
           },
           message,
-          retryable: false,
+          isRetryable: false,
         });
         expect(yield* store.load(layoutBinding)).toEqual(saved);
         expect(yield* layoutOutput).toEqual(output);

@@ -101,7 +101,7 @@ export const createSlotCommand = (resolved: Pick<Resolved, "slot" | "failover">)
     : `CREATE_REPLICATION_SLOT ${quoteIdentifier(resolved.slot)} LOGICAL pgoutput EXPORT_SNAPSHOT`;
 
 const ended = (message: string) =>
-  new PostgresFault({ operation: "stream", message, retryable: true });
+  new PostgresFault({ operation: "stream", message, isRetryable: true });
 
 export const makeFeed = (resolved: Resolved) =>
   ReplicationFeed.of({
@@ -197,7 +197,7 @@ export const makeFeed = (resolved: Resolved) =>
                   new PostgresFault({
                     operation: "acknowledge",
                     message: "The replication connection stopped before the acknowledgement",
-                    retryable: true,
+                    isRetryable: true,
                   }),
                 ),
           ),

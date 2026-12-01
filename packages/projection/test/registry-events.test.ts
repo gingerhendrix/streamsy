@@ -156,7 +156,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         attempts: mark.attempts,
         dueAt: Option.some(mark.dueAt),
         stopped: false,
-        failure: { ...Option.getOrThrow(mark.failure), retryable: true },
+        failure: { ...Option.getOrThrow(mark.failure), isRetryable: true },
       });
       expect(mark).toMatchObject({ attempts: 4, dueAt: 8_000 });
     }),
@@ -478,7 +478,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
 
       const fault = new ProjectionFault({
         phase: "load",
-        reason: new StorageFault({ operation: "test", message: "offline", retryable: true }),
+        reason: new StorageFault({ operation: "test", message: "offline", isRetryable: true }),
       });
 
       const broken = { ...binding, commit: { ...binding.commit, load: () => Effect.fail(fault) } };

@@ -38,7 +38,7 @@ const fault = (operation: string) => (error: SqlError.SqlError) =>
   new StorageFault({
     operation: `marks.${operation}`,
     message: error.message,
-    retryable: error.isRetryable,
+    isRetryable: error.isRetryable,
     cause: error,
   });
 

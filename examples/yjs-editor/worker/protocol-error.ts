@@ -17,12 +17,12 @@ export const protocolErrorResponse = ({ code, message, status }: YjsProtocolErro
 /** A tagged failure. Streamsy faults also say whether a retry can succeed. */
 interface Failure {
   readonly _tag: string;
-  readonly retryable?: boolean;
+  readonly isRetryable?: boolean;
 }
 
 /** A retryable fault is a `503`; any other unexpected failure is a `500`. */
-export const unexpected = ({ retryable }: Failure) =>
-  retryable === true
+export const unexpected = ({ isRetryable }: Failure) =>
+  isRetryable === true
     ? new YjsProtocolError({
         code: "INTERNAL_ERROR",
         message: "Document unavailable; retry",

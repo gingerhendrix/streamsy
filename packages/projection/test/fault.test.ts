@@ -32,16 +32,16 @@ import { storageFault } from "../src/storage-fault.ts";
 test("ProjectionFault takes its retry flag from a core reason", () => {
   const reasons = [
     {
-      reason: new StorageFault({ operation: "load", message: "busy", retryable: true }),
-      retryable: true,
+      reason: new StorageFault({ operation: "load", message: "busy", isRetryable: true }),
+      isRetryable: true,
     },
     {
-      reason: new StorageFault({ operation: "load", message: "closed", retryable: false }),
-      retryable: false,
+      reason: new StorageFault({ operation: "load", message: "closed", isRetryable: false }),
+      isRetryable: false,
     },
     {
       reason: new TransportFault({ operation: "read", reason: "request", message: "offline" }),
-      retryable: true,
+      isRetryable: true,
     },
     {
       reason: new TransportFault({
@@ -49,20 +49,20 @@ test("ProjectionFault takes its retry flag from a core reason", () => {
         reason: "configuration",
         message: "bad URL",
       }),
-      retryable: false,
+      isRetryable: false,
     },
-    { reason: new StreamBusy({ id: StreamId.make("out") }), retryable: true },
-    { reason: new DecodeFault({ message: "bad" }), retryable: false },
-    { reason: new EncodeFault({ message: "bad" }), retryable: false },
+    { reason: new StreamBusy({ id: StreamId.make("out") }), isRetryable: true },
+    { reason: new DecodeFault({ message: "bad" }), isRetryable: false },
+    { reason: new EncodeFault({ message: "bad" }), isRetryable: false },
     {
       reason: new InvalidStreamParams({ stream: "s/:id", parameter: "id", message: "bad" }),
-      retryable: false,
+      isRetryable: false,
     },
   ];
 
-  for (const { reason, retryable } of reasons) {
+  for (const { reason, isRetryable: retryable } of reasons) {
     const fault = new ProjectionFault({ phase: "load", reason });
-    expect(fault.retryable).toBe(retryable);
+    expect(fault.isRetryable).toBe(retryable);
     expect(fault.message).toBe(reason.message);
     expect(fault.cause).toBe(reason);
   }
@@ -75,8 +75,8 @@ const sql = (reason: SqlError.SqlErrorReason) =>
   });
 
 test("a SQL failure keeps the SQL retry flag", () => {
-  expect(sql(new SqlError.ConnectionError({ cause: new Error("down") })).retryable).toBe(true);
-  expect(sql(new SqlError.ConstraintError({ cause: new Error("unique") })).retryable).toBe(false);
+  expect(sql(new SqlError.ConnectionError({ cause: new Error("down") })).isRetryable).toBe(true);
+  expect(sql(new SqlError.ConstraintError({ cause: new Error("unique") })).isRetryable).toBe(false);
 });
 
 for (const [reason, retryable] of [
@@ -93,7 +93,7 @@ for (const [reason, retryable] of [
   [new UnsupportedComposition({ message: "failed" }), false],
 ] as const) {
   test(`ProjectionFault classifies ${reason._tag}`, () => {
-    expect(new ProjectionFault({ phase: "load", reason }).retryable).toBe(retryable);
+    expect(new ProjectionFault({ phase: "load", reason }).isRetryable).toBe(retryable);
     expect(reason.isRetryable).toBe(retryable);
   });
 }
@@ -115,5 +115,5 @@ test("typed handler errors opt out with the marker and ordinary errors keep retr
   const marked = { _tag: "Rejected", [NonRetryable]: true };
   expect(canRetry(Cause.fail(marked))).toBe(false);
   expect(canRetry(Cause.die(marked))).toBe(true);
-  expect(canRetry(Cause.fail({ _tag: "Existing", retryable: false }))).toBe(true);
+  expect(canRetry(Cause.fail({ _tag: "Existing", isRetryable: false }))).toBe(true);
 });

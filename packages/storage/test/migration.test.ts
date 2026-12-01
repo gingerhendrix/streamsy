@@ -68,7 +68,7 @@ test("public Bun acquisition preserves explicit create and readonly open modes",
     if (Exit.isSuccess(exit)) throw new Error("Expected missing-file acquisition to fail");
     expect(Option.getOrThrow(Cause.findErrorOption(exit.cause))).toMatchObject({
       _tag: "StorageFault",
-      retryable: false,
+      isRetryable: false,
     });
     expect(await Bun.file(missing).exists()).toBe(false);
   };
@@ -210,7 +210,7 @@ test("an injected migration failure rolls back schema and version rows", async (
               new StorageFault({
                 operation: "migration.injected",
                 message: "injected",
-                retryable: false,
+                isRetryable: false,
               }),
             )
           : Effect.void,

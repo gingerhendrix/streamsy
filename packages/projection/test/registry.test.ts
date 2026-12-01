@@ -464,7 +464,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
           const fault = new StorageFault({
             operation: "marks.summary",
             message: "offline",
-            retryable: true,
+            isRetryable: true,
           });
 
           const source = yield* Source;

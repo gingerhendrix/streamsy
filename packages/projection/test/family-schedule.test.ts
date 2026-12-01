@@ -472,7 +472,7 @@ const it = {
                       ? Effect.fail(
                           new StorageFault({
                             operation: "test.rescan",
-                            retryable: true,
+                            isRetryable: true,
                             message: "rollback",
                           }),
                         )

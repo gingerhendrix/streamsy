@@ -794,7 +794,7 @@ for (const explicit of [false, true]) {
 }
 
 for (const cause of [
-  new StorageFault({ operation: "read", message: "store closed", retryable: false }),
+  new StorageFault({ operation: "read", message: "store closed", isRetryable: false }),
   new TransportFault({ operation: "read", reason: "configuration", message: "bad URL" }),
 ]) {
   test(`follow stops on a storage failure with a non-retryable ${cause.name} cause`, () =>
@@ -819,7 +819,7 @@ for (const cause of [
         expect(failure).toMatchObject({
           reason: cause,
           cause,
-          retryable: false,
+          isRetryable: false,
         });
         expect(reads).toBe(1);
       }),
