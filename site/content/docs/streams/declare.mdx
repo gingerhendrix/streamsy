@@ -128,7 +128,7 @@ Singleton and parameterized classes expose different binding APIs, and the compi
 | Class address      | `Notes.singleton` (cached)       | `Blobs.at(params)`, `Blobs.resolve(params)` |
 | Service (`yield*`) | [Stream handle](#stream-handles) | `StreamFamily` with `at(params)`            |
 
-Higher-level declarations follow the same convention: parameterless [projections](/docs/projections/define), [State tables](/docs/projections/state-table), [View circuits](/docs/views/declare-and-run), and [`View.live` readers](/docs/sync/live) expose a cached `.singleton` property instead of `.at(params)`, and [`@streamsy/sync`](/docs/sync/engine) transactions bind singleton State streams with `tx.at(State)`.
+Higher-level declarations follow the same convention: parameterless [projections](/docs/projections/define), [State tables](/docs/projections/state-table), and [View circuits](/docs/views/declare-and-run) expose a cached `.singleton` property instead of `.at(params)`, and [`@streamsy/sync`](/docs/sync/engine) transactions bind singleton State streams with `tx.at(State)`. A parameterless [`View.live`](/docs/sync/live) declaration (`LiveReaders`) also omits `params`, and opens a reader with `open()` instead of `open(params)` because each run starts a new reader.
 
 Because TypeScript inspects the template's literal type to choose between `singleton` and `at`, pass the template inline or annotate variables `as const`. Interpolated template literals such as `` `pg/${publication}` `` widen to `string` unless marked `as const` (and `:name` segments must stay in the literal parts). For runtime-only IDs, use [`Streamsy.custom`](/docs/streams/custom).
 

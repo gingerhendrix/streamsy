@@ -5,7 +5,7 @@ description: Follow Durable State streams in Effect or Foldkit and read consiste
 
 Use `View.live` to maintain named [Views](/docs/views) relations directly in memory and read their committed rows together. Unlike `View.circuit`, `View.live` writes no output State streams, needs no `Projection.perGeneration` or `generation` tracking, and creates its own private memory host for operator state and checkpoints.
 
-Provide the input State services (for example, over HTTP with [`RemoteStreams.layer`](/docs/servers/remote)), open the reader in an Effect scope outside any transaction, and pass your binding parameters to `at(params)`.
+Provide the input State services (for example, over HTTP with [`RemoteStreams.layer`](/docs/servers/remote)), and open a reader in an Effect scope outside any transaction by calling `open(params)` (or `open()` without parameters) on the `LiveReaders` declaration returned by `View.live`.
 
 ## Install
 
