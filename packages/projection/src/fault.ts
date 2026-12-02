@@ -152,6 +152,20 @@ export class UnsupportedComposition extends Schema.TaggedError<UnsupportedCompos
   }
 }
 
+/**
+ * A process handler returned `wakeAt` with a time that is not a non-negative safe integer in epoch
+ * milliseconds. `wakeAt` holds the value. Not retryable: the same data gives the same time again.
+ */
+export class InvalidWakeTime extends Schema.TaggedError<InvalidWakeTime>()("InvalidWakeTime", {
+  ...reasonFields,
+  // oxlint-disable-next-line effecttsgo/schema-number -- The reason reports NaN and infinite times as the handler returned them.
+  wakeAt: Schema.Number,
+}) {
+  get isRetryable(): boolean {
+    return false;
+  }
+}
+
 /** Why a projection pass failed. Core errors are used directly where they say it. */
 export const ProjectionFaultReason = Schema.Union([
   TokenConflict,
@@ -166,6 +180,7 @@ export const ProjectionFaultReason = Schema.Union([
   InvalidSource,
   OutputRejected,
   UnsupportedComposition,
+  InvalidWakeTime,
   StorageFault,
   TransportFault,
   StreamBusy,
@@ -190,6 +205,7 @@ export const ProjectionFaultReasonTag = Schema.Literals([
   "InvalidSource",
   "OutputRejected",
   "UnsupportedComposition",
+  "InvalidWakeTime",
   "StorageFault",
   "TransportFault",
   "StreamBusy",
@@ -232,6 +248,7 @@ const reasonRetryable = (reason: ProjectionFaultReason): boolean =>
     InvalidSource: (fault) => fault.isRetryable,
     OutputRejected: (fault) => fault.isRetryable,
     UnsupportedComposition: (fault) => fault.isRetryable,
+    InvalidWakeTime: (fault) => fault.isRetryable,
   });
 
 /**
@@ -265,6 +282,16 @@ const passesThrough = Schema.is(
  */
 export const outputReason = (message: string, cause: Error): ProjectionFaultReason =>
   isStreamsFault(cause) || passesThrough(cause) ? cause : new OutputRejected({ message, cause });
+
+/** Whether a wake time is a non-negative safe integer in epoch milliseconds. */
+export const isValidWakeTime = (time: number): boolean => Number.isSafeInteger(time) && time >= 0;
+
+/** The reason for a wake time that is not a non-negative safe integer in epoch milliseconds. */
+export const invalidWakeTime = (wakeAt: number): InvalidWakeTime =>
+  new InvalidWakeTime({
+    wakeAt,
+    message: `wakeAt must be a non-negative safe integer in epoch milliseconds, got ${wakeAt}`,
+  });
 
 /** The reason for an input stream that has no record. */
 export const inputNotFound = (stream: string, cause: unknown): InputNotFound =>

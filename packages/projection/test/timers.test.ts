@@ -9,6 +9,7 @@ import {
   CheckpointStore,
   Commit,
   Projection,
+  InvalidWakeTime,
   ProjectionFault,
   type Unit,
 } from "@streamsy/projection";
@@ -33,6 +34,18 @@ const seed = Effect.gen(function* () {
 });
 
 const memory = memoryHost();
+
+const invalidTimes = [-1, 0.5, NaN, Infinity, -Infinity, Number.MAX_SAFE_INTEGER + 1];
+
+/** The failure of a pass whose handler returned `wakeAt(time)`. */
+const invalidWake = (time: number) =>
+  new ProjectionFault({
+    phase: "process",
+    reason: new InvalidWakeTime({
+      wakeAt: time,
+      message: `wakeAt must be a non-negative safe integer in epoch milliseconds, got ${time}`,
+    }),
+  });
 
 const sqlite = layerSqlite();
 
@@ -275,6 +288,40 @@ layer(Protocol.bind(memory, Streamsy.group(Input)).pipe(Layer.provideMerge(memor
   );
 });
 
+layer(Protocol.bind(memory, Streamsy.group(Input)).pipe(Layer.provideMerge(memory)))((it) => {
+  it.effect("an invalid wake time fails the pass with InvalidWakeTime and commits nothing", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      let time = -1;
+
+      const timer = Projection.process({
+        ...definition,
+        id: "invalid-wake",
+        commit: Commit.atLeastOnce,
+        process: () => Effect.sync(() => Projection.wakeAt(time)),
+      }).singleton;
+
+      const store = yield* CheckpointStore;
+
+      for (const invalid of invalidTimes) {
+        time = invalid;
+        const result = yield* Effect.result(Projection.run(timer));
+        expect(result).toMatchObject({ _tag: "Failure", failure: invalidWake(invalid) });
+        expect(result._tag === "Failure" && result.failure.isRetryable).toBe(false);
+        // At-least-once pins the unit before the handler runs, as for any handler failure.
+        // The checkpoint does not advance and records no wake.
+        const record = Option.getOrThrow((yield* store.load(timer)).record);
+        expect(record.inputs).toEqual({ input: record.pending?.ranges.input?.from });
+        expect(record).not.toHaveProperty("wakeAt");
+      }
+
+      time = 100;
+      const valid = yield* Projection.run(timer);
+      expect(valid).toMatchObject({ units: 1, items: 1, wakeAt: Option.some(100) });
+    }),
+  );
+});
+
 layer(Protocol.bind(sqlite, Streamsy.group(Input, Accepted)).pipe(Layer.provideMerge(sqlite)))(
   (it) => {
     it.effect("a failed transactional checkpoint rolls back SQL and keeps the old wake", () =>
@@ -323,6 +370,47 @@ layer(Protocol.bind(sqlite, Streamsy.group(Input, Accepted)).pipe(Layer.provideM
       }),
     );
 
+    it.effect("an invalid wake time rolls back a transaction and writes no frontier row", () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql.unsafe("CREATE TABLE wake_effects (n INTEGER NOT NULL)");
+        const accepted = yield* Accepted;
+        yield* accepted.create();
+        const before = yield* accepted.head();
+        let time = -1;
+
+        const timer = Projection.process({
+          ...definition,
+          id: "invalid-wake-transaction",
+          commit: Commit.transaction,
+          frontier: Accepted,
+          process: () =>
+            Effect.gen(function* () {
+              const client = yield* SqlClient.SqlClient;
+              yield* client`INSERT INTO wake_effects (n) VALUES (1)`;
+
+              return Projection.wakeAt(time);
+            }),
+        }).singleton;
+
+        const store = yield* CheckpointStore;
+
+        for (const invalid of [-1, NaN]) {
+          time = invalid;
+          const result = yield* Effect.result(Projection.run(timer));
+          expect(result).toMatchObject({ _tag: "Failure", failure: invalidWake(invalid) });
+          expect(yield* sql.unsafe("SELECT * FROM wake_effects")).toEqual([]);
+          expect(yield* accepted.head()).toEqual(before);
+          expect(Option.isNone((yield* store.load(timer)).record)).toBe(true);
+        }
+
+        time = 100;
+        expect((yield* Projection.run(timer)).wakeAt).toEqual(Option.some(100));
+        expect(yield* sql.unsafe("SELECT * FROM wake_effects")).toEqual([{ n: 1 }]);
+      }),
+    );
+
     it.effect(
       "a frontier stream gets no row for a due unit and retains a returned wake request",
       () =>
@@ -351,13 +439,11 @@ layer(Protocol.bind(sqlite, Streamsy.group(Input, Accepted)).pipe(Layer.provideM
   },
 );
 
-test("wakeAt validates epoch milliseconds and converts DateTime", () => {
+test("wakeAt converts DateTime and keeps an invalid time without throwing", () => {
   expect(Projection.wakeAt(0).wakeAt).toBe(0);
   expect(Projection.wakeAt(DateTime.makeUnsafe(1000)).wakeAt).toBe(1000);
 
-  for (const invalid of [-1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
-    expect(() => Projection.wakeAt(invalid)).toThrow(RangeError);
-  }
+  for (const invalid of invalidTimes) expect(Projection.wakeAt(invalid).wakeAt).toBe(invalid);
 });
 
 test("non-timer unit keys retain their stored encoding", () => {

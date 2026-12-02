@@ -309,6 +309,51 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
       );
     }
 
+    it.effect(`an invalid wake time stops the binding as InvalidWakeTime (alarm=${alarm})`, () =>
+      Effect.gen(function* () {
+        let calls = 0;
+
+        const declaration = Projection.process({
+          id: `invalid-wake-${alarm}`,
+          params: { id: Schema.FiniteFromString },
+          inputs: { source: NumericSource },
+          commit: Commit.atLeastOnce,
+          process: () =>
+            Effect.sync(() => {
+              calls += 1;
+
+              return Projection.wakeAt(-1);
+            }),
+        });
+
+        const source = yield* NumericSource;
+        yield* source.at({ id: 7 }).create();
+        yield* source.at({ id: 7 }).append(["one"]);
+        const marks = yield* currentMarks;
+        const wakeup = alarm ? yield* ProjectionWakeup.attach(declaration) : undefined;
+
+        if (!alarm) yield* Layer.build(Projection.attach(declaration, { durable: true }));
+        const registry = yield* Projection.Registry;
+        yield* registry.schedule(declaration.at({ id: 7 }));
+
+        if (wakeup) yield* wakeup.run;
+
+        const [row] = yield* eventually(
+          registry.failed(declaration),
+          (rows) => rows[0]?.stopped === true,
+        );
+
+        expect(row).toMatchObject({
+          stopped: true,
+          attempts: 1,
+          dueAt: Option.none(),
+          failure: { value: { isRetryable: false, reason: Option.some("InvalidWakeTime") } },
+        });
+        expect(calls).toBe(1);
+        expect((yield* marks.summary(declaration.id, 0)).stopped).toBe(1);
+      }),
+    );
+
     it.effect(`a finite binding schedule exhausts without maxAttempts (alarm=${alarm})`, () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(0);

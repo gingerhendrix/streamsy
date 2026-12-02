@@ -783,8 +783,11 @@ same<typeof wakeAt, typeof Projection.wakeAt>(true);
 ```
 
 Return this request from `process` to replace its recorded wake; returning void
-clears it. The time must convert to non-negative safe integer epoch milliseconds,
-otherwise `wakeAt` throws `RangeError`. Timers support `Commit.atLeastOnce` and `Commit.transaction`, including compensation wrappers. A typed wake request does
+clears it. The time must convert to non-negative safe integer epoch milliseconds.
+`wakeAt` never throws. When the handler returns a request with any other time, the
+unit fails with a `ProjectionFault` in phase `process` with reason
+[`InvalidWakeTime`](/docs/reference/projection/faults#reasons), before the Commit
+writes anything. Timers support `Commit.atLeastOnce` and `Commit.transaction`, including compensation wrappers. A typed wake request does
 not fit a custom `Commit<void>`. Other handler results are discarded. See
 [Timers](/docs/projections/process#timers) for due units and runner timing.
 

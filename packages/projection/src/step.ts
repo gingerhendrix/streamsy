@@ -1,6 +1,7 @@
 /* oxlint-disable effecttsgo/any-unknown-in-error-context, anti-slop/no-unknown-parameters -- The public constructor overloads retain exact E, R and prepared types; this adapter is their internal erased implementation. */
 /* oxlint-disable typescript/no-explicit-any, typescript/no-unsafe-type-assertion, anti-slop/no-unsafe-dictionary-type, anti-slop/require-safety-comment-for-type-assertion -- The constructor signatures check each adapter before this internal runtime boundary erases its mapped types. */
-import { isWakeAt } from "./wake-at.ts";
+import { isWakeAt, type WakeAt } from "./wake-at.ts";
+import { invalidWakeTime, isValidWakeTime, ProjectionFault } from "./fault.ts";
 import { Folded } from "./commit.ts";
 import { Array, Effect, Record } from "effect";
 import type { InputMap, Slices } from "./batch.ts";
@@ -8,6 +9,17 @@ import type { ProjectionKey } from "./checkpoint-store.ts";
 import { items } from "./read.ts";
 import { encodeState, currentState, type BoundState } from "./state.ts";
 import type { Unit } from "./unit.ts";
+
+/**
+ * Every process result passes here before any Commit writes, so an invalid wake time fails the
+ * unit on every commit path.
+ */
+const checkWakeAt = (request: WakeAt): Effect.Effect<WakeAt, ProjectionFault> =>
+  isValidWakeTime(request.wakeAt)
+    ? Effect.succeed(request)
+    : Effect.fail(
+        new ProjectionFault({ phase: "process", reason: invalidWakeTime(request.wakeAt) }),
+      );
 
 export type Step<X, E = never, R = never> = X | Effect.Effect<X, E, R>;
 
@@ -42,8 +54,9 @@ export const adapt = (
 ): Effect.Effect<any, any, any> =>
   Effect.gen(function* () {
     if (kind === "process")
-      return yield* Effect.map(handler(batch, unit, { prepared, outputs, attempt }), (result) =>
-        isWakeAt(result) ? result : undefined,
+      return yield* Effect.flatMap(
+        handler(batch, unit, { prepared, outputs, attempt }),
+        (result) => (isWakeAt(result) ? checkWakeAt(result) : Effect.undefined),
       );
     let value = state === undefined ? undefined : yield* currentState(key, state, encoded);
 

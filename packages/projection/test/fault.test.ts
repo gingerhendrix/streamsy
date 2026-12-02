@@ -18,6 +18,7 @@ import {
   InputNotFound,
   InvalidRecord,
   InvalidSource,
+  InvalidWakeTime,
   NonRetryable,
   OutputRejected,
   ProjectionFault,
@@ -93,6 +94,7 @@ for (const [reason, retryable] of [
   [new InvalidSource({ message: "failed" }), false],
   [new OutputRejected({ message: "failed" }), false],
   [new UnsupportedComposition({ message: "failed" }), false],
+  [new InvalidWakeTime({ message: "failed", wakeAt: Number.NaN }), false],
 ] as const) {
   test(`ProjectionFault classifies ${reason._tag}`, () => {
     expect(new ProjectionFault({ phase: "load", reason }).isRetryable).toBe(retryable);

@@ -30,8 +30,10 @@ To handle one entry at a time, wrap an entry handler in `Projection.each`. It ru
 
 Return `Projection.wakeAt(time)` from a `process` handler to replace the binding's
 one recorded timer. `time` is epoch milliseconds or an Effect `DateTime`. It must
-convert to a non-negative safe integer; fractional, negative or unsafe times throw
-`RangeError`. Returning nothing clears the timer. Ordinary return values are
+convert to a non-negative safe integer. `wakeAt` does not throw: a fractional,
+negative, unsafe or non-finite time fails the unit with a `ProjectionFault` whose
+reason is `InvalidWakeTime`, before anything is committed. The fault is not
+retryable, so an attached runner stops the binding. Returning nothing clears the timer. Ordinary return values are
 discarded as before.
 
 A timer is a wake: in Streamsy, wake always means that a host runs code at a deadline. On a Durable Object, the deadline arms the object's alarm through a [`Wakeup`](/docs/servers/cloudflare/alarms).

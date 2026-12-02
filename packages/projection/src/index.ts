@@ -54,6 +54,7 @@ export {
   InvalidBinding,
   InvalidRecord,
   InvalidSource,
+  InvalidWakeTime,
   NonRetryable,
   NotAttached,
   OutputRejected,

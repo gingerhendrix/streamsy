@@ -249,6 +249,7 @@ A pass fails with a `ProjectionFault`, or with the error of the handler. The run
 | `EncodeFault`            | An output item, a row or the state does not encode                                                                 |                                                                                                      |
 | `OutputRejected`         | An output is missing, closed, not empty when it must be, or refused the append                                     |                                                                                                      |
 | `InvalidStreamParams`    | A routed output's route value cannot form a stream id                                                              | Validate the value, or treat the row as bad data                                                     |
+| `InvalidWakeTime`        | A `process` handler returned `Projection.wakeAt` with a negative, fractional, unsafe or non-finite time            | Fix the handler or the data that the time comes from                                                 |
 | `UnsupportedComposition` | The Commit or the storage cannot do what the projection asks                                                       | See [`transaction`](/docs/projections/commits#transaction) and [Several backends](#several-backends) |
 
 A bad `limit` or `repairIntervalMs` is a defect, not a fault: the call dies with a `RangeError`. So is a handler result with an undeclared output.

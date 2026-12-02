@@ -35,6 +35,7 @@ import type {
   InputNotFound,
   InvalidRecord,
   InvalidSource,
+  InvalidWakeTime,
   OutputRejected,
   RangeUnreproducible,
   RetiredGeneration,
@@ -61,6 +62,7 @@ interface ProjectionFault {
     | InvalidSource
     | OutputRejected
     | UnsupportedComposition
+    | InvalidWakeTime
     | StorageFault
     | TransportFault
     | StreamBusy
@@ -104,7 +106,7 @@ const handled = run.pipe(
 
 ### Reasons
 
-Each reason is a `Schema.TaggedError` with a `message` and an optional `cause`. `HistoryUnavailable` also has an optional `stream`, and `InputNotFound` has a required `stream`: the id of the input stream to create. The reasons that `@streamsy/projection` exports have an `isRetryable` getter. The reasons from `@streamsy/core` are the core errors themselves.
+Each reason is a `Schema.TaggedError` with a `message` and an optional `cause`. `HistoryUnavailable` also has an optional `stream`. `InputNotFound` has a required `stream`, the id of the input stream to create. `InvalidWakeTime` has a required `wakeAt`, the time that the handler returned. The reasons that `@streamsy/projection` exports have an `isRetryable` getter. The reasons from `@streamsy/core` are the core errors themselves.
 
 | Reason                   | From                   | Meaning                                                                                                                             |
 | ------------------------ | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
@@ -120,6 +122,7 @@ Each reason is a `Schema.TaggedError` with a `message` and an optional `cause`. 
 | `InvalidSource`          | `@streamsy/projection` | An input read is invalid, has an invalid offset, or does not advance                                                                |
 | `OutputRejected`         | `@streamsy/projection` | An output stream is missing, closed, not empty when it must be, refused the append, or cannot hold a row                            |
 | `UnsupportedComposition` | `@streamsy/projection` | The Commit or the storage cannot do what the projection asks                                                                        |
+| `InvalidWakeTime`        | `@streamsy/projection` | A `process` handler returned `Projection.wakeAt` with a time that is not a non-negative safe integer in epoch milliseconds          |
 | `StorageFault`           | `@streamsy/core`       | Storage or SQL failed. A SQL failure takes its retry flag from the SQL error                                                        |
 | `TransportFault`         | `@streamsy/core`       | The remote transport failed                                                                                                         |
 | `StreamBusy`             | `@streamsy/core`       | An output stream is busy; retry later                                                                                               |
@@ -129,7 +132,7 @@ Each reason is a `Schema.TaggedError` with a `message` and an optional `cause`. 
 
 `ProjectionFaultReason` is the `Schema.Union` of these classes, and `ProjectionFaultReasonTag` is the union of their tags, which [`RunnerFailure.reason`](/docs/reference/projection/runners#projectionregistry) holds.
 
-The fault's `isRetryable` is the retry flag of its reason. It is `true` for `TokenConflict` and `StreamBusy`, and for a `StorageFault` or `TransportFault` whose own flag is `true`. Every other reason is non-retryable. Attached runners stop the binding, trigger stream or runner that hit a non-retryable fault; handler errors and defects retry. `follow` fails its stream on handler errors, defects and non-retryable faults. `run` retries no fault. After `HistoryUnavailable` or `RangeUnreproducible`, recover with a new generation. After `InputNotFound`, create the input stream and run again. `InputNotFound` is non-retryable because no retry creates the stream.
+The fault's `isRetryable` is the retry flag of its reason. It is `true` for `TokenConflict` and `StreamBusy`, and for a `StorageFault` or `TransportFault` whose own flag is `true`. Every other reason is non-retryable. Attached runners stop the binding, trigger stream or runner that hit a non-retryable fault; handler errors and defects retry. `follow` fails its stream on handler errors, defects and non-retryable faults. `run` retries no fault. After `HistoryUnavailable` or `RangeUnreproducible`, recover with a new generation. After `InputNotFound`, create the input stream and run again. `InputNotFound` is non-retryable because no retry creates the stream. `InvalidWakeTime` is non-retryable because the same input gives the same time again: fix the handler or the data, then retry the binding.
 
 A bad `limit` or `repairIntervalMs`, a list `limit` of a `StateTable`, an undeclared output and an output item that the handler type does not allow are defects: the effect dies with a `RangeError` that names the option or output. A declared output of a `Commit.transaction` projection on another storage owner is also a defect, not `UnsupportedComposition`. See [`Commit.transaction`](/docs/reference/projection/commit#committransaction).
 
