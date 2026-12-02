@@ -387,20 +387,34 @@ const updateRecord = (sql: SqlClient.SqlClient, record: StreamRecord) =>
     sql`UPDATE streamsy_streams SET ${sql.update(recordValues(record))} WHERE stream_id = ${record.id}`,
   );
 
-const insertMessage = (
+/**
+ * Durable Object SQL accepts at most 100 bound parameters in one statement, and a
+ * message row binds four. The other dialects allow more, so one chunk size fits all.
+ */
+const MESSAGE_CHUNK = 25;
+
+/** One multi-row `INSERT` for each chunk of messages. */
+const insertMessages = (
   sql: SqlClient.SqlClient,
   operation: string,
   id: StreamId,
-  message: StoredMessage,
+  messages: ReadonlyArray<StoredMessage>,
 ) =>
-  execute(
-    operation,
-    sql`INSERT INTO streamsy_messages ${sql.insert({
-      stream_id: id,
-      msg_offset: message.offset,
-      timestamp: message.timestamp,
-      data: new Uint8Array(message.data),
-    })}`,
+  Effect.forEach(
+    Array.chunksOf(messages, MESSAGE_CHUNK),
+    (chunk) =>
+      execute(
+        operation,
+        sql`INSERT INTO streamsy_messages ${sql.insert(
+          Array.map(chunk, (message) => ({
+            stream_id: id,
+            msg_offset: message.offset,
+            timestamp: message.timestamp,
+            data: new Uint8Array(message.data),
+          })),
+        )}`,
+      ),
+    { discard: true },
   );
 
 const readProducer = (
@@ -596,9 +610,12 @@ const applyMutation = (
     for (const operation of mutation.operations) {
       if (!Predicate.isTagged(operation, "Create")) continue;
       yield* insertRecord(sql, operation.record);
-
-      for (const message of operation.initialMessages)
-        yield* insertMessage(sql, "mutate.create-message", operation.record.id, message);
+      yield* insertMessages(
+        sql,
+        "mutate.create-message",
+        operation.record.id,
+        operation.initialMessages,
+      );
       records.set(operation.record.id, operation.record);
     }
 
@@ -612,8 +629,7 @@ const applyMutation = (
       }
 
       if (Predicate.isTagged(operation, "Append")) {
-        for (const message of operation.messages)
-          yield* insertMessage(sql, "mutate.append-message", id, message);
+        yield* insertMessages(sql, "mutate.append-message", id, operation.messages);
         const next = patchRecord(current, operation.patch);
         yield* updateRecord(sql, next);
 

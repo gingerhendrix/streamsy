@@ -2,7 +2,7 @@
 import { SqliteClient } from "@effect/sql-sqlite-do";
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import { Cause, Context, Effect, Exit, Layer, ManagedRuntime, Option } from "effect";
-import { StreamId, ZERO_OFFSET, type Mutation, StorageOwner } from "@streamsy/core";
+import { StreamId, StreamsyOffset, ZERO_OFFSET, type Mutation, StorageOwner } from "@streamsy/core";
 import { makeBoundaryTestProbe, sharedSqlClientLayer } from "../../src/boundary.ts";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import { STORAGE_MIGRATIONS, STORAGE_VERSION_TABLE_DDL } from "../../src/schema.ts";
@@ -45,6 +45,17 @@ const createStream = (id: StreamId): Mutation => ({
     },
   ],
 });
+
+const offsetAt = (n: number) =>
+  StreamsyOffset.make(`${String(n).padStart(16, "0")}_${"0".repeat(16)}`);
+
+/** `count` messages at offsets `first` onward. */
+const messagesFrom = (first: number, count: number) =>
+  globalThis.Array.from({ length: count }, (_, i) => ({
+    offset: offsetAt(first + i),
+    timestamp: first + i,
+    data: new TextEncoder().encode(String(first + i)),
+  }));
 
 export default {
   fetch(request: Request, env: Env): Promise<Response> {
@@ -191,12 +202,42 @@ export class StorageObject {
 
         const outcome = yield* storage.mutate(createStream(StreamId.make("exported-entry")));
 
+        // 60 message rows bind 240 values. A Durable Object statement takes at most 100,
+        // so storage must split the inserts.
+        const chunked = StreamId.make("chunked-messages");
+        yield* storage.mutate({
+          operations: [
+            {
+              _tag: "Create",
+              record: {
+                id: chunked,
+                config: { contentType: "text/plain", createdAt: 0 },
+                lifecycle: { closed: false, softDeleted: false },
+                currentOffset: offsetAt(60),
+              },
+              initialMessages: messagesFrom(1, 60),
+            },
+          ],
+        });
+        yield* storage.mutate({
+          operations: [
+            {
+              _tag: "Append",
+              streamId: chunked,
+              messages: messagesFrom(61, 60),
+              patch: { currentOffset: offsetAt(120) },
+            },
+          ],
+        });
+        const chunkedMessages = (yield* storage.messages(chunked, {})).length;
+
         return {
           outcome: outcome._tag,
           present: Option.isSome(yield* storage.record(StreamId.make("exported-entry"))),
           capabilities: storage.capabilities,
           markSummaries: { empty, mixed, allDue },
           marksContractPassed: true,
+          chunkedMessages,
         };
       }),
     );

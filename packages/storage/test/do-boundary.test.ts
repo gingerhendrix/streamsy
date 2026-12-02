@@ -125,6 +125,7 @@ test("full Storage boundary schedules pass on the official DO driver in real loc
       present: true,
       capabilities: { fork: "chain", atomicScope: "store", wake: "push", expiryIndex: "indexed" },
       marksContractPassed: true,
+      chunkedMessages: 120,
       markSummaries: {
         empty: { fresh: 0, sleeping: 0, retryDue: 0, backingOff: 0, stopped: 0, nextDueAt: null },
         mixed: { fresh: 1, sleeping: 0, retryDue: 2, backingOff: 1, stopped: 0, nextDueAt: 0 },
