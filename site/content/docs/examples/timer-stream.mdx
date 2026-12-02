@@ -13,7 +13,7 @@ This example builds a durable timer engine from three Streamsy pieces:
 
 To keep everything self-contained, the example runs as a single Bun process backed by SQLite. It schedules a one-shot timer about one second ahead, schedules and immediately cancels a second timer, and schedules a recurring seconds-level cron timer—then verifies that the cancelled timer never fires, the one-shot fires once and is removed, and the cron timer fires and advances to its next deadline.
 
-The full source lives in [`examples/timer-stream`](https://github.com/gingerhendrix/streamsy/tree/effect/examples/timer-stream).
+The full source lives in [`examples/timer-stream`](https://github.com/gingerhendrix/streamsy/tree/main/examples/timer-stream).
 
 ## Run it
 

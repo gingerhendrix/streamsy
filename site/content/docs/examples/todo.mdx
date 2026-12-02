@@ -12,7 +12,7 @@ It brings four core Streamsy patterns together without extra scaffolding:
 - **Read-your-writes with checkpoints (`Projection.current` + `Projection.attach`):** `Projection.attach` updates each list's checkpoint in the background after every append, while reads call `Projection.current` so they always include the latest write.
 - **Swappable storage layers:** Runs in memory by default and persists streams and checkpoints to SQLite when `TODO_DB` is set.
 
-The full source lives in [`examples/todo`](https://github.com/gingerhendrix/streamsy/tree/effect/examples/todo).
+The full source lives in [`examples/todo`](https://github.com/gingerhendrix/streamsy/tree/main/examples/todo).
 
 ## Run it
 

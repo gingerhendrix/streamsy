@@ -7,7 +7,7 @@ When an AI agent runs multi-turn tool loops, keeping conversation history only i
 
 Fold agent pairs [Fold Core](https://www.npmjs.com/package/@humanlayer/fold-core) with a Streamsy JSON stream as its durable session log. Any process can inspect or resume a session from SQLite after a crash, and every append passes the writer's last-seen offset as `expectedOffset`—acting as a **fencing token** so a stale process can never keep writing after another process resumes the session.
 
-The full source lives in [`examples/fold-agent`](https://github.com/gingerhendrix/streamsy/tree/effect/examples/fold-agent).
+The full source lives in [`examples/fold-agent`](https://github.com/gingerhendrix/streamsy/tree/main/examples/fold-agent).
 
 ## Run it
 

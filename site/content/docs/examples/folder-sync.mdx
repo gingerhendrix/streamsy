@@ -11,7 +11,7 @@ Folder sync is a collaborative file workspace that runs the **same Streamsy appl
 
 Instead of locking files or rejecting stale edits, every write records the version it started from as its `parent`. Concurrent edits both land cleanly—the latest append becomes the head, and the folder's stream retains the full branching history.
 
-The full source lives in [`examples/folder-sync`](https://github.com/gingerhendrix/streamsy/tree/effect/examples/folder-sync). Its README covers the complete HTTP contract, environment settings, and Bun vs. `workerd` measurements.
+The full source lives in [`examples/folder-sync`](https://github.com/gingerhendrix/streamsy/tree/main/examples/folder-sync). Its README covers the complete HTTP contract, environment settings, and Bun vs. `workerd` measurements.
 
 ## Run it
 
@@ -218,7 +218,7 @@ The **agent filesystem** (`createAgentFileSystem` in `agent/index.ts`) builds on
 - **No State compaction or blob garbage collection.** Bootstrap and history replay every retained folder event, and failed/abandoned uploads can leave orphan blobs with no quota enforcement.
 - **Cross-object folder creation on Cloudflare.** `IndexObject` creates the folder's `Files` stream in `FOLDERS` before registering it in `Folders`; a crash between the two leaves an unlisted empty stream that a retry cleanly registers.
 - **Eventual search consistency.** Search reads lag folder writes by one projection pass; a missing blob keeps file metadata without search text until a later write or rebuild.
-- **Mirror state and auth.** Local mirror SQLite files have no schema migration (use fresh directories when upgrading), and authentication is a single shared bearer token for writes with public reads. See the [example README](https://github.com/gingerhendrix/streamsy/tree/effect/examples/folder-sync) for full contract details and local Bun vs. `workerd` timings.
+- **Mirror state and auth.** Local mirror SQLite files have no schema migration (use fresh directories when upgrading), and authentication is a single shared bearer token for writes with public reads. See the [example README](https://github.com/gingerhendrix/streamsy/tree/main/examples/folder-sync) for full contract details and local Bun vs. `workerd` timings.
 
 ### Related examples
 

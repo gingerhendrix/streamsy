@@ -5,7 +5,7 @@ description: A server variant of the issue tracker that appends domain events an
 
 This server variant of the [issue tracker](/docs/examples/issue-tracker) swaps out **only the server**. Commands append granular domain events (`IssueRenamed`, `IssueStatusChanged`, …) to a private JSON stream, and a checkpointed projection materializes those events into the exact same `/streams/workspace/:workspaceId` Durable State stream. Because the wire contract (`issue-tracker-demo-contract`) is unchanged, the base app's browser UI runs without modification and cannot tell the two servers apart.
 
-The source lives in [`examples/issue-tracker-demo-event-sourced`](https://github.com/gingerhendrix/streamsy/tree/effect/examples/issue-tracker-demo-event-sourced).
+The source lives in [`examples/issue-tracker-demo-event-sourced`](https://github.com/gingerhendrix/streamsy/tree/main/examples/issue-tracker-demo-event-sourced).
 
 ## Run it
 

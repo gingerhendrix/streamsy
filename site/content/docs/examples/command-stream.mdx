@@ -9,7 +9,7 @@ This example solves both with a [command stream](/docs/projections/command-strea
 
 To keep everything self-contained, the example runs as a single Bun process backed by SQLite, with a local `results` table standing in for the worker's side effect. It submits the same caller key (`caller-1/request-1`) twice and verifies that only **one** command is logged, **one** result row (`HELLO`) is written, and **one** receipt is published.
 
-The full source lives in [`examples/command-stream`](https://github.com/gingerhendrix/streamsy/tree/effect/examples/command-stream).
+The full source lives in [`examples/command-stream`](https://github.com/gingerhendrix/streamsy/tree/main/examples/command-stream).
 
 ## Run it
 

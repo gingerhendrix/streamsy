@@ -12,7 +12,7 @@ Bugsy is a headless issue-tracker server built on five workspace input streams a
 
 Commands are validated optimistically with [`Projection.decide`](/docs/projections/state#read-decide-append) over a lightweight in-memory fold (`commandView`). Storage runs on Bun SQLite by default and also supports Postgres and MySQL via `@streamsy/storage`.
 
-The full source lives in [`examples/bugsy`](https://github.com/gingerhendrix/streamsy/tree/effect/examples/bugsy).
+The full source lives in [`examples/bugsy`](https://github.com/gingerhendrix/streamsy/tree/main/examples/bugsy).
 
 ## Run it
 
@@ -36,7 +36,7 @@ curl -X POST http://localhost:1340/api/workspaces/live/commands \
 curl 'http://localhost:1340/state/workspaces/live/issues?offset=-1'
 ```
 
-You can also run the end-to-end smoke scripts (`bun run smoke:bugsy` and `bun run smoke:bugsy-serve`). See the [example README](https://github.com/gingerhendrix/streamsy/tree/effect/examples/bugsy) for workspace config, Postgres/MySQL dialect tests, and all settings.
+You can also run the end-to-end smoke scripts (`bun run smoke:bugsy` and `bun run smoke:bugsy-serve`). See the [example README](https://github.com/gingerhendrix/streamsy/tree/main/examples/bugsy) for workspace config, Postgres/MySQL dialect tests, and all settings.
 
 ## Five inputs, two independent projections
 
