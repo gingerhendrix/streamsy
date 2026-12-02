@@ -5,7 +5,6 @@ import type { OwnerId, StreamAddress, StreamsFault } from "@streamsy/core";
 import type { Reader, Writer } from "@streamsy/core/protocol";
 import {
   CheckpointStore,
-  compareAndSetLoaded,
   unsupportedBindingList,
   type CheckpointRecord,
   type CheckpointStoreApi,
@@ -126,22 +125,6 @@ export const settleIn = (
   store
     .compareAndSet(pending.key, pending.loaded.token, withState(pending.next, result))
     .pipe(Effect.asVoid);
-
-/**
- * `settleIn` for a transaction that has loaded the record from `store` and found the
- * pending token. An owner store does not load the record a second time.
- */
-export const settleLoadedIn = (
-  store: CheckpointStoreApi,
-  pending: Pending<Result, unknown>,
-  result: Result,
-) =>
-  compareAndSetLoaded(
-    store,
-    pending.key,
-    pending.loaded.token,
-    withState(pending.next, result),
-  ).pipe(Effect.asVoid);
 
 export const settle = (pending: Pending<Result, unknown>, result: Result) =>
   CheckpointStore.use((store) => settleIn(store, pending, result));

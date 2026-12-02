@@ -25,7 +25,7 @@ import {
   foreignOutput,
   listIn,
   retireIn,
-  settleLoadedIn,
+  settleIn,
   type Result as TransactionResult,
 } from "./internal.ts";
 
@@ -253,8 +253,7 @@ export const transaction: TransactionCommit<TransactionResult, StorageOwner> = O
                 }
               }
 
-              // `again` loaded the record in this transaction and found the pending token.
-              yield* settleLoadedIn(store, pending, result);
+              yield* settleIn(store, pending, result);
 
               return yield* Effect.void;
             }),
