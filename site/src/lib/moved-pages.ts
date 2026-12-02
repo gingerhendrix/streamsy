@@ -381,6 +381,7 @@ export const movedSectionEntries: ReadonlyArray<readonly [string, string]> = [
   ["streams/write#over-http", "reference/core/http#append"],
   ["streams/durable-state#serve-and-project", "streams/durable-state#next-steps"],
   // servers/ and overview readability rewrite
+  ["#where-next", "#next-steps"],
   ["servers#pick-a-guide", "servers#next-steps"],
   ["servers/process#timeouts", "servers/process#timeouts-and-host-limits"],
   ["servers/process#hosts", "servers/process#timeouts-and-host-limits"],

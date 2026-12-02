@@ -1,20 +1,20 @@
 ---
 title: Overview
-description: Streamsy is an Effect 4 toolkit and server for Durable Streams—typed stream services, swappable storage Layers, checkpointed projections, incremental views, and multi-runtime hosts.
+description: Streamsy is an Effect 4 toolkit and server for Durable Streams with typed stream services, swappable storage Layers, checkpointed projections, incremental views, and multi-runtime hosts.
 ---
 
 Streamsy is an Effect 4 implementation of the [Durable Streams](https://durablestreams.com/) protocol. Write application logic against typed stream services, then choose where streams live and how they are served by swapping Effect Layers:
 
 - Declare typed byte, JSON, [Durable State](/docs/streams/durable-state), or [frontier](/docs/streams/frontier) streams with Effect `Schema`.
 - Create, read, follow, fork, and conditionally append with typed Effect errors.
-- Back streams with swappable storage Layers—in memory, SQLite (Bun, Node, Deno, or Cloudflare Durable Objects), Postgres, or MySQL.
+- Back streams with swappable storage Layers in memory, SQLite (Bun, Node, Deno, or Cloudflare Durable Objects), Postgres, or MySQL.
 - Derive state, tables, and output streams with checkpointed [Projections](/docs/projections) and incremental relational [Views](/docs/views).
 - Stream a Postgres logical replication publication into a Durable State stream with [Postgres CDC](/docs/postgres-cdc).
-- Serve the official Durable Streams HTTP protocol and read-only app routes on Bun, Node, Deno, or Cloudflare Workers, and consume them from Effect or browser clients.
+- Serve read-only app routes and the Durable Streams HTTP protocol on Bun, Node, Deno, or Cloudflare Workers, and consume them from Effect or browser clients.
 
 ## Quick start
 
-Install `@streamsy/core` and Effect 4:
+Install `@streamsy/core` and Effect 4.2 or later:
 
 ```sh
 bun add @streamsy/core effect
@@ -42,15 +42,17 @@ const program = Effect.gen(function* () {
 await Effect.runPromise(program.pipe(Effect.provide(MemoryStorage.layer(Streamsy.group(Notes)))));
 ```
 
-In `Streamsy.json<Notes>()("App/Notes", "notes", ...)`, the first string is the Context key of the `Notes` service, and the second is the stream id. `program` depends only on the `Notes` service. To persist to SQLite, Postgres, MySQL, or a Durable Object—or talk to a remote Streamsy server over HTTP—swap `MemoryStorage.layer(...)` for `BunStorage.layer`, `SqlStorage.layer`, `DurableObjectStorage.layer`, or `RemoteStreams.layer` without changing `program`. See [Choose storage](/docs/storage).
+In `Streamsy.json<Notes>()("App/Notes", "notes", ...)`, `"App/Notes"` is the Effect Context service key and `"notes"` is the stream ID. Because `program` depends only on the `Notes` service, it stays decoupled from where data is stored.
+
+To persist streams or talk to a remote server without changing `program`, swap `MemoryStorage.layer(...)` for [`BunStorage.layer`](/docs/storage/sqlite) (Bun SQLite), [`SqlStorage.layer`](/docs/storage) (Node or Deno SQLite, [Postgres](/docs/storage/postgres), or [MySQL](/docs/storage/mysql)), [`DurableObjectStorage.layer`](/docs/storage/durable-objects) (Cloudflare Durable Objects), or [`RemoteStreams.layer`](/docs/servers/remote) (HTTP client). Read [Choose storage](/docs/storage) to pick a backend.
 
 ## How the pieces fit together
 
 ![Streamsy architecture. Application programs, HTTP routes, Projections, and Views depend on typed stream services from @streamsy/core. Those services are backed either by a local storage Layer (Memory, SQLite, Postgres, MySQL, or Cloudflare Durable Objects) or by RemoteStreams.layer over HTTP to a remote server. Runtime hosts from @streamsy/serve run the stack on Bun, Node, Deno, or Cloudflare Workers and Durable Objects.](/docs/overview-architecture.svg)
 
-All seven `@streamsy/*` packages share one version and require Effect 4:
+All seven `@streamsy/*` packages share one release version and require Effect `^4.2.0`:
 
-| Package                                                      | What it gives you                                                                        |
+| Package                                                      | What it provides                                                                         |
 | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
 | [`@streamsy/core`](/docs/reference#streamsycore)             | Protocol, typed stream classes, `MemoryStorage`, `Http.routes`, and `RemoteStreams`      |
 | [`@streamsy/storage`](/docs/reference#streamsystorage)       | `SqlStorage` (SQLite, Postgres, MySQL), `BunStorage`, and `DurableObjectStorage`         |
@@ -62,7 +64,7 @@ All seven `@streamsy/*` packages share one version and require Effect 4:
 
 ## Explore runnable examples
 
-The fastest way to see Streamsy end to end is through the runnable applications in the repository—including two live hosted demos:
+The fastest way to see Streamsy end to end is through the runnable applications in the repository, including two live hosted demos:
 
 | Example                                       | What it demonstrates                                                                                                                                                                                                                                                                                        |
 | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -73,15 +75,23 @@ The fastest way to see Streamsy end to end is through the runnable applications 
 | [Yjs editor](/docs/examples/yjs-editor)       | Collaborative ProseMirror editor on Cloudflare Durable Objects with binary streams and alarm compaction ([live demo](https://yjs-editor.streamsy.dev))                                                                                                                                                      |
 | [Doom](/docs/examples/doom)                   | Browser Doom recorded as binary streams with rewind snapshots, native forks, and Cloudflare Durable Objects ([live demo](https://doom.streamsy.dev/))                                                                                                                                                       |
 
-Browse [all 13 examples](/docs/examples)—including AI agents ([Fold agent](/docs/examples/fold-agent)), [Durable response](/docs/examples/durable-response), [Folder sync](/docs/examples/folder-sync), [Command stream](/docs/examples/command-stream), and [Timer stream](/docs/examples/timer-stream).
+Browse [all 13 examples](/docs/examples), including AI agents ([Fold agent](/docs/examples/fold-agent)), [Durable response](/docs/examples/durable-response), [Folder sync](/docs/examples/folder-sync), [Command stream](/docs/examples/command-stream), and [Timer stream](/docs/examples/timer-stream).
 
-## Where next?
+## Next steps
+
+To build your first persisted HTTP app, follow these three steps in order:
+
+1. **Declare and use streams:** Read [Streams](/docs/streams) to model typed JSON, byte, or Durable State streams, append items, and read them back.
+2. **Persist with SQLite:** Read [SQLite storage](/docs/storage/sqlite) to swap `MemoryStorage.layer` for `BunStorage.layer` or `SqlStorage.layer` without changing your program.
+3. **Serve over HTTP:** Read [Serve application reads](/docs/servers/serve) and [Run a process server](/docs/servers/process) to mount read-only app routes and launch a Bun, Node, or Deno server.
+
+Or jump directly to any section of the documentation:
 
 | Section                              | Contents                                                                                           |
 | ------------------------------------ | -------------------------------------------------------------------------------------------------- |
 | [Streams](/docs/streams)             | Declare, create, read, write, and fork byte, JSON, Durable State, and frontier streams             |
 | [Storage](/docs/storage)             | Choose SQLite, Postgres, MySQL, or Memory storage, or write a custom adapter                       |
-| [Servers and clients](/docs/servers) | Expose the protocol, serve read routes, connect clients, and run on Bun, Node, Deno, or Cloudflare |
+| [Servers and clients](/docs/servers) | Serve read routes, expose the protocol, connect clients, and run on Bun, Node, Deno, or Cloudflare |
 | [Projections](/docs/projections)     | Derive values, SQL tables, State tables, and output streams with checkpointed units and commits    |
 | [Views](/docs/views)                 | Maintain incremental joins, aggregates, top-N, and closures, or run `View.local`                   |
 | [Browser sync](/docs/sync)           | Sync Durable State streams to browsers with TanStack DB, `View.live`, or `@streamsy/sync`          |

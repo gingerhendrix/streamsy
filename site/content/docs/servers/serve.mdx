@@ -69,7 +69,7 @@ Every response carries a **contract fingerprint** header (`x-streamsy-stream-con
 `Serve.mount(Stream, path)` decodes route parameters with the stream's parameter codecs, resolves the address, and serves it with `Serve.state` for State streams or `Serve.stream` for every other stream.
 
 - **Parameterized streams:** `path` must name the exact parameters declared on the stream class, or TypeScript rejects the call.
-- **Singleton streams:** Pass a static path with no `:param` segments, such as `Serve.mount(Scores, "/scores")`.
+- **Singleton streams:** Pass a static path without `:param` segments, such as `Serve.mount(Scores, "/scores")`.
 - **Custom address resolution:** Use `Serve.route(path, handler)` with `Serve.params(Stream)` when the URL parameters differ from the target stream address:
 
 ```ts
