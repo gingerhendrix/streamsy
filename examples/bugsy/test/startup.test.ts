@@ -54,7 +54,12 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
         );
         const port = yield* freePort;
         const baseUrl = `http://127.0.0.1:${port}`;
-        server = startServer(port, scratch.database);
+        // The fault is seeded in this SQLite file, so the server must not pick a database URL
+        // from the caller's environment, such as STREAMSY_PG_URL during test:unit.
+        server = startServer(port, scratch.database, {
+          STREAMSY_PG_URL: undefined,
+          STREAMSY_MYSQL_URL: undefined,
+        });
         yield* waitForServer(baseUrl);
         expect((yield* HttpClient.get(`${baseUrl}/workspaces/acme/summary`)).status).toBe(200);
         expect((yield* HttpClient.get(`${baseUrl}/api/workspaces/acme/status`)).status).toBe(200);

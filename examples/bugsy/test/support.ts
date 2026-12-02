@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Path, Schedule, Schema } from "effect";
+import { Effect, FileSystem, Path, Record, Schedule, Schema } from "effect";
 import { HttpClient } from "effect/http";
 
 export { post as postUrl, postCommand, readBoard } from "../scripts/support.ts";
@@ -14,13 +14,27 @@ export const scratchDirectory = (name: string) =>
     return { directory, database: path.join(directory, "tracker.sqlite") };
   });
 
-export const startServer = (port: number, database: string) =>
-  Bun.spawn(["bun", "server/index.ts"], {
+/** Start the server with `BUGSY_DB` at `database`. `env` overrides the inherited environment; `undefined` unsets a name. */
+export const startServer = (
+  port: number,
+  database: string,
+  env: Readonly<Record<string, string | undefined>> = {},
+) => {
+  const merged: Readonly<Record<string, string | undefined>> = {
+    ...process.env,
+    PORT: String(port),
+    BUGSY_DB: database,
+    BUGSY_WORKSPACES: "acme,live",
+    ...env,
+  };
+
+  return Bun.spawn(["bun", "server/index.ts"], {
     cwd: Bun.fileURLToPath(new URL("..", import.meta.url)),
-    env: { ...process.env, PORT: String(port), BUGSY_DB: database, BUGSY_WORKSPACES: "acme,live" },
+    env: Record.filter(merged, (value): value is string => value !== undefined),
     stdout: "pipe",
     stderr: "pipe",
   });
+};
 
 export const stopServer = (process: ReturnType<typeof startServer>) =>
   Effect.gen(function* () {
