@@ -777,7 +777,7 @@ it.live(
       input: "g",
       orderBy: [
         { expression: ref("row", "sum"), direction: "descending" },
-        { expression: ref("row", "tierId"), direction: "ascending" },
+        { expression: ref("key"), direction: "ascending" },
       ],
 
       limit: 2,

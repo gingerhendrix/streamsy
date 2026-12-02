@@ -30,7 +30,9 @@ describe("plan-hash golden", () => {
     expect(Record.map(circuits, (declaration) => planHashOf(declaration))).toEqual({
       shop: "d11b556b",
       shopChanged: "5d599c6a",
-      layout: "22effe27",
+      // Was 22effe27. The fixture's top now ends with View.key.asc() instead of row.id.asc(),
+      // which the 0.18 top rule rejects after a join.
+      layout: "af88a2e3",
       routed: "3dda7056",
       streamosDay: "8db42167",
     });

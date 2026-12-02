@@ -16,9 +16,11 @@ const astral = "😀";
 
 const astralRow = { id: astral, rankId: 1 };
 
+const bmpRow = { id: bmp, rankId: 1 };
+
 const items = [
   { key: astral, row: astralRow },
-  { key: bmp, row: { id: bmp, rankId: 1 } },
+  { key: bmp, row: bmpRow },
 ];
 
 const input = Arr.map(items, ({ key, row }) => ({
@@ -36,40 +38,48 @@ const top = (limit: number, expression = ref("row", "rankId")) =>
       id: "top",
       input: "items",
       limit,
-      orderBy: [{ expression, direction: "ascending" }],
+      // Rows tie on the first term, so the final key term orders them.
+      orderBy: [
+        { expression, direction: "ascending" },
+        { expression: ref("key"), direction: "ascending" },
+      ],
     },
   ]);
 
-it.live("orders tied astral and BMP top rows in the same unit", () =>
+it.live("orders astral and BMP top rows that tie on rank by the key term", () =>
   Effect.gen(function* () {
     const backend = yield* migratedSqliteBackend;
     const engine = yield* makeEngine({ top: top(2) });
     const changes = yield* engine.process(backend, "rows", input);
-    expect(Arr.map(changes, ({ key }) => key)).toEqual([bmp, astral]);
+    expect(Arr.map(changes, ({ key }) => key)).toEqual([astral, bmp]);
   }).pipe(Effect.provide(sqlite)),
 );
 
-it.live("suppresses a top delta when the next unit removes the losing astral tie", () =>
+it.live("suppresses a top delta when the next unit removes the losing BMP tie", () =>
   Effect.gen(function* () {
     const backend = yield* migratedSqliteBackend;
     const engine = yield* makeEngine({ top: top(1) });
-    expect(Arr.map(yield* engine.process(backend, "rows", input), ({ key }) => key)).toEqual([bmp]);
+    expect(Arr.map(yield* engine.process(backend, "rows", input), ({ key }) => key)).toEqual([
+      astral,
+    ]);
     expect(
-      yield* engine.process(backend, "rows", [{ sourceId: "items", kind: "delete", key: astral }]),
+      yield* engine.process(backend, "rows", [{ sourceId: "items", kind: "delete", key: bmp }]),
     ).toEqual([]);
   }).pipe(Effect.provide(sqlite)),
 );
 
-it.live("replaces the top winner when the next unit removes the winning BMP tie", () =>
+it.live("replaces the top winner when the next unit removes the winning astral tie", () =>
   Effect.gen(function* () {
     const backend = yield* migratedSqliteBackend;
     const engine = yield* makeEngine({ top: top(1) });
-    expect(Arr.map(yield* engine.process(backend, "rows", input), ({ key }) => key)).toEqual([bmp]);
+    expect(Arr.map(yield* engine.process(backend, "rows", input), ({ key }) => key)).toEqual([
+      astral,
+    ]);
     expect(
-      yield* engine.process(backend, "rows", [{ sourceId: "items", kind: "delete", key: bmp }]),
+      yield* engine.process(backend, "rows", [{ sourceId: "items", kind: "delete", key: astral }]),
     ).toEqual([
-      { view: "top", kind: "delete", key: bmp },
-      { view: "top", kind: "upsert", key: astral, value: { id: astral, rankId: 1 } },
+      { view: "top", kind: "delete", key: astral },
+      { view: "top", kind: "upsert", key: bmp, value: { id: bmp, rankId: 1 } },
     ]);
   }).pipe(Effect.provide(sqlite)),
 );
@@ -90,21 +100,21 @@ it.live("restores the reverse row-key order in a next-unit before image", () =>
       arrangement.relation,
       new Map([
         [
-          encodeRowKey(astral),
+          encodeRowKey(bmp),
           {
-            key: astral,
-            before: astralRow,
+            key: bmp,
+            before: bmpRow,
             after: undefined,
           },
         ],
       ]),
     );
     const previous = yield* rt.lookup(arrangement, "[]", true, { limit: 1, reverse: true });
-    expect(Arr.map(previous, ({ key }) => key)).toEqual([astral]);
+    expect(Arr.map(previous, ({ key }) => key)).toEqual([bmp]);
   }).pipe(Effect.provide(sqlite)),
 );
 
-it.live("uses the same row-key ties in the oracle and preserves explicit key sort terms", () =>
+it.live("orders rank ties by the key term in the engine and the oracle", () =>
   Effect.gen(function* () {
     const backend = yield* migratedSqliteBackend;
     const keyed = top(2, ref("key"));
@@ -117,7 +127,7 @@ it.live("uses the same row-key ties in the oracle and preserves explicit key sor
       { partition: [], keys: [astral, bmp] },
     ]);
     expect(fullRecompute({ plan: top(2), sources: { items } }).ordered).toEqual([
-      { partition: [], keys: [bmp, astral] },
+      { partition: [], keys: [astral, bmp] },
     ]);
   }).pipe(Effect.provide(sqlite)),
 );

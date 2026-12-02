@@ -16,7 +16,10 @@ const tied = plan("top", [
     id: "top",
     input: "items",
     limit: 1,
-    orderBy: [{ expression: ref("row", "rankId"), direction: "ascending" }],
+    orderBy: [
+      { expression: ref("row", "rankId"), direction: "ascending" },
+      { expression: ref("key"), direction: "ascending" },
+    ],
   },
 ]);
 

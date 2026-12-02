@@ -37,7 +37,7 @@ const ranked = entries
   })
   .top({
     partitionBy: (row) => row.team,
-    by: (row) => [row.score.desc(), row.id.asc()],
+    by: (row) => [row.score.desc(), View.key.asc()],
     limit: 1,
   })
   .select((row) => ({ id: row.id, label: row.details.name }));
