@@ -25,8 +25,31 @@ type LiteralOperand<T> =
 
 type Ordered = number | string;
 
+/** The 16 fluent operation names. A row field with one of these names needs `View.field`. */
+type OperationName =
+  | "eq"
+  | "ne"
+  | "in"
+  | "gt"
+  | "gte"
+  | "lt"
+  | "lte"
+  | "and"
+  | "or"
+  | "not"
+  | "add"
+  | "isPresent"
+  | "unwrap"
+  | "orElse"
+  | "asc"
+  | "desc";
+
 type ObjectFields<T, P = Present<T>> = P extends object
-  ? { readonly [K in keyof P & string]-?: TypedExpression<P[K] | Extract<T, undefined>> }
+  ? {
+      readonly [K in Exclude<keyof P & string, OperationName>]-?: TypedExpression<
+        P[K] | Extract<T, undefined>
+      >;
+    }
   : unknown;
 
 interface CommonOperations<T> {
@@ -80,9 +103,11 @@ type OptionalOperations<T> = undefined extends T
     }
   : unknown;
 
-/** A typed facade over a frozen, JSON-only expression tree. */
-export type TypedExpression<T> = Expression &
-  CommonOperations<T> &
+/**
+ * A typed facade over a frozen, JSON-only expression tree. Every other property name is a row
+ * field, so a field named `kind`, `path` or `scope` reads the field.
+ */
+export type TypedExpression<T> = CommonOperations<T> &
   OrderedOperations<T> &
   BooleanOperations<T> &
   NumberOperations<T> &
@@ -94,7 +119,12 @@ export type ExpressionValue<E> = E extends { readonly [ExpressionType]: infer Va
   ? Value
   : never;
 
-export type Selected<F extends Readonly<Record<string, Expression>>> = {
+/** Any typed expression, whatever its value type. */
+export interface AnyExpression {
+  readonly [ExpressionType]: unknown;
+}
+
+export type Selected<F extends Readonly<Record<string, AnyExpression>>> = {
   readonly [K in keyof F as undefined extends ExpressionValue<F[K]> ? never : K]: ExpressionValue<
     F[K]
   >;
@@ -115,7 +145,7 @@ export type Reference<T> = TypedExpression<T>;
 
 export type BooleanExpression = TypedExpression<boolean>;
 
-export type ValueExpression<T> = Expression & { readonly [ExpressionType]: T };
+export type ValueExpression<T> = { readonly [ExpressionType]: T };
 
 const unary = <T>(operator: UnaryOperator, operand: Expression): TypedExpression<T> =>
   decorate<T>(Object.freeze({ kind: "unary", operator, operand }));
@@ -126,22 +156,18 @@ const binary = <T>(
   right: Expression,
 ): TypedExpression<T> => decorate<T>(Object.freeze({ kind: "binary", operator, left, right }));
 
+const variadicNode = (operator: VariadicOperator, operands: readonly Expression[]): Expression =>
+  Object.freeze({ kind: "variadic", operator, operands: Object.freeze(operands) });
+
 const variadic = <T>(
   operator: VariadicOperator,
   operands: readonly Expression[],
-): TypedExpression<T> =>
-  decorate<T>(Object.freeze({ kind: "variadic", operator, operands: Object.freeze(operands) }));
-
-const operand = <T>(value: LiteralOperand<T>): Expression => {
-  if (isExpression(value)) return value;
-
-  return literal(value);
-};
+): TypedExpression<T> => decorate<T>(variadicNode(operator, operands));
 
 const sort = (expression: Expression, direction: SortTerm["direction"]): SortTerm =>
   Object.freeze({ expression, direction });
 
-const operations = new Set([
+const operations: ReadonlySet<string> = new Set<OperationName>([
   "eq",
   "ne",
   "in",
@@ -160,70 +186,114 @@ const operations = new Set([
   "desc",
 ]);
 
-/* oxlint-disable anti-slop/no-runtime-typeof, anti-slop/no-unknown-parameters, anti-slop/no-reflect-get, anti-slop/require-safety-comment-for-type-assertion, anti-slop/no-chained-type-assertions, anti-slop/no-unknown-returns, anti-slop/no-known-value-widening -- Proxies are the intentional typed authoring boundary: their JSON target is a closed Expression, and the compile-time facade is covered by expression.test.ts and type-fixtures.ts. */
-function decorate<T>(node: Expression): TypedExpression<T> {
-  const proxy = new Proxy(node, {
-    get(target, property): unknown {
-      // oxlint-disable-next-line effecttsgo/prefer-effect-record -- The closed IR union is an object with varying own keys, plus a private symbol.
-      if (typeof property !== "string" || Object.hasOwn(target, property))
-        return Reflect.get(target, property) as unknown;
+/** Module-private key of the plain IR node inside an expression facade. */
+const IR = Symbol("@streamsy/views/expression-ir");
 
-      if (!operations.has(property)) return nestedReference<T>(target, property);
+// The IR key is not enumerable, so spreading a facade does not copy it.
+class Holder {
+  declare readonly [IR]: Expression;
+
+  constructor(node: Expression) {
+    Object.defineProperty(this, IR, { value: node });
+    Object.freeze(this);
+  }
+}
+
+/* oxlint-disable anti-slop/no-runtime-typeof, anti-slop/no-unknown-parameters, anti-slop/no-reflect-get, anti-slop/require-safety-comment-for-type-assertion, anti-slop/no-chained-type-assertions, anti-slop/no-unknown-returns, anti-slop/no-known-value-widening -- Proxies are the intentional typed authoring boundary: the target is a frozen holder of a closed Expression, and the compile-time facade is covered by expression.test.ts and type-fixtures.ts. */
+function isHolder(value: unknown): value is Holder {
+  return typeof value === "object" && value !== null && IR in value;
+}
+
+function isFacade(value: JsonValue | AnyExpression): value is AnyExpression {
+  return isHolder(value);
+}
+
+function isNode(value: unknown): value is Expression {
+  return (
+    typeof value === "object" && value !== null && "kind" in value && typeof value.kind === "string"
+  );
+}
+
+/**
+ * The plain IR of a typed expression. Every builder that takes a user expression calls this, so
+ * plans hold plain IR and never a facade. A plain IR node passes through unchanged.
+ */
+export function irOf(expression: AnyExpression | Expression): Expression {
+  if (isHolder(expression)) return expression[IR];
+
+  if (isNode(expression)) return expression;
+  throw new TypeError("expected a views expression");
+}
+
+/** A comparison operand: a typed expression, or a JSON value that becomes a literal node. */
+function operandOf<T>(value: LiteralOperand<T>): Expression {
+  const checked: JsonValue | AnyExpression = value;
+
+  return isFacade(checked) ? irOf(checked) : Object.freeze({ kind: "literal", value: checked });
+}
+
+// The target is a frozen holder, not the IR node. A Proxy must report a frozen target's own
+// properties unchanged, so an IR node target could not answer `row.kind` with a row field.
+function decorate<T>(node: Expression): TypedExpression<T> {
+  const proxy = new Proxy(new Holder(node), {
+    get(target, property): unknown {
+      if (typeof property !== "string") return Reflect.get(target, property) as unknown;
+
+      if (!operations.has(property)) return nestedReference<T>(node, property);
 
       switch (property) {
         case "eq":
-          return (right: LiteralOperand<T>) => binary<boolean>("equal", target, operand(right));
+          return (right: LiteralOperand<T>) => binary<boolean>("equal", node, operandOf(right));
         case "ne":
-          return (right: LiteralOperand<T>) => binary<boolean>("not-equal", target, operand(right));
+          return (right: LiteralOperand<T>) => binary<boolean>("not-equal", node, operandOf(right));
         case "in":
           return (...values: readonly LiteralOperand<T>[]) =>
-            variadic<boolean>("in", [target, ...Arr.map(values, operand)]);
+            variadic<boolean>("in", [node, ...Arr.map(values, operandOf)]);
         case "gt":
           return (right: LiteralOperand<T>) =>
-            binary<boolean>("greater-than", target, operand(right));
+            binary<boolean>("greater-than", node, operandOf(right));
         case "gte":
           return (right: LiteralOperand<T>) =>
-            binary<boolean>("greater-than-or-equal", target, operand(right));
+            binary<boolean>("greater-than-or-equal", node, operandOf(right));
         case "lt":
-          return (right: LiteralOperand<T>) => binary<boolean>("less-than", target, operand(right));
+          return (right: LiteralOperand<T>) => binary<boolean>("less-than", node, operandOf(right));
         case "lte":
           return (right: LiteralOperand<T>) =>
-            binary<boolean>("less-than-or-equal", target, operand(right));
+            binary<boolean>("less-than-or-equal", node, operandOf(right));
         case "and":
           return (...right: readonly TypedExpression<boolean>[]) =>
-            variadic<boolean>("and", [target, ...right]);
+            variadic<boolean>("and", [node, ...Arr.map(right, irOf)]);
         case "or":
           return (...right: readonly TypedExpression<boolean>[]) =>
-            variadic<boolean>("or", [target, ...right]);
+            variadic<boolean>("or", [node, ...Arr.map(right, irOf)]);
         case "not":
-          return () => unary<boolean>("not", target);
+          return () => unary<boolean>("not", node);
         case "add":
-          return (right: LiteralOperand<T>) => binary<number>("add", target, operand(right));
+          return (right: LiteralOperand<T>) => binary<number>("add", node, operandOf(right));
         case "isPresent":
-          return () => unary<boolean>("is-present", target);
+          return () => unary<boolean>("is-present", node);
         case "unwrap":
-          return () => unary<Present<T>>("unwrap", target);
+          return () => unary<Present<T>>("unwrap", node);
         case "orElse":
           return (right: LiteralOperand<T>) =>
-            binary<Present<T>>("or-else", target, operand(right));
+            binary<Present<T>>("or-else", node, operandOf(right));
         case "asc":
-          return () => sort(target, "ascending");
+          return () => sort(node, "ascending");
         case "desc":
-          return () => sort(target, "descending");
+          return () => sort(node, "descending");
         default:
           throw new TypeError(`unknown expression operation ${property}`);
       }
     },
   });
 
-  if (!isDecoratableExpression<T>(proxy))
-    throw new TypeError("expression nodes must be frozen before decoration");
+  if (!isTypedExpression<T>(proxy)) throw new TypeError("expression facades hold an IR node");
 
   return proxy;
 }
 
-function isDecoratableExpression<T>(node: Expression): node is TypedExpression<T> {
-  return Object.isFrozen(node);
+function isTypedExpression<T>(value: Holder | AnyExpression): value is TypedExpression<T> {
+  return isHolder(value);
 }
 
 function nestedReference<T>(target: Expression, property: string): TypedExpression<T> {
@@ -232,16 +302,12 @@ function nestedReference<T>(target: Expression, property: string): TypedExpressi
     : decorate<T>(Object.freeze({ kind: "field", object: target, field: property }));
 }
 
-/** Select a field whose name overlaps a fluent operation or expression member. */
+/** Select a field whose name is one of the 16 fluent operation names, such as `in` or `not`. */
 export function field<T, K extends keyof Present<T> & string>(
-  expression: Expression & { readonly [ExpressionType]: T },
+  expression: ValueExpression<T>,
   name: K,
 ): TypedExpression<Present<T>[K] | Extract<T, undefined>> {
-  return nestedReference(expression, name);
-}
-
-function isExpression(value: JsonValue | Expression): value is Expression {
-  return typeof value === "object" && value !== null && "kind" in value;
+  return nestedReference(irOf(expression), name);
 }
 /* oxlint-enable anti-slop/no-runtime-typeof, anti-slop/no-unknown-parameters, anti-slop/no-reflect-get, anti-slop/require-safety-comment-for-type-assertion, anti-slop/no-chained-type-assertions, anti-slop/no-unknown-returns, anti-slop/no-known-value-widening */
 
@@ -250,6 +316,8 @@ const reference = <T>(scope: ReferenceScope, path: readonly string[]): TypedExpr
 
 export const literal = <T extends JsonValue>(value: T): TypedExpression<T> =>
   decorate<T>(Object.freeze({ kind: "literal", value }));
+
+const facades = (operands: readonly AnyExpression[]): readonly AnyExpression[] => operands;
 
 /** Declare a named, versioned, deterministic synchronous expression function. */
 export function fn<
@@ -271,7 +339,7 @@ export function fn<
         kind: "call",
         name,
         version,
-        operands: Object.freeze(operands),
+        operands: Object.freeze(Arr.map(facades(operands), irOf)),
         // SAFETY: the returned expression builder checks each operand against the corresponding argument.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Restore the tuple whose values came from the checked operands.
         [Invoke]: (args: readonly (JsonValue | undefined)[]) => implementation(...(args as Args)),
@@ -307,7 +375,7 @@ export const selectors = <Row, Right = Row>(): Selectors<Row, Right> =>
         | TypedExpression<number>
         | TypedExpression<string>
       )[]
-    ) => variadic<readonly RowKeyValue[]>("key", parts),
+    ) => variadic<readonly RowKeyValue[]>("key", Arr.map(parts, irOf)),
   });
 
 export const joinSelectors = <Left, Right>(): {
@@ -341,24 +409,24 @@ export const keyExpression = (declared: DeclaredKey): Expression => {
   const fields = [declared].flat();
 
   return Arr.isArray(declared)
-    ? variadic<readonly RowKeyValue[]>(
+    ? variadicNode(
         "key",
-        Arr.map(fields, (name) => reference<RowKeyValue>("row", [name])),
+        Arr.map(fields, (name) => irOf(reference<RowKeyValue>("row", [name]))),
       )
-    : reference<unknown>("row", fields);
+    : irOf(reference<unknown>("row", fields));
 };
 
 export const aggregate = Object.freeze({
   count: (): TypedAggregateExpression<number> =>
     Object.freeze({ kind: "aggregate", function: "count" }),
   sum: (expression: TypedExpression<number>): TypedAggregateExpression<number> =>
-    Object.freeze({ kind: "aggregate", function: "sum", expression }),
+    Object.freeze({ kind: "aggregate", function: "sum", expression: irOf(expression) }),
   min: <T extends Ordered>(expression: TypedExpression<T>): TypedAggregateExpression<T> =>
-    Object.freeze({ kind: "aggregate", function: "min", expression }),
+    Object.freeze({ kind: "aggregate", function: "min", expression: irOf(expression) }),
   max: <T extends Ordered>(expression: TypedExpression<T>): TypedAggregateExpression<T> =>
-    Object.freeze({ kind: "aggregate", function: "max", expression }),
+    Object.freeze({ kind: "aggregate", function: "max", expression: irOf(expression) }),
   list: <T extends Ordered>(
     expression: TypedExpression<T>,
   ): TypedAggregateExpression<readonly T[]> =>
-    Object.freeze({ kind: "aggregate", function: "list", expression }),
+    Object.freeze({ kind: "aggregate", function: "list", expression: irOf(expression) }),
 });

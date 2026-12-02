@@ -16,6 +16,7 @@ export type {
 export type { Input, Relation, RoutedView, State } from "./view.ts";
 
 export type {
+  AnyExpression,
   BooleanExpression,
   Reference,
   TypedAggregateExpression,

@@ -1,5 +1,6 @@
 import { key, list, type Relation } from "./view.ts";
 import {
+  field,
   fn,
   selectors,
   type TypedAggregateExpression,
@@ -106,3 +107,32 @@ requiredLabel(optionalField);
 
 // @ts-expect-error promises are outside the synchronous expression contract
 fn("async-label", 1, (label: string) => Promise.resolve(label));
+
+interface IrNamedRow {
+  readonly id: string;
+  readonly kind: string;
+  readonly path: string;
+  readonly scope: number;
+  readonly in: number;
+}
+
+declare const irNamedRelation: Relation<IrNamedRow>;
+
+// Row fields named like IR properties read the field and keep their row type.
+const irNamedSelect: Relation<{
+  readonly id: string;
+  readonly kind: string;
+  readonly path: string;
+}> = irNamedRelation.select((row) => ({ id: row.id, kind: row.kind, path: row.path }));
+
+void irNamedSelect;
+
+irNamedRelation.where((row) => row.kind.eq("web").and(row.scope.gte(2)));
+
+irNamedRelation.where((row) => field(row, "in").gte(1));
+
+// @ts-expect-error `in` is the operation, so a row field named `in` needs View.field
+irNamedRelation.where((row) => row.in.gte(1));
+
+// @ts-expect-error a JSON value is not an expression
+irNamedRelation.select(() => ({ kind: "web" }));

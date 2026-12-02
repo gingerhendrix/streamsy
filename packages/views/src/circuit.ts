@@ -31,6 +31,7 @@ import { compilePlan, type RelationExpression } from "./relation.ts";
 import {
   keyExpression,
   parameterReference,
+  type AnyExpression,
   type ExpressionValue,
   type TypedExpression,
 } from "./expression.ts";
@@ -92,7 +93,7 @@ type RouteFits<V extends CircuitView, O extends Output> =
       ? V extends { readonly routing: object }
         ? never
         : V
-      : V extends { readonly routing: { readonly by: infer Fields } }
+      : V extends { readonly routing: object; readonly routeType?: infer Fields }
         ? [keyof Fields, By] extends [By, keyof Fields]
           ? {
               [K in By]: K extends keyof Fields & keyof S["paramCodecs"]
@@ -281,6 +282,16 @@ const outputExpression = (
   };
 };
 
+interface HashedDeclaration {
+  readonly id: string;
+}
+
+const circuitPlanHashes = new WeakMap<HashedDeclaration, string>();
+
+/** Internal: the stored plan hash of a circuit declaration. The plan-hash golden test reads it. */
+export const planHashOf = (declaration: HashedDeclaration): string | undefined =>
+  circuitPlanHashes.get(declaration);
+
 /** Same projection binding and generation, independent of the unit's ranges. */
 export function namespaceOf(key: ProjectionKey) {
   const params = Record.fromEntries(
@@ -463,7 +474,7 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: `C` is `{}` when `params` is omitted.
   const codecs: C = definition.params ?? ({} as C);
 
-  const refs = Record.map(codecs, (_codec, name) => parameterReference(name));
+  const refs = Record.map(codecs, (_codec, name): AnyExpression => parameterReference(name));
   // SAFETY: each selector has the decoded type of the matching parameter codec.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Record.map preserves the named keys; their expression types are phantom.
   const params = refs as ParameterExpressions<C>;
@@ -594,7 +605,7 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The inner declaration does not carry the stream's services; CircuitBinding does.
   const checkedFrontier = frontierStream as undefined;
 
-  return Projection.process<
+  const declaration = Projection.process<
     C,
     Record<string, Input>,
     OutputMap,
@@ -795,4 +806,8 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
         return definition.wakeAt?.(unit);
       }).pipe(circuitErrors),
   });
+
+  circuitPlanHashes.set(declaration, hash);
+
+  return declaration;
 }
