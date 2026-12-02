@@ -369,6 +369,9 @@ export const movedSectionEntries: ReadonlyArray<readonly [string, string]> = [
   ["projections/frontier#commits", "projections/frontier#declare-a-frontier-stream"],
   ["projections/frontier#runners-and-tables", "projections/frontier#declare-a-frontier-stream"],
   ["projections/frontier#addresses", "projections/frontier#declare-a-frontier-stream"],
+  // streams/ readability rewrite
+  ["streams#pick-a-guide", "streams#next-steps"],
+  ["streams#kinds-of-stream", "streams/declare#factories"],
 ];
 
 export const movedSections = uniqueMap("movedSections", movedSectionEntries);
