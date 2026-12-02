@@ -85,7 +85,7 @@ export class SaveNote extends Live.Mutation<SaveNote>()("Notes/Save", {
 
 The synchronous `optimistic` callback runs against a local overlay and may be replayed whenever new server rows arrive:
 
-- Call `tx.at(State, params)` to read (`get`, `getMany`, `list`) or write (`upsert`, `update`, `delete`). Reads see confirmed rows, earlier pending mutations, and the current run's writes.
+- Call `tx.at(State, params)` (or `tx.at(State)` for a singleton State stream) to read (`get`, `getMany`, `list`) or write (`upsert`, `update`, `delete`). Reads see confirmed rows, earlier pending mutations, and the current run's writes.
 - Calling `update` on a missing row is a no-op.
 - If `optimistic` throws, it writes nothing, records a `Sync.Failure` in `status.lastFailure`, and still runs `send`.
 
@@ -93,7 +93,7 @@ The synchronous `optimistic` callback runs against a local overlay and may be re
 
 Your `toLayer` handler receives `{ txid }` (use it as your write API's idempotency key) and returns a confirmation so the engine knows when to remove the optimistic rows:
 
-- **Confirmation token (`Sync.token`):** Recommended. Return `{ stream, offset }` (built on the server with [`Streamsy.token`](/docs/reference/core/streamsy#streamsytoken-and-streamsytoken) and decoded with `Sync.Token`). Works for direct State streams as well as derived streams fed by [projections](/docs/projections/outputs#frontier-rows) or [`View.circuit`](/docs/views/routing-and-frontiers#publish-frontier-rows) with `frontier: true`.
+- **Confirmation token (`Sync.token`):** Recommended. Return `{ stream, offset }` (built on the server with [`Streamsy.token`](/docs/reference/core/streamsy#streamsytoken-and-streamsytoken) and decoded with `Sync.Token`). Works for direct State streams as well as derived streams fed by [projections](/docs/projections/frontier) or [`View.circuit`](/docs/views/routing-and-frontiers#publish-frontier-rows) with `frontier: true`.
 - **Transaction ID (`Sync.Txid`):** Return `Sync.Txid.make({ txid })` to match incoming `headers.txid` on direct State streams or [`@streamsy/postgres-cdc`](/docs/postgres-cdc/frontiers-and-writes#confirm-a-write) outputs (does not match through a `View.circuit`).
 - **Immediate (`void`):** Releases optimistic rows at once—use only when the write is already reflected on the replica.
 

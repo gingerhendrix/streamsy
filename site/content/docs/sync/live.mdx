@@ -7,6 +7,14 @@ Use `View.live` to maintain named [Views](/docs/views) relations directly in mem
 
 Provide the input State services (for example, over HTTP with [`RemoteStreams.layer`](/docs/servers/remote)), open the reader in an Effect scope outside any transaction, and pass your binding parameters to `at(params)`.
 
+## Install
+
+```sh
+bun add @streamsy/views @streamsy/core effect
+```
+
+Add `foldkit` if you wire `View.live` into a Foldkit subscription.
+
 ## Read from Effect
 
 Declare your views with `View.live`, provide the remote input services, and open the reader inside `Effect.scoped`. This example reuses the `Orders` State class from [Declare and run a circuit](/docs/views/declare-and-run#declare-input-and-output-state-classes):

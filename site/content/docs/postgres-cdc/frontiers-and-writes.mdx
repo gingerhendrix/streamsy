@@ -29,10 +29,13 @@ On a quiet database, the two LSNs match and the commit's own frontier row confir
 
 ## Frontier rows
 
-Declare a collection with `Streamsy.frontier` on your output `Streamsy.state` class to turn on [frontier rows](/docs/streams/durable-state#frontier-rows). Each frontier row has the shape [`Streamsy.Frontier`](/docs/reference/core/streamsy#streamsyfrontier-and-streamsyfrontier) (`{ stream, offset }`, keyed by `stream`) and records the highest Postgres LSN the stream reflects:
+Declare a collection with `Streamsy.frontier` on your output `Streamsy.state` class to turn on [frontier rows](/docs/streams/durable-state#frontier-rows). Each frontier row has the shape [`Streamsy.Frontier`](/docs/reference/core/streamsy#streamsyfrontier-and-streamsyfrontier) (`{ stream, offset, closed? }`, keyed by `stream`) and records the highest Postgres LSN the stream reflects:
 
 - **`stream`** defaults to the `slot` name (override with the `source` option).
-- **`offset`** is a 16-digit lowercase hex Postgres LSN—the commit's end LSN for live commits, or the snapshot's consistent point for snapshots.
+- **`offset`** is a 16-digit lowercase hex Postgres LSN, either the commit's end LSN for live commits or the snapshot's consistent point for snapshots.
+- **`closed`** is omitted on Postgres CDC rows because a replication slot does not close as a Streamsy stream does.
+
+`Streamsy.followFrontier` cannot follow Postgres CDC frontiers because `stream` names a replication slot (or `source` override) rather than a readable Streamsy stream. To wait on a Postgres LSN, call `Streamsy.awaitFrontier`, or read the frontier rows directly from the State stream. See [Frontier streams](/docs/streams/frontier#limits).
 
 ### When frontier rows are written
 
@@ -42,7 +45,7 @@ Declare a collection with `Streamsy.frontier` on your output `Streamsy.state` cl
 
 ### Forwarding frontiers to derived streams
 
-A downstream [projection](/docs/projections/outputs#frontier-rows) or [`View.circuit`](/docs/views/routing-and-frontiers#publish-frontier-rows) configured with `frontier: true` automatically forwards the connector's frontier rows to its own State output (with the same `stream` and `offset`), as long as its input declaration includes the frontier collection.
+A downstream [projection](/docs/projections/frontier) or [`View.circuit`](/docs/views/routing-and-frontiers#publish-frontier-rows) configured with `frontier: true` automatically forwards the connector's frontier rows to its own State output (with the same `stream` and `offset`), as long as its input declaration includes the frontier collection.
 
 `View.live` does not write an output stream, so its in-memory snapshots expose view rows and input offsets rather than frontier rows.
 

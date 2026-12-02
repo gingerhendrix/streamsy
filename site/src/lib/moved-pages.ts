@@ -196,6 +196,8 @@ export const movedSectionEntries: ReadonlyArray<readonly [string, string]> = [
     "examples/command-stream#commands-wakes-and-receipts",
     "examples/command-stream#commands-frontiers-and-receipts",
   ],
+  ["sync/engine#engine-lifecycle-status-and-limits", "sync/engine#engine-lifecycle-and-status"],
+  ["sync/tanstack-db#runnable-examples", "sync/tanstack-db#next-steps"],
   [
     "servers/cloudflare/alarms#wake-streams-and-alarms",
     "servers/cloudflare/alarms#frontier-streams-and-alarms",

@@ -36,8 +36,7 @@ export const StreamRoute = Serve.mount(Workspace, "/streams/workspace/:workspace
 export const writeIssue = (workspaceId: string, issue: Issue, txid: string) =>
   Effect.gen(function* () {
     const workspaces = yield* Workspace;
-    const address = Workspace.at({ workspaceId });
-    const changes = DurableState.changes(address, [
+    const changes = DurableState.changes(Workspace, [
       DurableState.upsert("issue", issue, { headers: { txid } }),
     ]);
 
@@ -135,10 +134,9 @@ export function useProjectIssues(db: ReturnType<typeof createWorkspaceDb>, proje
 - **No-op writes will not trigger `awaitTxId`.** Only call `awaitTxId` when the server actually appended a change carrying that `txid`.
 - **Clean up on unmount.** Close or dispose the `StreamDB` instance when switching workspaces so the browser cancels its active long-poll or SSE connection.
 
-## Runnable examples
+## Next steps
 
-See full working applications built with Streamsy and TanStack DB:
-
-- [Issue tracker](/docs/examples/issue-tracker) — collaborative issue board with optimistic creates/updates, WIP-limit rollback, and `$synced` pending styling.
-- [Hacker News newest](/docs/examples/hackernews-newest-stream) — live feed reconciled into Durable State and queried in React with TanStack DB.
-- [Folder sync](/docs/examples/folder-sync) — versioned file workspace synced to a React + TanStack DB browser UI.
+- [Issue tracker](/docs/examples/issue-tracker): collaborative issue board with optimistic writes, WIP-limit rollback, and `$synced` pending styling.
+- [Hacker News newest](/docs/examples/hackernews-newest-stream): live feed reconciled into Durable State and queried in React with TanStack DB.
+- [Folder sync](/docs/examples/folder-sync): versioned file workspace synced to a React + TanStack DB browser UI.
+- [Browser sync overview](/docs/sync): compare TanStack DB with `View.live` and `@streamsy/sync`.

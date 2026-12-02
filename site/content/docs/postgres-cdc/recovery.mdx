@@ -15,7 +15,7 @@ Transient failures move the connector into `retrying` with jittered exponential 
 | SQLSTATE class `08` (connection), `40` (rollback), `53` (resources), `55` (object in use, e.g. active slot), `57` (shutdown) | Yes     |
 | Any other SQLSTATE, including `28` (auth), `42` (permissions / undefined object), and `3D` (unknown database)                | No      |
 | Catalog query result that fails to decode                                                                                    | No      |
-| Streamsy fault where `isRetryableFault` is `true` (e.g. transient `StorageFault` or `TransportFault`)                        | Yes     |
+| Streamsy fault where `isRetryableFault(error)` returns `true` (e.g. transient `StorageFault` or `TransportFault`)            | Yes     |
 | Every other `PostgresCdcError`                                                                                               | No      |
 
 Postgres and driver failures are wrapped in `PostgresFault`, carrying the failing `operation`, a `message` (including the SQLSTATE when present), and `isRetryable`.

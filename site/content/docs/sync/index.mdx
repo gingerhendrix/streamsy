@@ -15,8 +15,6 @@ Because Streamsy speaks the open Durable Streams protocol, you can choose the cl
 | **`RemoteStreams` + `View.live`**          | Effect browser apps (such as Foldkit or Effect Atom) reusing server stream classes with incremental relational views                         | [Live Views snapshots](/docs/sync/live)                                 |
 | **`@streamsy/sync`**                       | Effect UI apps wanting `Live.Query` and `Live.Mutation` with automatic optimistic reconciliation, plus a headless engine for custom adapters | [Effect UI](/docs/sync/effect-ui), [Headless engine](/docs/sync/engine) |
 
-Install `@streamsy/sync` with `bun add @streamsy/sync @streamsy/core @streamsy/views effect`. The engine and `@streamsy/sync/testing` do not import `effect/ui`, which only the [Effect UI adapter](/docs/sync/effect-ui) uses. Effect UI ships in `effect` 4.2 and later.
-
 If you don't need reactive queries, you can also use the low-level Durable Streams [TypeScript client](https://durablestreams.com/typescript-client) directly or pair `RemoteStreams.layer` with [`DurableState.materialize`](/docs/streams/durable-state#read-and-fold-rows).
 
 ## How browser sync fits together
@@ -32,7 +30,7 @@ Every browser sync setup shares the same three server-side pieces:
 Optimistic UIs need a reliable signal that a client's write has arrived on the stream so they can remove their local optimistic row without flicker. Streamsy supports two confirmation patterns:
 
 - **By `txid`:** The browser generates a `txid`, sends it to your write API, and your server stamps that `txid` onto the `DurableState` change headers. Clients like TanStack DB (`db.utils.awaitTxId(txid)`) and `@streamsy/sync` (`Sync.Txid`) wait until a change carrying that `txid` arrives. Best when your API writes directly to the State stream (or when reading [`@streamsy/postgres-cdc`](/docs/postgres-cdc/frontiers-and-writes#confirm-a-write) directly).
-- **By stream offset / frontier token:** After appending, your server answers `{ stream, offset }` via `Streamsy.token(address, appendResult)`. If the browser reads a derived stream written by a [projection](/docs/projections/outputs#frontier-rows) or [`View.circuit`](/docs/views/routing-and-frontiers#publish-frontier-rows) with `frontier: true`, frontier rows carry the source stream's offset forward so the client knows when its write is reflected—even when the projection rejected or coalesced the change.
+- **By stream offset / frontier token:** After appending, your server answers `{ stream, offset }` via `Streamsy.token(address, appendResult)`. If the browser reads a derived stream written by a [projection](/docs/projections/frontier) or [`View.circuit`](/docs/views/routing-and-frontiers#publish-frontier-rows) with `frontier: true`, frontier rows carry the source stream's offset forward so the client knows when its write is reflected—even when the projection rejected or coalesced the change.
 
 ## Next steps
 
