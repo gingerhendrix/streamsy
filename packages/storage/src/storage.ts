@@ -464,11 +464,17 @@ const upsertProducer = (
   );
 };
 
+/**
+ * Check every operation against the rows it locked, and return the record of each
+ * stream that an append or delete targets, as read under that lock.
+ */
 const preflight = (
   sql: SqlClient.SqlClient,
   mutation: Mutation,
-): Effect.Effect<void, MutationRejected | StorageFault> =>
+): Effect.Effect<ReadonlyMap<StreamId, StreamRecord>, MutationRejected | StorageFault> =>
   Effect.gen(function* () {
+    const locked = new Map<StreamId, StreamRecord>();
+
     for (const [index, operation] of mutation.operations.entries()) {
       const id = Predicate.isTagged(operation, "Create") ? operation.record.id : operation.streamId;
       const current = yield* readRecord(sql, id, "update");
@@ -498,6 +504,7 @@ const preflight = (
       if (Option.isNone(current))
         return yield* new MutationRejected({ index, reason: "not-found", record: Option.none() });
       const record = current.value;
+      locked.set(id, record);
 
       if (record.lifecycle.softDeleted)
         return yield* new MutationRejected({ index, reason: "gone", record: current });
@@ -546,7 +553,7 @@ const preflight = (
       }
     }
 
-    return undefined;
+    return locked;
   });
 
 const hasDependents = (sql: SqlClient.SqlClient, id: StreamId) =>
@@ -602,7 +609,7 @@ const applyMutation = (
 ): Effect.Effect<MutationApplied, MutationRejected | StorageFault> =>
   Effect.gen(function* () {
     yield* lockStreams(sql, lockIds(mutation));
-    yield* preflight(sql, mutation);
+    const locked = yield* preflight(sql, mutation);
     const records = new Map<StreamId, StreamRecord>();
     const results: globalThis.Array<OperationResult> = [];
 
@@ -621,7 +628,13 @@ const applyMutation = (
 
     for (const operation of mutation.operations) {
       const id = Predicate.isTagged(operation, "Create") ? operation.record.id : operation.streamId;
-      const current = records.get(id) ?? Option.getOrThrow(yield* readRecord(sql, id, "update"));
+      // The ids of a mutation are distinct, and the row lock (one writer on SQLite) keeps
+      // other writers out. So a record changes after preflight only when an earlier
+      // operation of this mutation wrote it, and then `records` holds the new value.
+      const current = records.get(id) ?? locked.get(id);
+
+      if (current === undefined)
+        return yield* Effect.die(new Error(`Mutation stream ${id} was not read under its lock`));
 
       if (Predicate.isTagged(operation, "Create")) {
         results.push(OperationResults.Created({ record: copyRecord(current) }));

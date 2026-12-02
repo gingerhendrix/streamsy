@@ -6,7 +6,13 @@
  */
 import { describe, expect, test } from "vitest";
 import { Array, Effect, Layer, Option, Tracer } from "effect";
-import { StreamsyOffset, StreamId, type Mutation, type StoredMessage } from "@streamsy/core";
+import {
+  ProducerId,
+  StreamsyOffset,
+  StreamId,
+  type Mutation,
+  type StoredMessage,
+} from "@streamsy/core";
 import { storageLayer } from "../../src/storage.ts";
 import { dialectClient, freshDatabase, sqlDialects, type SqlDialect } from "./support.ts";
 import { partsOf } from "../support/owner-parts.ts";
@@ -95,6 +101,43 @@ const append: Mutation = {
 
 const MESSAGE_INSERT = /^INSERT INTO streamsy_messages\b/u;
 
+const KINDS: ReadonlyArray<readonly [string, RegExp]> = [
+  ["lock", /^SELECT stream_id FROM streamsy_streams WHERE stream_id IN\b/u],
+  ["record", /^SELECT stream_id,content_type\b/u],
+  ["producer", /^SELECT epoch, last_seq FROM streamsy_producers\b/u],
+  ["messages", MESSAGE_INSERT],
+  ["update", /^UPDATE streamsy_streams\b/u],
+  ["upsert-producer", /^INSERT INTO streamsy_producers\b/u],
+];
+
+/** Name each statement by what it does, so one list fits both dialects. */
+const kinds = (statements: ReadonlyArray<string>) =>
+  Array.map(statements, (statement) =>
+    Option.getOrElse(
+      Array.findFirst(KINDS, ([, pattern]) => pattern.test(statement)).pipe(
+        Option.map(([kind]) => kind),
+      ),
+      () => statement,
+    ),
+  );
+
+const producerAppend: Mutation = {
+  operations: [
+    {
+      _tag: "Append",
+      streamId: stream,
+      expectedOffset: offset(90),
+      messages: messages(91, 1),
+      patch: { currentOffset: offset(91) },
+      producer: {
+        producerId: ProducerId.make("producer"),
+        expected: Option.none(),
+        next: { epoch: 0, lastSeq: 0 },
+      },
+    },
+  ],
+};
+
 for (const dialect of dialects) {
   const url = dialect.url;
   describe.skipIf(url === undefined)(`${dialect.name} statement count`, () => {
@@ -135,6 +178,36 @@ for (const dialect of dialects) {
 
       // 30 initial messages, then 60 appended ones.
       expect(inserts).toEqual([2, 3]);
+    });
+
+    test("an append reads its stream record once, under the lock", async () => {
+      if (url === undefined) return;
+      const { tracer, transactions } = recorder();
+
+      await Effect.runPromise(
+        freshDatabase(dialect, url).pipe(
+          Effect.flatMap((fresh) =>
+            Effect.gen(function* () {
+              const context = yield* Layer.build(
+                storageLayer().pipe(Layer.provideMerge(dialectClient(dialect, fresh))),
+              );
+
+              const storage = partsOf(context).storage;
+              yield* storage.mutate(create);
+              yield* Effect.gen(function* () {
+                yield* storage.mutate(append);
+                yield* storage.mutate(producerAppend);
+              }).pipe(Effect.withTracer(tracer));
+            }).pipe(Effect.scoped),
+          ),
+          Effect.scoped,
+        ),
+      );
+
+      expect(Array.map(transactions(), kinds)).toEqual([
+        ["lock", "record", "messages", "messages", "messages", "update"],
+        ["lock", "record", "producer", "messages", "update", "upsert-producer"],
+      ]);
     });
   });
 }
