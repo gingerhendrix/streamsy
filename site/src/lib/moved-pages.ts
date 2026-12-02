@@ -382,6 +382,8 @@ export const movedSectionEntries: ReadonlyArray<readonly [string, string]> = [
   ["streams/durable-state#serve-and-project", "streams/durable-state#next-steps"],
   // servers/ and overview readability rewrite
   ["servers#pick-a-guide", "servers#next-steps"],
+  ["servers/process#timeouts", "servers/process#timeouts-and-host-limits"],
+  ["servers/process#hosts", "servers/process#timeouts-and-host-limits"],
 ];
 
 export const movedSections = uniqueMap("movedSections", movedSectionEntries);

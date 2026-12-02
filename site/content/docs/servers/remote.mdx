@@ -1,9 +1,11 @@
 ---
 title: Connect to a remote server
-description: Run an Effect program against the streams of an existing server with RemoteStreams.layer, and know which operations the server must allow.
+description: Run an Effect program against a remote Durable Streams server with RemoteStreams.layer and understand required server access and capabilities.
 ---
 
-`RemoteStreams.layer(group, options)` provides the stream services of a group from a server that serves the Durable Streams protocol. A program that runs over a storage Layer runs over the remote Layer with no change.
+`RemoteStreams.layer(group, options)` from `@streamsy/core/remote` provides your typed stream services over HTTP against any Durable Streams server. Application code written against local storage runs over `RemoteStreams.layer` unchanged.
+
+For low-level protocol tools that operate directly on `StreamsReader` and `StreamsWriter` without stream classes, use `RemoteStreams.layerProtocol(options)`. Both Layers accept the same options and require an Effect `HttpClient`.
 
 ```ts
 // @filename: streams.ts
@@ -23,10 +25,10 @@ const program = Effect.gen(function* () {
   return yield* orders.head();
 });
 
-// In a test, against local memory.
+// Local memory in tests.
 const local = MemoryStorage.layer(shop);
 
-// In production, against the server.
+// Remote HTTP server in production.
 const remote = RemoteStreams.layer(shop, {
   baseUrl: "https://streams.example.com/streams",
   headers: { authorization: "Bearer <token>" },
@@ -35,69 +37,72 @@ const remote = RemoteStreams.layer(shop, {
 const head = await Effect.runPromise(program.pipe(Effect.provide(remote)));
 ```
 
-Each operation becomes one or more HTTP requests to `baseUrl`. `orders` maps to `https://streams.example.com/streams/orders`. The server must serve the protocol routes for these streams under that prefix. See [Expose the stream protocol](/docs/servers/protocol).
+Each stream call maps to HTTP requests beneath `baseUrl`, so `Orders` targets `https://streams.example.com/streams/orders`. The remote server must serve the [Durable Streams protocol routes](/docs/servers/protocol) under that prefix.
 
-The remote Layer needs an `HttpClient`. `FetchHttpClient.layer` uses the global `fetch`. Any Effect `HttpClient` works, so tests and proxies can replace it.
+`FetchHttpClient.layer` uses the runtime's global `fetch`, and any Effect `HttpClient` works in its place for custom transports, proxies, or test stubs. Between Cloudflare Durable Objects, prefer an internal [object link](/docs/servers/cloudflare/objects) instead of going over the network.
 
 ## Options
 
-| Option                        | Value                                                                                     |
-| ----------------------------- | ----------------------------------------------------------------------------------------- |
-| `baseUrl`                     | The protocol prefix on the server. HTTP or HTTPS, with no query, fragment, or credentials |
-| `headers`                     | Headers for each request, such as `authorization`                                         |
-| `live`                        | `"long-poll"` (default) or `"sse"` for live reads                                         |
-| `capabilities.expectedOffset` | The server accepts `Stream-Expected-Offset`                                               |
-| `capabilities.producer`       | The server accepts the producer headers                                                   |
+| Option                        | Purpose                                                                                      |
+| ----------------------------- | -------------------------------------------------------------------------------------------- |
+| `baseUrl`                     | Server protocol prefix. Must be an HTTP or HTTPS URL without query, fragment, or credentials |
+| `headers`                     | Headers sent on every request, such as `authorization`                                       |
+| `live`                        | Live read transport: `"long-poll"` (default) or `"sse"`                                      |
+| `capabilities.expectedOffset` | Set `true` when the server supports `Stream-Expected-Offset`                                 |
+| `capabilities.producer`       | Set `true` when the server supports producer fencing headers                                 |
 
-An invalid `baseUrl` fails the Layer build with a `TransportFault` whose `reason` is `"configuration"`. A stream id that is not a canonical, URL-safe path fails its call with the same fault, before any request. A network failure is a `TransportFault` with `reason` `"request"`.
+An invalid `baseUrl` fails the Layer build with `TransportFault` (`reason: "configuration"`). A stream ID that is not a canonical URL-safe path fails before any request with the same fault, and network failures raise `TransportFault` (`reason: "request"`).
 
 ## Live reads over SSE
 
-Set `live: "sse"` on either remote Layer to use Server-Sent Events for the live phase of `follow` and for `readNext`. The server must serve `GET` with `live=sse` and answer `HEAD` so the client can get the stream's content type when it connects. Catch-up still uses ordinary HTTP pages.
+Set `live: "sse"` on either `RemoteStreams.layer` or `RemoteStreams.layerProtocol` to use Server-Sent Events for `readNext` and the live phase of `follow`. Catch-up pages continue to use normal HTTP `GET` requests, and the server must allow `GET` with `live=sse` plus `HEAD` to resolve the stream's content type.
 
-The Layer reuses an open response for the next batch at the same position. When a response ends or drops, reading resumes from the last reported offset. The Layer closes idle responses after 30 seconds and closes all its responses when its scope ends. See [RemoteStreams options](/docs/reference/core/remote-streams#remotestreamsoptions).
+The client reuses an open SSE connection across sequential reads at the same offset and reconnects automatically when the server closes a stream after its deadline. Idle connections close after 30 seconds, and all open connections close when the Layer scope ends ([`RemoteStreams.Options`](/docs/reference/core/remote-streams#remotestreamsoptions)).
 
 ## Capabilities
 
-The capabilities are statements that you make about the server. The Layer does not discover them, and both default to `false`.
+Capabilities declare what the upstream server supports. `RemoteStreams` does not auto-detect them, and both default to `false`.
 
-Without `capabilities.expectedOffset`, an append with `expectedOffset` fails with `NotSupported` before any request. Without `capabilities.producer`, an append with `producer` fails in the same way. A Streamsy server supports both. Declare them only when the server does. An upstream server that ignores the headers would append without the condition.
+Without `capabilities.expectedOffset`, an append passing `expectedOffset` fails locally with `NotSupported` before sending a request. Without `capabilities.producer`, an append passing `producer` fails the same way. Enable these flags against a Streamsy server, and leave them off for third-party servers that ignore the headers.
 
 ## Host access
 
-The protocol routes allow methods by the `access` of each stream. The remote Layer needs these:
+The remote server's `Http.routes` `access` setting must allow the HTTP methods your program calls:
 
-| Operation                        | Method      | Access on the server |
-| -------------------------------- | ----------- | -------------------- |
-| `read`, `follow`, `head`, `fold` | GET, HEAD   | Any                  |
-| `append`, `close`                | POST        | `append` or `full`   |
-| `create`, `fork`, `remove`       | PUT, DELETE | `full`               |
+| Operation                        | HTTP methods    | Required server `access` |
+| -------------------------------- | --------------- | ------------------------ |
+| `read`, `follow`, `head`, `fold` | `GET`, `HEAD`   | Any                      |
+| `append`, `close`                | `POST`          | `append` or `full`       |
+| `create`, `fork`, `remove`       | `PUT`, `DELETE` | `full`                   |
 
-A method that the server does not allow answers 405, and the operation fails. The server sets the size of a catch-up page and the long-poll timeout, not the client. Its errors map to the same typed errors as local storage. See [`RemoteStreams`](/docs/reference/core/remote-streams) for the status mapping.
+Disallowed methods return 405 and fail the Effect call. Catch-up page sizes and long-poll timeouts are controlled by the server, and HTTP responses map back to the same typed rejections and faults as local storage. Consult the [HTTP wire protocol](/docs/reference/core/http#wire-protocol) for server status codes and [`RemoteStreams`](/docs/reference/core/remote-streams) for client-side validation rules.
 
 ## Projections
 
-A projection can read its inputs over the remote Layer.
+A projection can read inputs over `RemoteStreams.layer`, though remote hosts do not provide a local [`StorageOwner`](/docs/reference/core/storage#storageowner) (the service that owns local transactions and commit notifications):
 
-| Feature             | Over the remote Layer                                                                                                           |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `Projection.run`    | Works. It reads pages only                                                                                                      |
-| `Projection.follow` | Works. It uses the selected live mode and restarts a parked read every `repairIntervalMs` (default 30 s)                        |
-| `Projection.attach` | Needs a local `StorageOwner`. Process hosts can follow a remote frontier stream in `triggers` when its stream class is provided |
-| Outputs             | Existing remote outputs work with `Commit.producer`. `Commit.transaction` requires outputs on its transaction owner             |
-| Checkpoints         | The remote Layer has no `StorageOwner`. Provide a standalone store, such as `CheckpointStore.layerMemory`                       |
+| Feature             | Behavior over `RemoteStreams.layer`                                                                                         |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `Projection.run`    | Works normally by reading catch-up pages                                                                                    |
+| `Projection.follow` | Works using the configured `live` mode and restarts parked reads every `repairIntervalMs` (default 30 s)                    |
+| `Projection.attach` | Requires a local `StorageOwner`. Process hosts can follow a remote frontier stream in `triggers` when its class is provided |
+| Outputs             | Existing remote outputs work with `Commit.producer`. `Commit.transaction` requires outputs on the transaction's owner       |
+| Checkpoints         | Provide a checkpoint store such as `CheckpointStore.layerMemory` or a local SQL host's `CheckpointStore.layer`              |
 
-See [Trigger streams](/docs/projections/attach#trigger-streams) and [Several backends](/docs/projections/checkpoints#several-backends).
+For multi-host projection wiring, read [Trigger streams](/docs/projections/attach#trigger-streams) and [Checkpoints and faults](/docs/projections/checkpoints#layers).
 
 ## Browsers
 
-Browser applications have two main options depending on whether they bundle Effect (see the [Browser sync guide](/docs/sync) for a full comparison):
+Browser apps have two ways to talk to protocol routes depending on whether they bundle Effect:
 
-- **Lightweight wire clients:** Use the Durable Streams [TypeScript client](https://durablestreams.com/typescript-client) and `@durable-streams/state` with [TanStack DB](/docs/sync/tanstack-db) (or `@streamsy/serve/contract` for [Serve routes](/docs/servers/serve)). This avoids bundling Effect and decodes the wire format directly.
-- **Effect browser clients:** Use `RemoteStreams.layer` with `FetchHttpClient.layer` to reuse the server's typed stream classes and schemas directly in the browser—for example to power [`View.live`](/docs/sync/live) in a Foldkit or Effect UI. See the [Foldkit Views example](/docs/examples/issue-tracker/foldkit-views) for bundle-size measurements.
+- **Lightweight wire clients:** Use the Durable Streams [TypeScript client](https://durablestreams.com/typescript-client) and `@durable-streams/state` with [TanStack DB](/docs/sync/tanstack-db), or `@streamsy/serve/contract` for [Serve routes](/docs/servers/serve), to decode the wire format without bundling Effect.
+- **Effect browser clients:** Provide `RemoteStreams.layer` with `FetchHttpClient.layer` to reuse the server's stream classes and schemas directly in the browser, such as for [`View.live`](/docs/sync/live).
 
-Both approaches talk to the same protocol routes with the server's CORS policy.
+Both options use the server's [CORS configuration](/docs/servers/protocol#browsers-and-cors). Read [Browser sync](/docs/sync) for a full comparison.
 
-`RemoteStreams.layerProtocol(options)` gives the generic reader and writer, with no stream classes, for protocol tools.
+## Next steps
 
-Between Durable Objects, use an object link instead of the network. See [Connect Durable Objects](/docs/servers/cloudflare/objects).
+- [Expose the stream protocol](/docs/servers/protocol): Configure `Http.routes`, per-stream access, auth middleware, and CORS on the server.
+- [Browser sync](/docs/sync): Choose between TanStack DB, `View.live`, and `@streamsy/sync` for browser clients.
+- [Connect Durable Objects](/docs/servers/cloudflare/objects): Use zero-network object links between Cloudflare Durable Objects.
+- [`RemoteStreams` reference](/docs/reference/core/remote-streams): Full signatures and error rules for `layer` and `layerProtocol`.

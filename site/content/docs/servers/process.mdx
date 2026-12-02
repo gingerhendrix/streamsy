@@ -1,30 +1,68 @@
 ---
 title: Run a process server
-description: Launch Streamsy routes as a long-running server on Bun, Node, or Deno, run background work in the same scope, and shut down cleanly.
+description: Launch Streamsy HTTP routes on Bun, Node, or Deno, run background fibers in the same scope, and drain live reads cleanly on shutdown.
 ---
 
-A process server is one Effect main. `Serve.layer` serves the routes. The routes get their stream services from a storage Layer, and the listener binds the port. The runtime's `runMain` launches the whole Layer and stops it on a signal.
+A process server runs as a single Effect `main`. `Serve.layer` mounts your routes on a platform listener, a storage Layer provides your stream services, and the runtime's `runMain` manages startup, background fibers, and graceful shutdown on `SIGINT` or `SIGTERM`.
 
-## Bun
+## Install
 
-```ts
+Install `@streamsy/serve`, `@streamsy/storage`, `@streamsy/core`, and Effect, plus the platform and SQLite packages for your runtime:
+
+```sh
+# Shared packages
+bun add @streamsy/serve @streamsy/storage @streamsy/core effect
+
+# Bun
+bun add @effect/platform-bun @effect/sql-sqlite-bun
+
+# Node
+npm install @effect/platform-node @effect/sql-sqlite-node
+
+# Deno (add as npm specifiers or in deno.json)
+deno add npm:@effect/platform-deno npm:@effect/sql-sqlite-node
+```
+
+## Shared routes
+
+Your stream classes and routes stay identical across Bun, Node, and Deno. Define them once in `app.ts`:
+
+```ts include process-app
+// @filename: app.ts
+// ---cut---
 import { Layer, Schema } from "effect";
-import { BunRuntime } from "@effect/platform-bun";
 import { Http, Streamsy } from "@streamsy/core";
 import { Serve } from "@streamsy/serve";
-import { listener } from "@streamsy/serve/bun";
-import { BunStorage } from "@streamsy/storage/bun";
 
 export class Events extends Streamsy.json<Events>()("Game/Events", "events/:seat", {
   params: { seat: Schema.String },
   schema: Schema.String,
 }) {}
+
 export const game = Streamsy.group(Events);
 
 export const App = Layer.mergeAll(
-  Http.routes(game, { prefix: "/streams", access: "full" }),
   Serve.mount(Events, "/feed/:seat"),
+  Http.routes(game, { prefix: "/streams", access: "full" }),
 );
+```
+
+This example uses `access: "full"` for quick local testing so callers can create streams with `PUT /streams/events/1`, append with `POST`, and read via `GET /feed/1`. Tighten [per-stream access](/docs/servers/protocol#access) and add auth middleware before deploying.
+
+## Bun
+
+Pair `App` with `BunStorage.layer`, the Bun listener, and `BunRuntime.runMain`:
+
+```ts
+// @include: process-app
+// @filename: main.ts
+// ---cut---
+import { Layer } from "effect";
+import { BunRuntime } from "@effect/platform-bun";
+import { Serve } from "@streamsy/serve";
+import { listener } from "@streamsy/serve/bun";
+import { BunStorage } from "@streamsy/storage/bun";
+import { App, game } from "./app.ts";
 
 const storage = BunStorage.layer(game, { client: { filename: "./data/streams.sqlite" } });
 
@@ -36,13 +74,11 @@ const Server = Serve.layer(App, { drainTimeout: "2 seconds" }).pipe(
 BunRuntime.runMain(Layer.launch(Server), { teardown: Serve.teardown });
 ```
 
-Run it with `bun main.ts`. The server listens on `127.0.0.1:3000`. A client creates `events/1` with `PUT /streams/events/1`, appends with `POST`, and reads the feed with `GET /feed/1`. `access: "full"` lets any caller create and remove streams. Choose the access for each stream before you deploy. See [Access](/docs/servers/protocol#access). Stop the server with Ctrl-C, and the process exits 0.
-
-`Layer.launch` builds `Server` and keeps it open until the main is interrupted. For the storage options, see [Use SQLite](/docs/storage/sqlite).
+Run with `bun main.ts`. `Layer.launch` builds `Server` and keeps it running on `127.0.0.1:3000` until interrupted, and Ctrl-C exits with status 0. Read [SQLite](/docs/storage/sqlite) for storage options.
 
 ## Node
 
-Add `@effect/platform-node` and `@effect/sql-sqlite-node`. The routes are the same. Only the runtime, the listener, and the storage Layer change:
+Swap only the runtime, listener, and SQLite client (`node:sqlite` via `@effect/sql-sqlite-node`):
 
 ```ts no-twoslash
 import { Layer } from "effect";
@@ -65,11 +101,11 @@ const Server = Serve.layer(App).pipe(
 NodeRuntime.runMain(Layer.launch(Server), { teardown: Serve.teardown });
 ```
 
-Move `Events`, `game`, and `App` from the Bun example into `app.ts`, and import them from there. Run the compiled main, or the TypeScript file with a loader, on a Node version that has `node:sqlite`.
+Run on a Node release that includes built-in `node:sqlite`.
 
 ## Deno
 
-Add `@effect/platform-deno` and `@effect/sql-sqlite-node`. Run `nodeSqliteCompat` before the SQLite client opens:
+Use `@effect/platform-deno` and run `nodeSqliteCompat` before opening the SQLite client:
 
 ```ts no-twoslash
 import { Effect, Layer } from "effect";
@@ -94,40 +130,28 @@ const Server = Serve.layer(App).pipe(
 DenoRuntime.runMain(Layer.launch(Server), { teardown: Serve.teardown });
 ```
 
-Run it with permissions for the network and the database file, for example `deno run -A main.ts`. See [SQLite on Node and Deno](/docs/storage/sqlite#sqlite-on-node-and-deno).
+Run with network and file permissions, such as `deno run -A main.ts` ([SQLite on Node and Deno](/docs/storage/sqlite#sqlite-on-node-and-deno)).
 
 ## Listener
 
-Each runtime module exports a `listener(options)` Layer:
+Each runtime module exports `listener(options)`:
 
-| Option                    | Default     | Runtimes | Value                                                 |
+| Option                    | Default     | Runtimes | Purpose                                               |
 | ------------------------- | ----------- | -------- | ----------------------------------------------------- |
-| `port`                    | 3000        | All      | The port                                              |
-| `hostname`                | `127.0.0.1` | All      | The bind address. Use `0.0.0.0` to accept other hosts |
-| `gracefulShutdownTimeout` | None        | All      | A bound on the wait for in-flight requests at stop    |
-| `idleTimeout`             | 0           | Bun      | 0 keeps parked long polls open                        |
-| `server`                  | `{}`        | Node     | The options of `createServer` from `node:http`        |
+| `port`                    | `3000`      | All      | TCP port to bind                                      |
+| `hostname`                | `127.0.0.1` | All      | Bind address. Use `0.0.0.0` to accept external hosts  |
+| `gracefulShutdownTimeout` | None        | All      | Upper bound on waiting for in-flight requests at stop |
+| `idleTimeout`             | `0`         | Bun      | `0` prevents Bun from closing parked long polls       |
+| `server`                  | `{}`        | Node     | Options forwarded to `node:http` `createServer`       |
 
-The listener binds the port when its Layer builds. A bind failure, such as a port in use, fails the main with an `HttpServerError.ServeError` from `effect/http`. Before the routes attach and after they detach, the platform server answers each request with 503 and `Retry-After: 1`. See the [Bun](/docs/reference/serve/bun), [Node](/docs/reference/serve/node), and [Deno](/docs/reference/serve/deno) listener references.
+The listener binds when its Layer builds and fails startup with `HttpServerError.ServeError` if the port is unavailable. Before routes attach and after they detach, the server responds with 503 and `Retry-After: 1`. See the [Bun](/docs/reference/serve/bun), [Node](/docs/reference/serve/node), and [Deno](/docs/reference/serve/deno) references for full types.
 
 ## Background work
 
-The launched Layer owns one scope. The listener, the storage, and every fiber that a Layer forks in that scope live until shutdown. Add background work as one more Layer:
+`Layer.launch(Server)` owns one scope shared by the listener, storage, and every fiber forked inside that scope. Merge background Layers beside `Serve.layer(App)`:
 
 ```ts
-// @filename: app.ts
-import { Layer, Schema } from "effect";
-import { Http, Streamsy } from "@streamsy/core";
-import { Serve } from "@streamsy/serve";
-export class Events extends Streamsy.json<Events>()("Game/Events", "events/:seat", {
-  params: { seat: Schema.String },
-  schema: Schema.String,
-}) {}
-export const game = Streamsy.group(Events);
-export const App = Layer.mergeAll(
-  Http.routes(game, { prefix: "/streams", access: "full" }),
-  Serve.mount(Events, "/feed/:seat"),
-);
+// @include: process-app
 // @filename: main.ts
 // ---cut---
 import { Effect, Layer } from "effect";
@@ -139,60 +163,41 @@ import { App, game } from "./app.ts";
 declare const deliverForever: Effect.Effect<never>;
 
 const storage = BunStorage.layer(game, { client: { filename: "./data/streams.sqlite" } });
-
 const Background = Layer.effectDiscard(Effect.forkScoped(deliverForever));
 
-const Server = Layer.mergeAll(Serve.layer(App), Background).pipe(
+export const Server = Layer.mergeAll(Serve.layer(App), Background).pipe(
   Layer.provide(storage),
   Layer.provide(listener({ port: 3000 })),
 );
 ```
 
-`deliverForever` stands for an application background loop. The fiber runs beside the routes and shares their storage. Shutdown interrupts it. For effect projections with retries and deferred work, see [Effects](/docs/projections/effects). For projections, see [Attach](/docs/projections/attach) and [Follow](/docs/projections/run#follow). `Projection.attach` returns a Layer, so it goes beside `Serve.layer` in the same way.
+Because `Projection.attach` also returns a Layer, it merges beside `Serve.layer(App)` in the same way and stops cleanly on shutdown. Read [Attach a projection](/docs/projections/attach), [Follow](/docs/projections/run#follow), and [Effects](/docs/projections/effects) for projection patterns.
 
 ## Clean shutdown
 
-On `SIGINT` or `SIGTERM`, `runMain` interrupts the main, and the scope closes in this order:
+On `SIGINT` or `SIGTERM`, `runMain` interrupts the launched scope and runs finalizers in reverse Layer order:
 
-1. `Serve.layer` signals every live read. A parked long poll answers 204 with its offset and cursor, as after a long-poll timeout. An SSE body ends after its last whole batch.
-2. The drain waits until no live read runs, or until `drainTimeout` passes. The default is 2 s. A live read that arrives in this window gets the same reply at once.
-3. The serve Layer closes and interrupts the handlers that still run.
-4. In the Bun example, the storage closes, then the listener stops.
+1. `Serve.layer` signals every active live read. Parked long polls return 204 with their offset and cursor, and open SSE streams end cleanly after their last complete batch.
+2. The drain waits until all live reads finish or `drainTimeout` expires (2 seconds by default). Any live read arriving during the drain receives the same immediate reply.
+3. The serve Layer closes and interrupts any handlers still running.
+4. Storage closes cleanly, and then the listener stops.
 
-Clients take their normal reconnect path after step 1, so a restart loses no data.
+Because clients follow their normal reconnect loop after step 1, restarts lose no messages. Pass `{ teardown: Serve.teardown }` to `runMain` so interrupt-only shutdowns exit with code `0` (instead of `130`), while startup failures such as a busy port still exit non-zero.
 
-| Exit                                 | Code with `Serve.teardown` |
-| ------------------------------------ | -------------------------- |
-| Interrupted by `SIGINT` or `SIGTERM` | 0                          |
-| Success                              | 0                          |
-| Failure, such as a port in use       | Not 0 (1 by default)       |
+`Serve.layer(routes, options)` accepts all `HttpRouter.serve` options plus `drainTimeout`. Runtimes without a stop signal, such as Cloudflare Durable Objects, serve through `HttpRouter.toWebHandler` instead ([Run on Cloudflare](/docs/servers/cloudflare)).
 
-Without `Serve.teardown`, `runMain` exits 130 after a signal. `Serve.teardown` maps every exit that holds only interrupts to 0, and leaves other exits to the default teardown. Use it with a main that ends only by failure or signal, such as `Layer.launch`.
+## Timeouts and host limits
 
-`Serve.layer(routes, options)` takes the options of `HttpRouter.serve`, plus `drainTimeout`. A host with no stop signal, such as a Durable Object, uses `HttpRouter.toWebHandler` and neither `Serve.layer` nor `Serve.teardown`. See [Run on Cloudflare](/docs/servers/cloudflare).
+Live reads hold requests open until data arrives or a deadline fires: long polls wait up to the storage Layer's `longPollTimeoutMs` (30 s by default) before returning 204, and SSE connections close after `sseDeadlineMs` (60 s by default) so clients reconnect.
 
-## Timeouts
+- **Runtime defaults:** Keep Bun's `idleTimeout` at `0` (Bun closes idle connections after 10 s otherwise). Node's `requestTimeout` bounds only receiving a request, and `Deno.serve` has no response timeout.
+- **Reverse proxies:** Set proxy idle timeouts above both `longPollTimeoutMs` and `sseDeadlineMs`, and disable response buffering for SSE. Client aborts cancel parked long polls automatically.
+- **Multi-process storage:** Bun supports several processes against one SQLite file, whereas Node and Deno support one process per SQLite file ([Several processes](/docs/storage/sqlite#several-processes)). All three runtimes support shared server databases via `SqlStorage.layer` on [Postgres](/docs/storage/postgres) or [MySQL](/docs/storage/mysql).
+- **Expiry and notifications:** Process hosts remove expired streams on access rather than on a background sweep (call `Protocol.expireDue()` if you want periodic cleanup). A commit notifies followers in the same process immediately, and followers in another process sharing a SQLite file catch up within `repairIntervalMs`.
 
-Live reads keep a request open. A long poll parks for the storage Layer's `longPollTimeoutMs`, 30 s by default, and then answers 204. An SSE response lasts `sseDeadlineMs`, 60 s by default, and the client reconnects.
+## Next steps
 
-| Runtime | Live reads                                                                                           |
-| ------- | ---------------------------------------------------------------------------------------------------- |
-| Bun     | Keep `idleTimeout` at 0, the default. Bun otherwise closes an idle connection after 10 s             |
-| Node    | The `node:http` defaults hold live reads. `requestTimeout` bounds only the time to receive a request |
-| Deno    | `Deno.serve` has no response timeout                                                                 |
-
-A proxy or load balancer in front of the server needs an idle timeout above both values, and it must not buffer SSE responses. A client abort interrupts a parked long poll and releases its subscription.
-
-## Hosts
-
-| Runtime | Main                  | Listener               | SQLite storage                                    | Processes for each file |
-| ------- | --------------------- | ---------------------- | ------------------------------------------------- | ----------------------- |
-| Bun     | `BunRuntime.runMain`  | `@streamsy/serve/bun`  | `BunStorage.layer`                                | Several                 |
-| Node    | `NodeRuntime.runMain` | `@streamsy/serve/node` | `SqlStorage.layer` over `@effect/sql-sqlite-node` | One                     |
-| Deno    | `DenoRuntime.runMain` | `@streamsy/serve/deno` | As Node, after `nodeSqliteCompat`                 | One                     |
-
-Any of the three runtimes can also run `SqlStorage.layer` over Postgres (`@effect/sql-pg`) or MySQL (`@effect/sql-mysql2`) when several processes need to share a server database. See [Postgres](/docs/storage/postgres), [MySQL](/docs/storage/mysql), and [`SqlStorage`](/docs/reference/storage/sql-storage).
-
-On every process host, expired streams are removed when a call reaches them. A process host runs no expiry sweep. An application can sweep with `Protocol.expireDue()`. A commit wakes followers in the same process at once, and followers in another process on the same file within `repairIntervalMs`. See [Several processes](/docs/storage/sqlite#several-processes).
-
-This guide covers the process. Backups, replication, TLS, and high availability belong to your deployment.
+- [Choose storage](/docs/storage): Pick SQLite, Postgres, MySQL, or Memory storage for your process host.
+- [Attach a projection](/docs/projections/attach): Run checkpointed projections and trigger streams inside the server scope.
+- [Serve application reads](/docs/servers/serve): Mount read-only application routes and configure CORS.
+- [Run on Cloudflare](/docs/servers/cloudflare): Host the same routes on Cloudflare Workers and Durable Objects.
