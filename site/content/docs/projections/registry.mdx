@@ -93,7 +93,7 @@ Run startup checks such as `drained` inside the application scope after the atta
 
 `registry.status` returns a `ReadonlyArray<RunnerStatus>` snapshot and fails with `StorageFault` if a mark summary cannot be read. `registry.changes` emits an initial snapshot, then a fresh snapshot after every pass, registration, removal, or retry transition. If a read fails, `changes` logs and skips that snapshot while keeping the stream open (its error type is `never`).
 
-Reading status does not consume pending commits. With no `changes` subscribers, passes perform no status queries. Slow `changes` consumers coalesce notifications to at most one pending update, so stop the stream once your wait finishes.
+Reading status does not consume pending commits. When there are no `changes` subscribers, passes perform no status queries. Slow `changes` consumers coalesce notifications to at most one pending update, so stop the stream once your wait finishes.
 
 Each `RunnerStatus` reports:
 

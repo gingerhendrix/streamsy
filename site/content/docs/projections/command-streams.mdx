@@ -1,36 +1,104 @@
 ---
 title: Command streams
-description: Append requests to a stream, perform them in a process projection and wait for a frontier receipt.
+description: Append deduplicated commands to a stream, execute them in a transactional process projection, and wait for a frontier receipt.
 ---
 
-A command stream records requests as ordinary stream items. A process projection performs each request. Its frontier stream, set with `frontier`, publishes the input offset it has committed, and the client waits for that receipt with `Streamsy.awaitFrontier`.
+A command stream decouples callers from workers: callers append typed requests to a stream, an attached `Projection.process` performs each request in the background, and a [frontier stream](/docs/projections/frontier) publishes receipts so callers can wait for completion with `Streamsy.awaitFrontier`.
 
-Use this pattern when the caller and the worker run independently. The [runnable command stream example](/docs/examples/command-stream) uses a local SQLite result row as the effect. It needs no server or network service.
+Use this pattern when callers and workers run independently, retries are expected, and callers need confirmation that their request has been processed.
 
-## Requests and receipts
+## Requests, worker, and receipts
 
-Give each request a caller key. The example uses `Projection.decide` over a fold of requested keys to append a key only once. A repeated key returns the existing input offset and waits for its receipt. Keys identify the original request: reusing a key with different content does not replace the request. Choose a key retention policy before using this small fold state for a large ledger.
+The pattern combines three pieces over a `Commands` stream and a `CommandFrontier` stream:
 
-The worker is a `Projection.process` declaration with `commit: Commit.transaction` and `frontier: CommandFrontier`. It inserts the result under a unique request key. The result row, checkpoint and frontier row commit together on the same SQL owner. A failed transaction leaves none of those writes committed.
+1. **Deduplicate on submit:** A small `Projection.fold` tracks submitted caller keys, and `Projection.decide` appends a new request only if its key is absent. Repeated submissions append nothing and return the stream's offset so the caller still waits for completion.
+2. **Execute atomically:** A `Projection.process` with `Commit.transaction` and `frontier: CommandFrontier` writes the local SQL effect, checkpoint, and frontier receipt in one transaction.
+3. **Wait for the receipt:** After `Projection.decide`, the caller waits on `Streamsy.awaitFrontier` with a timeout.
 
-A frontier row is a receipt for **input progress**. It is keyed by source stream id and holds the committed frontier offset, not a separate business result for every command. One unit can commit several commands with one row. Put business outcomes in a result table or result stream. A worker that records a rejection and returns successfully still advances the frontier for that request.
+```ts
+import { Array, Effect, Schema } from "effect";
+import { SqlClient } from "effect/sql";
+import { Streamsy } from "@streamsy/core";
+import { Commit, Projection } from "@streamsy/projection";
 
-A frontier stream requires `Commit.transaction` or `Commit.producer`. For an external effect, use the [effects pattern](/docs/projections/effects) with destination idempotency, then record an explicit result fact. An input receipt alone cannot make an external call atomic with a checkpoint.
+const Request = Schema.Struct({ key: Schema.String, text: Schema.String });
+type Request = typeof Request.Type;
+
+class Commands extends Streamsy.json<Commands>()("Cmd/Requests", "commands", {
+  schema: Request,
+}) {}
+
+class CommandFrontier extends Streamsy.frontierStream<CommandFrontier>()(
+  "Cmd/Frontier",
+  "command-frontier",
+) {}
+
+// Evaluated on demand by Projection.decide (never attached in the background).
+const requested = Projection.fold({
+  id: "requested-keys",
+  inputs: { commands: Commands },
+  state: { schema: Schema.Array(Schema.String), initial: [] },
+  fold: (keys, { item }) => Array.append(keys, item.key),
+});
+
+// Background worker committing SQL results, checkpoint, and frontier receipt together.
+export const perform = Projection.process({
+  id: "perform-commands",
+  inputs: { commands: Commands },
+  frontier: CommandFrontier,
+  commit: Commit.transaction,
+  process: (batch) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      for (const request of batch.commands.items) {
+        yield* sql`INSERT INTO results (request_key, result)
+          VALUES (${request.key}, ${request.text.toUpperCase()})
+          ON CONFLICT (request_key) DO NOTHING`;
+      }
+    }),
+});
+
+export const submit = (request: Request) =>
+  Effect.gen(function* () {
+    const receipt = yield* Projection.decide(requested.singleton, {
+      input: "commands",
+      decide: ({ state }) =>
+        Effect.succeed({
+          value: request.key,
+          items: state.includes(request.key) ? [] : [request],
+        }),
+    });
+
+    yield* Streamsy.awaitFrontier(yield* CommandFrontier, {
+      stream: Commands.singleton.id,
+      offset: receipt.offset,
+    }).pipe(Effect.timeout("5 seconds"));
+
+    return receipt;
+  });
+```
+
+Keep three design rules in mind:
+
+- **Bound deduplication state:** `requested` stores keys in checkpoint state, which fits small queues. For a large ledger, bound retention or check a lookup table instead. Caller keys always identify the original request, so reusing a key with different payload keeps the first request.
+- **Receipts track input progress, not business results:** One unit can process several commands and write a single frontier row keyed by source stream ID. Store per-command business outcomes or rejections in a result table or output stream.
+- **External side effects need destination idempotency:** `Commit.transaction` makes local SQL writes atomic with the frontier receipt. If your worker calls an external API, combine destination idempotency from the [Effects guide](/docs/projections/effects) with an explicit result fact.
 
 ## Wake the worker
 
-The example attaches a `Projection.frontier` declaration that publishes command input progress to a fixed-address `CommandChanges` frontier stream. The worker attaches with `triggers: [CommandChanges]`. An upsert names the source whose binding should run. Local input commits also request runs directly; the trigger stream lets a runner discover existing sources when it starts.
+Attach `perform` with `Projection.attach(perform, { durable: true })` on Bun or Node (or `ProjectionWakeup.attach` on Cloudflare) before callers start writing. Local commits to `Commands` schedule `perform` directly, and durable marks preserve pending work across restarts.
 
-Both attachments register on their storage owner, so one `Projection.Registry.layer` over that owner sees both. Both use `durable: true`. The worker's `triggers: [CommandChanges]` puts `CommandChanges` in its required services; the host's group provides it. Build them before the client writes. Create the commands, changes and frontier streams first. On restart, persistent marks recover pending work, while a first trigger attach reads the frontier history from its start.
-
-On a process host the trigger can live on another owner, supplied through its remote stream service. `ProjectionWakeup.attach` on Cloudflare accepts only local triggers. The example stays on one owner; see [Trigger streams](/docs/projections/attach#trigger-streams) for remote setup, cursor recovery and `registry.rescan`.
+When a worker needs to discover existing parameterized command streams on startup, or when commands live on another storage owner, add a `Projection.frontier` publishing into a fixed-address `CommandChanges` stream and attach the worker with `triggers: [CommandChanges]`. Both attachments register under the same [`Projection.Registry.layer`](/docs/projections/registry). Create the command, trigger, and frontier streams before submitting requests, and read [Trigger streams](/docs/projections/attach#trigger-streams) for remote trigger setup and `registry.rescan`.
 
 ## Wait for completion
 
-After an append, pass its returned offset to `Streamsy.awaitFrontier((yield* CommandFrontier).at(params), { stream, offset })`. The example's `submit` function does this after `Projection.decide`, including when a duplicate appended nothing. Waiting accepts equality or a later frontier offset. Set a timeout: a stopped or failing worker may never publish a receipt.
+`Streamsy.awaitFrontier` waits until the frontier row reaches or exceeds `receipt.offset` under core `compare`, catching up with stream history first. Always wrap the call in `Effect.timeout`, because a stopped or failing worker publishes no receipt.
 
-The wait reads the frontier stream history from the start by default and catches up before answering. A saved frontier stream cursor can be passed as `{ from: cursor }` in the third argument; only observations after that cursor can satisfy the wait. A fresh receipt address per projection generation prevents an old receipt from satisfying a new wait. See [Publish a frontier](/docs/projections/frontier) for the copyable declaration and wait signatures, and the [example client](/docs/examples/command-stream#client) for the complete checked implementation.
+By default, `awaitFrontier` scans the frontier stream from the beginning. On busy streams, pass a saved frontier cursor as `{ from: cursor }` in the third argument so callers inspect only newly arriving rows. When rebuilding the worker in a new generation, wrap `CommandFrontier` with `Projection.perGeneration` so old receipts never satisfy new waits.
 
-## Verify idempotency
+## Next steps
 
-Run `bun run smoke:command-stream` from the repository root. The client submits the same key twice. The smoke checks one request item, one result row containing `HELLO`, one frontier row, and an unchanged offset on the repeated submission. Its timeout and assertions make a missing receipt or duplicate effect fail the process.
+- [Command stream example](/docs/examples/command-stream): Run the complete SQLite example with `bun run smoke:command-stream`.
+- [Publish a frontier](/docs/projections/frontier): Learn full frontier row rules, `Commit.producer` behavior, and lag comparison.
+- [Effects](/docs/projections/effects): Handle external API calls with `Commit.atLeastOnce`, retry budgets, and `Projection.wakeAt`.
+- [Values](/docs/projections/state#read-decide-append): Review `Projection.decide` retry and `expectedOffset` semantics.

@@ -1,17 +1,15 @@
 ---
 title: Effects
-description: Run effects with pinned units, binding retries and checkpointed timers.
+description: Run durable external side effects with pinned at-least-once units, per-binding retry budgets, and checkpointed timers.
 ---
 
-An effect is a projection with `Commit.atLeastOnce`, a retry budget and a timer.
+In Streamsy, a durable external effect is a `Projection.process` combining `Commit.atLeastOnce`, a declaration `retry` budget, and checkpointed timers via `Projection.wakeAt`.
 
-`Projection.process` describes the work. `Commit.atLeastOnce` pins each unit's input ranges and recorded due time before calling the handler. If the handler or checkpoint settlement fails, it runs again with the same `unit.key`. Pass that key to the effect's destination as its idempotency key. The destination must remember completed keys; the checkpoint alone cannot prevent a repeated external call.
-
-The outbox package and action APIs were removed. Their replacement is a process projection: its checkpoint records progress, the declaration's `retry` controls binding failures, and a returned `Projection.wakeAt` records deferred work. Applications that need a separate per-entry queue can use the interop below.
+`Commit.atLeastOnce` pins each unit's input ranges and recorded due time before invoking the handler. If the handler or checkpoint save fails, the next pass replays the same ranges with the same `unit.key`. Pass `unit.key` to the external destination as its idempotency key so the destination drops duplicate deliveries, because checkpoints alone cannot prevent a repeated external call after a crash.
 
 ## Snooze and wake
 
-Here the input records the latest snooze or cancellation. `Delivery` is an application service: its `wake` implementation must deduplicate calls by key, and its `failed` implementation must deduplicate failure facts by key. Provide it alongside the stream and checkpoint services when attaching the projection.
+This projection tracks the latest snooze or cancellation per entity, schedules a wake when `until` is in the future, and calls an application `Delivery` service once due. Both `Delivery.wake` and `Delivery.failed` must deduplicate by `unit.key`. Provide `Delivery` alongside storage and checkpoint Layers when attaching the projection.
 
 ```ts
 import { Clock, Context, Effect, Schedule, Schema } from "effect";
@@ -56,21 +54,23 @@ export const snoozeWake = Projection.process({
 });
 ```
 
-The handler rereads the current facts because a timer-only unit has empty input slices. This small example retains and reads the whole snooze history; a larger application can read its materialized current state instead. Appending `until: null` records completion and gives the next pass nothing to append. A new snooze input before the wake runs the handler and replaces the recorded time. A cancellation input makes it return nothing and clears the timer. There is no cancel API.
+Because a timer-only unit delivers empty input slices, the handler reads the latest state from the stream (larger apps should read a materialized `StateTable` or SQL row instead of collecting full history). Appending `until: null` marks completion so the next pass stops. New snooze input before the deadline replaces the timer, and a cancellation input returns `undefined` to clear it.
 
-A due unit carries the recorded deadline in `unit.due`, even if the host wakes late. A handler that requests another wake must advance the time; repeatedly returning a passed time can run it at pass speed. The snooze handler either records a future wake or finishes.
+A due unit supplies the recorded deadline in `unit.due`, even when the host wakes late. Always return a timestamp strictly after `unit.due` when scheduling another wake so the binding does not spin at pass speed.
 
 ## Retry budget
 
-`retry` belongs to the declaration and both attach hosts apply it. The example stops the binding after eight failed runs. New input during backoff preserves its deadline and attempt count; a success resets them. Without a policy, binding retry doubles from one second to one hour with no attempt limit. A custom schedule must depend only on step count, not input or elapsed time; a finite schedule also exhausts the binding when it ends.
+Attach a `retry` policy on the declaration so both `Projection.attach` and `ProjectionWakeup.attach` enforce it per binding ([Binding retry](/docs/reference/projection/runners#binding-retry)):
 
-`onExhausted` runs at least once, outside the handler transaction, before the binding stops. Use `unit.key` to deduplicate its failure fact. A failure before any unit forms counts toward the budget but skips the hook and logs why. A hook failure is logged and the binding stops anyway. Non-retryable faults stop without calling the hook. Exhaustion retains the failed unit; it does not skip it. Inspect `registry.failed` and use `registry.retry` to permit another attempt. See [Binding retry](/docs/reference/projection/runners#binding-retry).
+- **Defaults and schedules:** Without `retry`, failed bindings double backoff from 1 s to 1 hour without an attempt limit. Custom schedules must depend only on step count rather than input or wall-clock time. A finite schedule or `maxAttempts` exhausts and stops the binding. New input during backoff preserves the deadline and attempt count, while a successful run resets both.
+- **Exhaustion hook (`onExhausted`):** Runs at least once outside the handler transaction before the binding stops. Deduplicate its side effects with `unit.key`. Failures before a unit forms count toward the budget without invoking `onExhausted`, non-retryable faults stop without invoking it, and errors thrown by the hook are logged while the binding still stops.
+- **Recovery:** Exhaustion keeps the failed unit pending rather than skipping it. Inspect failures with `registry.failed` and resume with `registry.retry` ([Observe and control attached runners](/docs/projections/registry)).
 
-The attach option `passRetry` separately paces failures of the runner's marks, cursors or trigger operations. `context.attempt` starts at one inside a process handler; direct `run` and `follow` always use one and do not apply the declaration's binding policy.
+The attach option `passRetry` independently paces runner-level mark, cursor, or trigger failures. Inside `process`, `context.attempt` starts at `1` and increments across attached retries (direct `run` and `follow` always pass `1` and ignore the declaration's binding `retry`).
 
 ## Appending to your own input
 
-A handler that appends to its own input must reach a state where it appends nothing. Otherwise each append requests another run. A continue-confirm flow has this terminating shape: the continue input appends a confirmation input, that input appends nothing, and the confirmation wake finishes without requesting another wake.
+A handler that appends to its own input stream must reach a terminal state that appends nothing, or each append will trigger another pass:
 
 ```ts
 import { Clock, Effect, Option, Schema } from "effect";
@@ -96,18 +96,21 @@ export const continueConfirm = Projection.process({
 });
 ```
 
-An at-least-once retry may repeat the confirmation append. For a business effect, use a caller key or a destination that deduplicates; for facts on the same SQL storage owner, use `Commit.transaction` to commit the append and checkpoint together. The [command stream pattern](/docs/projections/command-streams) shows a transactional local effect with a receipt.
+Under `Commit.atLeastOnce`, a retry can repeat the self-append. Deduplicate external calls with a caller key, or use `Commit.transaction` when appending facts on the same SQL storage owner so the append and checkpoint commit together ([Command streams](/docs/projections/command-streams)).
 
 ## Per-entry queue interop
 
-An application that wants a per-entry queue can offer to Effect's `PersistedQueue` inside a `Commit.transaction` handler.
+If your application needs a separate per-entry delivery queue, offer entries to Effect's `PersistedQueue` inside a `Commit.transaction` handler. Build the queue's SQL store (`layerStoreSql`) from the same `SqlClient` as your SQL `StorageOwner` before starting runners so its migrations finish first, then call `offer` on the handler's fiber with a stable entry ID.
 
-Read from Effect 4.1.2's `effect/persistence/PersistedQueue` source: `makeStoreSql` (also exposed through `layerStoreSql`) captures `SqlClient.withoutTransforms()`. Its `offer` runs an insert through that client in the calling fiber and uses `sql.afterCommit` to nudge local takers after commit. The offer joins the checkpoint transaction when the queue's SQL store is built from the **same `SqlClient` and transaction context** that the `StorageOwner` of the SQL storage Layer uses. Build its store before running handlers, so the queue's migrations finish first. Offer in the handler fiber, with a stable queue entry id for deduplication.
-
-This source reading supports atomic SQL enqueue and checkpoint settlement on that shared client. It does not establish atomicity for the memory or Redis stores, for a queue built from a different SQL client or database, or for the consumer's external effect. Taking and acknowledging an entry have their own queue retry and delivery rules.
+Sharing the `SqlClient` commits the queue insert atomically with the projection checkpoint. Memory or Redis queue stores, separate database clients, and the queue consumer's own external deliveries remain outside that transaction.
 
 ## Hosts
 
-On a Bun or Node process, build a [`Projection.attach`](/docs/projections/attach) Layer over the storage and application services before writes begin. On Cloudflare, acquire [`ProjectionWakeup.attach`](/docs/servers/cloudflare/alarms#projections) in the object Layer. Both hosts wake for recorded timers. Use `durable: true` on persistent storage to recover pending work and future wakes after a restart or eviction. Wakes may be late, and backoff or a stopped binding delays a wake.
+Build [`Projection.attach`](/docs/projections/attach) on Bun or Node before writes begin, or register [`ProjectionWakeup.attach`](/docs/servers/cloudflare/alarms#projections) on Cloudflare Durable Objects. Enable `durable: true` on persistent storage so pending work and future wakes survive restarts or evictions. To manage many independent deadlines in one binding, store them in a SQL table and return the earliest due timestamp as shown in the [timer stream example](/docs/examples/timer-stream).
 
-For many timer rows in one binding, use a due table and return its earliest time. The [timer stream example](/docs/examples/timer-stream) shows a one-shot row, cancellation and cron catch-up.
+## Next steps
+
+- [Command streams](/docs/projections/command-streams): Pair deduplicated request logs with transactional workers and frontier receipts.
+- [Tables and effects](/docs/projections/process#timers): Review `Projection.wakeAt` semantics, SQL tables, and `prepare`.
+- [Attach a projection](/docs/projections/attach#timer-wakes): Understand timer wake intervals, backoff interaction, and durability.
+- [Timer stream example](/docs/examples/timer-stream): Walk through one-shot timers, cancellation, and cron catch-up on SQLite.

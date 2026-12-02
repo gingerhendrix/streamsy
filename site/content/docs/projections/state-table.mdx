@@ -210,7 +210,7 @@ Create the State stream before running the table (creating an existing stream wi
 
 ## Limits
 
-- **Supported hosts:** Requires a `StorageOwner` backed by SQLite, Postgres, MySQL, or `MemoryStorage`. Postgres forbids NUL bytes in collection names and keys, and MySQL limits collection names to 64 characters and keys to 192 characters. See [Supported hosts](/docs/projections/state-table-operations#supported-hosts) for dialect and memory-host rules.
+- **Supported hosts:** Requires a `StorageOwner` backed by SQLite, Postgres, MySQL, or `MemoryStorage`. Postgres forbids NUL bytes in collection names and keys, and MySQL limits collection names to 64 characters and keys to 192 characters ([Supported hosts](/docs/projections/state-table-operations#supported-hosts)).
 - **Key lookup only:** No secondary indexes or filtered queries.
 - **Eventual lag without `sync`:** Background reads lag by one table run unless you call `table.sync()` inside a transaction.
 

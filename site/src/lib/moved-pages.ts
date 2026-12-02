@@ -359,6 +359,16 @@ export const movedSectionEntries: ReadonlyArray<readonly [string, string]> = [
     "projections/state-table-operations#wrong-orders",
     "projections/state-table-operations#why-the-order-matters",
   ],
+  ["projections/command-streams#verify-idempotency", "examples/command-stream#run-it"],
+  [
+    "projections/command-streams#requests-and-receipts",
+    "projections/command-streams#requests-worker-and-receipts",
+  ],
+  ["projections/frontier#publish-to-the-outputs", "projections/outputs#frontier-rows"],
+  ["projections/frontier#declare", "projections/frontier#declare-a-frontier-stream"],
+  ["projections/frontier#commits", "projections/frontier#declare-a-frontier-stream"],
+  ["projections/frontier#runners-and-tables", "projections/frontier#declare-a-frontier-stream"],
+  ["projections/frontier#addresses", "projections/frontier#declare-a-frontier-stream"],
 ];
 
 export const movedSections = uniqueMap("movedSections", movedSectionEntries);
