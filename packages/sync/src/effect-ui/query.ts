@@ -1,4 +1,4 @@
-import { Query as UiQuery } from "@effect/ui";
+import { Query as UiQuery } from "effect/ui";
 import { Effect, Option, Schema, Stream, type Duration, type Layer } from "effect";
 import { Engine } from "../engine.ts";
 import { Failure } from "../failure.ts";

@@ -47,7 +47,7 @@
     "access": "public"
   },
   "scripts": {
-    "build": "tsdown --format esm --dts --out-dir dist --clean --deps.never-bundle effect --deps.never-bundle @streamsy/core --deps.never-bundle @streamsy/views --deps.never-bundle @effect/ui",
+    "build": "tsdown --format esm --dts --out-dir dist --clean --deps.never-bundle effect --deps.never-bundle @streamsy/core --deps.never-bundle @streamsy/views",
     "typecheck": "tsc --noEmit",
     "bench:sync": "bun bench/circuits.ts",
     "bench:read-model": "bun bench/read-model.ts",
@@ -59,7 +59,6 @@
   },
   "devDependencies": {
     "@effect/platform-bun": "4.2.0",
-    "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@ce02e79",
     "@streamsy/projection": "workspace:*",
     "@streamsy/serve": "workspace:*",
     "@streamsy/storage": "workspace:*",
@@ -69,13 +68,7 @@
     "vitest": "catalog:"
   },
   "peerDependencies": {
-    "@effect/ui": "*",
     "effect": "^4.1.5"
-  },
-  "peerDependenciesMeta": {
-    "@effect/ui": {
-      "optional": true
-    }
   },
   "tsdown": {
     "entry": {

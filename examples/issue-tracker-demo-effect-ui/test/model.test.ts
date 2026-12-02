@@ -1,4 +1,4 @@
-import { Story } from "@effect/ui/testing";
+import { Story } from "effect/ui/testing";
 import { Schema } from "effect";
 import { describe, expect, test } from "vitest";
 import { Message } from "../src/message.ts";

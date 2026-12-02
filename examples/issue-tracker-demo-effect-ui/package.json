@@ -15,7 +15,6 @@
   },
   "dependencies": {
     "@effect/platform-browser": "4.2.0",
-    "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@ce02e79",
     "@streamsy/core": "workspace:*",
     "@streamsy/issue-tracker-demo-contract": "workspace:*",
     "@streamsy/sync": "workspace:*",

@@ -2,7 +2,7 @@
 
 This example uses Effect UI and the experimental `@streamsy/sync/effect-ui` adapter. It shares the base issue tracker API and stylesheet. The workspace lives in a durable State stream, and `Live` maintains the page's local Views and optimistic writes.
 
-The example pins `@effect/ui` at commit `ce02e79` through pkg.pr.new.
+The example imports Effect UI from `effect/ui`, which ships in `effect` 4.2 and later.
 
 ## Run it
 

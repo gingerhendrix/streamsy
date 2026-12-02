@@ -10,7 +10,6 @@
     "@cloudflare/workers-types": "4.20251228.0",
     "@effect/platform-bun": "4.2.0",
     "@effect/sql-sqlite-bun": "4.2.0",
-    "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@ce02e79",
     "@streamsy/core": "workspace:*",
     "@streamsy/postgres-cdc": "workspace:*",
     "@streamsy/projection": "workspace:*",

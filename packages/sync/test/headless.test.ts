@@ -7,11 +7,11 @@ for (const entry of ["index", "testing"])
       const build = yield* Effect.promise(() =>
         Bun.build({
           entrypoints: [new URL(`../src/${entry}.ts`, import.meta.url).pathname],
-          external: ["effect", "@streamsy/core", "@streamsy/views", "@effect/ui"],
+          external: ["effect", "@streamsy/core", "@streamsy/views"],
         }),
       );
 
       expect(build.success).toBe(true);
       const javascript = yield* Effect.promise(() => build.outputs[0]!.text());
-      expect(javascript).not.toContain("@effect/ui");
+      expect(javascript).not.toContain("effect/ui");
     }).pipe(Effect.runPromise));

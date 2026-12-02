@@ -4,11 +4,9 @@
 
 ```sh
 bun add @streamsy/sync @streamsy/core @streamsy/views effect
-# Only for @streamsy/sync/effect-ui. Effect UI is not on npm yet.
-bun add https://pkg.pr.new/Effect-TS/ui/@effect/ui@ce02e79
 ```
 
-The engine (`@streamsy/sync`) and `@streamsy/sync/testing` do not need `@effect/ui`. It is an optional peer dependency, used only by `@streamsy/sync/effect-ui` and `@streamsy/sync/effect-ui/testing`. The adapter is tested against the `@effect/ui` snapshot at commit `ce02e79`.
+`@streamsy/sync/effect-ui` and `@streamsy/sync/effect-ui/testing` import Effect UI from `effect/ui`, which ships in `effect` 4.2 and later. The engine (`@streamsy/sync`) and `@streamsy/sync/testing` do not import it.
 
 ## Documentation
 

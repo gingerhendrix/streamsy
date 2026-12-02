@@ -1,5 +1,5 @@
-import { Command, Component } from "@effect/ui";
-import { Html, HtmlCommand } from "@effect/ui/html";
+import { Command, Component } from "effect/ui";
+import { Html, HtmlCommand } from "effect/ui/html";
 import { Clipboard } from "@effect/platform-browser";
 import { WorkspaceCreated } from "@streamsy/issue-tracker-demo-contract/api-schema";
 import { DateTime, Duration, Effect, Schema } from "effect";

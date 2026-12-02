@@ -10,16 +10,16 @@ import { Live } from "@streamsy/sync/effect-ui";
 import { Live as LiveTesting } from "@streamsy/sync/effect-ui/testing";
 ```
 
-> **Experimental.** Install the engine with `bun add @streamsy/sync @streamsy/core @streamsy/views effect`. `@effect/ui` is an optional peer dependency used only by `@streamsy/sync/effect-ui` and `@streamsy/sync/effect-ui/testing` (install `https://pkg.pr.new/Effect-TS/ui/@effect/ui@ce02e79` until Effect UI publishes to npm).
+> **Experimental.** Install the package with `bun add @streamsy/sync @streamsy/core @streamsy/views effect`. `@streamsy/sync/effect-ui` and `@streamsy/sync/effect-ui/testing` import Effect UI from `effect/ui`, which ships in `effect` 4.2 and later.
 
 The package has four entry points:
 
-| Entry point                        | Export | Requires `@effect/ui` | Purpose                                                                 |
-| ---------------------------------- | ------ | --------------------- | ----------------------------------------------------------------------- |
-| `@streamsy/sync`                   | `Sync` | No                    | Headless optimistic sync engine, queries, mutations, and confirmations  |
-| `@streamsy/sync/testing`           | `Sync` | No                    | Re-exports `Sync` and adds `Sync.layerMemory` on an in-memory host      |
-| `@streamsy/sync/effect-ui`         | `Live` | Yes                   | Effect UI adapter (`Live.Query`, `Live.Mutation`, `Live.Status`, layer) |
-| `@streamsy/sync/effect-ui/testing` | `Live` | Yes                   | Re-exports `Live` and adds `Live.layerMemory` on an in-memory host      |
+| Entry point                        | Export | Imports `effect/ui` | Purpose                                                                 |
+| ---------------------------------- | ------ | ------------------- | ----------------------------------------------------------------------- |
+| `@streamsy/sync`                   | `Sync` | No                  | Headless optimistic sync engine, queries, mutations, and confirmations  |
+| `@streamsy/sync/testing`           | `Sync` | No                  | Re-exports `Sync` and adds `Sync.layerMemory` on an in-memory host      |
+| `@streamsy/sync/effect-ui`         | `Live` | Yes                 | Effect UI adapter (`Live.Query`, `Live.Mutation`, `Live.Status`, layer) |
+| `@streamsy/sync/effect-ui/testing` | `Live` | Yes                 | Re-exports `Live` and adds `Live.layerMemory` on an in-memory host      |
 
 For guides, see [Browser sync](/docs/sync), [Effect UI](/docs/sync/effect-ui), and [Headless sync engine](/docs/sync/engine).
 
@@ -244,7 +244,7 @@ declare function layerMemory<const Keys extends ReadonlyArray<Streamsy.Any>>(
 same<typeof layerMemory, typeof Sync.layerMemory>(true);
 ```
 
-`@streamsy/sync/testing` re-exports all of `Sync` and adds `Sync.layerMemory`, providing both `Sync.Engine` and the group's State services on one in-process `MemoryStorage` host without requiring `@effect/ui`.
+`@streamsy/sync/testing` re-exports all of `Sync` and adds `Sync.layerMemory`, providing both `Sync.Engine` and the group's State services on one in-process `MemoryStorage` host without importing `effect/ui`.
 
 ## `Live` (`@streamsy/sync/effect-ui`)
 

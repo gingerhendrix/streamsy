@@ -1,6 +1,6 @@
-import { Component } from "@effect/ui";
-import { HtmlCommand } from "@effect/ui/html";
-import { Story } from "@effect/ui/testing";
+import { Component } from "effect/ui";
+import { HtmlCommand } from "effect/ui/html";
+import { Story } from "effect/ui/testing";
 import { Sync } from "@streamsy/sync";
 import { AsyncResult } from "effect/reactivity";
 import { describe, it } from "@effect/vitest";

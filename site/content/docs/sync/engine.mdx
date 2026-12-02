@@ -11,7 +11,7 @@ Most applications should use the [Effect UI adapter](/docs/sync/effect-ui). Use 
 bun add @streamsy/sync @streamsy/core @streamsy/views effect
 ```
 
-The engine and `@streamsy/sync/testing` do not need `@effect/ui`, which only the [Effect UI adapter](/docs/sync/effect-ui) uses.
+The engine and `@streamsy/sync/testing` do not import `effect/ui`, which only the [Effect UI adapter](/docs/sync/effect-ui) uses.
 
 ## Queries
 
@@ -118,7 +118,7 @@ Collection schemas must be JSON-identity (decoded values must equal raw JSON; av
 
 ## Test in memory
 
-Import `Sync` from `@streamsy/sync/testing` (free of `@effect/ui`) and provide `Sync.layerMemory({ streams, retry?, linger? })`. It provides both `Sync.Engine` and your group's State services on one in-process memory host. With an entry open, `yield* engine.settled` waits for active streams to reach the memory host's tails before you inspect `entry.current`.
+Import `Sync` from `@streamsy/sync/testing` (free of `effect/ui`) and provide `Sync.layerMemory({ streams, retry?, linger? })`. It provides both `Sync.Engine` and your group's State services on one in-process memory host. With an entry open, `yield* engine.settled` waits for active streams to reach the memory host's tails before you inspect `entry.current`.
 
 ## Next steps
 

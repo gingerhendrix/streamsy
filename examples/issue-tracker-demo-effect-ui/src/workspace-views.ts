@@ -1,4 +1,4 @@
-import type { Query } from "@effect/ui";
+import type { Query } from "effect/ui";
 import { Streamsy } from "@streamsy/core";
 import { Live } from "@streamsy/sync/effect-ui";
 import { View } from "@streamsy/views";

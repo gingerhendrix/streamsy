@@ -1,8 +1,8 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- The test builds the base API in process over the page's memory store. */
 import { BunCrypto, BunHttpServer } from "@effect/platform-bun";
-import { Component } from "@effect/ui";
-import { HtmlLocator, HtmlPlay } from "@effect/ui/html/testing";
-import { Locator, TestHost } from "@effect/ui/testing";
+import { Component } from "effect/ui";
+import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { Locator, TestHost } from "effect/ui/testing";
 import { describe, it } from "@effect/vitest";
 import { MemoryStorage, Streamsy } from "@streamsy/core";
 import { Effect, Layer } from "effect";

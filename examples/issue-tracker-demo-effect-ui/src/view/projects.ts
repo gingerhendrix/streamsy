@@ -1,4 +1,4 @@
-import type { Html } from "@effect/ui/html";
+import type { Html } from "effect/ui/html";
 import type { Project } from "@streamsy/issue-tracker-demo-contract/types";
 import { Array, Option } from "effect";
 import { projectsOldestFirst, selectedProject } from "../domain/workspace.ts";

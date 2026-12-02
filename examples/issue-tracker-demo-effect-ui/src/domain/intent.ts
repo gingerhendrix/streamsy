@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { UiSchema } from "@effect/ui";
+import { UiSchema } from "effect/ui";
 import { IssuePatch } from "./workspace.ts";
 
 /** A change the user asked for. It has no ids or times yet. */

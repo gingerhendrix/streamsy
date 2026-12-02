@@ -1,4 +1,4 @@
-import { BrowserHost } from "@effect/ui/html";
+import { BrowserHost } from "effect/ui/html";
 import { BrowserCrypto, BrowserKeyValueStore, Clipboard } from "@effect/platform-browser";
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";

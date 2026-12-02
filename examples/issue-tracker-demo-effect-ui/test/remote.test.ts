@@ -2,9 +2,9 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- The smoke tests own the HTTP client, child process and renderer. */
 /* oxlint-disable effecttsgo/global-fetch -- Native requests let these probes control and observe the long polls. */
 import { BunServices } from "@effect/platform-bun";
-import { Component } from "@effect/ui";
-import { HtmlPlay, HtmlScene } from "@effect/ui/html/testing";
-import { Locator, TestHost } from "@effect/ui/testing";
+import { Component } from "effect/ui";
+import { HtmlPlay, HtmlScene } from "effect/ui/html/testing";
+import { Locator, TestHost } from "effect/ui/testing";
 import { compare } from "@streamsy/core";
 import { Sync } from "@streamsy/sync";
 import { Written as ContractWritten } from "@streamsy/issue-tracker-demo-contract/api-schema";

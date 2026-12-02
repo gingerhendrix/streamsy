@@ -100,7 +100,7 @@ jobs:
       - name: Package dry runs
         run: bun run pack:dry-run
 
-      - name: Sync install without Effect UI
+      - name: Sync install
         run: bun run check:sync-install
 
       - name: Version or publish packages

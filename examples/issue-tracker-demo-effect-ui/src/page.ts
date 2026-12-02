@@ -1,5 +1,5 @@
-import { Command, Component, Head } from "@effect/ui";
-import { Html } from "@effect/ui/html";
+import { Command, Component, Head } from "effect/ui";
+import { Html } from "effect/ui/html";
 import { anonymousAuthor, IssueStatus } from "@streamsy/issue-tracker-demo-contract/state-schema";
 import { Sync } from "@streamsy/sync";
 import { Live } from "@streamsy/sync/effect-ui";

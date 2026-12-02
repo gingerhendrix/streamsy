@@ -1,4 +1,4 @@
-import { UiSchema } from "@effect/ui";
+import { UiSchema } from "effect/ui";
 import { Schema } from "effect";
 import { Intent, Stamp } from "./domain/intent.ts";
 import { StatusFilter } from "./domain/workspace.ts";

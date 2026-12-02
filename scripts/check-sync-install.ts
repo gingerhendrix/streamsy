@@ -12,10 +12,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 // Packs @streamsy/sync and its workspace dependencies, installs the tarballs
-// with npm into an empty project without @effect/ui, and imports
-// `@streamsy/sync` and `@streamsy/sync/testing`. @effect/ui is an optional
-// peer: only `@streamsy/sync/effect-ui` may import it. Run `bun run build`
-// first. Pass a directory to keep the project, otherwise it uses a temp dir.
+// with npm into an empty project that has only `effect` beside them, and
+// imports every entry point. `effect/ui` ships inside `effect`, so the Effect
+// UI adapter needs no other package. Run `bun run build` first. Pass a
+// directory to keep the project, otherwise it uses a temp dir.
 //
 //   bun scripts/check-sync-install.ts [work-dir]
 const repoRoot = join(import.meta.dirname, "..");
@@ -130,7 +130,7 @@ for (const [field, deps] of [
 }
 
 if (existsSync(join(consumerDir, "node_modules/@effect/ui"))) {
-  fail("npm installed @effect/ui, but it is an optional peer");
+  fail("npm installed @effect/ui, but the adapter imports effect/ui from effect");
 }
 
 for (const { name, version } of packed) {
@@ -149,14 +149,14 @@ assert.equal(typeof root.Sync, "object", "@streamsy/sync exports Sync");
 const testing = await import("@streamsy/sync/testing");
 assert.equal(typeof testing.Sync, "object", "@streamsy/sync/testing exports Sync");
 
-// Without @effect/ui the adapter entry fails on that import, and only there.
-await assert.rejects(import("@streamsy/sync/effect-ui"), (error) => {
-  assert.equal(error.code, "ERR_MODULE_NOT_FOUND");
-  assert.match(error.message, /@effect\\/ui/);
-  return true;
-});
+// The adapter imports effect/ui, which the effect peer provides.
+const effectUi = await import("@streamsy/sync/effect-ui");
+assert.equal(typeof effectUi.Live, "object", "@streamsy/sync/effect-ui exports Live");
 
-console.log("@streamsy/sync and @streamsy/sync/testing import without @effect/ui");
+const effectUiTesting = await import("@streamsy/sync/effect-ui/testing");
+assert.equal(typeof effectUiTesting.Live, "object", "@streamsy/sync/effect-ui/testing exports Live");
+
+console.log("every @streamsy/sync entry point imports with effect as the only other package");
 `,
 );
 

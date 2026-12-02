@@ -9,11 +9,9 @@ description: Render live synced queries and reconcile optimistic mutations in Ef
 
 ```sh
 bun add @streamsy/sync @streamsy/core @streamsy/views effect
-# Only for @streamsy/sync/effect-ui. Effect UI is not on npm yet.
-bun add https://pkg.pr.new/Effect-TS/ui/@effect/ui@ce02e79
 ```
 
-`@effect/ui` is an optional peer dependency of `@streamsy/sync`, so install it yourself. Because Effect UI is not on npm yet, install the `pkg.pr.new` snapshot at commit `ce02e79`, which the adapter is tested against.
+The adapter imports Effect UI from `effect/ui`, which ships in `effect` 4.2 and later. It needs no other package.
 
 ## Queries
 
@@ -113,8 +111,8 @@ Wire your mutations and queries into a component root with `Live.layer` and `Rem
 // @include: sync-effect-ui-mutation
 // @filename: panel.ts
 // ---cut---
-import { Command, Component, UiSchema } from "@effect/ui";
-import { Html } from "@effect/ui/html";
+import { Command, Component, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
 import { Streamsy } from "@streamsy/core";
 import { RemoteStreams } from "@streamsy/core/remote";
 import { Live } from "@streamsy/sync/effect-ui";

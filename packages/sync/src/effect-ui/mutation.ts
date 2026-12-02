@@ -1,4 +1,4 @@
-import { Command } from "@effect/ui";
+import { Command } from "effect/ui";
 import { type Context, Effect, Schema, type Layer, type Scope } from "effect";
 import { Engine } from "../engine.ts";
 import { Failure } from "../failure.ts";

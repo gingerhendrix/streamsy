@@ -1,4 +1,4 @@
-import { Query } from "@effect/ui";
+import { Query } from "effect/ui";
 import { Effect, Schema, Stream } from "effect";
 import { Engine } from "../engine.ts";
 import { Failure } from "../failure.ts";

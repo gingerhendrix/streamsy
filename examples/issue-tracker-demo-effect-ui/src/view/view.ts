@@ -1,5 +1,5 @@
-import type { View } from "@effect/ui";
-import type { Html } from "@effect/ui/html";
+import type { View } from "effect/ui";
+import type { Html } from "effect/ui/html";
 import { StreamNotFound } from "@streamsy/core";
 import { Sync } from "@streamsy/sync";
 import { Array, Option, Schema } from "effect";

@@ -1,9 +1,9 @@
 /* oxlint-disable effecttsgo/experimental-api-usage -- Test the pinned experimental Effect UI API. */
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each test owns a complete mounted runtime. */
-import { Command, Component, Query, UiSchema } from "@effect/ui";
-import { Html } from "@effect/ui/html";
-import { HtmlLocator, HtmlPlay, HtmlScene } from "@effect/ui/html/testing";
-import { Locator, Story, TestHost } from "@effect/ui/testing";
+import { Command, Component, Query, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
+import { Locator, Story, TestHost } from "effect/ui/testing";
 import { DurableState, MemoryStorage, Streamsy, TransportFault } from "@streamsy/core";
 import { View } from "@streamsy/views";
 import {
