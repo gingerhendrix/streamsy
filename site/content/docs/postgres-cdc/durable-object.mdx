@@ -5,7 +5,7 @@ description: Host @streamsy/postgres-cdc in a Cloudflare Durable Object with Cdc
 
 One Cloudflare Durable Object can run the connector over [`DurableObjectStorage`](/docs/reference/storage/durable-object-storage). The object holds the replication connection, and the open socket keeps the object in memory. `CdcHost` from `@streamsy/postgres-cdc/cloudflare` adds what the object needs around the connector: a stored start flag, a watchdog alarm, a stop that can drop the replication slot, and a status report.
 
-This host is a draft. Unit tests cover each member, a Postgres test covers the slot drop, and a CI test runs the host's lifecycle in local workerd against Postgres. The deployed lifecycle of `CdcHost` (idle time, deploys and the alarm on Cloudflare) is not measured yet. The lifecycle numbers on this page come from an earlier host in the spike that led to `CdcHost`, and the throughput numbers from a test of `CdcHost` on Cloudflare, as [Measured lifecycle](#measured-lifecycle) and [Throughput and CPU limit](#throughput-and-cpu-limit) say for each number.
+This host is experimental. Unit tests cover each member, a Postgres test covers the slot drop, and a CI test runs the host's lifecycle in local workerd against Postgres. The lifecycle and CPU-limit numbers on this page come from a run of `CdcHost` on Cloudflare on 2026-12-02, and the throughput table from a test of `CdcHost` on Cloudflare on 2026-11-29, as [Measured lifecycle](#measured-lifecycle) and [Throughput and CPU limit](#throughput-and-cpu-limit) say for each number.
 
 ## Configure the Worker
 
@@ -19,8 +19,11 @@ The connector uses `pg`, which needs the `nodejs_compat` flag. The object's clas
   "compatibility_flags": ["nodejs_compat"],
   "durable_objects": { "bindings": [{ "name": "CDC", "class_name": "CdcObject" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["CdcObject"] }],
+  "limits": { "cpu_ms": 300000 },
 }
 ```
+
+`limits.cpu_ms` raises the object's CPU budget, so the connector does not restart under constant load. It needs Workers Paid. See [Throughput and CPU limit](#throughput-and-cpu-limit).
 
 Store the connection string as a secret, for example `wrangler secret put CDC_URL`. [Set up Postgres](/docs/postgres-cdc/setup) first.
 
@@ -146,16 +149,17 @@ When the connector layer fails to build, `start`, `resume` and `alarm` log the f
 
 ## Measured lifecycle
 
-The deployed lifecycle of `CdcHost` itself is not measured yet. The results in the table come from one run on 2026-11-29 of an earlier host in the spike that led to `CdcHost`. That host had the same start flag, alarm and resume, but no slot drop, and its status read the whole output stream. The run used one Durable Object on Cloudflare, compatibility date `2026-11-01`, against PlanetScale Postgres 18.7. A writer committed one row each minute.
+These results come from one run of `CdcHost` on Cloudflare on 2026-12-02. The run used one Durable Object, compatibility date `2026-11-01`, against PlanetScale Postgres 18.7, with `alarmEvery` at 60 s, the default. A writer committed one row each minute. Every number in the table is measured.
 
-| Case                                  | Result                                                                                                                                |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Idle, no requests and no alarms       | One instance held one replication connection for 18 min 15 s, until the test ended. All 18 commits arrived                            |
-| Deploy, no alarm and no request       | The old instance kept the slot for 4 min 57 s. Nothing then created a new instance, so the connector stayed down until a request came |
-| Deploy, then a request at once        | The request reached the old instance. The old instance served requests for about 5 minutes                                            |
-| Deploy, alarm every 60 s, no requests | The old instance closed after 4 min 59 s. The alarm created the new instance 54 s later. It resumed in the same generation            |
-| Commits during a deploy               | None lost. The new instance read them from the slot                                                                                   |
-| Commit to output                      | 253 to 401 ms from `COMMIT` to a `/status` poll from a laptop, which is the round trip of one poll                                    |
+| Case                                    | Result                                                                                                                                                                                                                                                   |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `start` to `streaming`, with a snapshot | Within 1.3 s, including two request round trips. The snapshot held 33 rows in two tables                                                                                                                                                                 |
+| Commit to output                        | 0.17 to 0.28 s from the end of `COMMIT` to the row in the first read of the output, over 3 commits. One read takes 0.14 s                                                                                                                                |
+| Idle, no requests                       | One instance held one replication connection for 16 min 14 s with no request. All 16 commits arrived                                                                                                                                                     |
+| Deploy, then a request every 5 s        | The old instance answered every request for 5 min 6 s after the deploy. The next request created the new instance, which resumed in generation 1                                                                                                         |
+| Deploy, no requests (two runs)          | The old instance released the slot 4 min 57 s to 4 min 59 s after the deploy. The alarm created the new instance 0.14 s after the alarm time. In one run the slot was inactive for about 37 s, until the alarm. The new instance resumed in generation 1 |
+| Commits during a deploy                 | None lost. The new instance read them from the slot                                                                                                                                                                                                      |
+| `stop({ dropSlot: true })`              | `{ "slot": "dropped" }` in a 0.53 s round trip, and `pg_replication_slots` had no slot at once. A second call returned `{ "slot": "absent" }`                                                                                                            |
 
 An open outbound socket keeps a Durable Object in memory. Cloudflare added that behaviour on [2026-06-19](https://developers.cloudflare.com/changelog/post/2026-06-19-outbound-connections-keep-dos-alive/). Local `wrangler dev` does not apply it: in a local run with the alarm off, workerd evicted the object 139 s after the last request. With the alarm on, a local object ran for 672 s with no requests.
 
@@ -181,7 +185,7 @@ Then the old instance closes, and the connector is down until something creates 
 
 To see which code answers, set the `version` option, for example from an environment variable that you change at each deploy, and compare `instance.version` and `instance.startedAt` in the status.
 
-If a new connector asks for the slot while another connection still holds it, Postgres refuses with SQLSTATE 55006. The connector retries that failure on its [backoff](/docs/postgres-cdc/recovery#retries), and the status reports `waiting-for-slot` until the other connection ends. The deploy runs above did not reach this case, because the old instance released the slot before the new one asked. A local run with a second replication client on the slot did: the status was `waiting-for-slot`, then `streaming` 4 s after the other client stopped.
+If a new connector asks for the slot while another connection still holds it, Postgres refuses with SQLSTATE 55006. The connector retries that failure on its [backoff](/docs/postgres-cdc/recovery#retries), and the status reports `waiting-for-slot` until the other connection ends. In three deploys on Cloudflare the old instance released the slot before the new connector asked, so `waiting-for-slot` did not appear. A local run with a second replication client on the slot did: the status was `waiting-for-slot`, then `streaming` 4 s after the other client stopped.
 
 ## Throughput and CPU limit
 
@@ -198,9 +202,18 @@ A throughput test on 2026-11-29 ran `CdcHost` on Cloudflare against PlanetScale 
 
 For single-row commits the limit was probably the small database cluster, which committed at most about 970 single-row transactions per second with no slot. When the writer stopped, the object confirmed its backlog at 1,937 commits/s. For large transactions the cost is about 0.1 ms per row.
 
-Under constant load the object restarted. At 400 commits/s for 3 minutes with no requests, the lag spiked twice, to about 21 s at most, and the instance at the end was a new one. The new instance resumed from the slot in the same generation, and no commit was lost. The same load with a `GET /status` every 5 s ran on one instance, with at most 455 ms of lag. The likely cause is the Durable Object CPU limit: an object gets 30 s of CPU, and each incoming request resets that budget, while the connector works inside one long invocation. That cause is inferred, not measured. The 60 s alarm alone did not prevent the restart.
+Under constant load with no requests, the object restarts, probably at the Durable Object CPU limit. An object gets 30 s of CPU, and each incoming request resets that budget, while the connector works inside one long invocation. In the 2026-11-29 test, 400 commits/s for 3 minutes with no requests restarted the object, and the same load with a `GET /status` every 5 s ran on one instance.
 
-Raising `limits.cpu_ms` in the Worker config, up to 300,000 ms on Workers Paid, is the likely fix. It is not tested yet. Until it is, expect restarts under constant load. Each restart costs seconds of lag and loses nothing.
+`limits.cpu_ms` in the Worker config raises the budget, up to 300,000 ms. That needs Workers Paid, as the 2026-11-29 test recorded. Two runs on 2026-12-02 tested the setting. Each ran 72,000 single-row commits at 400 commits/s with no requests to the object. The Worker code was the same, and the only change was `limits.cpu_ms`:
+
+| `limits.cpu_ms` | Synced          | Max lag | Caught up after the writer stopped | Instance                       |
+| --------------- | --------------- | ------- | ---------------------------------- | ------------------------------ |
+| `300000`        | 399.3 commits/s | 29 ms   | 0.11 s                             | One instance for the whole run |
+| Not set         | 378.4 commits/s | 37.2 s  | 10.04 s                            | Restarted                      |
+
+Without the setting, the confirmed LSN stalled three times, and each stall ended about 0.3 s after an alarm. So the object restarted about three times, and each time the alarm brought it back, after up to one `alarmEvery` period of lag. The count is inferred from that timing. The `startedAt` of the last instance measured only the last restart. No commit was lost, and the run stayed in generation 1.
+
+That the CPU limit causes the restart is inferred. There was one run of each, and the limit was the only change. Set `limits.cpu_ms` for a connector under constant load, as in [Configure the Worker](#configure-the-worker).
 
 ## Stop and the replication slot
 
@@ -227,8 +240,8 @@ Drop the slot before you delete the Worker or the object. The host cannot drop a
 
 ## Limits
 
-- **TLS host name.** On each connect, workerd logs `startTls called with unsupported expectedServerHostname option`. TLS completes. Whether the connection verifies the server's host name is not verified.
+- **TLS host name.** workerd checks the server's host name. On 2026-12-02 a Worker connected with the host name on the server's certificate, and failed with `Connection terminated unexpectedly` with a host name that resolves to the same server but is not on its certificate. `sslmode` `verify-full`, `require` and `no-verify` all failed the same way, and `disable` reached the server, which required TLS. So the server certificate must match the host name in the connection string, and `sslmode` does not turn the check off. That conclusion is inferred, because workerd's error does not name the cause. workerd also logs `startTls called with unsupported expectedServerHostname option` on each connect. The 2026-12-02 run did not check that log again.
 - **Wrangler.** The measured Worker needs a `wrangler` whose workerd supports its compatibility date. `wrangler` 4.100.0 refused `2026-11-01`, and 4.169.0 ran it.
 - **One object for each slot.** The host does not stop two objects from using one slot name.
-- **Cloudflare is not in CI.** CI runs the host's lifecycle in local workerd (Miniflare) against Postgres: start, a live row, a resume through the alarm in a new instance, and a stop that drops the slot. Behaviour that only Cloudflare shows, such as deploys, eviction and CPU limits, is tested by hand, and the deployed lifecycle of `CdcHost` is not measured yet.
-- **CPU limit.** Under constant load the object restarts, probably at the CPU limit. See [Throughput and CPU limit](#throughput-and-cpu-limit).
+- **Cloudflare is not in CI.** CI runs the host's lifecycle in local workerd (Miniflare) against Postgres: start, a live row, a resume through the alarm in a new instance, and a stop that drops the slot. Behaviour that only Cloudflare shows, such as deploys, eviction and CPU limits, is tested by hand, last on 2026-12-02.
+- **CPU limit.** Without `limits.cpu_ms`, the object restarts under constant load. Set it as [Throughput and CPU limit](#throughput-and-cpu-limit) shows.
