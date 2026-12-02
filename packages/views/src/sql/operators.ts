@@ -274,6 +274,10 @@ export const join = Effect.fnUntraced(function* (
 
       if (!left) return [];
 
+      // The type of `as` rejects a left field. A cast or an unknown row type reaches here.
+      if (Rec.has(left.row, node.rightAlias))
+        return yield* fault(left.key, `join alias "${node.rightAlias}" is a field of the left row`);
+
       const key = checkData(fault, left.key, () =>
         evaluateOptional(keys.left, { row: left.row, key: left.key, parameter: rt.parameter }),
       );

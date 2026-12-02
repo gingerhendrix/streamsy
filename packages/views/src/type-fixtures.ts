@@ -136,3 +136,18 @@ irNamedRelation.where((row) => row.in.gte(1));
 
 // @ts-expect-error a JSON value is not an expression
 irNamedRelation.select(() => ({ kind: "web" }));
+
+interface FixtureOwner {
+  readonly id: string;
+  readonly name: string;
+}
+
+declare const owners: Relation<FixtureOwner>;
+
+fixtureRelation.join(owners, { as: "owner", on: (row, owner) => row.id.eq(owner.id) });
+
+// @ts-expect-error a join alias that names a left field would replace the field
+fixtureRelation.join(owners, { as: "count", on: (row, owner) => row.id.eq(owner.id) });
+
+// @ts-expect-error a left join alias that names a left field would replace the field
+fixtureRelation.leftJoin(owners, { as: "assigneeId", on: (row, owner) => row.id.eq(owner.id) });

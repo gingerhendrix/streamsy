@@ -178,6 +178,40 @@ it.live("routes a change to both branches of a self-join and applies parameters"
   ),
 );
 
+it.live("fails a join whose alias names a field of a left row", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const host = yield* View.localHost;
+
+      // The left row type is a union, so `as` sees only the shared fields and accepts "note".
+      const noted = items.select((row) => ({
+        id: row.id,
+        group: row.group,
+        total: row.total,
+        parentId: row.parentId,
+        note: row.group,
+      }));
+
+      const definition = View.local({
+        id: "local-join-alias",
+        views: {
+          joined: items.concat(noted).join(items, {
+            as: "note",
+            on: (row, parent) => row.parentId.eq(parent.id),
+          }),
+        },
+      });
+
+      const seed = [put("a", 1, "red", "p"), put("p", 2, "parent")];
+      const result = yield* Effect.result(host.transaction(definition.open(host, { seed })));
+      expect(Result.isFailure(result) && result.failure).toBeInstanceOf(ViewDataFault);
+      expect(Result.isFailure(result) && result.failure).toMatchObject({
+        reason: 'join alias "note" is a field of the left row',
+      });
+    }),
+  ),
+);
+
 it.live("recovers a typed circuit fault inside the draft and commits the other circuit", () =>
   Effect.scoped(
     Effect.gen(function* () {

@@ -46,6 +46,11 @@ export type Input = InputCore &
   Bindable<any, StreamAddress.StateAddress<any, never, never> & Streamsy.Address<any, any>>;
 /* oxlint-enable typescript/no-explicit-any */
 
+/** A join alias that names a field of the left row would replace that field. */
+export type JoinAlias<Row, Alias extends string> = Alias extends keyof Row
+  ? `join alias "${Alias}" is a field of the left row`
+  : Alias;
+
 export interface Relation<Row, Inputs extends Input = Input> {
   readonly rowType?: Row;
   readonly expression: RelationExpression<Row>;
@@ -73,17 +78,17 @@ export interface Relation<Row, Inputs extends Input = Input> {
     },
     Inputs
   >;
-  readonly join: <Right, Other extends Input, Alias extends string>(
+  readonly join: <Right, Other extends Input, const Alias extends string>(
     other: Relation<Right, Other>,
     spec: {
-      readonly as: Alias;
+      readonly as: JoinAlias<Row, Alias>;
       readonly on: (left: Reference<Row>, right: Reference<Right>) => BooleanExpression;
     },
   ) => Relation<Row & Record<Alias, Right>, Inputs | Other>;
-  readonly leftJoin: <Right, Other extends Input, Alias extends string>(
+  readonly leftJoin: <Right, Other extends Input, const Alias extends string>(
     other: Relation<Right, Other>,
     spec: {
-      readonly as: Alias;
+      readonly as: JoinAlias<Row, Alias>;
       readonly on: (left: Reference<Row>, right: Reference<Right>) => BooleanExpression;
     },
   ) => Relation<Row & Partial<Record<Alias, Right>>, Inputs | Other>;
@@ -163,10 +168,10 @@ function relation<Row, Inputs extends Input>(
       ...other,
     ]);
 
-  const join = <Right, Other extends Input, Alias extends string>(
+  const join = <Right, Other extends Input>(
     other: Relation<Right, Other>,
     spec: {
-      readonly as: Alias;
+      readonly as: string;
       readonly on: (left: Reference<Row>, right: Reference<Right>) => BooleanExpression;
     },
   ) => {
