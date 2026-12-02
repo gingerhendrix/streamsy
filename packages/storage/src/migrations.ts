@@ -233,7 +233,7 @@ export const migrate = (
         );
       }),
       transactionRetry,
-      (error) => (SqlError.isSqlError(error) ? error.isRetryable : error.isRetryable),
+      (error) => error.isRetryable,
     ).pipe(
       Effect.catchIf(SqlError.isSqlError, (error) =>
         Effect.fail(fault("migration.transaction", error)),
