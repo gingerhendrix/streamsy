@@ -5,10 +5,10 @@
     "": {
       "name": "durable-streams",
       "devDependencies": {
-        "@effect/sql-sqlite-bun": "4.1.5",
+        "@effect/sql-sqlite-bun": "4.2.0",
         "@effect/tsgo": "0.53.4",
         "@oxlint/plugins": "1.88.0",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
         "oxfmt": "0.73.0",
         "oxlint": "1.88.0",
         "oxlint-tsgolint": "7.0.2004",
@@ -21,15 +21,15 @@
       "name": "bugsy",
       "version": "0.0.14",
       "dependencies": {
-        "@effect/platform-bun": "4.1.5",
-        "@effect/sql-mysql2": "4.1.5",
-        "@effect/sql-pg": "4.1.5",
-        "@effect/sql-sqlite-bun": "4.1.5",
+        "@effect/platform-bun": "4.2.0",
+        "@effect/sql-mysql2": "4.2.0",
+        "@effect/sql-pg": "4.2.0",
+        "@effect/sql-sqlite-bun": "4.2.0",
         "@streamsy/core": "workspace:*",
         "@streamsy/projection": "workspace:*",
         "@streamsy/serve": "workspace:*",
         "@streamsy/storage": "workspace:*",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
         "typescript": "catalog:",
       },
       "devDependencies": {
@@ -43,11 +43,11 @@
       "name": "command-stream",
       "version": "0.0.14",
       "dependencies": {
-        "@effect/platform-bun": "4.1.5",
+        "@effect/platform-bun": "4.2.0",
         "@streamsy/core": "workspace:*",
         "@streamsy/projection": "workspace:*",
         "@streamsy/storage": "workspace:*",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
       },
       "devDependencies": {
         "@types/bun": "^1.4.3",
@@ -59,12 +59,12 @@
       "name": "durable-response",
       "version": "0.0.5",
       "dependencies": {
-        "@effect/platform-bun": "4.1.5",
+        "@effect/platform-bun": "4.2.0",
         "@streamsy/core": "workspace:*",
         "@streamsy/durable-response-contract": "workspace:*",
         "@streamsy/serve": "workspace:*",
         "@streamsy/storage": "workspace:*",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
       },
       "devDependencies": {
         "@durable-streams/client": "^0.2.7",
@@ -80,12 +80,12 @@
         "@ai-sdk/react": "3.0.335",
         "@durable-streams/aisdk-transport": "0.0.8",
         "@durable-streams/client": "0.2.7",
-        "@effect/platform-bun": "4.1.5",
+        "@effect/platform-bun": "4.2.0",
         "@streamsy/core": "workspace:*",
         "@streamsy/serve": "workspace:*",
         "@streamsy/storage": "workspace:*",
         "ai": "6.0.332",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
         "react": "latest",
         "react-dom": "latest",
       },
@@ -104,11 +104,11 @@
       "name": "durable-response-atom",
       "version": "0.0.5",
       "dependencies": {
-        "@effect/atom-react": "4.1.5",
-        "@effect/platform-browser": "4.1.5",
+        "@effect/atom-react": "4.2.0",
+        "@effect/platform-browser": "4.2.0",
         "@streamsy/durable-response-contract": "workspace:*",
         "durable-response": "workspace:*",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
         "react": "latest",
         "react-dom": "latest",
         "scheduler": "0.28.0",
@@ -129,7 +129,7 @@
       "version": "0.0.1",
       "dependencies": {
         "@durable-streams/client": "^0.2.7",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
       },
       "devDependencies": {
         "typescript": "catalog:",
@@ -140,10 +140,10 @@
       "name": "durable-response-foldkit",
       "version": "0.0.5",
       "dependencies": {
-        "@effect/platform-browser": "4.1.5",
+        "@effect/platform-browser": "4.2.0",
         "@streamsy/durable-response-contract": "workspace:*",
         "durable-response": "workspace:*",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
         "foldkit": "0.170.0",
       },
       "devDependencies": {
@@ -162,14 +162,14 @@
       "dependencies": {
         "@durable-streams/client": "0.2.7",
         "@durable-streams/tanstack-ai-transport": "0.0.10",
-        "@effect/platform-bun": "4.1.5",
+        "@effect/platform-bun": "4.2.0",
         "@streamsy/core": "workspace:*",
         "@streamsy/serve": "workspace:*",
         "@streamsy/storage": "workspace:*",
         "@tanstack/ai": "1.4.0",
         "@tanstack/ai-client": "1.1.0",
         "@tanstack/ai-react": "1.0.2",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
         "react": "latest",
         "react-dom": "latest",
       },
@@ -188,13 +188,13 @@
       "name": "fold-agent-example",
       "version": "0.0.14",
       "dependencies": {
-        "@effect/ai-anthropic": "4.1.5",
-        "@effect/ai-openai": "4.1.5",
-        "@effect/platform-bun": "4.1.5",
+        "@effect/ai-anthropic": "4.2.0",
+        "@effect/ai-openai": "4.2.0",
+        "@effect/platform-bun": "4.2.0",
         "@humanlayer/fold-core": "0.1.33",
         "@streamsy/core": "workspace:*",
         "@streamsy/storage": "workspace:*",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
       },
       "devDependencies": {
         "@effect/vitest": "catalog:",
@@ -208,15 +208,15 @@
       "dependencies": {
         "@better-fs-tools/fs": "0.1.0",
         "@durable-streams/state": "^0.3.2",
-        "@effect/platform-bun": "4.1.5",
-        "@effect/sql-sqlite-bun": "4.1.5",
+        "@effect/platform-bun": "4.2.0",
+        "@effect/sql-sqlite-bun": "4.2.0",
         "@streamsy/core": "workspace:*",
         "@streamsy/projection": "workspace:*",
         "@streamsy/serve": "workspace:*",
         "@streamsy/storage": "workspace:*",
         "@tanstack/db": "0.15.1",
         "@tanstack/react-db": "^0.5.11",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
         "just-bash": "3.6.0",
         "picomatch": "^4.0.7",
         "react": "latest",
@@ -244,14 +244,14 @@
       "version": "0.0.14",
       "dependencies": {
         "@durable-streams/state": "^0.3.2",
-        "@effect/platform-bun": "4.1.5",
+        "@effect/platform-bun": "4.2.0",
         "@streamsy/core": "workspace:*",
         "@streamsy/projection": "workspace:*",
         "@streamsy/serve": "workspace:*",
         "@streamsy/storage": "workspace:*",
         "@tanstack/db": "0.15.1",
         "@tanstack/react-db": "^0.5.11",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
         "react": "latest",
         "react-dom": "latest",
         "typescript": "catalog:",
@@ -269,11 +269,11 @@
       "name": "hex-board",
       "version": "0.0.14",
       "dependencies": {
-        "@effect/sql-sqlite-bun": "4.1.5",
+        "@effect/sql-sqlite-bun": "4.2.0",
         "@streamsy/core": "workspace:*",
         "@streamsy/projection": "workspace:*",
         "@streamsy/storage": "workspace:*",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
         "typescript": "catalog:",
       },
       "devDependencies": {
@@ -287,9 +287,9 @@
       "version": "0.0.5",
       "dependencies": {
         "@durable-streams/state": "^0.3.2",
-        "@effect/platform-bun": "4.1.5",
-        "@effect/sql-sqlite-bun": "4.1.5",
-        "@effect/sql-sqlite-do": "4.1.5",
+        "@effect/platform-bun": "4.2.0",
+        "@effect/sql-sqlite-bun": "4.2.0",
+        "@effect/sql-sqlite-do": "4.2.0",
         "@fontsource/barlow-condensed": "^5.3.0",
         "@streamsy/core": "workspace:*",
         "@streamsy/projection": "workspace:*",
@@ -297,7 +297,7 @@
         "@streamsy/storage": "workspace:*",
         "@tanstack/db": "0.15.1",
         "@tanstack/react-db": "0.5.11",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
         "react": "19.2.8",
         "react-dom": "19.2.8",
       },
@@ -318,14 +318,14 @@
       "version": "0.0.14",
       "dependencies": {
         "@durable-streams/state": "^0.3.2",
-        "@effect/platform-bun": "4.1.5",
+        "@effect/platform-bun": "4.2.0",
         "@streamsy/core": "workspace:*",
         "@streamsy/issue-tracker-demo-contract": "workspace:*",
         "@streamsy/serve": "workspace:*",
         "@streamsy/storage": "workspace:*",
         "@tanstack/db": "0.15.1",
         "@tanstack/react-db": "^0.5.11",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
         "react": "latest",
         "react-dom": "latest",
         "typescript": "catalog:",
@@ -344,9 +344,9 @@
       "version": "0.0.7",
       "dependencies": {
         "@durable-streams/client": "^0.2.7",
-        "@effect/atom-react": "4.1.5",
+        "@effect/atom-react": "4.2.0",
         "@streamsy/issue-tracker-demo-contract": "workspace:*",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
         "issue-tracker-demo": "workspace:*",
         "react": "latest",
         "react-dom": "latest",
@@ -369,7 +369,7 @@
       "dependencies": {
         "@durable-streams/state": "^0.3.2",
         "@streamsy/core": "workspace:*",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
       },
       "devDependencies": {
         "bun-types": "^1.4.3",
@@ -381,17 +381,17 @@
       "name": "issue-tracker-demo-effect-ui",
       "version": "0.0.1",
       "dependencies": {
-        "@effect/platform-browser": "4.1.5",
+        "@effect/platform-browser": "4.2.0",
         "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@ce02e79",
         "@streamsy/core": "workspace:*",
         "@streamsy/issue-tracker-demo-contract": "workspace:*",
         "@streamsy/sync": "workspace:*",
         "@streamsy/views": "workspace:*",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
         "issue-tracker-demo": "workspace:*",
       },
       "devDependencies": {
-        "@effect/platform-bun": "4.1.5",
+        "@effect/platform-bun": "4.2.0",
         "@effect/vitest": "catalog:",
         "@streamsy/test-support": "workspace:*",
         "happy-dom": "21.0.4",
@@ -404,13 +404,13 @@
       "name": "issue-tracker-demo-event-sourced",
       "version": "0.0.14",
       "dependencies": {
-        "@effect/platform-bun": "4.1.5",
+        "@effect/platform-bun": "4.2.0",
         "@streamsy/core": "workspace:*",
         "@streamsy/issue-tracker-demo-contract": "workspace:*",
         "@streamsy/projection": "workspace:*",
         "@streamsy/serve": "workspace:*",
         "@streamsy/storage": "workspace:*",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
         "issue-tracker-demo": "workspace:*",
         "typescript": "catalog:",
       },
@@ -426,9 +426,9 @@
       "version": "0.0.13",
       "dependencies": {
         "@durable-streams/client": "^0.2.7",
-        "@effect/platform-browser": "4.1.5",
+        "@effect/platform-browser": "4.2.0",
         "@streamsy/issue-tracker-demo-contract": "workspace:*",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
         "foldkit": "0.170.0",
         "issue-tracker-demo": "workspace:*",
       },
@@ -447,16 +447,16 @@
       "name": "issue-tracker-demo-foldkit-views",
       "version": "0.0.13",
       "dependencies": {
-        "@effect/platform-browser": "4.1.5",
+        "@effect/platform-browser": "4.2.0",
         "@streamsy/core": "workspace:*",
         "@streamsy/issue-tracker-demo-contract": "workspace:*",
         "@streamsy/views": "workspace:*",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
         "foldkit": "0.170.0",
         "issue-tracker-demo": "workspace:*",
       },
       "devDependencies": {
-        "@effect/platform-bun": "4.1.5",
+        "@effect/platform-bun": "4.2.0",
         "@foldkit/devtools": "0.170.0",
         "@foldkit/devtools-mcp": "0.26.0",
         "@foldkit/ui": "0.170.0",
@@ -472,10 +472,10 @@
       "name": "memory-server",
       "version": "0.0.14",
       "dependencies": {
-        "@effect/platform-bun": "4.1.5",
+        "@effect/platform-bun": "4.2.0",
         "@streamsy/core": "workspace:*",
         "@streamsy/serve": "workspace:*",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
       },
       "devDependencies": {
         "@effect/vitest": "catalog:",
@@ -489,17 +489,17 @@
       "name": "platform-matrix",
       "version": "0.0.14",
       "dependencies": {
-        "@effect/platform-bun": "4.1.5",
-        "@effect/platform-deno": "4.1.5",
-        "@effect/platform-node": "4.1.5",
-        "@effect/sql-mysql2": "4.1.5",
-        "@effect/sql-pg": "4.1.5",
-        "@effect/sql-sqlite-bun": "4.1.5",
-        "@effect/sql-sqlite-node": "4.1.5",
+        "@effect/platform-bun": "4.2.0",
+        "@effect/platform-deno": "4.2.0",
+        "@effect/platform-node": "4.2.0",
+        "@effect/sql-mysql2": "4.2.0",
+        "@effect/sql-pg": "4.2.0",
+        "@effect/sql-sqlite-bun": "4.2.0",
+        "@effect/sql-sqlite-node": "4.2.0",
         "@streamsy/core": "workspace:*",
         "@streamsy/serve": "workspace:*",
         "@streamsy/storage": "workspace:*",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
       },
       "devDependencies": {
         "@effect/vitest": "catalog:",
@@ -513,8 +513,8 @@
       "name": "@streamsy/test-support",
       "version": "0.0.1",
       "dependencies": {
-        "@effect/platform-bun": "4.1.5",
-        "effect": "4.1.5",
+        "@effect/platform-bun": "4.2.0",
+        "effect": "4.2.0",
       },
       "devDependencies": {
         "@effect/vitest": "catalog:",
@@ -528,11 +528,11 @@
       "name": "timer-stream",
       "version": "0.0.14",
       "dependencies": {
-        "@effect/platform-bun": "4.1.5",
+        "@effect/platform-bun": "4.2.0",
         "@streamsy/core": "workspace:*",
         "@streamsy/projection": "workspace:*",
         "@streamsy/storage": "workspace:*",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
       },
       "devDependencies": {
         "@types/bun": "^1.4.3",
@@ -543,12 +543,12 @@
     "examples/todo": {
       "name": "todo",
       "dependencies": {
-        "@effect/platform-bun": "4.1.5",
+        "@effect/platform-bun": "4.2.0",
         "@streamsy/core": "workspace:*",
         "@streamsy/projection": "workspace:*",
         "@streamsy/serve": "workspace:*",
         "@streamsy/storage": "workspace:*",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
       },
       "devDependencies": {
         "@effect/vitest": "catalog:",
@@ -560,12 +560,12 @@
     "examples/views-shop": {
       "name": "views-shop",
       "dependencies": {
-        "@effect/platform-bun": "4.1.5",
+        "@effect/platform-bun": "4.2.0",
         "@streamsy/core": "workspace:*",
         "@streamsy/projection": "workspace:*",
         "@streamsy/storage": "workspace:*",
         "@streamsy/views": "workspace:*",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
       },
       "devDependencies": {
         "@types/bun": "^1.4.3",
@@ -575,13 +575,13 @@
     "examples/yjs-editor": {
       "name": "yjs-editor",
       "dependencies": {
-        "@effect/platform-bun": "4.1.5",
+        "@effect/platform-bun": "4.2.0",
         "@streamsy/core": "workspace:*",
         "@streamsy/projection": "workspace:*",
         "@streamsy/serve": "workspace:*",
         "@streamsy/storage": "workspace:*",
         "@streamsy/y-durable-streams": "workspace:*",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
         "lib0": "^0.2.99",
         "nanoid": "^6.0.2",
         "prosemirror-commands": "^1.7.1",
@@ -617,17 +617,17 @@
       },
       "devDependencies": {
         "@cloudflare/workers-types": "4.20251228.0",
-        "@effect/platform-deno": "4.1.5",
-        "@effect/platform-node": "4.1.5",
-        "@effect/sql-mysql2": "4.1.5",
-        "@effect/sql-pg": "4.1.5",
-        "@effect/sql-sqlite-bun": "4.1.5",
-        "@effect/sql-sqlite-do": "4.1.5",
-        "@effect/sql-sqlite-node": "4.1.5",
+        "@effect/platform-deno": "4.2.0",
+        "@effect/platform-node": "4.2.0",
+        "@effect/sql-mysql2": "4.2.0",
+        "@effect/sql-pg": "4.2.0",
+        "@effect/sql-sqlite-bun": "4.2.0",
+        "@effect/sql-sqlite-do": "4.2.0",
+        "@effect/sql-sqlite-node": "4.2.0",
         "@effect/vitest": "catalog:",
         "@types/bun": "^1.4.3",
         "@types/node": "^26.6.5",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
         "miniflare": "4.20260730.0",
         "typescript": "catalog:",
         "vitest": "catalog:",
@@ -639,7 +639,7 @@
       "devDependencies": {
         "@effect/vitest": "catalog:",
         "@types/bun": "^1.4.3",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
         "typescript": "catalog:",
         "vitest": "catalog:",
       },
@@ -661,16 +661,16 @@
         "pg-logical-replication": "^2.6.0",
       },
       "devDependencies": {
-        "@effect/platform-bun": "4.1.5",
-        "@effect/sql-pg": "4.1.5",
-        "@effect/sql-sqlite-bun": "4.1.5",
+        "@effect/platform-bun": "4.2.0",
+        "@effect/sql-pg": "4.2.0",
+        "@effect/sql-sqlite-bun": "4.2.0",
         "@effect/vitest": "catalog:",
         "@streamsy/projection": "workspace:*",
         "@streamsy/serve": "workspace:*",
         "@streamsy/storage": "workspace:*",
         "@streamsy/views": "workspace:*",
         "@types/bun": "^1.4.3",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
         "fast-check": "^4.10.2",
         "typescript": "catalog:",
         "vitest": "catalog:",
@@ -688,16 +688,16 @@
       },
       "devDependencies": {
         "@cloudflare/workers-types": "4.20251228.0",
-        "@effect/platform-bun": "4.1.5",
-        "@effect/sql-mysql2": "4.1.5",
-        "@effect/sql-pg": "4.1.5",
-        "@effect/sql-sqlite-bun": "4.1.5",
-        "@effect/sql-sqlite-do": "4.1.5",
+        "@effect/platform-bun": "4.2.0",
+        "@effect/sql-mysql2": "4.2.0",
+        "@effect/sql-pg": "4.2.0",
+        "@effect/sql-sqlite-bun": "4.2.0",
+        "@effect/sql-sqlite-do": "4.2.0",
         "@effect/vitest": "catalog:",
         "@streamsy/serve": "workspace:*",
         "@streamsy/storage": "workspace:*",
         "@types/bun": "^1.4.3",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
         "miniflare": "4.20260730.0",
         "typescript": "catalog:",
         "vitest": "catalog:",
@@ -715,15 +715,15 @@
       "devDependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.87",
         "@cloudflare/workers-types": "4.20251228.0",
-        "@effect/platform-bun": "4.1.5",
-        "@effect/platform-deno": "4.1.5",
-        "@effect/platform-node": "4.1.5",
-        "@effect/sql-sqlite-do": "4.1.5",
+        "@effect/platform-bun": "4.2.0",
+        "@effect/platform-deno": "4.2.0",
+        "@effect/platform-node": "4.2.0",
+        "@effect/sql-sqlite-do": "4.2.0",
         "@effect/vitest": "catalog:",
         "@streamsy/storage": "workspace:*",
         "@types/bun": "^1.4.3",
         "alchemy": "2.0.0-beta.87",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
         "miniflare": "4.20260730.0",
         "typescript": "catalog:",
         "vitest": "catalog:",
@@ -752,15 +752,15 @@
       },
       "devDependencies": {
         "@cloudflare/workers-types": "4.20251228.0",
-        "@effect/platform-bun": "4.1.5",
-        "@effect/sql-mysql2": "4.1.5",
-        "@effect/sql-pg": "4.1.5",
-        "@effect/sql-sqlite-bun": "4.1.5",
-        "@effect/sql-sqlite-do": "4.1.5",
+        "@effect/platform-bun": "4.2.0",
+        "@effect/sql-mysql2": "4.2.0",
+        "@effect/sql-pg": "4.2.0",
+        "@effect/sql-sqlite-bun": "4.2.0",
+        "@effect/sql-sqlite-do": "4.2.0",
         "@effect/vitest": "catalog:",
         "@streamsy/serve": "workspace:*",
         "@types/bun": "^1.4.3",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
         "miniflare": "4.20260730.0",
         "typescript": "catalog:",
         "vitest": "catalog:",
@@ -785,13 +785,13 @@
         "@streamsy/views": "workspace:^",
       },
       "devDependencies": {
-        "@effect/platform-bun": "4.1.5",
+        "@effect/platform-bun": "4.2.0",
         "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@ce02e79",
         "@streamsy/projection": "workspace:*",
         "@streamsy/serve": "workspace:*",
         "@streamsy/storage": "workspace:*",
         "@types/bun": "^1.4.3",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
         "typescript": "catalog:",
         "vitest": "catalog:",
       },
@@ -812,16 +812,16 @@
       },
       "devDependencies": {
         "@cloudflare/workers-types": "catalog:",
-        "@effect/platform-bun": "4.1.5",
-        "@effect/sql-mysql2": "4.1.5",
-        "@effect/sql-pg": "4.1.5",
-        "@effect/sql-sqlite-bun": "4.1.5",
-        "@effect/sql-sqlite-do": "4.1.5",
+        "@effect/platform-bun": "4.2.0",
+        "@effect/sql-mysql2": "4.2.0",
+        "@effect/sql-pg": "4.2.0",
+        "@effect/sql-sqlite-bun": "4.2.0",
+        "@effect/sql-sqlite-do": "4.2.0",
         "@effect/vitest": "catalog:",
         "@streamsy/storage": "workspace:*",
         "@tanstack/db-ivm": "0.2.0",
         "@types/bun": "^1.4.3",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
         "miniflare": "4.20260730.0",
         "typescript": "catalog:",
         "vitest": "catalog:",
@@ -852,8 +852,8 @@
       "name": "@streamsy/docs-snippets",
       "dependencies": {
         "@cloudflare/workers-types": "4.20251228.0",
-        "@effect/platform-bun": "4.1.5",
-        "@effect/sql-sqlite-bun": "4.1.5",
+        "@effect/platform-bun": "4.2.0",
+        "@effect/sql-sqlite-bun": "4.2.0",
         "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@ce02e79",
         "@streamsy/core": "workspace:*",
         "@streamsy/postgres-cdc": "workspace:*",
@@ -864,7 +864,7 @@
         "@streamsy/views": "workspace:*",
         "@types/bun": "^1.4.3",
         "alchemy": "2.0.0-beta.87",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
       },
       "devDependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.87",
@@ -878,23 +878,23 @@
   },
   "overrides": {
     "@durable-streams/client": "^0.2.7",
-    "@effect/ai-anthropic": "4.1.5",
-    "@effect/ai-openai": "4.1.5",
-    "@effect/platform-browser": "4.1.5",
-    "@effect/platform-node": "4.1.5",
-    "@effect/platform-node-shared": "4.1.5",
-    "@effect/sql-d1": "4.1.5",
-    "@effect/sql-mysql2": "4.1.5",
-    "@effect/sql-pg": "4.1.5",
-    "@effect/sql-sqlite-do": "4.1.5",
+    "@effect/ai-anthropic": "4.2.0",
+    "@effect/ai-openai": "4.2.0",
+    "@effect/platform-browser": "4.2.0",
+    "@effect/platform-node": "4.2.0",
+    "@effect/platform-node-shared": "4.2.0",
+    "@effect/sql-d1": "4.2.0",
+    "@effect/sql-mysql2": "4.2.0",
+    "@effect/sql-pg": "4.2.0",
+    "@effect/sql-sqlite-do": "4.2.0",
     "@tanstack/db": "0.15.1",
     "@tanstack/react-db": "0.5.11",
-    "effect": "4.1.5",
+    "effect": "4.2.0",
     "vitest": "5.0.5",
   },
   "catalog": {
     "@cloudflare/workers-types": "^4.20251228.0",
-    "@effect/vitest": "4.1.5",
+    "@effect/vitest": "4.2.0",
     "typescript": "^7.0.2",
     "vitest": "5.0.5",
   },
@@ -975,33 +975,33 @@
 
     "@durable-streams/tanstack-ai-transport": ["@durable-streams/tanstack-ai-transport@0.0.10", "", { "dependencies": { "@durable-streams/client": "0.2.7" }, "bin": { "intent": "bin/intent.js" } }, "sha512-6ZTRHEF3la8XLdkxX0UjJJlqZm021MJwfwCogp4Z8TQD5Ifs/cACQItrbJbFRPuvsQE1NyJ6bTaiGPERa3x2jA=="],
 
-    "@effect/ai-anthropic": ["@effect/ai-anthropic@4.1.5", "", { "peerDependencies": { "effect": "^4.1.5" } }, "sha512-rLqL6hm/8J/CXJDNYhbF9g+isyZjiRNtiekL7iUxwflaEGLclXTP31/RxQwEzb6ihGeMMYmJz3yt6+besNaUzg=="],
+    "@effect/ai-anthropic": ["@effect/ai-anthropic@4.2.0", "", { "peerDependencies": { "effect": "^4.2.0" } }, "sha512-iUWiEKqffmhwkDD6B4+7/8fRy6FeKxxLzgLOI6FR15UY/tiDTpflI5rze9idqDrrRN5/o43DoNXTZUwTrJRNtg=="],
 
-    "@effect/ai-openai": ["@effect/ai-openai@4.1.5", "", { "peerDependencies": { "effect": "^4.1.5" } }, "sha512-JucWxv+12K5cV71oMaU0XT97HJLQC4xSbZwT1BEWsT6AX6y2t9jL3LuzNUhczffypifs4RUUtpx9sIzjiAhYbw=="],
+    "@effect/ai-openai": ["@effect/ai-openai@4.2.0", "", { "peerDependencies": { "effect": "^4.2.0" } }, "sha512-kEszw92gQGcPhbRAFfaFuy59fJTxs8SNop6txNZE2aJ0uC2CWYF8pNSnrjc4IxZV394XGzRtj8WTUEuKKQQyhw=="],
 
-    "@effect/atom-react": ["@effect/atom-react@4.1.5", "", { "peerDependencies": { "effect": "^4.1.5", "react": ">=19.0.0 <20.0.0", "scheduler": ">=0.25.0 <0.29.0" } }, "sha512-7bFJUOa4hatIE4LD4EmuOSS7+jNniZxaltX3TRExBCYAFqMd6vjZs9G/Ez3u24oUaJnkschmjfG3EwVzzebgig=="],
+    "@effect/atom-react": ["@effect/atom-react@4.2.0", "", { "peerDependencies": { "effect": "^4.2.0", "react": ">=19.0.0 <20.0.0", "scheduler": ">=0.25.0 <0.29.0" } }, "sha512-nOax5yBTt7wPDx5D5+IfmIphpLJE6zchpBZy2EMgKG46M9b8o3apcbegSOfL5SNb8xrzHA+fzIfSNiuQTi5nsA=="],
 
-    "@effect/platform-browser": ["@effect/platform-browser@4.1.5", "", { "peerDependencies": { "effect": "^4.1.5" } }, "sha512-48wRnowGMrUtcF8A0xlqPh6HY/01NTYoA9HNwqGRLNGUXbQHbN97zhr6+qvsxJ4seHipjLXazegSwMkUHarPdQ=="],
+    "@effect/platform-browser": ["@effect/platform-browser@4.2.0", "", { "peerDependencies": { "effect": "^4.2.0" } }, "sha512-9rU28t5eEv7tJR+NMIZc6NlrCTtflaKtK2Jnfffkz7LU10Z0ZSI204q3O4R8lyLjRl3OmIyz7g+xXSoM1TcglQ=="],
 
-    "@effect/platform-bun": ["@effect/platform-bun@4.1.5", "", { "dependencies": { "@effect/platform-node-shared": "4.1.5" }, "peerDependencies": { "effect": "^4.1.5" } }, "sha512-VzUugWhIKQSWp/xtFrYIrCISDcUXWrCFfxSkqg8ul0DZgo23WRqfz+38Y3mJ2NenUv5kUj14FnjLohm2t8ZGCw=="],
+    "@effect/platform-bun": ["@effect/platform-bun@4.2.0", "", { "dependencies": { "@effect/platform-node-shared": "4.2.0" }, "peerDependencies": { "effect": "^4.2.0" } }, "sha512-cfkZD1TAMFbLqujyMjTrMKiawBS3I6Yaf8piaGXdZvGSyMXYjnGoQaqxi0RB8BG53MWnGnEgprWgQUm/8Rzd9w=="],
 
-    "@effect/platform-deno": ["@effect/platform-deno@4.1.5", "", { "dependencies": { "@db/redis": "npm:@jsr/db__redis@^0.43.0", "@effect/platform-node-shared": "4.1.5", "@std/fs": "npm:@jsr/std__fs@^1.0.24", "@std/media-types": "npm:@jsr/std__media-types@^1.1.0", "@std/path": "npm:@jsr/std__path@^1.1.6", "@std/streams": "npm:@jsr/std__streams@^1.2.0" }, "peerDependencies": { "effect": "^4.1.5" } }, "sha512-tWEQLRdhCux+mlY6LMCe0P1K0ibVVY72cNZMHIP6HTb/o1ZA5JCt8JrrxCn3oekJQsbgPfftBTZpaMmc/5i+Cw=="],
+    "@effect/platform-deno": ["@effect/platform-deno@4.2.0", "", { "dependencies": { "@db/redis": "npm:@jsr/db__redis@^0.43.0", "@effect/platform-node-shared": "4.2.0", "@std/fs": "npm:@jsr/std__fs@^1.0.24", "@std/media-types": "npm:@jsr/std__media-types@^1.1.0", "@std/path": "npm:@jsr/std__path@^1.1.6", "@std/streams": "npm:@jsr/std__streams@^1.2.0" }, "peerDependencies": { "effect": "^4.2.0" } }, "sha512-Pjj4OXaREXcymAyw69ZlmO3ICshZ1zS0XopP4O243NdO/TQN5todZUU7w25CA7kwLd7M7rJNBpxN7iSK2r6IOw=="],
 
-    "@effect/platform-node": ["@effect/platform-node@4.1.5", "", { "dependencies": { "@effect/platform-node-shared": "4.1.5", "undici": "^8.12.4" }, "peerDependencies": { "effect": "^4.1.5", "redis": ">=5.1.0 <7.0.0" } }, "sha512-tFnRvxF9EKc3oU17sDHj1JeLP+TL/IkaOEl3IUk2EjgMS0x7AWs0ioUXjdNKLb3Z1LdjVfMf/DxsNh9PW5FFAg=="],
+    "@effect/platform-node": ["@effect/platform-node@4.2.0", "", { "dependencies": { "@effect/platform-node-shared": "4.2.0", "undici": "^8.14.0" }, "peerDependencies": { "effect": "^4.2.0", "redis": ">=5.1.0 <7.0.0" } }, "sha512-WkG7WrPHMqwt4qEZJ7areQD3jrCqErPsfcwpi/qqgC2aw5ylkIf5iabNxKxzVyyqkkrM6Dmp5BKwZZ+9SXQKHw=="],
 
-    "@effect/platform-node-shared": ["@effect/platform-node-shared@4.1.5", "", { "dependencies": { "@types/ws": "^8.18.2", "ws": "^8.23.0" }, "peerDependencies": { "effect": "^4.1.5" } }, "sha512-JzlrYe4uKaBFTWihBRXo2pDjkUVB39kQpKdGfXdbp7Co5sKT8hbcjOmdB5pg/WOYESdGTddd3fxD4lwlZELbZQ=="],
+    "@effect/platform-node-shared": ["@effect/platform-node-shared@4.2.0", "", { "dependencies": { "@types/ws": "^8.18.2", "ws": "^8.23.1" }, "peerDependencies": { "effect": "^4.2.0" } }, "sha512-jDUwIMXXv+K0cGVg/3P/rFeDNbmPZw1gMwLBXIl8YWo4tExNtE2BI6fSpiFG2ivF8vQ80ee9IZZ0D2YMoTXIEg=="],
 
-    "@effect/sql-d1": ["@effect/sql-d1@4.1.5", "", { "dependencies": { "@cloudflare/workers-types": "^5.20261114.1" }, "peerDependencies": { "effect": "^4.1.5" } }, "sha512-UBGAoDhy26GR2W0KvBtCASJRvYpM4Wadng1MaJbMEvwbasEbQ+KKiZpWICVe0JpSLp3vxbQTD+1l1JYzp30V2g=="],
+    "@effect/sql-d1": ["@effect/sql-d1@4.2.0", "", { "dependencies": { "@cloudflare/workers-types": "^5.20261128.1" }, "peerDependencies": { "effect": "^4.2.0" } }, "sha512-qsmn9m34NF6hSIlYTxQMtKd7Fe4MD3BRx9vNZjTWXeokaZ2HPY+7ej5u14YfiB8sE2xU+l3R9qG93cbsoP4dYA=="],
 
-    "@effect/sql-mysql2": ["@effect/sql-mysql2@4.1.5", "", { "dependencies": { "mysql2": "^3.24.6" }, "peerDependencies": { "effect": "^4.1.5" } }, "sha512-fLjPQ5HiPT/6ZoNhEmJ5bDbOL9PAHq2ak+X7sDjHi6MqanOoNrGubHNSFbQJP+tZTu2IZZrK8KEEzqAUK/MX2g=="],
+    "@effect/sql-mysql2": ["@effect/sql-mysql2@4.2.0", "", { "dependencies": { "mysql2": "^3.24.6" }, "peerDependencies": { "effect": "^4.2.0" } }, "sha512-nxponoo9DYcxTuM2QysyNGYRrA8swmtp8El1Pyzx86/V5mbUSl4NBU7NPplfko1poLsbF3e4FtSb3gMYUpR7dg=="],
 
-    "@effect/sql-pg": ["@effect/sql-pg@4.1.5", "", { "peerDependencies": { "effect": "^4.1.5" } }, "sha512-Fs/5EmXykN4vKzWES54aRSLts0jBiQn65Y2jnGq//IX8Qj2McB7+WGYwaGNwxXUq4mXvagGWZPNMO0GefwDpQw=="],
+    "@effect/sql-pg": ["@effect/sql-pg@4.2.0", "", { "peerDependencies": { "effect": "^4.2.0" } }, "sha512-NDVY4mmoD3xU2QYH7lfafWYPRkAKwsIJWjEY1bEl0FybMqrjDBs+/P2jxbSpH9yoPu7Luq8/E9b+4sAefelTzQ=="],
 
-    "@effect/sql-sqlite-bun": ["@effect/sql-sqlite-bun@4.1.5", "", { "peerDependencies": { "effect": "^4.1.5" } }, "sha512-HkO/wJTOFuZjGYLA1kJWod21C5JkCKdCPJ/IZ+Hey6xYx2cob0A01fFxenazXfQca4xnCqNnfbO3joNowIJByw=="],
+    "@effect/sql-sqlite-bun": ["@effect/sql-sqlite-bun@4.2.0", "", { "peerDependencies": { "effect": "^4.2.0" } }, "sha512-f7xiJa0w5nz7bWCd0fgbHhDjf6Pa9Hd+BCJg9j4J5KPVZR9uk4hgyPVFlyJk6OJeIwRT9Ao/XieF0Xpi6nfMqg=="],
 
-    "@effect/sql-sqlite-do": ["@effect/sql-sqlite-do@4.1.5", "", { "peerDependencies": { "effect": "^4.1.5" } }, "sha512-489bi5qSHj4g42Lrv4KeTI8faaOdjwuOx54xmbQxLisGkg50GAEXHbl6OD2cglsREAx2xj6YznFByvziFk7MBw=="],
+    "@effect/sql-sqlite-do": ["@effect/sql-sqlite-do@4.2.0", "", { "peerDependencies": { "effect": "^4.2.0" } }, "sha512-Z6pniip/9xbgkICSJqdXyVBXOb5kE+m/iusrLViNp5FYH5NwMyCc7kD6miAkbSz/wYG+cL/AHArpFY9FHr8m4A=="],
 
-    "@effect/sql-sqlite-node": ["@effect/sql-sqlite-node@4.1.5", "", { "peerDependencies": { "effect": "^4.1.5" } }, "sha512-eo+1W3lX/2cT3ATzjqhya/WvnhEByjG7DWfmWSPcENG04jjywV5p0eZ+COr+4nsXTMSoA9H2TdaqYWTnXNM9Qw=="],
+    "@effect/sql-sqlite-node": ["@effect/sql-sqlite-node@4.2.0", "", { "peerDependencies": { "effect": "^4.2.0" } }, "sha512-nfhXkslZZESO7jrLhMCxkZLcY1ebfzOsfUL/Jv0Us9Vctw/qmSGhHEuV2ZfZqJzogHpdDnACa2berUdblZdOMw=="],
 
     "@effect/tsgo": ["@effect/tsgo@0.53.4", "", { "optionalDependencies": { "@effect/tsgo-darwin-arm64": "0.53.4", "@effect/tsgo-darwin-x64": "0.53.4", "@effect/tsgo-linux-arm": "0.53.4", "@effect/tsgo-linux-arm64": "0.53.4", "@effect/tsgo-linux-x64": "0.53.4", "@effect/tsgo-win32-arm64": "0.53.4", "@effect/tsgo-win32-x64": "0.53.4" }, "bin": { "effect-tsgo": "dist/effect-tsgo.cjs" } }, "sha512-na/hZYKCzFSNpyw/1Au6YUHTKkz50qImini66w8TaP5/phMfca7gUFscuDdMId13omjiRCNP+8JkXolP8MiQzg=="],
 
@@ -1021,7 +1021,7 @@
 
     "@effect/ui": ["@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@ce02e79", { "peerDependencies": { "effect": "^4.1.4" } }, "sha512-I2bORC0NxOJmWhRhqWgkxJRlOlkDKbw5ikhTq+x6Jtl3xM+WJy7N43/Xx65z31gw+5VFzTjrFdNxFGXEwi1tOQ=="],
 
-    "@effect/vitest": ["@effect/vitest@4.1.5", "", { "peerDependencies": { "effect": "^4.1.5", "vitest": ">=5.0.0 <6.0.0" } }, "sha512-18u1013wkJtSelk1ZYLc/5aUnluTQyDfi2hAemkJW1GQ9qXw4mtPSiSf0AXZPhesmGCvG1Dk2C4JYD2sz+R72w=="],
+    "@effect/vitest": ["@effect/vitest@4.2.0", "", { "peerDependencies": { "effect": "^4.2.0", "vitest": ">=5.0.0 <6.0.0" } }, "sha512-Aifs7PrGY+6tSYrUjHsnWsdA/DY3RmPiwom0kIbF4U7pf3KwVPe5OllrBhUTQabdFiS4+trc76rPbPEwQBWIfA=="],
 
     "@emnapi/runtime": ["@emnapi/runtime@1.11.3", "", { "dependencies": { "tslib": "^2.4.0" } }, "sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA=="],
 
@@ -1382,8 +1382,8 @@
     "@types/pg": ["@types/pg@8.23.1", "", { "dependencies": { "@types/node": "*", "pg-protocol": "*", "pg-types": "^2.2.0" } }, "sha512-fKVHpikPdg4GKks3JuLEhvwSyvwzF23hnabPy6DD8ljVbC7+6J5dQzdv4arV6jqq57djnMgs1HKBxX4P8aBI3A=="],
 
     "@types/picomatch": ["@types/picomatch@4.0.3", "", {}, "sha512-iG0T6+nYJ9FAPmx9SsUlnwcq1ZVRuCXcVEvWnntoPlrOpwtSTKNDC9uVAxTsC3PUvJ+99n4RpAcNgBbHX3JSnQ=="],
-
     "@types/react": ["@types/react@19.3.0", "", { "dependencies": { "csstype": "^3.2.2" } }, "sha512-N0rFCuH9YoxG9/m61l9MfpJKfmLOVU0em7ipIz6TRgSSkvReLB9vL85GB+yr8Bs5leqpvg96JSwF4ZS1s4viQg=="],
+
 
     "@types/react-dom": ["@types/react-dom@19.3.0", "", { "peerDependencies": { "@types/react": "^19.3.0" } }, "sha512-ZI7bU42mZXXKHn/qNLEw2IrbiINU7X5+vfgdixBHkCNpYWXjKgfQ/P+uyGb5CjOLB9UcnTeg3rylQtV2hym44Q=="],
 
@@ -1597,7 +1597,7 @@
 
     "ee-first": ["ee-first@1.1.1", "", {}, "sha512-WMwm9LhRUo+WUaRN+vRuETqG89IgZphVSNkdFgeb6sS/E4OrDIN7t48CAewSHXc6C8lefD8KKfr5vY61brQlow=="],
 
-    "effect": ["effect@4.1.5", "", {}, "sha512-xyR20KhQI0vg2gD8ILUSQRTTESEYJ0JKdP+QD8J37xbwPTqXRxFM/l0+vUVD9fuSvoYruoTqyt33C4FZv1s4TQ=="],
+    "effect": ["effect@4.2.0", "", {}, "sha512-F5lnrhVrAME4UWzeguo4Wi7PEKzWB9hLWa23FU1ZN5j3mY0EgJkLw0Oi+7Xu06IS+ek6Lyhop1lT3mN0+f6yvQ=="],
 
     "emoji-regex": ["emoji-regex@10.6.0", "", {}, "sha512-toUI84YS5YmxW219erniWD0CIVOo46xGKColeNQRgOzDorgBi1v4D71/OFzgD9GO2UGKIv1C3Sp8DAn0+j5w7A=="],
 
@@ -2191,7 +2191,7 @@
 
     "unconfig-core": ["unconfig-core@7.5.0", "", { "dependencies": { "@quansync/fs": "^1.0.0", "quansync": "^1.0.0" } }, "sha512-Su3FauozOGP44ZmKdHy2oE6LPjk51M/TRRjHv2HNCWiDvfvCoxC2lno6jevMA91MYAdCdwP05QnWdWpSbncX/w=="],
 
-    "undici": ["undici@8.13.1", "", {}, "sha512-Kt7EaPjh0s93lJH/PmW3d5rhkcpUa6fS3jqZ7+YGxNd9L7Xy/i827xe4C2uhhq+pJebM4tQOl5AgHmW11G5Skg=="],
+    "undici": ["undici@8.14.0", "", {}, "sha512-MqM6wqORYo0jb1WFUwFKZTFWFz6VeBMPj9op5Hq+RvlrQjISQCyLEfx5+/iqOLWC/LL1HliJ5t0NP1BgYpXeVQ=="],
 
     "undici-types": ["undici-types@8.9.0", "", {}, "sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg=="],
 
@@ -2301,9 +2301,9 @@
 
     "@alchemy.run/node-utils/rolldown": ["rolldown@1.2.16", "", { "dependencies": { "@oxc-project/types": "=0.156.0", "@rolldown/pluginutils": "^1.0.0" }, "optionalDependencies": { "@rolldown/binding-android-arm-eabi": "1.2.16", "@rolldown/binding-android-arm64": "1.2.16", "@rolldown/binding-darwin-arm64": "1.2.16", "@rolldown/binding-darwin-x64": "1.2.16", "@rolldown/binding-freebsd-x64": "1.2.16", "@rolldown/binding-linux-arm-gnueabihf": "1.2.16", "@rolldown/binding-linux-arm64-gnu": "1.2.16", "@rolldown/binding-linux-arm64-musl": "1.2.16", "@rolldown/binding-linux-ppc64-gnu": "1.2.16", "@rolldown/binding-linux-s390x-gnu": "1.2.16", "@rolldown/binding-linux-x64-gnu": "1.2.16", "@rolldown/binding-linux-x64-musl": "1.2.16", "@rolldown/binding-openharmony-arm64": "1.2.16", "@rolldown/binding-win32-arm64-msvc": "1.2.16", "@rolldown/binding-win32-x64-msvc": "1.2.16" }, "bin": { "rolldown": "./bin/cli.mjs" } }, "sha512-bWvlMpFKiTfDKfnK7FC2MPgPeWCf/Kpwsq49ApdW+FQaBZb6O6dZ4MAPbPUjp7hYQrw/RobqCzn64BRrQecGHw=="],
 
-    "@effect/platform-node-shared/ws": ["ws@8.23.0", "", { "peerDependencies": { "bufferutil": "^4.0.1", "utf-8-validate": ">=5.0.2" }, "optionalPeers": ["bufferutil", "utf-8-validate"] }, "sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ=="],
+    "@effect/platform-node-shared/ws": ["ws@8.23.1", "", { "peerDependencies": { "bufferutil": "^4.0.1", "utf-8-validate": ">=5.0.2" }, "optionalPeers": ["bufferutil", "utf-8-validate"] }, "sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA=="],
 
-    "@effect/sql-d1/@cloudflare/workers-types": ["@cloudflare/workers-types@5.20261125.1", "", {}, "sha512-FBFIY/srJZZtZjxyH56AerZ0ZDbhr6Ifa5O707q0f7YzHmzqd+2zD3vG6d8cAcSDL/heJvsP7eEAsYRLFd7jpw=="],
+    "@effect/sql-d1/@cloudflare/workers-types": ["@cloudflare/workers-types@5.20261201.1", "", {}, "sha512-L34Vr3QDacBmZY9nVxyqU/dj6XNgl/c+MduZDcxlwE9f4qH7uifcyIfDHmdekn6XFL0VMzpj6Z7QVnuFZ30pug=="],
 
     "@foldkit/devtools-mcp/ws": ["ws@8.22.1", "", { "peerDependencies": { "bufferutil": "^4.0.1", "utf-8-validate": ">=5.0.2" }, "optionalPeers": ["bufferutil", "utf-8-validate"] }, "sha512-oyL6OPYme/CmiFvNuGzeoxCJ4nOrZE2O1FwM9MWM1AsGri6nLXB2pg+lNA8aLeXMSav0J6eIVS1j6vUPzUtK9g=="],
 
@@ -2330,8 +2330,8 @@
     "hex-domination/react": ["react@19.2.8", "", {}, "sha512-PWaYA1L/q9u2u7xYQi+Y3L3Yfnie7XyLeaJICV1MGD6LprsBxcAqGjYyr0eY3p+QdsA+x/Irkt4Qif8D63+Sbw=="],
 
     "hex-domination/react-dom": ["react-dom@19.2.8", "", { "dependencies": { "scheduler": "^0.27.0" }, "peerDependencies": { "react": "^19.2.8" } }, "sha512-rVprimfGBG3DR+Tq0IQG2DT5PxKth1WIGDmj5yPmlzr4YBe7uyE+Du4oVqTDXZSHGGGXRtTJEGSSePyQCMBglQ=="],
-
     "issue-tracker-demo/@types/react": ["@types/react@19.3.3", "", { "dependencies": { "csstype": "^3.2.2" } }, "sha512-K8uWpJc4teiuOPdiP1umjeA9rGMgVPiXuoL66fcS1QlwBT1WMqY8PORmub9FadopIs+RCW6siYEs7Lpq+vDlog=="],
+
 
     "just-bash/typescript": ["typescript@5.9.3", "", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw=="],
 
@@ -2542,6 +2542,7 @@
     "alchemy/rolldown/@rolldown/binding-win32-x64-msvc": ["@rolldown/binding-win32-x64-msvc@1.2.16", "", { "os": "win32", "cpu": "x64" }, "sha512-1lv1KvX0Z871zfk7vw+dnXMMnHNyDwMzWG8Kv3HxDXMOhzCX4SHc7HK319fInP0i+0p9D8brkfzL7pJOaGl+tw=="],
 
     "hex-domination/react-dom/scheduler": ["scheduler@0.27.0", "", {}, "sha512-eNv+WrVbKu1f3vbYJT/xtiF5syA5HPIMtf9IgY/nKg0sWqzAUEvqY/xm7OcZc/qafLx/iO9FgOmeSAp4v5ti/Q=="],
+
 
     "@alchemy.run/cloudflare-runtime/sharp/@img/sharp-freebsd-wasm32/@img/sharp-wasm32": ["@img/sharp-wasm32@0.35.5", "", { "dependencies": { "@emnapi/runtime": "^1.11.3" } }, "sha512-Ptsga1su4tQx+LLF1ECS9U6nz5kmrXKo6XVbtR48Ke3ZRxxgaWBu7IDtEe1quo8hiupwm6WFqxVlXaSf7IINGQ=="],
 

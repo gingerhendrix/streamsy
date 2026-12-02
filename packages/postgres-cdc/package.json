@@ -44,16 +44,16 @@
     "pg-logical-replication": "^2.6.0"
   },
   "devDependencies": {
-    "@effect/platform-bun": "4.1.5",
-    "@effect/sql-pg": "4.1.5",
-    "@effect/sql-sqlite-bun": "4.1.5",
+    "@effect/platform-bun": "4.2.0",
+    "@effect/sql-pg": "4.2.0",
+    "@effect/sql-sqlite-bun": "4.2.0",
     "@effect/vitest": "catalog:",
     "@streamsy/projection": "workspace:*",
     "@streamsy/serve": "workspace:*",
     "@streamsy/storage": "workspace:*",
     "@streamsy/views": "workspace:*",
     "@types/bun": "^1.4.3",
-    "effect": "4.1.5",
+    "effect": "4.2.0",
     "fast-check": "^4.10.2",
     "typescript": "catalog:",
     "vitest": "catalog:"

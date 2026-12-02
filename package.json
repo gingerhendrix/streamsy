@@ -21,7 +21,7 @@
       "@cloudflare/workers-types": "^4.20251228.0",
       "typescript": "^7.0.2",
       "vitest": "5.0.5",
-      "@effect/vitest": "4.1.5"
+      "@effect/vitest": "4.2.0"
     }
   },
   "type": "module",
@@ -68,10 +68,10 @@
     "smoke:views-shop": "bun run --cwd examples/views-shop smoke"
   },
   "devDependencies": {
-    "@effect/sql-sqlite-bun": "4.1.5",
+    "@effect/sql-sqlite-bun": "4.2.0",
     "@effect/tsgo": "0.53.4",
     "@oxlint/plugins": "1.88.0",
-    "effect": "4.1.5",
+    "effect": "4.2.0",
     "oxfmt": "0.73.0",
     "oxlint": "1.88.0",
     "oxlint-tsgolint": "7.0.2004",
@@ -81,18 +81,18 @@
   },
   "overrides": {
     "@durable-streams/client": "^0.2.7",
-    "@effect/ai-anthropic": "4.1.5",
-    "@effect/ai-openai": "4.1.5",
-    "@effect/platform-browser": "4.1.5",
-    "@effect/platform-node": "4.1.5",
-    "@effect/platform-node-shared": "4.1.5",
-    "@effect/sql-d1": "4.1.5",
-    "@effect/sql-mysql2": "4.1.5",
-    "@effect/sql-pg": "4.1.5",
-    "@effect/sql-sqlite-do": "4.1.5",
+    "@effect/ai-anthropic": "4.2.0",
+    "@effect/ai-openai": "4.2.0",
+    "@effect/platform-browser": "4.2.0",
+    "@effect/platform-node": "4.2.0",
+    "@effect/platform-node-shared": "4.2.0",
+    "@effect/sql-d1": "4.2.0",
+    "@effect/sql-mysql2": "4.2.0",
+    "@effect/sql-pg": "4.2.0",
+    "@effect/sql-sqlite-do": "4.2.0",
     "@tanstack/db": "0.15.1",
     "@tanstack/react-db": "0.5.11",
-    "effect": "4.1.5",
+    "effect": "4.2.0",
     "vitest": "5.0.5"
   },
   "patchedDependencies": {

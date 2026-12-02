@@ -231,7 +231,7 @@ The suite also includes Foldkit `scene` tests rendering the full view (e.g., ver
 
 - **Derived lists recompute on render.** Filtering and status counts run directly over `rows` + `pending` on each render. That is fast for small workspaces; larger workspaces benefit from memoized selectors.
 - **No confirmation timeout.** Unlike TanStack DB's `awaitTxId`, an accepted write stays in `pending` until the stream reader delivers its `txid`.
-- **Two dev processes and version pins.** Development runs Vite alongside the API server (proxies `/api` and `/streams` onto one origin). Foldkit `0.170.0` pins Effect `~4.1.0` via workspace overrides and requires Node `22.19.0+` for its Vite/DevTools plugins.
+- **Two dev processes and version pins.** Development runs Vite alongside the API server (proxies `/api` and `/streams` onto one origin). Foldkit `0.170.0` declares Effect `~4.1.0`, and the workspace overrides install Effect `4.2.0` for it outside that range. It requires Node `22.19.0+` for its Vite/DevTools plugins.
 - Server-side persistence and auth notes from the [base issue tracker](/docs/examples/issue-tracker#going-further) apply here too.
 
 ### Related examples
