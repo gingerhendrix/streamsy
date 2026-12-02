@@ -1,13 +1,13 @@
 ---
 title: Keyed folds
-description: Fold input records into the rows of a State stream, reading the previous row of each key from its State table.
+description: Fold event streams into Durable State rows using FoldByKey.process or StateTable.unit, reading each key's previous row from its StateTable.
 ---
 
-A keyed fold reads input records, loads the previous row of each key, and appends one change for each key to a Durable State stream. The examples use an ordinary `Projection.process` under `Commit.transaction`. `FoldByKey.process(table, spec)` builds its handler for one collection. The previous rows come from the [State table](/docs/projections/state-table) of the output. For the full signatures, see [`FoldByKey`](/docs/reference/projection/state-table#foldbykey).
+A keyed fold reads input events, loads the previous row for each affected key from the output stream's [`StateTable`](/docs/projections/state-table), and appends one State change per modified key inside `Commit.transaction`. Use `FoldByKey.process` for single-collection folds, or `StateTable.unit` when you need multi-collection updates or frontier rows. For full signatures, read [`FoldByKey`](/docs/reference/projection/state-table#foldbykey).
 
 ## Declare a fold
 
-The declaration lists the State stream in `outputs`, and `FoldByKey.process` gives the `process` handler. This example keeps an `Agents` stream with two collections. One fold writes `agent` rows from a catalog stream. A second fold writes `status` rows from the event stream of each agent.
+List the target State stream in `outputs` and pass `FoldByKey.process(table, spec)` as the `process` handler. Below, two separate folds write distinct collections on a shared `Agents` stream:
 
 ```ts
 import { Layer, Schema } from "effect";
@@ -84,7 +84,6 @@ const agentStatus = Projection.process({
   }),
 });
 
-// Attach the table and both folds durably, on the owner of Agents.
 const attached = Layer.mergeAll(
   Projection.attach(AgentsTable, { durable: true }),
   Projection.attach(agentDeclared, { durable: true }),
@@ -92,132 +91,48 @@ const attached = Layer.mergeAll(
 );
 ```
 
-Each fold writes one collection, so the two projections can share the stream. See [One writer per collection](#one-writer-per-collection). `agentStatus` has a binding for each agent. Its output takes no params, so every binding writes the same `Agents` stream.
-
-Run the table once at host start, before the folds attach, so that no fold unit applies a long history in its `sync`. See [Start order](/docs/projections/state-table#start-order). The output must sit on the host's `StorageOwner`, beside its table. That owner also holds the table's rows: SQL tables on a SQL host, or the heap on a `MemoryStorage` host. The output address comes from the unit's params, with the usual rule that each output takes a subset of the projection params.
+Because each fold owns a different collection, both projections safely share the `Agents` stream. Attach folds with `durable: true` (default on `ProjectionWakeup.attach`) over the output's `StorageOwner`, and run the table once at startup before attaching folds ([Start order](/docs/projections/state-table#start-order)).
 
 ## Spec
 
-| Field        | Meaning                                                                                                                           |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| `output`     | The key in `outputs` of the State stream                                                                                          |
-| `collection` | The one collection that the fold writes. The compiler rejects a collection that the State class does not declare                  |
-| `records`    | Optional. `(item, unit)` returns the records of one input item, for example to skip or split items. The default is the item alone |
-| `key`        | `(record, unit)` returns the row key of a record, or `undefined` to skip the record                                               |
-| `fold`       | `(previous, record, unit)` returns the next row, `FoldByKey.remove`, or an Effect of either                                       |
+| Field        | Meaning                                                                                              |
+| ------------ | ---------------------------------------------------------------------------------------------------- |
+| `output`     | Key in `outputs` naming the target State stream                                                      |
+| `collection` | Single collection written by this fold (checked against the State class at compile time)             |
+| `records`    | Optional `(item, unit)` mapper to split or filter input items before grouping (defaults to `[item]`) |
+| `key`        | `(record, unit)` returning the row key, or `undefined` to skip the record                            |
+| `fold`       | `(previous, record, unit)` returning the next row, `FoldByKey.remove`, or an `Effect` of either      |
 
-The first argument is the `StateTable` of the output. `previous` is the current row of the key, or `undefined` when the key has no row. The compiler rejects a `fold` that returns a row of another collection.
-
-`key` is separate from `fold` because the fold needs the key before it runs, to load the previous row. The row that `fold` returns must carry the same key in the key field of its collection. See [Errors](#errors).
-
-Return `FoldByKey.remove` to delete the row. The next record of the same key in the unit then gets `undefined` as `previous`. A key that had no row and ends the unit removed appends nothing.
+`key` runs before `fold` so the handler can batch-load previous rows (`undefined` when absent). The returned row's key field must match `key`. Returning `FoldByKey.remove` deletes the row, passing `undefined` to any later record for that key in the same unit (and appending nothing if the key never existed).
 
 ## What a unit does
 
-`FoldByKey.process` runs inside the transaction of the unit, after the Commit has checked its token and its outputs:
+Inside the unit's `Commit.transaction`, after token and output checks pass, `FoldByKey.process` executes seven steps:
 
-1. It creates a missing unwrapped output. If you wrap the output with `Projection.perGeneration`, the transaction commit creates it in the first unit before the handler runs. A missing wrapped output in a later unit fails with `OutputRejected`.
-2. It calls `sync` on the table of the output. See [Sync](/docs/projections/state-table#sync).
-3. It runs `records` and `key` for every input item, and groups the records by key in the order in which each key first appears.
-4. It loads the stored rows of those keys from the table.
-5. It folds the records of each key in order, and checks the key field of each final row.
-6. It drops each key whose new stored JSON equals the stored JSON of its row.
-7. It appends one change for each remaining key, in one append.
+1. Creates the output stream if it is unwrapped and missing (`Projection.perGeneration` outputs are created by `Commit.transaction` on unit 1, and missing thereafter fails with `OutputRejected`).
+2. Calls `table.sync()` to bring the output's `StateTable` up to the stream tail ([Sync](/docs/projections/state-table#sync)).
+3. Runs `records` and `key` across all input items, grouping records by key in first-seen order.
+4. Loads stored rows in chunks of 50 keys (52 SQL parameters per query, well under Cloudflare Durable Objects' 100-parameter limit).
+5. Folds each key's records in order and verifies that each final row's key field matches `key`.
+6. Drops any key whose canonical encoded JSON equals the stored row's JSON, and checks Postgres/MySQL key limits before appending.
+7. Appends one change per remaining key in a single append, committing atomically with the checkpoint.
 
-The Commit then saves the checkpoint and commits. Any failure rolls back every write of the unit, so a retry starts from the same rows and cannot count a record twice.
-
-Step 4 loads keys in chunks of 50, as `getMany` does. A chunk binds 52 SQL parameters, under the limit of 100 that Cloudflare Durable Objects allow for each query.
-
-### What a unit reads
-
-The unit does not apply its own append to the table. The next unit's `sync`, or the table binding, applies it. So the rows lag a fold's own append by one table run. A unit groups its records by key before it folds, so it never needs to read its own append.
-
-Step 6 compares the JSON that the table would store, after the collection schema encodes the row. The table stores canonical JSON, so equal rows give equal strings. A fold that rewrites a field such as a time stamp on each record always changes the row, so nothing drops.
+Any failure rolls back all writes so retries never double-count records. The unit does not apply its own append to the table (the table binding or next unit's `sync` does), because grouping records in memory already gives each key its latest state within the unit.
 
 ## Errors
 
-A unit of `FoldByKey.process` fails in one of four ways:
+| Failure                                                              | Reported as                                       |
+| -------------------------------------------------------------------- | ------------------------------------------------- |
+| Folded row's key field differs from `key`                            | `FoldByKeyError` (handler error naming both keys) |
+| `fold` Effect fails                                                  | That error, unchanged                             |
+| `sync`, table reads, or output writes fail (including DB key limits) | `ProjectionFault` (phase `read` or `process`)     |
+| `records`, `key`, or `fold` throws, or `fold` dies                   | Defect                                            |
 
-| Case                                                                          | Failure                                                         |
-| ----------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| A folded row has a key field that differs from `key`                          | A `FoldByKeyError`. Its `message` names both keys               |
-| A `fold` Effect fails                                                         | That error, unchanged                                           |
-| `sync` faults, or the handler cannot read the stored rows or write the output | A `ProjectionFault` with phase `read` or `process`              |
-| `records`, `key` or `fold` throws, or a `fold` Effect dies                    | A defect, as in every other handler kind. The handler adds none |
+Because `FoldByKeyError` is a handler error rather than a `ProjectionFault`, `Projection.run` and `Projection.follow` fail with it, while attached runners isolate only that binding into backoff until you fix the fold ([Durability and backoff](/docs/projections/attach#durability-and-backoff)). For exact `ProjectionFault` reasons, read [`FoldByKey.Handler`](/docs/reference/projection/state-table#foldbykeyhandler).
 
-An interruption stays an interruption. For the reason of each `ProjectionFault`, see [`FoldByKey.Handler`](/docs/reference/projection/state-table#foldbykeyhandler).
+## Publish frontier rows with StateTable.unit
 
-`FoldByKeyError` is a handler error, not a `ProjectionFault`. The runners treat it like any handler failure. `run` fails with it. Under `attach` in either durability mode, the runner logs it and the binding waits on its own backoff while its neighbours run. A key mismatch is a bug in the fold, so it fails again on every retry until you fix the code.
-
-A `ProjectionFault` whose reason is a `StorageFault` or `TransportFault` is retryable when that fault's `isRetryable` is `true`. `StreamBusy` is also retryable. `Projection.follow` retries these faults; other faults and handler errors end its stream. See [Faults](/docs/projections/checkpoints#faults).
-
-### Attach folds durably
-
-Attach every fold with `durable: true` when pending work and backoff must survive a restart. In both modes, a retryable failed binding waits alone, by default from 1 s doubling to 1 hour under the declaration's [binding retry policy](/docs/reference/projection/runners#binding-retry), and other bindings continue. Handler errors, including `FoldByKeyError`, and defects use that backoff too. A non-retryable projection or storage fault stops only the failed binding until `registry.retry`, `registry.schedule` or the runner next starts.
-
-On a Durable Object, `ProjectionWakeup.attach` is durable by default.
-
-## Write a fold by hand
-
-Any `Commit.transaction` handler can read rows the same way: call `sync`, then `getMany`, then append. Write one by hand when a fold writes several collections, or when it needs logic that `records`, `key` and `fold` cannot express.
-
-```ts
-// @filename: streams.ts
-export * from "./notes-streams.ts";
-// @filename: index.ts
-// ---cut---
-import { Array, Effect, Schema } from "effect";
-import { DurableState, Streamsy } from "@streamsy/core";
-import { Streams, StreamsWriter } from "@streamsy/core/protocol";
-import { Commit, Projection, StateTable } from "@streamsy/projection";
-import { Workspace } from "./streams.ts";
-
-const Rename = Schema.Struct({ issueId: Schema.String, title: Schema.String });
-
-class Renames extends Streamsy.json<Renames>()(
-  "Tracker/Renames",
-  "workspaces/:workspaceId/renames",
-  {
-    params: { workspaceId: Schema.String },
-    schema: Rename,
-  },
-) {}
-
-const WorkspaceTable = StateTable.define(Workspace);
-
-const applyRenames = Projection.process({
-  id: "apply-renames",
-  params: { workspaceId: Schema.String },
-  inputs: { renames: Renames },
-  outputs: { workspace: Workspace },
-  commit: Commit.transaction,
-  process: (batch, unit, { outputs }) =>
-    Effect.gen(function* () {
-      const table = WorkspaceTable.at(unit.params);
-      yield* table.sync();
-      // Fold in memory: getMany does not see this unit's own changes.
-      const titles = new Map<string, string>();
-      for (const rename of batch.renames.items) titles.set(rename.issueId, rename.title);
-      const { rows } = yield* table.getMany("issue", [...titles.keys()]);
-      const changes = Array.flatMap([...titles], ([id, title]) => {
-        const issue = rows.get(id);
-        return issue === undefined ? [] : [DurableState.upsert("issue", { ...issue, title })];
-      });
-      if (!Array.isReadonlyArrayNonEmpty(changes)) return;
-      const { wire } = yield* outputs.workspace.stream;
-      yield* Streams.append(
-        outputs.workspace,
-        DurableState.changes(outputs.workspace, changes),
-      ).pipe(Effect.provideService(StreamsWriter, wire));
-    }),
-});
-```
-
-`getMany` does not see the unit's own appends. A handler that changes one key twice in a unit must fold the changes in memory, as `titles` does here. The handler appends to an existing stream. Create the output first, or create it in the handler, as `FoldByKey.process` does.
-
-### Publish frontier rows from a fold
-
-A `Projection.process` handler cannot set `frontier: true`, so the fold above publishes no [frontier rows](/docs/projections/outputs#frontier-rows). A sync client needs them to confirm its writes. To publish them, write the fold as a `Projection.mapAccumBatch` with no state, and read and write the rows through `StateTable.unit`. The handler returns its changes, and the kernel appends them with the frontier rows in one append.
+`Projection.process` cannot set `frontier: true`, so a `FoldByKey.process` handler does not publish [frontier rows](/docs/projections/outputs#frontier-rows) for sync clients. To publish frontier rows, or to update multiple collections in one unit with read-your-writes visibility, use `Projection.mapAccumBatch` with `state: { schema: Schema.Null, initial: null }` and `StateTable.unit`:
 
 ```ts
 import { Array, Effect, Schema } from "effect";
@@ -225,7 +140,6 @@ import { Streamsy } from "@streamsy/core";
 import { Commit, Projection, StateTable } from "@streamsy/projection";
 
 const Issue = Schema.Struct({ id: Schema.String, projectId: Schema.String, title: Schema.String });
-
 const Rename = Schema.Struct({ txid: Schema.String, issueId: Schema.String, title: Schema.String });
 
 class Renames extends Streamsy.json<Renames>()(
@@ -254,20 +168,17 @@ const syncedRenames = Projection.mapAccumBatch({
   outputs: { synced: Synced },
   commit: Commit.transaction,
   frontier: true,
-  // No row state: the rows live in the table, and the checkpoint holds offsets.
   state: { schema: Schema.Null, initial: null },
   mapAccumBatch: (state, batch, unit) =>
     Effect.gen(function* () {
       const rows = yield* StateTable.unit(SyncedTable.at(unit.params));
       const renames = batch.renames.items;
-      // One query for the batch, not one for each rename.
       yield* rows.load(
         "issue",
         Array.map(renames, (rename) => rename.issueId),
       );
 
       for (const rename of renames) {
-        // `get` sees the earlier renames of this unit.
         const issue = yield* rows.get("issue", rename.issueId);
         if (issue === undefined) continue;
         yield* rows.upsert(
@@ -282,34 +193,31 @@ const syncedRenames = Projection.mapAccumBatch({
 });
 ```
 
-`StateTable.unit` creates a missing unwrapped output and calls `sync`, as steps 1 and 2 of `FoldByKey.process` do. It then serves the rows as the unit sees them:
+`StateTable.unit` creates a missing unwrapped output, calls `sync`, and overlays your unit's writes in memory ([`StateTable.unit`](/docs/reference/projection/state-table#statetableunit)):
 
-- `get` returns the unit's own last write of a key, or else the stored row. A removed key gives `undefined`. `load` reads the stored rows of many keys first, 50 keys for each query. `get` reads a key that was not loaded on its own.
-- `upsert` and `remove` record one change for each changing call, in call order, with the headers you pass. A key whose value changes twice gives two changes, so each changing write's `txid` reaches the stream.
-- `upsert` returns `false` and records nothing when the row encodes to the JSON of the row `get` returns (the unit's own last write or else the stored row). `remove` returns `false` when the key has no row. Use the result to keep a secondary SQL table in step, in the same transaction.
-- The helper appends nothing. Return `rows.changes()` under the output's name. A unit with no changes still publishes its frontier row, and that row confirms a write that the fold refused or that changed nothing.
+- **`load` and `get`:** `load` prefetches rows in 50-key chunks. `get` returns this unit's latest write for a key, or else the stored row (loading single uncached keys on demand).
+- **`upsert` and `remove`:** Record changes in call order with optional `headers` (so repeated changes to one key preserve each `txid`). Both return `false` without recording a change when an upsert matches the current row's canonical JSON or when removing an absent key, letting you keep a secondary SQL table in step inside the same transaction.
+- **Commit and atomicity:** Return `rows.changes()` under the output's route name. Even when `changes()` is empty, the kernel appends the unit's frontier row to confirm rejected or no-op writes. Requires `Commit.transaction` or `Commit.transactionWithCleanup` (using `Commit.producer` fails with `UnsupportedComposition`). For `Projection.perGeneration` outputs, bind the table with `unit.generation`.
 
-Any failure rolls back the table head, your own SQL writes, the append and the checkpoint together. The helper needs `Commit.transaction` or `Commit.transactionWithCleanup`. Under `Commit.producer` the handler has no open transaction, and the unit fails with a `ProjectionFault` with reason `UnsupportedComposition`. For a [`Projection.perGeneration`](/docs/projections/outputs#generation-addressed-outputs) output, bind the table with `unit.generation`. See [`StateTable.unit`](/docs/reference/projection/state-table#statetableunit).
-
-A secondary SQL table must have the lifecycle of the checkpoint. Key its rows by `unit.generation` and the binding params, and delete a key's rows in the callback of [`Commit.transactionWithCleanup`](/docs/reference/projection/commit#committransactionwithcleanup), which runs in the owner's transaction on `Projection.forget` and `Projection.retire`. A raised generation then starts with an empty secondary table, and a fold from zero rebuilds it. A fold from zero after `Projection.forget` also needs `StateTable.reset`, as [Fix a fold](/docs/projections/state-table-operations#fix-a-fold) describes, because forget keeps the State table rows and an upsert that matches a stored row returns `false`. `unit` gives no signal when `sync` clears the rows. A `reset` of a stream that the projection writes belongs to [Fix a fold](/docs/projections/state-table-operations#fix-a-fold), which raises the generation.
+If you maintain a secondary SQL table alongside `StateTable.unit`, key its rows by `unit.generation` and binding params, and delete them inside [`Commit.transactionWithCleanup`](/docs/reference/projection/commit#committransactionwithcleanup) so `Projection.forget` and `Projection.retire` clean up atomically. Replaying from zero after `Projection.forget` also requires `StateTable.reset` ([Fix a fold](/docs/projections/state-table-operations#fix-a-fold)), because kept table rows cause matching upserts to return `false`.
 
 ### One frontier writer for each source
 
-A frontier row is keyed by its source stream. A sync client confirms a write when the frontier row of its source reaches the write's offset. If another projection writes rows that derive from the same source, the frontier can arrive before those rows, and the client drops its optimistic rows too early. So on one State stream, the projection that publishes the frontier row for source S writes every row that derives from S. In the same way, one projection writes every row that carries a given `txid`.
+Because frontier rows are keyed by source stream ID, sync clients confirm writes as soon as that source's frontier offset advances. Give each source stream **one** projection publishing its frontier row on a given State stream, and have that same projection write every row derived from that source (and every row carrying a given `txid`). When multiple projections build a read model from the same source, either chain them so the final projection forwards upstream frontier rows, or give each projection its own State stream.
 
-Streamsy does not check this rule. For a read model that several projections build, use one of two layouts:
+## Write a fold by hand
 
-- **A chain.** A second projection reads the first projection's State stream and forwards its frontier rows after its own rows. The client follows the last stream.
-- **One State stream for each projection.** Each projection sets `frontier: true` on its own stream. The client confirms each stream against its own frontier.
-
-Projections that read different sources can share one State stream, as `agentDeclared` and `agentStatus` do above, because their frontier rows have different keys.
+If you need custom transactional behavior inside `Projection.process` without `FoldByKey.process` or `StateTable.unit`, call `table.sync()`, load existing rows with `table.getMany`, fold duplicate keys within the batch in memory (since `getMany` does not see the current unit's appends), and append via `context.outputs` ([Declared outputs](/docs/projections/process#declared-outputs)). Create the output stream beforehand or inside the handler.
 
 ## One writer per collection
 
-Each collection must have one writer: one fold, one hand-written projection, or one outside writer. Several projections can write one stream when each writes its own collection, as `agentDeclared` and `agentStatus` do. Streamsy does not check this rule. Two writers on one collection interleave their rows with no error.
+Give each collection on a State stream a single writer: one fold, one custom projection, or one external writer. Multiple projections can share one State stream when they write disjoint collections, as `agentDeclared` and `agentStatus` do above. Streamsy does not enforce this rule at runtime, so two writers on the same collection interleave silently.
 
-## Identity
+Remember that changing a fold's `id`, `generation`, or params resets its checkpoint to zero and replays history over existing rows. Treat any fold bug fix or rename as a [fold fix](/docs/projections/state-table-operations#fix-a-fold).
 
-A fold's `id`, `generation`, and encoded binding params identify its checkpoint. A fold with a new identity starts at zero offsets and folds the whole history again over the rows that the old identity wrote. Counters then double, with no error.
+## Next steps
 
-So a rename of a fold is a fold fix. Follow the [fold fix](/docs/projections/state-table-operations#fix-a-fold) steps, and pin the ids of your folds in a test so that a rename fails the build.
+- [Operate State tables](/docs/projections/state-table-operations): Fix folds safely, clear retired streams, and check host key limits.
+- [State tables](/docs/projections/state-table): Configure `StateTable.migrate`, paged reads, `sync`, and startup order.
+- [Publish a frontier](/docs/projections/frontier): Forward frontier rows through chains and wait with `Streamsy.awaitFrontier`.
+- [Views](/docs/views): Replace hand-written joins, aggregates, and top-N folds with declarative `View.circuit` projections.

@@ -1,25 +1,25 @@
 ---
 title: State tables
-description: Keep the rows of a Durable State stream in a SQL table or in memory, keep the table current with a projection trigger, and read rows by key or in pages.
+description: Index a Durable State stream in SQL tables or memory, keep it current with a projection runner, and read rows by key or in pages.
 ---
 
-`StateTable` keeps the rows of a [Durable State stream](/docs/streams/durable-state) in SQL tables on the storage of the stream, or in the heap of a [memory host](#memory-hosts). The stream stays the source of truth. The table is an index of it, and `StateTable.rebuild` makes the table again from the stream alone. For the full signatures, see [`StateTable`](/docs/reference/projection/state-table#statetable).
+`StateTable` indexes the rows of a [Durable State stream](/docs/streams/durable-state) in SQL tables on the stream's `StorageOwner` (or in the heap on a memory owner). The stream remains the source of truth: the table is a disposable index that `StateTable.rebuild` can recreate from the stream alone. For full signatures, read [`StateTable`](/docs/reference/projection/state-table#statetable).
 
-A table indexes a State stream whoever writes it: a plain append, an HTTP client, a `Projection.emit` output, or a [keyed fold](/docs/projections/fold-by-key). The writers do not change.
+A `StateTable` indexes any State stream regardless of who writes it, including plain appends, HTTP clients, `Projection.emit` outputs, or [keyed folds](/docs/projections/fold-by-key). Writers need no awareness of the table.
 
 ## Define a table
 
-`StateTable.define(Workspace)` takes a `Streamsy.state` class and returns a projection declaration:
+`StateTable.define(Workspace)` accepts a `Streamsy.state` class and returns a transactional projection declaration:
 
 | Field        | Value                                                    |
 | ------------ | -------------------------------------------------------- |
-| `id`         | `state-table/` followed by the service name of the class |
+| `id`         | `state-table/` followed by the stream class service name |
 | `generation` | `1`                                                      |
-| `params`     | The params of the State stream                           |
-| `inputs`     | One input, `state`, which is the State stream            |
-| Commit       | `Commit.transaction`                                     |
+| `params`     | Parameters of the State stream                           |
+| `inputs`     | One input named `state` (the State stream)               |
+| `commit`     | `Commit.transaction`                                     |
 
-`define` accepts an optional `{ frontier: FrontierClass }` to publish frontier offsets and adds no collection. See [Publish a frontier](/docs/projections/frontier). `table.at(params)` gives the bound table. For a [singleton](/docs/streams/declare#singleton-streams) State stream, `table.singleton` is the bound table, one cached object, and the table has no `at`. A runner takes it as a bound projection, and it also has the reads and `sync`.
+Pass an optional `{ frontier: FrontierClass }` to publish frontier offsets without adding a collection ([Publish a frontier](/docs/projections/frontier)). Bind a parameterized table with `table.at(params)`, or use `table.singleton` for a [singleton](/docs/streams/declare#singleton-streams) State stream. The bound value works both as a bound projection for runners and as a handle for reads and `sync`.
 
 ```ts
 // @filename: streams.ts
@@ -33,45 +33,31 @@ const WorkspaceTable = StateTable.define(Workspace);
 const table = WorkspaceTable.at({ workspaceId: "main" });
 ```
 
-The table stores the canonical JSON of the value of each change: `JSON.stringify` of the parsed value. Streamsy storage holds each JSON message in that form, so for a Streamsy stream the table stores the bytes of the stream. The table never decodes a value with the collection schema. So the rows depend only on the stream, no code version changes them, and old history that the current schema rejects still applies. Reads decode with the collection schema.
-
-| Message          | Effect on the rows                                                         |
-| ---------------- | -------------------------------------------------------------------------- |
-| Upsert           | Writes the row                                                             |
-| Delete           | Deletes the row                                                            |
-| `reset`          | Deletes every row of the stream                                            |
-| `snapshot-start` | Starts a snapshot                                                          |
-| `snapshot-end`   | Deletes each row that no upsert wrote since the `snapshot-start` before it |
-
-The result equals `DurableState.materialize` over the same items. See [Read and fold rows](/docs/streams/durable-state#read-and-fold-rows).
+The table stores each row value as canonical JSON without decoding it through the collection schema during writes. That keeps the index strictly derived from the stream even when old history predates schema changes, while reads decode rows through the current schema. Upserts write rows, deletes remove rows, `reset` clears all rows for the stream, and `snapshot-start` / `snapshot-end` removes any row not upserted within the snapshot, matching [`DurableState.materialize`](/docs/streams/durable-state#read-and-fold-rows).
 
 ## Create the tables
 
-Run `StateTable.migrate` once at host start, before any table runs. It is an Effect that requires `StorageOwner`. On a SQL owner, it creates two tables on the owner's client with `CREATE TABLE IF NOT EXISTS`:
+Run `StateTable.migrate` once at host startup before running any table. It requires `StorageOwner` and creates two tables on SQL hosts (`CREATE TABLE IF NOT EXISTS`):
 
-| Table                  | Holds                                                                          |
-| ---------------------- | ------------------------------------------------------------------------------ |
-| `streamsy_state_heads` | One head for each stream: the offset that the rows reflect, and snapshot state |
-| `streamsy_state_rows`  | One row for each stream, collection and key, with the value as canonical JSON  |
+| Table                  | Purpose                                                             |
+| ---------------------- | ------------------------------------------------------------------- |
+| `streamsy_state_heads` | Applied stream offset and active snapshot state per stream          |
+| `streamsy_state_rows`  | Keyed row values stored as canonical JSON per stream and collection |
 
-The table migration sits outside the storage migrations and does not change their schema version. Opening SQL storage upgrades SQLite and Postgres to schema version 3 and MySQL to version 4. A release that supports only schema version 2 cannot reopen an upgraded database. See [Storage migrations](/docs/reference/storage/sql-storage#sqlstoragelayer). `migrate` supports the dialects of Streamsy storage: SQLite (Bun, Durable Objects, or another SQLite `SqlClient`), Postgres and MySQL. On another dialect it fails with a `ProjectionFault` with phase `load` and reason `UnsupportedComposition`. Postgres and MySQL limit what a key can hold. See [Postgres and MySQL](#postgres-and-mysql). On a memory owner `migrate` does nothing, so the same start code runs on both kinds of host. See [Memory hosts](#memory-hosts).
+`StateTable.migrate` stays outside core storage schema migrations and does not bump storage schema versions ([Storage migrations](/docs/reference/storage/sql-storage#sqlstoragelayer)). On a `MemoryStorage` host it is a no-op, so identical startup code works on SQL and memory hosts. Unsupported SQL dialects fail with `ProjectionFault` (phase `load`, reason `UnsupportedComposition`).
 
 ## Keep the table current
 
-The table is an ordinary projection, so the usual triggers keep it current. See [Triggers](/docs/projections/run#triggers).
+Because a table declaration is an ordinary projection, drive it with standard [triggers](/docs/projections/run#triggers):
 
-| Host                                                | Trigger                                                            |
-| --------------------------------------------------- | ------------------------------------------------------------------ |
-| Bun or Node process that owns the storage           | `Projection.attach(WorkspaceTable, { durable: true })`             |
-| Cloudflare Durable Object                           | `ProjectionWakeup.attach(WorkspaceTable)`, durable by default      |
-| Another process on the same database file           | `Projection.follow(table)`, or a scheduled `Projection.run(table)` |
-| A request handler, when nothing else runs the table | `Projection.run(table)` before the read                            |
+| Host                                               | Trigger                                                         |
+| -------------------------------------------------- | --------------------------------------------------------------- |
+| Bun or Node process owning storage                 | `Projection.attach(WorkspaceTable, { durable: true })`          |
+| Cloudflare Durable Object                          | `ProjectionWakeup.attach(WorkspaceTable)` (durable by default)  |
+| Separate process on the same database              | `Projection.follow(table)` or scheduled `Projection.run(table)` |
+| Request handler (when nothing else runs the table) | `Projection.run(table)` before reading                          |
 
-Attach a table with `durable: true`. Without it, a crash between a commit and the attached run loses the binding's pending mark. The table then lags until the stream gets its next write. With `durable: true`, the commit writes the mark in its own transaction. See [Attach](/docs/projections/attach).
-
-Only commits through this process's `StorageOwner` start an attached run. A commit by another process on the same database file does not. In that case use `follow` or a scheduled `run`. The [one writer](/docs/projections/checkpoints#one-writer) rule applies to the table binding: do not run an attached table under `follow` too.
-
-A Bun host runs `migrate`, then attaches the table beside its API Layer:
+Use `durable: true` when attaching on persistent storage so pending marks commit alongside each stream write and survive restarts ([Attach a projection](/docs/projections/attach)). Only commits through this process's `StorageOwner` wake attached runners, and the [one-writer rule](/docs/projections/checkpoints#one-writer) applies to table bindings as well.
 
 ```ts
 // @filename: streams.ts
@@ -96,20 +82,18 @@ const host = Projection.attach(WorkspaceTable, { durable: true }).pipe(
 );
 ```
 
-The table binding uses `Commit.transaction`, so the storage Layer is the whole host. The host's `StorageOwner` chooses where the rows live: a SQL owner keeps them in the storage database, and a `MemoryStorage` owner keeps them in its heap. A table or a keyed fold on a host without a `StorageOwner` does not compile.
-
-On a Durable Object, run `migrate` in the object's `layer`, and pass `ProjectionWakeup.attach(WorkspaceTable)` in `wakeups`. See [Projections on Cloudflare](/docs/servers/cloudflare/alarms#projections).
+Because `StateTable` uses `Commit.transaction`, the storage Layer supplies everything required. On Cloudflare Durable Objects, run `StateTable.migrate` inside the object's `layer` and register `ProjectionWakeup.attach(WorkspaceTable)` in `wakeups` ([Projections on Cloudflare](/docs/servers/cloudflare/alarms#projections)).
 
 ## Read rows
 
-The reads need the host's `StorageOwner`. They work inside or outside a transaction. On a memory host, a read outside a unit sees only the rows that units have committed.
+All reads require `StorageOwner` and work inside or outside a transaction:
 
-| Read                               | Returns                                                                                            |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `table.get(collection, key)`       | `{ offset, value }`. `value` is `undefined` when the row is absent                                 |
-| `table.getMany(collection, keys)`  | `{ offset, rows }`. `rows` is a `ReadonlyMap` from key to value. It has no entry for an absent key |
-| `table.list(collection, options?)` | `{ offset, rows, next }`. `rows` holds `{ key, value }` in key order                               |
-| `table.offset()`                   | The offset that the rows reflect                                                                   |
+| Method                             | Returns                                                                        |
+| ---------------------------------- | ------------------------------------------------------------------------------ |
+| `table.get(collection, key)`       | `{ offset, value }`, with `value: undefined` when absent                       |
+| `table.getMany(collection, keys)`  | `{ offset, rows }`, a `ReadonlyMap` omitting absent keys                       |
+| `table.list(collection, options?)` | `{ offset, rows, next }`, where `rows` is `{ key, value }[]` in byte key order |
+| `table.offset()`                   | Applied stream offset reflected by the table                                   |
 
 ```ts
 // @filename: streams.ts
@@ -129,21 +113,17 @@ const titles = (ids: ReadonlyArray<string>) =>
   });
 ```
 
-Each read decodes the stored values with the collection schema. A stored value that the current schema rejects fails the read with a `SchemaError`. The table still applies it, so the stream and the table never disagree. To read old values, use a schema that decodes both shapes.
-
-A table that has never run has no head. Its reads give no rows, and `offset` is the zero offset.
+Each read decodes values with the collection schema, failing with `SchemaError` if a stored row does not match (widen the schema to read historical shapes). An uninitialized table returns empty results and the zero offset.
 
 ### Offsets
 
-`offset` is the stream offset that the rows reflect. A read takes the offset first, then the rows, so the rows can be newer than the offset but never older.
+Reads capture `offset` first and rows second, so rows are always at least as fresh as `offset`. When resuming a live stream after a table read, start from that `offset` and finish catching up before treating rows as current, since State changes are full-row upserts and deletes that converge.
 
-To follow the stream after a read, read from that offset. The reader can then get a change that the rows already hold. State changes are whole upserts and deletes, so the reader converges. A row can step back for a moment while the reader catches up, so finish catching up before you treat the rows as current.
-
-The rows lag each write by one table run, a fold's own write included. To read your own write, call `sync` and read in one transaction. See [Sync](#sync). You can also wait until `table.offset()` passes the offset of the append. On a host where nothing else runs the table, `Projection.run(table)` before the read works too. Do not call `run` beside an attached table, because that makes a second writer of its checkpoint.
+Table rows lag each write by one table run. For read-your-writes, call [`sync`](#sync) and read in one transaction, wait for `table.offset()` to reach the append offset, or run `Projection.run(table)` if nothing else runs the table.
 
 ### Pages
 
-`list` with `limit` reads a page in key order. `next` is the last key of a full page, or `undefined` when the page is not full. Pass it as `after` to read the next page:
+Pass `limit` to `list` to read in byte-ordered pages, passing the returned `next` key into `after` until `next` is `undefined`:
 
 ```ts
 // @filename: streams.ts
@@ -168,15 +148,11 @@ const allIssues = Effect.gen(function* () {
 });
 ```
 
-Pages are not a snapshot. A unit can commit between two pages, so a later page can reflect a newer offset than the first. To follow the stream after a paged read, follow from the offset of the first page. Every later page is at least that new.
-
-`list` with no `limit` reads the whole collection in one call. Bun SQLite is synchronous, so that call holds the event loop for the whole read. On a request path or a running host, read in pages. A `limit` that is not a positive safe integer is a defect: the call dies with a `RangeError`.
-
-The first release has no filter and no secondary index. To find rows by a field other than the key, read pages and filter them in your code.
+Pages are not taken from a single snapshot, so resume live streaming from the first page's `offset`. Always pass a positive safe integer `limit` on request paths, because omitting `limit` reads the entire collection in one call (blocking the event loop on synchronous Bun SQLite) and invalid limits die with `RangeError`. `StateTable` has no secondary indexes or server-side filters, so filter paged results in application code.
 
 ## Sync
 
-`table.sync()` applies the stream from the head of the table to the tail of the stream, in the caller's transaction. It writes through the host's `StorageOwner`: the owner's `SqlClient`, or the memory owner's heap. Call `sync` inside a `Commit.transaction` unit or wrap it in `StorageOwner`'s `withTransaction`; without an open transaction on that owner (or on a forked fiber on a memory host), `sync` fails with phase `process` and reason `UnsupportedComposition`. Table runs, `rebuild`, and `clear` open the owner's transaction themselves. `sync` moves the head of the table and never writes the checkpoint of the table binding, so it can run beside an attached table. A read after `sync` in the same transaction sees every write that came before it:
+`table.sync()` advances the table head to the stream's current tail inside the caller's `StorageOwner` transaction. Call it inside a `Commit.transaction` handler or inside `owner.withTransaction(...)`. Calling `sync` without an open transaction on that owner (or on a forked fiber on a memory host) fails with `ProjectionFault` (phase `process`, reason `UnsupportedComposition`).
 
 ```ts
 // @filename: streams.ts
@@ -200,19 +176,13 @@ const current = Effect.gen(function* () {
 });
 ```
 
-1. `sync` reads the head. A missing head counts as the zero offset with no rows.
-2. It reads the tail of the stream. A head past the tail means that the stream was deleted and created again, so `sync` deletes the rows of the stream and starts from zero.
-3. It reads the stream from the head to the tail, applies each message, and saves the new head. When the head equals the tail, it reads nothing.
+`sync` reads the table head (treating a missing head as zero), checks the stream tail (clearing all rows and restarting from zero if the head is past the tail after a recreate), and applies every unread message up to the tail. Because `sync` updates only the table head and never touches the projection checkpoint, it runs safely alongside an attached table runner.
 
-A [keyed fold](/docs/projections/fold-by-key) calls `sync` before it reads rows, so it also moves the head. When the table binding gets a slice that starts at the head, it applies the slice items. Otherwise it calls `sync`.
-
-`sync` fails only with a `ProjectionFault`. A stream that does not exist gives reason `InputNotFound`, a deleted stream gives `HistoryUnavailable`, and a storage, transport or SQL failure gives a `StorageFault` or `TransportFault` reason, retryable when its own `isRetryable` is `true`. See [`StateTable.Bound`](/docs/reference/projection/state-table#statetablebound) for each case. Do not use the fault to test whether a stream exists. Read `head` on the stream, or keep a registry.
-
-`sync` has no limit. It holds the write lock for the whole gap, and on Bun it also holds the event loop. In normal use the gap is one or a few appends. A bulk append by another writer, a rebuild, or a first run over a stream with history makes a large gap. On a laptop with in-memory SQLite, `sync` took 9 ms for 1,000 changes and 89 ms for 10,000 changes, the median of 5 runs with no disk I/O.
+`sync` fails only with `ProjectionFault` (such as `HistoryUnavailable` for a missing stream, or retryable `StorageFault`/`TransportFault`). Check stream existence with `head` rather than catching `HistoryUnavailable`. Because `sync` applies the entire unread gap in one transaction without a batch limit, avoid large gaps during request handling.
 
 ## Start order
 
-A fold that finds a large gap runs the whole `sync` inside its own unit. To keep that work out of the folds, run the table once at host start, before you attach the folds:
+If a keyed fold runs before its table has caught up on existing history, that fold unit performs the full `sync` inside its own transaction. Run `Projection.run` on the table once at startup before attaching folds:
 
 ```ts
 // @filename: streams.ts
@@ -236,138 +206,16 @@ const start = Layer.effectDiscard(
 const tables = Projection.attach(WorkspaceTable, { durable: true }).pipe(Layer.provideMerge(start));
 ```
 
-Create the State stream before the start run. A run or a `sync` over a stream that does not exist fails with reason `InputNotFound`, and `create` succeeds when the stream already exists with the same content type. Build the fold Layers over `tables`, so they attach after the start run. This is a startup order, not a mechanism. Streamsy does not check it.
-
-## Rebuild and reset
-
-`StateTable.rebuild(table)` deletes the rows and the head of the stream, then calls `sync`, in one transaction. It reads only the stream. The checkpoint of the table binding stays where it was, so you need no `forget`. Its next slice does not start at the head, so it calls `sync`, which reads nothing.
-
-`StateTable.reset(table)` appends a `reset` message to the stream. The next table run deletes every row. A `reset` is a write to the stream, so every reader and every fold of the stream sees it. Use it only as the first step of a fold fix. See [Operate State tables](/docs/projections/state-table-operations).
+Create the State stream before running the table (creating an existing stream with matching options succeeds), then layer your fold attachments on top of `tables`.
 
 ## Limits
 
-- The tables need SQLite, Postgres or MySQL, the dialects of Streamsy storage, or a `MemoryStorage` host.
-- A table needs a host with a `StorageOwner`: a SQL storage Layer, or `MemoryStorage.layer`.
-- Postgres and MySQL limit collection names and keys. See [Postgres and MySQL](#postgres-and-mysql).
-- The table has no secondary indexes and no filtered reads.
-- The rows lag every write by one table run.
+- **Supported hosts:** Requires a `StorageOwner` backed by SQLite, Postgres, MySQL, or `MemoryStorage`. Postgres forbids NUL bytes in collection names and keys, and MySQL limits collection names to 64 characters and keys to 192 characters. See [Supported hosts](/docs/projections/state-table-operations#supported-hosts) for dialect and memory-host rules.
+- **Key lookup only:** No secondary indexes or filtered queries.
+- **Eventual lag without `sync`:** Background reads lag by one table run unless you call `table.sync()` inside a transaction.
 
-## Postgres and MySQL
+## Next steps
 
-The key columns compare bytes on every dialect: SQLite's `BINARY` collation, `COLLATE "C"` on Postgres, and `utf8mb4_0900_bin` on MySQL. `list` returns the same rows in the same pages on all three, and on a memory host, which compares keys by code point. Keys that differ only in case or by a trailing space are different rows.
-
-On Postgres and MySQL, a unit locks the head row of its stream until it commits. A second unit that applies the same stream waits, then starts from the first unit's head. SQLite has one writer, so it needs no lock.
-
-Postgres and MySQL cannot store every key:
-
-| Dialect  | Limit                                                                                                                                                       |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| SQLite   | None                                                                                                                                                        |
-| Memory   | None                                                                                                                                                        |
-| Postgres | A collection name or key must not contain NUL (`\u0000`). Postgres `text` cannot store it                                                                   |
-| MySQL    | A collection name holds at most 64 characters and a key at most 192. InnoDB limits a primary key to 3,072 bytes, and the 512-character stream id uses 2,048 |
-
-MySQL counts characters as Unicode code points, so a key of 192 emoji fits. A table run that meets an upsert past a limit fails before it writes, with a `ProjectionFault` with phase `process` and reason `InvalidRecord`. The fault is not retryable, so an attached binding stops at that message. `StateTable.rebuild` does not help, because it replays the same message. Keep keys within the limit where you write the stream.
-
-A delete of such a key does nothing, and `get` and `getMany` find no row for it. On Postgres, a `list` whose `after` contains NUL fails with a `SqlError`. `FoldByKey.process` checks every row it would write, and fails with reason `OutputRejected` before it appends. The State stream then never holds a row that the table rejects.
-
-## Memory hosts
-
-A `MemoryStorage` host keeps the rows in the heap of its storage owner. Use it for tests, prototypes and runtimes without SQLite. `migrate` does nothing there, so the storage Layer is the whole host:
-
-```ts
-// @filename: streams.ts
-export * from "./notes-streams.ts";
-// @filename: index.ts
-// ---cut---
-import { Layer } from "effect";
-import { MemoryStorage, Streamsy } from "@streamsy/core";
-import { Projection, StateTable } from "@streamsy/projection";
-import { Workspace } from "./streams.ts";
-
-const WorkspaceTable = StateTable.define(Workspace);
-
-const host = Projection.attach(WorkspaceTable, { durable: true }).pipe(
-  Layer.provideMerge(MemoryStorage.layer(Streamsy.group(Workspace))),
-);
-```
-
-The rows behave as on SQL:
-
-- A unit's writes stay private until the owner's transaction commits, and a rollback drops them. A read outside the unit sees the committed rows, like SQL's read committed.
-- `list` orders keys by Unicode code point, which is the byte order of the SQL dialects. Pages match SQLite.
-- The memory host stores every key. Reads decode with the collection schema, as on SQL.
-- Every table over one storage owner shares its rows. They last as long as the owner. `clear` and `rebuild` work as on SQL.
-
-A read inside a unit on a fiber that the unit forked cannot join the owner's transaction, so it sees the committed rows and misses the unit's own writes. Read on the unit's fiber. A write on such a fiber fails with reason `UnsupportedComposition`. The same fiber rule applies to [views on a memory owner](/docs/storage/memory#transaction-and-fiber-rules).
-
-The memory host is not a fast host. Each outer transaction of `MemoryStorage` copies the stream state of the owner, so units cost more as the streams grow. See [Memory storage](/docs/storage/memory). For a heap-only table on Bun, use `BunStorage.layer` with `filename: ":memory:"`.
-
-## Example: an issue tracker
-
-An issue tracker keeps its workspace in a State stream. Browsers and request handlers append changes to it, and a table on the owner indexes the rows. The writers do not know about the table.
-
-```ts
-// @filename: streams.ts
-export * from "./notes-streams.ts";
-// @filename: index.ts
-// ---cut---
-import { Effect, Layer } from "effect";
-import { DurableState, StorageOwner, Streamsy } from "@streamsy/core";
-import { Projection, StateTable } from "@streamsy/projection";
-import { BunStorage } from "@streamsy/storage/bun";
-import { Workspace } from "./streams.ts";
-
-const WorkspaceTable = StateTable.define(Workspace);
-
-// A writer that knows nothing about the table.
-const createIssue = (issue: { id: string; projectId: string; title: string }) =>
-  Effect.gen(function* () {
-    const workspace = yield* Workspace;
-    const params = { workspaceId: "main" };
-    yield* workspace
-      .at(params)
-      .append(DurableState.changes(Workspace, [DurableState.upsert("issue", issue)]));
-  });
-
-// A read that must see the write that came before it.
-const issueTitle = (id: string) =>
-  Effect.gen(function* () {
-    const table = WorkspaceTable.at({ workspaceId: "main" });
-    const owner = yield* StorageOwner;
-    const { value } = yield* owner.withTransaction(
-      Effect.andThen(table.sync(), table.get("issue", id)),
-    );
-    return value?.title;
-  });
-
-// A read that can lag one table run.
-const issueCount = Effect.map(
-  WorkspaceTable.at({ workspaceId: "main" }).list("issue"),
-  ({ rows }) => rows.length,
-);
-
-const storage = BunStorage.layer(Streamsy.group(Workspace), {
-  client: { filename: "./tracker.sqlite" },
-});
-
-const start = Layer.effectDiscard(
-  Effect.gen(function* () {
-    yield* StateTable.migrate;
-    yield* (yield* Workspace).at({ workspaceId: "main" }).create();
-    yield* Projection.run(WorkspaceTable.at({ workspaceId: "main" }));
-  }),
-);
-
-const host = Projection.attach(WorkspaceTable, { durable: true }).pipe(
-  Layer.provideMerge(start),
-  Layer.provideMerge(storage),
-);
-
-const program = Effect.gen(function* () {
-  yield* createIssue({ id: "i-1", projectId: "p-1", title: "Fix the login form" });
-  return yield* issueTitle("i-1");
-});
-```
-
-`issueTitle` calls `sync` before it reads, in one transaction, so it sees the issue that `createIssue` wrote. `issueCount` reads without `sync`, so it can miss a write that the attached table has not applied yet. The attached table applies the stream in its own units, and a `sync` call and the table binding share the head, so neither repeats the other's work.
+- [Keyed folds](/docs/projections/fold-by-key): Fold event streams into Durable State rows using `FoldByKey.process` and `StateTable.unit`.
+- [Operate State tables](/docs/projections/state-table-operations): Rebuild, clear, and reset tables, fix folds safely, and review dialect limits.
+- [State table API reference](/docs/reference/projection/state-table): Inspect full types for `StateTable`, `FoldByKey`, and `StateTable.unit`.

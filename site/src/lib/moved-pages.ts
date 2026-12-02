@@ -336,6 +336,29 @@ export const movedSectionEntries: ReadonlyArray<readonly [string, string]> = [
     "projections/checkpoints#upgrading-from-013",
   ],
   ["projections/rebuild#retire-the-old-generation", "projections/rebuild#retire-a-generation"],
+  [
+    "projections/state-table#rebuild-and-reset",
+    "projections/state-table-operations#operator-steps",
+  ],
+  [
+    "projections/state-table#postgres-and-mysql",
+    "projections/state-table-operations#supported-hosts",
+  ],
+  ["projections/state-table#memory-hosts", "projections/state-table-operations#supported-hosts"],
+  [
+    "projections/state-table#example-an-issue-tracker",
+    "projections/state-table#keep-the-table-current",
+  ],
+  ["projections/fold-by-key#attach-folds-durably", "projections/attach#durability-and-backoff"],
+  [
+    "projections/fold-by-key#publish-frontier-rows-from-a-fold",
+    "projections/fold-by-key#publish-frontier-rows-with-statetableunit",
+  ],
+  ["projections/fold-by-key#identity", "projections/state-table-operations#fold-identity"],
+  [
+    "projections/state-table-operations#wrong-orders",
+    "projections/state-table-operations#why-the-order-matters",
+  ],
 ];
 
 export const movedSections = uniqueMap("movedSections", movedSectionEntries);

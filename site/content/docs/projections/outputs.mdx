@@ -113,7 +113,7 @@ A `Streamsy.state` output accepts `DurableState.Entry` items for its declared co
 
 An item that fails schema encoding fails the unit with `EncodeFault` (phase `process`). Writing to an undeclared collection is a compile error and dies with `RangeError` at runtime ([Durable State](/docs/streams/durable-state)).
 
-Avoid storing large read models inside checkpoint state, because every unit decodes and re-encodes the entire value. Store keyed read models in a [StateTable](/docs/projections/state-table) and update them with [FoldByKey](/docs/projections/fold-by-key) or [`StateTable.unit`](/docs/projections/fold-by-key#publish-frontier-rows-from-a-fold).
+Avoid storing large read models inside checkpoint state, because every unit decodes and re-encodes the entire value. Store keyed read models in a [StateTable](/docs/projections/state-table) and update them with [FoldByKey](/docs/projections/fold-by-key) or [`StateTable.unit`](/docs/projections/fold-by-key#publish-frontier-rows-with-statetableunit).
 
 ### Frontier rows
 

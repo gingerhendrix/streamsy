@@ -1,92 +1,122 @@
 ---
 title: Operate State tables
-description: Rebuild a State table, fix a keyed fold, and follow the rules that Streamsy does not check for tables and folds.
+description: Rebuild or clear State tables, run a fold fix without doubling counters, follow unchecked safety rules, and check host key limits.
 ---
 
-This page lists the operator steps for [State tables](/docs/projections/state-table) and [keyed folds](/docs/projections/fold-by-key), and the rules that keep their rows right. Streamsy checks none of these rules at run time. A mistake gives wrong rows with no error, as a mistake with [checkpoints](/docs/projections/checkpoints) does.
+This guide covers operational procedures for [State tables](/docs/projections/state-table) and [keyed folds](/docs/projections/fold-by-key), along with safety rules that Streamsy does not enforce at runtime and dialect limits across storage hosts.
 
 ## Operator steps
 
-| Case                                                  | Steps                                                                                                            |
-| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Rows are lost or suspect                              | `StateTable.rebuild(table)`                                                                                      |
-| Host start, or a new table over a stream with history | `Projection.run(table)` before the folds attach. See [Start order](/docs/projections/state-table#start-order)    |
-| A fold has a bug, or a fold was renamed               | The [fold fix](#fix-a-fold)                                                                                      |
-| You want an empty stream                              | `StateTable.reset(table)`, then `Projection.forget` for every binding of every projection that writes the stream |
-| A checkpoint was moved by hand to skip a bad record   | Nothing more. The fold skips the record, as intended                                                             |
+| Situation                                           | Procedure                                                                                                     |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Cached table rows are lost or suspect               | Run `StateTable.rebuild(table)` (reads only the State stream)                                                 |
+| Host startup over an existing State stream          | Run `Projection.run(table)` before attaching folds ([Start order](/docs/projections/state-table#start-order)) |
+| A retired State stream was removed                  | Stop the table runner, then run `StateTable.clear(table)`                                                     |
+| A fold has a bug or needs a new `id`                | Run [Fix a fold](#fix-a-fold) (replays source streams from zero)                                              |
+| Reset a stream to empty                             | Run `StateTable.reset(table)`, then `Projection.forget` on every binding writing the stream                   |
+| Checkpoint moved manually to skip a bad source item | No extra step required                                                                                        |
 
-`rebuild` and the start run read only the State stream. A fold fix reads the sources again.
+## Rebuild, clear, and reset
 
-## Clear a retired stream's rows
+`StateTable.rebuild`, `StateTable.clear`, and `StateTable.reset` operate on a bound table inside its storage owner's transaction:
 
-Stop and drain the table runner and any other jobs that update its rows. After you remove the retired State stream, call `StateTable.clear(table)` with the table bound to that stream's address. The call deletes the cached rows and their applied offset in one transaction. It works after the stream is gone. The stream and the table binding's checkpoint are outside this operation.
+```ts
+// @filename: streams.ts
+export * from "./notes-streams.ts";
+// @filename: index.ts
+// ---cut---
+import { Effect } from "effect";
+import { StateTable } from "@streamsy/projection";
+import { Workspace } from "./streams.ts";
 
-If you need the index again while the stream still exists, call `StateTable.rebuild(table)` to replay it. A table runner at the end of the stream can find no new work after a clear. A later sync or a unit with new input can repopulate the index.
+const WorkspaceTable = StateTable.define(Workspace);
+const table = WorkspaceTable.at({ workspaceId: "main" });
+
+// Rebuild the index from the stream alone (leaves the table checkpoint intact).
+const rebuildIndex = StateTable.rebuild(table);
+
+// Clear cached rows after removing a retired stream.
+const clearRetired = StateTable.clear(table);
+
+// Append a reset control message as step 2 of a fold fix.
+const resetStream = StateTable.reset(table);
+
+const maintenance = Effect.gen(function* () {
+  yield* rebuildIndex;
+  yield* resetStream;
+  yield* clearRetired;
+});
+```
+
+`StateTable.rebuild(table)` deletes the stream's cached rows and head, then calls `sync` in one transaction without requiring `Projection.forget`.
+
+### Clear a retired stream's rows
+
+Stop and drain the table runner and any jobs updating the table. After removing a retired State stream, call `StateTable.clear(table)` bound to that stream's address. It deletes the cached rows and applied offset in one transaction without touching the stream or checkpoint, and works even after the stream is gone. If you later need the index for an existing stream, call `StateTable.rebuild(table)` because a table runner already at the tail sees no new work after a clear.
 
 ## Fix a fold
 
-A fold fix folds every source again from zero into empty rows. It uses the `generation` of the folds and a `reset` of the stream. A new generation does not fence the old runners of a `Commit.transaction` projection, so you stop them first.
+A fold fix replays every source stream from zero into empty rows using `StateTable.reset` and a raised `generation`. Because a higher `generation` does not fence running `Commit.transaction` projections, follow these four steps in strict order:
 
-1. Stop the old runners of every projection that writes the stream.
-2. Run `StateTable.reset(table)`. It appends a `reset`, which clears every row of the stream.
-3. Deploy every projection that writes the stream with a raised `generation`.
-4. Run each source address once. A source with no pending mark or new source write or trigger request stays unfolded until you run or schedule its binding.
+1. **Stop old runners** for every projection writing the State stream (including remote `Commit.producer` writers, and any reader that does not handle `reset`).
+2. **Append a reset** by calling `StateTable.reset(table)` so the next sync clears every row on the stream.
+3. **Deploy the updated projections** with a raised `generation` on every projection that writes the stream.
+4. **Trigger every source binding once** via `Projection.run` or `registry.schedule`, because sources without new writes or pending marks stay unfolded until scheduled.
 
-A `reset` clears the whole stream, so the fix folds again every projection that writes it, not only the one with the bug. Readers see the rows empty and then fill again. Choose a time when that is acceptable.
+Because `reset` clears the entire stream, every projection writing to that stream must replay, and readers observe empty rows until replay finishes. Keep your own list of source bindings (from storage stream IDs or old-generation checkpoints via `Projection.bindings`) and verify new-generation checkpoints against it after step 4.
 
-Streamsy has no list of the source addresses of a projection. Keep your own list, for example from the stream ids in storage or from the checkpoint records of the old generation. After step 4, compare the number of checkpoint records of the new generation with your list.
+### Why the order matters
 
-Remote writers under `Commit.producer` must stop before the `reset` too. A reader that does not handle `reset` must stop while you run the fix.
+Streamsy does not enforce this sequence, and running steps out of order corrupts rows silently:
 
-### Wrong orders
-
-The order is the operator's job. A wrong order does not fail. In the Streamsy tests, two sources fold 10 and 20 into one counter, so the right answer is 30:
-
-| Order                                         | Effect                                                          | Counter in the test                          |
-| --------------------------------------------- | --------------------------------------------------------------- | -------------------------------------------- |
-| The steps above                               | The rows equal those of a fresh fold                            | 30                                           |
-| A new generation runs before the `reset`      | It folds from zero over the old rows. Counters double           | 60                                           |
-| An old runner keeps running after the `reset` | It folds onto empty rows from its old offset. Rows lose history | 4 in place of 34, after one more record of 4 |
+| Mistake                                    | Effect on a folded counter (for example, two sources summing 10 and 20) |
+| ------------------------------------------ | ----------------------------------------------------------------------- |
+| Following the 4 steps in order             | Matches a fresh fold (`30`)                                             |
+| Starting the new generation before `reset` | Folds full history over existing rows, doubling totals (`60`)           |
+| Leaving an old runner active after `reset` | Continues from old offsets on empty rows, losing prior history          |
 
 ## Fold identity
 
-A fold's `id`, `generation`, and encoded binding params identify its checkpoint. A fold with a new identity has no checkpoint, so it folds every source from zero over the rows that the old identity left.
+A fold's `id`, `generation`, and encoded binding params identify its checkpoint. Changing any of them creates a fresh checkpoint at offset zero and folds the entire input history on top of existing rows.
 
-**A rename is a fold fix.** In the Streamsy tests, a fold renamed over kept rows gave a counter of 60 in place of 30. To rename a fold, or to split one source into two, follow [Fix a fold](#fix-a-fold) with the new ids in step 3. Pin the ids of your folds in a test, so that an accidental rename fails the build.
+**Treat any fold rename or source split as a fold fix.** Follow [Fix a fold](#fix-a-fold) with the new IDs in step 3, and assert fold IDs in a unit test so accidental renames fail CI.
 
 ## Rules that Streamsy does not check
 
-| Rule                                                                                 | What breaks it                                                               | Effect of the mistake                                                 |
-| ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| Treat a change to a fold's checkpoint identity as a fold fix                         | A refactor renames a fold or splits a source                                 | The renamed fold folds history over its old rows. Counters double     |
-| Do not `forget` a fold binding and keep its rows                                     | `Projection.forget` with no `reset`                                          | The same doubling. See [Forget](/docs/projections/checkpoints#forget) |
-| Append a `reset`, or a snapshot that omits a fold's rows, only as part of a fold fix | An operator or another writer appends one                                    | The fold continues on empty rows and loses history                    |
-| Stop the old runners before a fold fix                                               | A deploy that overlaps two processes                                         | Old fold output lands on the rows of the fix                          |
-| One writer per collection                                                            | Two projections, or a projection and an outside writer, write one collection | Rows from the two writers interleave                                  |
-| One writer per projection key, the table binding included                            | A table under both `attach` and `follow`                                     | The slower writer fails with reason `TokenConflict`                   |
-
-A checkpoint that an operator moves by hand, to skip a bad record, needs no step. The fold skips that record, which is the intent.
+| Rule                                                         | Common violation                                                   | Silent failure mode                                       |
+| ------------------------------------------------------------ | ------------------------------------------------------------------ | --------------------------------------------------------- |
+| Treat checkpoint identity changes as a fold fix              | Refactoring a fold's `id` or splitting an input                    | Replays history over existing rows, doubling counters     |
+| Never `forget` a fold binding while keeping its rows         | Calling `Projection.forget` without `StateTable.reset`             | Replays history over existing rows, doubling counters     |
+| Append `reset` (or partial snapshots) only during a fold fix | Manual reset while folds keep their checkpoints                    | Folds advance from old offsets on empty rows, losing data |
+| Stop old runners before starting a fold fix                  | Rolling deploy overlapping old and new processes                   | Old fold writes land on top of rebuilt rows               |
+| One writer per collection                                    | Two folds or an external writer targeting the same collection      | Rows interleave unpredictably                             |
+| One writer per projection key (including the table binding)  | Running an attached table under `Projection.follow` simultaneously | Slower writer fails with `TokenConflict`                  |
 
 ## Faults and recovery
 
-The table binding, `sync` and `rebuild` report storage, history and message failures as `ProjectionFault`. A `StorageFault` or `TransportFault` reason is retryable when its own `isRetryable` is `true`. A missing stream (`InputNotFound`), missing history (`HistoryUnavailable`), rejected reads (`InvalidSource`) and invalid stored State messages (`InvalidRecord`) are non-retryable. A row that Postgres or MySQL cannot store is also `InvalidRecord`. A write outside the storage owner's transaction fails with `UnsupportedComposition`, on SQL and memory hosts alike. See [Postgres and MySQL](/docs/projections/state-table#postgres-and-mysql). An attached binding backs off alone on a retryable failure and stops on a non-retryable fault. You can also fix the cause and call `StateTable.rebuild`. See [Faults](/docs/projections/checkpoints#faults).
+Table runs, `sync`, and `rebuild` report failures as [`ProjectionFault`](/docs/projections/checkpoints#faults). Retryable `StorageFault` and `TransportFault` errors back off per binding. `HistoryUnavailable`, `InvalidSource`, `InvalidRecord` (including malformed messages or Postgres/MySQL key limit violations), and `UnsupportedComposition` (writing outside the owner transaction) are non-retryable and stop only the affected binding. A table fault also fails every fold targeting that stream because folds call `sync` before reading.
 
-A fault in the table also fails every fold that writes the stream with the same fault, because each fold calls `sync` before it reads rows.
-
-Recovery and health checks need to account for failed marks:
-
-- **Fixing the cause does not resume the binding.** Rebuilding the table, a source commit or a trigger row neither shortens backoff nor ends a stop. A retryable failure waits by default from 1 s doubling to 1 hour under the declaration's [binding retry policy](/docs/reference/projection/runners#binding-retry). A stopped binding waits for `registry.retry`, `registry.schedule` or a runner restart. After fixing the cause, request the binding when it must run sooner.
-- **Count every failed mark.** In either mode, inspect `marks.retryDue`, `marks.backingOff` and `marks.stopped`, and use `registry.failed` for the causes. A Durable Object's `Wakeups.status` reports their sum as the [`ProjectionWakeup`](/docs/reference/projection/runners#projectionwakeup) `deferred` count, including stopped bindings. Also inspect the runner's `failure` and `triggers` for pass and trigger-stream failures.
+- **Fixing the cause does not auto-resume a binding:** Rebuilding the table, new commits, or trigger rows never shorten backoff or clear a stop. After fixing the underlying cause, call [`registry.retry` or `registry.schedule`](/docs/projections/registry#schedule-retry-failed-and-rescan) to run immediately.
+- **Monitor all failed marks:** In health checks, inspect `marks.retryDue`, `marks.backingOff`, `marks.stopped`, `failure`, and `triggers`, and call `registry.failed` for details. On Durable Objects, `Wakeups.status` aggregates all three failed mark counts under `deferred`.
 
 ## Supported hosts
 
-`StateTable` runs on SQLite, Postgres and MySQL, the dialects of Streamsy storage, and on `MemoryStorage`. The host's `StorageOwner` chooses where the rows live. `StateTable.migrate` fails on other dialects with reason `UnsupportedComposition`. On a memory host it does nothing.
+`StateTable` runs on SQLite, Postgres, MySQL, and `MemoryStorage`, storing rows on the host's `StorageOwner`. Key columns use binary/code-point ordering across all four hosts (`BINARY` on SQLite, `COLLATE "C"` on Postgres, `utf8mb4_0900_bin` on MySQL, code-point order on Memory), so `list` returns identical pages everywhere and keys differing only in case or trailing spaces remain distinct.
 
-| Host     | Rows                    | Key limits                                                |
-| -------- | ----------------------- | --------------------------------------------------------- |
-| SQLite   | SQL tables              | None                                                      |
-| Postgres | SQL tables              | No NUL in a collection name or key                        |
-| MySQL    | SQL tables              | Collection names of 64 characters, keys of 192 characters |
-| Memory   | The memory owner's heap | None                                                      |
+| Host     | Storage location | Key and collection limits                                                                                                        |
+| -------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| SQLite   | SQL tables       | None (single writer, no row lock required)                                                                                       |
+| Postgres | SQL tables       | Collection names and keys cannot contain NUL (`\u0000`). Units lock the stream's head row                                        |
+| MySQL    | SQL tables       | Collection names up to 64 code points, keys up to 192 code points (InnoDB 3,072-byte PK limit). Units lock the stream's head row |
+| Memory   | Owner heap       | None. Every table on an owner shares heap rows for the owner's lifetime                                                          |
 
-See [Postgres and MySQL](/docs/projections/state-table#postgres-and-mysql) and [Memory hosts](/docs/projections/state-table#memory-hosts).
+On Postgres and MySQL, an upsert violating a key limit fails with non-retryable `InvalidRecord` (and `StateTable.rebuild` replays the same invalid message), while `delete`, `get`, and `getMany` ignore out-of-range keys (`list` with a NUL `after` on Postgres fails with `SqlError`). `FoldByKey.process` pre-checks Postgres/MySQL limits and fails with `OutputRejected` before appending so bad rows never enter the stream (`StateTable.unit` does not pre-check).
+
+On `MemoryStorage`, unit writes stay isolated until the owner transaction commits. Always read and write on the unit's own fiber (forked fibers cannot join a memory transaction and fail writes with `UnsupportedComposition`, see [Memory transaction and fiber rules](/docs/storage/memory#transaction-and-fiber-rules)). Because `MemoryStorage` copies stream state per outer transaction, use `BunStorage.layer` with `filename: ":memory:"` for fast in-memory SQLite tables on Bun.
+
+## Next steps
+
+- [State tables](/docs/projections/state-table): Define tables, migrate schemas, read pages, and call `sync`.
+- [Keyed folds](/docs/projections/fold-by-key): Build event-to-row folds with `FoldByKey.process` and `StateTable.unit`.
+- [Checkpoints and faults](/docs/projections/checkpoints): Review `Projection.forget`, the one-writer rule, and fault recovery.
+- [Observe and control attached runners](/docs/projections/registry): Inspect failed bindings and resume stopped marks with `Projection.Registry`.
