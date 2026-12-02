@@ -1,6 +1,6 @@
 import { Clipboard } from "@effect/platform-browser";
 import { BunCrypto } from "@effect/platform-bun";
-import { Locator } from "@effect/ui/testing";
+import { Locator } from "effect/ui/testing";
 import { Offset, ZERO_OFFSET } from "@streamsy/core";
 import { Array, Effect, Layer, Record } from "effect";
 import { KeyValueStore } from "effect/persistence";
@@ -128,24 +128,25 @@ export const status = (online = true): Sync.Status => ({
 export const props = { workspaceId: "main", initialDisplayName: "Ada" };
 
 /** Elements that carry every class in `names`, like a CSS `.a.b` selector. */
-export const withClasses = (...names: ReadonlyArray<string>): Locator.Locator => ({
-  description: Array.join(
-    Array.map(names, (name) => `.${name}`),
-    "",
-  ),
-  all: (root) =>
-    Array.filter(Locator.elements(root), (node) => {
-      const classes = new Set((node.attrs?.["class"] ?? "").split(/\s+/));
+export const withClasses = (...names: ReadonlyArray<string>): Locator.Locator =>
+  Locator.make(
+    Array.join(
+      Array.map(names, (name) => `.${name}`),
+      "",
+    ),
+    (root) =>
+      Array.filter(Locator.elements(root), (node) => {
+        const classes = new Set((node.attrs?.["class"] ?? "").split(/\s+/));
 
-      return Array.every(names, (name) => classes.has(name));
-    }),
-});
+        return Array.every(names, (name) => classes.has(name));
+      }),
+  );
 
 /** The `index`th element `locator` finds, in document order. */
-export const nth = (locator: Locator.Locator, index: number): Locator.Locator => ({
-  description: `${locator.description} #${index}`,
-  all: (root) => Array.take(Array.drop(locator.all(root), index), 1),
-});
+export const nth = (locator: Locator.Locator, index: number): Locator.Locator =>
+  Locator.make(`${locator.description} #${index}`, (root) =>
+    Array.take(Array.drop(locator.all(root), index), 1),
+  );
 
 /** Platform services for the page on TestHost. */
 export const platformTest = Layer.mergeAll(

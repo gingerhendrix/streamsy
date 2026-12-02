@@ -1,4 +1,4 @@
-import type { Html } from "@effect/ui/html";
+import type { Html } from "effect/ui/html";
 import {
   issueStatuses,
   wipLimit,
@@ -128,7 +128,7 @@ const FilterRow = (h: H, selected: StatusFilter, counts: Record<StatusFilter, nu
       ...Array.map(filters, ({ value, label }) =>
         h.button
           .key(value)
-          .attrs({ type: "button", "aria-pressed": String(value === selected) })
+          .attrs({ type: "button", "aria-pressed": value === selected ? "true" : "false" })
           .class("filter-chip", value === selected && "selected")
           .on("click", Message.SelectedFilter({ filter: value }))
           .children(
@@ -164,7 +164,7 @@ const IssueRow = (
   return h.article
     .key(issue.id)
     .class("issue-row", isPending && "pending")
-    .attr("aria-busy", String(isPending))
+    .attr("aria-busy", isPending ? "true" : "false")
     .children(
       h.span.class(`status-pill status-${issue.status}`).children(STATUS_LABEL[issue.status]),
       h.div.class("issue-main").children(
