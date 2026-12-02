@@ -1,17 +1,23 @@
 ---
 title: Connect Durable Objects
-description: Let one Durable Object use streams that another object owns, through an object link or an existing mount, without going to the network.
+description: Share streams across Cloudflare Durable Objects through internal object links or existing mounts without going over the network.
 ---
 
-An object can use a stream that another object owns. The caller sends the request through the owner's object stub, so it never goes to the network. The owner serves the stream on a mount, and the caller gets the stream's service as if it were local.
+One Durable Object can read or append to streams owned by another object through the owner's Durable Object stub, without sending traffic over the public network. The owner mounts the streams internally, and the caller receives the same typed stream services as if the streams were local.
 
-`ObjectLink.make` declares both sides of an internal mount with one value. In this example, each user has a `UserObject` that owns the user's frontier stream. Each folder has a `FolderObject` that owns its files, and its attached projection writes to the user's frontier stream:
+`ObjectLink.make` defines both sides of an internal mount from one shared configuration. In this example, each user's `UserObject` owns `UserFrontier`, while each folder's `FolderObject` owns `Files` and attaches `filesFrontier` to append frontier rows back to `UserObject`:
 
-```ts
-// @filename: frontier-streams.ts
+```ts include cf-objects-link
+// @filename: links.ts
+// ---cut---
+import type { DurableObjectNamespace } from "@cloudflare/workers-types";
+import { Layer, Schema } from "effect";
 import { Streamsy } from "@streamsy/core";
-import { Projection } from "@streamsy/projection";
-import { Schema } from "effect";
+import { CheckpointStore, Projection, ProjectionWakeup } from "@streamsy/projection";
+import { Serve } from "@streamsy/serve";
+import { ObjectLink, Placement, rule, StreamsyObject } from "@streamsy/serve/cloudflare";
+import { DurableObjectStorage } from "@streamsy/storage/durable-object";
+
 export class Files extends Streamsy.json<Files>()(
   "Docs/Files",
   "users/:user/folders/:folderId/files",
@@ -20,131 +26,114 @@ export class Files extends Streamsy.json<Files>()(
     schema: Schema.String,
   },
 ) {}
+
 export class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
   "Docs/UserFrontier",
   "users/:user/frontier",
-  {
-    params: { user: Schema.String },
-  },
+  { params: { user: Schema.String } },
 ) {}
+
 export const filesFrontier = Projection.frontier({
   id: "files-frontier",
   params: { user: Schema.String, folderId: Schema.String },
   input: Files,
   output: UserFrontier,
 });
-// @filename: links.ts
-import { Layer } from "effect";
-import type { DurableObjectNamespace, DurableObjectState } from "@cloudflare/workers-types";
-import { DurableObjectStorage } from "@streamsy/storage/durable-object";
-import { CheckpointStore, ProjectionWakeup } from "@streamsy/projection";
-import { Streamsy } from "@streamsy/core";
-import { Serve } from "@streamsy/serve";
-import { Files, UserFrontier, filesFrontier } from "./frontier-streams.ts";
+
 interface Env {
   readonly USERS: DurableObjectNamespace;
 }
-const userLayer = (state: DurableObjectState) =>
-  DurableObjectStorage.layer(Streamsy.group(UserFrontier), { client: { storage: state.storage } });
-const folderLayer = (state: DurableObjectState) =>
-  CheckpointStore.layer.pipe(
-    Layer.provideMerge(
-      DurableObjectStorage.layer(Streamsy.group(Files), {
-        client: { storage: state.storage },
-      }),
-    ),
-  );
-const app = Layer.empty;
-// ---cut---
-import { ObjectLink, Placement, rule, StreamsyObject } from "@streamsy/serve/cloudflare";
 
-const frontierLink = ObjectLink.make({
+export const frontierLink = ObjectLink.make({
   group: Streamsy.group(UserFrontier),
   prefix: "/__frontier",
   placement: Placement.byRoute([rule({ stream: UserFrontier, owner: ({ user }) => user })]),
   access: "append",
 });
 
-// The owner serves the mount.
+// Owner: stores UserFrontier and serves the internal mount.
 export class UserObject extends StreamsyObject.make<Env, UserFrontier>({
   app: Layer.mergeAll(frontierLink.routes, Serve.mount(UserFrontier, "/users/:user/frontier")),
-  layer: userLayer,
+  layer: (state) =>
+    DurableObjectStorage.layer(Streamsy.group(UserFrontier), {
+      client: { storage: state.storage },
+    }),
 }) {}
 
-// The caller gets `UserFrontier` from the link.
+// Caller: stores Files and checkpoints locally, and gets UserFrontier from the link.
 export class FolderObject extends StreamsyObject.make<Env, Files | CheckpointStore, UserFrontier>({
-  app,
-  layer: folderLayer,
+  app: Layer.empty,
+  layer: (state) =>
+    CheckpointStore.layer.pipe(
+      Layer.provideMerge(
+        DurableObjectStorage.layer(Streamsy.group(Files), {
+          client: { storage: state.storage },
+        }),
+      ),
+    ),
   links: (env) => [frontierLink.client(env.USERS)],
   wakeups: [ProjectionWakeup.attach(filesFrontier)],
 }) {}
 ```
 
-`userLayer` stores `UserFrontier` on the user object. `folderLayer` stores `Files` and the checkpoints on the folder object. Neither storage group holds the other object's stream.
+`UserObject` stores `UserFrontier` and serves it on `/__frontier`. `FolderObject` stores `Files` and its projection checkpoints locally, and receives `UserFrontier` from `links`. Neither object includes the other's stream in its own storage group.
 
 ## Owner and caller
 
-| Part              | Does                                                                                                       |
-| ----------------- | ---------------------------------------------------------------------------------------------------------- |
-| `group`           | The streams that the owner serves to other objects                                                         |
-| `prefix`          | The mount path on the owner. It must start with `/__`. Otherwise `ObjectLink.make` throws a `RangeError`   |
-| `placement`       | Names the owner object of each stream id. Use the same rules as the public router                          |
-| `access`          | `read`, `append`, or `full`, for every stream of the link, including frontier streams                      |
-| `routes`          | The owner side, an `Http.routes` mount. Add it to the owner's `app`                                        |
-| `client(objects)` | The caller side. `objects` is the owner namespace or an `ObjectFetch`. Return it from the caller's `links` |
+| Option or member  | Purpose                                                                                            |
+| ----------------- | -------------------------------------------------------------------------------------------------- |
+| `group`           | Stream classes that the owner serves to other objects                                              |
+| `prefix`          | Internal mount path on the owner. Must start with `/__` or `ObjectLink.make` throws a `RangeError` |
+| `placement`       | Maps each stream ID to its owner object name. Reuse the same rules as your public router           |
+| `access`          | `read`, `append`, or `full` for every stream in the link, including frontier streams               |
+| `routes`          | Owner-side `Http.routes` Layer to merge into the owner's `app`                                     |
+| `client(objects)` | Caller-side link returned from `links`, taking a `DurableObjectNamespace` or Alchemy `ObjectFetch` |
 
-The third type parameter of `StreamsyObject.make` is the services that the links provide. The host builds the links under the object's `layer` and beside it, so a service in `layer` can use a linked stream when it starts.
+The third type parameter of `StreamsyObject.make` lists the services supplied by `links`. The host provides link services both beside `layer` and into `layer`, so startup logic in `layer` can access linked streams.
 
-The caller client sends a request only for a stream in the group, under the prefix. It answers other paths with 404 and calls no object. It declares producer and expected-offset support, because the owner is always a Streamsy mount.
+The caller link only forwards requests matching `group` under `prefix`, rejects unmatched paths with 404 without calling any object, and enables both `expectedOffset` and `producer` capabilities automatically because the owner is always a Streamsy mount.
 
-The owner creates each remote frontier stream before the producer's first append. Use `append` when callers only append, or `full` when trusted callers also need to create or remove streams.
+The owner creates each remote frontier stream before the first producer append. Use `access: "append"` when callers only append, or `access: "full"` when trusted callers also create or remove streams.
 
 ## Trust
 
-The public router answers 404 for every path whose first segment starts with `__`, and calls no object. A client on the network cannot reach a link mount through it. Keep those paths out of your own Worker forwarding too.
+The public Worker router returns 404 for every path whose first segment starts with `__` without waking any object. Keep `/__*` paths out of any custom Worker forwarding as well.
 
-The owner does not authenticate a link request. It trusts every caller that holds a stub for its namespace. Every Worker that binds the namespace holds one, including a Worker in another script that binds it with `script_name`. Treat each such Worker as trusted.
+The owner does not authenticate requests arriving on a link mount. It trusts every caller holding a stub for its namespace, including another Worker bound with `script_name`, so treat every bound Worker as trusted.
 
 ## Conflicting providers
 
-A linked stream must come from the link only. When the caller's `layer` also provides a linked stream, for example because its storage group holds it, the object does not start. Each request answers 503, and the log names the stream. Without this check, rows would go to a local stream that no client reads.
+Each linked stream must come exclusively from its link. If the caller's `layer` also provides that stream (for example by including it in the caller's local `Streamsy.group`), object startup fails, requests return 503, and logs name the conflicting stream. This prevents writes from silently landing in a local copy that readers never see.
 
 ## Limits across owners
 
-A link is a protocol client. A write through it is a separate request to the owner, so it does not join the caller's transaction:
+Because an object link is an internal protocol client, each write is a separate request to the owner rather than part of the caller's SQLite transaction:
 
-- `StorageOwner.withTransaction` and `Commit.transaction` cover the caller's own storage only.
-- A projection that writes to a linked output uses `Commit.producer`. A retry sends the same producer positions, and the owner answers `Duplicate` for an append that it already has. The output must exist before the first append, including frontier streams; producer auto-creation covers outputs on its checkpoint owner only. See [Commits](/docs/projections/commits#producer).
-- A fork source and its child must be on the same object.
-- Commits on the owner do not choose bindings of a wakeup on the caller. See [Projections](/docs/servers/cloudflare/alarms#projections).
+- **Single-owner transactions:** `StorageOwner.withTransaction` and `Commit.transaction` cover only the caller's local storage.
+- **Cross-object outputs:** Projections writing to a linked output must use [`Commit.producer`](/docs/projections/commits#producer), so retries return `Duplicate` instead of writing items twice. Create the remote output stream (including frontier streams) on its owner beforehand because producer auto-creation applies only to the checkpoint owner's local storage.
+- **Same-object forks:** A fork source and its child must reside on the same Durable Object.
+- **Local commit triggers only:** Commits on the owner do not schedule `ProjectionWakeup.attach` bindings on the caller ([Projections on Cloudflare](/docs/servers/cloudflare/alarms#projections)).
 
 ## Existing mounts
 
-To read a stream that another object already serves on a public mount, use `ObjectStreams.layer` without a link:
+To read or write streams that another object already exposes on a public protocol mount without creating a dedicated `/__*` link, provide `ObjectStreams.layer`:
 
 ```ts
-// @filename: frontier-streams.ts
-import { Streamsy } from "@streamsy/core";
-import { Schema } from "effect";
-export class Files extends Streamsy.json<Files>()(
-  "Docs/Files",
-  "users/:user/folders/:folderId/files",
-  {
-    params: { user: Schema.String, folderId: Schema.String },
-    schema: Schema.String,
-  },
-) {}
+// @include: cf-objects-link
 // @filename: client.ts
+// ---cut---
 import type { DurableObjectNamespace } from "@cloudflare/workers-types";
 import { Streamsy } from "@streamsy/core";
 import { ObjectStreams, Placement, rule } from "@streamsy/serve/cloudflare";
-import { Files } from "./frontier-streams.ts";
+import { Files } from "./links.ts";
+
 interface Env {
   readonly FOLDERS: DurableObjectNamespace;
 }
+
 const placement = Placement.byRoute([rule({ stream: Files, owner: ({ folderId }) => folderId })]);
-// ---cut---
-const folderFiles = (env: Env) =>
+
+export const folderFiles = (env: Env) =>
   ObjectStreams.layer(Streamsy.group(Files), {
     objects: env.FOLDERS,
     placement,
@@ -152,39 +141,16 @@ const folderFiles = (env: Env) =>
   });
 ```
 
-Use the same `placement` and `prefix` that the public router uses for these streams. `ObjectStreams.layer` takes `headers` for each request too. The owner's `access` rules apply, as for any protocol client.
+Match the `placement` and `prefix` used by your public router. `ObjectStreams.layer` also accepts `headers` for every request and respects the owner's `access` rules.
 
 ## Alchemy transport
 
-On Alchemy, a Durable Object binding answers with an `Effect`, not a `Promise`. Wrap the binding with `Host.objectFetch(objects)` from `@streamsy/serve/alchemy` before you pass it to `link.client` or `ObjectStreams.layer`. `objectHandlers` takes `links` as a plain array:
+On Alchemy, Durable Object bindings return Effects instead of Promises. Wrap the binding with `Host.objectFetch(objects)` from `@streamsy/serve/alchemy` before passing it to `link.client` or `ObjectStreams.layer`, and pass `links` as a plain array to `Host.objectHandlers`:
 
 ```ts
-// @filename: frontier-streams.ts
-import { Streamsy } from "@streamsy/core";
-import { Projection } from "@streamsy/projection";
-import { Schema } from "effect";
-export class Files extends Streamsy.json<Files>()(
-  "Docs/Files",
-  "users/:user/folders/:folderId/files",
-  {
-    params: { user: Schema.String, folderId: Schema.String },
-    schema: Schema.String,
-  },
-) {}
-export class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
-  "Docs/UserFrontier",
-  "users/:user/frontier",
-  {
-    params: { user: Schema.String },
-  },
-) {}
-export const filesFrontier = Projection.frontier({
-  id: "files-frontier",
-  params: { user: Schema.String, folderId: Schema.String },
-  input: Files,
-  output: UserFrontier,
-});
-// @filename: index.ts
+// @include: cf-objects-link
+// @filename: alchemy-folder.ts
+// ---cut---
 import type * as Cloudflare from "@alchemy.run/cloudflare";
 import type { DurableObjectStorage as WorkersStorage } from "@cloudflare/workers-types";
 import { Layer } from "effect";
@@ -192,26 +158,29 @@ import { Streamsy } from "@streamsy/core";
 import { CheckpointStore, ProjectionWakeup } from "@streamsy/projection";
 import * as Host from "@streamsy/serve/alchemy";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
-import { Files, UserFrontier, filesFrontier } from "./frontier-streams.ts";
-declare const users: Pick<Cloudflare.DurableObject, "getByName">;
-declare const storage: WorkersStorage;
-const frontierLink = Host.ObjectLink.make({
-  group: Streamsy.group(UserFrontier),
-  prefix: "/__frontier",
-  placement: Host.Placement.byRoute([
-    Host.rule({ stream: UserFrontier, owner: ({ user }) => user }),
-  ]),
-  access: "append",
-});
-// ---cut---
-const handlers = Host.objectHandlers({
-  app: Layer.empty,
-  layer: Layer.mergeAll(CheckpointStore.layer, Host.alarmSlotLayer(storage)).pipe(
-    Layer.provideMerge(DurableObjectStorage.layer(Streamsy.group(Files), { client: { storage } })),
-  ),
-  links: [frontierLink.client(Host.objectFetch(users))],
-  wakeups: [ProjectionWakeup.attach(filesFrontier)],
-});
+import { Files, filesFrontier, frontierLink } from "./links.ts";
+
+export const folderHandlers = (
+  users: Pick<Cloudflare.DurableObject, "getByName">,
+  storage: WorkersStorage,
+) =>
+  Host.objectHandlers({
+    app: Layer.empty,
+    layer: Layer.mergeAll(CheckpointStore.layer, Host.alarmSlotLayer(storage)).pipe(
+      Layer.provideMerge(
+        DurableObjectStorage.layer(Streamsy.group(Files), { client: { storage } }),
+      ),
+    ),
+    links: [frontierLink.client(Host.objectFetch(users))],
+    wakeups: [ProjectionWakeup.attach(filesFrontier)],
+  });
 ```
 
-`ObjectFetch` returns `Effect<Response, HttpClientError>`. `ObjectStreams` uses `HttpClient.make`, so the caller's context, tracing, and cancellation reach the stub. Both hosts use the same `ObjectLink` and `LinkClient` values.
+`ObjectFetch` returns `Effect<Response, HttpClientError>`, and `ObjectStreams` builds on Effect's `HttpClient.make` so context, tracing, and cancellation flow through to the object stub. Both Cloudflare and Alchemy hosts share the same `ObjectLink` and `LinkClient` values.
+
+## Next steps
+
+- [Run on Cloudflare](/docs/servers/cloudflare): Configure Worker routing, placement, and Durable Object lifecycle.
+- [Schedule work with alarms](/docs/servers/cloudflare/alarms): Attach projections and wakeups that push cross-object frontier updates.
+- [Commits](/docs/projections/commits#producer): Learn how `Commit.producer` makes cross-object appends idempotent on retry.
+- [Folder sync example](/docs/examples/folder-sync): See multi-object links and frontier streams running end to end.

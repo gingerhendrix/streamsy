@@ -1,15 +1,15 @@
 ---
 title: Follow streams over WebSockets
-description: Let readers follow a stream over a hibernatable WebSocket, so a Durable Object whose readers are idle can hibernate between commits.
+description: Let live stream readers connect over hibernatable WebSockets so idle Cloudflare Durable Objects can hibernate between commits.
 ---
 
-A long-poll or SSE reader keeps a request open on the object, so the object stays in memory and accrues duration charges while the reader waits. With `live=websocket`, the object accepts the reader's socket with the WebSocket Hibernation API instead. Between commits nothing runs on the object, and the platform can evict it while the socket stays open. The next commit wakes the object, and the object pushes the new messages to the socket.
+A long-poll or SSE reader keeps an HTTP request open on a Durable Object, preventing hibernation and accruing duration charges while the reader waits. With `live=websocket`, the object accepts the socket using Cloudflare's WebSocket Hibernation API instead. Between commits the platform can evict the object while sockets remain open, and the next commit wakes the object to push new messages.
 
-`live=websocket` is a Streamsy extension. Durable Streams HTTP has no WebSocket mode, so the standard Durable Streams clients do not use it. A client that gets `426` falls back to long-poll.
+`live=websocket` is a Streamsy extension to Durable Streams HTTP. Standard Durable Streams clients do not open WebSockets, and any host that does not enable live sockets returns 426 so clients fall back to long polling.
 
 ## Turn on live sockets
 
-To accept sockets, set `live` in the object configuration:
+Enable `live.websocket` in `StreamsyObject.make`:
 
 ```ts
 import type { DurableObjectNamespace } from "@cloudflare/workers-types";
@@ -32,25 +32,47 @@ export class StreamsObject extends StreamsyObject.make<Env, Streamsy.Services<ty
 export default router<Env>({ prefix: "/streams", namespace: (env) => env.STREAMS });
 ```
 
-Set `prefix` to the prefix of `Http.routes`. The object uses it to find the stream id in the socket URL. With the default prefix `/`, `live: { websocket: true }` is enough. The router needs no change, because it forwards the upgrade request like any other request.
+Match `live.websocket.prefix` to the `Http.routes` prefix so the object can extract stream IDs from upgrade URLs. With the default `/` prefix, pass `live: { websocket: true }`. The Worker `router` forwards WebSocket upgrades automatically.
 
-The object answers the client heartbeat `ping` with `pong` without waking. It relies on the runtime to answer close frames, so set the Worker's compatibility date to `2026-04-07` or later.
+The object auto-responds to client `"ping"` frames with `"pong"` without waking from hibernation. Set your Worker's `compatibility_date` to `2026-04-07` or later so the runtime handles WebSocket close frames automatically.
 
 ## Connect a reader
 
-To follow a stream, send a `GET` with `Upgrade: websocket` to the stream URL, with `live=websocket` and an offset:
+Connect with `live=websocket` and an explicit `offset` query parameter (omitting `offset` returns 400). Offering the `streamsy-live.v1` subprotocol is echoed back on the 101 response:
 
 ```js
+const decoder = new TextDecoder();
+let nextOffset = "now";
+let pendingBatch = null;
+
 const socket = new WebSocket(
-  "wss://example.com/streams/orders?offset=now&live=websocket",
+  `wss://example.com/streams/orders?offset=${nextOffset}&live=websocket`,
   "streamsy-live.v1",
 );
 socket.binaryType = "arraybuffer";
+
+socket.onmessage = (event) => {
+  if (event.data instanceof ArrayBuffer) {
+    pendingBatch = decoder.decode(event.data);
+    return;
+  }
+
+  const frame = JSON.parse(event.data);
+  if (frame.type === "open") {
+    nextOffset = frame.streamNextOffset;
+  } else if (frame.type === "control") {
+    if (pendingBatch !== null) {
+      handleBatch(JSON.parse(pendingBatch));
+      pendingBatch = null;
+    }
+    nextOffset = frame.streamNextOffset;
+  }
+};
 ```
 
-The object reads the stream through its own routes, as a catch-up `GET` at the same URL would. `offset` is required (omitting it answers `400`). A request that such a `GET` rejects gets the same HTTP answer, and no socket opens. Routes, `access`, and your middleware therefore check the upgrade too. Offering `streamsy-live.v1` in `Sec-WebSocket-Protocol` is echoed back on the `101` response.
+Before upgrading, the object runs a catch-up `GET` against its own routes, so route matching, `access`, and auth middleware apply to the upgrade request as well.
 
-The first frame is a text `open` frame carrying the stream's content type and offset:
+After upgrading, the server sends a text `open` frame with the stream's content type and offset:
 
 ```json
 {
@@ -61,7 +83,7 @@ The first frame is a text `open` frame carrying the stream's content type and of
 }
 ```
 
-Then, for each batch, the object sends a binary `data` frame with the exact body of a catch-up `GET` for that batch, followed by a text `control` frame:
+Each subsequent batch arrives as a binary `data` frame carrying the exact body of a catch-up `GET`, followed by a text `control` frame:
 
 ```json
 {
@@ -72,51 +94,46 @@ Then, for each batch, the object sends a binary `data` frame with the exact body
 }
 ```
 
-When a stream closes, the final `control` frame sets `"streamClosed": true` (and omits `streamCursor` and `upToDate`) before the socket closes with code `1000`.
-
-Move the reader's offset only on a `control` frame. To resume after a disconnect, connect again with `offset` set to the `streamNextOffset` of the last `control` frame. The reader then gets no gap and no duplicate.
-
-Send the text `ping` every 30 s or so to detect a dead connection. The object closes the socket with `4400` on any other client message.
+When a stream closes, the final `control` frame sets `"streamClosed": true` (omitting `streamCursor` and `upToDate`) and the server closes the socket with code `1000`. Advance your saved offset only on `control` frames so reconnecting with `offset=${nextOffset}` leaves no gaps or duplicates. Send a text `"ping"` every 30 seconds to detect dead connections. Any other client message closes the socket with code `4400`.
 
 ## Handle a close
 
-The close code tells the reader what to do next:
-
-| Close code                 | Meaning                                                       | Reader action                                                     |
-| -------------------------- | ------------------------------------------------------------- | ----------------------------------------------------------------- |
-| 1000                       | The stream closed. A `control` with `streamClosed` came first | Stop                                                              |
-| 1011                       | Internal error                                                | Reconnect with backoff                                            |
-| 1012                       | The object restarted or cannot read the socket's state        | Reconnect at once, with jitter                                    |
-| 4100                       | The reader fell behind the byte cap                           | Read over HTTP from the last `control` offset, then connect again |
-| 4400                       | The client sent a message other than `ping`                   | Stop. This is a client bug                                        |
-| 4404                       | The stream was removed or expired                             | Stop, as for HTTP `404`                                           |
-| 4410                       | The stream was soft-deleted                                   | Stop, as for HTTP `410`                                           |
-| Any other code, or no code | Network loss or a deploy                                      | Reconnect with backoff and jitter                                 |
-
-A deploy that replaces a running object closes its sockets, so readers reconnect. Jitter spreads the reconnects.
+| Close code            | Meaning                                                   | Client action                                                     |
+| --------------------- | --------------------------------------------------------- | ----------------------------------------------------------------- |
+| `1000`                | Stream closed after a `control` frame with `streamClosed` | Stop                                                              |
+| `1011`                | Internal server error                                     | Reconnect with backoff                                            |
+| `1012`                | Object restarted or socket state could not be read        | Reconnect immediately with jitter                                 |
+| `4100`                | Reader exceeded the catch-up or push byte cap             | Catch up over HTTP from the last `control` offset, then reconnect |
+| `4400`                | Client sent a message other than `"ping"`                 | Stop and fix the client                                           |
+| `4404`                | Stream was removed or expired                             | Stop, as for HTTP 404                                             |
+| `4410`                | Stream was soft-deleted while referenced by forks         | Stop, as for HTTP 410                                             |
+| Other code or no code | Network interruption or deploy                            | Reconnect with backoff and jitter                                 |
 
 ## Limits
 
-Catch-up belongs on HTTP, where pages have ETags and caches can serve them. Connect near the tail. The options of `live.websocket` bound the work of each socket:
+Use HTTP for initial catch-up so caches and ETags can serve historical pages, and open a WebSocket near the tail. The `live.websocket` options bound per-object and per-socket work:
 
-| Option            | Default | Over the limit                                                                      |
-| ----------------- | ------- | ----------------------------------------------------------------------------------- |
-| `maxSockets`      | 1,000   | Up to `32,768` (platform cap); upgrades over the limit get `503` + `Retry-After: 1` |
-| `maxCatchUpBytes` | 4 MiB   | The connect sends a last `control` and closes `4100`                                |
-| `maxPushBytes`    | 1 MiB   | The push closes the socket with `4100`                                              |
+| Option            | Default | Behavior over the limit                                                                |
+| ----------------- | ------- | -------------------------------------------------------------------------------------- |
+| `maxSockets`      | `1,000` | Up to `32,768` (platform cap). Upgrades above the cap return 503 with `Retry-After: 1` |
+| `maxCatchUpBytes` | 4 MiB   | Connect sends a final `control` frame and closes with `4100`                           |
+| `maxPushBytes`    | 1 MiB   | Push closes the socket with `4100`                                                     |
 
-Invalid limits throw `RangeError` when the object class is constructed. A stream URL whose serialized socket attachment exceeds 12 KiB answers `414` on upgrade.
-
-The object pushes in the event that committed, before that event returns. A `PUT`, `POST`, or `DELETE`, a link request, and an alarm turn all push their commits. One push reads each stream once for each distinct offset, and sends the result to every socket at that offset. Each request that appends gives one frame. The object does not merge appends from separate requests, because that needs a timer, and a timer keeps the object in memory.
-
-A route whose streamed response body commits after the handler returned is pushed at the end of the next event.
+- **Configuration and URL limits:** Invalid limits throw `RangeError` when constructing the object class. A stream URL whose serialized socket attachment exceeds 12 KiB returns 414 on upgrade.
+- **No per-push request headers:** Pushes execute internal `GET` requests without the client's original HTTP headers. Do not enable live sockets on routes whose read authorization depends on per-read request headers.
+- **Push timing:** The object pushes before the committing event returns (`PUT`, `POST`, `DELETE`, link requests, and alarm turns), reading each stream once per distinct offset. Separate requests produce separate frames because coalescing across requests would require a timer and prevent hibernation. Commits made inside a streamed response body after the handler returns are pushed at the end of the next event.
 
 ## What keeps an object awake
 
-An object hibernates only when nothing is in progress. An open long-poll or SSE request, a pending timer, or a `waitUntil` keeps it in memory. The socket path starts none of these. Your own layers and wakeups can. An Effect `sleep` or `timeout` that is still pending when the event ends keeps the object awake.
-
-The pushes use internal `GET` requests without the client's headers. A route that needs a request header on every read must not turn on live sockets.
+A Durable Object hibernates only when nothing is in progress. Live sockets never park a fiber or start a timer, whereas open long-poll or SSE requests, `waitUntil` promises, or pending Effect `sleep` / `timeout` fibers in your own layers or wakeups keep the object in memory.
 
 ## Other hosts
 
-Only `StreamsyObject.make` from `@streamsy/serve/cloudflare` serves `live=websocket`. The Bun, Node, and Deno hosts, Alchemy's `objectHandlers`, and any `StreamsyObject` without `live` answer `426 Upgrade Required`. A client treats `426` as an answer to use long-poll.
+Only `StreamsyObject.make` from `@streamsy/serve/cloudflare` supports `live=websocket`. Bun, Node, Deno, Alchemy's `objectHandlers`, and `StreamsyObject` classes without `live` enabled return `426 Upgrade Required` so clients fall back to long polling.
+
+## Next steps
+
+- [Run on Cloudflare](/docs/servers/cloudflare): Configure Worker routing, placement, and Durable Object lifecycle.
+- [Schedule work with alarms](/docs/servers/cloudflare/alarms): Run background work and projections that push commits to connected sockets.
+- [Expose the stream protocol](/docs/servers/protocol#extensions): Review all three Streamsy extensions to Durable Streams HTTP.
+- [`Cloudflare` reference](/docs/reference/serve/cloudflare#live-sockets): Exact types for `LiveConfiguration` and `LiveSocketOptions`.
