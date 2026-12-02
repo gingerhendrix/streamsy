@@ -1,37 +1,39 @@
 ---
 title: Servers and clients
-description: The pieces that expose stream services over HTTP, consume them from another program, and run the server.
+description: Expose stream services over HTTP, connect remote clients, and run Streamsy on Bun, Node, Deno, or Cloudflare.
 ---
 
-A Streamsy server is three separate choices. The storage Layer provides the stream services. HTTP routes expose some of those services at URLs. A runtime owns the listener or the Worker entry point, the lifetime of the services, and background work. A client is a program that gets its stream services from a server instead of from local storage.
+A Streamsy server consists of three independent choices. A [storage Layer](/docs/storage) provides your stream services, HTTP routes expose selected streams at URLs, and a runtime owns the listener or Worker entry point, service lifetime, and background work. A client is any program that reads or writes those stream services over HTTP instead of local storage.
 
 ```text
-Application program → stream services → local storage Layer
-                                     or → RemoteStreams.layer → an existing server
+Application program -> stream services -> local storage Layer
+                                    or -> RemoteStreams.layer -> an existing server
 
-HTTP request → Http.routes or Serve routes → stream services
+HTTP request -> Serve routes or Http.routes -> stream services
 
-Runtime → listener or Worker entry point + service lifetime + background work
+Runtime -> listener or Worker entry point + service lifetime + background work
 ```
 
 ## Two server interfaces
 
-| Interface                                    | Package           | Serves                                                                                                    | Guide                                                |
-| -------------------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| `Http.routes(group, options)`                | `@streamsy/core`  | The Durable Streams protocol for every stream in a group: create, append, read, and remove                | [Expose the stream protocol](/docs/servers/protocol) |
-| `Serve.stream`, `Serve.state`, `Serve.value` | `@streamsy/serve` | Read-only endpoints at application URLs: one stream, one Durable State change feed, or one computed value | [Serve application reads](/docs/servers/serve)       |
+Most applications expose read-only endpoints with `@streamsy/serve` and keep writes behind their own authenticated API routes. Add `Http.routes` when remote Effect services or protocol clients need direct Durable Streams HTTP access.
 
-Both are Effect `HttpRouter` route Layers. A server can merge both with `Layer.mergeAll`, and each needs the stream services of the streams that it reads. Neither creates a stream, runs a projection, or authenticates a caller.
+| Interface                                                                  | Package           | Serves                                                                                                       | Guide                                                |
+| -------------------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
+| `Serve.mount`, `Serve.route`, `Serve.stream`, `Serve.state`, `Serve.value` | `@streamsy/serve` | Read-only endpoints at application URLs for one stream, one Durable State change feed, or one computed value | [Serve application reads](/docs/servers/serve)       |
+| `Http.routes(group, options)`                                              | `@streamsy/core`  | The Durable Streams protocol for every stream in a group, covering create, append, read, fork, and remove    | [Expose the stream protocol](/docs/servers/protocol) |
+
+Both interfaces return Effect `HttpRouter` route Layers that you can combine with `Layer.mergeAll`. Each route Layer requires the stream services it serves, and neither interface creates streams, runs projections, or authenticates callers on its own.
 
 ## Clients
 
 | Client                                        | Uses                | Guide                                                                    |
 | --------------------------------------------- | ------------------- | ------------------------------------------------------------------------ |
-| An Effect program (server or browser)         | The protocol routes | [Connect to a remote server](/docs/servers/remote)                       |
-| A browser app with the Durable Streams client | The protocol routes | [Browsers](/docs/servers/remote#browsers)                                |
 | A browser app that reads Serve endpoints      | Serve routes        | [Browser clients and CORS](/docs/servers/serve#browser-clients-and-cors) |
+| An Effect program (server, CLI, or browser)   | The protocol routes | [Connect to a remote server](/docs/servers/remote)                       |
+| A browser app with the Durable Streams client | The protocol routes | [Browsers](/docs/servers/remote#browsers)                                |
 
-An Effect client—on a server, CLI, or in a browser (for example with [`View.live`](/docs/sync/live))—uses `RemoteStreams.layer` with the same stream classes and codecs as the server. A lightweight browser app that does not bundle Effect reads the wire format through `@durable-streams/client`, `@durable-streams/state`, or `@streamsy/serve/contract`.
+An Effect client uses `RemoteStreams.layer` with the same stream classes and schemas as the server, including in browsers running [`View.live`](/docs/sync/live). A browser app that does not bundle Effect reads the wire format through `@durable-streams/client`, `@durable-streams/state`, or `@streamsy/serve/contract`. For a full comparison of browser clients, read [Browser sync](/docs/sync).
 
 ## Runtimes
 
@@ -40,20 +42,14 @@ An Effect client—on a server, CLI, or in a browser (for example with [`View.li
 | Bun, Node, or Deno process | A listener, one scope for storage and background fibers, and a drain at shutdown    | [Run a process server](/docs/servers/process) |
 | Cloudflare                 | A Worker router, and Durable Objects that each own their storage, routes, and alarm | [Run on Cloudflare](/docs/servers/cloudflare) |
 
-A process runs until a signal stops it, so it can keep a follow fiber or a delivery loop running. A Durable Object gets no stop signal and can be evicted between requests. It runs background work in alarm turns instead. See [Schedule work with alarms](/docs/servers/cloudflare/alarms).
+Routes and storage behave the same on every runtime, while lifecycle and background execution differ:
 
-The routes and the storage contract are the same on every runtime. Only the composition around them changes.
+- **Process servers (Bun, Node, Deno):** The process stays alive until `SIGINT` or `SIGTERM`, so it can run long-lived `Projection.follow` fibers, `Projection.attach` runners, or delivery loops in the same scope and drain active live reads before exiting.
+- **Cloudflare Durable Objects:** An object receives no stop signal and can be evicted between requests. Background work runs in bounded alarm turns driven by wakeups ([Schedule work with alarms](/docs/servers/cloudflare/alarms)), cross-object access uses [object links](/docs/servers/cloudflare/objects), and idle readers can hibernate over [live WebSockets](/docs/servers/cloudflare/live-sockets).
 
-## Pick a guide
+## Next steps
 
-| Task                                                                  | Guide                                                                   |
-| --------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| Let protocol clients create, append, and read streams                 | [Expose the stream protocol](/docs/servers/protocol)                    |
-| Give a browser one feed, one state, or one value at an app URL        | [Serve application reads](/docs/servers/serve)                          |
-| Use another server's streams from an Effect program                   | [Connect to a remote server](/docs/servers/remote)                      |
-| Start and stop a server on Bun, Node, or Deno                         | [Run a process server](/docs/servers/process)                           |
-| Run the routes in a Worker and Durable Objects                        | [Run on Cloudflare](/docs/servers/cloudflare)                           |
-| Run projections or deliveries with no request in flight on Cloudflare | [Schedule work with alarms](/docs/servers/cloudflare/alarms)            |
-| Use a stream that another Durable Object owns                         | [Connect Durable Objects](/docs/servers/cloudflare/objects)             |
-| Let idle Durable Object readers hibernate over WebSockets             | [Follow streams over WebSockets](/docs/servers/cloudflare/live-sockets) |
-| Choose where the data lives                                           | [Choose storage](/docs/storage)                                         |
+- [Serve application reads](/docs/servers/serve): Mount read-only stream, Durable State, and computed value routes at application URLs.
+- [Expose the stream protocol](/docs/servers/protocol): Serve the Durable Streams HTTP protocol with `Http.routes`, access rules, and auth middleware.
+- [Run a process server](/docs/servers/process): Launch routes and background work on Bun, Node, or Deno with clean shutdown draining.
+- [Run on Cloudflare](/docs/servers/cloudflare): Host routes, Durable Object SQLite storage, alarm wakeups, and live WebSockets on Workers.
