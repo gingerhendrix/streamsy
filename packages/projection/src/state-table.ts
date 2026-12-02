@@ -10,6 +10,7 @@ import {
   StorageOwner,
   StreamAddress,
   type Streamsy,
+  type StreamNotFound,
   type StreamsFault,
   ZERO_OFFSET,
 } from "@streamsy/core";
@@ -29,6 +30,8 @@ import {
   InvalidRecord,
   InvalidSource,
   OutputRejected,
+  inputNotFound,
+  isInputLoss,
   outputReason,
   type ProjectionFaultReason,
 } from "./fault.ts";
@@ -165,11 +168,14 @@ const synchronize = <R>(address: Raw<R>): Effect.Effect<void, ProjectionFault, S
         }),
       });
 
+    const notFound = (cause: StreamNotFound) =>
+      new ProjectionFault({ phase: "read", reason: inputNotFound(address.id, cause) });
+
     const stored = yield* store.head(address.id, true);
 
     const tail = yield* wire.head(address.id).pipe(
       Effect.catchTags({
-        StreamNotFound: unavailable,
+        StreamNotFound: notFound,
         StreamGone: unavailable,
         StorageFault: readFault,
         TransportFault: readFault,
@@ -196,7 +202,7 @@ const synchronize = <R>(address: Raw<R>): Effect.Effect<void, ProjectionFault, S
               phase: "read",
               reason: new InvalidSource({ message: cause.message, cause }),
             }),
-          StreamNotFound: unavailable,
+          StreamNotFound: notFound,
           StreamGone: unavailable,
           StorageFault: readFault,
           TransportFault: readFault,
@@ -651,7 +657,7 @@ export const unit = Effect.fn("StateTable.unit")(function* <C extends DurableSta
     .sync()
     .pipe(
       Effect.mapError((cause) =>
-        generationBound && Predicate.isTagged(cause.reason, "HistoryUnavailable")
+        generationBound && isInputLoss(cause)
           ? unitFault(new OutputRejected({ message: `Cannot write output ${id}`, cause }))
           : cause,
       ),

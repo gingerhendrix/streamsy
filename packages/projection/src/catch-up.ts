@@ -15,6 +15,7 @@ import {
   HistoryUnavailable,
   IdentityMismatch,
   InvalidRecord,
+  inputNotFound,
   InvalidSource,
 } from "./fault.ts";
 import type { Readable } from "./snapshot.ts";
@@ -63,7 +64,11 @@ const head = Effect.fn("Projection.catchUp.head")(function* <R>(
   const result = yield* wire.head(address.id).pipe(
     Effect.catchTags({
       StreamNotFound: (cause) =>
-        historyUnavailable(name, `Input stream ${address.id} is missing`, cause),
+        new ProjectionFault({
+          phase: "read",
+          input: name,
+          reason: inputNotFound(address.id, cause),
+        }),
       StreamGone: (cause) => historyUnavailable(name, `Input stream ${address.id} is gone`, cause),
       StorageFault: storageFailure,
       TransportFault: storageFailure,

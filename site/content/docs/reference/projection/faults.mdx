@@ -32,6 +32,7 @@ import type {
   GenerationMismatch,
   HistoryUnavailable,
   IdentityMismatch,
+  InputNotFound,
   InvalidRecord,
   InvalidSource,
   OutputRejected,
@@ -50,6 +51,7 @@ interface ProjectionFault {
   readonly reason:
     | TokenConflict
     | HistoryUnavailable
+    | InputNotFound
     | RetiredGeneration
     | RangeUnreproducible
     | IdentityMismatch
@@ -92,6 +94,7 @@ declare const run: Effect.Effect<void, ProjectionFault>;
 const handled = run.pipe(
   Effect.catchReasons("ProjectionFault", {
     RetiredGeneration: () => Effect.succeed("retired" as const),
+    InputNotFound: (reason) => Effect.fail(`create ${reason.stream} first`),
     HistoryUnavailable: (reason, fault) => Effect.fail(`${fault.input}: ${reason.message}`),
   }),
 );
@@ -101,12 +104,13 @@ const handled = run.pipe(
 
 ### Reasons
 
-Each reason is a `Schema.TaggedError` with a `message` and an optional `cause`. `HistoryUnavailable` also has an optional `stream`. The reasons that `@streamsy/projection` exports have an `isRetryable` getter. The reasons from `@streamsy/core` are the core errors themselves.
+Each reason is a `Schema.TaggedError` with a `message` and an optional `cause`. `HistoryUnavailable` also has an optional `stream`, and `InputNotFound` has a required `stream`: the id of the input stream to create. The reasons that `@streamsy/projection` exports have an `isRetryable` getter. The reasons from `@streamsy/core` are the core errors themselves.
 
 | Reason                   | From                   | Meaning                                                                                                                             |
 | ------------------------ | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `TokenConflict`          | `@streamsy/projection` | Another writer changed the record first                                                                                             |
-| `HistoryUnavailable`     | `@streamsy/projection` | An input does not have the history after its checkpoint offset                                                                      |
+| `HistoryUnavailable`     | `@streamsy/projection` | An input does not have the history after its checkpoint offset, or was deleted                                                      |
+| `InputNotFound`          | `@streamsy/projection` | An input stream does not exist: it was never created, or was removed                                                                |
 | `RetiredGeneration`      | `@streamsy/projection` | The checkpoint is a retirement tombstone                                                                                            |
 | `RangeUnreproducible`    | `@streamsy/projection` | A pinned range cannot be read again                                                                                                 |
 | `IdentityMismatch`       | `@streamsy/projection` | An input or a tail differs from the stored identity                                                                                 |
@@ -125,7 +129,7 @@ Each reason is a `Schema.TaggedError` with a `message` and an optional `cause`. 
 
 `ProjectionFaultReason` is the `Schema.Union` of these classes, and `ProjectionFaultReasonTag` is the union of their tags, which [`RunnerFailure.reason`](/docs/reference/projection/runners#projectionregistry) holds.
 
-The fault's `isRetryable` is the retry flag of its reason. It is `true` for `TokenConflict` and `StreamBusy`, and for a `StorageFault` or `TransportFault` whose own flag is `true`. Every other reason is non-retryable. Attached runners stop the binding, trigger stream or runner that hit a non-retryable fault; handler errors and defects retry. `follow` fails its stream on handler errors, defects and non-retryable faults. `run` retries no fault. After `HistoryUnavailable` or `RangeUnreproducible`, recover with a new generation.
+The fault's `isRetryable` is the retry flag of its reason. It is `true` for `TokenConflict` and `StreamBusy`, and for a `StorageFault` or `TransportFault` whose own flag is `true`. Every other reason is non-retryable. Attached runners stop the binding, trigger stream or runner that hit a non-retryable fault; handler errors and defects retry. `follow` fails its stream on handler errors, defects and non-retryable faults. `run` retries no fault. After `HistoryUnavailable` or `RangeUnreproducible`, recover with a new generation. After `InputNotFound`, create the input stream and run again. `InputNotFound` is non-retryable because no retry creates the stream.
 
 A bad `limit` or `repairIntervalMs`, a list `limit` of a `StateTable`, an undeclared output and an output item that the handler type does not allow are defects: the effect dies with a `RangeError` that names the option or output. A declared output of a `Commit.transaction` projection on another storage owner is also a defect, not `UnsupportedComposition`. See [`Commit.transaction`](/docs/reference/projection/commit#committransaction).
 

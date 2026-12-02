@@ -133,7 +133,7 @@ The stream is pull based. The next cycle runs only when the consumer pulls. A sl
 
 `follow` retries a retryable `ProjectionFault`: reasons `TokenConflict` and `StreamBusy`, and a `StorageFault` or `TransportFault` reason whose `isRetryable` is `true`. It logs a warning for each retry. The schedule is `options.retry` when you pass one, else the `ProjectionRetry` reference. The default `ProjectionRetry` is exponential from 200 ms, jittered, with each wait capped at 30 s, and has no limit. Provide your own `ProjectionRetry` to change it for every follower and attached runner. Every other fault, and every handler error, fails the stream. See [`FollowOptions`](/docs/reference/projection/units#followoptions) and [`ProjectionRetry`](/docs/reference/projection/faults#projectionretry).
 
-Create every input before you start the follower. An input that does not exist and has no checkpoint fails the first cycle with reason `HistoryUnavailable`.
+Create every input before you start the follower. An input that does not exist and has no checkpoint fails the first cycle with reason `InputNotFound`, whose `stream` names the stream to create.
 
 ## Attach
 
@@ -388,7 +388,7 @@ When an input with a checkpoint is gone, and a head read of it answers `StreamNo
 
 These cases stay faults:
 
-- an input that does not exist and has no checkpoint fails with reason `HistoryUnavailable`,
+- an input that does not exist and has no checkpoint fails with reason `InputNotFound`,
 - missing history on an input that still exists fails with reason `HistoryUnavailable`,
 - a storage or transport failure fails with that `StorageFault` or `TransportFault` as the reason.
 

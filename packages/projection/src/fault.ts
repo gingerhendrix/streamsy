@@ -1,4 +1,4 @@
-import { Match, Schema } from "effect";
+import { Match, Predicate, Schema } from "effect";
 import {
   DecodeFault,
   EncodeFault,
@@ -43,6 +43,20 @@ export class HistoryUnavailable extends Schema.TaggedError<HistoryUnavailable>()
   "HistoryUnavailable",
   { ...reasonFields, stream: Schema.optionalKey(Schema.String) },
 ) {
+  get isRetryable(): boolean {
+    return false;
+  }
+}
+
+/**
+ * An input stream does not exist: the store has no record of it, because it was never created or
+ * was removed. Create the stream before the first run. A soft-deleted stream, or history missing
+ * after the checkpoint offset, is `HistoryUnavailable`. Not retryable: no retry creates the stream.
+ */
+export class InputNotFound extends Schema.TaggedError<InputNotFound>()("InputNotFound", {
+  ...reasonFields,
+  stream: Schema.String,
+}) {
   get isRetryable(): boolean {
     return false;
   }
@@ -142,6 +156,7 @@ export class UnsupportedComposition extends Schema.TaggedError<UnsupportedCompos
 export const ProjectionFaultReason = Schema.Union([
   TokenConflict,
   HistoryUnavailable,
+  InputNotFound,
   RetiredGeneration,
   RangeUnreproducible,
   IdentityMismatch,
@@ -165,6 +180,7 @@ export type ProjectionFaultReason = typeof ProjectionFaultReason.Type;
 export const ProjectionFaultReasonTag = Schema.Literals([
   "TokenConflict",
   "HistoryUnavailable",
+  "InputNotFound",
   "RetiredGeneration",
   "RangeUnreproducible",
   "IdentityMismatch",
@@ -206,6 +222,7 @@ const reasonRetryable = (reason: ProjectionFaultReason): boolean =>
     InvalidStreamParams: () => false,
     TokenConflict: (fault) => fault.isRetryable,
     HistoryUnavailable: (fault) => fault.isRetryable,
+    InputNotFound: (fault) => fault.isRetryable,
     RetiredGeneration: (fault) => fault.isRetryable,
     RangeUnreproducible: (fault) => fault.isRetryable,
     IdentityMismatch: (fault) => fault.isRetryable,
@@ -248,3 +265,16 @@ const passesThrough = Schema.is(
  */
 export const outputReason = (message: string, cause: Error): ProjectionFaultReason =>
   isStreamsFault(cause) || passesThrough(cause) ? cause : new OutputRejected({ message, cause });
+
+/** The reason for an input stream that has no record. */
+export const inputNotFound = (stream: string, cause: unknown): InputNotFound =>
+  new InputNotFound({
+    stream,
+    message: `Input stream ${stream} does not exist. Create it before the first run.`,
+    cause,
+  });
+
+/** Whether a fault says an input is missing: never created, deleted, or without its history. */
+export const isInputLoss = (fault: ProjectionFault): boolean =>
+  Predicate.isTagged(fault.reason, "HistoryUnavailable") ||
+  Predicate.isTagged(fault.reason, "InputNotFound");

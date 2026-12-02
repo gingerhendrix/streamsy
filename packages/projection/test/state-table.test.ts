@@ -364,13 +364,17 @@ layer(host())((it) => {
     }),
   );
 
-  it.effect("sync and rebuild over a missing stream fail with a history-unavailable fault", () =>
+  it.effect("sync and rebuild over a missing stream fail with an InputNotFound fault", () =>
     Effect.gen(function* () {
       const table = WorkspaceTable.at({ id: "never-created" });
 
       const missing = {
         _tag: "Failure",
-        failure: { _tag: "ProjectionFault", phase: "read", reason: { _tag: "HistoryUnavailable" } },
+        failure: {
+          _tag: "ProjectionFault",
+          phase: "read",
+          reason: { _tag: "InputNotFound", stream: table.inputs.state.id },
+        },
       };
 
       expect(yield* transaction(table.sync()).pipe(Effect.result)).toMatchObject(missing);

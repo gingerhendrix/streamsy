@@ -244,7 +244,7 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
       expect(seen).toEqual([true]);
       expect((yield* inspect).loaded.token).toBe("0");
       const again = fault(yield* failure(Projection.run(bound)));
-      expect(again.reason._tag).toBe("HistoryUnavailable");
+      expect(again.reason._tag).toBe("InputNotFound");
     }),
   );
 });
@@ -617,6 +617,53 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
       expect((yield* Projection.run(bound)).units).toBe(0);
       expect(calls).toBe(2);
       expect((yield* (yield* CheckpointStore).load(bound)).token).toBe("0");
+    }),
+  );
+});
+
+layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
+  it.effect("a run against an input that was never created fails with InputNotFound", () =>
+    Effect.gen(function* () {
+      const missing = fault(yield* failure(Projection.run(sum)));
+      const stream = sum.inputs.input.id;
+
+      expect(missing).toMatchObject({
+        phase: "read",
+        input: "input",
+        reason: {
+          _tag: "InputNotFound",
+          stream,
+          message: `Input stream ${stream} does not exist. Create it before the first run.`,
+        },
+      });
+      expect(missing.isRetryable).toBe(false);
+
+      const created = yield* Projection.run(sum).pipe(
+        Effect.catchReason("ProjectionFault", "InputNotFound", () =>
+          Streams.create(input).pipe(Effect.andThen(Projection.run(sum))),
+        ),
+      );
+
+      expect(created.state).toBe(0);
+    }),
+  );
+});
+
+layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
+  it.effect("a checkpoint past a recreated input's tail fails with HistoryUnavailable", () =>
+    Effect.gen(function* () {
+      yield* initialize;
+      expect((yield* Projection.run(sum)).state).toBe(3);
+      yield* Streams.remove(input);
+      yield* Streams.create(input);
+
+      const lost = fault(yield* failure(Projection.run(sum)));
+      expect(lost).toMatchObject({
+        phase: "read",
+        input: "input",
+        reason: { _tag: "HistoryUnavailable" },
+      });
+      expect(lost.isRetryable).toBe(false);
     }),
   );
 });

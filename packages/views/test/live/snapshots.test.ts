@@ -222,13 +222,13 @@ it.live("ends normally when all inputs close and preserves the final rows after 
   }).pipe(Effect.provide(liveHost)),
 );
 
-it.live("reports missing input history and ends normally when a known input is removed", () =>
+it.live("reports a missing input and ends normally when a known input is removed", () =>
   Effect.gen(function* () {
     const missing = yield* Effect.scoped(
       Effect.gen(function* () {
         const live = yield* liveOrders.open(params);
         expect(yield* live.caughtUp.pipe(Effect.flip)).toMatchObject({
-          reason: { _tag: "HistoryUnavailable" },
+          reason: { _tag: "InputNotFound" },
           isRetryable: false,
         });
         expect(yield* live.snapshot).toEqual({
@@ -241,7 +241,7 @@ it.live("reports missing input history and ends normally when a known input is r
       }),
     );
 
-    expect(missing).toMatchObject({ reason: { _tag: "HistoryUnavailable" }, isRetryable: false });
+    expect(missing).toMatchObject({ reason: { _tag: "InputNotFound" }, isRetryable: false });
     yield* createShop;
     const { offset } = yield* putOrder(1);
     const live = yield* liveOrders.open(params);

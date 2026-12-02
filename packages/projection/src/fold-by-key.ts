@@ -16,6 +16,7 @@ import {
   InvalidRecord,
   OutputRejected,
   ProjectionFault,
+  isInputLoss,
   outputReason,
   type ProjectionFaultReason,
 } from "./fault.ts";
@@ -151,7 +152,7 @@ const make =
         .sync()
         .pipe(
           Effect.mapError((cause) =>
-            generationBound && Predicate.isTagged(cause.reason, "HistoryUnavailable")
+            generationBound && isInputLoss(cause)
               ? processFault(
                   new OutputRejected({ message: `Cannot write output ${output.id}`, cause }),
                 )

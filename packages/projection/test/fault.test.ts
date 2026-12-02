@@ -15,6 +15,7 @@ import {
   GenerationMismatch,
   HistoryUnavailable,
   IdentityMismatch,
+  InputNotFound,
   InvalidRecord,
   InvalidSource,
   NonRetryable,
@@ -82,6 +83,7 @@ test("a SQL failure keeps the SQL retry flag", () => {
 for (const [reason, retryable] of [
   [new TokenConflict({ message: "failed" }), true],
   [new HistoryUnavailable({ message: "failed" }), false],
+  [new InputNotFound({ message: "failed", stream: "notes" }), false],
   [new RetiredGeneration({ message: "failed" }), false],
   [new RangeUnreproducible({ message: "failed" }), false],
   [new IdentityMismatch({ message: "failed" }), false],

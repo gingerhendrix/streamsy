@@ -1,4 +1,4 @@
-import { Effect, Option, Predicate, Record, Schema } from "effect";
+import { Effect, Option, Record, Schema } from "effect";
 import {
   StreamsyOffset,
   type StreamsFault,
@@ -22,6 +22,8 @@ import {
   ProjectionFault,
   HistoryUnavailable,
   RangeUnreproducible,
+  inputNotFound,
+  isInputLoss,
   InvalidRecord,
   InvalidSource,
 } from "./fault.ts";
@@ -88,7 +90,8 @@ export const readSlice = Effect.fn("Projection.readSlice")(function* <A, R>(
           input,
           reason: new InvalidSource({ message: cause.message, cause }),
         }),
-      StreamNotFound: () => historyUnavailable(),
+      StreamNotFound: (cause) =>
+        new ProjectionFault({ phase: "read", input, reason: inputNotFound(address.id, cause) }),
       StreamGone: () => historyUnavailable(),
       StorageFault: storageFailure,
       TransportFault: storageFailure,
@@ -139,8 +142,7 @@ export const readOrGone = Effect.fn("Projection.readOrGone")(function* <A, R>(
 ): Effect.fn.Return<Read<A>, ProjectionFault, R> {
   return yield* read.pipe(
     Effect.catchTag("ProjectionFault", (fault) => {
-      if (!seen || !Predicate.isTagged(fault.reason, "HistoryUnavailable"))
-        return Effect.fail(fault);
+      if (!seen || !isInputLoss(fault)) return Effect.fail(fault);
 
       return Effect.gen(function* () {
         const { wire } = yield* address.stream;

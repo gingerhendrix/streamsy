@@ -32,7 +32,7 @@ import {
   type Inputs,
 } from "./declaration.ts";
 import type { Executable } from "./executable.ts";
-import { InvalidBinding, ProjectionFault } from "./fault.ts";
+import { InvalidBinding, ProjectionFault, isInputLoss } from "./fault.ts";
 import { foreignOutput } from "./commit/internal.ts";
 import { canonicalParams, withParams, type Unit } from "./unit.ts";
 import { catchUp, progressOf, type RunContext } from "./run.ts";
@@ -273,8 +273,7 @@ const sourceGone = <I extends InputMap, E>(inputs: I, cause: Cause.Cause<E | Pro
     const fault = Cause.findErrorOption(cause).pipe(
       Option.filter(
         (error): error is ProjectionFault =>
-          Schema.is(ProjectionFault)(error) &&
-          Predicate.isTagged(error.reason, "HistoryUnavailable"),
+          Schema.is(ProjectionFault)(error) && isInputLoss(error),
       ),
     );
 
@@ -485,6 +484,7 @@ export const runnerOf = <I extends InputMap, E, R, Q, Result, P, OR, HE, HR, BE,
             Effect.catchReasons("ProjectionFault", {
               RetiredGeneration: () => Effect.succeed(false),
               HistoryUnavailable: () => Effect.succeed(false),
+              InputNotFound: () => Effect.succeed(false),
             }),
           );
 

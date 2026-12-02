@@ -188,7 +188,12 @@ layer(host)((it) => {
       const source = yield* Source;
       expect(yield* Effect.flip(Projection.tails(bound))).toMatchObject({
         ...historyUnavailable,
-        reason: { _tag: "HistoryUnavailable", cause: { _tag: "StreamNotFound" } },
+        reason: {
+          _tag: "InputNotFound",
+          stream: address.id,
+          cause: { _tag: "StreamNotFound" },
+          message: `Input stream ${address.id} does not exist. Create it before the first run.`,
+        },
       });
 
       yield* source.at(params).create();
@@ -215,7 +220,12 @@ layer(host)((it) => {
       yield* source.at(params).remove();
       expect(yield* Effect.flip(Projection.lag(bound, fixed))).toMatchObject({
         ...historyUnavailable,
-        reason: { _tag: "HistoryUnavailable", cause: { _tag: "StreamNotFound" } },
+        reason: {
+          _tag: "InputNotFound",
+          stream: address.id,
+          cause: { _tag: "StreamNotFound" },
+          message: `Input stream ${address.id} does not exist. Create it before the first run.`,
+        },
       });
       yield* source.at(params).create();
       expect(yield* Effect.flip(Projection.lag(bound, fixed))).toMatchObject(historyUnavailable);

@@ -50,6 +50,7 @@ export {
   GenerationMismatch,
   HistoryUnavailable,
   IdentityMismatch,
+  InputNotFound,
   InvalidBinding,
   InvalidRecord,
   InvalidSource,

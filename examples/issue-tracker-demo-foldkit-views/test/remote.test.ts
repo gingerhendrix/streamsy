@@ -296,13 +296,11 @@ test("waits for caughtUp and aborts the parked requests when the page leaves", (
     }).pipe(Effect.ensuring(Effect.andThen(Deferred.succeed(releaseHead, undefined), leave)));
   }).pipe(Effect.runPromise));
 
+const missingInput = "Input stream workspace/main does not exist. Create it before the first run.";
+
 test.each([
-  { method: "HEAD", error: "Input stream workspace/main is missing" },
-  {
-    method: "GET",
-    error:
-      "Required history of workspace/main after 0000000000000000_0000000000000000 is unavailable",
-  },
+  { method: "HEAD", error: missingInput },
+  { method: "GET", error: missingInput },
 ])("renders a terminal View.live $method failure in the page", ({ method, error }) =>
   Effect.gen(function* () {
     vi.stubGlobal("fetch", (input: RequestInfo | URL, options?: RequestInit) => {

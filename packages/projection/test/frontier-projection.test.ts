@@ -265,7 +265,7 @@ layer(crossOwner())((it) => {
 
       expect(result._tag).toBe("Failure");
 
-      if (result._tag === "Failure") expect(result.failure.reason._tag).toBe("HistoryUnavailable");
+      if (result._tag === "Failure") expect(result.failure.reason._tag).toBe("InputNotFound");
       expect(yield* changes).toEqual([]);
     }),
   );

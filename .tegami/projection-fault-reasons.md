@@ -15,6 +15,18 @@ packages:
 
 **Breaking change:** `RunnerFailure.reason` and the stored failure reason of a binding hold the reason's tag, such as `TokenConflict`. A binding that a `NonRetryable` handler error stopped stores `NonRetryableHandler`. A reason that an older release stored, such as `token-conflict`, reads as `None`.
 
+An input stream that does not exist has its own reason, `InputNotFound`, with the stream id in `stream` and the message "Input stream <id> does not exist. Create it before the first run." Before, a run, `Projection.tails`, `StateTable` `sync` and `View.live` gave reason `history-unavailable` for it. `HistoryUnavailable` now means a deleted input, or missing history after the checkpoint offset. Both are non-retryable. A store answers `StreamNotFound` for a stream that was never created and for one that was removed, so `InputNotFound` covers both, while a soft-deleted stream (`StreamGone`) stays `HistoryUnavailable`. Runners handle the two reasons alike: a binding with a checkpoint still runs its final `gone` unit, and startup replay still skips the binding.
+
+```ts
+const progress =
+  yield *
+  Projection.run(bound).pipe(
+    Effect.catchReason("ProjectionFault", "InputNotFound", () =>
+      Streams.create(input).pipe(Effect.andThen(Projection.run(bound))),
+    ),
+  );
+```
+
 SQL storage now fails a read of a corrupt persisted message row with a `StorageFault` whose `isRetryable` is `false`, where it died before.
 
 | Before                                                              | After                                                                    |
@@ -25,6 +37,7 @@ SQL storage now fails a read of a corrupt persisted message row with a `StorageF
 | `reason: "storage-failure"` with a `StorageFault` in `cause`        | `reason` is the `StorageFault` or `TransportFault`                       |
 | `reason: "output-busy"`                                             | `StreamBusy`                                                             |
 | `history-unavailable`, `identity-mismatch`, `invalid-record`        | `HistoryUnavailable`, `IdentityMismatch`, `InvalidRecord`                |
+| `history-unavailable` for an input stream that does not exist       | `InputNotFound`                                                          |
 | `range-unreproducible`, `retired-generation`                        | `RangeUnreproducible`, `RetiredGeneration`                               |
 | `stale-epoch`                                                       | `SupersededGeneration`                                                   |
 | `unsupported-composition`                                           | `UnsupportedComposition`                                                 |
