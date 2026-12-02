@@ -36,7 +36,7 @@ export const pageHost = (baseUrl: string) =>
 
 export const watchOrders = (baseUrl: string, shopId: string) =>
   Effect.gen(function* () {
-    const live = yield* shop.at({ shopId });
+    const live = yield* shop.open({ shopId });
     yield* live.caughtUp;
     const initial = yield* live.snapshot;
     yield* Effect.log(`Replayed ${initial.rows.orders.length} orders`);
@@ -92,7 +92,7 @@ export const subscriptions = Subscription.make<Model, Message>()((entry) => ({
       modelToDependencies: ({ shopId }) => ({ shopId }),
       dependenciesToStream: ({ shopId }) =>
         Stream.unwrap(
-          Effect.map(shop.at({ shopId }), (live) =>
+          Effect.map(shop.open({ shopId }), (live) =>
             live.snapshots.pipe(
               Stream.map(({ rows, caughtUp }): Message => ({
                 _tag: "ReceivedOrders",
@@ -115,7 +115,7 @@ See the [Foldkit with Views example](/docs/examples/issue-tracker/foldkit-views)
 
 ## End a reader
 
-Multiple readers can open the same declaration and parameters; each replays its inputs independently.
+Each run of `open` starts its own scoped reader, so multiple readers can open the same declaration and parameters; each replays its inputs independently.
 
 - **Scope close:** Closing the reader's scope interrupts its follower and releases its private host. Subscribers receive the final snapshot before the stream ends, and `snapshot` continues to return the last committed rows and offsets.
 - **Interrupted catch-up:** If the reader ends normally before reaching the startup tails (for example, because its scope closed or an input was deleted during catch-up), `caughtUp` interrupts its caller rather than failing in the typed error channel.

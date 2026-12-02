@@ -70,7 +70,7 @@ export const reader = View.live({ id: "task-counts", views: { taskCounts } });
 
 /** Log the counts after the initial replay, then after each committed change. */
 export const watchCounts = Effect.gen(function* () {
-  const live = yield* reader.singleton;
+  const live = yield* reader.open();
   yield* live.caughtUp;
 
   yield* live.snapshots.pipe(

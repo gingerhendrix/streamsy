@@ -43,7 +43,7 @@ The two kinds differ wherever a stream is bound to its params:
 | The class                   | `Notes.singleton`, the address     | `Blobs.at(params)`, `resolve(params)` |
 | The service, `yield* Notes` | A [stream handle](#stream-handles) | `at(params)`, which returns a handle  |
 
-The same rule holds for the declarations built on streams. A [projection](/docs/projections/define), a [State table](/docs/projections/state-table), a [View circuit](/docs/views/declare-and-run), or a [`View.live` reader](/docs/sync/live) without params omits `params` and has a `singleton` property in place of `at(params)`. On a projection, a State table, or a circuit, `singleton` is the bound value. On a `View.live` reader it is the reader Effect. A [`@streamsy/sync`](/docs/sync/engine) transaction binds a singleton State stream with `tx.at(state)`.
+The same rule holds for the declarations built on streams. A [projection](/docs/projections/define), a [State table](/docs/projections/state-table), or a [View circuit](/docs/views/declare-and-run) without params omits `params` and has a `singleton` property in place of `at(params)`: the bound value. A [`View.live` reader](/docs/sync/live) without params also omits `params`, but it opens a reader with `open()` in place of `open(params)`, because each run starts a new reader. A [`@streamsy/sync`](/docs/sync/engine) transaction binds a singleton State stream with `tx.at(state)`.
 
 `singleton` is cached: every read returns the same object, so you can read it where you need it. A declaration with params has no `singleton`, and a singleton declaration has no `at` or `resolve`. The compiler reports either mistake.
 

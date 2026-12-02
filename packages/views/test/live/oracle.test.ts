@@ -32,7 +32,7 @@ const customerSource = [...customerView.inputs.keys()][0]!;
 it.live("matches full recomputation for join, aggregate and top over seeded updates", () =>
   Effect.gen(function* () {
     yield* createShop;
-    const live = yield* declaration.at(params);
+    const live = yield* declaration.open(params);
     yield* live.caughtUp;
     let seed = 0xcafebabe;
 

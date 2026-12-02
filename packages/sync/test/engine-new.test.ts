@@ -151,7 +151,7 @@ const setup = (
         expect(Array.sort([...i.visible], byKey)).toEqual(Array.sort([...i.confirmed], byKey));
 
         const oracle = yield* workspaceViews
-          .at({ workspaceId: ws })
+          .open({ workspaceId: ws })
           .pipe(Effect.provideService(Workspaces, server.workspaces));
 
         yield* oracle.caughtUp;

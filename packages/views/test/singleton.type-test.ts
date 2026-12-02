@@ -83,12 +83,12 @@ export const shopSingleton = shopTotals.singleton;
 
 // ---------- readers ----------
 
-// `params` omitted: `singleton` is the reader Effect.
+// `params` omitted: `open()` gives the reader Effect.
 const live = View.live({ id: "singleton-live", views: { orders } });
 
 export const reader = Effect.scoped(
   Effect.gen(function* () {
-    const opened = yield* live.singleton;
+    const opened = yield* live.open();
 
     return yield* opened.snapshot;
   }),
@@ -96,10 +96,16 @@ export const reader = Effect.scoped(
 
 const legacyLive = View.live({ id: "singleton-live-legacy", params: {}, views: { orders } });
 
-export const legacyReader = legacyLive.singleton;
+export const legacyReader = legacyLive.open();
 
 // @ts-expect-error a reader without params has no `at`
 live.at({});
+
+// @ts-expect-error a reader without params has no `singleton`
+export const liveSingleton = live.singleton;
+
+// @ts-expect-error a reader without params takes no params
+export const liveWithParams = live.open({});
 
 const shopLive = View.live({
   id: "shop-live",
@@ -107,13 +113,19 @@ const shopLive = View.live({
   views: { shopOrders },
 });
 
-export const shopReader = shopLive.at({ shop: "s1" });
+export const shopReader = shopLive.open({ shop: "s1" });
 
 // @ts-expect-error a reader with params has no `singleton`
 export const shopLiveSingleton = shopLive.singleton;
 
+// @ts-expect-error a reader with params has no `at`
+export const shopLiveAt = shopLive.at({ shop: "s1" });
+
 // @ts-expect-error a reader with params needs them
-export const shopLiveEmpty = shopLive.at({});
+export const shopLiveEmpty = shopLive.open({});
+
+// @ts-expect-error a reader with params needs an argument
+export const shopLiveNoArgs = shopLive.open();
 
 View.live({
   id: "shop-live-missing-params",

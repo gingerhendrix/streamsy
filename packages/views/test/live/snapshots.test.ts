@@ -22,7 +22,7 @@ it.live("signals caughtUp once and keeps the rows array when only caughtUp chang
     const letHeadRun = yield* Deferred.make<void>();
     const initial = yield* Deferred.make<void>();
 
-    const live = yield* liveOrders.at(params).pipe(
+    const live = yield* liveOrders.open(params).pipe(
       Effect.provideService(Shop, {
         ...shop,
         wire: {
@@ -64,7 +64,7 @@ it.live("gives slow and late subscribers consistent views at the latest committe
       id: "live-consistent-views",
       params: Shop.paramCodecs,
       views: { orders, customerTotals },
-    }).at(params);
+    }).open(params);
 
     yield* live.caughtUp;
 
@@ -130,7 +130,7 @@ it.live("keeps a separate committed offset for each input", () =>
       id: "live-input-offsets",
       params: Shop.paramCodecs,
       views: { orders, customers: View.from(Catalog, "customer") },
-    }).at(params);
+    }).open(params);
 
     yield* live.caughtUp;
     const before = yield* live.snapshot;
@@ -172,7 +172,7 @@ it.live("orders encoded keys and protects nested rows, offsets and snapshots fro
       id: "live-ordering",
       params: Shop.paramCodecs,
       views: { orders, joined },
-    }).at(params);
+    }).open(params);
 
     yield* live.caughtUp;
     const snapshot = yield* live.snapshot;
@@ -207,7 +207,7 @@ it.live("ends normally when all inputs close and preserves the final rows after 
     yield* shop.at(params).append([], { close: true });
 
     const scope = yield* Scope.fork(yield* Effect.scope);
-    const live = yield* liveOrders.at(params).pipe(Scope.provide(scope));
+    const live = yield* liveOrders.open(params).pipe(Scope.provide(scope));
     const snapshots = yield* live.snapshots.pipe(Stream.runCollect);
     yield* live.caughtUp;
 
@@ -226,7 +226,7 @@ it.live("reports missing input history and ends normally when a known input is r
   Effect.gen(function* () {
     const missing = yield* Effect.scoped(
       Effect.gen(function* () {
-        const live = yield* liveOrders.at(params);
+        const live = yield* liveOrders.open(params);
         expect(yield* live.caughtUp.pipe(Effect.flip)).toMatchObject({
           reason: { _tag: "HistoryUnavailable" },
           isRetryable: false,
@@ -244,7 +244,7 @@ it.live("reports missing input history and ends normally when a known input is r
     expect(missing).toMatchObject({ reason: { _tag: "HistoryUnavailable" }, isRetryable: false });
     yield* createShop;
     const { offset } = yield* putOrder(1);
-    const live = yield* liveOrders.at(params);
+    const live = yield* liveOrders.open(params);
     yield* live.caughtUp;
     const shop = yield* Shop;
 
@@ -279,7 +279,7 @@ it.live("retries a read and keeps an unchanged view's row array when the offset 
       }),
       retry: Schedule.recurs(1),
     })
-      .at({ ...params, minimum: 2 })
+      .open({ ...params, minimum: 2 })
       .pipe(
         Effect.provideService(Shop, {
           ...shop,
@@ -327,7 +327,7 @@ it.live("keeps an active subscriber current and ends both beside a stalled subsc
     yield* createShop;
     yield* putOrder(0);
     const shop = yield* Shop;
-    const live = yield* liveOrders.at(params);
+    const live = yield* liveOrders.open(params);
     yield* live.caughtUp;
     const first = yield* live.snapshot;
     const stalled = yield* stalledSubscriber(live);
@@ -378,7 +378,7 @@ it.live("completes caughtUp beside a stalled subscriber", () =>
     const shop = yield* Shop;
     const letHeadRun = yield* Deferred.make<void>();
 
-    const live = yield* liveOrders.at(params).pipe(
+    const live = yield* liveOrders.open(params).pipe(
       Effect.provideService(Shop, {
         ...shop,
         wire: {
@@ -421,7 +421,7 @@ it.live(
         isRetryable: false,
       });
 
-      const live = yield* liveOrders.at(params).pipe(
+      const live = yield* liveOrders.open(params).pipe(
         Effect.provideService(Shop, {
           ...shop,
           wire: {

@@ -5,7 +5,7 @@ packages:
 
 ## Singleton streams omit `params` and bind with `singleton`
 
-A stream whose template has no `:name`, such as `"notes"`, is now a **singleton stream**: its class names exactly one stream. A singleton stream, and every projection, State table, View circuit and `View.live` reader without params, omits `params`. `params: {}` stays legal. A template with a `:name` still requires `params`.
+A stream whose template has no `:name`, such as `"notes"`, is now a **singleton stream**: its class names exactly one stream. A singleton stream, and every projection, State table, View circuit and `View.live` declaration without params, omits `params`. `params: {}` stays legal. A template with a `:name` still requires `params`.
 
 `Streamsy.bytes` and `Streamsy.frontierStream` have no other required option, so a singleton declaration of either needs no options argument: `Streamsy.bytes<Avatar>()("App/Avatar", "avatar")`.
 
@@ -22,7 +22,7 @@ A stream whose template has no `:name`, such as `"notes"`, is now a **singleton 
 | Projection declaration        | `orderTotals.at({})`                                                   | `orderTotals.singleton`                                    |
 | State table                   | `AgentsTable.at({}).sync()`                                            | `AgentsTable.singleton.sync()`                             |
 | View circuit                  | `dayRows.at({})`                                                       | `dayRows.singleton`                                        |
-| `View.live` reader            | `yield* reader.at({})`                                                 | `yield* reader.singleton`                                  |
+| `View.live` reader            | `yield* reader.at({})`                                                 | `yield* reader.open()`                                     |
 | `@streamsy/sync` transaction  | `tx.at(Workspace, {})`                                                 | `tx.at(Workspace)`                                         |
 | Retire a generation           | `Projection.retire(orderTotals, {}, { generation: 1 })`                | `Projection.retire(orderTotals, { generation: 1 })`        |
 | `View.local` definition       | `definition.open(host, {}, { seed })`                                  | `definition.open(host, { seed })`                          |
@@ -46,6 +46,8 @@ class Agents extends Streamsy.state<Agents>()("App/Agents", "agents", {
 const AgentsTable = StateTable.define(Agents);
 const run = Projection.run(AgentsTable.singleton);
 ```
+
+**Breaking change:** a `View.live` declaration opens its reader with `open`, with or without params: `yield* shop.open({ shopId })` in place of `yield* shop.at({ shopId })`, and `yield* reader.open()` when the views have no params. It has no `at` or `singleton`. Each run of `open` starts its own scoped reader with its own follower, so the name says that the call acquires a resource. Circuits and the other declaration kinds keep `at` and `singleton`.
 
 **Breaking change:** a stream template must be a string literal. `Streamsy.json`, `Streamsy.state`, `Streamsy.bytes`, `Streamsy.frontierStream` and the `StreamRoute` constructors reject a template whose type is `string`, because the compiler reads the template to choose between `singleton` and `at` and to check `params`. Write the template inline or declare it `as const`. Unions of literals and template literals with a hole, such as `` `results/g/${generation}` ``, still compile. Use `Streamsy.custom` for a stream id known only at run time.
 

@@ -285,7 +285,7 @@ const remote = RemoteStreams.layer(Streamsy.group(Orders, Customers), {
 
 export const watchGoldOrders = (shopId: string) =>
   Effect.gen(function* () {
-    const live = yield* shopPage.at({ shopId });
+    const live = yield* shopPage.open({ shopId });
     yield* live.caughtUp;
     yield* live.snapshots.pipe(Stream.runForEach(({ rows }) => Effect.log(rows.goldOrders)));
   }).pipe(Effect.scoped, Effect.provide(remote));`,

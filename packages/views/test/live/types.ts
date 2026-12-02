@@ -11,7 +11,7 @@ const declaration = View.live({
   }),
 });
 
-const open = declaration.at({ shop: "typed", minimum: 2 });
+const open = declaration.open({ shop: "typed", minimum: 2 });
 
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 
@@ -51,10 +51,10 @@ export function read({ rows }: Snapshot) {
 void Effect.runPromise(open);
 
 // @ts-expect-error decoded numeric parameter required
-void declaration.at({ shop: "typed", minimum: "2" });
+void declaration.open({ shop: "typed", minimum: "2" });
 
 // @ts-expect-error required parameter
-void declaration.at({ shop: "typed" });
+void declaration.open({ shop: "typed" });
 
 const missingParam = { id: "missing-param", params: {}, views: { orders } };
 

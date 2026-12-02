@@ -35,8 +35,8 @@ it.live("replays independently for two readers with the same parameters", () =>
     yield* createShop;
     const { offset } = yield* putOrder(2);
     const firstScope = yield* Scope.fork(yield* Effect.scope);
-    const first = yield* liveOrders.at(params).pipe(Scope.provide(firstScope));
-    const second = yield* liveOrders.at(params);
+    const first = yield* liveOrders.open(params).pipe(Scope.provide(firstScope));
+    const second = yield* liveOrders.open(params);
 
     yield* first.caughtUp;
     yield* second.caughtUp;
@@ -57,9 +57,9 @@ it.live("builds a fresh memory host even under an ambient memory Views host", ()
   Effect.gen(function* () {
     yield* createShop;
     yield* putOrder(2);
-    const first = yield* liveOrders.at(params);
+    const first = yield* liveOrders.open(params);
     yield* first.caughtUp;
-    const second = yield* liveOrders.at(params);
+    const second = yield* liveOrders.open(params);
     yield* second.caughtUp;
 
     expect(yield* second.snapshot).toEqual(yield* first.snapshot);
@@ -74,7 +74,7 @@ it.live("reads State from an ambient SQL host using private heap state", () =>
     yield* createShop;
     yield* putOrder(2);
 
-    const reader = yield* liveOrders.at(params);
+    const reader = yield* liveOrders.open(params);
     yield* reader.caughtUp;
     expect((yield* reader.snapshot).rows.orders[0]?.total).toBe(2);
   }).pipe(Effect.provide(hostFor(sqlite, Streamsy.group(Shop)))),
@@ -94,7 +94,7 @@ it.live("keeps the last committed rows and offsets when an operator rejects a un
       views: { orders, goldOrders },
     };
 
-    const live = yield* View.live({ ...definition, maxAffectedKeys: 12 }).at(params);
+    const live = yield* View.live({ ...definition, maxAffectedKeys: 12 }).open(params);
     yield* live.caughtUp;
 
     for (const key of ["o2", "o3", "o4"]) {
@@ -116,7 +116,7 @@ it.live("keeps the last committed rows and offsets when an operator rejects a un
     });
     expect(yield* live.snapshot).toBe(initial);
 
-    const replay = yield* View.live(definition).at(params);
+    const replay = yield* View.live(definition).open(params);
     yield* replay.caughtUp;
     const latest = yield* replay.snapshot;
     expect(latest.offsets[Shop.key]).toBe(rejected.offset);
@@ -136,7 +136,7 @@ it.live(
       const exited = yield* Deferred.make<void>();
       const scope = yield* Scope.fork(yield* Effect.scope);
 
-      const live = yield* liveOrders.at(params).pipe(
+      const live = yield* liveOrders.open(params).pipe(
         Scope.provide(scope),
         Effect.provideService(Shop, {
           ...shop,
@@ -168,7 +168,7 @@ it.live(
       expect(yield* Fiber.join(subscription)).toEqual([initial]);
       expect(yield* live.snapshots.pipe(Stream.runCollect)).toEqual([initial]);
 
-      const replay = yield* liveOrders.at(params);
+      const replay = yield* liveOrders.open(params);
       yield* replay.caughtUp;
       expect((yield* replay.snapshot).rows.orders).toHaveLength(1);
     }).pipe(Effect.provide(inputHost)),
@@ -182,7 +182,7 @@ it.live("interrupts the input head read when the reader closes before its first 
     const exited = yield* Deferred.make<void>();
     const scope = yield* Scope.fork(yield* Effect.scope);
 
-    yield* liveOrders.at(params).pipe(
+    yield* liveOrders.open(params).pipe(
       Scope.provide(scope),
       Effect.provideService(Shop, {
         ...shop,
@@ -201,7 +201,7 @@ it.live("interrupts the input head read when the reader closes before its first 
     yield* Scope.close(scope, Exit.void);
     expect(yield* Deferred.isDone(exited)).toBe(true);
 
-    const replay = yield* liveOrders.at(params);
+    const replay = yield* liveOrders.open(params);
     yield* replay.caughtUp;
     expect((yield* replay.snapshot).rows.orders).toEqual([]);
   }).pipe(Effect.provide(inputHost)),
@@ -236,7 +236,7 @@ const catchUpBackoff = Effect.gen(function* () {
   };
 
   const open = (wire = shop.wire) =>
-    liveOrders.at(params).pipe(
+    liveOrders.open(params).pipe(
       Effect.provideService(Shop, {
         ...shop,
         wire: { ...wire, head: () => Effect.fail(offline) },
@@ -298,7 +298,7 @@ it.live("scope close interrupts and joins the catch-up backoff", () =>
     const exit = yield* Fiber.await(ready);
     expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
 
-    const reopened = yield* liveOrders.at(params);
+    const reopened = yield* liveOrders.open(params);
     yield* reopened.caughtUp;
   }).pipe(Effect.provide(inputHost)),
 );
@@ -313,7 +313,7 @@ it.live("captures the startup tail once and catches up before a later write is r
     const release = yield* Deferred.make<void>();
     let heads = 0;
 
-    const live = yield* liveOrders.at(params).pipe(
+    const live = yield* liveOrders.open(params).pipe(
       Effect.provideService(Shop, {
         ...shop,
         wire: {
@@ -359,7 +359,7 @@ it.live("fails snapshots with a terminal startup HEAD fault", () =>
       isRetryable: false,
     });
 
-    const live = yield* liveOrders.at(params).pipe(
+    const live = yield* liveOrders.open(params).pipe(
       Effect.provideService(Shop, {
         ...shop,
         wire: { ...shop.wire, head: () => Deferred.await(failHead).pipe(Effect.andThen(fault)) },
@@ -399,7 +399,7 @@ it.live("fails snapshots when a finite retry schedule for HEAD runs out", () =>
       views: { orders },
       retry: Schedule.recurs(1),
     })
-      .at(params)
+      .open(params)
       .pipe(
         Effect.provideService(Shop, {
           ...shop,
@@ -435,7 +435,7 @@ it.live("interrupts caughtUp when a removed input ends the reader before its sta
     const captured = yield* Deferred.make<void>();
     const letReadRun = yield* Deferred.make<void>();
 
-    const live = yield* liveOrders.at(params).pipe(
+    const live = yield* liveOrders.open(params).pipe(
       Effect.provideService(Shop, {
         ...shop,
         wire: {
@@ -478,7 +478,7 @@ it.live("catches up and ends on an input that closed empty", () =>
     yield* createShop;
     const shop = yield* Shop;
     yield* shop.at(params).append([], { close: true });
-    const live = yield* liveOrders.at(params);
+    const live = yield* liveOrders.open(params);
     yield* live.caughtUp;
     const snapshots = yield* live.snapshots.pipe(Stream.runCollect);
     expect(snapshots.at(-1)).toEqual({

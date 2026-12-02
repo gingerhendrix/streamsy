@@ -59,7 +59,7 @@ export const workspaceMessages = (workspaceId: string, baseUrl: string) =>
     );
 
     return Effect.gen(function* () {
-      const live = yield* workspaceViews.at({ workspaceId });
+      const live = yield* workspaceViews.open({ workspaceId });
 
       yield* live.snapshots.pipe(
         Stream.map(({ rows, offsets, caughtUp }) =>

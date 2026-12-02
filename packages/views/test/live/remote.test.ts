@@ -63,7 +63,7 @@ it.live("follows and catches up with a State stream on a real HTTP server", () =
         id: "remote-state-probe",
         params: Shop.paramCodecs,
         views: { orders },
-      }).at(params);
+      }).open(params);
 
       yield* live.caughtUp;
       expect(yield* live.snapshot).toEqual({
@@ -106,7 +106,7 @@ for (const closed of [false, true])
           id: "remote-empty",
           params: Shop.paramCodecs,
           views: { orders },
-        }).at(params);
+        }).open(params);
 
         yield* live.caughtUp.pipe(Effect.timeout("3 seconds"));
         expect(yield* live.snapshot).toEqual({
@@ -166,10 +166,10 @@ it.live("replays and follows the same remote State from two independent page lay
     const scope = yield* Scope.fork(yield* Effect.scope);
 
     const first = yield* declaration
-      .at(params)
+      .open(params)
       .pipe(Scope.provide(scope), Effect.provideContext(observed));
 
-    const second = yield* declaration.at(params).pipe(Effect.provideContext(secondPage));
+    const second = yield* declaration.open(params).pipe(Effect.provideContext(secondPage));
 
     yield* Effect.all([first.caughtUp, second.caughtUp], { concurrency: "unbounded" });
     expect((yield* first.snapshot).rows.orders).toEqual([order]);
@@ -236,7 +236,7 @@ it.live("recovers from refused HTTP heads and reads, and signals caughtUp once",
         views: { orders },
         retry,
       })
-        .at(params)
+        .open(params)
         .pipe(Scope.provide(scope));
 
       const updates = yield* Queue.unbounded<LiveSnapshot<{ orders: typeof orders }>>();

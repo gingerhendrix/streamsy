@@ -125,7 +125,7 @@ it.skipIf(!logicalUrl)(
 
           if (status.state === "failed") throw new Error(Option.getOrThrow(status.failure).message);
 
-          const live = yield* reader.singleton;
+          const live = yield* reader.open();
           yield* live.caughtUp;
 
           const counts = live.snapshot.pipe(

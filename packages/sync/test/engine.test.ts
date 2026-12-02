@@ -131,7 +131,7 @@ const setup = (workspaceId: string) =>
       },
     });
 
-    const baseline = yield* workspaceViews.at({ workspaceId });
+    const baseline = yield* workspaceViews.open({ workspaceId });
     const first = yield* source.until((c) => reachedIn(c.frontier, seeded.token));
 
     /** Another client, or the API appending our write when `txid` is ours. Returns once the frontier passes the event. */

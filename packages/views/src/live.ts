@@ -53,18 +53,23 @@ type Reader<V extends Views> = Effect.Effect<
   Scope.Scope | InputServices<V>
 >;
 
+/** The arguments of `open`: none without params, the params otherwise. */
+type OpenArgs<C extends StreamRoute.ParamCodecs> = [keyof C] extends [never]
+  ? []
+  : [params: StreamRoute.Params<C>];
+
 /**
- * The readers of `View.live`. Without params, `singleton` is the reader. With params,
- * `at(params)` gives the reader for those params.
+ * The views of `View.live`. Call `open()`, or `open(params)` when the views have params, to get
+ * a reader.
  */
-export type LiveReaders<C extends StreamRoute.ParamCodecs, V extends Views> = [keyof C] extends [
-  never,
-]
-  ? {
-      /** The reader of these views. One cached Effect: each run opens its own reader. */
-      readonly singleton: Reader<V>;
-    }
-  : { readonly at: (params: StreamRoute.Params<C>) => Reader<V> };
+export interface LiveReaders<C extends StreamRoute.ParamCodecs, V extends Views> {
+  /**
+   * Open a reader. Each run of the returned Effect starts its own scoped reader: a new follower
+   * with its own copy of the view state, which stops when the scope closes. Two runs do not
+   * share a reader.
+   */
+  readonly open: (...args: OpenArgs<C>) => Reader<V>;
+}
 
 /** The rows of every view and the input offsets committed with them. */
 export interface LiveSnapshot<V extends Views> {
@@ -95,7 +100,10 @@ type LiveDefinition<C extends StreamRoute.ParamCodecs, V extends Views> = {
 
 const memoryHost = MemoryStorage.layer(Streamsy.group());
 
-/** Run views in a scoped follower. Open the reader outside any transaction. */
+/**
+ * Declare views that run in a scoped follower. Each run of `open` starts its own reader. Open the
+ * reader outside any transaction.
+ */
 export function live<C extends StreamRoute.ParamCodecs = {}, const V extends Views = Views>(
   definition: LiveDefinition<C, V>,
 ): LiveReaders<C, V> {
@@ -137,7 +145,7 @@ export function live<C extends StreamRoute.ParamCodecs = {}, const V extends Vie
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Restore the checked input map at the Projection boundary.
   const checkedInputs = inputs as ProjectionInputs;
 
-  const at = (values: StreamRoute.Params<C>): Reader<V> =>
+  const openAt = (values: StreamRoute.Params<C>): Reader<V> =>
     Effect.gen(function* () {
       const host = yield* Layer.build(Layer.fresh(memoryHost));
       const owner = Context.get(host, StorageOwner);
@@ -220,14 +228,10 @@ export function live<C extends StreamRoute.ParamCodecs = {}, const V extends Vie
       };
     });
 
-  const readers = Record.isEmptyRecord(params)
-    ? // SAFETY: a codec record that names no param decodes to the empty record.
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: the params of an empty codec record are `{}`.
-      { singleton: at({} as StreamRoute.Params<C>) }
-    : { at };
-
-  // SAFETY: `readers` holds `singleton` exactly when the codec record names no param, which is
-  // the case `LiveReaders` selects from the same record.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The conditional readers follow the codec record, as stated above.
-  return readers as LiveReaders<C, V>;
+  return {
+    // SAFETY: `OpenArgs` gives no argument exactly when the codec record names no param, and the
+    // params of an empty codec record are `{}`.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: an omitted argument is the empty params record, as stated above.
+    open: (...args: OpenArgs<C>) => openAt((args[0] ?? {}) as StreamRoute.Params<C>),
+  };
 }
