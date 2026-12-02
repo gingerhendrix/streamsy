@@ -325,6 +325,10 @@ export const movedSectionEntries: ReadonlyArray<readonly [string, string]> = [
   ["projections/run#one-writer", "projections/checkpoints#one-writer"],
   ["projections/define#next", "projections/define#next-steps"],
   ["projections/state#serve-a-value", "projections/state#read"],
+  ["projections/commits#workflow-comparison", "projections/commits#what-a-commit-does"],
+  ["projections/outputs#producer-positions", "projections/commits#producer"],
+  ["projections/outputs#transaction-outputs", "projections/commits#transaction"],
+  ["projections/outputs#serve-outputs", "projections/outputs#next-steps"],
 ];
 
 export const movedSections = uniqueMap("movedSections", movedSectionEntries);
