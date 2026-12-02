@@ -323,6 +323,8 @@ export const movedSectionEntries: ReadonlyArray<readonly [string, string]> = [
     "projections/registry#registry-on-a-durable-object",
   ],
   ["projections/run#one-writer", "projections/checkpoints#one-writer"],
+  ["projections/define#next", "projections/define#next-steps"],
+  ["projections/state#serve-a-value", "projections/state#read"],
 ];
 
 export const movedSections = uniqueMap("movedSections", movedSectionEntries);

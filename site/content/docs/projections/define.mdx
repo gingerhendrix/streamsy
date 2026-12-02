@@ -1,11 +1,13 @@
 ---
 title: Define a projection
-description: Declare the inputs, outputs, parameters, and handler of a projection, then bind its parameters.
+description: Declare a projection's inputs, outputs, parameters, Commit, and handler, then bind parameters to run it.
 ---
 
-A projection declaration names the inputs, the outputs, the parameters, the Commit, and the handler of a projection. For the full signatures, see [Constructors](/docs/reference/projection/constructors) and [`Declaration`](/docs/reference/projection/declarations#declaration).
+A projection declaration describes what streams to read, how to transform each unit, and which Commit persists the result. Declarations are pure values that read and write nothing until you bind their parameters and hand the binding to a runner. For full type signatures, read [Constructors](/docs/reference/projection/constructors) and [`Declaration`](/docs/reference/projection/declarations#declaration).
 
 ## Declare
+
+Every constructor (`fold`, `emit`, `mapAccum`, `mapAccumBatch`, `process`) takes a configuration object and returns a `Declaration`:
 
 ```ts include define-order-totals
 // @filename: streams.ts
@@ -25,43 +27,34 @@ export const orderTotals = Projection.emit({
 export const orderTotalsProjection = orderTotals.singleton;
 ```
 
-A declaration is inert. It reads and writes nothing. `orderTotals.singleton` is the bound projection of a declaration without params, one cached object. A declaration with params binds them with `at(params)` and has no `singleton`. A runner takes the bound projection. See [Run a projection](/docs/projections/run).
+A parameterless declaration exposes `.singleton`, a cached bound projection ready for [`Projection.run`](/docs/projections/run) or `Projection.follow`. A declaration with `params` binds parameters with `.at(params)` instead and has no `.singleton`.
 
-| Field        | Value                                                                                                                                                                                                                                                                                                                                                                                             |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`         | The projection name. It is part of the checkpoint record key                                                                                                                                                                                                                                                                                                                                      |
-| `generation` | A whole number, default 1. It is part of the record key and is the producer epoch of the outputs. See [Checkpoints and generations](/docs/projections/checkpoints)                                                                                                                                                                                                                                |
-| `params`     | The parameter codecs, keyed by parameter name. Omit for none. See [Parameters and binding](#parameters-and-binding)                                                                                                                                                                                                                                                                               |
-| `inputs`     | A record of stream classes or fixed addresses. See [Inputs](#inputs)                                                                                                                                                                                                                                                                                                                              |
-| `outputs`    | Required for `emit`, `mapAccum`, and `mapAccumBatch`; optional for transactional `process`. JSON or State stream classes or fixed addresses. See [Output streams](/docs/projections/outputs)                                                                                                                                                                                                      |
-| `state`      | Required for `fold`, `mapAccum`, and `mapAccumBatch`. `{ schema, initial }`. See [Values](/docs/projections/state)                                                                                                                                                                                                                                                                                |
-| `commit`     | The Commit. Optional for `fold`, where the default is `Commit.checkpoint`. Required for `process`, `emit`, `mapAccum`, and `mapAccumBatch`. See [Commits](/docs/projections/commits)                                                                                                                                                                                                              |
-| `frontier`   | Optional. Pass a frontier stream class to publish committed input offsets with `Commit.transaction` or `Commit.producer`, or pass `true` on `emit`, `mapAccum`, and `mapAccumBatch` to write reflected source offsets to a fixed State output's `Streamsy.frontier` collection. See [Publish a frontier](/docs/projections/frontier) and [Frontier rows](/docs/projections/outputs#frontier-rows) |
-| `prepare`    | Optional, for `process` with `Commit.transaction`. See [Tables and effects](/docs/projections/process)                                                                                                                                                                                                                                                                                            |
-| The handler  | A field named after the constructor, such as `emit` above. See [Handler](#handler)                                                                                                                                                                                                                                                                                                                |
+| Field        | Purpose                                                                                                                                                                                                                                                                          |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`         | Projection name, stored as part of the checkpoint key                                                                                                                                                                                                                            |
+| `generation` | Whole number (default `1`), part of the checkpoint key and producer epoch ([Checkpoints and generations](/docs/projections/checkpoints))                                                                                                                                         |
+| `params`     | Parameter codecs keyed by name, omitted for singleton projections ([Parameters and binding](#parameters-and-binding))                                                                                                                                                            |
+| `inputs`     | Record of input stream classes or fixed addresses ([Inputs](#inputs))                                                                                                                                                                                                            |
+| `outputs`    | Required for `emit`, `mapAccum`, and `mapAccumBatch`, optional for transactional `process` ([Output streams](/docs/projections/outputs))                                                                                                                                         |
+| `state`      | Required for `fold`, `mapAccum`, and `mapAccumBatch`: `{ schema, initial }` ([Values](/docs/projections/state))                                                                                                                                                                  |
+| `commit`     | Persistence strategy, optional for `fold` (defaults to `Commit.checkpoint`) and required elsewhere ([Commits](/docs/projections/commits))                                                                                                                                        |
+| `frontier`   | Optional. Pass a frontier stream class to publish committed input offsets with `Commit.transaction` or `Commit.producer`, or `true` on `emit`, `mapAccum`, and `mapAccumBatch` to write frontier rows to a fixed State output ([Publish a frontier](/docs/projections/frontier)) |
+| `prepare`    | Optional pre-transaction hook for `process` with `Commit.transaction` ([Prepare](/docs/projections/process#prepare))                                                                                                                                                             |
+| Handler      | Field matching the constructor name (`fold`, `emit`, `mapAccum`, `mapAccumBatch`, or `process`) ([Handler](#handler))                                                                                                                                                            |
 
-`Projection.frontier` takes `input` and `output` in place of `inputs`, `outputs`, `commit`, and a handler. See [Frontier streams](/docs/streams/frontier#write-rows).
-
-A declaration that the compiler accepts can still throw a `RangeError`:
-
-- An unsupported commit throws `prepare requires Commit.transaction` when the definition declares `prepare`.
-- Setting `frontier: true` throws when no fixed State output declares a `Streamsy.frontier` collection, when an output declares more than one, or when a routed output declares one.
-- `at` throws when a parameter value does not encode with its codec.
-- `at` throws when two outputs name the same stream, when an output names an input stream, or when an output is not a JSON or State stream.
+`Projection.frontier` is a dedicated shorthand taking `input` and `output` instead of `inputs`, `outputs`, `commit`, and a handler ([Publish a frontier](/docs/projections/frontier#projectionfrontier)).
 
 ## Inputs
 
-The examples name a single input `input`: `inputs: { input: Orders }`. An entry handler then reads `entry.item`, and a batch handler reads `batch.input.items`.
+Name each input in the `inputs` record. For a single input (`inputs: { input: Orders }`), an entry handler reads `entry.item` and a batch handler reads `batch.input.items`. With multiple inputs (`inputs: { orders: Orders, refunds: Refunds }`), `entry.input` identifies which input produced the entry, and `batch` contains one slice per name.
 
-With more inputs, give each one a name, for example `inputs: { orders: Orders, refunds: Refunds }`. `entry.input` is the name of the input that an entry came from, and a batch has one slice for each name.
+Declaration order matters: each pass reads inputs in record order, and entries arrive in declaration order first and stream order within each input. Cross-input append order is not preserved.
 
-The order of the record is the declaration order. A pass reads the inputs in declaration order, and the entries of a unit come in declaration order, then in stream order within each input. Append order across two inputs is not kept.
-
-An input is a stream class, such as `Orders`, or a fixed address. `at` binds a stream class with the projection parameters, and leaves a fixed address as it is.
-
-The checkpoint record stores the name, stream id, and content type of each input. A change to any of them makes the next pass fail with `IdentityMismatch`. See [Checkpoints and generations](/docs/projections/checkpoints).
+An input can be a stream class or a fixed stream address. Binding with `at(params)` binds every stream class using the projection parameters while leaving fixed addresses untouched. Each checkpoint stores the name, stream ID, and content type of every input, so changing any of them fails the next pass with `IdentityMismatch` until you declare a new generation ([Checkpoints and generations](/docs/projections/checkpoints)).
 
 ## Parameters and binding
+
+Parameterized projections run independent bindings for each parameter combination, such as one projection instance per workspace:
 
 ```ts
 // @filename: streams.ts
@@ -96,51 +89,45 @@ const bound = workspaceTotals.at({ workspaceId: "ws-42" });
 const params = workspaceTotals.parse("facts/ws-42");
 ```
 
-`at(params)` encodes each parameter with its codec and binds every stream class of the declaration with the parameters that the stream class declares. `bound` reads `facts/ws-42` and writes `totals/ws-42`.
+`workspaceTotals.at({ workspaceId: "ws-42" })` encodes each parameter with its codec and binds `Facts` to `facts/ws-42` and `Totals` to `totals/ws-42`.
 
-Parameter rules:
+- **Subset rule:** Every input and output stream class must declare a subset of the projection's parameter names with matching types (checked at compile time). A stream class declaring fewer parameters is shared across bindings with matching values, and a parameterless stream class is shared across all bindings.
+- **Parsing stream IDs:** `declaration.parse(streamId)` tests input stream classes in declaration order (skipping fixed addresses) and returns `Option.some` of the first matching decoded params or `Option.none()`.
+- **Manual vs attached binding:** `pass`, `run`, and `follow` take one bound projection and keep no binding registry of their own. [`Projection.attach`](/docs/projections/attach) takes the declaration itself and uses `parse` on incoming commits, so every input of an attached declaration must declare all projection parameters.
 
-- Each input and output stream class declares a subset of the projection parameter names, with the same types. The compiler checks this.
-- A stream class that declares fewer parameters is shared by every binding with the same values for those parameters. A stream class with no parameters is shared by every binding.
-- `parse(id)` tries the input stream classes in declaration order and skips fixed addresses. It returns `Option.some` with the decoded parameters of the first stream class that matches the id, or `Option.none()`. A shared input gives only the parameters that it declares.
-- `Projection.pass`, `Projection.run`, and `Projection.follow` take one bound projection. The package keeps no list of bindings for them, so bind and trigger each one.
-- `Projection.attach` takes the declaration. It binds the stream id of each local commit to an input with `parse`, so each input must declare every projection parameter. See [Run a projection](/docs/projections/run).
-
-To keep a set of bindings that changes, keep a registry stream of parameter records. A projection over that stream can start and stop the triggers. See [Triggers](/docs/projections/run#triggers).
+To manage a dynamic set of bindings without `Projection.attach`, store parameter records in a registry stream and run a projection over it to start and stop triggers ([Triggers](/docs/projections/run#triggers)).
 
 ## Handler
 
-Each constructor takes its handler in a field with the name of the constructor.
+Each constructor invokes its handler either once per entry or once per unit:
 
-| Constructor     | Handler                             | Runs                | Returns                           |
-| --------------- | ----------------------------------- | ------------------- | --------------------------------- |
-| `fold`          | `fold(state, entry, unit)`          | Once for each entry | The next value                    |
-| `emit`          | `emit(entry, unit)`                 | Once for each entry | The output items, keyed by output |
-| `mapAccum`      | `mapAccum(state, entry, unit)`      | Once for each entry | `[value, outputs]`                |
-| `mapAccumBatch` | `mapAccumBatch(state, batch, unit)` | Once for each unit  | `[value, outputs]`                |
-| `process`       | `process(batch, unit, context)`     | Once for each unit  | An Effect of `void` or `WakeAt`   |
+| Constructor     | Handler signature                   | Invocation     | Return value                   |
+| --------------- | ----------------------------------- | -------------- | ------------------------------ |
+| `fold`          | `fold(state, entry, unit)`          | Once per entry | Next state value               |
+| `emit`          | `emit(entry, unit)`                 | Once per entry | Output items keyed by route    |
+| `mapAccum`      | `mapAccum(state, entry, unit)`      | Once per entry | `[nextState, outputs]`         |
+| `mapAccumBatch` | `mapAccumBatch(state, batch, unit)` | Once per unit  | `[nextState, outputs]`         |
+| `process`       | `process(batch, unit, context)`     | Once per unit  | `Effect` of `void` or `WakeAt` |
 
-`process` must return an Effect. The other handlers return the result, or an Effect of it. An entry handler runs over the entries of the unit in order, and each call gets the value that the call before it returned.
+`process` must return an `Effect`. The other handlers can return a plain value or an `Effect`. Entry handlers run sequentially in unit order, threading the returned state from each call into the next.
 
-| Argument  | Contents                                                                                                                                                           |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `entry`   | `{ input, item, index }`. `input` is the input name, `item` is the decoded item, and `index` is the position of the entry in the whole unit                        |
-| `batch`   | One slice for each input, with `from`, `items`, optional `offsets`, `nextOffset`, `upToDate`, and `closed`. A slice of an input that is gone also has `gone: true` |
-| `unit`    | `projectionId`, `generation`, `params`, `ranges`, `due`, and `key`                                                                                                 |
-| `state`   | The current value. The first call of a unit gets the stored value, or `initial` when no value is stored                                                            |
-| `context` | `{ prepared, attempt }`: the prepared result and run attempt. With `outputs`, also the bound output addresses. See [Tables and effects](/docs/projections/process) |
+| Argument  | Contents                                                                                                                                           |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `entry`   | `{ input, item, index, offset? }`: input name, decoded item, unit-wide index, and local storage offset when available                              |
+| `batch`   | Record of slices keyed by input name, each containing `from`, `items`, optional `offsets`, `nextOffset`, `upToDate`, `closed`, and optional `gone` |
+| `unit`    | `{ projectionId, generation, params, ranges, due, key }`                                                                                           |
+| `state`   | Current stored value, or `initial` before the first unit                                                                                           |
+| `context` | `{ prepared, attempt, outputs? }` on `process` handlers ([Tables and effects](/docs/projections/process))                                          |
 
-For local inputs, `batch.input.offsets[i]` and `entry.offset` are the storage offset of the corresponding decoded item. A read from `entry.offset` resumes after that entry. `nextOffset` can advance past the last decoded item when a State page ends with skipped changes. HTTP supplies page boundaries only, so reads with stored messages leave `offsets` undefined and omit `entry.offset`.
+For local inputs, `batch.input.offsets[i]` and `entry.offset` record the exact storage offset of each decoded item, so reading from `entry.offset` resumes right after it. `nextOffset` can advance past the last decoded item when a State page ends with skipped changes. HTTP reads return page boundaries only and omit per-item offsets.
 
-`unit.params` holds the decoded parameter values. `unit.ranges` has a `{ from, nextOffset }` range for each input that advanced (even when all messages on a non-strict State page were skipped), closed, or is gone in this unit. Inputs with nothing new have no range.
+`unit.ranges` contains `{ from, nextOffset }` for every input that advanced (even if all changes on a non-strict State page were skipped), closed, or went missing in this unit. `unit.key` hashes `projectionId`, `generation`, encoded `params`, `ranges`, and any recorded `due` time. Pinned Commits (`Commit.producer`, `Commit.atLeastOnce`) replay the exact same ranges and keep `unit.key` stable across retries, while `Commit.transaction` re-reads inputs and may produce a new `unit.key` if new items arrived ([Commits](/docs/projections/commits)).
 
-`unit.key` is a string built from the projection id, the generation, the parameters, the ranges, and the recorded due time when present. A unit with the same ranges and due time has the same key. `Commit.producer` and `Commit.atLeastOnce` retry a unit with its saved ranges, so a retry keeps the key. A `Commit.transaction` retry reads the inputs again, so a longer range gives a new key. See [Commits](/docs/projections/commits).
-
-When the handler fails, the runner fails with the error of the handler, and the Commit saves no offsets. The next pass reads the same items again.
-
-The host provides the services that the handler needs. A SQL handler under `Commit.transaction` reads the storage owner’s `SqlClient` from context. A runner needs the handler services, the services of the Commit, and the services of each input and output stream.
+If a handler fails, the runner fails with the handler's error without advancing offsets, and the next pass retries the same items. The host provides any services the handler requires (a SQL handler under `Commit.transaction` reads the storage owner's `SqlClient` from context).
 
 ### Helpers
+
+Three helpers simplify common batch and checkpoint tasks:
 
 ```ts
 // @filename: streams.ts
@@ -165,14 +152,25 @@ const token = Effect.gen(function* () {
 });
 ```
 
-| Helper                    | Does                                                                                                                                |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `Projection.items(batch)` | Returns the entries of a batch as `{ input, item, index }`, in declaration order, then in stream order within each input            |
-| `Projection.each(handle)` | Makes a `process` handler that runs `handle(entry, unit)` for each entry, one at a time and in order. It stops at the first failure |
-| `Projection.key(bound)`   | Returns `{ id, generation, params }` of a bound projection, with the encoded parameters. `CheckpointStore` takes it as the key      |
+| Helper                    | Purpose                                                                                                                  |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `Projection.items(batch)` | Flattens a batch into `{ input, item, index, offset? }` entries in declaration order, then stream order                  |
+| `Projection.each(handle)` | Adapts a per-entry Effect into a sequential `process` handler that stops at the first failure                            |
+| `Projection.key(bound)`   | Builds `{ id, generation, params }` with encoded params for `CheckpointStore` lookups or logs (distinct from `unit.key`) |
 
-Use `Projection.key` to load or remove the checkpoint record of a binding, or to name the binding in logs. It is not `unit.key`. See [`Projection.key`](/docs/reference/projection/runners#projectionkey) and [`Unit`](/docs/reference/projection/units#unit).
+Read [`Projection.key`](/docs/reference/projection/runners#projectionkey) and [`Unit`](/docs/reference/projection/units#unit) for complete types.
 
-## Next
+## Validation rules
 
-[Run a projection](/docs/projections/run), and choose a Commit on [Commits](/docs/projections/commits).
+Even when a declaration type-checks, runtime checks throw a `RangeError` for invalid wiring:
+
+- Declaring `prepare` with any Commit other than `Commit.transaction` (or a compensation wrapper around it) throws `prepare requires Commit.transaction`.
+- Setting `frontier: true` throws when no fixed State output declares a `Streamsy.frontier` collection, when an output declares more than one, or when a routed output declares one.
+- Calling `at(params)` throws if a parameter fails to encode, if two outputs resolve to the same stream, if an output resolves to an input stream, or if an output is neither a JSON nor a State stream.
+
+## Next steps
+
+- [Run a projection](/docs/projections/run): Execute units with `pass`, `run`, and `follow`.
+- [Attach a projection](/docs/projections/attach): Wire background execution on local commits and trigger streams.
+- [Commits](/docs/projections/commits): Choose between `checkpoint`, `transaction`, `producer`, and `atLeastOnce`.
+- [Values](/docs/projections/state): Fold small values into checkpoint state and make conditional appends with `Projection.decide`.
