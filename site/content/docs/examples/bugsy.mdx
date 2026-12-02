@@ -241,7 +241,7 @@ In `server/host.ts`, `applicationLayer` prepares the schema, creates the five in
         yield* Projection.follow(outputs).pipe(watchEnded(Projection.key(outputs)));
 ```
 
-Startup `run` finishes before its watcher starts so each workspace key has only one writer, and `startupFailed` / `watchEnded` log failures with the projection key instead of stopping other workspaces. See [Running projections](/docs/projections/run) and [One writer](/docs/projections/run#one-writer).
+Startup `run` finishes before its watcher starts so each workspace key has only one writer, and `startupFailed` / `watchEnded` log failures with the projection key instead of stopping other workspaces. See [Running projections](/docs/projections/run) and [One writer](/docs/projections/checkpoints#one-writer).
 
 ### Serving outputs, ETag summaries, and clean shutdown
 

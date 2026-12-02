@@ -189,7 +189,7 @@ export const host = Layer.mergeAll(
 ).pipe(Layer.provideMerge(migrate), Layer.provideMerge(storage));
 ```
 
-Follow the [one-writer rule](/docs/projections/checkpoints#one-writer): do not call `Projection.run` or `Projection.follow` on a binding that is already attached. Use `registry.awaitOffset` for read-your-writes; see [Observe attached runners](/docs/projections/run#observe-attached-runners).
+Follow the [one-writer rule](/docs/projections/checkpoints#one-writer): do not call `Projection.run` or `Projection.follow` on a binding that is already attached. Use `registry.awaitOffset` for read-your-writes; see [Observe attached runners](/docs/projections/registry#observe-attached-runners).
 
 ### Transaction context
 

@@ -62,7 +62,7 @@ Each unit of the binding appends one upsert of the row for its source, with the 
 
 The binding creates a missing frontier stream when the frontier stream is on the same storage owner as its checkpoints. A frontier stream on another owner must exist before the first append, so that owner creates it when it starts. Otherwise the pass fails with a `ProjectionFault` in phase `pin` with reason `OutputRejected`.
 
-To run the binding after each local commit to a source, use `Projection.attach(filesFrontier)` on Bun or Node. See [Attach](/docs/projections/run#attach). On a Cloudflare Durable Object, use `ProjectionWakeup.attach(filesFrontier)`. See [Projections on Cloudflare](/docs/servers/cloudflare/alarms#projections).
+To run the binding after each local commit to a source, use `Projection.attach(filesFrontier)` on Bun or Node. See [Attach](/docs/projections/attach). On a Cloudflare Durable Object, use `ProjectionWakeup.attach(filesFrontier)`. See [Projections on Cloudflare](/docs/servers/cloudflare/alarms#projections).
 
 ## Consume
 

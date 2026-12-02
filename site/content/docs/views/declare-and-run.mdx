@@ -106,7 +106,7 @@ Run a circuit using the standard `@streamsy/projection` runners:
 - **Long-lived process host:** `Projection.attach(circuit, { durable: true })` automatically triggers bindings when local input streams commit.
 - **Cloudflare Durable Object:** `ProjectionWakeup.attach(circuit)` drives bindings inside Durable Object alarm turns.
 
-Follow the [one-writer rule](/docs/projections/checkpoints#one-writer): never call `Projection.run` or `Projection.follow` on a binding that is already attached. For read-your-writes against an attached circuit, wait with `registry.awaitOffset` ([Observe attached runners](/docs/projections/run#observe-attached-runners)).
+Follow the [one-writer rule](/docs/projections/checkpoints#one-writer): never call `Projection.run` or `Projection.follow` on a binding that is already attached. For read-your-writes against an attached circuit, wait with `registry.awaitOffset` ([Observe attached runners](/docs/projections/registry#observe-attached-runners)).
 
 In the first unit of a binding, the circuit uses `Commit.transaction` to create each non-routed generation output and verify that it starts empty and open. Every declared output must live on the host's `StorageOwner`, which also holds the checkpoint. An output on another owner is a defect: `Projection.attach` dies at layer build, and a direct `Projection.run` dies in the call. Input streams do not need an input `StateTable`.
 

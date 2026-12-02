@@ -314,6 +314,15 @@ export const movedSectionEntries: ReadonlyArray<readonly [string, string]> = [
     "reference/core/stream-address#streamaddresscollectionsencodingservices",
     "reference/core/durable-state#durablestatecollectionsencodingservices",
   ],
+  // projections/run split into run, attach, and registry
+  ["projections/run#attach", "projections/attach#attach-to-local-commits"],
+  ["projections/run#trigger-streams", "projections/attach#trigger-streams"],
+  ["projections/run#observe-attached-runners", "projections/registry#observe-attached-runners"],
+  [
+    "projections/run#registry-on-a-durable-object",
+    "projections/registry#registry-on-a-durable-object",
+  ],
+  ["projections/run#one-writer", "projections/checkpoints#one-writer"],
 ];
 
 export const movedSections = uniqueMap("movedSections", movedSectionEntries);

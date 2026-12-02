@@ -1,0 +1,146 @@
+---
+title: Observe and control attached runners
+description: Inspect runner health, stream binding events, schedule or retry bindings, rescan triggers, and wait for offsets with Projection.Registry.
+---
+
+`Projection.Registry` is an optional service for inspecting and controlling every attached projection runner on one `StorageOwner`. `Projection.attach` and `ProjectionWakeup.attach` always register themselves on their owner when built and unregister when their scope closes, so attachments work with or without `Projection.Registry.layer`.
+
+## Observe attached runners
+
+Provide `Projection.Registry.layer` anywhere in the Layer graph over the same `StorageOwner`: beside, above, or below your attach Layers. Building it twice returns two views of the same runners. A process with two storage owners has two separate registries. Attaching a projection ID that is already registered on the same owner dies at Layer build with an error naming the ID.
+
+```ts
+// @filename: streams.ts
+export * from "./shop-streams.ts";
+// @filename: order-totals.ts
+import { Commit, Projection } from "@streamsy/projection";
+import { Orders, OrderTotals } from "./streams.ts";
+
+export const orderTotals = Projection.emit({
+  id: "order-totals",
+  inputs: { input: Orders },
+  outputs: { totals: OrderTotals },
+  commit: Commit.producer,
+  emit: ({ item }) => ({ totals: [{ orderId: item.orderId, total: item.amount }] }),
+});
+// @filename: index.ts
+// ---cut---
+import { Array, Effect, Layer, Stream } from "effect";
+import { MemoryStorage } from "@streamsy/core";
+import { CheckpointStore, Projection, RunnerEvent } from "@streamsy/projection";
+import { orderTotals } from "./order-totals.ts";
+import { shop } from "./streams.ts";
+
+const host = CheckpointStore.layer.pipe(Layer.provideMerge(MemoryStorage.layer(shop)));
+const app = Layer.mergeAll(
+  Projection.attach(orderTotals, { durable: true }),
+  Projection.Registry.layer,
+).pipe(Layer.provideMerge(host));
+
+const drained = Effect.gen(function* () {
+  const registry = yield* Projection.Registry;
+  return yield* registry.changes.pipe(
+    Stream.filter(
+      Array.every(
+        (runner) =>
+          runner.active === 0 &&
+          runner.queued === 0 &&
+          runner.marks.fresh === 0 &&
+          runner.marks.retryDue === 0,
+      ),
+    ),
+    Stream.runHead,
+    Effect.timeout("60 seconds"),
+  );
+});
+
+// Operations routes can retry by projection ID without importing the declaration.
+const retryRoute = (projectionId: string) =>
+  Effect.gen(function* () {
+    const registry = yield* Projection.Registry;
+    return yield* registry.retry(projectionId);
+  });
+
+const requestTotals = Effect.gen(function* () {
+  const registry = yield* Projection.Registry;
+  yield* registry.schedule(orderTotals.singleton);
+  const retried = yield* registry.retry(orderTotals);
+  const bindingRetried = yield* registry.retry(orderTotals.singleton);
+  return { retried, bindingRetried };
+});
+
+const awaitTotals = (receipt: { readonly offset: string }) =>
+  Effect.gen(function* () {
+    const registry = yield* Projection.Registry;
+    yield* registry
+      .awaitOffset(orderTotals.singleton, "input", receipt.offset)
+      .pipe(Effect.timeout("10 seconds"));
+  });
+
+const observeTotals = Effect.gen(function* () {
+  const registry = yield* Projection.Registry;
+  return yield* registry.events.pipe(
+    Stream.filter(Projection.Registry.isFor(orderTotals.singleton)),
+    Stream.filter(RunnerEvent.$is("Ran")),
+    Stream.runForEach((event) => Effect.log("frontier offsets", event.offsets)),
+  );
+});
+```
+
+Run startup checks such as `drained` inside the application scope after the attach Layers finish building.
+
+## Status and health checks
+
+`registry.status` returns a `ReadonlyArray<RunnerStatus>` snapshot and fails with `StorageFault` if a mark summary cannot be read. `registry.changes` emits an initial snapshot, then a fresh snapshot after every pass, registration, removal, or retry transition. If a read fails, `changes` logs and skips that snapshot while keeping the stream open (its error type is `never`).
+
+Reading status does not consume pending commits. With no `changes` subscribers, passes perform no status queries. Slow `changes` consumers coalesce notifications to at most one pending update, so stop the stream once your wait finishes.
+
+Each `RunnerStatus` reports:
+
+- **Runner state:** `id`, `active` (bindings running now), `queued` (bindings queued in memory), `lastPassAt` (`None` before the first pass), `state` (`"running"`, `"retrying"`, or `"failed"`), `failures` (consecutive failed passes, cleared on success), `retryAt` (present only while `"retrying"`), `failure` (last pass failure), `stopped` (stopped binding count), and `triggers` (each trigger stream with its optional failure).
+- **Failure details:** `RunnerFailure` contains `at` (epoch ms), `isRetryable`, `reason: Option<ProjectionFault["reason"]>` (absent for handler errors and defects), and `message` (capped at 1,000 characters).
+- **Mark summary:** Five disjoint counts in both durability modes: `fresh` (no failed attempts or recorded wake), `sleeping` (recorded wake, no failed attempts), `retryDue` (failed attempts, due now), `backingOff` (failed attempts, due later), and `stopped` (explicitly stopped). `nextDueAt` is the earliest due time across non-stopped marks, including sleeping timers, or `None`.
+
+A failed binding backs off or stops its own mark without failing the pass, so inspect `marks` alongside `state`. The `drained` filter above allows backing-off or stopped bindings, stopped triggers, and failed passes. For a strict health check, also require `marks.backingOff === 0`, `marks.stopped === 0`, zero trigger failures, and `state !== "failed"`. An empty registry also passes `Array.every`, so verify that expected runners are registered on the same `StorageOwner`.
+
+## Schedule, retry, failed, and rescan
+
+Every control method resolves the runner by projection ID and fails with `NotAttached` if that ID is not registered on the owner. Storage errors report as `StorageFault`.
+
+- **`registry.schedule(binding | bindings)`:** Queues work, overrides any backoff or stop for the next pass, and wakes the runner once before processing finishes. Arrays must target a single projection ID (mixed IDs die with `RangeError`), empty arrays do nothing, and duplicate encoded params coalesce. Every binding is decoded before any mark is written, failing with `InvalidBinding { projection, params }` if params do not round-trip (including missing or extra keys). Durable runners write marks in chunks of 100, and repeating after a partial `StorageFault` is safe.
+- **`registry.retry(target)`:** Pass a projection ID or declaration to make all failed and stopped bindings due and resume stopped trigger streams, or pass a binding to target only that binding. Returns the count of changed binding marks (resuming triggers or a failed pass does not add to the count, and repeating before marks run returns `0`). Excludes sleeping timers and bindings that only hit `limit`. Preserves attempt counts, stored failures, and sequence numbers while clearing stops and setting due times to zero. Invalid binding params select nothing and return `0`.
+- **`registry.failed(target, { limit })`:** Lists failed bindings (stopped first, then by deadline) for a projection ID, declaration, or binding. `limit` defaults to `100` and must be an integer from `1` to `1,000`. Each entry includes encoded `params`, `attempts`, `dueAt` (`None` while stopped), `stopped`, `exhausted`, and the optional stored `failure`. Durable failures survive restarts and stay readable until the binding catches up or is dropped.
+- **`registry.rescan(target, trigger)`:** Resets one trigger stream's saved cursor to `ZERO_OFFSET`, clears that trigger's stop, and wakes the runner. `target` is a projection ID or declaration, and `trigger` is its frontier stream class or stream ID from `status.triggers` (unknown triggers die with `RangeError`). Cursor resets commit in both durability modes, and a concurrent read finishes before the reset applies.
+
+`schedule`, `retry`, and `rescan` end the runner's current wait and start one pass immediately. They preserve the pass retry schedule, so after exhaustion each request permits one pass and another failure returns directly to `"failed"` without automatic delay.
+
+## Events and awaitOffset
+
+`registry.events` is a `Stream<RunnerEvent>` combining binding events across all registered runners on the owner. Every event carries `projection` (declaration ID) and `params` (encoded record). Filter by binding with `Projection.Registry.isFor(binding)` and narrow cases with `RunnerEvent.$is` or `RunnerEvent.$match`:
+
+- **`Ran`:** Emitted after every binding run that returns, including zero-unit or `limit-reached` runs. Carries `status`, `units`, `offsets` keyed by input name, and `wakeAt: Option<number>`.
+- **`Failed`:** Emitted immediately on a failed binding run in both durability modes. Carries `attempts`, `dueAt` (`Some` for backoff, `None` when stopped), `failure`, and `stopped`. Catching up clears stored failures and attempts.
+- **`Dropped`:** Emitted when a binding's source was removed before its first run.
+
+Events are live only, without replay or an initial snapshot. The stream buffers unboundedly in memory so slow subscribers never stall a projection pass, which means a lagging consumer can retain unbounded memory. Always close event subscriptions when done. Runners publish events whether or not `Projection.Registry.layer` is built.
+
+For in-process read-your-writes, call `registry.awaitOffset(binding, input, receipt.offset)` while the attachment is alive. It subscribes to `events` before calling `Projection.read` so a concurrent completion cannot slip in between, then waits until the binding's input offset reaches or exceeds `receipt.offset` under core `compare`. On a matching `Failed` event it rereads the checkpoint so progress committed before a later unit failed still satisfies the wait.
+
+`awaitOffset` fails with `NotAttached` for an unregistered ID, `ProjectionFault` (phase `load`, reason `GenerationMismatch`) if the binding's generation differs from the attached runner, or the checkpoint read's own error. It has no built-in timeout, so wrap it with `Effect.timeout`.
+
+## Registry on a Durable Object
+
+Add `Projection.Registry.layer` anywhere in the Durable Object's `layer` over object storage so request handlers and `ProjectionWakeup.attach` share the same registry ([object setup example](/docs/servers/cloudflare/alarms#projections)).
+
+On a Durable Object, `schedule` and `retry` record work and reconcile the host alarm immediately before returning, from a request handler, an RPC method, or another wakeup, without extra writes or `Wakeups.touch`. After resuming a failed runner, the registry reports `"retrying"` with the reconciled deadline until the next pass starts, while `Wakeups.status` continues to report only its automatic backoff floor as `retryAt`.
+
+Failure counts, `lastPassAt`, non-durable work, and stream subscriptions reset on object eviction, just as on a process restart. Durable marks and stored failures survive eviction, and stopped durable bindings become due once at each cold start (a still-broken binding stops again and arms no alarm).
+
+An alarm can run while a fetch request waits on `registry.changes` or `registry.events`. That wait observes only the current live object instance and request, so set a caller timeout and resubscribe if the request disconnects or the object evicts.
+
+## Next steps
+
+- [Attach a projection](/docs/projections/attach): Configure `Projection.attach`, durability modes, timer wakes, and trigger streams.
+- [Rebuild a projection](/docs/projections/rebuild): Use `Projection.Registry` during cutovers, rollbacks, and replay checks.
+- [Projections on Cloudflare](/docs/servers/cloudflare/alarms#projections): Wire `Projection.Registry.layer` alongside `ProjectionWakeup.attach`.
+- [Projection runners reference](/docs/reference/projection/runners#projectionregistry): Read full signatures for `Projection.Registry`, `RunnerStatus`, and `RunnerEvent`.

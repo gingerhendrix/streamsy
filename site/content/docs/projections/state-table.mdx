@@ -67,9 +67,9 @@ The table is an ordinary projection, so the usual triggers keep it current. See 
 | Another process on the same database file           | `Projection.follow(table)`, or a scheduled `Projection.run(table)` |
 | A request handler, when nothing else runs the table | `Projection.run(table)` before the read                            |
 
-Attach a table with `durable: true`. Without it, a crash between a commit and the attached run loses the binding's pending mark. The table then lags until the stream gets its next write. With `durable: true`, the commit writes the mark in its own transaction. See [Attach](/docs/projections/run#attach).
+Attach a table with `durable: true`. Without it, a crash between a commit and the attached run loses the binding's pending mark. The table then lags until the stream gets its next write. With `durable: true`, the commit writes the mark in its own transaction. See [Attach](/docs/projections/attach).
 
-Only commits through this process's `StorageOwner` start an attached run. A commit by another process on the same database file does not. In that case use `follow` or a scheduled `run`. The [one writer](/docs/projections/run#one-writer) rule applies to the table binding: do not run an attached table under `follow` too.
+Only commits through this process's `StorageOwner` start an attached run. A commit by another process on the same database file does not. In that case use `follow` or a scheduled `run`. The [one writer](/docs/projections/checkpoints#one-writer) rule applies to the table binding: do not run an attached table under `follow` too.
 
 A Bun host runs `migrate`, then attaches the table beside its API Layer:
 

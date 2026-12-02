@@ -4,6 +4,8 @@
     "index",
     "define",
     "run",
+    "attach",
+    "registry",
     "---Kinds of projection---",
     "state",
     "outputs",

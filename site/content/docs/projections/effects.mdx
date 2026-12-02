@@ -108,6 +108,6 @@ This source reading supports atomic SQL enqueue and checkpoint settlement on tha
 
 ## Hosts
 
-On a Bun or Node process, build a [`Projection.attach`](/docs/projections/run#attach) Layer over the storage and application services before writes begin. On Cloudflare, acquire [`ProjectionWakeup.attach`](/docs/servers/cloudflare/alarms#projections) in the object Layer. Both hosts wake for recorded timers. Use `durable: true` on persistent storage to recover pending work and future wakes after a restart or eviction. Wakes may be late, and backoff or a stopped binding delays a wake.
+On a Bun or Node process, build a [`Projection.attach`](/docs/projections/attach) Layer over the storage and application services before writes begin. On Cloudflare, acquire [`ProjectionWakeup.attach`](/docs/servers/cloudflare/alarms#projections) in the object Layer. Both hosts wake for recorded timers. Use `durable: true` on persistent storage to recover pending work and future wakes after a restart or eviction. Wakes may be late, and backoff or a stopped binding delays a wake.
 
 For many timer rows in one binding, use a due table and return its earliest time. The [timer stream example](/docs/examples/timer-stream) shows a one-shot row, cancellation and cron catch-up.

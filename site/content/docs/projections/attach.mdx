@@ -1,0 +1,139 @@
+---
+title: Attach a projection
+description: Run a projection automatically on local commits, configure durable marks and backoff, wake on recorded timers, and ingest trigger streams.
+---
+
+`Projection.attach` builds a `Layer` that runs bindings automatically whenever a local commit writes an input stream, a recorded timer comes due, or a trigger stream requests work. Use it on a long-lived Bun or Node host alongside your API Layer over the same storage owner. On Cloudflare Durable Objects, use [`ProjectionWakeup.attach`](/docs/servers/cloudflare/alarms#projections) for the same runner behavior inside alarm turns.
+
+## Attach to local commits
+
+When the Layer builds, `Projection.attach` subscribes to `StorageOwner.committed`. For each stream ID written by a local commit, the declaration's `parse` extracts the binding parameters and queues `Projection.run(declaration.at(params), { limit })`.
+
+```ts
+// @filename: streams.ts
+export * from "./shop-streams.ts";
+// @filename: order-totals.ts
+import { Commit, Projection } from "@streamsy/projection";
+import { Orders, OrderTotals } from "./streams.ts";
+
+export const orderTotals = Projection.emit({
+  id: "order-totals",
+  inputs: { input: Orders },
+  outputs: { totals: OrderTotals },
+  commit: Commit.producer,
+  emit: ({ item }) => ({ totals: [{ orderId: item.orderId, total: item.amount }] }),
+});
+// @filename: index.ts
+// ---cut---
+import { Layer } from "effect";
+import { MemoryStorage } from "@streamsy/core";
+import { CheckpointStore, Projection } from "@streamsy/projection";
+import { orderTotals } from "./order-totals.ts";
+import { shop } from "./streams.ts";
+
+const host = CheckpointStore.layer.pipe(Layer.provideMerge(MemoryStorage.layer(shop)));
+const attached = Projection.attach(orderTotals, { durable: true }).pipe(Layer.provideMerge(host));
+```
+
+Build the attach Layer before your application begins writing, because commits made before the subscription exists do not trigger a run. Only commits through this process's `StorageOwner` wake local inputs. A second process writing the same database does not notify this runner, and inputs on another owner require a [trigger stream](#trigger-streams).
+
+Every input stream class must declare all projection parameters so one stream ID resolves to a single binding. `Projection.attach` throws a `RangeError` if an input template omits a parameter, or if `limit` or `batch` is not a positive safe integer.
+
+| Option      | Default           | Effect                                                                                               |
+| ----------- | ----------------- | ---------------------------------------------------------------------------------------------------- |
+| `limit`     | `100`             | Maximum units per binding in one run. A binding that reaches `limit` is queued again immediately     |
+| `passRetry` | `ProjectionRetry` | Paces retryable failures of the runner's own marks, cursor, or trigger operations                    |
+| `durable`   | `false`           | Persists pending binding marks, timers, backoff, and stored failures on the host's `StorageOwner`    |
+| `triggers`  | `[]`              | Fixed-address frontier stream classes whose rows request binding runs (remote on process hosts only) |
+| `batch`     | `25`              | Maximum due marks read in a single pass                                                              |
+
+See [`AttachOptions`](/docs/reference/projection/units#attachoptions) for the full option type, including startup `bindings` discovery for [rebuilds](/docs/projections/rebuild#choose-the-binding-inventory).
+
+## Durability and backoff
+
+The `durable` flag controls whether pending work, timer wakes, backoff deadlines, and failure records survive a restart.
+
+- **In-memory mode (`durable: false`, default on process hosts):** Pending work and timers live in memory and reset on restart. A crash between a local commit and the projection run leaves that binding behind until its source receives another write, and a recorded timer loses its wake until the next input arrives.
+- **Durable mode (`durable: true`, default on `ProjectionWakeup.attach`):** Every local commit that writes an input records a pending mark in the same storage transaction. On startup, the runner makes previously stopped marks due once and drains every due mark. A caught-up binding keeps a sleeping mark if its checkpoint has a recorded wake, or deletes its mark otherwise. Every local storage host stores marks on its `StorageOwner`.
+
+Failure isolation works the same way in both modes:
+
+- **Per-binding backoff:** A retryable failure, handler error, or handler defect puts only that binding into backoff while neighboring bindings keep running. By default, backoff doubles from 1 s to 1 hour under the declaration's [binding retry policy](/docs/reference/projection/runners#binding-retry).
+- **Non-retryable stops:** A non-retryable `ProjectionFault` or `StorageFault` stops only the failing binding, records the cause, and waits for `registry.retry`, `registry.schedule`, or a runner restart. New commits or trigger rows still mark work without shortening backoff or clearing a stop.
+- **Pass-level retries:** `passRetry` paces retryable failures in the runner's own mark, cursor, or trigger operations, independent of per-binding retries. A retry schedule that dies is logged and treated as exhausted, though a registry request still permits another pass.
+- **Missing sources:** If a source stream was removed before a binding's first run, the runner drops the binding and logs a warning instead of retrying forever.
+
+## Timer wakes
+
+`Projection.attach` wakes a sleeping binding at its recorded [`Projection.wakeAt`](/docs/projections/process#timers) deadline. While any deadline exists, the process runner re-reads the wall clock at least every 30 seconds so a wake passed during host suspend is noticed within 30 seconds of resume.
+
+On Cloudflare, `ProjectionWakeup.attach` reports the earliest deadline to the Durable Object alarm host, which arms its alarm for that time.
+
+Keep four operational rules in mind when using timers:
+
+- **Wakes can arrive late.** Use `unit.due` in your handler to decide what work is due and apply any late policy.
+- **Backoff and stops win over timers.** A wake due during backoff waits for backoff to finish. A stopped binding keeps its checkpoint timer and fires late after `registry.retry` or a restart.
+- **Use `durable: true` on persistent storage.** With `durable: false`, restart or eviction loses the in-memory wake until the binding receives new input.
+- **Always advance the deadline.** Return a timestamp strictly after `unit.due` for the next wake. Repeatedly returning a passed timestamp leaves the mark due immediately and spins the handler at pass speed.
+
+## Trigger streams
+
+Pass `triggers: [FolderFrontier]` when a projection's inputs live on another storage owner, or when a newly started runner needs to discover existing bindings from a [frontier stream](/docs/streams/frontier). Each class in `triggers` must be a fixed-address `Streamsy.frontierStream` without parameters (typed as `FrontierStream<{}>`), and its owner must create the stream before writers append to it.
+
+```ts
+import { Schema } from "effect";
+import { Streamsy } from "@streamsy/core";
+import { Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
+
+class Files extends Streamsy.json<Files>()("TriggerDemo/Files", "folders/:folderId/files", {
+  params: { folderId: Schema.String },
+  schema: Schema.String,
+}) {}
+
+class FolderFrontier extends Streamsy.frontierStream<FolderFrontier>()(
+  "TriggerDemo/Frontier",
+  "frontier",
+) {}
+
+const index = Projection.fold({
+  id: "trigger-demo-index",
+  params: { folderId: Schema.String },
+  inputs: { files: Files },
+  commit: Commit.checkpoint,
+  state: { schema: Schema.Number, initial: 0 },
+  fold: (count) => count + 1,
+});
+
+const attached = Projection.attach(index, { durable: true, triggers: [FolderFrontier] });
+const wakeup = ProjectionWakeup.attach(index, { triggers: [FolderFrontier] });
+```
+
+### Local and remote triggers
+
+Listing a trigger class adds it to the attachment's required services, so omitting its Layer is a compile error. At Layer build time, the runner compares the trigger service's owner against the attachment's `StorageOwner`:
+
+- **Local trigger (`service.owner === owner.id`):** Uses the local storage path and wakes automatically through `StorageOwner.committed` (or the Durable Object append route's alarm reconciliation).
+- **Remote trigger (process hosts only):** Provide the trigger class through a remote Layer such as `Protocol.bind(RemoteStreams.layerProtocol(...), Streamsy.group(FolderFrontier))`. A scoped fiber follows the remote stream with `wire.readNext` from the saved cursor and signals the runner when new data arrives, retrying read errors on its own `passRetry` steps. `ProjectionWakeup.attach` accepts only local triggers and dies with a `RangeError` for a remote trigger.
+
+### Ingestion, errors, and rescan
+
+Each drain pass ingests local trigger messages before running bindings, then reads one page per remote trigger outside the local transaction and commits the page's `nextOffset` alongside durable marks in one local transaction. On first attach without a saved cursor, the runner reads from the start of the trigger stream.
+
+- **Row handling:** Each upsert's `row.stream` is parsed by the projection's inputs to select one binding, without comparing `row.offset` (even a repeated or smaller offset requests work). State deletes also request a run so removed sources can clear outputs. State controls advance the cursor, unmatched source IDs are logged and skipped, and repeated requests for one binding coalesce.
+- **Remote error behavior:** `StreamNotFound` or `StreamGone` leaves the cursor unchanged without failing the pass. `InvalidReadRequest` stops only that trigger with `InvalidSource`, while bad row data or a bad page cursor stops only that trigger with `DecodeFault`. Remote `TransportFault` and `StorageFault` fail the pass retryably after all remote triggers are attempted. Local commits during pass backoff wait until backoff ends (up to 30 s by default).
+- **Bad rows and `rescan`:** A row that fails decoding stops only that trigger stream while local commits, scheduled bindings, and other triggers continue. Inspect `status.triggers` for the failure and offset, and call `registry.retry(projectionId)` to resume stopped triggers (binding-level retry does not). Trigger stops live in memory, so a restart retries the bad row. After a fold fix in a fresh generation, call [`registry.rescan(index, FolderFrontier)`](/docs/projections/registry#schedule-retry-failed-and-rescan) to reset that trigger's cursor to `ZERO_OFFSET` and replay every retained source.
+- **Durability:** Cursor resets commit in both durability modes, and with `durable: true` trigger cursors and binding marks commit together in one owner transaction. With `durable: false`, the cursor advances at ingestion while requested work lives only in memory, so a crash before bindings finish loses those requests. Keep one runner per projection ID on an owner, retain trigger history, and never reuse a removed stream ID.
+
+### Hand-written trigger rows
+
+`Projection.frontier` already publishes truthful source tails across owners with producer deduplication, as shown in the [folder-sync example](/docs/examples/folder-sync). If you append rows to a trigger stream by hand, every row must include an `offset` so it decodes as `Streamsy.Frontier`:
+
+- **Served index streams:** Read the source head and write its real tail offset so `followFrontier` readers stay accurate.
+- **Trigger-only streams:** Write `0000000000000000_0000000000000000`. It schedules a run, though a `followFrontier` reader comparing saved offsets may not report it as dirty.
+
+## Next steps
+
+- [Observe and control attached runners](/docs/projections/registry): Monitor status, stream events, retry failed bindings, and await offsets.
+- [Run a projection](/docs/projections/run): Use `pass`, `run`, and `follow` directly when you do not want a background attachment.
+- [Projections on Cloudflare](/docs/servers/cloudflare/alarms#projections): Wire `ProjectionWakeup.attach` inside Durable Object alarms.
+- [Projection runners reference](/docs/reference/projection/runners): Check complete signatures for `Projection.attach` and `ProjectionWakeup.attach`.

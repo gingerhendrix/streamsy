@@ -23,7 +23,7 @@ The example attaches a `Projection.frontier` declaration that publishes command 
 
 Both attachments register on their storage owner, so one `Projection.Registry.layer` over that owner sees both. Both use `durable: true`. The worker's `triggers: [CommandChanges]` puts `CommandChanges` in its required services; the host's group provides it. Build them before the client writes. Create the commands, changes and frontier streams first. On restart, persistent marks recover pending work, while a first trigger attach reads the frontier history from its start.
 
-On a process host the trigger can live on another owner, supplied through its remote stream service. `ProjectionWakeup.attach` on Cloudflare accepts only local triggers. The example stays on one owner; see [Trigger streams](/docs/projections/run#trigger-streams) for remote setup, cursor recovery and `registry.rescan`.
+On a process host the trigger can live on another owner, supplied through its remote stream service. `ProjectionWakeup.attach` on Cloudflare accepts only local triggers. The example stays on one owner; see [Trigger streams](/docs/projections/attach#trigger-streams) for remote setup, cursor recovery and `registry.rescan`.
 
 ## Wait for completion
 

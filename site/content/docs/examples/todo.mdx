@@ -68,7 +68,7 @@ Invalid bodies or path params return `400`. `appended` is `false` when a command
 ### How writes and reads flow
 
 1. **Commands validate against the latest state.** Each write route runs [`Projection.decide`](/docs/projections/state#read-decide-append) on `todoList.at({ listId })`. Streamsy loads the list's checkpoint, folds any newer events in memory, passes the state to the decision function, and appends returned events using the read offset as `expectedOffset`. If a concurrent write moved the stream, Streamsy refolds and retries (answering `409` if retries are exhausted). Failed decisions and no-op commands append nothing.
-2. **Checkpoints stay fresh in the background.** `Projection.attach(todoList, { durable: true })` advances each list's checkpoint after every append and catches up any missed updates after a restart. See [Attach](/docs/projections/run#attach).
+2. **Checkpoints stay fresh in the background.** `Projection.attach(todoList, { durable: true })` advances each list's checkpoint after every append and catches up any missed updates after a restart. See [Attach](/docs/projections/attach).
 3. **Reads guarantee read-your-writes.** `GET /lists/:listId` calls `Projection.current`, which starts from the saved checkpoint and folds only the events after it—usually none, since `Projection.attach` keeps the checkpoint current. `GET /lists/:listId/checkpoint` calls `Projection.read` to inspect the saved checkpoint directly.
 4. **Clients can follow raw events directly.** [`Serve.mount`](/docs/servers/serve#mount-a-stream) exposes `TodoEvents` read-only at `/streams/todo-lists/:listId`, so any Durable Streams client can tail a list's history without writing to it.
 
