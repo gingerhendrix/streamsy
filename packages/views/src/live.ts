@@ -153,8 +153,9 @@ export function live<C extends StreamRoute.ParamCodecs = {}, const V extends Vie
       const enlist = memoryEnlist(owner);
       const outputs = yield* makeLiveOutputs<V>(names, Record.keys(inputs));
 
-      // The codecs are widened, so the type has `at`. `bindDeclaration` also binds the
-      // `singleton` that a declaration without params has at run time.
+      // The codecs are widened, so the type has `at`. Without params the declaration is a
+      // singleton at run time, and `declare` gives it an `at` that returns the `singleton`, so
+      // either member binds. `bindDeclaration` reads `singleton` first.
       const declaration = Projection.process<
         StreamRoute.ParamCodecs,
         Record<string, LiveInput<V>>,

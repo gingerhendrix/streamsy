@@ -122,12 +122,23 @@ export type OutputsWithin<C extends StreamRoute.ParamCodecs, D extends RoutedMap
 /** Internal access to the same binding at a chosen generation. */
 const BindGeneration = Symbol.for("@streamsy/projection/internal/BindGeneration");
 
-/** True when a param codec record names no parameter: the declaration is a singleton. */
+/**
+ * True when a param codec record names no parameter: the declaration is a singleton. The type
+ * reads the record's keys and the run time reads its entries, so a record typed wider than its
+ * value, such as `const codecs: StreamRoute.ParamCodecs = {}`, gives `false` here but a singleton
+ * at run time. `declare` gives such a singleton `at` and `resolve` too, so the typed members work.
+ */
 export type IsSingletonParams<Codecs> = [keyof Codecs] extends [never] ? true : false;
 
 /**
  * The binding members of a declaration. A declaration without params has `singleton`, its bound
  * value. A declaration with params has `at(params)` and `resolve(params)`.
+ *
+ * At run time a declaration whose codec record is empty also has non-enumerable `at` and
+ * `resolve`. They ignore their argument and give the `singleton` value, so a record typed wider
+ * than its value, such as `const codecs: StreamRoute.ParamCodecs = {}`, still binds through the
+ * `at` its type has. A record typed narrower than its value, such as `const codecs: {} = { id }`,
+ * has the `singleton` type but only `at` and `resolve` at run time.
  */
 export type DeclarationBindings<Codecs extends StreamRoute.ParamCodecs, Bound> =
   IsSingletonParams<Codecs> extends true
@@ -321,6 +332,19 @@ const withSingleton = <T extends object, Bound>(
   }) as T & { readonly singleton: Bound };
 };
 
+/**
+ * Add non-enumerable `at` and `resolve` to a singleton. Both ignore their argument and give the
+ * `singleton` value. A codec record typed wider than its value, such as one annotated
+ * `StreamRoute.ParamCodecs`, gives a declaration whose type has `at` but whose empty record makes
+ * it a singleton at run time. Non-enumerable, so spreads and key lists see only `singleton`, and
+ * every discriminator still tests `"singleton" in x` first.
+ */
+const withSingletonBindings = <T extends { readonly singleton: unknown }>(target: T): T =>
+  Object.defineProperties(target, {
+    at: { value: () => target.singleton },
+    resolve: { value: () => resolveParams(() => target.singleton) },
+  });
+
 export const declare = <C extends StreamRoute.ParamCodecs, Bound, HE = never, HR = never>(
   definition: {
     readonly id: string;
@@ -370,7 +394,9 @@ export const declare = <C extends StreamRoute.ParamCodecs, Bound, HE = never, HR
   // The codec record decides, as `DeclarationBindings` does from the same record: `singleton`
   // when it names no param, `at` and `resolve` otherwise. An empty record decodes to `{}`.
   const declaration: Declaration<C, Bound, HE, HR> = Record.isEmptyRecord(codecs)
-    ? (withSingleton(core, () => atGeneration({} as StreamRoute.Params<C>, generation)) as any)
+    ? (withSingletonBindings(
+        withSingleton(core, () => atGeneration({} as StreamRoute.Params<C>, generation)),
+      ) as any)
     : (Object.assign(core, {
         at: (params: StreamRoute.Params<C>) => atGeneration(params, generation),
         resolve: (params: StreamRoute.Params<C>) =>
