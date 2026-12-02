@@ -1,15 +1,15 @@
 ---
 title: Custom streams
-description: Declare a stream class with your own id grammar, put it in a group in the right order, and serve it by address.
+description: Use Streamsy.Wildcard for catch-all stream proxies, or declare a custom stream class with your own ID grammar and codec.
 ---
 
-Use a custom stream for an id grammar that a template cannot express, such as a regular expression.
+Most applications reach for custom streams for one of two reasons: using the built-in **`Streamsy.Wildcard`** catch-all stream to proxy or store arbitrary stream IDs (such as a generic Durable Streams server), or defining a custom ID grammar (such as a regular expression) that path templates cannot express.
 
 ## Declare
 
 `Streamsy.custom<Self>()(name, { parse, address })`
 
-`parse(id)` returns the params, or `None` when the stream does not own the id. `address(params)` returns the `StreamAddress` of one stream. `parse(address(params).id)` must return `Some(params)`, and Streamsy does not check this.
+Provide `parse(id)` returning `Option.some(params)` when the class owns `id` (or `Option.none()` otherwise) and `address(params)` returning a `StreamAddress`. Make sure `parse(address(params).id)` round-trips back to `Option.some(params)`, because Streamsy does not verify custom parsers automatically:
 
 ```ts
 import { Option, Schema } from "effect";
@@ -23,20 +23,26 @@ export class DailyLogs extends Streamsy.custom<DailyLogs>()("Notes/DailyLogs", {
 }) {}
 ```
 
-The service name works as for every stream class. See [Declare streams](/docs/streams/declare). For the full signature, see [`Streamsy.custom`](/docs/reference/core/streamsy#streamsycustom).
+Custom stream classes are always parameterized (`StreamFamily`): yield the class and call `at(params)` to get a handle, or `resolve(params)` to validate an ID as an Effect failing with `InvalidStreamParams`. Service names follow the same global namespace rules as template streams ([Declare streams](/docs/streams/declare), [`Streamsy.custom`](/docs/reference/core/streamsy#streamsycustom)).
 
 ## Items
 
-The address holds the codec, so the items of a custom stream are the items of the address that `address` returns. `StreamAddress.json`, `StreamAddress.state`, and `StreamAddress.bytes` build the same addresses as the `Streamsy.json`, `Streamsy.state`, and `Streamsy.bytes` factories. See [Addresses](/docs/reference/core/stream-address#addresses).
+The `StreamAddress` returned by `address` determines the item codec and content type. Build addresses with `StreamAddress.json`, `StreamAddress.state`, or `StreamAddress.bytes` to match the codecs of `Streamsy.json`, `Streamsy.state`, and `Streamsy.bytes` ([Addresses](/docs/reference/core/stream-address#addresses)).
 
 ## Groups
 
-`Streamsy.group` checks that no two templates can match the same id. The check skips custom streams, so a custom stream can own ids that another stream in the group also matches.
+`Streamsy.group` checks that no two template streams overlap, but it skips overlap validation for custom streams so a custom class can act as a fallback.
 
-`Http.routes` sends each request to the first stream in the group that matches the id. Put a custom stream after the streams that should win an id that both match.
+Because `Http.routes` dispatches each request to the first matching stream in the group, always list custom streams after any more specific streams that should take precedence.
 
-`Streamsy.Wildcard` is a custom byte stream that matches every id. `group` throws a `RangeError` unless `Wildcard` is the last stream in the group. The [memory server example](/docs/examples/memory-server) serves every id with `Streamsy.group(Streamsy.Wildcard)`.
+`Streamsy.Wildcard` is a built-in custom byte stream that matches every valid stream ID. `Streamsy.group` throws a `RangeError` unless `Streamsy.Wildcard` is placed last. To serve every stream ID on a standalone server, pass `Streamsy.group(Streamsy.Wildcard)` as shown in the [memory server example](/docs/examples/memory-server).
 
 ## Serving
 
-A custom stream has no param schema, so `Serve.mount` does not accept it. Serve it with `Serve.stream(address)` or `Serve.state(address)` instead. See [Serve application reads](/docs/servers/serve).
+Because custom streams have no `paramSchema`, `Serve.mount` cannot bind them automatically. Serve individual custom streams with `Serve.stream(address)` or `Serve.state(address)` instead ([Serve application reads](/docs/servers/serve)).
+
+## Next steps
+
+- [Declare streams](/docs/streams/declare): Compare factories, template parameters, groups, and error types.
+- [Expose the stream protocol](/docs/servers/protocol): Serve a `Streamsy.Wildcard` or mixed group with `Http.routes`.
+- [Memory server example](/docs/examples/memory-server): Run a full HTTP Durable Streams server backed by `Streamsy.Wildcard`.

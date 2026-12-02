@@ -1,13 +1,15 @@
 ---
 title: Create and fork
-description: Create a stream with an optional expiry, fork a child stream from a source, and remove a stream.
+description: Create a stream with optional expiry rules, fork a child stream from a prefix of a source, and remove streams safely.
 ---
 
-A stream handle creates, forks, and removes its stream. The service of a stream with params gives the handle of one stream from `at(params)`. For the full signatures, see [`Streamsy.StreamHandle`](/docs/reference/core/streamsy#streamsystreamhandle) and [`CreateOptions`](/docs/reference/core/options-and-results#createoptions).
+Call `create` before appending to or reading a new stream: because `create` is idempotent when called with matching options, startup code can call it safely on every boot. Call `fork` on a parameterized stream handle to branch a child stream from a prefix of an existing source in the same class, such as cloning a draft or starting a replay experiment.
+
+For full signatures and option types, check [`Streamsy.StreamHandle`](/docs/reference/core/streamsy#streamsystreamhandle) and [`CreateOptions`](/docs/reference/core/options-and-results#createoptions).
 
 ## Create
 
-`create(options?)` creates the stream with the content type of its stream class.
+`create(options?)` creates the stream using the class's declared content type:
 
 ```ts
 // @filename: streams.ts
@@ -24,45 +26,46 @@ const ensure = Effect.gen(function* () {
 });
 ```
 
-| Result    | Meaning                                                                              |
-| --------- | ------------------------------------------------------------------------------------ |
-| `Created` | `create` made a new stream                                                           |
-| `Exists`  | A stream with this id and the same options was already there. `create` wrote nothing |
+| Result    | Meaning                                                                           |
+| --------- | --------------------------------------------------------------------------------- |
+| `Created` | A new stream was created                                                          |
+| `Exists`  | A stream with this ID and identical options already existed (nothing was written) |
 
-Both results have `offset`, `contentType`, and `closed`. `offset` is the tail of the stream. Because an equal call succeeds with `Exists`, you can call `create` each time a program starts.
+Both results return `offset`, `contentType`, and `closed`.
 
-| Option        | Effect                                                                        |
-| ------------- | ----------------------------------------------------------------------------- |
-| `ttlSeconds`  | The time to live, in seconds. Each append and each read restarts it           |
-| `expiresAt`   | A fixed expiry time, as a date string such as `2026-11-01T00:00:00Z`          |
-| `closed`      | `true` creates the stream closed. Every append then fails with `StreamClosed` |
-| `initialData` | The bytes of the first messages, written in the same operation as the create  |
+| Option        | Effect                                                                            |
+| ------------- | --------------------------------------------------------------------------------- |
+| `ttlSeconds`  | Idle lifetime in seconds, restarted on every append and read                      |
+| `expiresAt`   | Fixed expiry timestamp as an ISO date string, such as `2026-11-01T00:00:00Z`      |
+| `closed`      | `true` creates the stream already closed (every append fails with `StreamClosed`) |
+| `initialData` | Raw bytes of the first messages, written atomically with creation                 |
 
-The options type also has the fork fields `forkedFrom`, `forkOffset`, and `forkSubOffset`. To fork a stream, call [`fork`](#fork).
+`CreateOptions` also includes `forkedFrom`, `forkOffset`, and `forkSubOffset` for low-level protocol calls. Use [`fork`](#fork) on typed handles instead.
 
-`initialData` takes raw bytes and skips the codec of the stream class. For a JSON stream, pass the bytes of a JSON array, and each element becomes one message. A JSON value that is not an array becomes one message. Streamsy checks JSON syntax at creation and decodes items on [typed reads](/docs/streams/read#errors). When a new JSON stream has invalid `initialData`, `create` fails with [`InvalidCreateRequest`](/docs/reference/core/errors#invalidcreaterequest). For a byte stream, the bytes become one message.
+`initialData` accepts raw bytes and bypasses the class codec. For JSON streams, pass the bytes of a JSON array (each element becomes one message) or a single JSON value (one message). Streamsy checks JSON syntax on creation and fails with [`InvalidCreateRequest`](/docs/reference/core/errors#invalidcreaterequest) on invalid JSON, then decodes items during [typed reads](/docs/streams/read#errors). Byte streams store `initialData` as one message.
 
-`Exists` needs the same `ttlSeconds`, `expiresAt`, `closed`, and fork fields as the stored stream. A missing option counts as a different option, so `create()` on a stream that has a TTL fails. `create` does not compare `initialData`, and an `Exists` result writes none of it.
+To return `Exists`, a repeated `create` must match the stored stream's `ttlSeconds`, `expiresAt`, `closed`, and fork options exactly (an omitted option counts as different, and `initialData` is ignored on `Exists`). Otherwise `create` fails with `CreateConflict`:
 
-`create` fails with `CreateConflict` when the id holds a stream with other options. Its `reason` is then `"config-mismatch"`. It also fails with `CreateConflict` when the id holds a removed stream that forks still use, and the `reason` is then `"soft-deleted"`.
+- `reason: "config-mismatch"` when a stream already exists at that ID with different options.
+- `reason: "soft-deleted"` when the ID belongs to a removed stream still referenced by active forks.
 
-On a handle from `at(params)`, `create` also fails with `InvalidStreamParams` when a param value cannot form a stream id. A call can also fail with a fault, such as `StorageFault`. See [Results and errors](/docs/streams/declare#results-and-errors).
+On parameterized handles from `at(params)`, `create` also fails with `InvalidStreamParams` if a parameter cannot form a valid stream ID, alongside infrastructure faults such as `StorageFault` ([Results and errors](/docs/streams/declare#results-and-errors)).
 
 ## Expiry
 
-A stream with `ttlSeconds` expires `ttlSeconds` after its create, its last append, or its last read. `head` does not restart the TTL. A stream with `expiresAt` expires at that time, whatever its traffic. A stream with neither option does not expire.
+A stream with `ttlSeconds` expires `ttlSeconds` after creation, its last append, or its last read (`head` does not reset the TTL). A stream with `expiresAt` expires at that fixed timestamp regardless of traffic. Streams with neither option never expire.
 
-Set `ttlSeconds` or `expiresAt`, not both. `create` and `fork` fail with `InvalidCreateRequest` when both are set, including when `ttlSeconds` is 0. They also fail with `InvalidCreateRequest` when `DateTime.make` cannot parse `expiresAt`. The local protocol checks these options before storage access. The remote Layer checks them before sending a request.
+Set at most one of `ttlSeconds` or `expiresAt`. Setting both (even with `ttlSeconds: 0`) or passing an `expiresAt` string that `DateTime.make` cannot parse fails with `InvalidCreateRequest` before reaching storage or sending an HTTP request.
 
-The protocol checks expiry on each call that reaches the id, and deletes an expired stream before the call runs. `head`, `read`, `append`, and `remove` then fail with `StreamNotFound`, and `create` makes a new stream. Calls on an expired stream that forks still use fail with `StreamGone`, as calls on a removed one do. See [Remove](#remove).
+The protocol checks expiry lazily on every request to that ID and deletes an expired stream before executing the call: `head`, `read`, `append`, and `remove` then fail with `StreamNotFound`, while `create` makes a fresh stream. Calls on an expired stream still used by forks fail with `StreamGone` ([Remove](#remove)).
 
-On Cloudflare, the object alarm deletes expired streams at their deadline. Other hosts have no sweeper. An expired stream stays in storage until a call reaches its id, or until the app runs `Protocol.expireDue()`. See [Run a process server](/docs/servers/process).
+On Cloudflare Durable Objects, the object alarm sweeps expired streams at their deadline. Other hosts have no automatic sweeper, so expired streams remain on disk until accessed or until your server runs `Protocol.expireDue()` ([Run a process server](/docs/servers/process)).
 
-A projection that stops reading an input no longer restarts its TTL, so the input can expire. With a checkpoint and no unfinished pinned unit, its next run handles a final `gone` unit and forgets the binding. Without a checkpoint it fails with `InputNotFound`; a pinned range that expiry removed fails with `RangeUnreproducible`. See [Faults](/docs/projections/checkpoints#faults).
+If a projection stops reading an expiring input, its TTL is no longer refreshed and the input can expire. When that happens, a checkpointed projection without an unfinished pinned unit processes one final `gone` unit and forgets the binding ([Closed and gone inputs](/docs/projections/run#closed-and-gone-inputs)). An uncheckpointed projection fails with `HistoryUnavailable`, and a [pinned Commit](/docs/projections/commits#what-a-commit-does) whose saved input range expired fails with `RangeUnreproducible` ([Faults](/docs/projections/checkpoints#faults)).
 
 ## Fork
 
-A fork is a child stream that starts with a prefix of a source stream. Appends to the child do not change the source. Appends to the source after the fork do not reach the child.
+A fork creates a child stream starting from a prefix of a source stream in the same class. Later appends to either stream stay independent:
 
 ```ts
 // @filename: streams.ts
@@ -83,52 +86,55 @@ const branch = Effect.gen(function* () {
 });
 ```
 
-`drafts.at(child).fork(source, options?)` takes the params of the source. The child and the source are streams of the same stream class, and the child has the content type of the source. The child gets every source message up to and including the message at `forkOffset`. Without `forkOffset`, the child gets every message of the source up to its tail when the fork runs. With `ZERO_OFFSET`, the child starts empty.
+`drafts.at(child).fork(source, options?)` accepts the source stream's parameters and inherits the class's content type. By default the child includes every message up to the source's current tail. Passing `forkOffset` stops at and includes that message, and passing `ZERO_OFFSET` starts the child empty.
 
-| Option          | Effect                                                                                                                                              |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `forkOffset`    | The last source offset that the child gets. The default is the tail of the source                                                                   |
-| `forkSubOffset` | The child also gets the start of the next source message. For a JSON stream it counts messages, otherwise bytes. A value above 0 needs `forkOffset` |
-| `ttlSeconds`    | As for `create`. A fork that sets neither `ttlSeconds` nor `expiresAt` takes the expiry option of its source                                        |
-| `expiresAt`     | As for `create`                                                                                                                                     |
-| `closed`        | As for `create`                                                                                                                                     |
-| `initialData`   | Messages written after the prefix, as for `create`                                                                                                  |
+| Option          | Effect                                                                                                                            |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `forkOffset`    | Last source offset included in the child (defaults to the source's current tail)                                                  |
+| `forkSubOffset` | Partial prefix of the next source message: counts messages for JSON streams, bytes otherwise (requires `forkOffset` when above 0) |
+| `ttlSeconds`    | Same as `create` (when both `ttlSeconds` and `expiresAt` are omitted, the child inherits the source's expiry configuration)       |
+| `expiresAt`     | Same as `create`                                                                                                                  |
+| `closed`        | Same as `create`                                                                                                                  |
+| `initialData`   | Raw messages appended immediately after the forked prefix, same as `create`                                                       |
 
-`fork` returns a `CreateResult`. A second `fork` with the same child, source, and options succeeds with `Exists`.
+`fork` returns a `CreateResult`, succeeding with `Exists` when repeated with identical child, source, and options ([Durable Streams Fork](https://durablestreams.com/fork)).
 
-| Storage                                                                   | Fork                                      |
-| ------------------------------------------------------------------------- | ----------------------------------------- |
-| `MemoryStorage.layer`                                                     | The child shares the prefix of the source |
-| `MemoryStorage.layer` with `constrained: true`                            | The child gets a copy of the prefix       |
-| `@streamsy/storage` (SQLite, Postgres, MySQL, and Durable Object storage) | The child shares the prefix of the source |
-| A storage adapter with `fork: "none"`                                     | `fork` fails with `NotSupported`          |
+| Storage                                                                   | Prefix behavior                   |
+| ------------------------------------------------------------------------- | --------------------------------- |
+| `MemoryStorage.layer`                                                     | Shares the prefix with the source |
+| `MemoryStorage.layer` with `constrained: true`                            | Copies the prefix into the child  |
+| `@streamsy/storage` (SQLite, Postgres, MySQL, and Durable Object storage) | Shares the prefix with the source |
+| Custom adapter with `fork: "none"`                                        | Fails with `NotSupported`         |
 
-A fork never crosses two storage Layers. On Cloudflare, each Durable Object has its own storage, so the source and the child must be on the same object. A fork whose source is on another object fails with `ForkSourceNotFound`.
+Forks cannot cross storage Layers. On Cloudflare, the source and child must live on the same Durable Object, or `fork` fails with `ForkSourceNotFound`.
 
-| Error                  | When                                                                                                                                                                      |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `InvalidCreateRequest` | Both expiry options are set, or `expiresAt` cannot be parsed by `DateTime.make`                                                                                           |
-| `ForkSourceNotFound`   | The source does not exist or has expired                                                                                                                                  |
-| `InvalidForkRequest`   | `forkOffset` is not a valid offset or is past the tail of the source, or `forkSubOffset` is past the next source message, or JSON `initialData` for a new fork is invalid |
-| `CreateConflict`       | The child id holds a stream with other options, or the source is a removed stream that forks still use (`reason` is `"fork-source-soft-deleted"`)                         |
-| `NotSupported`         | The storage has no fork support                                                                                                                                           |
-| `InvalidStreamParams`  | A child or source param value cannot form a stream id                                                                                                                     |
-
-See [Fork](https://durablestreams.com/fork) in the Durable Streams docs.
+| Error                  | Cause                                                                                                                               |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `InvalidCreateRequest` | Both expiry options are set, or `DateTime.make` cannot parse `expiresAt`                                                            |
+| `ForkSourceNotFound`   | The source does not exist, expired, or lives on another storage owner                                                               |
+| `InvalidForkRequest`   | `forkOffset` is invalid or past the source tail, `forkSubOffset` exceeds the next message, or JSON `initialData` is invalid         |
+| `CreateConflict`       | Child ID exists with different options, or source was removed while forks still reference it (`reason: "fork-source-soft-deleted"`) |
+| `NotSupported`         | The storage backend does not support forks                                                                                          |
+| `InvalidStreamParams`  | A child or source parameter value cannot form a valid stream ID                                                                     |
 
 ## Remove
 
-`remove()` deletes the stream and its messages. Later calls on the id fail with `StreamNotFound`, and `create` makes a new, empty stream.
+`remove()` deletes the stream and its messages so later operations fail with `StreamNotFound`. If active forks still reference a shared prefix, storage keeps the prefix alive and marks the source soft-deleted: calls to the source ID fail with `StreamGone`, `create` fails with `CreateConflict` (`reason: "soft-deleted"`), and storage reclaims the data once the last fork is removed. Under `constrained: true`, forks copy their prefix, so `remove` deletes the source immediately.
 
-A stream that forks still use stays in storage after `remove`, so the forks keep their prefix. Calls on its id fail with `StreamGone`, and `create` fails with `CreateConflict` with `reason` `"soft-deleted"`. Storage deletes the stream when its last fork is removed. With `constrained: true`, each fork has a copy of its prefix, so `remove` deletes the source at once.
+| Error                 | Cause                                                                       |
+| --------------------- | --------------------------------------------------------------------------- |
+| `StreamNotFound`      | No stream exists for the ID                                                 |
+| `StreamGone`          | The stream was already removed while forks still reference it               |
+| `StreamBusy`          | Remote Layer only: the server answered 503 (retry later)                    |
+| `InvalidStreamParams` | Parameterized handles only: a parameter value cannot form a valid stream ID |
 
-| Error                 | When                                                                      |
-| --------------------- | ------------------------------------------------------------------------- |
-| `StreamNotFound`      | No stream has the id                                                      |
-| `StreamGone`          | The stream was removed, and forks still use it                            |
-| `StreamBusy`          | Over the remote Layer only. The server answered 503. Try again later      |
-| `InvalidStreamParams` | On a handle from `at(params)` only. A param value cannot form a stream id |
-
-Do not reuse a stream id. Readers, projections, and frontier streams keep an offset as a cursor into one stream. After `remove` or expiry, `create` on the same id makes a new stream that starts again at `ZERO_OFFSET`, and Streamsy does not detect the reuse. A reader with a saved offset skips the messages of the new stream up to that offset. A projection stops with `HistoryUnavailable` while the tail of the new stream is below its saved offset. Give each new stream a new id.
+Never reuse a stream ID after removal or expiry. A new stream created under the same ID restarts at `ZERO_OFFSET`, causing readers with saved offsets to skip new messages and projections to stop with `HistoryUnavailable` until the new tail passes their checkpoint. Always allocate a fresh ID for a new stream.
 
 To expose create, fork, and remove over HTTP, mount the group with `access: "full"` using [`Http.routes`](/docs/servers/protocol). For exact `PUT` and `DELETE` headers, status codes, and remote error mapping, check [Create, fork, and remove over HTTP](/docs/reference/core/http#create-fork-and-remove).
+
+## Next steps
+
+- [Write](/docs/streams/write): Append items atomically, close streams, retry with producer positions, and fence writers.
+- [Read](/docs/streams/read): Catch up in batches, fold items, and follow live changes.
+- [Choose storage](/docs/storage): Pick a persistent backend for streams and forks.
+- [Expose the stream protocol](/docs/servers/protocol): Configure `Http.routes` access rules and protect `full` endpoints.

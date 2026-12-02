@@ -1,9 +1,9 @@
 ---
 title: Durable State streams
-description: Declare a stream of keyed rows, write change events and control messages, and fold the rows on a read.
+description: Declare a stream of keyed rows, write change events and control messages, and materialize the rows on read.
 ---
 
-A Durable State stream holds keyed rows in collections. A writer appends change events, and each event sets or deletes one row. A reader folds the events into the current rows. The format is the [Durable State](https://durablestreams.com/durable-state) protocol from the Durable Streams docs, so a browser can read the stream with `@durable-streams/state`.
+A Durable State stream stores keyed rows across named collections as an append-only log of change events and control messages. Writers append row upserts and deletes, and readers fold those events into current tables. Streamsy implements the [Durable State](https://durablestreams.com/durable-state) protocol, so browsers can consume State streams directly with `@durable-streams/state`, `@streamsy/sync`, or `View.live`.
 
 ## Declare
 
@@ -29,25 +29,25 @@ export class Workspace extends Streamsy.state<Workspace>()(
 ) {}
 ```
 
-Each key of `collections` is a collection type. Its entry gives the value schema and the key field of that collection. The compiler checks that the key field is a string or number field of the schema. The service name, template, and params work as for every stream class. See [Declare streams](/docs/streams/declare). For the full signature, see [`Streamsy.state`](/docs/reference/core/streamsy#streamsystate).
+Each key in `collections` names a collection type and pairs its value schema with a string or number key field (checked at compile time). Service names, templates, and optional singleton or parameterized `params` work like any other stream class ([Declare streams](/docs/streams/declare), [`Streamsy.state`](/docs/reference/core/streamsy#streamsystate)).
 
 ## Items
 
-The item type is a union of change events and control messages.
+Every item on a Durable State stream is either a change event or a control message:
 
-| Item    | Fields                                                                                                             |
-| ------- | ------------------------------------------------------------------------------------------------------------------ |
-| Upsert  | `type`, `key`, `value`, and `headers` with `operation: "upsert"`                                                   |
-| Delete  | `type`, `key`, an optional `old_value`, and `headers` with `operation: "delete"`                                   |
-| Control | `headers` with `control` set to `snapshot-start`, `snapshot-end`, or `reset`. A control has no `type` and no `key` |
+| Item    | Fields                                                                                                  |
+| ------- | ------------------------------------------------------------------------------------------------------- |
+| Upsert  | `type`, `key`, `value`, and `headers` with `operation: "upsert"`                                        |
+| Delete  | `type`, `key`, optional `old_value`, and `headers` with `operation: "delete"`                           |
+| Control | `headers` with `control` set to `"snapshot-start"`, `"snapshot-end"`, or `"reset"` (no `type` or `key`) |
 
-`type` is the collection type and `key` is the row key as a string. The headers of a change can also hold `offset`, `txid`, `timestamp`, and `from`. The headers of a control can hold `offset`.
+`type` is the collection name and `key` is the row key encoded as a string. Change headers may also carry `offset`, `txid`, `timestamp`, and `from`, while control headers may carry `offset`.
 
-Narrow an item with `DurableState.isChange`, `DurableState.isUpsert`, or `DurableState.isControl` before you read its `type` or `key`. A read decodes the `insert` and `update` operations of other producers as `upsert`. See [Events and controls](/docs/reference/core/durable-state#events-and-controls) for the types.
+Narrow items with `DurableState.isChange`, `DurableState.isUpsert`, or `DurableState.isControl` before accessing `type` or `key`. Typed reads normalize external `"insert"` and `"update"` operations into `"upsert"` ([Events and controls](/docs/reference/core/durable-state#events-and-controls)).
 
 ## Write changes
 
-`DurableState.changes` builds the change events for a `Streamsy.state` class or a bound State address.
+`DurableState.changes` builds typed change events for a `Streamsy.state` class or a bound State address:
 
 ```ts
 // @filename: streams.ts
@@ -61,25 +61,24 @@ import { Workspace } from "./streams.ts";
 const createIssue = (offset: Offset, issue: { id: string; projectId: string; title: string }) =>
   Effect.gen(function* () {
     const workspace = yield* Workspace;
-    const params = { workspaceId: "main" };
     const facts = DurableState.changes(Workspace, [DurableState.upsert("issue", issue)], {
       offset,
     });
-    yield* workspace.at(params).append(facts);
+    yield* workspace.at({ workspaceId: "main" }).append(facts);
   });
 ```
 
-| Field    | Value                                                                       |
-| -------- | --------------------------------------------------------------------------- |
-| `key`    | The collection key field of an upserted value, or the key given to `remove` |
-| `offset` | The source offset you give                                                  |
-| `txid`   | `${offset}:${index}`, unless the change sets it                             |
+| Stamped field | Value                                                                         |
+| ------------- | ----------------------------------------------------------------------------- |
+| `key`         | The collection's key field on upserts, or the key passed to `remove`          |
+| `offset`      | The `offset` option passed to `changes` (omitted if none is given)            |
+| `txid`        | `${offset}:${index}` when `offset` is set and the change omits its own `txid` |
 
-`DurableState.remove("issue", id)` deletes by key. Add `{ oldValue }` to also write `old_value`. If you give no `offset`, the events have no `offset` and no default `txid`. An upsert or delete can also set `timestamp` or `from`. A change to an undeclared collection, or a value that does not match its schema, does not compile. See [`DurableState`](/docs/reference/core/durable-state) for the full signatures.
+Use `DurableState.remove("issue", id)` to delete by key, optionally passing `{ oldValue }` to populate `old_value`. Both `upsert` and `remove` accept `{ headers: { txid, timestamp, from } }`. TypeScript rejects undeclared collection names and values that do not match the collection schema ([`DurableState`](/docs/reference/core/durable-state)).
 
 ### Control messages
 
-`DurableState.changes` also takes the State control messages. Make them with `DurableState.reset()`, `DurableState.snapshotStart()` and `DurableState.snapshotEnd()`. Each takes an optional `{ offset }`.
+Pass control messages built with `DurableState.reset()`, `DurableState.snapshotStart()`, and `DurableState.snapshotEnd()` (each accepting an optional `{ offset }`) straight into `DurableState.changes`:
 
 ```ts
 // @filename: streams.ts
@@ -93,32 +92,23 @@ import { Workspace } from "./streams.ts";
 const replaceIssues = (issues: ReadonlyArray<{ id: string; projectId: string; title: string }>) =>
   Effect.gen(function* () {
     const workspace = yield* Workspace;
-    const params = { workspaceId: "main" };
     const facts = DurableState.changes(Workspace, [
       DurableState.reset(),
       ...issues.map((issue) => DurableState.upsert("issue", issue)),
     ]);
-    yield* workspace.at(params).append(facts);
+    yield* workspace.at({ workspaceId: "main" }).append(facts);
   });
 ```
 
-A control passes through `changes` unchanged. With an `offset`, a control that has no offset of its own gets that offset. Controls do not take a `txid`, but they count in the `index` of the default `txid` of the changes after them.
+Controls inherit the `offset` option from `changes` only when they have no offset of their own. They never receive a `txid`, though they increment the `index` used for default `txid` values on following changes in the same array.
 
 ## Conditional writes
 
-A State stream takes `expectedOffset` and `decide` like any other stream. See [Conditional writes](/docs/streams/write#conditional-writes). Pass the offset to `DurableState.changes` as well, so each change records the offset that the append checks. The [issue tracker](/docs/examples/issue-tracker#conditional-writes-with-decide) does this in `IssueTracker.mutate`.
+Durable State handles support `expectedOffset` and `decide` just like JSON streams ([Conditional writes](/docs/streams/write#conditional-writes)). Pass the folded `offset` to `DurableState.changes` as well so each emitted event records the tail checked by the append, as shown in the [issue tracker example](/docs/examples/issue-tracker#conditional-writes-with-decide).
 
 ## Read and fold rows
 
-A typed Durable State read gives the changes for its declared collections and all State controls, in stream order. If a writer adds a collection, readers with the older declaration skip its well-formed changes. A page can contain only skipped changes. Both `read` and `follow` still deliver that batch with an empty `items` array and the advanced `offset`.
-
-Malformed messages and values that fail a declared collection's schema fail the read with `DecodeFault`. Set `strict: true` in the State declaration or address options to also fail on changes to undeclared collections.
-
-`strict` only applies to reads through the address options. Code that calls `Schema.decodeEffect(address.codec)` (or `Schema.decodeSync(address.codec)`) on one item directly still fails on a change to an undeclared collection, whatever `strict` says.
-
-To fold the rows yourself, clear them at a `reset` and apply the items after it.
-
-`DurableState.materialize` folds items into rows with the rules of the protocol. Start it from `DurableState.materialized`, which gives one empty map for each collection.
+`DurableState.materialize` folds change events and control messages into per-collection maps following every protocol rule. Start from `DurableState.materialized(Workspace)`, which initializes one empty map per declared collection:
 
 ```ts
 // @filename: streams.ts
@@ -136,16 +126,21 @@ const issues = Effect.gen(function* () {
 });
 ```
 
-`rows.issue` is a `ReadonlyMap` from key to value. A `snapshot-end` removes each row that no upsert named since the `snapshot-start` before it. See [`DurableState.materialize`](/docs/reference/core/durable-state#durablestatematerialize) for every rule.
+`rows.issue` is a `ReadonlyMap` from string key to decoded row. A `reset` clears existing rows, and a `snapshot-end` deletes any row not upserted since the preceding `snapshot-start` ([`DurableState.materialize`](/docs/reference/core/durable-state#durablestatematerialize)).
+
+Typed State reads deliver changes for declared collections plus all State controls in stream order, skipping well-formed changes for unknown collections so writers can add new collections without breaking older readers. A page containing only skipped changes still yields an empty batch with the advanced `offset`.
+
+Malformed messages or rows failing a declared collection schema fail the read with `DecodeFault`. Pass `strict: true` in the State declaration or address options to fail on undeclared collections as well. Note that `strict` applies only to reads through the handle or address options: decoding a single item directly with `Schema.decodeEffect(address.codec)` or `Schema.decodeSync(address.codec)` always rejects undeclared collections.
 
 ## Frontier rows
 
-A frontier row carries `{ stream, offset, closed? }` and tells a reader how much of a source the State stream reflects. `closed` is `true` when the source is closed. Add `progress: Streamsy.frontier` to `collections`, choosing any collection name. The row's key is its source stream id. Offsets for one source must be fixed-width strings that sort in write order, such as Streamsy offsets or 16-digit hexadecimal Postgres LSNs.
+A frontier row `{ stream, offset, closed? }` records how far a State stream reflects a source stream, with `closed: true` when the source is closed. Add `progress: Streamsy.frontier` (under any collection name) to `collections` to declare it. The row key is the source stream ID, and offsets for one source must be fixed-width strings sorting in write order (such as Streamsy offsets or 16-digit hexadecimal Postgres LSNs).
 
-Set [`frontier: true`](/docs/projections/outputs#frontier-rows) on a projection to publish these rows with its State output. Readers that need the progress declare the frontier collection. Other typed readers can keep their existing collections.
+Set [`frontier: true`](/docs/projections/outputs#frontier-rows) on a projection to publish frontier rows alongside its State output. Readers that track progress declare the frontier collection, while other readers keep their existing declarations and skip those rows automatically.
 
-## Serve and project
+## Next steps
 
-- To serve a State stream to a browser, see [State routes](/docs/servers/serve#state-routes).
-- To write a State stream from a projection, see [Output projections](/docs/projections/outputs) and [Fact streams and state streams](/docs/projections#fact-streams-and-state-streams).
-- The [issue tracker](/docs/examples/issue-tracker) writes, serves, and follows a State stream from end to end.
+- [Frontier streams](/docs/streams/frontier): Dedicated frontier-only State streams for watching families of streams.
+- [State routes](/docs/servers/serve#state-routes): Serve a Durable State stream read-only to browser clients.
+- [Projections](/docs/projections/outputs#state-outputs) and [Views](/docs/views): Derive Durable State streams automatically from fact or state streams.
+- [Issue tracker example](/docs/examples/issue-tracker): End-to-end walkthrough of writing, serving, and syncing a Durable State stream.

@@ -379,6 +379,7 @@ export const movedSectionEntries: ReadonlyArray<readonly [string, string]> = [
   ["streams/read#sse", "reference/core/http#sse"],
   ["streams/read#status-codes", "reference/core/http#status-codes"],
   ["streams/write#over-http", "reference/core/http#append"],
+  ["streams/durable-state#serve-and-project", "streams/durable-state#next-steps"],
 ];
 
 export const movedSections = uniqueMap("movedSections", movedSectionEntries);

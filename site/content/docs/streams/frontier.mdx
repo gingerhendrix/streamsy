@@ -1,13 +1,11 @@
 ---
 title: Frontier streams
-description: Index the tails of a family of source streams in one Durable State stream of frontier rows, write its rows with a projection, and follow it to read only the sources that moved.
+description: Track the moving tails of a family of source streams in one Durable State stream, publish rows with a projection, and follow only the sources that changed.
 ---
 
-A frontier row says how far a stream reflects a source. It lives in a frontier collection beside data rows, or in a frontier stream that holds nothing else. This page covers frontier streams.
+When a client mirrors many source streams (such as one stream per user folder), opening a separate `follow` connection for every source does not scale. A **frontier stream** replaces all of those reads with one stream: it is a Durable State stream containing one row per source stream, recording each source's latest offset. Clients follow the frontier stream and read only the sources whose row moved past their saved cursor.
 
-A frontier stream is a Durable State stream with one row for each source stream in a family. A client that mirrors many source streams, such as one stream for each folder, needs to know which sources changed. With one `follow` for each source, the client holds one long-poll read open for each source. A frontier stream replaces those reads with one. Each row holds the tail of its source after the last write. The client follows the frontier stream and reads only the sources whose row moved past its saved cursor.
-
-A projection can also publish its own progress to a frontier stream. See [Publish a frontier](/docs/projections/frontier).
+More generally, a frontier row states how far a writer has processed a source stream. It can live inside a frontier collection beside data rows ([Frontier rows](/docs/streams/durable-state#frontier-rows)) or in a dedicated frontier stream covered on this page. Projections can also publish their own progress into a frontier stream ([Publish a frontier](/docs/projections/frontier)).
 
 ## Declare
 
@@ -34,13 +32,13 @@ export class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
 ) {}
 ```
 
-`Streamsy.frontierStream` calls `Streamsy.state` with `Streamsy.frontierStreamCollections`, so a frontier stream class has the normal State service and the item format of a [Durable State stream](/docs/streams/durable-state#items). The declaration takes no `collections` and names no sources. The service name, template, and params work as for every stream class. See [Declare streams](/docs/streams/declare).
+`Streamsy.frontierStream` delegates to `Streamsy.state` with `Streamsy.frontierStreamCollections`, so the class exposes a standard State service and [Durable State item format](/docs/streams/durable-state#items). It takes no `collections` and names no sources, and singleton declarations omit the third argument ([Declare streams](/docs/streams/declare)).
 
-The only collection has the State `type` `stream`. Each row is a `Streamsy.Frontier`, `{ stream, offset, closed? }`. `stream` is the id of the source stream and is also the State key of the row. `offset` is a position in the source that the row's writer vouches for. The stream holding the row says what is vouched: the written tail, for a source frontier stream, or the accepted offset, for a stream that a projection's [`frontier` option](/docs/projections/frontier) writes. `closed` is `true` when the source is closed, and a row for an open source leaves it out.
+Its single collection has `type: "stream"` and stores `Streamsy.Frontier` rows shaped `{ stream, offset, closed? }`. `stream` is both the source stream ID and the row key. `offset` is the position the writer vouches for (the written tail on a source frontier stream, or the committed offset on a [projection frontier](/docs/projections/frontier)), and `closed` is `true` only once the source closes.
 
 ## Write rows
 
-`Projection.frontier({ id, params, input, output })` from `@streamsy/projection` links one source stream to one frontier stream. `input` is the source stream class, and `output` is the frontier stream class. The params of `input` and of `output` must be projection params.
+`Projection.frontier({ id, params, input, output })` from `@streamsy/projection` links one source stream class to one frontier stream class. Every parameter of `input` and `output` must be declared in `params`:
 
 ```ts
 // @include: frontier-streams
@@ -58,32 +56,32 @@ export const filesFrontier = Projection.frontier({
 });
 ```
 
-Each unit of the binding appends one upsert of the row for its source, with the tail that the unit read up to as `offset`. The append uses `Commit.producer`, so the source writes in one unit give one row, and a retried append answers `Duplicate`. Only the projection writes rows, so a row lags its source by one projection pass. When the source is removed or expires, the binding appends a State delete for its row and forgets itself. The binding does not forward the frontier rows of a State source. `Projection.frontier` is shorthand for the [`frontier` option](/docs/projections/frontier#projectionfrontier) on a projection with no handler.
+Each projection unit appends one upsert for its source with the unit's tail as `offset` using `Commit.producer`, so retries answer `Duplicate` without writing duplicates. Because the projection writes asynchronously, a frontier row trails its source by one projection pass. When a source is removed or expires, the binding deletes its row and forgets itself. `Projection.frontier` does not forward frontier rows from a State input and is shorthand for the [`frontier` option](/docs/projections/frontier#projectionfrontier) without a handler.
 
-The binding creates a missing frontier stream when the frontier stream is on the same storage owner as its checkpoints. A frontier stream on another owner must exist before the first append, so that owner creates it when it starts. Otherwise the pass fails with a `ProjectionFault` in phase `pin` with reason `OutputRejected`.
+If the frontier stream lives on the same storage owner as the projection's checkpoints, the binding creates it on demand. A frontier stream on another owner must exist before the first append (create it when that owner boots), or the pass fails with `ProjectionFault` (`phase: "pin"`, `reason: OutputRejected`).
 
-To run the binding after each local commit to a source, use `Projection.attach(filesFrontier)` on Bun or Node. See [Attach](/docs/projections/attach). On a Cloudflare Durable Object, use `ProjectionWakeup.attach(filesFrontier)`. See [Projections on Cloudflare](/docs/servers/cloudflare/alarms#projections).
+Run the binding automatically after local commits with `Projection.attach(filesFrontier)` on Bun or Node ([Attach a projection](/docs/projections/attach)), or `ProjectionWakeup.attach(filesFrontier)` on Cloudflare Durable Objects ([Projections on Cloudflare](/docs/servers/cloudflare/alarms#projections)).
 
 ## Consume
 
-`Streamsy.followFrontier(handle, { from, cursors })` follows the frontier stream of a handle, such as `(yield* UserFrontier).at(params)`, and gives one `FrontierBatch` for each batch that it reads. It reads no source stream. You read the sources.
+### Follow many sources
 
-| Option    | Meaning                                                                                      |
-| --------- | -------------------------------------------------------------------------------------------- |
-| `from`    | The saved frontier stream cursor. The default is `-1`, which reads the stream from the start |
-| `cursors` | The saved source cursors, by stream id. `followFrontier` reads the map again for each batch  |
-| `retry`   | The `Schedule` for retries, as for [`follow`](/docs/streams/read#follow)                     |
+`Streamsy.followFrontier(handle, { from, cursors, retry? })` follows a frontier handle such as `(yield* UserFrontier).at(params)` and yields one `FrontierBatch` (`{ items, offset, upToDate }`) per batch. It never reads source streams itself: your handler reads whichever sources changed.
 
-A `FrontierBatch` has three fields. `items` holds the `Streamsy.FrontierItem` actions of the batch, in write order. `offset` is the frontier stream cursor after the batch. `upToDate` is `true` when the batch reached the tail of the frontier stream. `followFrontier` collapses the rows of one source in a batch into one item. The exception is a delete and then an upsert of the same source, which give `Removed`, then `Dirty` from `-1`.
+| Option    | Meaning                                                                                        |
+| --------- | ---------------------------------------------------------------------------------------------- |
+| `from`    | Saved frontier stream cursor (defaults to `"-1"` to read from the start)                       |
+| `cursors` | Map of saved source cursors by stream ID, re-read on every batch so you can update it in place |
+| `retry`   | Retry `Schedule`, identical to [`follow`](/docs/streams/read#follow)                           |
 
-| `FrontierItem` | Do this                                                                                                               |
-| -------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `Dirty`        | Read `stream` from `from` up to at least `offset`, then save its cursor. `closed` is `true` when the source is closed |
-| `Removed`      | Drop the cursor and the local data of `stream`                                                                        |
-| `Reset`        | Drop every cursor. Each `Dirty` after it in the batch starts from `-1`                                                |
-| `Snapshot`     | Drop each stream that `streams` does not hold                                                                         |
+Within each batch, `followFrontier` collapses multiple rows for one source into a single `Streamsy.FrontierItem` action (except a delete followed by an upsert, which produces `Removed` then `Dirty` from `"-1"`). An upsert produces `Dirty` only when its `offset` sorts after the saved cursor or when `closed` is `true`:
 
-An upsert gives `Dirty` only when its `offset` sorts after the saved cursor of the source, or when the source is closed. A source with no entry in `cursors` starts from `-1`.
+| `FrontierItem` | Action to take                                                                                                      |
+| -------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `Dirty`        | Read `stream` from `from` up to at least `offset`, then save its cursor (`closed` is `true` when the source closed) |
+| `Removed`      | Drop the saved cursor and local data for `stream`                                                                   |
+| `Reset`        | Clear every saved cursor (following `Dirty` items in the batch start from `"-1"`)                                   |
+| `Snapshot`     | Drop any local stream not present in `streams`                                                                      |
 
 ```ts
 // @include: frontier-streams
@@ -96,7 +94,6 @@ import { Files, UserFrontier } from "./frontier.ts";
 const cursors = new Map<StreamId, Offset>();
 let frontierCursor: StartOffset = "-1";
 
-// Read one source from `from` to its tail, saving its cursor after each batch.
 const readSource = (stream: StreamId, from: StartOffset) =>
   Effect.gen(function* () {
     const params = Option.getOrUndefined(Files.parse(stream));
@@ -139,21 +136,22 @@ const sync = Stream.unwrap(
 );
 ```
 
-`from` is a `StartOffset` and each cursor is an `Offset`, so a `Dirty` item passes straight to a read as its `offset`.
+Always persist each source cursor before saving `batch.offset` as the frontier cursor. If the process crashes in between, the next startup replays the batch and `followFrontier` skips every source whose saved cursor already reached the row's `offset`.
 
-Save each source cursor first and the frontier stream cursor last. When the process stops between the two, the next run reads the same rows again, and `followFrontier` skips each source whose saved cursor already reaches the row offset.
+### Wait for one offset
 
-`followFrontier` and `awaitFrontier` fail with the errors of `follow`, plus `InvalidStreamParams` when given a handle from `at(params)` whose params cannot form a stream id. See [Errors](/docs/streams/read#errors).
+To wait for a single source offset to appear on a frontier stream (or any State stream with one `Streamsy.frontier` collection), call `Streamsy.awaitFrontier(handle, { stream, offset }, options?)`. It resolves once an equal or later row is observed after catching up. Without `options.from`, each call replays from the start of the stream. Passing `{ from: cursor }` starts after that cursor so only later rows can satisfy the wait ([Wait across owners](/docs/projections/frontier#wait-across-owners)).
 
-### Limits
+Both `followFrontier` and `awaitFrontier` fail with the errors of `follow` plus `InvalidStreamParams` on invalid parameterized handles ([Read errors](/docs/streams/read#errors)).
 
-`followFrontier` is for frontiers of Streamsy streams. A `Dirty` item tells you to read `stream` from `from`, so `stream` must be the id of a stream you can read. A frontier that records another source, such as the replication slot name and LSN that Postgres CDC writes, has no readable stream behind it. Wait on such a frontier with `awaitFrontier`, or read its rows directly.
+## Limits
 
-`followFrontier` compares each row offset with a saved cursor, so it assumes that the offsets of a source only grow. Do not create a source stream again under the id of a removed or expired stream. The new stream starts at a lower offset, and a client with a saved cursor for the old stream skips its items.
+- **Readable Streamsy sources only for `followFrontier`:** Each `Dirty` item instructs your code to read `stream` from `from`, so `stream` must identify a readable Streamsy stream. Frontiers recording non-stream sources (such as a Postgres CDC replication slot and LSN) have no Streamsy stream behind them: wait on them with `Streamsy.awaitFrontier` or read their rows directly.
+- **Monotonic source offsets only:** `followFrontier` compares each row's `offset` against the saved cursor. Never recreate a removed or expired source stream under the same ID, because its offsets reset to `ZERO_OFFSET` and consumers with saved cursors will skip the new items.
 
 ## Raw clients
 
-A client with its own HTTP reader decodes each page with `Streamsy.FrontierMessage`, then calls `Streamsy.frontierActions(events, { cursors, snapshot })`. `frontierActions` reads no stream and gives the same items as `followFrontier`. It returns `{ items, snapshot }`. Pass `snapshot` to the call for the next page, because a snapshot can span pages.
+HTTP clients without `@streamsy/core` services can decode raw JSON pages with `Streamsy.FrontierMessage` and pass them to `Streamsy.frontierActions(events, { cursors, snapshot })`:
 
 ```ts
 import { Effect, Schema } from "effect";
@@ -169,8 +167,11 @@ const actionsOf = (
   Effect.map(decodePage(body), (events) => Streamsy.frontierActions(events, { cursors, snapshot }));
 ```
 
-The cursor rule is the same. Save the `stream-next-offset` of a page as the frontier stream cursor after you handle its items. Serve a frontier stream as any State stream. See [State routes](/docs/servers/serve#state-routes). The sync CLI of the [folder sync example](/docs/examples/folder-sync#browser-and-sync-cli) follows one frontier stream this way.
+`frontierActions` produces the same `FrontierItem` list as `followFrontier` and returns `{ items, snapshot }`. Forward `snapshot` into the next page call because snapshots can span pages, and save `stream-next-offset` only after handling all items. Serve a frontier stream like any State stream ([State routes](/docs/servers/serve#state-routes)), as demonstrated in the [folder sync example](/docs/examples/folder-sync#browser-and-sync-cli) and [`Frontier` reference](/docs/reference/core/frontier).
 
-For every signature and the full rules of `frontierActions`, see [Frontier streams](/docs/reference/core/frontier) in the reference.
+## Next steps
 
-For a single source offset, `Streamsy.awaitFrontier(handle, { stream, offset }, options?)` waits for an equal or later row. Without `options.from`, each call reads the stream from the start. Pass a saved cursor and follow options to start after that cursor. Only later rows can then satisfy the wait. See [Wait across owners](/docs/projections/frontier#wait-across-owners).
+- [Publish a frontier](/docs/projections/frontier): Publish projection progress to a frontier stream and wait across storage owners.
+- [Attach a projection](/docs/projections/attach): Trigger downstream projections directly from frontier streams.
+- [Folder sync example](/docs/examples/folder-sync): Follow a frontier stream from a CLI client to sync many folder streams.
+- [Command streams](/docs/projections/command-streams): Pair command streams with frontier streams for durable request/response workflows.
