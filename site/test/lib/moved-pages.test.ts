@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { forwardedSection, hashFragment } from "../../src/lib/moved-pages.ts";
+import {
+  forwardedSection,
+  hashFragment,
+  movedPageEntries,
+  movedPages,
+  movedSectionEntries,
+  movedSections,
+  uniqueMap,
+} from "../../src/lib/moved-pages.ts";
 
 // Each case passes a raw `location.hash`, so the decode in `hashFragment` runs as it
 // does in the browser.
@@ -67,5 +75,49 @@ describe("hashFragment", () => {
     expect(hashFragment("#%E0%A4%A")).toBeUndefined();
     expect(hashFragment("#100%")).toBeUndefined();
     expect(hashFragment("#%ZZ")).toBeUndefined();
+  });
+});
+
+describe("redirect tables", () => {
+  test("movedPages has no duplicate keys", () => {
+    expect(movedPages.size).toBe(movedPageEntries.length);
+  });
+
+  test("movedSections has no duplicate keys", () => {
+    expect(movedSections.size).toBe(movedSectionEntries.length);
+  });
+
+  test("uniqueMap rejects duplicate keys", () => {
+    expect(() =>
+      uniqueMap("test", [
+        ["a", "b"],
+        ["a", "c"],
+      ]),
+    ).toThrow("Duplicate test key: a");
+  });
+
+  test("stream-address StateChange and StateControl codecs and types forward separately", () => {
+    expect(forwardedSection("reference/core/stream-address", "#streamaddressstatechange")).toEqual({
+      slug: "reference/core/durable-state",
+      hash: "durablestatechangecodec",
+    });
+    expect(
+      forwardedSection("reference/core/stream-address", "#streamaddressstatechange-1"),
+    ).toEqual({
+      slug: "reference/core/durable-state",
+      hash: "durablestatechangeevent",
+    });
+    expect(forwardedSection("reference/core/stream-address", "#streamaddressstatecontrol")).toEqual(
+      {
+        slug: "reference/core/durable-state",
+        hash: "durablestatecontrolcodec",
+      },
+    );
+    expect(
+      forwardedSection("reference/core/stream-address", "#streamaddressstatecontrol-1"),
+    ).toEqual({
+      slug: "reference/core/durable-state",
+      hash: "durablestatecontrol",
+    });
   });
 });

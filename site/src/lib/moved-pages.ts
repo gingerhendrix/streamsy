@@ -1,9 +1,24 @@
+/** Build a Map from entries and throw on any duplicate key so no redirect is silently dropped. */
+export const uniqueMap = (
+  name: string,
+  entries: ReadonlyArray<readonly [string, string]>,
+): Map<string, string> => {
+  const map = new Map<string, string>();
+
+  for (const [key, value] of entries) {
+    if (map.has(key)) throw new Error(`Duplicate ${name} key: ${key}`);
+    map.set(key, value);
+  }
+
+  return map;
+};
+
 /**
  * Docs pages that moved: the old slug path under `/docs`, and the slug path of the page
  * that replaced it. The docs route answers an old path with a 308 redirect, and
  * `check:links` checks each entry.
  */
-export const movedPages = new Map([
+export const movedPageEntries: ReadonlyArray<readonly [string, string]> = [
   ["demos", "examples"],
   ["demos/memory-server", "examples/memory-server"],
   ["demos/todo", "examples/todo"],
@@ -18,7 +33,7 @@ export const movedPages = new Map([
   ["demos/issue-tracker-demo", "examples/issue-tracker"],
   ["demos/issue-tracker-event-sourced", "examples/issue-tracker/event-sourced"],
   ["demos/issue-tracker-projection", "examples/bugsy"],
-  ["user/durable-state", "streams/declare"],
+  ["user/durable-state", "streams/durable-state"],
   ["http", "servers"],
   ["http/fetch", "servers/remote"],
   ["http/routes", "servers/protocol"],
@@ -52,7 +67,9 @@ export const movedPages = new Map([
   ["streams/wake", "streams/frontier"],
   ["reference/core/wake", "reference/core/frontier"],
   ["projections/accepted", "projections/frontier"],
-]);
+];
+
+export const movedPages = uniqueMap("movedPages", movedPageEntries);
 
 /**
  * Sections that moved to another page or another heading when their page moved. A browser
@@ -63,7 +80,7 @@ export const movedPages = new Map([
  * a server never sees a fragment. `check:links` checks that no key is an id of its page,
  * and that each value exists.
  */
-export const movedSections = new Map([
+export const movedSectionEntries: ReadonlyArray<readonly [string, string]> = [
   // http/serve
   ["servers/serve#long-running-hosts", "servers/process#clean-shutdown"],
   // http/remote
@@ -228,11 +245,11 @@ export const movedSections = new Map([
     "reference/core/durable-state#durablestatedeleteevent",
   ],
   [
-    "reference/core/stream-address#streamaddressstatechange",
+    "reference/core/stream-address#streamaddressstatechange-1",
     "reference/core/durable-state#durablestatechangeevent",
   ],
   [
-    "reference/core/stream-address#streamaddressstatecontrol",
+    "reference/core/stream-address#streamaddressstatecontrol-1",
     "reference/core/durable-state#durablestatecontrol",
   ],
   [
@@ -287,7 +304,9 @@ export const movedSections = new Map([
     "reference/core/stream-address#streamaddresscollectionsencodingservices",
     "reference/core/durable-state#durablestatecollectionsencodingservices",
   ],
-]);
+];
+
+export const movedSections = uniqueMap("movedSections", movedSectionEntries);
 
 /** The section that replaced `fragment` on the page at `slug`, as a slug path and a fragment. */
 export const movedSection = (
