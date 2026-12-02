@@ -329,6 +329,13 @@ export const movedSectionEntries: ReadonlyArray<readonly [string, string]> = [
   ["projections/outputs#producer-positions", "projections/commits#producer"],
   ["projections/outputs#transaction-outputs", "projections/commits#transaction"],
   ["projections/outputs#serve-outputs", "projections/outputs#next-steps"],
+  ["projections/checkpoints#generations", "projections/rebuild#generations"],
+  ["projections/checkpoints#retire-a-generation", "projections/rebuild#retire-a-generation"],
+  [
+    "projections/checkpoints#migrate-a-declaration-that-set-version",
+    "projections/checkpoints#upgrading-from-013",
+  ],
+  ["projections/rebuild#retire-the-old-generation", "projections/rebuild#retire-a-generation"],
 ];
 
 export const movedSections = uniqueMap("movedSections", movedSectionEntries);

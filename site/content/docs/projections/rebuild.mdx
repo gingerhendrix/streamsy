@@ -1,19 +1,26 @@
 ---
 title: Rebuild a projection
-description: Replay retained inputs into a new generation, check progress, and move readers before retiring the old outputs.
+description: Replay retained inputs into a fresh generation, check replay progress, cut over readers in place or side by side, and retire old generations.
 ---
 
-Choose an in-place rebuild if readers can use a partial stream during replay or wait for readiness. Run both projections side by side if readers need to stay on the old output until you verify the new one.
+A rebuild replays retained input history into a fresh `generation` whenever you change a projection's handler logic, schema, or input list. Because each generation owns its own checkpoint record and (with `Projection.perGeneration`) its own output streams, you can replay safely without corrupting live outputs.
+
+Choose an **in-place rebuild** if readers can tolerate a partial stream during replay or wait for readiness. Choose a **side-by-side cutover** if readers must stay on the complete old outputs until you verify the new ones.
+
+## Generations
+
+Every declaration defaults to `generation: 1`. Raising `generation` selects a new checkpoint key starting from zero offsets so the runner replays every input from the beginning.
+
+- **Generation-addressed outputs:** Wrap each derived output and `frontier` stream with [`Projection.perGeneration(route, param)`](/docs/projections/outputs#generation-addressed-outputs) so each generation writes to empty, isolated stream addresses. Raise `generation` in the same deploy that adds the wrapper or changes output addresses, because checkpoints track input identities rather than output addresses.
+- **Unwrapped outputs:** An unwrapped output keeps the same address when `generation` increases. Both `Commit.producer` and `Commit.transaction` append the replay after existing items. For `Commit.producer`, the higher `generation` raises the producer epoch so older runners fail with `SupersededGeneration`. For `Commit.transaction`, stop old runners and move or delete unwrapped streams before starting replay.
 
 ## Prepare the inputs and outputs
 
-Keep the input history needed for a full replay. Retain the old outputs and checkpoints through your rollback window. Use `Projection.perGeneration` on every derived output, including a `frontier` stream if you publish one. Pick a fresh generation number so the new addresses start empty and open. If you add the wrappers to an existing projection, raise `generation` in the same deployment. [Generation-addressed outputs](/docs/projections/outputs#generation-addressed-outputs).
+Retain the input history required for a full replay, and keep old checkpoints and outputs intact throughout your rollback window. If upgrading a pre-0.14 declaration that set `version` other than `1`, follow [Upgrading from 0.13](/docs/projections/checkpoints#upgrading-from-013) first.
 
-Prepare new output addresses before you start the upgraded process. An attachment can begin replay at startup. If the old declaration used a `version` other than `1`, follow the [version migration](/docs/projections/checkpoints#migrate-a-declaration-that-set-version) to keep the old streams serving through cutover.
+Use persistent storage with `durable: true` on attached runners for both procedures. Durable marks ensure a restart resumes replay after the first unit commits, whereas in-memory marks can drop a partially replayed binding from startup discovery until another write or `registry.schedule` arrives.
 
-Use persistent storage and `durable: true` for both procedures. Durable marks let a restart resume replay after the first unit commits. With private memory marks, that first checkpoint can exclude the binding from startup discovery while the rest of the replay is still pending. The binding then needs a new request for work, such as another input write or `registry.schedule`.
-
-The totals projection uses a numeric `rev` path parameter for its generation. The revised handler treats negative events as zero.
+The examples below rebuild a `totals` projection whose new handler clamps negative events to zero:
 
 ```ts include rebuild-totals
 // @filename: totals.ts
@@ -50,13 +57,13 @@ export const totalsV1 = totals("totals", 1, (item) => item);
 export const correctedTotals = (id: string) => totals(id, 2, (item) => Math.max(0, item));
 ```
 
-On a process host, build the attach Layers over the storage and checkpoint services for the lifetime of the app. On Cloudflare, pass `ProjectionWakeup.attach` with the same options in the object's `wakeups`. Each object discovers bindings on acquisition and replays them on the alarm. Arrange for every affected object to be acquired, and run inventory and readiness checks on the owner of each binding. [Attach](/docs/projections/attach) and [Projections on Cloudflare](/docs/servers/cloudflare/alarms#projections).
+On process hosts, build attach Layers over storage and checkpoint services for the lifetime of the app ([Attach a projection](/docs/projections/attach)). On Cloudflare, wire `ProjectionWakeup.attach` in the Durable Object's `wakeups` so each object discovers bindings on acquisition and replays them on its alarm ([Projections on Cloudflare](/docs/servers/cloudflare/alarms#projections)).
 
 ## Rebuild in place
 
-1. Keep the projection id, change the handler, and raise `generation`. Replace the old attachment with the new one in a single deployment.
-2. Let the runner provision the selected bindings' wrapped outputs and replay their input history in the background. Readers that use `totals.at({ user }).streams.totals` move to the new address on deployment. They can see a missing stream before provisioning and a partial stream during replay. A State reader can see a partial set of rows.
-3. If the host must wait before serving, hold its readiness until the expected bindings pass the [fixed-tail checks](#check-replay-progress).
+1. Keep the same `id`, update the handler, raise `generation`, and replace the old attach Layer in one deploy.
+2. Let startup discovery provision wrapped outputs and replay input history in the background. Readers following `totals.at({ user }).streams.totals` immediately point to the new address and may see a missing or partial stream until replay catches up.
+3. If your server should wait before serving traffic, gate readiness on [Check replay progress](#check-replay-progress).
 
 ```ts
 // @include: rebuild-totals
@@ -69,15 +76,15 @@ export const totals = correctedTotals("totals");
 export const rebuild = Projection.attach(totals, { durable: true });
 ```
 
-To roll back before retirement, redeploy the previous code and attach the old declaration. Its readers return to the old addresses and its runner resumes from the old checkpoints. To catch up on writes made while it was detached, use `registry.schedule` with the old bindings, then check readiness. Supply `Projection.Registry.layer` over the same storage as the attach Layer, in any position. [Observe attached runners](/docs/projections/registry#observe-attached-runners).
+To roll back before retirement, redeploy the previous declaration so readers return to the old addresses and checkpoints resume where they stopped. Schedule the old bindings with [`registry.schedule`](/docs/projections/registry#schedule-retry-failed-and-rescan) to catch up on writes made while detached.
 
 ## Run both generations side by side
 
-Give the new declaration both a fresh id and a fresh generation. The id separates the registry entries, pending marks, and triggers. The generation separates the stream addresses.
+Give the new declaration **both a fresh `id` and a fresh `generation`**. Distinct IDs isolate registry entries, pending marks, and failure stops, while distinct generations isolate `Projection.perGeneration` stream addresses.
 
-1. In deploy 1, attach both declarations and leave readers on `totalsV1`. Pass the old declaration's inventory so `totalsV2` can discover its first bindings. Check replay progress and verify the new outputs.
-2. In deploy 2, move readers to `totalsV2` and read each new stream from its start. Detach `totalsV1` and keep its declaration for rollback or retirement.
-3. After the rollback window, [retire the old bindings](#retire-the-old-generation). In deploy 3, remove the old declaration.
+1. **Deploy 1 (build side by side):** Attach both declarations while readers stay on `totalsV1`. Pass `bindings: Projection.bindings(totalsV1)` so `totalsV2` discovers existing bindings on startup, then verify replay progress and output data.
+2. **Deploy 2 (switch readers):** Point readers to `totalsV2` (reading from the start of each new stream) and detach `totalsV1`, keeping `totalsV1` in code for rollback or retirement.
+3. **Retire and Deploy 3 (clean up):** After your rollback window, [retire the old generation](#retire-a-generation), then remove `totalsV1` from code.
 
 ```ts
 // @include: rebuild-totals
@@ -94,11 +101,11 @@ export const projections = Layer.mergeAll(
 );
 ```
 
-Before deploy 2, readers already use the old outputs. To roll back after deploy 2 and before retirement, reattach `totalsV1`, schedule its bindings to catch up, and point readers back to its outputs once ready. Keep `totals-2` as the projection id if you keep serving its outputs. Renaming the id gives it a different checkpoint key.
+Keep `totals-2` as the projection ID if you continue serving it, because changing the ID selects a new checkpoint key. To roll back after Deploy 2 (before retirement), reattach `totalsV1`, schedule its bindings to catch up, and point readers back once ready.
 
 ## Check replay progress
 
-Use the expected list of binding params for the rollout. Capture `Projection.tails` for those bindings once, then pass each fixed target to `Projection.caughtUp`. Producers can keep writing while you wait. The check waits for the captured offsets and source closes, and for any pinned unit to settle. Pass the new declaration from either procedure. Use `Projection.lag` with the same targets to inspect which inputs are behind.
+Capture a fixed target for each expected binding with `Projection.tails`, then wait on `Projection.caughtUp` (or inspect per-input deficits with `Projection.lag`). Producers can continue appending while you wait. `caughtUp` waits for the captured offsets, input closes, and any pinned unit to settle.
 
 ```ts
 // @include: rebuild-totals
@@ -126,27 +133,19 @@ export const waitForReplay = (
   }).pipe(Effect.timeout("60 seconds"));
 ```
 
-Check that the output streams exist before opening them to readers. An empty input can meet a zero-offset target before the attach runner provisions the outputs. Inspect the output and verify the handler's results before switching readers.
+Verify that output streams exist before directing readers to them, because an empty input can satisfy a zero-offset check before the runner provisions outputs.
 
 ## Choose the binding inventory
 
-By default, attach lists live checkpoints for the projection id through the [`list`](/docs/reference/projection/commit#commitcommit) of its Commit, including entries in legacy version slots. It considers bindings from other generations that have no live entry at the declared generation. It also considers `{}` for a projection with no params when listing is available. Use `Projection.bindings(declaration, { generation })` to list the live checkpoint bindings of one generation.
+On startup, `Projection.attach` and `ProjectionWakeup.attach` list live checkpoints for the projection `id` through the Commit's [`list`](/docs/reference/projection/commit#commitcommit) hook (or use `Projection.bindings(declaration, { generation })` to list a single generation). Any binding with a live checkpoint at an older generation and none at the declared generation (plus `{}` for singleton projections) is queued for replay, and its fixed wrapped outputs are provisioned before queuing (routed outputs open on demand).
 
-Checkpoint inventory omits bindings that never committed a unit and records that were forgotten, ended, or retired. Keep an application inventory when those bindings matter, including named empty inputs. Supply it as a `bindings` Effect that returns decoded params, such as `Effect.succeed([{ user: "u1" }])`. The runner resolves them with the attached declaration and checks the checkpoint through its Commit before provisioning outputs. Bindings with a checkpoint at the attached key are skipped, including retired bindings. Startup provisions fixed wrapped outputs for eligible bindings. Routed outputs open on demand during replay.
+- **When to pass explicit `bindings`:** Checkpoint inventory omits bindings that never committed a unit, or were forgotten, ended, or retired. Supply a `bindings` Effect returning decoded params (for example `Effect.succeed([{ user: "u1" }])`) when those bindings matter, when running a side-by-side cutover under a new `id`, or when using a storage adapter without listing support.
+- **Missing inputs and decode errors:** Startup skips bindings whose fixed-output input head fails with `HistoryUnavailable` (such as a deleted source). If a checkpoint record fails to decode, or `bindings` fails, attach logs the error and skips startup replay while live commits and triggers continue running normally.
+- **MySQL listing:** If a MySQL range contains a legacy hashed key without its full key, `Projection.bindings` fails with `UnsupportedComposition` and attach skips implicit inventory ([MySQL owner record listing](/docs/reference/storage/sql-storage#mysql-owner-record-listing)).
 
-A live checkpoint in a legacy version slot can keep a binding in the inventory after its version 1 checkpoint is forgotten, ended, or retired. After a forget, startup can queue replay again. After retirement, startup can still look up the binding and skip it when it loads the tombstone. A live entry in any slot at the declared generation excludes the binding from implicit startup replay.
+## Retire a generation
 
-Startup skips a binding when the input head check for fixed wrapped outputs fails with `InputNotFound` or `HistoryUnavailable`. For example, an inventory entry can outlive a deleted input. The listing reports checkpoint bindings independently of whether replay can read their inputs.
-
-MySQL supports checkpoint inventory. If a listing range contains a legacy hashed key without its full key, `Projection.bindings` fails with `UnsupportedComposition` and attach logs a warning and skips implicit inventory. Adapters without checkpoint listing also skip implicit inventory. Supply `bindings` from your application on those hosts. Live commits and configured triggers continue to schedule work. See [MySQL owner record listing](/docs/reference/storage/sql-storage#mysql-owner-record-listing).
-
-Attach also skips startup replay and logs the cause when a checkpoint record under the id does not decode, or when the `bindings` Effect fails. `Projection.bindings` fails on such a record and on stored params that the current codecs no longer accept. Live commits and triggers still run, but no binding is queued for replay until the next start. Fix the record or the list, then restart the host.
-
-## Retire the old generation
-
-An open browser tab keeps the address it opened. After the old runner stops, that stream stops receiving projection writes. If you close the stream, the tab can read to the end and your app can prompt for a reload. If you remove it, subsequent reader requests get a missing stream.
-
-Stop and drain the old runner before you retire its checkpoint. Keep the declaration that wrote the old addresses. Save the binding list before retirement so you can retry cleanup after the checkpoints become tombstones. Execute retirement on the checkpoint owner. The example closes generation 1 and preserves the old stream contents.
+Once readers have moved off an old generation and all runners for it have stopped and drained, call `Projection.retire` on the checkpoint owner with the old declaration, binding params (omitted for singletons), and `{ generation }`. Save your binding list beforehand so you can retry cleanup if a partial failure occurs.
 
 ```ts
 // @include: rebuild-totals
@@ -162,4 +161,14 @@ export const closeOldTotals = (users: ReadonlyArray<{ readonly user: string }>) 
   );
 ```
 
-Use `streams: "remove"` to delete the old outputs when you no longer need them. A retirement tombstone prevents the old declaration from resuming that binding. To restore the old handler after retirement, rebuild it in a fresh generation from retained inputs. If a State table indexed the old stream, clear its cached rows separately. [Retire a generation](/docs/projections/checkpoints#retire-a-generation) and [Clear a retired stream's rows](/docs/projections/state-table-operations#clear-a-retired-streams-rows).
+- **Tombstones and stream modes:** `retire` writes a checkpoint tombstone (even if the checkpoint is missing or undecodable), causing any future run of that generation to fail at `load` with `RetiredGeneration`. Pass `streams: "close"` to close exclusive wrapped outputs cleanly so open browser tabs can reach the end and prompt to reload, or `streams: "remove"` (the default) to delete them. Calling `retire` again is idempotent (`record: "already-retired"`) and can remove previously closed streams.
+- **Return shape:** Returns `{ record, streams }`, where `streams` lists `{ output, id, result }` (`"removed"`, `"closed"`, `"absent"`, or `"shared"`) sorted by output name and stream ID (including wrapped frontier streams under `"@streamsy/accepted"`). Shared and unwrapped streams stay intact, and removed streams with dependent forks remain reserved by storage.
+- **Routed outputs and atomicity:** Pass the declaration with the original routed output names and templates so retirement finds live and forgotten route records (renamed outputs fail with `InvalidRecord`, and stores without listing fail with `UnsupportedComposition`). With `Commit.transaction`, the tombstone and cleanup commit atomically. With `Commit.producer`, the tombstone commits first, so retry `retire` if a cleanup step fails (or if a concurrent unpinned unit left an empty stream).
+- **Registry stops and State tables:** Because registry marks are keyed by `(id, params)`, a stale runner can stop the serving generation's mark. Stop the stale runner and call `registry.retry` on the serving binding. If a `StateTable` indexed a retired stream, clear its cached rows separately with [`StateTable.clear`](/docs/projections/state-table-operations#clear-a-retired-streams-rows).
+
+## Next steps
+
+- [Checkpoints and faults](/docs/projections/checkpoints): Review `Projection.forget`, storage Layers, and fault recovery.
+- [Output streams](/docs/projections/outputs#generation-addressed-outputs): Configure `Projection.perGeneration`, Cloudflare placement, and `Projection.createOutputs`.
+- [Observe and control attached runners](/docs/projections/registry): Schedule catch-up runs and clear stopped marks during rollbacks.
+- [Views lifecycle and rebuilds](/docs/views/lifecycle): Apply generations and side-by-side cutovers to `View.circuit` projections.

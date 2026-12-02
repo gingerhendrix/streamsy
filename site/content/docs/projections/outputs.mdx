@@ -102,7 +102,7 @@ Both `bound` and `pinned` resolve to `doubled/u1/g/2`. Pick a deterministic nume
 - **Cloudflare placement and State tables:** On Cloudflare, use `Placement.byRoute` without the generation parameter in the owner key (for example `owner: ({ user }) => user`) so every generation of a `Commit.transaction` output routes to the checkpoint's Durable Object. Bind `StateTable` readers with the same generation parameter as pinned readers.
 - **Custom Commits:** Read `pending.generationOutputs` for resolved addresses and sharing flags when creating and validating streams yourself.
 
-After moving readers to a new generation, close or remove the old generation's exclusive outputs as described in [Rebuild a projection](/docs/projections/rebuild#retire-the-old-generation).
+After moving readers to a new generation, close or remove the old generation's exclusive outputs as described in [Rebuild a projection](/docs/projections/rebuild#retire-a-generation).
 
 ## State outputs
 

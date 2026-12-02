@@ -58,7 +58,7 @@ Declare the value with `state: { schema, initial }` ([`StateDefinition`](/docs/r
 
 Because the checkpoint stores the encoded value and input offsets together, a read always observes a consistent pair. Each save replaces the previous value without keeping history.
 
-A value that fails to encode fails the unit with `ProjectionFault` (phase `process`, reason `EncodeFault`) without saving. A stored value that fails to decode fails `load` with `InvalidRecord`. When you make an incompatible schema change, declare a new generation ([Generations](/docs/projections/checkpoints#generations)).
+A value that fails to encode fails the unit with `ProjectionFault` (phase `process`, reason `EncodeFault`) without saving. A stored value that fails to decode fails `load` with `InvalidRecord`. When you make an incompatible schema change, declare a new generation ([Generations](/docs/projections/rebuild#generations)).
 
 ## Read
 

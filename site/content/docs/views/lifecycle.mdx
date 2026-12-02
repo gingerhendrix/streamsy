@@ -19,7 +19,7 @@ On every subsequent unit in that namespace, the circuit verifies that the declar
 
 ## Option 1: Upgrade in place with a raised generation
 
-For straightforward deploys where readers can wait for the new generation to catch up (or switch once ready), edit your views and increment `generation` on the same circuit declaration. (If upgrading an older declaration that used `version`, see [Migrate a declaration that set `version`](/docs/projections/checkpoints#migrate-a-declaration-that-set-version).)
+For straightforward deploys where readers can wait for the new generation to catch up (or switch once ready), edit your views and increment `generation` on the same circuit declaration. (If upgrading an older declaration that used `version`, see [Migrate a declaration that set `version`](/docs/projections/checkpoints#upgrading-from-013).)
 
 ```ts title="examples/views-shop/src/app.ts"
 export const smoke = Effect.gen(function* () {

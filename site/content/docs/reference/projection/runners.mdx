@@ -1096,7 +1096,7 @@ same<typeof forget, typeof Projection.forget>(true);
 
 Each `Projection.RetiredStream` in `streams` has `output`, `id`, and `result`. The array includes fixed, routed, and shared wrapped outputs, with `"@streamsy/accepted"` as the name of a wrapped frontier stream. Entries sort by output name and then stream id in code-unit order. `result` is `"removed"`, `"closed"`, `"absent"`, or `"shared"`.
 
-A declaration, Commit, or checkpoint store without retirement support fails with phase `checkpoint` and reason `UnsupportedComposition`. See [Retire a generation](/docs/projections/checkpoints#retire-a-generation).
+A declaration, Commit, or checkpoint store without retirement support fails with phase `checkpoint` and reason `UnsupportedComposition`. See [Retire a generation](/docs/projections/rebuild#retire-a-generation).
 
 Retirement uses live and forgotten route records to find routed streams. Pass a declaration with the original routed outputs. A renamed output fails with `InvalidRecord`. A declaration without routed outputs leaves those streams in place. Closing keeps the route records so a later call can remove the closed streams. Removal clears the route records along with the streams. Routed retirement fails with `UnsupportedComposition` if the owner store lacks listing or if the MySQL listing range contains a legacy hashed route key without its full key. See [MySQL owner record listing](/docs/reference/storage/sql-storage#mysql-owner-record-listing).
 

@@ -37,7 +37,7 @@ Every constructor takes the fields of `Common`:
 | `inputs`     | The input streams, by name: stream declarations, fixed addresses, or both                                                                                                                                                                                                                               |
 | `frontier`   | Optional. A frontier stream class, with or without `Projection.perGeneration`, gets the accepted input offsets as frontier rows. `true` on the emit kinds appends them to the outputs instead. Requires `Commit.transaction` or `Commit.producer`. See [Publish a frontier](/docs/projections/frontier) |
 
-A defined `version` option throws `RangeError` at declaration time. [Migrate a declaration that set `version`](/docs/projections/checkpoints#migrate-a-declaration-that-set-version)
+A defined `version` option throws `RangeError` at declaration time. [Migrate a declaration that set `version`](/docs/projections/checkpoints#upgrading-from-013)
 
 Each stream declaration in `inputs`, `outputs`, or `frontier` must declare a subset of `params` with the same types. `Projection.perGeneration` supplies one output route parameter from the projection's `generation`. Omit that parameter from `params`. The compiler rejects a field with incompatible params. A fixed address takes no params from the projection. See [Generation-addressed outputs](/docs/projections/outputs#generation-addressed-outputs).
 
