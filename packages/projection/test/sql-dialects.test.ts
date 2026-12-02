@@ -6,7 +6,18 @@
  * Server dialects use fresh databases and skip when their URL is absent.
  */
 import { describe, expect, test } from "vitest";
-import { Array, Context, Deferred, Effect, Layer, Option, Order, Result, Schema } from "effect";
+import {
+  Array,
+  Context,
+  Deferred,
+  Effect,
+  Layer,
+  Option,
+  Order,
+  Result,
+  Schema,
+  Tracer,
+} from "effect";
 import { SqlClient, SqlError } from "effect/sql";
 import { StorageFault, StreamId, Streamsy } from "@streamsy/core";
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
@@ -22,7 +33,7 @@ import {
 } from "./support/first-unit-races.ts";
 import { registerMysqlLifecycle } from "./support/mysql-lifecycle.ts";
 import { registerStateTableDialects } from "./support/state-table-dialects.ts";
-import { initialize, input, output, readAll } from "./support/scenarios.ts";
+import { initialize, input, output, positives, readAll } from "./support/scenarios.ts";
 import {
   forkWaiting,
   freshDatabase,
@@ -119,9 +130,86 @@ const count = (sql: SqlClient.SqlClient) =>
     Effect.map((rows) => Number(rows[0]?.n)),
   );
 
+/** The statements that ran inside a `sql.transaction` span, one list for each transaction. */
+const recordTransactions = () => {
+  const spans: globalThis.Array<Tracer.NativeSpan> = [];
+
+  const tracer = Tracer.make({
+    span: (options) => {
+      const span = new Tracer.NativeSpan(options);
+      spans.push(span);
+
+      return span;
+    },
+  });
+
+  const transactions = () => {
+    const grouped = new Map<Tracer.AnySpan, globalThis.Array<string>>();
+
+    for (const span of spans) {
+      if (!span.attributes.has("db.query.text")) continue;
+      let outer: Tracer.AnySpan | undefined;
+
+      for (let parent = span.parent; Option.isSome(parent);) {
+        const value: Tracer.AnySpan = parent.value;
+
+        if (!(value instanceof Tracer.NativeSpan)) break;
+
+        if (value.name === "sql.transaction") outer = value;
+        parent = value.parent;
+      }
+
+      if (outer === undefined) continue;
+      const statements = grouped.get(outer) ?? [];
+      statements.push(String(span.attributes.get("db.query.text")));
+      grouped.set(outer, statements);
+    }
+
+    return [...grouped.values()];
+  };
+
+  return { tracer, transactions };
+};
+
+const CHECKPOINT_READ =
+  /^SELECT owner_value FROM streamsy_owner_records WHERE owner_key = \S+( FOR UPDATE)?$/u;
+
 for (const dialect of dialects) {
   const url = dialect.url;
   describe.skipIf(url === undefined)(`${dialect.name} projection SQL`, () => {
+    test(
+      "a fused commit reads its checkpoint once in the transaction, and locks only a found row",
+      async () => {
+        if (url === undefined) return;
+        const { tracer, transactions } = recordTransactions();
+
+        await onFreshDatabase(dialect, url, (fresh) =>
+          Effect.gen(function* () {
+            const context = yield* host(dialect, fresh);
+
+            yield* Effect.gen(function* () {
+              yield* initialize;
+              // The first unit finds no checkpoint. The second finds the one the first wrote.
+              yield* Projection.run(positives).pipe(Effect.withTracer(tracer));
+              yield* Streams.append(input, [5]);
+              yield* Projection.run(positives).pipe(Effect.withTracer(tracer));
+            }).pipe(Effect.provide(context));
+          }),
+        );
+
+        const reads = Array.map(transactions(), (statements) =>
+          Array.map(
+            Array.filter(statements, (statement) => CHECKPOINT_READ.test(statement)),
+            (statement) => (statement.endsWith(" FOR UPDATE") ? "locking" : "plain"),
+          ),
+        );
+
+        // An absent row cannot be locked. A locking read of it can take a MySQL gap lock.
+        expect(reads).toEqual([["plain"], ["plain", "locking"]]);
+      },
+      TIMEOUT_MS,
+    );
+
     test(
       "routed forget marks the routes and retire cleans them up",
       async () => {

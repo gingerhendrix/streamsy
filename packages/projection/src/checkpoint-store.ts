@@ -196,6 +196,30 @@ const latestLoads = new WeakMap<CheckpointStoreApi["load"], CheckpointStoreApi["
 export const loadLatest = (store: CheckpointStoreApi, key: ProjectionKey) =>
   (latestLoads.get(store.load) ?? store.load)(key);
 
+/**
+ * The write half of a store's `compareAndSet`, keyed by that `compareAndSet`. Only owner
+ * checkpoints register one. Their `load` in a transaction locks a found record until the
+ * transaction ends. A write of a key that the transaction found absent is a plain insert,
+ * which fails when a concurrent save created the key first. So after such a load the
+ * write needs no second load to compare the token.
+ */
+const loadedWrites = new WeakMap<
+  CheckpointStoreApi["compareAndSet"],
+  CheckpointStoreApi["compareAndSet"]
+>();
+
+/**
+ * Compare-and-set in a transaction that has already loaded `key` from `store` and found
+ * `ifToken`. An owner store writes without loading the record again. Any other store
+ * runs its own `compareAndSet`.
+ */
+export const compareAndSetLoaded = (
+  store: CheckpointStoreApi,
+  key: ProjectionKey,
+  ifToken: string,
+  record: CheckpointRecord,
+) => (loadedWrites.get(store.compareAndSet) ?? store.compareAndSet)(key, ifToken, record);
+
 /** One checkpoint store for each owner value, so the store's `load` keeps its identity. */
 const ownerStores = new WeakMap<typeof StorageOwner.Service, CheckpointStoreApi>();
 
@@ -209,7 +233,7 @@ export const ownerCheckpoints = (owner: typeof StorageOwner.Service): Checkpoint
   if (cached !== undefined) return cached;
   const { records } = ownerParts(owner);
 
-  const store = fromStore({
+  const { store, writeVersion } = makeStore({
     list: (prefix) =>
       records.list(prefix).pipe(
         Effect.mapError(
@@ -244,6 +268,7 @@ export const ownerCheckpoints = (owner: typeof StorageOwner.Service): Checkpoint
   });
 
   const checkpoints: CheckpointStoreApi = { ...store, owner: owner.id };
+  loadedWrites.set(store.compareAndSet, writeVersion);
   ownerStores.set(owner, checkpoints);
 
   return checkpoints;
@@ -460,7 +485,11 @@ const loadRecord = (read: EncodedStore["read"]): CheckpointStoreApi["load"] =>
     return { record: Option.some(envelope.record), token: String(envelope.version) };
   });
 
-export const fromStore = (store: EncodedStore): CheckpointStoreApi => {
+/** Build a checkpoint store over `store`. */
+export const fromStore = (store: EncodedStore): CheckpointStoreApi => makeStore(store).store;
+
+/** The checkpoint store over `store`, and the write that its `compareAndSet` ends with. */
+const makeStore = (store: EncodedStore) => {
   const list = Effect.fn("Projection.CheckpointStore.list")(function* (id: string) {
     if (store.list === undefined) return yield* unsupportedBindingList();
 
@@ -498,6 +527,26 @@ export const fromStore = (store: EncodedStore): CheckpointStoreApi => {
     ),
   );
 
+  /** Write the record that follows `ifToken`, and return the new token. */
+  const write = (key: ProjectionKey, ifToken: string, record: CheckpointRecord) =>
+    Effect.gen(function* () {
+      const version = Number(ifToken) + 1;
+
+      const encoded = yield* Schema.encodeEffect(EnvelopeJson)({ version, record }).pipe(
+        Effect.mapError(
+          () =>
+            new ProjectionFault({
+              phase: "checkpoint",
+              reason: new InvalidRecord({ message: `Cannot encode record for ${key.id}` }),
+            }),
+        ),
+      );
+
+      yield* store.write(recordKey(key), encoded);
+
+      return String(version);
+    });
+
   const compareAndSet = Effect.fn("Projection.CheckpointStore.compareAndSet")(function* (
     key: ProjectionKey,
     ifToken: string,
@@ -514,26 +563,22 @@ export const fromStore = (store: EncodedStore): CheckpointStoreApi => {
               message: `Record for ${key.id} changed: expected token ${ifToken}, found ${current.token}. A second writer on the same key is the likely cause. Use one writer per key: the follower or one run at a time.`,
             }),
           });
-        const version = Number(ifToken) + 1;
 
-        const encoded = yield* Schema.encodeEffect(EnvelopeJson)({ version, record }).pipe(
-          Effect.mapError(
-            () =>
-              new ProjectionFault({
-                phase: "checkpoint",
-                reason: new InvalidRecord({ message: `Cannot encode record for ${key.id}` }),
-              }),
-          ),
-        );
-
-        yield* store.write(recordKey(key), encoded);
-
-        return String(version);
+        return yield* write(key, ifToken, record);
       }),
     );
   });
 
-  return {
+  // The same transaction boundary as compareAndSet, without its load.
+  const writeVersion = Effect.fn("Projection.CheckpointStore.compareAndSetLoaded")(function* (
+    key: ProjectionKey,
+    ifToken: string,
+    record: CheckpointRecord,
+  ) {
+    return yield* store.withTransaction(write(key, ifToken, record));
+  });
+
+  const api: CheckpointStoreApi = {
     list,
     routes: routeRecords(store),
     load,
@@ -589,6 +634,8 @@ export const fromStore = (store: EncodedStore): CheckpointStoreApi => {
         }),
       ),
   };
+
+  return { store: api, writeVersion };
 };
 
 export const unsupportedBindingList = () =>
