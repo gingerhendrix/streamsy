@@ -14,7 +14,12 @@ export const scratchDirectory = (name: string) =>
     return { directory, database: path.join(directory, "tracker.sqlite") };
   });
 
-/** Start the server with `BUGSY_DB` at `database`. `env` overrides the inherited environment; `undefined` unsets a name. */
+/**
+ * Start the server on the SQLite file `database`. The child does not inherit `STREAMSY_PG_URL`
+ * or `STREAMSY_MYSQL_URL`, so a database URL in the caller's environment cannot move it to
+ * another store, and both URLs together cannot stop it with `StorageConfigConflict`.
+ * `env` overrides the result; `undefined` unsets a name.
+ */
 export const startServer = (
   port: number,
   database: string,
@@ -25,6 +30,8 @@ export const startServer = (
     PORT: String(port),
     BUGSY_DB: database,
     BUGSY_WORKSPACES: "acme,live",
+    STREAMSY_PG_URL: undefined,
+    STREAMSY_MYSQL_URL: undefined,
     ...env,
   };
 
