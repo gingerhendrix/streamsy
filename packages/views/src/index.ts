@@ -22,7 +22,7 @@ export type {
   TypedExpression,
 } from "./expression.ts";
 
-export type { LiveReader, LiveSnapshot } from "./live.ts";
+export type { LiveReader, LiveReaders, LiveSnapshot } from "./live.ts";
 
 export type { LocalHost } from "./local-host.ts";
 

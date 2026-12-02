@@ -12,6 +12,7 @@ import type {
   CircuitError,
   Input,
   LiveReader,
+  LiveReaders,
   LiveSnapshot,
   LocalCircuit,
   LocalDefinition,
@@ -38,6 +39,7 @@ Install with `bun add @streamsy/views @streamsy/projection @streamsy/core effect
 | -------------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------------- |
 | `View`                     | Namespace                    | Relation builders, routing, aggregates, expressions, and circuit entry points                        |
 | `LiveReader`               | Type                         | Scoped reader opened by `View.live`'s `open(params)`                                                 |
+| `LiveReaders`              | Type                         | Declaration returned by `View.live`, with `open` for a reader                                        |
 | `LiveSnapshot`             | Type                         | Committed rows and input offsets with initial catch-up status                                        |
 | `LocalHost`                | Type                         | Scoped memory host that provides a transaction for local circuits                                    |
 | `LocalDefinition`          | Type                         | Compiled set of named views returned by `View.local`                                                 |
@@ -198,7 +200,7 @@ Declaration-time checks:
 
 ### `View.live`
 
-`View.live({ id, params?, views, maxAffectedKeys?, retry? })` compiles named relations and returns a declaration with `open`. Call `open(params)`, or `open()` when the views have no params, to get the reader Effect. Each run of that Effect starts its own scoped reader with its own follower and view state; two runs do not share a reader. `View.live` has no `at` or `singleton`. Pass a record of relations or a function from typed parameter expressions to that record. The declaration uses the same input parameter checks and affected-key limit as `View.circuit`. Routed relations throw `RangeError`. An invalid compiled plan throws `PlanCheckFailed`.
+`View.live({ id, params?, views, maxAffectedKeys?, retry? })` compiles named relations and returns a `LiveReaders<C, V>` declaration with `open`. Call `open(params)`, or `open()` when the views have no params, to get the reader Effect. Each run of that Effect starts its own scoped reader with its own follower and view state; two runs do not share a reader. `View.live` has no `at` or `singleton`. Pass a record of relations or a function from typed parameter expressions to that record. The declaration uses the same input parameter checks and affected-key limit as `View.circuit`. Routed relations throw `RangeError`. An invalid compiled plan throws `PlanCheckFailed`.
 
 | Member         | Result                                         | Behavior                                                                                                                                     |
 | -------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
