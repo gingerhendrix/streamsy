@@ -162,7 +162,7 @@ const consumer = Effect.gen(function* () {
 - **Long-poll waits and repair cycles:** When caught up, `follow` opens one long-poll read per input from its current offset. The first input with new items or a removed input ends the wait, while a quiet close does not. `repairIntervalMs` (default `30000`) bounds each wait so the next cycle notices closes and passed timers. Passing a non-positive or non-safe integer dies with `RangeError` at the first pull.
 - **Pull-based pacing:** The next cycle runs only when the consumer pulls. A slow consumer receives one `Progress` covering everything that arrived while it worked. Use `Stream.buffer({ capacity: 1, strategy: "sliding" })` to decouple them, and catch consumer errors so a render failure does not stop the follower.
 - **Retries:** `follow` retries retryable `ProjectionFault` reasons (`TokenConflict`, `StreamBusy`, and retryable `StorageFault` or `TransportFault`), logging a warning each time. It uses `options.retry` or falls back to the `ProjectionRetry` reference (exponential from 200 ms, jittered, capped at 30 s, unlimited). Every other fault and every handler error fails the stream ([`FollowOptions`](/docs/reference/projection/units#followoptions), [`ProjectionRetry`](/docs/reference/projection/faults#projectionretry)).
-- **Pre-existing inputs:** Create every input stream before starting `follow`. A missing input without a checkpoint fails the first cycle with `HistoryUnavailable`.
+- **Pre-existing inputs:** Create every input stream before starting `follow`. A missing input without a checkpoint fails the first cycle with `InputNotFound`, whose `stream` field names the stream to create.
 
 ## Closed and gone inputs
 
@@ -172,7 +172,7 @@ When a previously checkpointed input is removed and a head read returns `StreamN
 
 Three cases still fail with a `ProjectionFault`:
 
-- An input that does not exist and has no checkpoint fails with `HistoryUnavailable`.
+- An input that does not exist and has no checkpoint fails with `InputNotFound`, whose `stream` field names the stream to create.
 - Missing history on an input that still exists fails with `HistoryUnavailable`.
 - A pinned unit whose input is removed before settlement fails with `RangeUnreproducible` without running the gone unit. Retain input history until pending work settles, or call `Projection.forget(bound)` and raise `generation` to replay into fresh outputs ([Forget](/docs/projections/checkpoints#forget)).
 

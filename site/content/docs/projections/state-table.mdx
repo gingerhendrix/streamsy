@@ -178,7 +178,7 @@ const current = Effect.gen(function* () {
 
 `sync` reads the table head (treating a missing head as zero), checks the stream tail (clearing all rows and restarting from zero if the head is past the tail after a recreate), and applies every unread message up to the tail. Because `sync` updates only the table head and never touches the projection checkpoint, it runs safely alongside an attached table runner.
 
-`sync` fails only with `ProjectionFault` (such as `HistoryUnavailable` for a missing stream, or retryable `StorageFault`/`TransportFault`). Check stream existence with `head` rather than catching `HistoryUnavailable`. Because `sync` applies the entire unread gap in one transaction without a batch limit, avoid large gaps during request handling.
+`sync` fails only with `ProjectionFault`: `InputNotFound` when the stream does not exist, `HistoryUnavailable` when the stream is deleted or a read does not advance, and `StorageFault` or `TransportFault` (retryable when its own `isRetryable` is `true`) for storage, transport, or SQL failures. Check stream existence with `head` rather than catching `InputNotFound`. Because `sync` applies the entire unread gap in one transaction without a batch limit, avoid large gaps during request handling.
 
 ## Start order
 
@@ -206,7 +206,7 @@ const start = Layer.effectDiscard(
 const tables = Projection.attach(WorkspaceTable, { durable: true }).pipe(Layer.provideMerge(start));
 ```
 
-Create the State stream before running the table (creating an existing stream with matching options succeeds), then layer your fold attachments on top of `tables`.
+Create the State stream before running the table (`Projection.run` and `sync` fail with `InputNotFound` if the stream does not exist, while `create` succeeds when it already exists with matching options), then layer your fold attachments on top of `tables`.
 
 ## Limits
 

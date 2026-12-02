@@ -125,7 +125,9 @@ If `prepare` fails, the transaction never opens. Because `prepare` runs outside 
 
 ## Timers
 
-Return `Projection.wakeAt(time)` from a `process` handler to replace the binding's single recorded timer. `time` accepts epoch milliseconds or an Effect `DateTime` and must convert to a non-negative safe integer (otherwise it throws `RangeError`). Returning nothing clears the timer.
+Return `Projection.wakeAt(time)` from a `process` handler to replace the binding's single recorded timer, or return nothing to clear it. `time` accepts epoch milliseconds or an Effect `DateTime` and must convert to a non-negative safe integer.
+
+`wakeAt` never throws. If the handler returns a negative, fractional, unsafe, or non-finite time, the unit fails in phase `process` with a `ProjectionFault` whose reason is `InvalidWakeTime` (carrying `wakeAt`), before the Commit writes anything. Because `InvalidWakeTime` is not retryable, an attached runner stops the binding.
 
 In Streamsy, a wake always means a host running code at a deadline. On Cloudflare Durable Objects, the deadline arms the object's alarm through [`Wakeup`](/docs/servers/cloudflare/alarms). Timers work with `Commit.atLeastOnce` and `Commit.transaction` (including compensation wrappers). Custom Commits do not support timer handlers, and the compiler rejects returning `WakeAt` with a custom `Commit<void>`.
 

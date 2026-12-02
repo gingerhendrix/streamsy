@@ -193,17 +193,17 @@ Each read takes `offset` first and then the rows, so the rows reflect at least `
 
 `sync` deletes the rows of the stream when the head is past the tail. The reads and `sync` need the host's `StorageOwner`, which decides the [row storage](#row-storage), and `sync` also needs the service of the State stream. `sync` requires an open transaction on the storage owner (on SQL, on the owner's `SqlClient`; on memory, on the calling fiber), or it fails with phase `process` and reason `UnsupportedComposition`. Table runs, `rebuild`, and `clear` open the owner's transaction themselves. Reads keep `SqlError` in their error type on both kinds of owner. Only a SQL owner fails with it. `sync` fails only with a `ProjectionFault`:
 
-| Cause                                                                                   | `phase`   | `reason`                 |
-| --------------------------------------------------------------------------------------- | --------- | ------------------------ |
-| The stream does not exist                                                               | `read`    | `InputNotFound`          |
-| The stream is gone, or a read does not advance                                          | `read`    | `HistoryUnavailable`     |
-| The stream rejects the read request                                                     | `read`    | `InvalidSource`          |
-| A storage or transport fault of the stream                                              | `read`    | `StorageFault`           |
-| A stored message is not a State message, or an upsert exceeds Postgres/MySQL key limits | `process` | `InvalidRecord`          |
-| A SQL statement on the row tables fails                                                 | `process` | `StorageFault`           |
-| The write is outside the storage owner's transaction                                    | `process` | `UnsupportedComposition` |
+| Cause                                                                                   | `phase`   | `reason`                           |
+| --------------------------------------------------------------------------------------- | --------- | ---------------------------------- |
+| The stream does not exist                                                               | `read`    | `InputNotFound`                    |
+| The stream is gone, or a read does not advance                                          | `read`    | `HistoryUnavailable`               |
+| The stream rejects the read request                                                     | `read`    | `InvalidSource`                    |
+| A storage or transport fault of the stream                                              | `read`    | `StorageFault` or `TransportFault` |
+| A stored message is not a State message, or an upsert exceeds Postgres/MySQL key limits | `process` | `InvalidRecord`                    |
+| A SQL statement on the row tables fails                                                 | `process` | `StorageFault`                     |
+| The write is outside the storage owner's transaction                                    | `process` | `UnsupportedComposition`           |
 
-A `StorageFault` fault is retryable unless its `cause` is a stream fault that is not. The `cause` field holds the original error.
+A `StorageFault` or `TransportFault` reason keeps the retry flag of the underlying stream or SQL error. The `cause` field holds the original error.
 
 ### `StateTable.migrate`
 
