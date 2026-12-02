@@ -1,34 +1,36 @@
 ---
 title: Read
-description: Read stored batches after an offset, follow a stream for new messages, and fold a stream into a value.
+description: Read stored batches after an offset, follow a stream for live updates, and fold items into values.
 ---
 
-A stream service reads the streams of its class. Each read starts after an offset and gives the items that the codec of the stream class decoded. For the full signatures, see [`Streamsy.StreamHandle`](/docs/reference/core/streamsy#streamsystreamhandle) and [`Streams`](/docs/reference/core/streams).
+A stream handle reads from the single stream it targets: yield a singleton class directly or call `at(params)` on a parameterized class. Every read starts strictly after an offset, never includes the message at that offset, and decodes items through the class codec. For full signatures, check [`Streamsy.StreamHandle`](/docs/reference/core/streamsy#streamsystreamhandle) and [`Streams`](/docs/reference/core/streams).
 
-| Method                          | Returns                 | Ends                                       |
-| ------------------------------- | ----------------------- | ------------------------------------------ |
-| `collect({ offset? })`          | `{ items, offset }`     | At the current tail                        |
-| `fold(initial, f, { offset? })` | `{ state, offset }`     | At the current tail                        |
-| `read({ offset? })`             | A `Stream` of batches   | At the current tail                        |
-| `follow({ offset?, retry? })`   | A `Stream` of batches   | When the stream closes                     |
-| `readNext({ offset, cursor? })` | One batch and a cursor  | After one live read                        |
-| `head()`                        | The tail and the config | At once. It returns the tail, not messages |
+| Method                          | Returns                 | Ends                                     |
+| ------------------------------- | ----------------------- | ---------------------------------------- |
+| `collect({ offset? })`          | `{ items, offset }`     | At the current tail                      |
+| `fold(initial, f, { offset? })` | `{ state, offset }`     | At the current tail                      |
+| `read({ offset? })`             | A `Stream` of batches   | At the current tail                      |
+| `follow({ offset?, retry? })`   | A `Stream` of batches   | When the stream closes                   |
+| `readNext({ offset, cursor? })` | One batch and a cursor  | After one live read                      |
+| `head()`                        | The tail and the config | Immediately (returns metadata, no items) |
 
-Every result has an `offset`. Pass it back as `offset` to read on from there, or as `expectedOffset` for a [conditional write](/docs/streams/write#conditional-writes). A read never includes the message at the offset that it starts from.
+Every result carries an `offset`. Pass it back as `offset` to resume reading or as `expectedOffset` for a [conditional write](/docs/streams/write#conditional-writes).
 
 ## Start offset
 
-The `offset` option sets where a read starts. Its type is `StartOffset`, which is `"-1" | "now" | Offset`.
+The `offset` option accepts a `StartOffset`, which is `"-1" | "now" | Offset`:
 
-| `offset`         | Reads from                    |
-| ---------------- | ----------------------------- |
-| Not set, or `-1` | The start of the stream       |
-| `now`            | The current tail              |
-| An `Offset`      | The message after this offset |
+| `offset`           | Reads from                    |
+| ------------------ | ----------------------------- |
+| Omitted, or `"-1"` | The start of the stream       |
+| `"now"`            | The current tail              |
+| An `Offset`        | The message after this offset |
 
-An `Offset` is a value that an earlier read or write returned. To pass a cursor that you saved as a string, decode it first with `Schema.decodeUnknownEffect(Offset)`. A server answers an offset that it did not issue with `InvalidReadRequest`. See [Offsets](/docs/streams/declare#offsets) for what an offset is.
+Use an `Offset` returned by an earlier read or write. To restore a cursor persisted as a plain string, decode it with `Schema.decodeUnknownEffect(Offset)`. Passing an offset the server did not issue fails with `InvalidReadRequest` ([Offsets](/docs/streams/declare#offsets)).
 
 ## Collect
+
+`collect` reads up to the current tail and returns `{ items, offset }`:
 
 ```ts
 // @filename: streams.ts
@@ -36,23 +38,25 @@ export * from "./notes-streams.ts";
 // @filename: index.ts
 // ---cut---
 import { Effect } from "effect";
-import { Notes } from "./streams.ts";
+import { Drafts, Notes } from "./streams.ts";
 
-const everything = Effect.flatMap(Notes, (notes) => notes.collect());
-
-const since = Effect.gen(function* () {
+const readNotesAndDraft = Effect.gen(function* () {
   const notes = yield* Notes;
   const first = yield* notes.collect();
+  const next = yield* notes.collect({ offset: first.offset });
 
-  return yield* notes.collect({ offset: first.offset });
+  const draft = (yield* Drafts).at({ draftId: "d1" });
+  const draftItems = yield* draft.collect();
+
+  return { newNotes: next.items, draftItems: draftItems.items };
 });
 ```
 
-`collect` reads to the current tail and returns `{ items, offset }`. `offset` is the tail that it read up to.
-
-Every read restarts the TTL of a stream that has one. See [Expiry](/docs/streams/create#expiry).
+Every read operation except `head` restarts the TTL of an expiring stream ([Expiry](/docs/streams/create#expiry)).
 
 ## Fold
+
+`fold` reads to the current tail and reduces the items into `{ state, offset }`:
 
 ```ts
 // @filename: streams.ts
@@ -70,9 +74,11 @@ const count = Effect.flatMap(Notes, (notes) =>
 );
 ```
 
-`fold` reads to the current tail and returns `{ state, offset }`, as `collect` returns `{ items, offset }`. The initial value is a function, so each fold starts from a new value and a mutable accumulator is safe. To fold only new items, pass the earlier `offset` and start from the earlier `state`.
+Because `initial` is a lazy function, each fold starts with a fresh accumulator and can safely mutate it. To continue folding later, pass the previous `state` as `initial` and the previous `offset` as `offset`.
 
 ## Read
+
+`read` returns a lazy Effect `Stream` of [`Batch<A>`](/docs/reference/core/toolkit#batch) pages (`{ items, offset, upToDate, closed }`). Batches are the unit of reading because individual items have no offset, making the end of a batch the safe checkpoint for resuming:
 
 ```ts
 // @filename: streams.ts
@@ -96,31 +102,11 @@ const provided: Effect.Effect<unknown, unknown, never> = sizes.pipe(
 );
 ```
 
-`read` is an Effect `Stream` of batches. A batch is the unit of a read because it holds the offset: an item has no offset of its own, so the end of a batch is the only place a reader can resume from.
-
-```ts
-import type { Offset } from "@streamsy/core";
-
-interface Batch<A> {
-  readonly items: ReadonlyArray<A>;
-  readonly offset: Offset;
-  readonly upToDate: boolean;
-  readonly closed: boolean;
-}
-```
-
-| Field      | Meaning                                                                                 |
-| ---------- | --------------------------------------------------------------------------------------- |
-| `items`    | The decoded items of the stored messages in the batch                                   |
-| `offset`   | The offset of the last message in the batch, or the tail when the batch has no messages |
-| `upToDate` | `true` when `offset` is the tail of the stream                                          |
-| `closed`   | `true` when the stream is closed and the batch reached the tail                         |
-
-`read` does nothing until a sink runs it. It reads one page at a time and ends after the first batch whose `upToDate` is `true`. A stream with no messages gives one empty batch.
-
-The storage Layer sets the size of a page with its `readLimit` option. The default is 1000 messages. Over the remote Layer, the server sets the page size. See [Choose storage](/docs/storage).
+`read` pulls one page at a time until the first batch with `upToDate: true`. An empty stream yields one empty batch. Local storage Layers control page size via `readLimit` (default 1,000 messages), while remote reads use the server's page size ([Choose storage](/docs/storage)).
 
 ## Follow
+
+`follow` catches up page by page like `read`, then issues sequential live reads and echoes each returned `cursor` on the next call. A long-poll wait returns every message after `offset` without a page limit:
 
 ```ts
 // @filename: streams.ts
@@ -144,22 +130,18 @@ const consumer = Effect.gen(function* () {
 });
 ```
 
-`follow` reads pages to the tail, as `read` does. It then makes one live read at a time, and sends the `cursor` of each result in the next call. A long-poll wait returns every message after the offset, with no page limit.
+Use `Batch.items` to flatten batches into individual items when you do not need to persist a resume position. To resume after restarts, keep the batches and save each `batch.offset` after processing its items.
 
-`Batch.items` turns a stream of batches into a stream of items. Use it when you do not need to resume from where you stopped. To resume, keep the batches and save each `offset` after you handle its items.
+`follow` may emit an empty batch when a Durable State page contains only skipped changes or when the stream closes without new items, and it ends after the batch with `closed: true`. Interrupt the fiber (which also cancels any parked wait) or use `Stream.take` to stop earlier.
 
-`follow` gives an empty batch when a State page contains only skipped changes or when a stream closes without new messages. The stream of batches ends after a batch whose `closed` is `true`. To stop earlier, interrupt the fiber, which also ends a parked wait, or use `Stream.take` to stop after a number of batches.
+On a retryable `StorageFault` (`isRetryable: true`) or `TransportFault` (network failure, HTTP 429, or 5xx), `follow` logs a warning and retries from the same offset so each item is yielded once. Any other error terminates the stream.
 
-When a read fails with a retryable `StorageFault` or `TransportFault`, `follow` logs a warning and retries the read from the same offset, so it gives each item once. A `TransportFault` is retryable when the request failed or the server answered 429 or 5xx. A `StorageFault` is retryable when its `isRetryable` field is `true`. Any other failure ends the stream.
+| Option   | Effect                                                                                                        |
+| -------- | ------------------------------------------------------------------------------------------------------------- |
+| `offset` | Where to begin reading ([Start offset](#start-offset))                                                        |
+| `retry`  | Retry `Schedule` (defaults to jittered exponential backoff from 200 ms, capped at 30 s, with unlimited tries) |
 
-| Option   | Effect                                                                                                                        |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `offset` | Where the read starts. See [Start offset](#start-offset)                                                                      |
-| `retry`  | The `Schedule` for retries. The default is exponential from 200 ms, jittered, with each wait capped at 30 s, and has no limit |
-
-`read`, `collect`, `fold` and `readNext` do not retry. See [`Streams.FollowOptions`](/docs/reference/core/streams#streamsfollowoptions).
-
-To keep folding while the stream grows, fold over `follow`:
+Only `follow` retries automatically. `read`, `collect`, `fold`, and `readNext` fail immediately ([`Streams.FollowOptions`](/docs/reference/core/streams#streamsfollowoptions)). To fold continuously until the stream closes, run `Stream.runFold` over `follow`:
 
 ```ts
 // @filename: streams.ts
@@ -170,7 +152,7 @@ import { Effect, Stream } from "effect";
 import { Batch } from "@streamsy/core";
 import { Notes } from "./streams.ts";
 
-const live = Effect.flatMap(Notes, (notes) =>
+const liveTotal = Effect.flatMap(Notes, (notes) =>
   notes.follow().pipe(
     Batch.items,
     Stream.runFold(
@@ -181,9 +163,9 @@ const live = Effect.flatMap(Notes, (notes) =>
 );
 ```
 
-A fold over `follow` completes when the stream closes.
-
 ## Read next
+
+`readNext({ offset, cursor? })` performs a single live read for applications managing their own poll loop, returning a [`LiveBatch<A>`](/docs/reference/core/toolkit#livebatch) (`Batch<A>` plus `cursor` and `timedOut`):
 
 ```ts
 // @filename: streams.ts
@@ -191,7 +173,7 @@ export * from "./notes-streams.ts";
 // @filename: index.ts
 // ---cut---
 import { Effect } from "effect";
-import type { LiveBatch } from "@streamsy/core";
+import type { LiveBatch, Offset } from "@streamsy/core";
 import { Note, Notes } from "./streams.ts";
 
 const first = Effect.flatMap(Notes, (notes) => notes.readNext({ offset: "-1" }));
@@ -200,50 +182,20 @@ const next = (previous: LiveBatch<typeof Note.Type>) =>
   Effect.flatMap(Notes, (notes) =>
     notes.readNext({ offset: previous.offset, cursor: previous.cursor }),
   );
-```
 
-`readNext` makes one live read for an application with its own read loop. `offset` is required. In long-poll mode, `readNext` returns at once when messages follow `offset` or the stream is closed. Otherwise it waits for an append, a close, or the long-poll timeout. The storage Layer sets the timeout with `longPollTimeoutMs`. The default is 30 s, and 25 s on Durable Object storage.
-
-In remote SSE mode, `readNext` returns one batch through its control event. The first batch can be empty and return immediately when the connection starts at the tail. Pass its `offset` and `cursor` to resume.
-
-`readNext` returns a `LiveBatch<A>`: a `Batch<A>` with two more fields. It decodes the items as `follow` does, so a State reader skips changes to collections it does not declare. It does not retry.
-
-```ts
-import type { Batch } from "@streamsy/core";
-
-interface LiveBatch<A> extends Batch<A> {
-  readonly cursor: string;
-  readonly timedOut: boolean;
-}
-```
-
-| Field      | Meaning                                                                                                          |
-| ---------- | ---------------------------------------------------------------------------------------------------------------- |
-| `cursor`   | Send it back as `cursor` on the next `readNext`                                                                  |
-| `timedOut` | `true` on a long-poll timeout or an empty SSE control batch, including the immediate initial control at the tail |
-
-To wait for the next items with a deadline, add a timeout to one call:
-
-```ts
-// @filename: streams.ts
-export * from "./notes-streams.ts";
-// @filename: index.ts
-// ---cut---
-import { Effect } from "effect";
-import type { Offset } from "@streamsy/core";
-import { Notes } from "./streams.ts";
-
-const nextNotes = (offset: Offset) =>
+const nextWithDeadline = (offset: Offset) =>
   Effect.flatMap(Notes, (notes) =>
     notes.readNext({ offset }).pipe(Effect.timeoutOption("10 seconds")),
   );
 ```
 
-An adapter that needs the raw bytes uses [`StreamsReader.readNext`](/docs/reference/core/protocol) from `@streamsy/core/protocol`, which returns a [`ReadNextResult`](/docs/reference/core/options-and-results#readnextresult).
+In long-poll mode, `readNext` returns immediately if messages follow `offset` or the stream is closed, or else waits until an append, close, or `longPollTimeoutMs` (30 s by default, 25 s on Durable Object storage). In remote SSE mode, it returns one batch per control event, where the initial batch can be empty with `timedOut: true` when starting at the tail.
+
+`readNext` decodes items the same way as `follow` (skipping undeclared collections on State streams) and does not retry. For raw bytes without decoding, use [`StreamsReader.readNext`](/docs/reference/core/protocol) from `@streamsy/core/protocol` ([`ReadNextResult`](/docs/reference/core/options-and-results#readnextresult)).
 
 ## Head
 
-`head()` returns the tail and the configuration of the stream, and no messages. The result has `contentType`, `offset`, `closed`, and the `ttlSeconds` or `expiresAt` that the stream was created with. `head` does not restart a TTL. See [`HeadResult`](/docs/reference/core/options-and-results#headresult).
+`head()` returns the stream's tail offset and metadata (`contentType`, `offset`, `closed`, and any `ttlSeconds` or `expiresAt`) without reading messages or restarting a TTL ([`HeadResult`](/docs/reference/core/options-and-results#headresult)).
 
 ## Errors
 
@@ -253,21 +205,26 @@ An adapter that needs the raw bytes uses [`StreamsReader.readNext`](/docs/refere
 | `follow`, `readNext`      | `FollowFailure` |
 | `head`                    | `HeadFailure`   |
 
-Import these types from `@streamsy/core`. Each failure has a `_tag`.
+Import these failure unions from `@streamsy/core`. Every failure carries a `_tag`:
 
-| `_tag`                | When                                                                                                                            |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `StreamNotFound`      | No stream has the id, or the stream expired                                                                                     |
-| `StreamGone`          | The stream was removed, and forks still use it                                                                                  |
-| `InvalidReadRequest`  | `offset` is not `-1`, `now`, or a valid offset. Not for `head`                                                                  |
-| `NotSupported`        | `follow` and `readNext` only, over the remote Layer, when the server refuses the live read with a `stream-not-supported` header |
-| `DecodeFault`         | A message does not match the codec. Not for `head`                                                                              |
-| `StorageFault`        | A local store failed                                                                                                            |
-| `TransportFault`      | The remote Layer could not send a request or read the response                                                                  |
-| `InvalidStreamParams` | On a handle from `at(params)` only. A param value cannot form a stream id                                                       |
+| `_tag`                | Cause                                                                                        |
+| --------------------- | -------------------------------------------------------------------------------------------- |
+| `StreamNotFound`      | No stream exists for the ID, or the stream expired                                           |
+| `StreamGone`          | The stream was removed while forks still reference it                                        |
+| `InvalidReadRequest`  | `offset` is not `"-1"`, `"now"`, or a valid offset (not raised by `head`)                    |
+| `NotSupported`        | `follow` and `readNext` over the remote Layer when the server returns `stream-not-supported` |
+| `DecodeFault`         | A message failed the class codec (not raised by `head`)                                      |
+| `StorageFault`        | A local storage engine failed                                                                |
+| `TransportFault`      | The remote Layer could not send a request or read the response                               |
+| `InvalidStreamParams` | Parameterized handles only: a parameter value cannot form a valid stream ID                  |
 
-A `DecodeFault` fails the whole batch and stops the read. The application selects the offset to continue from. The fault's `message` names the stream and the index of the message in the batch. State readers skip well-formed changes to undeclared collections by default. See [`DecodeFault`](/docs/reference/core/faults#decodefault).
-
-To read and fold the rows of a Durable State stream, see [Read and fold rows](/docs/streams/durable-state#read-and-fold-rows).
+A `DecodeFault` fails the entire batch and stops the read, naming the stream and batch index in its `message` ([`DecodeFault`](/docs/reference/core/faults#decodefault)). Durable State readers skip well-formed changes to undeclared collections by default ([Read and fold rows](/docs/streams/durable-state#read-and-fold-rows)).
 
 Every `Http.routes` access level allows HTTP `GET` and `HEAD` reads ([Expose the stream protocol](/docs/servers/protocol)). For catch-up caching, long-poll cursors, SSE framing, and HTTP status codes, check [Read over HTTP](/docs/reference/core/http#read).
+
+## Next steps
+
+- [Write](/docs/streams/write): Append items atomically, close streams, and run conditional writes with `decide`.
+- [Durable State streams](/docs/streams/durable-state): Materialize keyed row collections from change events and controls.
+- [Frontier streams](/docs/streams/frontier): Follow one frontier stream to read only the sources that moved.
+- [Projections](/docs/projections): Persist read progress in checkpoints instead of managing offsets manually.

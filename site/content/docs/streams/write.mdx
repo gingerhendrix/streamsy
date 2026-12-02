@@ -1,9 +1,9 @@
 ---
 title: Write
-description: Append items as one atomic write, close a stream, retry safely with a producer position, and make an append conditional on the tail offset.
+description: Append items as one atomic write, close a stream, retry safely with a producer position, and fence writers conditionally with decide or expectedOffset.
 ---
 
-A stream service appends to the streams of its class. Each `append` encodes its items with the codec of the stream class and writes them as one atomic append. For the full signatures, see [`Streamsy.StreamHandle`](/docs/reference/core/streamsy#streamsystreamhandle) and [`AppendCallOptions`](/docs/reference/core/options-and-results#appendcalloptions).
+A stream handle writes to the single stream it targets: yield a singleton class directly or call `at(params)` on a parameterized class. Every `append` encodes its items with the class codec and writes them as one atomic operation. For full method signatures and option types, check [`Streamsy.StreamHandle`](/docs/reference/core/streamsy#streamsystreamhandle) and [`AppendCallOptions`](/docs/reference/core/options-and-results#appendcalloptions).
 
 ## Append
 
@@ -13,36 +13,37 @@ export * from "./notes-streams.ts";
 // @filename: index.ts
 // ---cut---
 import { Effect } from "effect";
-import { Notes } from "./streams.ts";
+import { Drafts, Notes } from "./streams.ts";
 
 const write = Effect.gen(function* () {
   const notes = yield* Notes;
-  const result = yield* notes.append([{ id: "n1", text: "hello" }]);
-  return result.offset;
+  const noteResult = yield* notes.append([{ id: "n1", text: "hello" }]);
+
+  const draft = (yield* Drafts).at({ draftId: "d1" });
+  const draftResult = yield* draft.append([{ id: "d1", text: "first draft" }]);
+  return { noteOffset: noteResult.offset, draftOffset: draftResult.offset };
 });
 ```
 
-`append(items, options?)` encodes every item before it sends anything. An item that does not encode fails the append with `EncodeFault`, and nothing is written. The stream then stores all the items, or none of them.
+`append(items, options?)` encodes every item before sending anything. If any item fails to encode, the call fails with `EncodeFault` and writes nothing. Otherwise the stream commits all items together or none of them.
 
-| Result      | Meaning                                                                                                                               |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `Appended`  | The append was written. `offset` is the new tail, and a read from it starts after these items                                         |
-| `Duplicate` | Only with `producer`. The stream already accepted this producer position and wrote nothing. See [Producer retries](#producer-retries) |
+| Result      | Meaning                                                                                                                            |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `Appended`  | The items were written. `offset` is the new tail, and later reads from it start after these items                                  |
+| `Duplicate` | Only with `producer`. The stream already accepted this producer position and wrote nothing ([Producer retries](#producer-retries)) |
 
-Both results have `offset` and `closed`. `closed` is `true` when the stream is closed after the call.
+Both results include `offset` and `closed`, where `closed` is `true` if the stream is closed after the call.
 
-| Option           | Effect                                                                                               |
-| ---------------- | ---------------------------------------------------------------------------------------------------- |
-| `close`          | `true` closes the stream after the items. See [Close](#close)                                        |
-| `producer`       | A producer position, so that a retry cannot write the items twice                                    |
-| `expectedOffset` | The append runs only when the tail equals this offset. See [Conditional writes](#conditional-writes) |
-| `seq`            | A writer sequence string. Each `seq` must sort after the last one, compared as strings               |
+| Option           | Effect                                                                                            |
+| ---------------- | ------------------------------------------------------------------------------------------------- |
+| `close`          | `true` closes the stream after appending ([Close](#close))                                        |
+| `producer`       | A producer position so retries cannot write the same batch twice                                  |
+| `expectedOffset` | Appends only when the current tail equals this offset ([Conditional writes](#conditional-writes)) |
+| `seq`            | A writer sequence string that must sort strictly after the previous `seq` in string order         |
 
-`items` must have at least one item, unless `close` is `true`. The compiler checks this. A JSON stream stores each item as a separate message, and a read returns the same items with the same boundaries. A byte stream concatenates the items of one append into one message, and an HTTP read concatenates the messages of a batch, so a byte read has no append boundaries. See [Byte streams](/docs/streams/declare#byte-streams). An empty `Uint8Array` item makes the append die with a `RangeError` before anything is sent.
+TypeScript requires at least one item in `items` unless `close: true` is set. JSON streams store each item as its own message and preserve item boundaries on reads, whereas byte streams concatenate one append into one message and die with a `RangeError` on any empty `Uint8Array` ([Byte streams](/docs/streams/declare#byte-streams)).
 
-Each append restarts the TTL of a stream that has one. See [Expiry](/docs/streams/create#expiry).
-
-To write a Durable State stream, see [Write changes](/docs/streams/durable-state#write-changes).
+Every append resets the TTL of an expiring stream ([Expiry](/docs/streams/create#expiry)). For keyed row updates on a Durable State stream, use [`DurableState.changes`](/docs/streams/durable-state#write-changes).
 
 ## Close
 
@@ -57,13 +58,13 @@ import { Notes } from "./streams.ts";
 const close = Effect.flatMap(Notes, (notes) => notes.append([], { close: true }));
 ```
 
-`close: true` with no items only closes the stream. With items, the append writes the items and closes the stream in the same atomic append. A close-only append on a stream that is already closed succeeds with `Appended`, so a close is safe to repeat.
+Passing `close: true` with an empty array closes the stream without writing messages. Passing items alongside `close: true` writes the final items and closes the stream atomically. Repeating a close-only append on an already closed stream succeeds with `Appended`.
 
-After the close, an append with items fails with `StreamClosed`. The `offset` of the error is the tail of the closed stream. Reads still work. A batch that reaches the tail has `closed: true`, and `follow` ends after it. See [Follow](/docs/streams/read#follow).
+Any subsequent append carrying items fails with `StreamClosed`, whose `offset` is the closed tail. Existing readers keep working, and [`follow`](/docs/streams/read#follow) finishes cleanly after delivering the final batch with `closed: true`.
 
 ## Producer retries
 
-A producer position is `{ producerId, producerEpoch, producerSeq }`. It names a writer and counts its appends. `Producer.next` returns the position with `producerSeq` increased by one.
+A producer position `{ producerId, producerEpoch, producerSeq }` identifies one writer and numbers its appends sequentially. Call `Producer.next(position)` to increment `producerSeq` by one:
 
 ```ts
 // @filename: streams.ts
@@ -80,34 +81,36 @@ const importOne = (position: Producer.Position) =>
     const result = yield* notes.append([{ id: "n3", text: "retried" }], {
       producer: position,
     });
-    // Appended and Duplicate both acknowledge this position.
+    // Both Appended and Duplicate acknowledge this position.
     return { result, next: Producer.next(position) };
   });
 ```
 
-Advance the position only after `Appended` or `Duplicate`. On a retry, send the same items with the same position. The stream compares positions, not items, so a retry with other items also answers `Duplicate` and writes nothing.
+Advance the position only after receiving `Appended` or `Duplicate`. On a retry, resend the exact same items with the same position. Because the stream checks positions rather than payloads, a retry carrying different items also returns `Duplicate` and writes nothing.
 
-The stream keeps the last epoch and the last `producerSeq` of each `producerId`. It checks each position against them:
+Each stream tracks the latest epoch and `producerSeq` for every `producerId`:
 
-| Position                                      | Result                                      |
-| --------------------------------------------- | ------------------------------------------- |
-| A new `producerId` with `producerSeq` 0       | `Appended`                                  |
-| A new `producerId` with `producerSeq` above 0 | `ProducerGap`, with `expectedSeq` 0         |
-| The same epoch and the next `producerSeq`     | `Appended`                                  |
-| The same epoch and an accepted `producerSeq`  | `Duplicate`                                 |
-| The same epoch and a skipped `producerSeq`    | `ProducerGap`                               |
-| A higher epoch with `producerSeq` 0           | `Appended`. The higher epoch is now current |
-| A lower epoch                                 | `StaleEpoch`, with `currentEpoch`           |
+| Position                                    | Outcome                                    |
+| ------------------------------------------- | ------------------------------------------ |
+| New `producerId` with `producerSeq` 0       | `Appended`                                 |
+| New `producerId` with `producerSeq` above 0 | `ProducerGap` (`expectedSeq: 0`)           |
+| Same epoch and next `producerSeq`           | `Appended`                                 |
+| Same epoch and an accepted `producerSeq`    | `Duplicate`                                |
+| Same epoch and a skipped `producerSeq`      | `ProducerGap`                              |
+| Higher epoch with `producerSeq` 0           | `Appended`, making the higher epoch active |
+| Lower epoch                                 | `StaleEpoch` (carries `currentEpoch`)      |
 
-A higher epoch with a `producerSeq` above 0 makes the append die with `InvalidEpochSeq`. The producer check runs before every other check, so a retry of an append that closed the stream still answers `Duplicate`.
+Sending a higher epoch with `producerSeq` above 0 dies with `InvalidEpochSeq`. Producer deduplication runs before other checks, so retrying an append that closed the stream still answers `Duplicate`. A `Duplicate` result returns the current stream tail as `offset` and the highest accepted `producerEpoch` and `producerSeq` (which can exceed the resent `producerSeq`).
 
-A `Duplicate` result has the current tail as `offset`, and the last accepted `producerEpoch` and `producerSeq`. That `producerSeq` can be higher than the one you sent.
-
-To hand a `producerId` to a new writer, start a higher epoch at `producerSeq` 0. Appends of the old writer then fail with `StaleEpoch`. Streamsy does not choose epochs. A writer that restarts and cannot build the same items again must store the items with their position before it appends. See [`Producer.next`](/docs/reference/core/producer#producernext) and [PROTOCOL.md section 5.2.1](https://github.com/durable-streams/durable-streams/blob/main/PROTOCOL.md#521-idempotent-producers).
+To fence an old writer when handing off a `producerId`, start the replacement writer at a higher epoch with `producerSeq: 0`. Streamsy does not assign epochs, so a writer that cannot deterministically rebuild its batch after a crash must persist the items alongside their position before appending ([`Producer.next`](/docs/reference/core/producer#producernext), [PROTOCOL.md section 5.2.1](https://github.com/durable-streams/durable-streams/blob/main/PROTOCOL.md#521-idempotent-producers)).
 
 ## Conditional writes
 
-`expectedOffset` makes the append run only when the tail still equals it. `ZERO_OFFSET` means that the stream must be empty. On a miss, the append fails with `OffsetMismatch`, with `expected` and `actual`. It writes no items, does not close the stream, and does not change the producer state.
+Optimistic concurrency lets a writer check the stream's state before appending and retry if another writer moved the tail first. Streamsy exposes this through `expectedOffset` (a [Streamsy protocol extension](/docs/servers/protocol#extensions)) and the higher-level `decide(spec)` helper.
+
+### Read, fold, append
+
+Use `decide(spec)` for the standard read, decide, append loop. It folds the stream to its tail, passes the folded state and tail offset to `spec.decide`, and appends any returned items with `expectedOffset` set to that tail:
 
 ```ts include write-reserve
 // @filename: orders.ts
@@ -125,41 +128,6 @@ export const apply = (state: OrdersState, event: typeof OrderEvent.Type): Orders
   reserved: new Set([...state.reserved, event.sku]),
 });
 // - orders
-// @filename: index.ts
-// ---cut---
-import { Data, Effect, Predicate } from "effect";
-import { Orders, apply, initial } from "./orders.ts";
-
-type Reservation = Data.TaggedEnum<{
-  Rejected: {};
-  Committed: { readonly offset: string };
-}>;
-const Reservation = Data.taggedEnum<Reservation>();
-
-const reserve = (sku: string) =>
-  Effect.gen(function* () {
-    const orders = yield* Orders;
-    const { state, offset } = yield* orders.fold(() => initial, apply);
-    if (state.reserved.has(sku)) return Reservation.Rejected();
-    const appended = yield* orders.append([{ type: "reserved", sku }], {
-      expectedOffset: offset,
-    });
-    return Reservation.Committed({ offset: appended.offset });
-  }).pipe(Effect.retry({ while: Predicate.isTagged("OffsetMismatch"), times: 5 }));
-```
-
-`fold` returns the folded state and the tail that it read up to. That tail is the `expectedOffset`. When another writer appends first, the tail moves, the append fails with `OffsetMismatch`, and the retry folds again.
-
-The error type of `append` follows its options. Only an append with `expectedOffset` can fail with `OffsetMismatch`, and only an append with `producer` can fail with `StaleEpoch` or `ProducerGap`.
-
-`expectedOffset` is a Streamsy extension to the Durable Streams protocol. See [Extensions](/docs/servers/protocol#extensions).
-
-### Read, fold, append
-
-`decide(spec)` runs the loop above in one call. It folds the stream, calls `spec.decide` with the state and the tail that it read, and appends with that tail as `expectedOffset`:
-
-```ts
-// @include: write-reserve-orders
 // @filename: index.ts
 // ---cut---
 import { Effect } from "effect";
@@ -181,53 +149,70 @@ const reserve = (sku: string) =>
   });
 ```
 
-The steps of `decide`:
+One `decide` call runs these steps:
 
-1. It folds the stream from the start with `initial` and `fold`.
-2. It calls `spec.decide` with the state and `{ offset }`, the tail that it read. `spec.decide` must not write and must not change the state.
-3. When `items` is empty, it returns at once, with no append and no tail check.
-4. Otherwise it appends the items with `expectedOffset` set to that tail.
-5. When its own append fails with `OffsetMismatch`, it folds only the new items onto the same state and goes back to step 2.
+1. Folds the stream from the start using `initial` and `fold`.
+2. Calls `spec.decide(state, { offset })` with the folded state and tail offset. `spec.decide` must not write or mutate `state`.
+3. Returns `{ value, offset, appended: false }` immediately without checking the tail if `items` is empty.
+4. Appends `items` with `expectedOffset: offset` and returns `{ value, offset: newTail, appended: true }`.
+5. If its own append fails with `OffsetMismatch`, folds only the newly arrived items onto the existing state and repeats from step 2.
 
-`spec.retry` is the `Schedule` for step 5. The default is `Schedule.recurs(3)`, so one call makes at most four appends. When the schedule ends, `decide` fails with the last `OffsetMismatch`. An `OffsetMismatch` that `spec.decide` itself fails with is not retried.
+`spec.retry` controls step 5 and defaults to `Schedule.recurs(3)` (at most four append attempts) before failing with the final `OffsetMismatch`. Errors raised inside `spec.decide` (including an explicit `OffsetMismatch`) and transport faults are never retried, because a lost reply can hide a write that succeeded.
 
-`decide` does not retry any other failure. A lost reply can hide an append that was written, so a caller that retries the whole call must make `spec.decide` safe against its own earlier write.
+`Streams.decide(address, spec)` offers the same helper on a raw address ([`DecideSpec`](/docs/reference/core/toolkit#decidespec)). On Durable State streams, also pass `offset` to [`DurableState.changes`](/docs/streams/durable-state#conditional-writes). When a stream is too large to fold from the beginning on every write, use a projection checkpoint with [`Projection.decide`](/docs/projections/state#read-decide-append).
 
-`decide` returns `{ value, offset, appended }`. `offset` is the new tail after an append, or the tail that it read when there was none. `appended` is `true` when it wrote the items. `Streams.decide(address, spec)` is the same call on an address. See [`DecideSpec`](/docs/reference/core/toolkit#decidespec).
+### Manual `expectedOffset`
 
-On a Durable State stream, also pass the offset to `DurableState.changes`. See [Conditional writes on a State stream](/docs/streams/durable-state#conditional-writes).
+Use `expectedOffset` directly when you already know the tail offset (such as `ZERO_OFFSET` to require an empty stream) or want custom retry control. On a mismatch, `append` writes nothing, leaves producer state untouched, and fails with `OffsetMismatch` carrying `expected` and `actual`:
 
-To project a stream into state and then append, see [Read, decide, append](/docs/projections/state#read-decide-append).
+```ts
+// @include: write-reserve-orders
+// @filename: index.ts
+// ---cut---
+import { Effect, Predicate } from "effect";
+import { Orders, apply, initial } from "./orders.ts";
+
+const reserveManual = (sku: string) =>
+  Effect.gen(function* () {
+    const orders = yield* Orders;
+    const { state, offset } = yield* orders.fold(() => initial, apply);
+    if (state.reserved.has(sku)) return { status: "rejected" as const, offset };
+    const appended = yield* orders.append([{ type: "reserved", sku }], {
+      expectedOffset: offset,
+    });
+    return { status: "reserved" as const, offset: appended.offset };
+  }).pipe(Effect.retry({ while: Predicate.isTagged("OffsetMismatch"), times: 5 }));
+```
 
 ## Errors
 
-`append` fails with `AppendFailure<O>`, where `O` is the type of its options. `decide` fails with `ReadFailure`, `AppendFailure<{ expectedOffset: Offset }>`, or an error of `spec.decide`. Import these types from `@streamsy/core`. Each failure has a `_tag`.
+`append` fails with `AppendFailure<O>` scoped to its options `O`: `OffsetMismatch` appears only when `expectedOffset` is passed, and `StaleEpoch` and `ProducerGap` appear only when `producer` is passed. `decide` fails with `ReadFailure`, `AppendFailure<{ expectedOffset: Offset }>`, or any error from `spec.decide`.
 
-| `_tag`                | When                                                                                             |
-| --------------------- | ------------------------------------------------------------------------------------------------ |
-| `StreamNotFound`      | No stream has the id, or the stream expired                                                      |
-| `StreamGone`          | The stream was removed, and forks still use it                                                   |
-| `StreamClosed`        | The stream is closed. `offset` is its tail                                                       |
-| `AppendConflict`      | The stream has another content type, or `seq` does not sort after the last one                   |
-| `StreamBusy`          | The storage lost 64 attempts in a row to other writers, or the server answered 503               |
-| `NotSupported`        | Over the remote Layer only. Its `capabilities` do not allow the option, or the server refused it |
-| `OffsetMismatch`      | With `expectedOffset` only. The tail is not `expectedOffset`                                     |
-| `StaleEpoch`          | With `producer` only. The epoch is lower than the current epoch                                  |
-| `ProducerGap`         | With `producer` only. The `producerSeq` skips a number                                           |
-| `EncodeFault`         | An item does not encode with the codec. Nothing was written                                      |
-| `StorageFault`        | A local store failed                                                                             |
-| `TransportFault`      | The remote Layer could not send a request or read the response                                   |
-| `InvalidStreamParams` | On a handle from `at(params)` only. A param value cannot form a stream id                        |
+| `_tag`                | Cause                                                                                 |
+| --------------------- | ------------------------------------------------------------------------------------- |
+| `StreamNotFound`      | No stream exists for the ID, or the stream expired                                    |
+| `StreamGone`          | The stream was removed while forks still reference it                                 |
+| `StreamClosed`        | The stream is closed (`offset` is its tail)                                           |
+| `AppendConflict`      | The stream uses another content type, or `seq` does not sort after the last one       |
+| `StreamBusy`          | Local storage lost 64 concurrent attempts in a row, or the remote server answered 503 |
+| `NotSupported`        | Remote Layer only: `capabilities` disallow the option, or the server refused it       |
+| `OffsetMismatch`      | With `expectedOffset` only: the tail does not equal `expectedOffset`                  |
+| `StaleEpoch`          | With `producer` only: `producerEpoch` is below the current epoch                      |
+| `ProducerGap`         | With `producer` only: `producerSeq` skipped a sequence number                         |
+| `EncodeFault`         | An item failed to encode with the class codec (nothing was written)                   |
+| `StorageFault`        | A local storage engine failed                                                         |
+| `TransportFault`      | The remote Layer could not send a request or read the response                        |
+| `InvalidStreamParams` | Parameterized handles only: a parameter value cannot form a valid stream ID           |
 
-The typed API sends the content type of the stream class, so `AppendConflict` for a content type means that something else created the stream, such as a raw HTTP client. See [What the server checks](/docs/servers/protocol#what-the-server-checks).
+Because typed handles send the class's content type, a content-type `AppendConflict` indicates an untyped writer created the stream with another content type ([What the server checks](/docs/servers/protocol#what-the-server-checks)).
 
-These cases are caller bugs, and `append` dies with them in place of a typed failure:
-
-- `InvalidAppendRequest`, for an append with no items that does not close the stream.
-- `InvalidEpochSeq`, for a higher epoch that does not start at `producerSeq` 0.
-- A rejection that the options rule out, such as `OffsetMismatch` from an append without `expectedOffset`.
-- `RangeError`, for an empty `Uint8Array` item.
-
-The `StreamsWriter` service from `@streamsy/core/protocol` keeps every rejection typed. See [`AppendError`](/docs/reference/core/errors#appenderror).
+Caller bugs die as defects instead of typed failures: `InvalidAppendRequest` (empty items without `close: true`), `InvalidEpochSeq` (higher epoch with non-zero `producerSeq`), rejections ruled out by the options, and `RangeError` for an empty `Uint8Array`. Low-level `StreamsWriter` keeps every rejection typed ([`AppendError`](/docs/reference/core/errors#appenderror)).
 
 To accept `POST` appends over HTTP, expose the stream with `access: "append"` or `"full"` via [`Http.routes`](/docs/servers/protocol). For exact request headers, status codes, 409 disambiguation headers, and remote capability checks, check [Append over HTTP](/docs/reference/core/http#append).
+
+## Next steps
+
+- [Read](/docs/streams/read): Catch up in batches, fold items into state, and follow live updates.
+- [Durable State streams](/docs/streams/durable-state): Write keyed row upserts, deletes, and controls with `DurableState.changes`.
+- [Projections](/docs/projections): Maintain checkpointed state and derived streams without folding from the start on every write.
+- [Expose the stream protocol](/docs/servers/protocol): Configure HTTP access rules and protect write routes.
