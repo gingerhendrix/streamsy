@@ -311,6 +311,15 @@ export function field<T, K extends keyof Present<T> & string>(
 }
 /* oxlint-enable anti-slop/no-runtime-typeof, anti-slop/no-unknown-parameters, anti-slop/no-reflect-get, anti-slop/require-safety-comment-for-type-assertion, anti-slop/no-chained-type-assertions, anti-slop/no-unknown-returns, anti-slop/no-known-value-widening */
 
+/** Conjoin a predicate list into the same `and` node that `a.and(b)` builds. */
+export const conjoin = (
+  predicates: readonly [AnyExpression, ...(readonly AnyExpression[])],
+): Expression => {
+  const [first, ...rest] = predicates;
+
+  return rest.length === 0 ? irOf(first) : variadicNode("and", Arr.map(predicates, irOf));
+};
+
 const reference = <T>(scope: ReferenceScope, path: readonly string[]): TypedExpression<T> =>
   decorate<T>(Object.freeze({ kind: "reference", scope, path: Object.freeze(path) }));
 

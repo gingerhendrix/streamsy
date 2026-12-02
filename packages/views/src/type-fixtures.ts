@@ -41,6 +41,14 @@ declare const fixtureRelation: Relation<FixtureRow>;
 // @ts-expect-error filters require boolean expressions
 fixtureRelation.where((row) => row.count);
 
+fixtureRelation.where((row) => [row.enabled.eq(true), row.count.gte(1)]);
+
+// @ts-expect-error a predicate list must not be empty
+fixtureRelation.where(() => []);
+
+// @ts-expect-error every listed predicate must be boolean
+fixtureRelation.where((row) => [row.enabled.eq(true), row.count]);
+
 const counts: TypedAggregateExpression<readonly number[]> = list(x.row.count);
 
 void counts;

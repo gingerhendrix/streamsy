@@ -4,6 +4,7 @@ import { Effect, Result, Schema } from "effect";
 import { View, ViewDataFault, ViewFault, type LocalInputChange } from "../../src/index.ts";
 import { localHosts } from "../../src/local-host.ts";
 import { memoryStateOf } from "../../src/memory/backend.ts";
+import { canonicalJson } from "../../src/runtime/key.ts";
 
 const Item = Schema.Struct({
   id: Schema.String,
@@ -174,6 +175,27 @@ it.live("routes a change to both branches of a self-join and applies parameters"
       const edited = put("p", 5, "parent");
       yield* host.transaction(circuit.apply([edited]));
       expect(circuit.rows().joined).toEqual([{ ...child.value, parent: edited.value }]);
+    }),
+  ),
+);
+
+it.live("conjoins a list in where into the plan and rows of a.and(b)", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const host = yield* View.localHost;
+      const listed = items.where((row) => [row.total.gte(2), row.group.eq("red")]);
+      const chained = items.where((row) => row.total.gte(2).and(row.group.eq("red")));
+      const single = items.where((row) => [row.total.gte(2)]);
+      expect(canonicalJson(listed.expression)).toBe(canonicalJson(chained.expression));
+      expect(canonicalJson(single.expression)).toBe(
+        canonicalJson(items.where((row) => row.total.gte(2)).expression),
+      );
+
+      const definition = View.local({ id: "local-where-list", views: { listed, chained } });
+      const seed = [put("a", 1), put("b", 2), put("c", 3, "blue"), put("d", 4)];
+      const circuit = yield* host.transaction(definition.open(host, { seed }));
+      expect(circuit.rows().listed).toEqual([put("b", 2).value, put("d", 4).value]);
+      expect(circuit.rows().listed).toEqual(circuit.rows().chained);
     }),
   ),
 );

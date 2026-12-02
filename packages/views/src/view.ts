@@ -6,6 +6,7 @@ import type { InputCore } from "./bound-input.ts";
 import { deepFreeze, type RelationExpression } from "./relation.ts";
 import {
   aggregate,
+  conjoin,
   irOf,
   joinSelectors,
   keyExpression,
@@ -51,11 +52,17 @@ export type JoinAlias<Row, Alias extends string> = Alias extends keyof Row
   ? `join alias "${Alias}" is a field of the left row`
   : Alias;
 
+/** A non-empty predicate list. `where` conjoins it into the node that `a.and(b)` builds. */
+export type Predicates = readonly [BooleanExpression, ...BooleanExpression[]];
+
 export interface Relation<Row, Inputs extends Input = Input> {
   readonly rowType?: Row;
   readonly expression: RelationExpression<Row>;
   readonly inputs: ReadonlyMap<string, { readonly state: Inputs; readonly collection: string }>;
-  readonly where: (predicate: (row: Reference<Row>) => BooleanExpression) => Relation<Row, Inputs>;
+  /** Keep rows that match the predicate, or every predicate of a non-empty list. */
+  readonly where: (
+    predicate: (row: Reference<Row>) => BooleanExpression | Predicates,
+  ) => Relation<Row, Inputs>;
   readonly select: <F extends Readonly<Record<string, AnyExpression>>>(
     fields: (row: Reference<Row>) => F,
   ) => Relation<Selected<F>, Inputs>;
@@ -156,6 +163,9 @@ export function routed<Row, Inputs extends Input, By extends RouteFields>(
   };
 }
 
+const predicateOf = (predicate: BooleanExpression | Predicates) =>
+  Array.isArray<BooleanExpression | Predicates>(predicate) ? conjoin(predicate) : irOf(predicate);
+
 function relation<Row, Inputs extends Input>(
   expression: RelationExpression<Row>,
   inputs: Relation<Row, Inputs>["inputs"],
@@ -191,7 +201,10 @@ function relation<Row, Inputs extends Input>(
     expression: deepFreeze(expression),
     inputs,
     where: (predicate) =>
-      relation({ kind: "filter", input: expression, predicate: irOf(predicate(row)) }, inputs),
+      relation(
+        { kind: "filter", input: expression, predicate: predicateOf(predicate(row)) },
+        inputs,
+      ),
     select: (fields) =>
       relation(
         { kind: "project", input: expression, fields: Record.map(fields(row), irOf) },
