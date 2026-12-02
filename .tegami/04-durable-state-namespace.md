@@ -5,9 +5,11 @@ packages:
 
 ## Find the Durable State API on `DurableState`
 
-**Breaking change:** The State controls, guards, codecs and types moved from `StreamAddress` to `DurableState`, so one namespace of `@streamsy/core` now holds the Durable State protocol. `StreamAddress` keeps no copy and there is no alias. The names that started with `State` or `state` lose that prefix, and the wire types take an `Event` suffix, so they do not clash with the `Upsert`, `Delete` and `Change` entries that you pass to `changes`. `StreamAddress` keeps the address constructors `json`, `state` and `bytes`, and the types `StreamAddress` and `StateAddress`.
+**Breaking change:** State controls, guards, codecs and types moved from `StreamAddress` to `DurableState` in `@streamsy/core`, with no copy or alias left behind. Names that began with `State` or `state` drop that prefix, and wire types take an `Event` suffix so they do not clash with the `Upsert`, `Delete` and `Change` entries passed to `changes`.
 
-**Breaking change:** `DurableState.changes` now takes `(source, entries, options?)`. `source` is anything with `collections`, so you can pass the `Streamsy.state` class itself instead of an address bound with `at(params)`. A bound address and a `StreamAddress.state` address still work. The `options` argument moved to the end and is optional, so the `{}` placeholder goes away.
+`StreamAddress` keeps the address constructors `json`, `state` and `bytes`, along with the `StreamAddress` and `StateAddress` types.
+
+**Breaking change:** `DurableState.changes` now takes `(source, entries, options?)`. Pass any value with `collections` as `source`, including a `Streamsy.state` class directly instead of an address bound with `at(params)`. Bound addresses and `StreamAddress.state` addresses still work, and the optional `options` argument moves to the end so the `{}` placeholder goes away.
 
 | Before                                                                                                       | After                                                        |
 | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
