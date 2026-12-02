@@ -36,6 +36,6 @@ const host = Effect.runSync(
 
 `PostgresFault` and `PostgresCdc.Failure` have a new optional `sqlState` field with the Postgres SQLSTATE, when the server reported one. Compare it in place of parsing `message`.
 
-The host is experimental: CI runs it in local workerd, and its deployed behaviour on Cloudflare is tested by hand.
+CI runs the host in local workerd, and its deployed behaviour on Cloudflare is tested by hand.
 
 `examples/postgres-cdc-durable-object` is a complete Worker with the host. See [Run in a Durable Object](https://streamsy.dev/docs/postgres-cdc/durable-object) and the [`./cloudflare` reference](https://streamsy.dev/docs/reference/postgres-cdc#streamsypostgres-cdccloudflare).

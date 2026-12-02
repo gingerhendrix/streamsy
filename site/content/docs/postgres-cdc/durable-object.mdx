@@ -5,7 +5,7 @@ description: Host @streamsy/postgres-cdc in a Cloudflare Durable Object with Cdc
 
 One Cloudflare Durable Object can run the connector over [`DurableObjectStorage`](/docs/reference/storage/durable-object-storage). The object holds the replication connection, and the open socket keeps the object in memory. `CdcHost` from `@streamsy/postgres-cdc/cloudflare` adds what the object needs around the connector: a stored start flag, a watchdog alarm, a stop that can drop the replication slot, and a status report.
 
-This host is experimental. Unit tests cover each member, a Postgres test covers the slot drop, and a CI test runs the host's lifecycle in local workerd against Postgres. The lifecycle and CPU-limit numbers on this page come from a run of `CdcHost` on Cloudflare on 2026-12-02, and the throughput table from a test of `CdcHost` on Cloudflare on 2026-11-29, as [Measured lifecycle](#measured-lifecycle) and [Throughput and CPU limit](#throughput-and-cpu-limit) say for each number.
+Unit tests cover each member, a Postgres test covers the slot drop, and a CI test runs the host's lifecycle in local workerd against Postgres. The lifecycle and CPU-limit numbers on this page come from a run of `CdcHost` on Cloudflare on 2026-12-02, and the throughput table from a test of `CdcHost` on Cloudflare on 2026-11-29, as [Measured lifecycle](#measured-lifecycle) and [Throughput and CPU limit](#throughput-and-cpu-limit) say for each number.
 
 ## Configure the Worker
 
