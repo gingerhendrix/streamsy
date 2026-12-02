@@ -140,7 +140,8 @@ export const smoke = Effect.gen(function* () {
   const retirement = yield* Projection.retire(rebuilt, params, { generation: initial.generation });
 
   const missing = yield* output
-    .head({ ...params, generation: initial.generation })
+    .at({ ...params, generation: initial.generation })
+    .head()
     .pipe(Effect.flip);
 
   const refused = yield* Projection.run(initial).pipe(Effect.flip);

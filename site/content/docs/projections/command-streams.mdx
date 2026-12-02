@@ -29,7 +29,7 @@ On a process host the trigger can live on another owner, supplied through its re
 
 After an append, pass its returned offset to `Streamsy.awaitFrontier((yield* CommandFrontier).at(params), { stream, offset })`. The example's `submit` function does this after `Projection.decide`, including when a duplicate appended nothing. Waiting accepts equality or a later accepted offset. Set a timeout: a stopped or failing worker may never publish a receipt.
 
-The wait reads the frontier stream history from the start by default and catches up before answering. A saved frontier stream cursor can be passed as `{ from: cursor }` in the fourth argument; only observations after that cursor can satisfy the wait. A fresh receipt address per projection generation prevents an old receipt from satisfying a new wait. See [Publish a frontier](/docs/projections/frontier) for the copyable declaration and wait signatures, and the [example client](/docs/examples/command-stream#client) for the complete checked implementation.
+The wait reads the frontier stream history from the start by default and catches up before answering. A saved frontier stream cursor can be passed as `{ from: cursor }` in the third argument; only observations after that cursor can satisfy the wait. A fresh receipt address per projection generation prevents an old receipt from satisfying a new wait. See [Publish a frontier](/docs/projections/frontier) for the copyable declaration and wait signatures, and the [example client](/docs/examples/command-stream#client) for the complete checked implementation.
 
 ## Verify idempotency
 

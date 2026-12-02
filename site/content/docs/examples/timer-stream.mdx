@@ -214,7 +214,7 @@ const host = Layer.merge(
 
 ### Related examples
 
-- [Command stream](/docs/examples/command-stream) — another SQLite background worker using `Projection.process`, `Commit.transaction`, and an `TimerFrontier` stream, adding caller-key idempotency with `Projection.decide`.
+- [Command stream](/docs/examples/command-stream) — another SQLite background worker using `Projection.process`, `Commit.transaction`, and a `CommandFrontier` stream, adding caller-key idempotency with `Projection.decide`.
 - [Bugsy](/docs/examples/bugsy) — scales transactional SQL tables and derived output streams across five input streams.
 - [Yjs editor](/docs/examples/yjs-editor) — runs a background projection on Cloudflare Durable Object alarms with `ProjectionWakeup.attach`.
 - [Process projections guide](/docs/projections/process#timers) — full API reference for `unit.due` and `Projection.wakeAt`.

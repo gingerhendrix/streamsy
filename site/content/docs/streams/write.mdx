@@ -201,7 +201,7 @@ To project a stream into state and then append, see [Read, decide, append](/docs
 
 ## Errors
 
-`append` fails with `AppendFailure<O>`, where `O` is the type of its options. `decide` fails with `ReadFailure`, `AppendFailure<{ expectedOffset: string }>`, or an error of `spec.decide`. Import these types from `@streamsy/core`. Each failure has a `_tag`.
+`append` fails with `AppendFailure<O>`, where `O` is the type of its options. `decide` fails with `ReadFailure`, `AppendFailure<{ expectedOffset: Offset }>`, or an error of `spec.decide`. Import these types from `@streamsy/core`. Each failure has a `_tag`.
 
 | `_tag`           | When                                                                                             |
 | ---------------- | ------------------------------------------------------------------------------------------------ |

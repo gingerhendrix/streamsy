@@ -83,7 +83,7 @@ const branch = Effect.gen(function* () {
 });
 ```
 
-`journal.at(child).fork(source, options?)` takes the params of the source. The child and the source are streams of the same stream class, and the child has the content type of the source. The child gets every source message up to and including the message at `forkOffset`. Without `forkOffset`, the child gets every message of the source up to its tail when the fork runs. With `ZERO_OFFSET`, the child starts empty.
+`drafts.at(child).fork(source, options?)` takes the params of the source. The child and the source are streams of the same stream class, and the child has the content type of the source. The child gets every source message up to and including the message at `forkOffset`. Without `forkOffset`, the child gets every message of the source up to its tail when the fork runs. With `ZERO_OFFSET`, the child starts empty.
 
 | Option          | Effect                                                                                                                                              |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |

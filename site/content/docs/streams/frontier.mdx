@@ -11,7 +11,7 @@ A projection can also publish its own progress to a frontier stream. See [Publis
 
 ## Declare
 
-`Streamsy.frontierStream<Self>()(name, template, { params })`
+`Streamsy.frontierStream<Self>()(name, template, { params? })`
 
 ```ts include frontier-streams
 // @filename: frontier.ts
@@ -66,7 +66,7 @@ To run the binding after each local commit to a source, use `Projection.attach(f
 
 ## Consume
 
-`Streamsy.followFrontier(handle, { from, cursors })` follows the frontier stream of a handle, such as `(yield* Frontier).at(params)`, and gives one `FrontierBatch` for each batch that it reads. It reads no source stream. You read the sources.
+`Streamsy.followFrontier(handle, { from, cursors })` follows the frontier stream of a handle, such as `(yield* UserFrontier).at(params)`, and gives one `FrontierBatch` for each batch that it reads. It reads no source stream. You read the sources.
 
 | Option    | Meaning                                                                                      |
 | --------- | -------------------------------------------------------------------------------------------- |

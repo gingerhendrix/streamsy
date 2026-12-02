@@ -7,7 +7,7 @@ A Durable State stream holds keyed rows in collections. A writer appends change 
 
 ## Declare
 
-`Streamsy.state<Self>()(name, template, { params, collections })`
+`Streamsy.state<Self>()(name, template, { params?, collections })`
 
 ```ts
 import { Schema } from "effect";
@@ -47,7 +47,7 @@ Narrow an item with `DurableState.isChange`, `DurableState.isUpsert`, or `Durabl
 
 ## Write changes
 
-`DurableState.changes` makes the change events for an address of a `Streamsy.state` stream.
+`DurableState.changes` builds the change events for a `Streamsy.state` class or a bound State address.
 
 ```ts
 // @filename: streams.ts
