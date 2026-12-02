@@ -10,7 +10,7 @@ The guides show how to use Streamsy. The reference describes each public export 
 | Page                                                            | Entry point                             | Exports                                                                                                        |
 | --------------------------------------------------------------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | [Streamsy](/docs/reference/core/streamsy)                       | `@streamsy/core`                        | The stream class factories, `Frontier`, `frontier`, `Token`, `token`, `group`, `Wildcard`, and the class types |
-| [Frontier streams](/docs/reference/core/frontier)               | `@streamsy/core`                        | `Streamsy.frontierStream`, `followFrontier`, `frontierActions`, and the wake types                             |
+| [Frontier streams](/docs/reference/core/frontier)               | `@streamsy/core`                        | `Streamsy.frontierStream`, `followFrontier`, `awaitFrontier`, `frontierActions`, and the frontier types        |
 | [StreamAddress](/docs/reference/core/stream-address)            | `@streamsy/core`                        | The addresses, the collections, and the State changes and control messages                                     |
 | [Producer](/docs/reference/core/producer)                       | `@streamsy/core`                        | `Producer.next` and `Producer.Position`                                                                        |
 | [DurableState](/docs/reference/core/durable-state)              | `@streamsy/core`                        | `upsert`, `remove`, `changes`, `materialized`, `materialize`, and their types                                  |
@@ -31,16 +31,16 @@ The guides show how to use Streamsy. The reference describes each public export 
 
 ## `@streamsy/projection`
 
-| Page                                                               | Entry point                                               | Exports                                                                                  |
-| ------------------------------------------------------------------ | --------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| [Projection constructors](/docs/reference/projection/constructors) | `@streamsy/projection`                                    | `Projection.fold`, `process`, `emit`, `mapAccum`, `mapAccumBatch`, and `wake`            |
-| [Projection runners](/docs/reference/projection/runners)           | `@streamsy/projection`                                    | The runners, the reads, the helpers, and `ProjectionWakeup`                              |
-| [StateTable and FoldByKey](/docs/reference/projection/state-table) | `@streamsy/projection`                                    | `StateTable`, `StateTable.unit`, `StateTable.migrate`, `FoldByKey`, and `FoldByKeyError` |
-| [Declarations and state](/docs/reference/projection/declarations)  | `@streamsy/projection`                                    | `Declaration`, `CurrentProjection`, `DecideSpec`, and the state and step types           |
-| [Units and progress](/docs/reference/projection/units)             | `@streamsy/projection`                                    | `Slice`, `Entry`, `Unit`, `Range`, the results, and the runner options                   |
-| [Commit](/docs/reference/projection/commit)                        | `@streamsy/projection`                                    | The `Commit` namespace, the handler results, and `HandlerFailed`                         |
-| [CheckpointStore](/docs/reference/projection/checkpoint-store)     | `@streamsy/projection`, `@streamsy/projection/checkpoint` | `CheckpointStore`, `CheckpointRecord`, `fromStore`, `recordKey`, and the key types       |
-| [Faults and retry](/docs/reference/projection/faults)              | `@streamsy/projection`                                    | `ProjectionFault` and `ProjectionRetry`                                                  |
+| Page                                                               | Entry point                                               | Exports                                                                                                      |
+| ------------------------------------------------------------------ | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| [Projection constructors](/docs/reference/projection/constructors) | `@streamsy/projection`                                    | `Projection.fold`, `process`, `emit`, `mapAccum`, `mapAccumBatch`, `frontier`, `perGeneration`, and `wakeAt` |
+| [Projection runners](/docs/reference/projection/runners)           | `@streamsy/projection`                                    | The runners, the reads, the helpers, and `ProjectionWakeup`                                                  |
+| [StateTable and FoldByKey](/docs/reference/projection/state-table) | `@streamsy/projection`                                    | `StateTable`, `StateTable.unit`, `StateTable.migrate`, `FoldByKey`, and `FoldByKeyError`                     |
+| [Declarations and state](/docs/reference/projection/declarations)  | `@streamsy/projection`                                    | `Declaration`, `CurrentProjection`, `DecideSpec`, and the state and step types                               |
+| [Units and progress](/docs/reference/projection/units)             | `@streamsy/projection`                                    | `Slice`, `Entry`, `Unit`, `Range`, the results, and the runner options                                       |
+| [Commit](/docs/reference/projection/commit)                        | `@streamsy/projection`                                    | The `Commit` namespace, the handler results, and `HandlerFailed`                                             |
+| [CheckpointStore](/docs/reference/projection/checkpoint-store)     | `@streamsy/projection`, `@streamsy/projection/checkpoint` | `CheckpointStore`, `CheckpointRecord`, `fromStore`, `recordKey`, and the key types                           |
+| [Faults and retry](/docs/reference/projection/faults)              | `@streamsy/projection`                                    | `ProjectionFault` and `ProjectionRetry`                                                                      |
 
 ## `@streamsy/views`
 
@@ -77,6 +77,6 @@ The guides show how to use Streamsy. The reference describes each public export 
 
 ## `@streamsy/sync`
 
-| Page                                     | Entry point                                                                                                | Exports                                                                                          |
-| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| [`@streamsy/sync`](/docs/reference/sync) | `@streamsy/sync`, `@streamsy/sync/testing`, `@streamsy/sync/effect-ui`, `@streamsy/sync/effect-ui/testing` | Experimental `Sync` engine, `Sync.layerMemory`, `Live` Effect UI adapter, and `Live.layerMemory` |
+| Page                                     | Entry point                                                                                                | Exports                                                                             |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| [`@streamsy/sync`](/docs/reference/sync) | `@streamsy/sync`, `@streamsy/sync/testing`, `@streamsy/sync/effect-ui`, `@streamsy/sync/effect-ui/testing` | `Sync` engine, `Sync.layerMemory`, `Live` Effect UI adapter, and `Live.layerMemory` |

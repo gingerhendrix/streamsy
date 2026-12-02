@@ -48,7 +48,7 @@ export class Events extends Streamsy.json<Events>()("Frontier/Events", "events/:
 
 export class TotalsFrontier extends Streamsy.frontierStream<TotalsFrontier>()(
   "Frontier/Totals",
-  "totals/:id/accepted",
+  "totals/:id/frontier",
   { params: { id: Schema.String } },
 ) {}
 
@@ -168,7 +168,7 @@ Without `options.from`, each call reads the stream from the start. Pass a saved 
 
 A source frontier stream, written by `Projection.frontier`, and a frontier stream written by `frontier: X` use the same source ids as keys. Materialize both with `DurableState.materialize`, then compare the offsets of each source with core `compare`. The projection is behind when the source row is ahead of its row, or when its row is absent.
 
-The frontier stream also lists the sources that have run and their accepted offsets. Failure details stay in the in-process registry.
+The frontier stream also lists the sources that have run and their committed frontier offsets. Failure details stay in the in-process registry.
 
 ## Limits
 

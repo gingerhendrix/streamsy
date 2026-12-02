@@ -46,7 +46,7 @@ The options type also has the fork fields `forkedFrom`, `forkOffset`, and `forkS
 
 `create` fails with `CreateConflict` when the id holds a stream with other options. Its `reason` is then `"config-mismatch"`. It also fails with `CreateConflict` when the id holds a removed stream that forks still use, and the `reason` is then `"soft-deleted"`.
 
-A call can also fail with a fault, such as `StorageFault`. See [Results and errors](/docs/streams/declare#results-and-errors).
+On a handle from `at(params)`, `create` also fails with `InvalidStreamParams` when a param value cannot form a stream id. A call can also fail with a fault, such as `StorageFault`. See [Results and errors](/docs/streams/declare#results-and-errors).
 
 ## Expiry
 
@@ -112,6 +112,7 @@ A fork never crosses two storage Layers. On Cloudflare, each Durable Object has 
 | `InvalidForkRequest`   | `forkOffset` is not a valid offset or is past the tail of the source, or `forkSubOffset` is past the next source message, or JSON `initialData` for a new fork is invalid |
 | `CreateConflict`       | The child id holds a stream with other options, or the source is a removed stream that forks still use (`reason` is `"fork-source-soft-deleted"`)                         |
 | `NotSupported`         | The storage has no fork support                                                                                                                                           |
+| `InvalidStreamParams`  | A child or source param value cannot form a stream id                                                                                                                     |
 
 See [Fork](https://durablestreams.com/fork) in the Durable Streams docs.
 
@@ -121,11 +122,12 @@ See [Fork](https://durablestreams.com/fork) in the Durable Streams docs.
 
 A stream that forks still use stays in storage after `remove`, so the forks keep their prefix. Calls on its id fail with `StreamGone`, and `create` fails with `CreateConflict` with `reason` `"soft-deleted"`. Storage deletes the stream when its last fork is removed. With `constrained: true`, each fork has a copy of its prefix, so `remove` deletes the source at once.
 
-| Error            | When                                                                 |
-| ---------------- | -------------------------------------------------------------------- |
-| `StreamNotFound` | No stream has the id                                                 |
-| `StreamGone`     | The stream was removed, and forks still use it                       |
-| `StreamBusy`     | Over the remote Layer only. The server answered 503. Try again later |
+| Error                 | When                                                                      |
+| --------------------- | ------------------------------------------------------------------------- |
+| `StreamNotFound`      | No stream has the id                                                      |
+| `StreamGone`          | The stream was removed, and forks still use it                            |
+| `StreamBusy`          | Over the remote Layer only. The server answered 503. Try again later      |
+| `InvalidStreamParams` | On a handle from `at(params)` only. A param value cannot form a stream id |
 
 Do not reuse a stream id. Readers, projections, and frontier streams keep an offset as a cursor into one stream. After `remove` or expiry, `create` on the same id makes a new stream that starts again at `ZERO_OFFSET`, and Streamsy does not detect the reuse. A reader with a saved offset skips the messages of the new stream up to that offset. A projection stops with `HistoryUnavailable` while the tail of the new stream is below its saved offset. Give each new stream a new id.
 

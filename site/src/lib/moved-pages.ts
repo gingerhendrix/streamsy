@@ -189,6 +189,14 @@ export const movedSectionEntries: ReadonlyArray<readonly [string, string]> = [
     "examples/folder-sync#streams-and-frontier-projection",
   ],
   [
+    "examples/folder-sync#wake-driven-fts5-search-across-hosts",
+    "examples/folder-sync#frontier-driven-fts5-search-across-hosts",
+  ],
+  [
+    "examples/command-stream#commands-wakes-and-receipts",
+    "examples/command-stream#commands-frontiers-and-receipts",
+  ],
+  [
     "servers/cloudflare/alarms#wake-streams-and-alarms",
     "servers/cloudflare/alarms#frontier-streams-and-alarms",
   ],

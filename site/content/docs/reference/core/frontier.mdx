@@ -13,7 +13,7 @@ A frontier row says how far a stream reflects a source. It lives in a frontier c
 
 A frontier stream is a Durable State stream with one [`Streamsy.Frontier`](/docs/reference/core/streamsy#streamsyfrontier-and-streamsyfrontier) row for each source stream in a family. A client follows one frontier stream and reads only the sources that moved past its saved cursors.
 
-A frontier stream declaration names no sources. `Projection.frontier` from `@streamsy/projection` writes the written tail of each source. The `frontier` option of a projection writes the offsets it accepted. See [Publish a frontier](/docs/projections/frontier). For a host that runs `Projection.frontier`, see [Projections on Cloudflare](/docs/servers/cloudflare/alarms#projections).
+A frontier stream declaration names no sources. `Projection.frontier` from `@streamsy/projection` writes the written tail of each source. The `frontier` option of a projection writes its committed frontier offsets. See [Publish a frontier](/docs/projections/frontier). For a host that runs `Projection.frontier`, see [Projections on Cloudflare](/docs/servers/cloudflare/alarms#projections).
 
 ## Functions
 
@@ -53,7 +53,7 @@ class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
 ) {}
 ```
 
-The rules for `name`, `template`, and `params` are the same as for [`Streamsy.json`](/docs/reference/core/streamsy#streamsyjson). `Streamsy.FrontierStreamOptions` makes the options argument, `{ params? }`, optional for a singleton stream, a template without a `:name`: `Streamsy.frontierStream<Wake>()("App/Wake", "wake")`. A frontier stream on another storage owner must exist before a projection appends to it, so that owner creates the frontier stream when it starts.
+The rules for `name`, `template`, and `params` are the same as for [`Streamsy.json`](/docs/reference/core/streamsy#streamsyjson). `Streamsy.FrontierStreamOptions` makes the options argument, `{ params? }`, optional for a singleton stream, a template without a `:name`: `Streamsy.frontierStream<AppFrontier>()("App/Frontier", "frontier")`. A frontier stream on another storage owner must exist before a projection appends to it, so that owner creates the frontier stream when it starts.
 
 `frontierActions` compares each row offset with a saved cursor, so it assumes that the offsets of a source stream only grow. Do not create a stream again under the id of a removed or expired stream. The new stream starts at a lower offset, and a client with a saved cursor for the old stream skips its items.
 

@@ -143,7 +143,7 @@ const sync = Stream.unwrap(
 
 Save each source cursor first and the frontier stream cursor last. When the process stops between the two, the next run reads the same rows again, and `followFrontier` skips each source whose saved cursor already reaches the row offset.
 
-`followFrontier` fails with the errors of `follow`. See [Errors](/docs/streams/read#errors).
+`followFrontier` and `awaitFrontier` fail with the errors of `follow`, plus `InvalidStreamParams` when given a handle from `at(params)` whose params cannot form a stream id. See [Errors](/docs/streams/read#errors).
 
 ### Limits
 

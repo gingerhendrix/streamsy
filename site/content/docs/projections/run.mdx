@@ -337,7 +337,7 @@ const observeTotals = Effect.gen(function* () {
   return yield* registry.events.pipe(
     Stream.filter(Projection.Registry.isFor(orderTotals.singleton)),
     Stream.filter(RunnerEvent.$is("Ran")),
-    Stream.runForEach((event) => Effect.log("accepted offsets", event.offsets)),
+    Stream.runForEach((event) => Effect.log("frontier offsets", event.offsets)),
   );
 });
 ```

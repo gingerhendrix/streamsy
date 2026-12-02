@@ -1,6 +1,6 @@
 ---
 title: Folder sync
-description: A multi-client file workspace on Bun and Cloudflare Durable Objects, pairing Durable State streams, SHA-256 blobs, wake-driven FTS5 search, a disk mirror CLI, and an agent filesystem.
+description: A multi-client file workspace on Bun and Cloudflare Durable Objects, pairing Durable State streams, SHA-256 blobs, frontier-driven FTS5 search, a disk mirror CLI, and an agent filesystem.
 ---
 
 Folder sync is a collaborative file workspace that runs the **same Streamsy application on two hosts**: Bun (SQLite + local disk blobs) and Cloudflare Workers (Durable Objects + R2). Three kinds of clients follow the exact same folder streams:
@@ -63,7 +63,7 @@ File bytes stay out of the stream logs so replays stay light:
 1. **Upload content-addressed blobs first.** Clients upload bytes (up to 64 MiB) to `PUT /api/blobs/<sha256>`. Bun writes and syncs blobs to `<db>.blobs/`; Cloudflare streams directly to R2 with SHA-256 verification.
 2. **Commit metadata through `Projection.decide`.** Clients send `PUT` or `DELETE` to `/api/folders/<id>/files/<path>` with `{ txid, author, parent, hash, size }`. `FolderStore` folds `folderView` via `Projection.decide`, verifies the blob exists, checks its 1,024-entry `txid` retry memory (making retries idempotent), skips unchanged hashes, and appends a new monotonic folder `version` (or tombstone upsert with `deleted: true`). `expectedOffset` only serializes appends—it never rejects a stale `parent`.
 
-### Wake-driven FTS5 search across hosts
+### Frontier-driven FTS5 search across hosts
 
 Search (`/api/search` and `/api/ls`) is powered by a single `Projection.process` (`search`) backed by SQLite FTS5:
 

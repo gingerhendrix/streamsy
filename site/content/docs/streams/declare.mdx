@@ -247,12 +247,13 @@ const tolerant = Effect.flatMap(Notes, (notes) =>
 
 A call can also fail with a fault. A fault has a `_tag` and a `message`, and no stream `id`.
 
-| Fault            | Cause                                                          |
-| ---------------- | -------------------------------------------------------------- |
-| `StorageFault`   | A local store failed                                           |
-| `TransportFault` | The remote Layer could not send a request or read the response |
-| `EncodeFault`    | The codec could not encode an item for an append               |
-| `DecodeFault`    | The codec could not decode a message on a read                 |
+| Fault                 | Cause                                                                                                                    |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `StorageFault`        | A local store failed                                                                                                     |
+| `TransportFault`      | The remote Layer could not send a request or read the response                                                           |
+| `EncodeFault`         | The codec could not encode an item for an append                                                                         |
+| `DecodeFault`         | The codec could not decode a message on a read                                                                           |
+| `InvalidStreamParams` | A param value on `at(params)` or `resolve(params)` cannot form a stream id, for example an empty value or one with a `/` |
 
 ## Protocol services
 

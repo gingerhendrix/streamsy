@@ -203,20 +203,21 @@ To project a stream into state and then append, see [Read, decide, append](/docs
 
 `append` fails with `AppendFailure<O>`, where `O` is the type of its options. `decide` fails with `ReadFailure`, `AppendFailure<{ expectedOffset: Offset }>`, or an error of `spec.decide`. Import these types from `@streamsy/core`. Each failure has a `_tag`.
 
-| `_tag`           | When                                                                                             |
-| ---------------- | ------------------------------------------------------------------------------------------------ |
-| `StreamNotFound` | No stream has the id, or the stream expired                                                      |
-| `StreamGone`     | The stream was removed, and forks still use it                                                   |
-| `StreamClosed`   | The stream is closed. `offset` is its tail                                                       |
-| `AppendConflict` | The stream has another content type, or `seq` does not sort after the last one                   |
-| `StreamBusy`     | The storage lost 64 attempts in a row to other writers, or the server answered 503               |
-| `NotSupported`   | Over the remote Layer only. Its `capabilities` do not allow the option, or the server refused it |
-| `OffsetMismatch` | With `expectedOffset` only. The tail is not `expectedOffset`                                     |
-| `StaleEpoch`     | With `producer` only. The epoch is lower than the current epoch                                  |
-| `ProducerGap`    | With `producer` only. The `producerSeq` skips a number                                           |
-| `EncodeFault`    | An item does not encode with the codec. Nothing was written                                      |
-| `StorageFault`   | A local store failed                                                                             |
-| `TransportFault` | The remote Layer could not send the request or read the response                                 |
+| `_tag`                | When                                                                                             |
+| --------------------- | ------------------------------------------------------------------------------------------------ |
+| `StreamNotFound`      | No stream has the id, or the stream expired                                                      |
+| `StreamGone`          | The stream was removed, and forks still use it                                                   |
+| `StreamClosed`        | The stream is closed. `offset` is its tail                                                       |
+| `AppendConflict`      | The stream has another content type, or `seq` does not sort after the last one                   |
+| `StreamBusy`          | The storage lost 64 attempts in a row to other writers, or the server answered 503               |
+| `NotSupported`        | Over the remote Layer only. Its `capabilities` do not allow the option, or the server refused it |
+| `OffsetMismatch`      | With `expectedOffset` only. The tail is not `expectedOffset`                                     |
+| `StaleEpoch`          | With `producer` only. The epoch is lower than the current epoch                                  |
+| `ProducerGap`         | With `producer` only. The `producerSeq` skips a number                                           |
+| `EncodeFault`         | An item does not encode with the codec. Nothing was written                                      |
+| `StorageFault`        | A local store failed                                                                             |
+| `TransportFault`      | The remote Layer could not send a request or read the response                                   |
+| `InvalidStreamParams` | On a handle from `at(params)` only. A param value cannot form a stream id                        |
 
 The typed API sends the content type of the stream class, so `AppendConflict` for a content type means that something else created the stream, such as a raw HTTP client. See [What the server checks](/docs/servers/protocol#what-the-server-checks).
 

@@ -255,15 +255,16 @@ An adapter that needs the raw bytes uses [`StreamsReader.readNext`](/docs/refere
 
 Import these types from `@streamsy/core`. Each failure has a `_tag`.
 
-| `_tag`               | When                                                                                                                            |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `StreamNotFound`     | No stream has the id, or the stream expired                                                                                     |
-| `StreamGone`         | The stream was removed, and forks still use it                                                                                  |
-| `InvalidReadRequest` | `offset` is not `-1`, `now`, or a valid offset. Not for `head`                                                                  |
-| `NotSupported`       | `follow` and `readNext` only, over the remote Layer, when the server refuses the live read with a `stream-not-supported` header |
-| `DecodeFault`        | A message does not match the codec. Not for `head`                                                                              |
-| `StorageFault`       | A local store failed                                                                                                            |
-| `TransportFault`     | The remote Layer could not send a request or read the response                                                                  |
+| `_tag`                | When                                                                                                                            |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `StreamNotFound`      | No stream has the id, or the stream expired                                                                                     |
+| `StreamGone`          | The stream was removed, and forks still use it                                                                                  |
+| `InvalidReadRequest`  | `offset` is not `-1`, `now`, or a valid offset. Not for `head`                                                                  |
+| `NotSupported`        | `follow` and `readNext` only, over the remote Layer, when the server refuses the live read with a `stream-not-supported` header |
+| `DecodeFault`         | A message does not match the codec. Not for `head`                                                                              |
+| `StorageFault`        | A local store failed                                                                                                            |
+| `TransportFault`      | The remote Layer could not send a request or read the response                                                                  |
+| `InvalidStreamParams` | On a handle from `at(params)` only. A param value cannot form a stream id                                                       |
 
 A `DecodeFault` fails the whole batch and stops the read. The application selects the offset to continue from. The fault's `message` names the stream and the index of the message in the batch. State readers skip well-formed changes to undeclared collections by default. See [`DecodeFault`](/docs/reference/core/faults#decodefault).
 
