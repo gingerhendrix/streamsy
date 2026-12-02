@@ -1,11 +1,11 @@
 ---
 title: Schedule work with alarms
-description: Run bounded work on a Durable Object when no request is in flight, with wakeups that share the object's single alarm, retry on failure, and recover after eviction.
+description: Run bounded background work and attached projections on a Cloudflare Durable Object using wakeups that share the object's single alarm.
 ---
 
-A Durable Object has one alarm slot. Streamsy shares it among wakeups. A wakeup reads its next deadline from committed state, and runs bounded, idempotent work when that deadline is due. The object runs due wakeups in an alarm turn.
+Each Cloudflare Durable Object has a single alarm slot. Streamsy shares that alarm across any number of **wakeups**. Each wakeup computes its next deadline from committed state and runs bounded, idempotent work when that deadline arrives.
 
-In Streamsy, wake always means that a host runs code at a deadline. A `Wakeup` and a [`Projection.wakeAt`](/docs/projections/process#timers) timer both wake. A stream of `{ stream, offset }` rows is a [frontier stream](/docs/streams/frontier), not a wake.
+In Streamsy, **wake** always refers to a host running code at a scheduled deadline, such as a `Wakeup` or a [`Projection.wakeAt`](/docs/projections/process#timers) timer. A stream of `{ stream, offset }` rows is a [frontier stream](/docs/streams/frontier), not a wake.
 
 ```ts
 import { Effect, Option } from "effect";
@@ -20,107 +20,101 @@ const catchUp = Wakeup.make({
   next: nextDeadline,
   run: runDueWork,
 });
-// Add wakeups: [catchUp] to the object's configuration.
+// Pass wakeups: [catchUp] to StreamsyObject.make or Host.objectHandlers.
 ```
 
-`next` returns the time in milliseconds when work is due, or `Option.none()` when there is no work. `run` does a bounded amount of that work. Pass the wakeups as `wakeups` to `StreamsyObject.make`, or to `objectHandlers` on Alchemy.
-
-The host always adds the stream expiry wakeup, `streamsy/expiry`, and runs it first. Names must be unique within the object, including `streamsy/expiry`. A duplicate name fails the acquisition, and the object answers 503.
-
-## Deadlines
-
-The earliest deadline of all wakeups owns the alarm. The host reconciles the alarm at these points:
-
-| When                                | Reconcile                           |
-| ----------------------------------- | ----------------------------------- |
-| The object acquires its storage     | Once, before it serves              |
-| A PUT, POST, or DELETE request ends | Always, also when the request fails |
-| A request called `Wakeups.touch`    | When the request ends               |
-| An alarm turn ends                  | Always                              |
-| Code calls `Wakeups.reconcile`      | At once                             |
-
-Reconciling reads every `next`, arms the alarm at the earliest deadline, and clears it when no wakeup has work. A due deadline arms the alarm at `now + 1`, so the work runs in an alarm turn, not in the request.
-
-A wakeup can implement `bind(host)` (called once at acquisition) and an optional `changed` callback (called after a run or a failed deadline read updates retry state; wakeups skipped during an alarm receive no notification). `WakeupHost` exposes three effects that work both inside and outside requests:
-
-- **`reconcile`:** Recomputes the alarm from every wakeup's `next` deadline. Takes only the reconciliation permit, so calling it from inside a wakeup's `run` does not deadlock.
-- **`retry`:** Clears this wakeup's backoff floor without resetting its retry schedule.
-- **`state`:** Reports consecutive failed passes (`failures`) and the next automatic or reconciled requested retry deadline (`retryAt`).
-
-Writes arm the alarm on their own. A GET that queues work calls `Wakeups.use((wakeups) => wakeups.touch)` before its handler returns. A streamed response body that queues work after the handler returned, and work outside a request, call `Wakeups.use((wakeups) => wakeups.reconcile)`.
+`next` returns the epoch timestamp in milliseconds when work is next due, or `Option.none()` when idle. `run` performs one bounded pass of that work. Every object automatically registers `streamsy/expiry` first to remove expired streams. Wakeup names must be unique per object, or acquisition fails and requests return 503.
 
 ## Alarm turns
 
-An alarm turn runs in this order:
+When the platform invokes the object's alarm, Streamsy executes one turn in three steps:
 
-1. It arms a recovery alarm 30 s ahead, so a turn that the platform cuts short runs again.
-2. It visits each wakeup in turn. A wakeup whose `next` is due runs once.
-3. It reconciles the alarm from the new deadlines.
+1. Arm a recovery alarm 30 seconds ahead so a turn cut short by the platform resumes automatically.
+2. Visit each wakeup in registration order, running every wakeup whose `next` deadline is due.
+3. Reconcile the alarm from every wakeup's updated `next` deadline.
 
-Delivery is at least once. A turn that stops after `run` changed state and before the turn ended runs the same work again. Make `run` idempotent.
+Execution is at least once: if a turn stops after `run` commits changes but before the turn finishes, the next turn runs again, so keep `run` idempotent. Each wakeup owns a non-reentrant semaphore permit so `run` executes once at a time across alarms and requests. Never call a wakeup's own `run` from inside itself.
 
-Each wakeup has one permit, so its `run` executes once at a time. A request that calls the same `run` waits for the alarm turn, and the other way round. The permit is not reentrant, so `run` must not call its own wakeup's `run`.
+## Deadlines
+
+The earliest `next` deadline across all wakeups owns the object's alarm. Reconciling reads every `next`, arms the alarm at the earliest timestamp (clamping due work to `now + 1` so it runs in an alarm turn rather than inside the request), and clears the alarm when no wakeup has work.
+
+The host reconciles automatically at acquisition, after every `PUT`, `POST`, or `DELETE` request (even on failure), at the end of an alarm turn, and whenever a request calls `Wakeups.touch`:
+
+```ts
+import { Effect } from "effect";
+import { HttpRouter, HttpServerResponse } from "effect/http";
+import { Wakeups } from "@streamsy/serve/cloudflare";
+
+declare const enqueueWork: Effect.Effect<void>;
+
+export const QueueRoute = HttpRouter.add(
+  "GET",
+  "/enqueue",
+  Effect.gen(function* () {
+    yield* enqueueWork;
+    yield* Wakeups.use((wakeups) => wakeups.touch);
+    return HttpServerResponse.empty({ status: 202 });
+  }),
+);
+```
+
+Writes arm the alarm automatically, whereas a `GET` handler that queues work should call `Wakeups.use((wakeups) => wakeups.touch)` before returning. Streamed response bodies that queue work after the handler returns, and code running outside a request, should call `Wakeups.use((wakeups) => wakeups.reconcile)` directly.
+
+Custom wakeups can also implement `bind(host)` (called once at acquisition) and an optional `changed` callback (notified when a run or failed deadline read updates retry state). `WakeupHost` exposes three effects safe to call inside or outside requests:
+
+- **`reconcile`:** Recomputes the alarm from every wakeup's `next` deadline without acquiring the wakeup's run permit, so calling it inside `run` never deadlocks.
+- **`retry`:** Clears this wakeup's backoff floor without resetting its retry schedule.
+- **`state`:** Returns consecutive failed passes (`failures`) and the next automatic or requested retry timestamp (`retryAt`).
 
 ## Failures
 
-A failure in one wakeup does not stop the others. The host logs it and backs off or stops that wakeup only.
+A failure in one wakeup stays isolated from every other wakeup on the object:
 
-| Result of a run                                            | Next step                                          |
-| ---------------------------------------------------------- | -------------------------------------------------- |
-| Fails, and `retryable(cause)` is absent or returns `true`  | Back off, then retry while the schedule allows     |
-| Fails, and `retryable(cause)` returns `false`              | Stop until `WakeupHost.retry` or a new acquisition |
-| Succeeds, and work that was due before it is still due     | Back off, as for a failure                         |
-| Returns `{ more: true }`, because it stopped at its bound  | Run again at once, with no failure counted         |
-| Succeeds, and the next deadline is in the future or absent | Reset the failure count                            |
+| Outcome of `run`                                         | Host action                                       |
+| -------------------------------------------------------- | ------------------------------------------------- |
+| Fails and `retryable(cause)` is absent or returns `true` | Back off and retry according to `retry` schedule  |
+| Fails and `retryable(cause)` returns `false`             | Stop until `WakeupHost.retry` or next acquisition |
+| Succeeds, but work due before the pass is still due      | Treat as retryable failure and back off           |
+| Returns `{ more: true }` after hitting its work bound    | Re-arm immediately without counting a failure     |
+| Succeeds and next deadline is in the future or absent    | Reset the failure counter                         |
 
-A retryable `next` failure also backs off; a `StorageFault` with `isRetryable: false` stops that wakeup without stepping the schedule. The other deadlines still arm. The default backoff starts at 1 s, doubles, and stops growing at 1 hour. Set `retry` to a `Schedule` to change the timing. The host calls it once per retryable failed pass with no input. A finite schedule stops automatic retries on exhaustion; a dying step is logged and treated as exhaustion. `WakeupHost.retry` permits another attempt without resetting the schedule, so another failure after exhaustion stops again with no automatic delay.
+A retryable `next` failure also backs off, while a `StorageFault` with `isRetryable: false` stops that wakeup without stepping the schedule. The default retry schedule starts at 1 second, doubles on each failed pass, and caps at 1 hour. Override `retry` with any Effect `Schedule` (finite schedules stop automatic retries on exhaustion, and `WakeupHost.retry` grants one manual attempt without resetting the schedule).
 
-`WakeupHost.state` reports consecutive failed passes and the automatic or reconciled explicitly requested retry deadline. `Wakeups.status` returns each wakeup's `next`, `failures`, automatic `retryAt` floor, and `deferred` count, including stopped projection bindings. The host's pass backoff and exhaustion live in memory and reset when the object is evicted; durable projection binding marks keep their own backoff and failure records.
+Call `Wakeups.status` to inspect each wakeup's `next`, `failures`, `retryAt`, and `deferred` count. Wakeup-level backoff lives in memory and resets on eviction, while durable projection marks persist their own backoff and failure state in SQLite.
 
 ## Recovery
 
-An alarm survives eviction, so work that a request scheduled still runs. One gap remains. When the object stops after a commit and before the host arms the alarm, no alarm is set for that work.
-
-The reconcile at acquisition closes the gap. It reads the deadlines from committed state and arms the alarm. That recovery needs the object to be acquired again, by a request or by an alarm that is still set. A wakeup whose deadline lives only in memory loses it at eviction. Derive `next` from storage when the work must survive.
+An armed alarm survives Durable Object eviction. If the object crashes after committing state but before arming the alarm, reconciliation on the next acquisition reads committed deadlines and restores the alarm. Always derive `next` from committed storage rather than memory when work must survive eviction.
 
 ## Projections
 
-`ProjectionWakeup.attach(projection)` from `@streamsy/projection` returns the wakeup of an attached projection. It runs the same runner as `Projection.attach` on a process host. The object's own commits choose the bindings, and each alarm turn runs `Projection.run(binding, { limit })` for each binding with work:
+`ProjectionWakeup.attach(projection)` from `@streamsy/projection` adapts an attached projection into a Durable Object wakeup using the same runner as `Projection.attach`. Local commits mark affected bindings, and each alarm turn runs `Projection.run(binding, { limit })`:
 
-```ts include cloudflare-frontier
-// @filename: frontier-streams.ts
+```ts
+import { Layer, Schema } from "effect";
 import { Streamsy } from "@streamsy/core";
-import { Projection } from "@streamsy/projection";
-import { Schema } from "effect";
-export class Files extends Streamsy.json<Files>()(
-  "Docs/Files",
-  "users/:user/folders/:folderId/files",
-  {
-    params: { user: Schema.String, folderId: Schema.String },
-    schema: Schema.String,
-  },
-) {}
-export class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
+import { CheckpointStore, Projection, ProjectionWakeup } from "@streamsy/projection";
+import { StreamsyObject } from "@streamsy/serve/cloudflare";
+import { DurableObjectStorage } from "@streamsy/storage/durable-object";
+
+class Files extends Streamsy.json<Files>()("Docs/Files", "users/:user/folders/:folderId/files", {
+  params: { user: Schema.String, folderId: Schema.String },
+  schema: Schema.String,
+}) {}
+
+class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
   "Docs/UserFrontier",
   "users/:user/frontier",
-  {
-    params: { user: Schema.String },
-  },
+  { params: { user: Schema.String } },
 ) {}
-export const filesFrontier = Projection.frontier({
+
+const filesFrontier = Projection.frontier({
   id: "files-frontier",
   params: { user: Schema.String, folderId: Schema.String },
   input: Files,
   output: UserFrontier,
 });
-// @filename: index.ts
-// ---cut---
-import { Layer } from "effect";
-import { Streamsy } from "@streamsy/core";
-import { CheckpointStore, Projection, ProjectionWakeup } from "@streamsy/projection";
-import { StreamsyObject } from "@streamsy/serve/cloudflare";
-import { DurableObjectStorage } from "@streamsy/storage/durable-object";
-import { Files, UserFrontier, filesFrontier } from "./frontier-streams.ts";
 
 export class FilesObject extends StreamsyObject.make({
   app: Layer.empty,
@@ -136,39 +130,48 @@ export class FilesObject extends StreamsyObject.make({
 }) {}
 ```
 
-The host acquires the wakeup in the object's layer scope, before any request writes. Put the checkpoint Layer and the input streams in `layer`, so the projection reads and commits on the object's own storage.
+`DurableObjectStorage.layer` alone provides `StorageOwner` for `Commit.transaction` projections, `StateTable`, and `View.circuit`. Add `CheckpointStore.layer` (as in `FilesObject` above) only when a projection uses `Commit.checkpoint`, `Commit.producer` (including `Projection.frontier`), or `Commit.atLeastOnce` ([Durable Objects storage](/docs/storage/durable-objects#projections-state-tables-and-views)).
+
+Only commits on this object's storage schedule bindings. To write a frontier or output stream on another object, link that stream with an [object link](/docs/servers/cloudflare/objects).
 
 ### Durable marks, backoff, and stops
 
-The wakeup is durable by default:
+`ProjectionWakeup.attach` stores pending marks durably in `streamsy_projection_pending` by default:
 
-- Each commit that writes an input writes a pending mark for every touched binding in the same transaction to `streamsy_projection_pending`. After an eviction or deploy, acquisition reads those marks and arms the alarm so due turns run them.
-- A binding that catches up keeps a sleeping mark if its checkpoint records a wake; otherwise it deletes its mark unless a write during the run marked it again.
-- A binding with a retryable failure backs off alone—by default from 1 s doubling to 1 hour under the declaration's [binding retry policy](/docs/reference/projection/runners#binding-retry)—while other bindings keep running. `Wakeups.status` counts it under `deferred`.
-- A non-retryable projection or storage fault stops only the failed binding. `Projection.Registry` reports the cause, and `registry.failed` reads stored binding failures even after eviction. A stopped mark arms no alarm; each cold start makes stopped durable bindings due once (a still-broken binding stops again). Poison trigger rows stop only their stream, leaving local commits and other triggers running.
+- **Transactional marking:** Every local commit writes pending marks for touched bindings in the same SQLite transaction, so eviction or deploys never drop queued work.
+- **Caught-up cleanup:** A binding that catches up deletes its mark unless a concurrent commit marked it again or its checkpoint records a future timer.
+- **Isolated backoff:** A retryable failure backs off only that binding (1 s doubling to 1 hour by default under the [binding retry policy](/docs/reference/projection/runners#binding-retry)) and counts under `Wakeups.status` `deferred`.
+- **Non-retryable stops:** A non-retryable fault stops only the failed binding. `Projection.Registry` records the cause, `registry.failed` reads stored failures across evictions, and a cold start retries stopped durable bindings once.
 
 ### Timers (`Projection.wakeAt`)
 
-A process timer returned with `Projection.wakeAt` keeps a sleeping mark and arms the alarm at its recorded deadline. Durable sleeping marks survive eviction. A wake during backoff waits for backoff to end, and a stopped binding fires late after retry or restart. Return a time after `unit.due` for the next wake; returning a past time keeps the binding immediately due.
+Returning [`Projection.wakeAt`](/docs/projections/process#timers) from a `Projection.process` handler keeps a durable sleeping mark and arms the object alarm for that deadline. A timer that falls due during backoff waits for backoff to finish, and a stopped binding fires late after `registry.retry` or restart. Always return a timestamp after `unit.due` for the next wake, because a past timestamp leaves the binding immediately due.
 
 ### Registry controls
 
-With `Projection.Registry.layer` in the object's `layer`, in any position, request handlers can call:
+With `Projection.Registry.layer` in `layer`, request handlers can control attached projections:
 
-- `registry.schedule(bindingOrBindings)` — schedules one binding or an array of bindings for a single projection, arming the alarm once for the call.
-- `registry.retry(declarationOrBinding)` — makes failed or stopped marks due now and reconciles the alarm before returning.
-- `registry.rescan(projectionOrId, FrontierClassOrStreamId)` — resets a trigger's stored cursor to `ZERO_OFFSET` and clears its stop (for use after a fold fix). The cursor reset survives eviction in both durability modes; ingested marks survive only with durable marks. A first attach already reads from the start, so a new family needs no rescan.
+- **`registry.schedule(bindingOrBindings)`:** Schedules one or more bindings of a projection and reconciles the alarm once.
+- **`registry.retry(declarationOrBinding)`:** Makes failed or stopped marks due immediately and reconciles the alarm before returning.
+- **`registry.rescan(projectionOrId, FrontierClassOrStreamId)`:** Resets a trigger stream's stored cursor to `ZERO_OFFSET` and clears its stop after a bug fix. First attaches already read from zero, so new families do not need a rescan.
 
-See [Observe attached runners](/docs/projections/registry#observe-attached-runners) and [Registry on a Durable Object](/docs/projections/registry#registry-on-a-durable-object) for retry counts, status, and wait lifetimes.
+Read [Projection registry](/docs/projections/registry#registry-on-a-durable-object) for health checks, event streams, and `awaitOffset` lifetimes on Durable Objects.
 
 ### Non-durable mode (`durable: false`)
 
-Pass `durable: false` to keep pending marks, binding backoff, and stops in private memory (with the same retry timing and isolation). They reset on eviction: timers lose their wake until the binding's next input, and a binding whose run had not finished before eviction stays late until its source receives another write.
-
-Only commits through this object's storage choose bindings. A projection with inputs on another object does not see their writes. To write a frontier stream on another object, link that stream. See [Connect Durable Objects](/docs/servers/cloudflare/objects). For the projection itself, see [Attach](/docs/projections/attach) and [Commits](/docs/projections/commits).
+Pass `durable: false` to keep pending marks, backoff, and stops in private memory with the same per-binding isolation. Eviction clears memory state: timers lose their scheduled wake until the next input commit, and interrupted runs wait until their source receives another write.
 
 ## Frontier streams and alarms
 
-A frontier stream and the alarm are different mechanisms. A [frontier stream](/docs/streams/frontier) is a Durable State stream that tells readers which source streams changed. The alarm is the host's scheduler for this object. Under `ProjectionWakeup.attach`, a `Projection.frontier` binding writes its frontier rows in an alarm turn. A reader of the frontier stream reads it as any State stream, on any host.
+A [frontier stream](/docs/streams/frontier) and an alarm serve different roles: a frontier stream is a Durable State stream announcing changed source streams, whereas the alarm is this object's local scheduler. Under `ProjectionWakeup.attach`, a `Projection.frontier` binding writes frontier rows during alarm turns.
 
-Pass `triggers: [LocalFrontier]` to `ProjectionWakeup.attach` to request bindings from frontier rows on this object. Each trigger class is a requirement of the wakeup, so the object's `layer` must provide it. A missing trigger service is a compile error. At acquisition, a trigger service whose owner differs from this object's `StorageOwner` dies with a `RangeError` naming the trigger: `ProjectionWakeup.attach` accepts only triggers on its own storage owner. Use the process host, `Projection.attach`, for remote trigger followers. The normal append path reconciles the alarm, and unread trigger rows arm it on acquisition after an eviction. With durability enabled, ingestion commits the trigger cursor and pending marks together. See [Trigger streams](/docs/projections/attach#trigger-streams) for request offsets and non-durable loss on eviction.
+Pass `triggers: [LocalFrontier]` to `ProjectionWakeup.attach` to schedule bindings from frontier rows on the same object. Each trigger class is a required service in `layer`, and providing a trigger belonging to another `StorageOwner` fails acquisition with a `RangeError` (use a process host with `Projection.attach` to follow remote trigger streams).
+
+With durability enabled, trigger ingestion commits the trigger cursor and pending marks together, and unread trigger rows arm the alarm after eviction. Poison trigger rows stop only that trigger stream, leaving local commits and other triggers running ([Trigger streams](/docs/projections/attach#trigger-streams)).
+
+## Next steps
+
+- [Run on Cloudflare](/docs/servers/cloudflare): Configure Worker routing, placement, and object lifecycle.
+- [Connect Durable Objects](/docs/servers/cloudflare/objects): Write frontier rows or read streams owned by another Durable Object.
+- [Attach a projection](/docs/projections/attach): Understand binding selection, durability, backoff, and trigger streams.
+- [Projection registry](/docs/projections/registry): Inspect runner status, stored failures, and `awaitOffset` on Durable Objects.

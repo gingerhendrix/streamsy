@@ -44,7 +44,7 @@ Every Durable Object is an isolated storage owner. Each build of `DurableObjectS
 
 ## Projections, State tables, and Views
 
-`DurableObjectStorage.layer` alone gives projections, `StateTable`, and `Views` the object's storage owner. Run `View.migrate` and `StateTable.migrate` during object layer initialization, then attach circuits and tables as alarm wakeups with `ProjectionWakeup.attach`. Add `CheckpointStore.layer` only when a projection uses `Commit.checkpoint`, `Commit.producer`, or `Commit.atLeastOnce`.
+`DurableObjectStorage.layer` alone gives projections, `StateTable`, and `Views` the object's storage owner. Run `View.migrate` and `StateTable.migrate` during object layer initialization, then attach circuits and tables as alarm wakeups with `ProjectionWakeup.attach`. Add `CheckpointStore.layer` only when a projection uses `Commit.checkpoint`, `Commit.producer` (including `Projection.frontier`), or `Commit.atLeastOnce`.
 
 This example wires a Durable Object host for the `shopCircuit` from [Declare and run a circuit](/docs/views/declare-and-run#declare-input-and-output-state-classes), treating migration failures as fatal to object startup:
 

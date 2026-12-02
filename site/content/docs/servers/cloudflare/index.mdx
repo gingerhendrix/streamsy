@@ -1,9 +1,23 @@
 ---
 title: Run on Cloudflare
-description: Serve Streamsy from a Worker and Durable Objects, where each object owns its SQLite storage, its routes, and its alarm.
+description: Host Streamsy on Cloudflare Workers and Durable Objects, where each object owns its SQLite storage, HTTP routes, and alarm scheduler.
 ---
 
-A Worker receives each request and forwards it to a Durable Object. The object owns its SQLite storage, its alarm, and its `HttpRouter` app. `@streamsy/serve/cloudflare` provides the Worker router and the object class.
+On Cloudflare, a Worker receives each incoming request and forwards it to the Durable Object that owns the target stream. Each Durable Object owns its embedded SQLite storage, its `HttpRouter` app, and its alarm scheduler. `@streamsy/serve/cloudflare` provides both the Worker router and the `StreamsyObject` base class.
+
+## Install
+
+Install `@streamsy/serve`, `@streamsy/storage`, `@streamsy/core`, the Cloudflare Durable Object SQLite driver, and Effect:
+
+```sh
+bun add @streamsy/serve @streamsy/storage @streamsy/core @effect/sql-sqlite-do effect
+```
+
+If you deploy with Alchemy, also install `alchemy` and `@alchemy.run/cloudflare` (minimum `2.0.0-beta.87`).
+
+## Quick example
+
+Define a `StreamsyObject` subclass with your routes and storage Layer, plus a Worker `router` that maps stream paths to object names:
 
 ```ts include cloudflare-app
 // @filename: streams.ts
@@ -26,8 +40,8 @@ export interface Env {
 
 export class StreamsObject extends StreamsyObject.make<Env, Streamsy.Services<typeof game>>({
   app: Layer.mergeAll(
-    Http.routes(game, { prefix: "/streams", access: "append" }),
     Serve.mount(Events, "/feed/:seat"),
+    Http.routes(game, { prefix: "/streams", access: "append" }),
   ),
   layer: (state) => DurableObjectStorage.layer(game, { client: { storage: state.storage } }),
 }) {}
@@ -39,34 +53,27 @@ export const protocol = router<Env>({
 });
 ```
 
-Bind `StreamsObject` as the Durable Object class of the `STREAMS` namespace, with SQLite storage, in the Worker configuration. `protocol` forwards every path under `/streams` to the object named `"game"`. The Worker's own `fetch` decides what reaches it. See [Forward requests](#forward-requests).
-
-The second type parameter of `StreamsyObject.make` is the services that the app needs. `Streamsy.Services<typeof game>` is the stream services of the group. The object provides them from `layer`.
+Bind `StreamsObject` to the `STREAMS` namespace with SQLite storage enabled in your Wrangler configuration. The second type parameter of `StreamsyObject.make` lists the services `app` requires (`Streamsy.Services<typeof game>`), supplied by `layer`. `protocol` routes paths under `/streams` to the `"game"` object, and your Worker's `fetch` controls authentication and forwarding ([Forward requests](#forward-requests)).
 
 ## Storage
 
-`layer(state, env)` returns the storage Layer of an object. It provides `StorageOwner`, the object's storage, and the services of the app. Pass the full `state.storage` handle to `DurableObjectStorage.layer`, because the driver needs its transaction API. The long-poll timeout is 25 s by default.
+`layer(state, env)` builds the object's storage Layer on first access. It provides [`StorageOwner`](/docs/reference/core/storage#storageowner) (the service that owns the object's SQLite transactions and commit notifications), the object's SQLite client, and the stream services for `app`. Pass the full `state.storage` handle to `DurableObjectStorage.layer` because the driver needs its transaction API. Long polls time out after 25 s by default.
 
-The data of a stream lives on the object that owns it. A fork source and its child must be on the same object. A transaction cannot span objects. To deliver rows to a stream on another object, use a `Commit.producer` output or an [object link](/docs/servers/cloudflare/objects). For SQL transactions, checkpoints, and Views on the object, see [Durable Objects storage](/docs/storage/durable-objects).
+Each stream lives on the single Durable Object that owns it. Forks and transactions cannot span objects. To read or write streams owned by another object, use a `Commit.producer` projection output or an [object link](/docs/servers/cloudflare/objects). For SQLite transactions, checkpoints, and Views setup on Durable Objects, read [Durable Objects storage](/docs/storage/durable-objects).
 
 ## Placement
 
-The router names one object for each stream path. The same placement must name the same object for a stream as long as its data lives there.
+The Worker router resolves every stream path to one Durable Object name. Keep placement stable so a stream always routes to the same object while its data exists.
 
-| Placement                                      | Object name                                                            |
-| ---------------------------------------------- | ---------------------------------------------------------------------- |
-| `Placement.byStream()`                         | One object for each stream path. The default                           |
-| `Placement.byKey(fn)`                          | The key that `fn` returns for the stream path                          |
-| `Placement.byRoute([rule({ stream, owner })])` | `owner` of the decoded stream parameters. The first matching rule wins |
+| Placement                                      | Object name                                                             |
+| ---------------------------------------------- | ----------------------------------------------------------------------- |
+| `Placement.byStream()`                         | One object per stream path (default)                                    |
+| `Placement.byKey(fn)`                          | The name returned by `fn(streamPath)`                                   |
+| `Placement.byRoute([rule({ stream, owner })])` | The name returned by the first matching stream's `owner(decodedParams)` |
 
-| Result                          | Response |
-| ------------------------------- | -------- |
-| Empty name, or no rule matches  | 400      |
-| Placement function throws       | 500      |
-| First segment starts `__`       | 404      |
-| No stream path after the prefix | 400      |
+The router rejects requests with 400 when no path follows `prefix`, when a rule returns an empty name, or when no rule matches. It returns 500 if a placement function throws, and 404 when the first path segment starts with `__`.
 
-`byStream` puts each stream on its own object, so a fork across two paths fails. Use `byRoute` to keep a stream and its forks, or the streams of one tenant, on one object:
+`Placement.byStream()` isolates every stream onto its own object, so forks across paths fail. Use `Placement.byRoute` to colocate related streams or tenant data on one object:
 
 ```ts
 // @filename: streams.ts
@@ -82,11 +89,11 @@ const placement = Placement.byRoute([
 ]);
 ```
 
-`rule` types `owner` with the parameters of its stream. A rule whose stream does not decode the path does not own it, and the next rule tries.
+`rule` types `owner` with the stream's decoded parameters, and falls through to the next rule when a path does not decode. When routing generation-addressed projection outputs with `Placement.byRoute`, omit the generation parameter from the object name so every generation of a binding stays on the same Durable Object as its checkpoint ([Generation-addressed outputs](/docs/projections/outputs#generation-addressed-outputs)).
 
 ## Forward requests
 
-The router understands protocol paths only. It forwards nothing else, and it does not authenticate. Write the Worker's `fetch` yourself, check the caller first, and send each path to its owner:
+`router` forwards protocol paths only and does not authenticate callers. Write the Worker's `fetch` handler to check credentials first, then dispatch Serve paths and protocol paths to their owning objects:
 
 ```ts
 // @include: cloudflare-app
@@ -117,36 +124,36 @@ export default {
 } satisfies ExportedHandler<Env>;
 ```
 
-`isAuthorized` stands for your own check. A request that fails it reaches no object. The Serve path `/feed/:seat` goes to the object that holds the `events` streams, which is `"game"` here. With `byRoute`, compute the same name that placement gives the stream.
-
-The router answers 404 for a path whose first segment starts with `__`, and calls no object. Those paths are reserved for internal mounts such as object links. Keep them out of your own forwarding too.
+Unauthorized requests return 401 without waking any object. When forwarding Serve routes under `Placement.byRoute`, compute the same object name your placement rules produce. Never forward paths whose first segment starts with `__` from your Worker because those prefixes are reserved for internal [object links](/docs/servers/cloudflare/objects).
 
 ## Object lifecycle
 
-An object acquires its storage on first access and keeps it until the platform evicts the object.
+A Durable Object acquires its storage Layer lazily on first access and keeps it until the platform evicts the object:
 
-| Event                                | Behavior                                                                                            |
-| ------------------------------------ | --------------------------------------------------------------------------------------------------- |
-| First access                         | Builds `layer`, reconciles alarm deadlines, and builds the handler once                             |
-| Acquisition fails                    | 503 with `retry-after: 1`. The next access tries again                                              |
-| PUT, POST, DELETE                    | Reconciles the alarm after the request, also when it fails                                          |
-| A request that calls `Wakeups.touch` | Reconciles the alarm when the request ends                                                          |
-| Alarm                                | Runs due wakeups, then reconciles. See [Schedule work with alarms](/docs/servers/cloudflare/alarms) |
-| Defect in a handler                  | 500 with the security headers                                                                       |
+| Event                                                                               | Behavior                                                                                                           |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| First access                                                                        | Builds `layer`, reconciles alarm deadlines, and compiles the HTTP handler once                                     |
+| Acquisition fails                                                                   | Returns 503 with `retry-after: 1` and retries on the next access                                                   |
+| `PUT`, `POST`, or `DELETE`                                                          | Reconciles the alarm after the request finishes, even if it fails                                                  |
+| Request calls [`Wakeups.touch`](/docs/reference/serve/cloudflare#cloudflarewakeups) | Reconciles the alarm when the request ends                                                                         |
+| Alarm fires                                                                         | Runs due wakeups, then reconciles the next deadline ([Schedule work with alarms](/docs/servers/cloudflare/alarms)) |
+| Unhandled defect in a handler                                                       | Returns 500 with security headers                                                                                  |
 
-Only the platform starts an alarm turn. No URL or request header can.
+Only the Cloudflare platform starts alarm turns, and the object removes expired streams automatically at their expiry deadlines ([Expiry](/docs/streams/create#expiry)).
 
-A Durable Object gets no stop signal, and the platform can evict it between requests. So the process pattern does not carry over. `Serve.layer`, `Serve.teardown`, and a long-lived `Projection.follow` fiber do not suit an object. The object serves through `HttpRouter.toWebHandler`, and it runs background work in alarm turns. A long-poll or SSE reader keeps the object in memory while it waits. To let an object with idle readers hibernate, see [Follow streams over WebSockets](/docs/servers/cloudflare/live-sockets).
-
-The object expires streams in an alarm at their deadline. See [Expiry](/docs/streams/create#expiry).
+Because Durable Objects receive no stop signal and can be evicted between requests, do not use `Serve.layer`, `Serve.teardown`, or long-lived `Projection.follow` fibers. The object serves via `HttpRouter.toWebHandler` and runs background work in alarm turns. Long-poll and SSE readers keep the object awake while waiting, so turn on [live WebSockets](/docs/servers/cloudflare/live-sockets) when idle readers should hibernate.
 
 ## Projections and deliveries
 
-Run work that must continue with no request in flight as a wakeup in an alarm turn. For external delivery, attach a projection with `ProjectionWakeup.attach`, use [`Commit.atLeastOnce`](/docs/projections/commits#atleastonce) with `unit.key` as the idempotency key, set the declaration's [binding retry policy](/docs/reference/projection/runners#binding-retry) for a retry budget and `onExhausted`, and return [`Projection.wakeAt`](/docs/projections/process#timers) for a deferred retry or a snooze. See the [effects guide](/docs/projections/effects) for the complete pattern, or [Durable Objects storage](/docs/storage/durable-objects#projections-state-tables-and-views) for incremental relational circuits. Short work can also run with `Projection.run` in request middleware, before the response. See [Schedule work with alarms](/docs/servers/cloudflare/alarms) and [Triggers](/docs/projections/run#triggers).
+Choose how to run projections on a Durable Object based on whether work must survive eviction:
+
+- **Background projections and Views:** Attach projections, `StateTable`, or `View.circuit` with `ProjectionWakeup.attach` so local commits schedule work in alarm turns ([Schedule work with alarms](/docs/servers/cloudflare/alarms#projections) and [Durable Objects storage](/docs/storage/durable-objects#projections-state-tables-and-views)).
+- **External deliveries and deferred retries:** Pair `ProjectionWakeup.attach` with [`Commit.atLeastOnce`](/docs/projections/commits#atleastonce) using `unit.key` as your idempotency key, configure a [binding retry policy](/docs/reference/projection/runners#binding-retry), and return [`Projection.wakeAt`](/docs/projections/process#timers) for snoozes or deferred retries ([Effects](/docs/projections/effects)).
+- **Short request-time catch-up:** For small bounded work that must finish before responding, call `Projection.run` directly in request middleware ([Triggers](/docs/projections/run#triggers)).
 
 ## Alchemy
 
-`@streamsy/serve/alchemy` builds the same object for an [Alchemy](https://alchemy.run) stack. The routes, storage, placement, wakeups, and links are the same; only the wiring changes. Hibernatable `live=websocket` sockets are currently supported on `StreamsyObject.make` (`@streamsy/serve/cloudflare`) only, not on `objectHandlers`.
+`@streamsy/serve/alchemy` builds the same Durable Object host for an [Alchemy](https://alchemy.run) stack. Routes, storage, placement, wakeups, and links stay the same, while hibernatable `live=websocket` sockets are currently supported only on `StreamsyObject.make` from `@streamsy/serve/cloudflare`.
 
 ```ts
 import * as Cloudflare from "@alchemy.run/cloudflare";
@@ -174,17 +181,17 @@ export class Streams extends Cloudflare.DurableObject<Streams>()(
 ) {}
 ```
 
-The outer generator declares resources. The inner Effect acquires storage for each instance. `objectHandlers` shares one acquisition across fetch and alarm, and releases it when the instance scope closes. Its `layer` must include `Host.alarmSlotLayer(storage)`, which `StreamsyObject.make` adds for you.
+`Host.objectHandlers` shares one storage acquisition across `fetch` and `alarm` and releases it when the instance scope closes. Unlike `StreamsyObject.make`, you must include `Host.alarmSlotLayer(state.raw.storage)` in `layer` explicitly.
 
-The Worker gets the `Streams` namespace during construction. Its fetch uses `Host.router({ objects, prefix: "/streams", placement })`. The router is an `HttpEffect`, so authentication can run before it in the same Effect.
-
-| Command          | Does                                |
-| ---------------- | ----------------------------------- |
-| `alchemy dev`    | Runs the Worker and objects locally |
-| `alchemy deploy` | Deploys the stack                   |
-
-The docs examples use `alchemy` and `@alchemy.run/cloudflare` at exactly `2.0.0-beta.87`. See [`@streamsy/serve/alchemy`](/docs/reference/serve/alchemy), and the [examples](/docs/examples) for complete stacks.
+In your Worker, `Host.router({ objects, prefix: "/streams", placement })` returns an `HttpEffect` so authentication can run before it in the same Effect. Run locally with `alchemy dev` and deploy with `alchemy deploy` ([`@streamsy/serve/alchemy` reference](/docs/reference/serve/alchemy)).
 
 ## Remote clients
 
-A program outside Cloudflare uses [`RemoteStreams.layer`](/docs/servers/remote) with the Worker's protocol prefix as `baseUrl`. An object that uses a stream on another object uses an object link, which never goes to the network. See [Connect Durable Objects](/docs/servers/cloudflare/objects).
+Programs outside Cloudflare connect through [`RemoteStreams.layer`](/docs/servers/remote) using the Worker's protocol prefix as `baseUrl`. Durable Objects talking to streams on other objects should use internal [object links](/docs/servers/cloudflare/objects) instead of going over the public network.
+
+## Next steps
+
+- [Schedule work with alarms](/docs/servers/cloudflare/alarms): Run custom wakeups, attached projections, and durable timers in alarm turns.
+- [Connect Durable Objects](/docs/servers/cloudflare/objects): Share streams across Durable Objects without going over the network.
+- [Follow streams over WebSockets](/docs/servers/cloudflare/live-sockets): Let Durable Objects hibernate while live readers stay connected.
+- [Durable Objects storage](/docs/storage/durable-objects): Configure SQLite transactions, migrations, State tables, and Views on an object.
