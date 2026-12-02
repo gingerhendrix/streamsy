@@ -1,9 +1,23 @@
 ---
 title: Serve application reads
-description: Serve one stream, one Durable State change feed, or one computed value at an application URL, with request context and a browser recovery contract.
+description: Mount read-only stream, Durable State, and computed value endpoints at application URLs with request context and client recovery headers.
 ---
 
-`@streamsy/serve` serves read-only endpoints at URLs that your application chooses. Each endpoint reads one stream or computes one value. Use it beside, or in place of, the [protocol routes](/docs/servers/protocol), when a browser needs one feed and not the whole group.
+`@streamsy/serve` exposes read-only HTTP endpoints at URLs your application chooses. Each endpoint serves one stream, one Durable State change feed, or one computed JSON value, while writes stay behind your own authenticated API routes.
+
+Use `@streamsy/serve` for browser feeds and application read APIs. Add [`Http.routes`](/docs/servers/protocol) when remote Effect services or Durable Streams protocol clients need full protocol access across a stream group.
+
+## Install
+
+Install `@streamsy/serve` alongside `@streamsy/core` and Effect:
+
+```sh
+bun add @streamsy/serve @streamsy/core effect
+```
+
+## Quick example
+
+Mount parameterized and singleton streams directly with `Serve.mount`, and merge them with `Http.routes` or your own API routes:
 
 ```ts include serve-app
 // @filename: app.ts
@@ -12,26 +26,35 @@ import { Layer, Schema } from "effect";
 import { Http, Streamsy } from "@streamsy/core";
 import { Serve } from "@streamsy/serve";
 
-class Events extends Streamsy.json<Events>()("Game/Events", "events/:seat", {
+export class Events extends Streamsy.json<Events>()("Game/Events", "events/:seat", {
   params: { seat: Schema.String },
   schema: Schema.String,
 }) {}
-class Cards extends Streamsy.state<Cards>()("Game/Cards", "cards/:seat", {
+
+export class Cards extends Streamsy.state<Cards>()("Game/Cards", "cards/:seat", {
   params: { seat: Schema.String },
   collections: { cards: { schema: Schema.Struct({ id: Schema.String }), key: "id" } },
 }) {}
-export const game = Streamsy.group(Events, Cards);
+
+export class Scores extends Streamsy.json<Scores>()("Game/Scores", "scores", {
+  schema: Schema.Finite,
+}) {}
+
+export const game = Streamsy.group(Events, Cards, Scores);
 
 export const App = Layer.mergeAll(
   Http.routes(game, { prefix: "/streams", access: "read" }),
   Serve.mount(Events, "/feed/:seat"),
   Serve.mount(Cards, "/state/:seat"),
+  Serve.mount(Scores, "/scores"),
 );
 ```
 
-`GET /feed/1` reads `events/1` and `GET /state/1` reads `cards/1`. The routes need the stream services of `game`. To run them, see [Run a process server](/docs/servers/process).
+`GET /feed/1` reads `events/1`, `GET /state/1` reads `cards/1`, and `GET /scores` reads the singleton `scores` stream. Provide a storage Layer for `game` and launch `App` on a [process server](/docs/servers/process) or [Cloudflare Durable Object](/docs/servers/cloudflare).
 
 ## Choose a response
+
+Every Serve handler is an Effect returning an `HttpServerResponse`. Routes only read: they never create streams, run projections, or write checkpoints.
 
 | Handler                       | Serves                                                 | Response                              |
 | ----------------------------- | ------------------------------------------------------ | ------------------------------------- |
@@ -39,26 +62,23 @@ export const App = Layer.mergeAll(
 | `Serve.state(address)`        | The change feed of one Durable State stream            | Durable Streams read of the changes   |
 | `Serve.value(schema, effect)` | One JSON value that an Effect computes on each request | Canonical JSON with an ETag           |
 
-Each handler is an Effect that returns an `HttpServerResponse`. A Serve route reads only. It does not create a stream, run a projection, or write a checkpoint or a state row.
+Every response carries a **contract fingerprint** header (`x-streamsy-stream-contract`, `x-streamsy-state-contract`, or `x-streamsy-value-contract`) derived from the route metadata. Clients echo that header back on later requests so the server can reject stale resumes or stale schemas with a 409 recovery signal ([Browser clients and CORS](#browser-clients-and-cors)).
 
 ## Mount a stream
 
-`Serve.mount(Stream, path)` decodes the path parameters with the stream's param codecs, builds the address, and serves it. A State stream gets `Serve.state`, and every other stream gets `Serve.stream`. The path must name exactly the stream's parameters. Otherwise the call is a type error.
+`Serve.mount(Stream, path)` decodes route parameters with the stream's parameter codecs, resolves the address, and serves it with `Serve.state` for State streams or `Serve.stream` for every other stream.
 
-To build the address yourself, use `Serve.route(path, handler)`. `Serve.params(Stream)` decodes the matched parameters with that stream's codecs:
+- **Parameterized streams:** `path` must name the exact parameters declared on the stream class, or TypeScript rejects the call.
+- **Singleton streams:** Pass a static path with no `:param` segments, such as `Serve.mount(Scores, "/scores")`.
+- **Custom address resolution:** Use `Serve.route(path, handler)` with `Serve.params(Stream)` when the URL parameters differ from the target stream address:
 
 ```ts
 // @include: serve-app
 // @filename: index.ts
-import { Schema } from "effect";
-import { Streamsy } from "@streamsy/core";
-class Events extends Streamsy.json<Events>()("Game/Events", "events/:seat", {
-  params: { seat: Schema.String },
-  schema: Schema.String,
-}) {}
 // ---cut---
 import { Effect } from "effect";
 import { Serve } from "@streamsy/serve";
+import { Events } from "./app.ts";
 
 const Opponent = Serve.route(
   "/opponent/:seat",
@@ -68,41 +88,25 @@ const Opponent = Serve.route(
 );
 ```
 
-| Request                                          | Response                                                |
-| ------------------------------------------------ | ------------------------------------------------------- |
-| GET, HEAD                                        | The data                                                |
-| Other methods                                    | 405 with `allow: GET, HEAD`                             |
-| Parameter does not decode                        | 400 (`InvalidParams`)                                   |
-| Path does not match                              | 404 from the router                                     |
-| Absent stream (fresh read or `HEAD`)             | 404                                                     |
-| Removed stream (fresh read or `HEAD`)            | 410                                                     |
-| Absent or removed stream (resuming `GET` offset) | 409 (`ResumeRejected`, `reason: "history-unavailable"`) |
-| Storage or transport failure                     | 503 (`TransportUnavailable`)                            |
+Serve routes allow `GET` and `HEAD` and reject other methods with 405 (`allow: GET, HEAD`). Invalid parameters fail with 400 (`InvalidParams`), fresh reads of absent or removed streams return 404 or 410, resuming from an unavailable offset returns 409 (`ResumeRejected`), and storage failures return 503 (`TransportUnavailable`). Read the [`Serve` reference](/docs/reference/serve/serve) and [`Serve` errors](/docs/reference/serve/serve-errors) for the complete status and error catalog.
 
-Two routes with the same path shape fail the Layer build. Use URL-safe stream segments. Serve decodes path parameters, and the protocol routes match raw encoded ids.
+Registering two routes with the same path shape fails when the Layer builds. Use URL-safe stream segments because Serve decodes path parameters whereas `Http.routes` matches raw encoded IDs.
 
 ## State routes
 
-`Serve.state` serves the change feed of a State stream. It serves no snapshot. A new client reads from offset `-1` and applies every change.
+`Serve.state` serves the Durable State change feed without building snapshots. A new client reads from offset `-1` and applies every change in order.
 
-Stored control messages (`snapshot-start`, `snapshot-end`, and `reset`) are served as they are, in order with the changes. A client clears its rows at a `reset` and keeps reading forward. `Serve.state` makes no snapshots, so a request with the `x-streamsy-state-reset: snapshot` header answers 400. Serving a State stream over HTTP does not give it snapshots. See [Durable State](/docs/streams/durable-state).
+Stored control messages (`snapshot-start`, `snapshot-end`, and `reset`) pass through in order alongside data changes, so a client clears its local rows at a `reset` and continues forward. Requests with `x-streamsy-state-reset: snapshot` return 400 because `Serve.state` does not generate snapshots ([Durable State](/docs/streams/durable-state)).
 
 ## Values
 
-`Serve.value(schema, effect)` runs `effect` on each request and encodes its result with `schema`. The encoded value must be JSON with finite numbers. Errors of `effect` stay in the Effect error channel, so the route can catch them.
+`Serve.value(schema, effect, options?)` runs `effect` on each request, encodes the result with `schema`, and serializes canonical JSON with sorted object keys. Encoded values must contain finite JSON numbers, or the handler fails with 500 (`WireEncodeFailed`).
 
-| Behavior      | Value                                                                                                                                 |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Body          | Canonical JSON, with object keys sorted                                                                                               |
-| ETag          | From the body bytes. `If-None-Match` with it answers 304                                                                              |
-| Cache-Control | `private, max-age=0, must-revalidate` by default, or configured via `options.cache` (`{ visibility, maxAgeSeconds, mustRevalidate }`) |
-| Contract      | The `x-streamsy-value-contract` header                                                                                                |
-
-A value that cannot be encoded fails with `WireEncodeFailed`, which answers 500.
+Each response includes a strong `ETag` (matching `If-None-Match` returns 304), the `x-streamsy-value-contract` fingerprint header, and `Cache-Control` (`private, max-age=0, must-revalidate` by default, configurable via `options.cache`). Errors from `effect` stay in the Effect error channel so your route can map or recover from them.
 
 ## Projection outputs
 
-A projection writes output streams and keeps state in its checkpoint. Serve reads them. It does not run the projection, so something else must run it. See [Triggers](/docs/projections/run#triggers).
+Serve reads projection output streams and checkpointed values without running the projection itself. Drive the projection separately using an [attached runner or trigger](/docs/projections/run#triggers).
 
 ```ts
 import { Effect, Layer, Schema } from "effect";
@@ -110,82 +114,59 @@ import { DurableState, Streamsy } from "@streamsy/core";
 import { Commit, Projection } from "@streamsy/projection";
 import { Serve } from "@streamsy/serve";
 
-const params = { seat: Schema.FiniteFromString };
+const params = { seat: Schema.String };
+const Summary = Schema.Struct({ total: Schema.Finite });
+
 class Numbers extends Streamsy.json<Numbers>()("Seats/Numbers", "numbers/:seat", {
   params,
   schema: Schema.Finite,
 }) {}
-const Card = Schema.Struct({ id: Schema.String, total: Schema.FiniteFromString });
+
 class Board extends Streamsy.state<Board>()("Seats/Board", "board/:seat", {
   params,
-  collections: { card: { schema: Card, key: "id" } },
+  collections: {
+    card: { schema: Schema.Struct({ id: Schema.String, total: Schema.Finite }), key: "id" },
+  },
 }) {}
-class Transitions extends Streamsy.json<Transitions>()("Seats/Transitions", "transitions/:seat", {
-  params,
-  schema: Schema.FiniteFromString,
-}) {}
+
 const tracker = Projection.mapAccumBatch({
-  commit: Commit.producer,
   id: "tracker",
   params,
   inputs: { numbers: Numbers },
-  outputs: {
-    board: Board,
-    transitions: Transitions,
+  outputs: { board: Board },
+  commit: Commit.transaction,
+  state: { schema: Summary, initial: { total: 0 } },
+  mapAccumBatch: (state, batch) => {
+    const total = state.total + batch.numbers.items.reduce((sum, n) => sum + n, 0);
+    return [{ total }, { board: [DurableState.upsert("card", { id: "total", total })] }] as const;
   },
-  state: { schema: Schema.Struct({ total: Schema.FiniteFromString }), initial: { total: 0 } },
-  mapAccumBatch: (state, batch) =>
-    Effect.sync(() => {
-      const total = state.total + batch.numbers.items.reduce((sum, n) => sum + n, 0);
-      return [
-        { total },
-        {
-          board: [
-            DurableState.upsert("card", { id: "total", total }),
-            DurableState.remove("card", "old"),
-          ],
-          transitions: [total],
-        },
-      ] as const;
-    }),
 });
-// ---cut---
-const OutputRoutes = Layer.mergeAll(
+
+export const OutputRoutes = Layer.mergeAll(
   Serve.mount(Board, "/board/:seat"),
-  Serve.mount(Transitions, "/transitions/:seat"),
   Serve.route(
     "/summary/:seat",
     Effect.flatMap(Serve.params(Board), (p) =>
-      Serve.value(
-        Schema.Struct({ total: Schema.FiniteFromString }),
-        Projection.read(tracker.at(p)).pipe(Effect.map(({ state }) => state)),
-      ),
+      Serve.value(Summary, Projection.read(tracker.at(p)).pipe(Effect.map(({ state }) => state))),
     ),
   ),
 );
 ```
 
-`tracker` is a `Projection.mapAccumBatch` declaration with the outputs `board` and `transitions`. See [Values](/docs/projections/state) for how to declare it.
-
-The output routes serve the output streams as any stream. An output stream that the projection has not created yet answers 404. `Projection.read` returns the declared initial value until the projection saves state, so `/summary/1` answers `{"total":"0"}` before the first run, not 404. `Schema.FiniteFromString` encodes the number as a string. The route app needs the output stream services, and the services that the Commit needs to read the checkpoint.
+An output stream that the projection has not created yet returns 404. `Projection.read` returns the declared `initial` value before the first committed unit, so `/summary/1` responds with `{"total":0}` rather than 404. Provide the output stream services along with the storage owner (or `CheckpointStore` for non-transactional Commits) required by the projection ([Checkpoints and faults](/docs/projections/checkpoints#layers)).
 
 ## Auth and request parameters
 
-A handler can build its address from a service that middleware provides. Provide that service only after the middleware has checked the caller:
+Path decoding is not authorization: `Serve.mount(Events, "/feed/:seat")` serves whichever seat appears in the URL. To restrict access to a caller's own stream, verify credentials in `HttpRouter` middleware and derive the stream address from the authenticated service:
 
 ```ts
 // @include: serve-app
 // @filename: index.ts
-import { Schema } from "effect";
-import { Streamsy } from "@streamsy/core";
-class Events extends Streamsy.json<Events>()("Game/Events", "events/:seat", {
-  params: { seat: Schema.String },
-  schema: Schema.String,
-}) {}
 // ---cut---
 import { Context, Effect, Layer, Option } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { Serve } from "@streamsy/serve";
+import { Events } from "./app.ts";
 
 class CurrentSeat extends Context.Service<CurrentSeat, { readonly id: string }>()("CurrentSeat") {}
 
@@ -201,29 +182,28 @@ const SeatAuth = HttpRouter.middleware<{ provides: CurrentSeat }>()((handler) =>
   }),
 );
 
-const Mine = Serve.route(
+export const Mine = Serve.route(
   "/me",
   Effect.flatMap(CurrentSeat, (seat) => Serve.stream(Events.at({ seat: seat.id }))),
 ).pipe(Layer.provide(SeatAuth.layer));
 ```
 
-`seatForToken` stands for your own token check. It returns the seat of a valid token. A request without a valid token gets 401 and reads nothing. Otherwise the handler reads the caller's own stream, so `/me` never takes a seat from the URL.
-
-Path decoding is not authorization. `Serve.mount(Events, "/feed/:seat")` serves any seat that a caller puts in the path. A response codec also does not validate historical messages. A message that a raw HTTP write stored is served as it is. Protect the [protocol routes](/docs/servers/protocol#protect-the-routes) too when they expose private data.
+Unauthenticated requests receive 401 before touching storage, and `/me` never trusts a seat from the URL. Note that Serve streams stored bytes as written without re-validating historical items against your schema. When you also expose `Http.routes` for private data, protect those routes as well ([Protect the routes](/docs/servers/protocol#protect-the-routes)).
 
 ## Browser clients and CORS
 
-`@streamsy/serve/contract` exports the header names, the canonical JSON encoding, and `decodePublicError` for browser code. It does not load Effect.
+`@streamsy/serve/contract` exports the contract header names, canonical JSON encoder, and `decodePublicError` for browser apps without bundling Effect.
 
-A browser on another origin needs CORS on the Serve routes. Allow the contract request headers, and expose the read headers and the contract headers:
+When browsers run on another origin, add `HttpRouter.cors` to allow the contract request headers and expose both Durable Streams and contract response headers:
 
 ```ts
 // @include: serve-app
 // @filename: index.ts
+// ---cut---
 import { Layer } from "effect";
 import { HttpRouter } from "effect/http";
 import { App } from "./app.ts";
-// ---cut---
+
 const Cors = HttpRouter.cors({
   allowedOrigins: ["https://app.example.com"],
   allowedMethods: ["GET", "HEAD", "OPTIONS"],
@@ -249,48 +229,44 @@ const Cors = HttpRouter.cors({
     "x-streamsy-value-contract",
   ],
 });
-const BrowserApp = Layer.mergeAll(App, Cors);
+
+export const BrowserApp = Layer.mergeAll(App, Cors);
 ```
 
-Each response carries a contract fingerprint. A client sends the fingerprint back with its next request. When the fingerprint differs, the route rejects the request with 409 and a recovery in the body:
+When a client sends an outdated version or contract fingerprint header, Serve rejects the request with 409 and a structured recovery payload: `ResumeRejected` or `ProtocolVersionUnsupported` tells stream and state clients to clear local state and replay from `-1`, and `ContractChanged` tells value clients to refetch without the old fingerprint.
 
-| Response kind | Rejection                    | Client recovery                         |
-| ------------- | ---------------------------- | --------------------------------------- |
-| Stream, state | `ResumeRejected`             | Drop local data and replay from `-1`    |
-| Stream, state | `ProtocolVersionUnsupported` | Drop local data and replay from `-1`    |
-| Value         | `ContractChanged`            | Fetch again without the old fingerprint |
-
-The fingerprint covers the route path, the stream address, and the State collection names and keys. It does not cover the item Schema or the computation. When either changes and the metadata does not, set `options.contract` to a new value, so that clients recover. A resume from an offset that no longer exists also answers `ResumeRejected`. See [`Serve` errors](/docs/reference/serve/serve-errors).
+The automatic fingerprint covers the route path, stream address, and State collection names and keys, not item schemas or value computation logic. Bump `options.contract` whenever you make a breaking schema or computation change so connected clients recover cleanly ([`Serve` errors](/docs/reference/serve/serve-errors)).
 
 ## HttpApiBuilder
 
-An `HttpApiBuilder` group serves the same handlers with `handleRaw`. Convert Serve's errors to responses, so that they keep Serve's headers. Declared `HttpApi` errors use the encoder of `HttpApi` instead.
+You can serve any `Serve.stream`, `Serve.state`, or `Serve.value` handler inside an `HttpApiBuilder` group using `handleRaw`. Convert Serve's errors with `HttpServerRespondable.toResponse` so the response keeps Serve's version and contract headers instead of using `HttpApi`'s error encoder:
 
 ```ts
 // @include: serve-app
 // @filename: index.ts
-import { Schema } from "effect";
-import { Streamsy } from "@streamsy/core";
-class Events extends Streamsy.json<Events>()("Game/ApiEvents", "events/:seat", {
-  params: { seat: Schema.String },
-  schema: Schema.String,
-}) {}
 // ---cut---
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { HttpServerRespondable } from "effect/http";
 import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import { Serve } from "@streamsy/serve";
+import { Events } from "./app.ts";
 
 const Api = HttpApi.make("Game").add(
   HttpApiGroup.make("feeds").add(
     HttpApiEndpoint.get("feed", "/api/feed/:seat", { params: { seat: Schema.String } }),
   ),
 );
-const Feeds = HttpApiBuilder.group(Api, "feeds", (handlers) =>
+
+export const Feeds = HttpApiBuilder.group(Api, "feeds", (handlers) =>
   handlers.handleRaw("feed", ({ params }) =>
     Serve.stream(Events.at(params)).pipe(Effect.catch(HttpServerRespondable.toResponse)),
   ),
 );
 ```
 
-To serve these routes in a process, with a drain for live reads at shutdown, see [Run a process server](/docs/servers/process).
+## Next steps
+
+- [Run a process server](/docs/servers/process): Launch Serve routes on Bun, Node, or Deno with graceful live-read draining.
+- [Expose the stream protocol](/docs/servers/protocol): Add full Durable Streams HTTP routes when remote clients need direct protocol access.
+- [Browser sync](/docs/sync): Consume read-only State routes from TanStack DB, `View.live`, or `@streamsy/sync`.
+- [`Serve` reference](/docs/reference/serve/serve): Full signatures and options for `mount`, `route`, `stream`, `state`, and `value`.

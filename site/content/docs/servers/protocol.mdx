@@ -1,9 +1,11 @@
 ---
 title: Expose the stream protocol
-description: Serve the Durable Streams protocol for a group of streams with Http.routes, choose the methods each stream allows, and protect the routes.
+description: Serve the Durable Streams HTTP protocol for a group of streams with Http.routes, configure per-stream access, and protect routes with middleware.
 ---
 
-`Http.routes(group, options)` serves the Durable Streams protocol for every stream in a group, under one path prefix. It returns an Effect `HttpRouter` route Layer.
+`Http.routes(group, options)` from `@streamsy/core` serves the Durable Streams HTTP protocol for every stream class in a group under one URL prefix. It returns an Effect `HttpRouter` route Layer.
+
+Choose [`@streamsy/serve`](/docs/servers/serve) when browsers read specific feeds at application URLs while writes stay behind your own API. Choose `Http.routes` when remote Effect programs (`RemoteStreams.layer`), Durable Streams protocol clients, or cross-object links need direct protocol access across a group, including `PUT`, `POST`, and `DELETE`.
 
 ```ts include routes-app
 // @filename: app.ts
@@ -15,9 +17,11 @@ export class Events extends Streamsy.json<Events>()("Game/Events", "events/:seat
   params: { seat: Schema.String },
   schema: Schema.String,
 }) {}
+
 export class Scores extends Streamsy.json<Scores>()("Game/Scores", "scores", {
   schema: Schema.Finite,
 }) {}
+
 export const game = Streamsy.group(Events, Scores);
 
 export const App = Layer.mergeAll(
@@ -28,55 +32,53 @@ export const App = Layer.mergeAll(
 );
 ```
 
-A client appends to `/streams/events/1` and reads `/streams/scores`. The route Layer needs the service of each stream in the group, so provide a storage Layer for `game`. See [Choose storage](/docs/storage). To run it, see [Run a process server](/docs/servers/process) or [Run on Cloudflare](/docs/servers/cloudflare).
+With this route Layer, clients can append to `/streams/events/1` and read `/streams/scores`. Provide a [storage Layer](/docs/storage) for `game`, then run `App` on a [process server](/docs/servers/process) or [Cloudflare Durable Object](/docs/servers/cloudflare).
 
 ## Options
 
-| Option            | Default    | Value                                                                 |
-| ----------------- | ---------- | --------------------------------------------------------------------- |
-| `access`          | (required) | One rule for the group, or a function from a stream class to its rule |
-| `prefix`          | `/`        | The path under which stream ids are served                            |
-| `maxMessageSize`  | 1 MiB      | The largest request body. A larger body answers 413                   |
-| `cacheVisibility` | `private`  | `private` or `public` in cache headers                                |
-| `sseDeadlineMs`   | 60,000     | The lifetime of an SSE response                                       |
+| Option            | Default    | Purpose                                                                       |
+| ----------------- | ---------- | ----------------------------------------------------------------------------- |
+| `access`          | (required) | One access level for the group, or a function mapping each stream class       |
+| `prefix`          | `/`        | Literal absolute URL prefix under which stream IDs are served                 |
+| `maxMessageSize`  | 1 MiB      | Maximum request body size. Larger bodies receive 413                          |
+| `cacheVisibility` | `private`  | `private` or `public` in `Cache-Control` headers for catch-up reads           |
+| `sseDeadlineMs`   | 60,000     | Maximum lifetime in milliseconds for an SSE response before clients reconnect |
 
-The prefix must be a literal absolute path, with no `:`, `*`, `?`, `#`, or `//`. Otherwise `Http.routes` throws a `RangeError`. `/streams/` is the same as `/streams`.
+`prefix` must be a literal absolute path without `:`, `*`, `?`, `#`, or `//`, or `Http.routes` throws a `RangeError`. A trailing slash is normalized, so `/streams/` and `/streams` are identical.
 
-The path after the prefix is the stream id. The first stream in the group whose template matches the id serves it. An id that no stream in the group matches answers 404. A request for the bare prefix has an empty id. With a `Wildcard` group it answers 400, and with a typed group it answers 404.
-
-To serve every id, use `Streamsy.group(Streamsy.Wildcard)`, usually with `access: "full"`. The [memory server example](/docs/examples/memory-server) does this.
+The path segment after `prefix` is matched against stream templates in group order, returning 404 when no class matches. A request to the bare prefix has an empty stream ID and returns 400 on a `Wildcard` group or 404 on a typed group. To expose every stream ID without declaring schemas, pass `Streamsy.group(Streamsy.Wildcard)` as shown in the [memory server example](/docs/examples/memory-server).
 
 ## Access
 
-| Access   | Methods                               |
-| -------- | ------------------------------------- |
-| `read`   | GET, HEAD, OPTIONS                    |
-| `append` | GET, HEAD, POST, OPTIONS              |
-| `full`   | GET, HEAD, PUT, POST, DELETE, OPTIONS |
+| Access   | Allowed HTTP methods                              |
+| -------- | ------------------------------------------------- |
+| `read`   | `GET`, `HEAD`, `OPTIONS`                          |
+| `append` | `GET`, `HEAD`, `POST`, `OPTIONS`                  |
+| `full`   | `GET`, `HEAD`, `PUT`, `POST`, `DELETE`, `OPTIONS` |
 
-A method that the rule does not allow answers 405 with an `allow` header, and the server discards the request body. Every rule allows reads.
+Every rule allows reads. Requests using a disallowed method receive 405 with an `Allow` header, and the server discards the request body.
 
-`access` limits methods only. It does not identify the caller, and it does not check that the caller may use the stream. Anyone who reaches a `full` route can create and remove streams. To protect the routes, see [Protect the routes](#protect-the-routes).
+`access` restricts HTTP methods only and does not authenticate callers. Any caller who can reach a `full` route can create and remove streams, so add auth middleware before exposing write routes publicly ([Protect the routes](#protect-the-routes)).
 
 ## What the server checks
 
-The typed API sends the content type of the stream class on `create`, `append`, and `fork`, and it encodes each item with the stream's codec. `Http.routes` does neither. It checks the format of a request, not the items in it. Its checks include these:
+`Http.routes` validates protocol framing and stream configuration, not your Effect item schemas:
 
-- The id matches a stream in the group, and `access` allows the method.
-- The body is not larger than `maxMessageSize`.
-- A `PUT` has valid create headers. `Stream-TTL` is a whole number, `Stream-Expires-At` parses as a date, the two are not both present, and the fork headers are consistent. A failure answers 400.
-- A `PUT` or `POST` body with a JSON content type parses as JSON. A failure answers 400.
-- A `POST` has a body, unless it closes the stream with `Stream-Closed: true`. A `POST` with a body has a `Content-Type`. A failure answers 400.
-- A `POST` has a `Content-Type` that matches the content type the stream was created with. A mismatch answers 409.
-- An existing stream accepts a `PUT` only with the same configuration. A different configuration answers 409.
+| Check                          | Failure status | Details                                                                                      |
+| ------------------------------ | -------------- | -------------------------------------------------------------------------------------------- |
+| Route match and method         | 404 / 405      | Stream ID must match a class in `group`, and `access` must allow the HTTP method             |
+| Body size                      | 413            | Request body must not exceed `maxMessageSize`                                                |
+| `PUT` headers and JSON syntax  | 400            | `Stream-TTL`, `Stream-Expires-At`, fork headers, and JSON bodies must be well-formed         |
+| `POST` body and `Content-Type` | 400            | Non-empty bodies require `Content-Type`, and empty bodies require `Stream-Closed: true`      |
+| Existing stream compatibility  | 409            | `PUT` must match the existing stream configuration, and `POST` must match its `Content-Type` |
 
-The server does not decode JSON items with the stream's schema. A raw HTTP client can create a stream with another content type, or append JSON that the schema rejects. On a stream with another content type, a typed `create` fails with `CreateConflict` and a typed `append` fails with `AppendConflict`. Typed readers apply their decoding rules and report [read errors](/docs/streams/read#errors).
+Because `Http.routes` never runs item schemas on raw writes, an untyped HTTP client can create a stream with a different content type or append JSON that fails your schema. Subsequent typed `create` or `append` calls fail with `CreateConflict` or `AppendConflict`, and typed readers surface decode failures ([Read errors](/docs/streams/read#errors)).
 
-To make every write go through the codec, set `access` to `"read"` for the stream, and write through the typed API on the server. See [Declare streams](/docs/streams/declare) for the content type and codec of each factory, and [Create, fork, and remove over HTTP](/docs/reference/core/http#create-fork-and-remove) for create status codes.
+To guarantee every write passes through your codecs, set `access: "read"` on `Http.routes` and write through typed stream handles in your own server routes ([Declare streams](/docs/streams/declare)).
 
 ## Protect the routes
 
-Authenticate a request before the protocol routes handle it. A route Layer accepts `HttpRouter` middleware:
+Authenticate requests before `Http.routes` handles them by attaching `HttpRouter` middleware:
 
 ```ts
 // @include: routes-app
@@ -104,13 +106,11 @@ export const Protected = Http.routes(game, { prefix: "/streams", access: "full" 
 );
 ```
 
-`tokenIsValid` stands for your own check. The middleware runs before each request to these routes, and a request without a valid token gets 401 and touches no stream. Protect [Serve routes](/docs/servers/serve#auth-and-request-parameters) that read private data in the same way. On Cloudflare, authenticate before the Worker forwards the request. See [Forward requests](/docs/servers/cloudflare#forward-requests).
+Requests without a valid token receive 401 without touching storage. Apply the same middleware pattern to private [Serve routes](/docs/servers/serve#auth-and-request-parameters). On Cloudflare, authenticate inside the Worker `fetch` handler before forwarding requests to a Durable Object ([Forward requests](/docs/servers/cloudflare#forward-requests)).
 
 ## Browsers and CORS
 
-A browser on another origin first sends an `OPTIONS` preflight. The protocol routes answer it with 204, `access-control-allow-origin: *`, the methods that `access` allows, and the protocol request headers. Their other responses carry no CORS headers, so a browser on another origin cannot read them.
-
-To serve browsers on another origin, add `HttpRouter.cors` beside the routes:
+`Http.routes` responds to `OPTIONS` preflights with 204 and permissive preflight headers, but omits CORS headers on actual data responses. To let a browser on another origin read or write protocol routes, merge `HttpRouter.cors` beside `App`:
 
 ```ts
 // @include: routes-app
@@ -147,35 +147,35 @@ const Cors = HttpRouter.cors({
   ],
 });
 
-const BrowserApp = Layer.mergeAll(App, Cors);
+export const BrowserApp = Layer.mergeAll(App, Cors);
 ```
 
-`HttpRouter.cors` is global middleware. It answers every preflight with its own policy, in place of the protocol answer, and adds the CORS headers to each response. List the request headers that your clients send and the response headers that they read. A Durable Streams client reads the offset, cursor, and up-to-date headers. If your CORS policy also allows `PUT` (for `access: "full"`), add `stream-ttl`, `stream-expires-at`, `stream-forked-from`, `stream-fork-offset`, and `stream-fork-sub-offset` to `allowedHeaders` as needed.
+`HttpRouter.cors` replaces the default preflight response and attaches CORS headers to every response. If your policy also allows `PUT` (`access: "full"`), add `stream-ttl`, `stream-expires-at`, `stream-forked-from`, `stream-fork-offset`, and `stream-fork-sub-offset` to `allowedHeaders`.
 
 ## Protocol
 
-| Method  | Operation                                          |
-| ------- | -------------------------------------------------- |
-| PUT     | Create, or fork with `Stream-Forked-From`          |
-| POST    | Append                                             |
-| GET     | Read. Add `live=long-poll` or `live=sse` to follow |
-| HEAD    | Metadata                                           |
-| DELETE  | Remove                                             |
-| OPTIONS | Preflight                                          |
+| Method    | Operation                                          | Wire reference                                                                          |
+| --------- | -------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `PUT`     | Create a stream, or fork with `Stream-Forked-From` | [Create, fork, and remove](/docs/reference/core/http#create-fork-and-remove)            |
+| `POST`    | Append items or close a stream                     | [Append](/docs/reference/core/http#append)                                              |
+| `GET`     | Catch-up read, `live=long-poll`, or `live=sse`     | [Read](/docs/reference/core/http#read)                                                  |
+| `HEAD`    | Stream tail offset and configuration               | [Read](/docs/reference/core/http#read)                                                  |
+| `DELETE`  | Remove a stream                                    | [Create, fork, and remove](/docs/reference/core/http#create-fork-and-remove)            |
+| `OPTIONS` | CORS preflight                                     | [PROTOCOL.md](https://github.com/durable-streams/durable-streams/blob/main/PROTOCOL.md) |
 
-A long poll that times out answers 204 with a cursor. An SSE response ends at `sseDeadlineMs`, and the client reconnects from its last offset. A read with `live=websocket` answers `426`, so the client falls back to long-poll. Only a Cloudflare object with live sockets turned on accepts that upgrade. See [Follow streams over WebSockets](/docs/servers/cloudflare/live-sockets). The request headers, status codes, and response headers are in [PROTOCOL.md](https://github.com/durable-streams/durable-streams/blob/main/PROTOCOL.md). The `Http` reference documents each operation over HTTP: [create, fork, and remove](/docs/reference/core/http#create-fork-and-remove), [read](/docs/reference/core/http#read), and [append](/docs/reference/core/http#append).
+Long polls return 204 with a cursor on timeout, and SSE responses close after `sseDeadlineMs` so clients reconnect from their last reported offset. For exact request headers, response headers, caching rules, and status codes, consult the [HTTP wire protocol reference](/docs/reference/core/http#wire-protocol).
 
 ## Extensions
 
-Streamsy adds three extensions to the Durable Streams HTTP protocol:
+Streamsy adds three extensions to the standard Durable Streams HTTP protocol:
 
-- **`Stream-Expected-Offset` on `POST`:** The append runs only when the stream tail equals the header value. A miss writes nothing and answers `409`, with the current tail in `stream-next-offset`.
-- **`stream-conflict-reason` on an append `409`:** The response to an `AppendConflict` names its cause, `sequence` when the `Stream-Seq` does not sort after the last one, or `content-type` when the content type differs. A writer that retries with the same `Stream-Seq` can treat `sequence` as a duplicate. The remote client reads the header into [`AppendConflict.reason`](/docs/reference/core/errors#appendconflict).
-- **`live=websocket` on `GET`:** Hibernatable WebSocket live reads, supported on Cloudflare `StreamsyObject` hosts with `live.websocket` enabled. Other hosts answer `426`, signaling clients to fall back to long-poll. See [Follow streams over WebSockets](/docs/servers/cloudflare/live-sockets).
+- **`Stream-Expected-Offset` on `POST`:** Appends only when the current tail matches the header value. A mismatch writes nothing and returns 409 with the current tail in `stream-next-offset`.
+- **`stream-conflict-reason` on append 409:** Distinguishes `sequence` conflicts (`Stream-Seq` did not advance) from `content-type` conflicts so retrying writers can tell duplicates apart. `RemoteStreams` maps this header into [`AppendConflict.reason`](/docs/reference/core/errors#appendconflict).
+- **`live=websocket` on `GET`:** Hibernatable WebSocket live reads on Cloudflare `StreamsyObject` hosts with `live.websocket` enabled. All other hosts return 426 so clients fall back to long polling ([Follow streams over WebSockets](/docs/servers/cloudflare/live-sockets)).
 
 ## Web handler
 
-To serve the routes from a host that takes a web `fetch` handler, convert the route Layer with `HttpRouter.toWebHandler`:
+To mount `Http.routes` on a runtime that expects a standard web `fetch` handler, convert the route Layer with `HttpRouter.toWebHandler`:
 
 ```ts
 // @include: routes-app
@@ -192,6 +192,13 @@ const web = HttpRouter.toWebHandler(App.pipe(HttpRouter.provideRequest(storage))
 // await web.dispose() at shutdown
 ```
 
-`web.handler` takes a `Request` and returns a `Response`. `HttpRouter.provideRequest` builds `storage` once and gives its services to each request. Call `web.dispose()` when the host stops, also after a failure, to close the storage. A web handler has no shutdown drain for live reads. For a long-running process, use `Serve.layer` instead. See [Run a process server](/docs/servers/process).
+`HttpRouter.provideRequest` builds `storage` once and supplies its services to every request. Call `web.dispose()` during shutdown to close storage cleanly.
 
-`Http.app` is the underlying `HttpEffect` over the generic protocol services, for protocol tools. See [`Http`](/docs/reference/core/http).
+`toWebHandler` does not drain active live reads on shutdown, so prefer `Serve.layer` for long-running process servers ([Run a process server](/docs/servers/process)). If you are building low-level protocol tools that operate directly on `StreamsReader` and `StreamsWriter` without typed stream classes, use `Http.app` instead ([`Http` reference](/docs/reference/core/http#httpapp)).
+
+## Next steps
+
+- [Serve application reads](/docs/servers/serve): Mount read-only feeds and computed values at application URLs.
+- [Connect to a remote server](/docs/servers/remote): Consume `Http.routes` from another Effect program using `RemoteStreams.layer`.
+- [Run a process server](/docs/servers/process): Run `Http.routes` on Bun, Node, or Deno with graceful shutdown draining.
+- [`Http` reference](/docs/reference/core/http): Complete options, `Http.app`, and wire-protocol status tables.
