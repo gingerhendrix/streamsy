@@ -372,6 +372,13 @@ export const movedSectionEntries: ReadonlyArray<readonly [string, string]> = [
   // streams/ readability rewrite
   ["streams#pick-a-guide", "streams#next-steps"],
   ["streams#kinds-of-stream", "streams/declare#factories"],
+  ["streams/create#over-http", "reference/core/http#create-fork-and-remove"],
+  ["streams/read#over-http", "reference/core/http#read"],
+  ["streams/read#catch-up-reads", "reference/core/http#catch-up-reads"],
+  ["streams/read#long-poll", "reference/core/http#long-poll"],
+  ["streams/read#sse", "reference/core/http#sse"],
+  ["streams/read#status-codes", "reference/core/http#status-codes"],
+  ["streams/write#over-http", "reference/core/http#append"],
 ];
 
 export const movedSections = uniqueMap("movedSections", movedSectionEntries);

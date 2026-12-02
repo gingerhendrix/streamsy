@@ -230,34 +230,4 @@ These cases are caller bugs, and `append` dies with them in place of a typed fai
 
 The `StreamsWriter` service from `@streamsy/core/protocol` keeps every rejection typed. See [`AppendError`](/docs/reference/core/errors#appenderror).
 
-## Over HTTP
-
-`POST` on the stream path appends the body. `Http.routes` serves it for a stream whose `access` is `"append"` or `"full"`. With `"read"`, the server answers 405 with an `allow` header. See [Expose the stream protocol](/docs/servers/protocol).
-
-| Header                                          | Value                                                                       |
-| ----------------------------------------------- | --------------------------------------------------------------------------- |
-| `Content-Type`                                  | The content type of the stream. Required when the body is not empty         |
-| `Stream-Closed`                                 | `true` closes the stream. With an empty body, the request only closes it    |
-| `Producer-Id`, `Producer-Epoch`, `Producer-Seq` | The producer position. Send all three, with whole numbers for epoch and seq |
-| `Stream-Expected-Offset`                        | `expectedOffset`                                                            |
-| `Stream-Seq`                                    | `seq`                                                                       |
-
-A JSON stream takes a JSON array and stores each element as one message, or takes one JSON value and stores it as one message. Another stream stores the body as one message. The body can be at most `maxMessageSize`, 1 MiB by default.
-
-A successful append answers with `stream-next-offset`, the new tail. It adds `stream-closed: true` when the stream is closed, and `producer-epoch` and `producer-seq` when the request had a producer position.
-
-| Status | When                                                                                                                                                                    |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 200    | `Appended`, for a request with a producer position and a body                                                                                                           |
-| 204    | `Appended` for any other request, or `Duplicate`                                                                                                                        |
-| 400    | A header is invalid, the body is empty without `Stream-Closed: true`, `Content-Type` is missing, the JSON does not parse or is `[]`, or a new epoch does not start at 0 |
-| 403    | `StaleEpoch`. `producer-epoch` holds the current epoch                                                                                                                  |
-| 404    | No stream in the group matches the id, or no stream has the id                                                                                                          |
-| 409    | `StreamClosed`, `OffsetMismatch`, `ProducerGap`, or `AppendConflict`                                                                                                    |
-| 410    | The stream was removed, and forks still use it                                                                                                                          |
-| 413    | The body is larger than `maxMessageSize`                                                                                                                                |
-| 503    | `StreamBusy`. Try again later                                                                                                                                           |
-
-A 409 for `StreamClosed` has `stream-closed: true` and the tail in `stream-next-offset`. A 409 for `OffsetMismatch` has the tail in `stream-next-offset`. A 409 for `ProducerGap` has `producer-expected-seq` and `producer-received-seq`. A 409 for `AppendConflict` has `stream-conflict-reason`, `sequence` or `content-type`.
-
-The remote Layer sends `expectedOffset` and `producer` only when its `capabilities` allow them. Without the capability, the append fails with `NotSupported` before any request, with `feature` set to `"expected-offset"` or `"producer"`. See [Connect to a remote server](/docs/servers/remote).
+To accept `POST` appends over HTTP, expose the stream with `access: "append"` or `"full"` via [`Http.routes`](/docs/servers/protocol). For exact request headers, status codes, 409 disambiguation headers, and remote capability checks, check [Append over HTTP](/docs/reference/core/http#append).

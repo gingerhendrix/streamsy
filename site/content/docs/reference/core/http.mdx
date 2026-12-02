@@ -398,3 +398,129 @@ same<ShutdownSignalService, Http.ShutdownSignalService>(true);
 | `active`      | Returns the number of live reads that run now                                                   |
 
 A long poll that starts after the drain started answers 204 at once.
+
+## Wire protocol
+
+The HTTP handlers in [`Http.routes`](#httproutes) and [`Http.app`](#httpapp) implement the Durable Streams wire protocol plus Streamsy's extensions (`Stream-Expected-Offset`, `stream-conflict-reason`, and `live=websocket`). For serving guides and middleware setup, read [Expose the stream protocol](/docs/servers/protocol).
+
+### Create, fork, and remove
+
+`Http.routes` serves create, fork, and remove only for stream classes whose [`access`](#httpaccess) is `"full"`. With `"read"` or `"append"`, the server answers 405 with an `allow` header.
+
+| Request                         | Operation | Success                                                                  |
+| ------------------------------- | --------- | ------------------------------------------------------------------------ |
+| `PUT`                           | Create    | 201 with `location`, or 200 when the stream exists with the same options |
+| `PUT` with `Stream-Forked-From` | Fork      | 201 with `location`, or 200 when the fork exists with the same options   |
+| `DELETE`                        | Remove    | 204                                                                      |
+
+A `PUT` reads these request headers. A non-empty request body is stored as `initialData`:
+
+| Header                   | Value                                                                                                |
+| ------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `Content-Type`           | Stream content type. Defaults to `application/octet-stream`, or the source's content type for a fork |
+| `Stream-TTL`             | `ttlSeconds`, as a non-negative whole number                                                         |
+| `Stream-Expires-At`      | `expiresAt`, parseable by `DateTime.make`                                                            |
+| `Stream-Closed`          | `true` creates the stream closed                                                                     |
+| `Stream-Forked-From`     | Fork source, as a path under the prefix or as a stream ID                                            |
+| `Stream-Fork-Offset`     | `forkOffset`. Requires `Stream-Forked-From`                                                          |
+| `Stream-Fork-Sub-Offset` | `forkSubOffset`. Requires `Stream-Forked-From` (and `Stream-Fork-Offset` when above 0)               |
+
+A successful `PUT` answers with `content-type` and `stream-next-offset`, plus `stream-closed: true` when the stream is closed.
+
+`Http.routes` does not apply the stream class's declared content type on raw HTTP requests. A `PUT` without `Content-Type` creates an `application/octet-stream` stream, causing a later typed `create` on that ID to fail with `CreateConflict` ([What the server checks](/docs/servers/protocol#what-the-server-checks)).
+
+| Status | When                                                                                                                                                                                                                                                               |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 400    | A header is invalid, both `Stream-TTL` and `Stream-Expires-At` are set, `Stream-Expires-At` cannot be parsed, a JSON body does not parse, or the fork is invalid (`InvalidForkRequest`). An unsupported fork also answers 400 with a `stream-not-supported` header |
+| 404    | No stream in the group matches the ID, a `DELETE` finds no stream, or the fork source does not exist                                                                                                                                                               |
+| 409    | `CreateConflict`                                                                                                                                                                                                                                                   |
+| 410    | A `DELETE` on a removed stream that forks still use                                                                                                                                                                                                                |
+
+The remote Layer maps a 400 response to `InvalidCreateRequest` for a plain create and `InvalidForkRequest` for a fork, or to `NotSupported` when the `stream-not-supported` header is present ([Protocol errors](/docs/reference/core/errors)).
+
+### Read
+
+Every [`access`](#httpaccess) level allows `GET` and `HEAD`, so `Http.routes` serves reads for every stream in the group.
+
+| Request                                  | Read                                              |
+| ---------------------------------------- | ------------------------------------------------- |
+| `GET`, with or without `offset`          | One page, from the start when `offset` is omitted |
+| `GET` with `offset` and `live=long-poll` | One long-poll wait                                |
+| `GET` with `offset` and `live=sse`       | A Server-Sent Events response                     |
+| `HEAD`                                   | Tail offset and stream configuration              |
+
+`offset` accepts the `StartOffset` values (`-1`, `now`, or an issued `Offset`). Live modes require `offset`.
+
+A read answers with these headers:
+
+| Header               | Value                                                                               |
+| -------------------- | ----------------------------------------------------------------------------------- |
+| `stream-next-offset` | The batch `offset`. Send it back as `offset` on the next request                    |
+| `stream-up-to-date`  | `true` when the batch reached the tail. Always `true` on a long poll                |
+| `stream-closed`      | `true` when the stream is closed and the batch reached the tail                     |
+| `stream-cursor`      | On a long poll of an open stream only. Send it back as `cursor` on the next request |
+
+A JSON stream answers with one JSON array of its messages, and the remote Layer splits that array back into individual items. Non-JSON streams answer with their message bytes concatenated ([Byte streams](/docs/streams/declare#byte-streams)).
+
+#### Catch-up reads
+
+A `GET` without `live` answers 200 with one page, even when the page is empty. The response includes an `etag`, and a matching `If-None-Match` header answers 304. `cache-control` is `private, max-age=60, stale-while-revalidate=300`, switching `private` to `public` when `cacheVisibility` is `"public"`. With `offset=now`, the response has an empty body (`[]` for JSON), `stream-up-to-date: true`, and `cache-control: no-store`.
+
+#### Long poll
+
+With `live=long-poll`, the server answers immediately if messages follow `offset` or the stream is closed. Otherwise it waits for an append, a close, or `longPollTimeoutMs`. Messages answer 200 with every message after `offset`, and a timeout answers 204 with `cache-control: no-store`.
+
+The `stream-cursor` is a non-negative whole number that advances at least every 20 s. Echoing the last cursor lets a CDN collapse concurrent long polls into one origin request, and an invalid cursor answers 400 ([PROTOCOL.md](https://github.com/durable-streams/durable-streams/blob/main/PROTOCOL.md)). The remote Layer uses long polling by default, or SSE when [`live: "sse"`](/docs/servers/remote#live-reads-over-sse) is configured.
+
+#### SSE
+
+With `live=sse`, the server answers with `content-type: text/event-stream`. It sends a `data` event for each non-empty batch followed by a `control` event carrying `streamNextOffset`. While the stream is open, `control` also carries `streamCursor`, plus `upToDate: true` once the reader reaches the tail. When the stream closes, `control` carries `streamClosed: true` and the response ends.
+
+JSON streams emit each `data` event as a JSON array, `text/*` streams emit text with LF-normalized line endings, and other content types emit base64 with a `stream-sse-data-encoding: base64` response header.
+
+An SSE response ends between batches after `sseDeadlineMs` (60 s by default, scaled randomly from 0.9x to 1.1x) or when the stream is removed. Clients reconnect using the last `streamNextOffset`.
+
+#### Status codes
+
+| Status | When                                                            |
+| ------ | --------------------------------------------------------------- |
+| 200    | A read, a long poll with messages, an SSE response, or a `HEAD` |
+| 204    | A long poll that ended with no messages                         |
+| 304    | A catch-up read whose `If-None-Match` matches the `etag`        |
+| 400    | `offset` or `cursor` is invalid, or a live mode omits `offset`  |
+| 404    | No stream in the group matches the ID, or the stream is missing |
+| 410    | The stream was removed while forks still reference it           |
+
+A `HEAD` answers with `content-type`, `stream-next-offset`, and `cache-control: no-store`, adding `stream-closed`, `stream-ttl`, and `stream-expires-at` when applicable.
+
+### Append
+
+`POST` on the stream path appends the request body. `Http.routes` allows `POST` when [`access`](#httpaccess) is `"append"` or `"full"`, and answers 405 with an `allow` header when `access` is `"read"`.
+
+| Header                                          | Value                                                                   |
+| ----------------------------------------------- | ----------------------------------------------------------------------- |
+| `Content-Type`                                  | Stream content type. Required whenever the body is non-empty            |
+| `Stream-Closed`                                 | `true` closes the stream. An empty body closes without appending items  |
+| `Producer-Id`, `Producer-Epoch`, `Producer-Seq` | Producer position. Send all three, with whole numbers for epoch and seq |
+| `Stream-Expected-Offset`                        | `expectedOffset`                                                        |
+| `Stream-Seq`                                    | `seq`                                                                   |
+
+A JSON stream accepts a JSON array (storing each element as one message) or a single JSON value (storing one message). Non-JSON streams store the body as one message. The body cannot exceed `maxMessageSize` (1 MiB by default).
+
+A successful append answers with `stream-next-offset`, plus `stream-closed: true` when closed and `producer-epoch` and `producer-seq` when producer headers were sent.
+
+| Status | When                                                                                                                                                                    |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 200    | `Appended` for a request carrying a producer position and a body                                                                                                        |
+| 204    | `Appended` for any other request, or `Duplicate`                                                                                                                        |
+| 400    | A header is invalid, the body is empty without `Stream-Closed: true`, `Content-Type` is missing, the JSON does not parse or is `[]`, or a new epoch does not start at 0 |
+| 403    | `StaleEpoch`, with the current epoch in `producer-epoch`                                                                                                                |
+| 404    | No stream in the group matches the ID, or the stream is missing                                                                                                         |
+| 409    | `StreamClosed`, `OffsetMismatch`, `ProducerGap`, or `AppendConflict`                                                                                                    |
+| 410    | The stream was removed while forks still reference it                                                                                                                   |
+| 413    | The body exceeds `maxMessageSize`                                                                                                                                       |
+| 503    | `StreamBusy`. Retry later                                                                                                                                               |
+
+The 409 response headers identify the rejection: `StreamClosed` sets `stream-closed: true` and `stream-next-offset`, `OffsetMismatch` sets `stream-next-offset`, `ProducerGap` sets `producer-expected-seq` and `producer-received-seq`, and `AppendConflict` sets `stream-conflict-reason` to `sequence` or `content-type`.
+
+The remote Layer sends `expectedOffset` and `producer` only when its `capabilities` allow them. Without the capability, the append fails locally with `NotSupported` (`feature: "expected-offset"` or `"producer"`) before sending a request ([Connect to a remote server](/docs/servers/remote)).

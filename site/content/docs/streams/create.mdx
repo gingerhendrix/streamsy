@@ -131,37 +131,4 @@ A stream that forks still use stays in storage after `remove`, so the forks keep
 
 Do not reuse a stream id. Readers, projections, and frontier streams keep an offset as a cursor into one stream. After `remove` or expiry, `create` on the same id makes a new stream that starts again at `ZERO_OFFSET`, and Streamsy does not detect the reuse. A reader with a saved offset skips the messages of the new stream up to that offset. A projection stops with `HistoryUnavailable` while the tail of the new stream is below its saved offset. Give each new stream a new id.
 
-## Over HTTP
-
-`Http.routes` serves create, fork, and remove for a stream only when its `access` is `"full"`. With `"read"` or `"append"`, the server answers 405 with an `allow` header. See [Expose the stream protocol](/docs/servers/protocol).
-
-| Request                         | Operation | Success                                                                  |
-| ------------------------------- | --------- | ------------------------------------------------------------------------ |
-| `PUT`                           | Create    | 201 with `location`, or 200 when the stream exists with the same options |
-| `PUT` with `Stream-Forked-From` | Fork      | 201 with `location`, or 200 when the fork exists with the same options   |
-| `DELETE`                        | Remove    | 204                                                                      |
-
-A `PUT` reads these request headers. The body, when it is not empty, is `initialData`.
-
-| Header                   | Value                                                                                                                   |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| `Content-Type`           | The content type of the stream. The default is `application/octet-stream`, or the content type of the source for a fork |
-| `Stream-TTL`             | `ttlSeconds`, as a whole number                                                                                         |
-| `Stream-Expires-At`      | `expiresAt`                                                                                                             |
-| `Stream-Closed`          | `true` creates the stream closed                                                                                        |
-| `Stream-Forked-From`     | The source of a fork, as a path under the prefix or as a stream id                                                      |
-| `Stream-Fork-Offset`     | `forkOffset`. Needs `Stream-Forked-From`                                                                                |
-| `Stream-Fork-Sub-Offset` | `forkSubOffset`. Needs `Stream-Forked-From`                                                                             |
-
-A successful `PUT` answers with `content-type` and `stream-next-offset`, and with `stream-closed: true` when the stream is closed.
-
-`Http.routes` does not apply the content type of the stream class. A `PUT` without `Content-Type` creates an `application/octet-stream` stream, and a typed `create` on that id then fails with `CreateConflict`. See [What the server checks](/docs/servers/protocol#what-the-server-checks).
-
-| Status | When                                                                                                                                                                                                                                                                                         |
-| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 400    | A header is invalid, a `PUT` has both `Stream-TTL` and `Stream-Expires-At`, `Stream-Expires-At` cannot be parsed, a JSON body does not parse, or the fork is invalid (`InvalidForkRequest`). A fork that the storage does not support also answers 400, with a `stream-not-supported` header |
-| 404    | No stream in the group matches the id, a `DELETE` finds no stream, or the fork source does not exist                                                                                                                                                                                         |
-| 409    | `CreateConflict`                                                                                                                                                                                                                                                                             |
-| 410    | A `DELETE` on a removed stream that forks still use                                                                                                                                                                                                                                          |
-
-The remote Layer maps a 400 response to `InvalidCreateRequest` for a plain create and `InvalidForkRequest` for a fork. A 400 response with `stream-not-supported` becomes `NotSupported` instead. See [Protocol errors](/docs/reference/core/errors).
+To expose create, fork, and remove over HTTP, mount the group with `access: "full"` using [`Http.routes`](/docs/servers/protocol). For exact `PUT` and `DELETE` headers, status codes, and remote error mapping, check [Create, fork, and remove over HTTP](/docs/reference/core/http#create-fork-and-remove).
