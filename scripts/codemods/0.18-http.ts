@@ -8,8 +8,8 @@
  * - `Http` from `@streamsy/core` and `Serve` from `@streamsy/serve` become one
  *   `Http` from `@streamsy/http`. `Serve.route` becomes `Http.get`,
  *   `Serve.layer` becomes `Http.serve`, `Serve.LayerOptions` becomes
- *   `Http.ServeOptions` and `Serve.ReadOptions` becomes
- *   `Http.ContractReadOptions`. Every other `Serve.x` becomes `Http.x`.
+ *   `Http.ServeOptions`, and `Serve.stream` and `Serve.state` become
+ *   `Http.read`. Every other `Serve.x` becomes `Http.x`.
  * - `Http.app`, `Http.streamPath`, `Http.ShutdownSignal`,
  *   `Http.layerShutdownSignal`, `Http.checkReadOptions`, the live frame helpers
  *   and their types move to `@streamsy/http/adapter`, as `HttpAdapter.x`.
@@ -23,9 +23,13 @@
  *   `@streamsy/storage` for `nodeSqliteCompat`) and loses `@streamsy/serve`
  *   when nothing in its folder imports `@streamsy/serve` any more.
  *
- * `@streamsy/serve/contract` and `PublicErrorSchema` keep working from
- * `@streamsy/serve` until the contract is deleted; the codemod moves
- * `PublicErrorSchema` to `@streamsy/http` and leaves `/contract` alone.
+ * - The contract protocol is deleted. In a file that already imports `Http`
+ *   from `@streamsy/http`, `Http.stream` and `Http.state` become `Http.read`
+ *   and `Http.ContractReadOptions` becomes `Http.ReadOptions`. The codemod
+ *   warns about what it cannot rewrite: the `contract` option, imports of
+ *   `@streamsy/serve/contract` or `@streamsy/http/contract`,
+ *   `PublicErrorSchema`, the deleted error classes and the
+ *   `x-streamsy-*` contract headers.
  *
  * It is text based and idempotent: run it again after a rebase. It prints
  * every file it changed and every spot it could not rewrite safely.
@@ -61,8 +65,9 @@ const serveRename = (member: string): string => {
       return "serve";
     case "LayerOptions":
       return "ServeOptions";
-    case "ReadOptions":
-      return "ContractReadOptions";
+    case "stream":
+    case "state":
+      return "read";
     default:
       return member;
   }
@@ -522,6 +527,67 @@ function transformDoc(original: string): FileResult {
   return { text, warnings, needs };
 }
 
+/** Members of the post-A2 `Http` that the contract deletion renames. */
+const contractRename = (member: string): string | undefined => {
+  switch (member) {
+    case "stream":
+    case "state":
+      return "read";
+    case "ContractReadOptions":
+      return "ReadOptions";
+    default:
+      return undefined;
+  }
+};
+
+const CONTRACT_LEFTOVERS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/@streamsy\/(serve|http)\/contract\b/, "the contract subpath is deleted"],
+  [/\bPublicErrorSchema\b/, "PublicErrorSchema is deleted"],
+  [
+    /\b(ResumeRejected|ContractChanged|ProtocolVersionUnsupported|TransportUnavailable|WireEncodeFailed|ServeError)\b/,
+    "the contract error classes are deleted: read errors answer as the protocol routes do",
+  ],
+  [
+    /x-streamsy-(stream|state|value)-(contract|version)|x-streamsy-state-reset/,
+    "the contract headers are gone",
+  ],
+  [
+    /[{,]\s*contract\s*:/,
+    "a `contract` option on Http.mount, Http.read or Http.value is deleted: put a version in the URL",
+  ],
+];
+
+/**
+ * The contract deletion. `Http` locals bound to `@streamsy/http` get the
+ * renames; Markdown gets them on the literal `Http`. Leftovers are warned
+ * about, never rewritten.
+ */
+function contractEdits(original: string, isDoc: boolean): FileResult {
+  const warnings: string[] = [];
+  let text = original;
+
+  if (!/@streamsy\//.test(original) && !(isDoc && /\bHttp\./.test(original)))
+    return { text, warnings, needs: new Set() };
+
+  const locals = new Set<string>(isDoc ? ["Http"] : []);
+
+  for (const decl of parseImports(original))
+    if (decl.source === "@streamsy/http")
+      for (const spec of decl.named ?? []) if (spec.name === "Http") locals.add(spec.local);
+
+  for (const local of locals)
+    text = renameMembers(text, local, (member) => {
+      const renamed = contractRename(member);
+
+      return renamed === undefined ? undefined : `${local}.${renamed}`;
+    });
+
+  for (const [pattern, message] of CONTRACT_LEFTOVERS)
+    if (pattern.test(text)) warnings.push(message);
+
+  return { text, warnings, needs: new Set() };
+}
+
 function walk(path: string, files: string[], manifests: string[]) {
   const stat = statSync(path);
 
@@ -664,7 +730,11 @@ function main() {
   for (const file of files) {
     const original = readFileSync(file, "utf8");
     const isDoc = file.endsWith(".md") || file.endsWith(".mdx");
-    const { text, warnings, needs } = isDoc ? transformDoc(original) : transform(original);
+    const moved = isDoc ? transformDoc(original) : transform(original);
+    const contract = contractEdits(moved.text, isDoc);
+    const { needs } = moved;
+    const { text } = contract;
+    const warnings = [...moved.warnings, ...contract.warnings];
     const owner = ownerOf(file, manifestDirs);
 
     for (const warning of warnings) console.warn(`warn ${relative(".", file)}: ${warning}`);
