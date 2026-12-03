@@ -31,7 +31,11 @@ export interface EntryHandle<A> {
 
 type EntryState = Result<unknown> | Failure | undefined | null;
 
-const circuitFailure = (key: string, cause: ViewClosed | ViewDataFault) =>
+/**
+ * A failed circuit call fails only its own query. `cause` is the `ViewClosed` or `ViewDataFault`,
+ * or a defect: Views keeps defects as defects, and one query's defect must not stop the engine.
+ */
+const circuitFailure = (key: string, cause: unknown) =>
   new Failure({ reason: `Query ${key} failed in its local circuit`, cause });
 
 /** One ref-counted local circuit and its committed result. */
@@ -75,7 +79,7 @@ export class Entry {
             value: row,
           });
 
-    const fail = (cause: ViewClosed | ViewDataFault) =>
+    const fail = (cause: unknown) =>
       Effect.sync(() => {
         this.failure = circuitFailure(this.key, cause);
 
@@ -89,6 +93,7 @@ export class Entry {
         return { rows: seed.length, outputs: circuit.seeded.length };
       }),
       Effect.catchTags({ ViewClosed: fail, ViewDataFault: fail }),
+      Effect.catchDefect(fail),
     );
   }
 
@@ -98,12 +103,15 @@ export class Entry {
 
     if (circuit === undefined) return Effect.void;
 
-    const fail = (cause: ViewClosed | ViewDataFault) =>
+    const fail = (cause: unknown) =>
       Effect.sync(() => {
         this.failure ??= circuitFailure(this.key, cause);
       });
 
-    return circuit.close.pipe(Effect.catchTags({ ViewClosed: fail, ViewDataFault: fail }));
+    return circuit.close.pipe(
+      Effect.catchTags({ ViewClosed: fail, ViewDataFault: fail }),
+      Effect.catchDefect(fail),
+    );
   }
 
   apply(changes: ReadonlyArray<LocalInputChange>) {
@@ -111,12 +119,14 @@ export class Entry {
 
     if (circuit === undefined) return Effect.succeed([]);
 
-    const fail = (cause: ViewClosed | ViewDataFault) =>
+    const fail = (cause: unknown) =>
       Effect.sync(() => {
         this.failure = circuitFailure(this.key, cause);
       }).pipe(Effect.andThen(Effect.suspend(() => this.close())), Effect.as([]));
 
-    return circuit.apply(changes).pipe(Effect.catchTags({ ViewClosed: fail, ViewDataFault: fail }));
+    return circuit
+      .apply(changes)
+      .pipe(Effect.catchTags({ ViewClosed: fail, ViewDataFault: fail }), Effect.catchDefect(fail));
   }
 
   refresh(pending: ReadonlyArray<Pending>, delta: ReadonlyArray<LocalOutputChange> | undefined) {
