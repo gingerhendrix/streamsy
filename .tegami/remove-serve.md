@@ -6,7 +6,7 @@ packages:
 
 ## Remove `@streamsy/serve`
 
-**Breaking change:** `@streamsy/serve` is removed. 0.17.0 is its last release, and it will be deprecated on npm. Its exports moved to `@streamsy/http`, `@streamsy/cloudflare` and `@streamsy/alchemy` earlier in this release, and its contract protocol is deleted. Remove `@streamsy/serve` from your `package.json` and install the packages that replace the imports you use. The codemod `scripts/codemods/0.18-http.ts` rewrites the imports and drops the dependency.
+**Breaking change:** `@streamsy/serve` is removed. 0.17.0 is its last release, and it will be deprecated on npm. Its exports moved to `@streamsy/http`, `@streamsy/cloudflare` and `@streamsy/alchemy` earlier in this release, and its contract protocol is deleted. Remove `@streamsy/serve` from your `package.json` and install the packages that replace the imports you use. The codemod `scripts/codemods/0.18-http.ts` rewrites the imports and drops the dependency. The [upgrade guide](https://streamsy.dev/docs/upgrading#017-to-018) lists every change from 0.17 to 0.18 in one place.
 
 | Before                                           | After                                                                                    |
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------- |
