@@ -1,6 +1,6 @@
 import { DurableState } from "@streamsy/core";
 import { Record } from "effect";
-import type { LocalInputChange } from "@streamsy/views";
+import type { LocalSeedRow } from "@streamsy/views";
 
 export interface KeyChange {
   readonly type: string;
@@ -14,7 +14,7 @@ export interface Applied {
   readonly cleared: boolean;
 }
 
-export type SeedRow = Extract<LocalInputChange, { readonly kind: "upsert" }>;
+export type SeedRow = LocalSeedRow;
 
 export type Row = SeedRow["value"];
 

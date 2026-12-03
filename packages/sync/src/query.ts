@@ -1,6 +1,5 @@
-import type { StreamRoute } from "@streamsy/core/protocol";
-import { View, type Input, type ParameterExpressions, type Relation } from "@streamsy/views";
-import { Effect, Predicate, Record, Schema } from "effect";
+import { View, type Input, type LocalParameterExpressions, type Relation } from "@streamsy/views";
+import { Effect, Predicate, Record, type Schema } from "effect";
 import type { LocalCircuit, LocalHost, ViewFault, ViewDataFault } from "@streamsy/views";
 import type { SeedRow } from "./table.ts";
 
@@ -17,10 +16,6 @@ export type Rows<V extends Views> = {
 export type ArgCodecs = Readonly<Record<string, Schema.Top>>;
 
 export type Args<C extends ArgCodecs> = { readonly [K in keyof C]: C[K]["Type"] };
-
-type Expressions<C extends ArgCodecs> = ParameterExpressions<{
-  readonly [K in keyof C]: Schema.Codec<C[K]["Type"], string>;
-}>;
 
 export interface Result<A> {
   readonly rows: A;
@@ -52,7 +47,9 @@ export interface Query<A, B> {
   readonly [QueryInternals]: QueryInternals<A, B>;
 }
 
-export type ViewSpec<C extends ArgCodecs, V> = V | ((params: Expressions<NoInfer<C>>) => V);
+export type ViewSpec<C extends ArgCodecs, V> =
+  | V
+  | ((params: LocalParameterExpressions<NoInfer<C>>) => V);
 
 type Definition<C extends ArgCodecs> = {
   readonly name: string;
@@ -65,32 +62,32 @@ export function query<const C extends ArgCodecs, const V extends ReaderView>(
 export function query<const C extends ArgCodecs, const V extends Views>(
   definition: Definition<C> & { readonly views: ViewSpec<C, V> },
 ): Query<Args<C>, Rows<V>>;
-export function query<C extends ArgCodecs>(
-  definition: Definition<C> &
-    ({ readonly view: ViewSpec<C, ReaderView> } | { readonly views: ViewSpec<C, Views> }),
-): Query<Args<C>, unknown> {
+export function query(
+  definition: Definition<ArgCodecs> &
+    (
+      | { readonly view: ViewSpec<ArgCodecs, ReaderView> }
+      | { readonly views: ViewSpec<ArgCodecs, Views> }
+    ),
+): Query<Args<ArgCodecs>, unknown> {
   const inputs = new Map<Input, Set<string>>();
   const single = "view" in definition;
 
-  const select = single
-    ? (params: Expressions<C>): Views => ({
-        rows: Predicate.isFunction(definition.view) ? definition.view(params) : definition.view,
-      })
-    : (params: Expressions<C>): Views =>
-        Predicate.isFunction(definition.views) ? definition.views(params) : definition.views;
-
-  // View.local evaluates this declaration once with its parameter expressions.
-  // It validates the route parameter names when it compiles the resulting relations.
-  const codec = Schema.fromJsonString(Schema.Unknown);
-
-  const local = View.local<StreamRoute.ParamCodecs, Views>({
+  // View.local evaluates this declaration once with its parameter expressions. It types them
+  // from the arg schemas and never decodes the args passed to open.
+  const local = View.local<ArgCodecs, Views>({
     id: definition.name,
-    params: Record.map(definition.args, () => codec),
+    params: definition.args,
     views: (params): Views => {
-      // SAFETY: View.local creates an expression per name. The expression's type
-      // describes the decoded argument passed to this definition's open method.
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Local parameters are never decoded by Views.
-      const views = select(params as Expressions<C>);
+      const views =
+        "view" in definition
+          ? {
+              rows: Predicate.isFunction(definition.view)
+                ? definition.view(params)
+                : definition.view,
+            }
+          : Predicate.isFunction(definition.views)
+            ? definition.views(params)
+            : definition.views;
 
       for (const relation of Record.values(views))
         for (const { state, collection } of relation.inputs.values()) {
