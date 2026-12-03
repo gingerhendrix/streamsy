@@ -1,0 +1,102 @@
+---
+title: How projections work
+description: Compare derivation tools, pass steps, projection constructors, write paths, and fact versus state streams.
+---
+
+`@streamsy/projection` reads one or more input streams in checkpointed units and maintains derived data or runs side effects from them. Each unit processes the new items since the last checkpoint, invokes your handler, and saves the updated input offsets through the binding's [write path](/docs/projections/commits) so restarts resume where they left off.
+
+## Choose the right derivation tool
+
+Streamsy offers four ways to derive or index data from streams. Pick the simplest tool that fits your use case:
+
+| Tool                        | API                                                  | Best for                                                                                                                             |
+| --------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| **Hand-written projection** | **`Projection.fold`, `emit`, `mapAccum`, `process`** | **Custom logic over JSON or State streams, checkpointed values, custom SQL tables, timers, or external effects**                     |
+| Keyed fold                  | `FoldByKey.process`                                  | Event-to-row state machines that read each key's previous row from its `StateTable`. [Keyed folds](/docs/projections/fold-by-key)    |
+| State table                 | `StateTable.define`                                  | Indexing an existing State stream for `get`, `getMany`, and paged `list` reads by key. [State tables](/docs/projections/state-table) |
+| View circuit                | `View.circuit`                                       | Incremental filters, joins, grouped aggregates, top-N, unions, and hierarchies over State streams. [Views](/docs/views)              |
+
+## How a projection runs
+
+A pass of a projection commits at most one unit:
+
+1. The runner loads the binding's checkpoint record and compare-and-set token.
+2. The runner reads one page from each input after its saved offset in declaration order (or replays saved ranges if a prior unit was pinned and unfinished).
+3. If no input has new items, no input newly closed or went missing, and no process timer is due, the pass ends without running the handler.
+4. Otherwise the runner invokes the handler over the unit and saves the new offsets together with the handler result.
+
+## Choose a constructor
+
+Each constructor determines what the projection writes and the shape of its handler (see [Constructors](/docs/reference/projection/constructors) for full signatures):
+
+| Goal                                      | Constructor                 | Guide                                                                             |
+| ----------------------------------------- | --------------------------- | --------------------------------------------------------------------------------- |
+| Maintain a small value, such as a total   | `fold`                      | [Values](/docs/projections/state)                                                 |
+| Emit stream items for each input entry    | `emit`                      | [Output streams](/docs/projections/outputs)                                       |
+| Maintain a value and emit stream items    | `mapAccum`, `mapAccumBatch` | [Values](/docs/projections/state) and [Output streams](/docs/projections/outputs) |
+| Update custom SQL tables or run effects   | `process`                   | [Tables and effects](/docs/projections/process)                                   |
+| Publish frontier rows for a source stream | `frontier`                  | [Publish a frontier](/docs/projections/frontier#projectionfrontier)               |
+
+For higher-level patterns built on these constructors, read [Effects](/docs/projections/effects), [Command streams](/docs/projections/command-streams), and the [timer stream example](/docs/examples/timer-stream).
+
+## Write paths
+
+Each constructor chooses a default write path when you omit `transaction`, or lands each unit in the storage owner's transaction when you set `transaction: true`:
+
+| Constructor                         | Without `transaction`                                                                                                                               | With `transaction: true`                                                                     |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `fold`                              | State and offsets are saved in one compare-and-set                                                                                                  | State and offsets are saved in the owner's transaction                                       |
+| `emit`, `mapAccum`, `mapAccumBatch` | The input range and the output producer positions are pinned before the append. A retry appends no item twice                                       | Output appends and the checkpoint commit together. Every output must be on the storage owner |
+| `process`                           | **At least once.** The range is pinned, the handler runs, then the offsets are saved. A crash between the two repeats the handler on the same range | Handler writes through the owner's client commit with the checkpoint                         |
+
+Without `transaction: true`, bindings require `CheckpointStore`. With `transaction: true`, they require `StorageOwner`. Read [Guarantees and transactions](/docs/projections/commits) for retry behavior, `prepare`, `cleanup`, and custom checkpoint storage.
+
+## Example
+
+This projection reads `Numbers`, doubles each item, and appends the results to `Doubled` inside the same storage transaction as its checkpoint:
+
+```ts include projections-minimal
+// @filename: minimal.ts
+// ---cut---
+import { Effect, Schema } from "effect";
+import { Streamsy } from "@streamsy/core";
+import { Projection } from "@streamsy/projection";
+
+export class Numbers extends Streamsy.json<Numbers>()("Minimal/Numbers", "numbers", {
+  schema: Schema.Finite,
+}) {}
+export class Doubled extends Streamsy.json<Doubled>()("Minimal/Doubled", "doubled", {
+  schema: Schema.Finite,
+}) {}
+
+export const minimal = Effect.gen(function* () {
+  const numbers = yield* Numbers;
+  const doubled = yield* Doubled;
+  yield* numbers.create();
+  yield* doubled.create();
+  yield* numbers.append([1, 2, 3]);
+  return yield* Projection.run(
+    Projection.emit({
+      id: "doubled",
+      inputs: { input: Numbers },
+      outputs: { output: Doubled },
+      transaction: true,
+      emit: ({ item }) => ({ output: [item * 2] }),
+    }).singleton,
+    { limit: 10 },
+  );
+});
+```
+
+`Projection.emit` returns an inert declaration, `.singleton` binds it for a parameterless projection, and `Projection.run` drives passes up to `limit: 10`. One unit reads `[1, 2, 3]`, appends `[2, 4, 6]`, and returns `status: "caught-up"`, `units: 1`, and `items: 3`. Because `transaction: true` stores checkpoints directly on the `StorageOwner`, `MemoryStorage.layer` or `BunStorage.layer` is the only host Layer required ([Layers](/docs/projections/checkpoints#layers)).
+
+## Fact streams and state streams
+
+A fact stream (`Streamsy.json`) records domain events. A state stream (`Streamsy.state`) stores keyed rows as [Durable State](/docs/streams/durable-state) changes. Projections can read either kind and write keyed row changes to state streams as shown in [State outputs](/docs/projections/outputs#state-outputs).
+
+## Next steps
+
+- [Define a projection](/docs/projections/define): Declare inputs, parameters, outputs, and handlers.
+- [Run a projection](/docs/projections/run): Execute units with `pass`, `run`, and `follow`, and choose a host trigger.
+- [Attach a projection](/docs/projections/attach): Run bindings automatically on local commits, timer wakes, and trigger streams.
+- [Guarantees and transactions](/docs/projections/commits): Compare default write paths and `transaction: true` guarantees.
