@@ -1,11 +1,34 @@
 ---
 title: Schedule work with alarms
-description: Run bounded background work and attached projections on a Cloudflare Durable Object using wakeups that share the object's single alarm.
+description: Run deadline work on a Cloudflare Durable Object through wakeups, with one owner of the object's single alarm, in a StreamsyObject, a hand-written class or an Alchemy object.
 ---
 
-Each Cloudflare Durable Object has a single alarm slot. Streamsy shares that alarm across any number of **wakeups**. Each wakeup computes its next deadline from committed state and runs bounded, idempotent work when that deadline arrives.
+A Cloudflare Durable Object has one native alarm, and `setAlarm` replaces whatever was set before. So in each object exactly one component owns that alarm, and every other piece of deadline work is a client of it. In Streamsy that work is a **wakeup**: a named source of deadlines that reads its next due time from committed state and runs bounded, idempotent work when that time arrives. The `Wakeups` scheduler runs every wakeup of the object from the one alarm.
 
 In Streamsy, **wake** always refers to a host running code at a scheduled deadline, such as a `Wakeup` or a [`Projection.wakeAt`](/docs/projections/process#timers) timer. A stream of `{ stream, offset }` rows is a [frontier stream](/docs/streams/frontier), not a wake.
+
+## One alarm, one owner
+
+Three names make up the scheduler. `@streamsy/cloudflare` exports all three, and so does `@streamsy/cloudflare/portable`.
+
+| Name        | What it is                                                                                 |
+| ----------- | ------------------------------------------------------------------------------------------ |
+| `Wakeup`    | One source of deadline work: a `name`, a `next` deadline and a bounded `run`               |
+| `Wakeups`   | The scheduler. It arms the slot at the earliest `next` and runs each due wakeup in a pass  |
+| `AlarmSlot` | The platform timer that `Wakeups` writes: `current`, `arm(at)` and `clear`. One per object |
+
+Who owns the native alarm depends on the host:
+
+| Host                                                          | Owner of the native alarm                                                                       | `AlarmSlot`                                          |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `StreamsyObject.make`                                         | `Wakeups`                                                                                       | `AlarmSlot.native(state.storage)`, built by the host |
+| [A hand-written class](#hand-written-durable-object-classes)  | `Wakeups`, built with `Wakeups.make`                                                            | `AlarmSlot.native(ctx.storage)`, which you provide   |
+| [An Alchemy object in shared mode](#shared-mode), the default | Alchemy's callback scheduler. `Wakeups` books its alarm through the `streamsy/wakeups` callback | The callback slot, built by the host                 |
+| [An Alchemy object in exclusive mode](#exclusive-mode)        | `Wakeups`                                                                                       | `alarm: AlarmSlot.native(state.raw.storage)`         |
+
+**Raw `setAlarm` and `deleteAlarm` are not supported in an object that runs `Wakeups`.** Do not call `ctx.storage.setAlarm`, `state.storage.setAlarm`, `deleteAlarm` or their Alchemy equivalents there. A `deleteAlarm` removes the alarm that stream expiry and every other wakeup need. A `setAlarm` time is replaced by the scheduler's own deadline, so the code that set it is not woken. The scheduler repairs the alarm at its next pass or mutating request, so on an idle object a stray write stays until a request arrives. In an Alchemy object in shared mode, a raw write also fights Alchemy's scheduler. Move the work into a wakeup instead.
+
+## Wakeups
 
 ```ts
 import { Effect, Option } from "effect";
@@ -20,26 +43,35 @@ const catchUp = Wakeup.make({
   next: nextDeadline,
   run: runDueWork,
 });
-// Pass wakeups: [catchUp] to StreamsyObject.make or Host.objectHandlers.
+// Pass wakeups: [catchUp] to StreamsyObject.make or Host.objectHandlers,
+// or pass [catchUp] to Wakeups.make in a hand-written class.
 ```
 
-`next` returns the epoch timestamp in milliseconds when work is next due, or `Option.none()` when idle. `run` performs one bounded pass of that work. Every object automatically registers `streamsy/expiry` first to remove expired streams. Wakeup names must be unique per object, or acquisition fails and requests return 503.
+`next` returns the epoch timestamp in milliseconds when work is next due, or `Option.none()` when idle. Read it from committed storage, not memory, so the deadline and the state cannot disagree after an eviction. `run` performs one bounded pass of that work. A wakeup can also be an Effect that builds the wakeup from services in the object's `layer`, as `CdcHost.wakeup` and `ProjectionWakeup.attach` do.
 
-## Alarm turns
+Wakeup names must be unique in one object, or acquisition fails and requests return 503. The `streamsy/` prefix is reserved for Streamsy's own wakeups: `streamsy/expiry`, `streamsy/projection/<id>` from `ProjectionWakeup.attach`, and `streamsy/postgres-cdc/<key>` from [`CdcHost`](/docs/postgres-cdc/durable-object). Pick another prefix for app work, for example `app/lease-timeout`.
 
-When the platform invokes the object's alarm, Streamsy executes one turn in three steps:
+### The expiry wakeup
 
-1. Arm a recovery alarm 30 seconds ahead so a turn cut short by the platform resumes automatically.
-2. Visit each wakeup in registration order, running every wakeup whose `next` deadline is due.
-3. Reconcile the alarm from every wakeup's updated `next` deadline.
+`StreamsyObject.make` and `objectHandlers` register `streamsy/expiry` first, before the wakeups you pass. It removes expired streams at their expiry deadlines ([Expiry](/docs/streams/create#expiry)). `Wakeups.make` adds no built-in wakeup, so a hand-written class runs no `streamsy/expiry`.
 
-Execution is at least once: if a turn stops after `run` commits changes but before the turn finishes, the next turn runs again, so keep `run` idempotent. Each wakeup owns a non-reentrant semaphore permit so `run` executes once at a time across alarms and requests. Never call a wakeup's own `run` from inside itself.
+## How a pass runs
+
+When the alarm fires, the scheduler runs one pass, also called an alarm turn, in three steps:
+
+1. Arm a recovery alarm 30 seconds ahead, so a pass cut short by the platform runs again.
+2. Visit each wakeup in registration order, and run every wakeup whose `next` deadline is due.
+3. Reconcile the alarm from every wakeup's new `next` deadline.
+
+Due wakeups run one after another, never in parallel. A slow `run` delays every wakeup after it in the same pass, including stream expiry. Keep each `run` bounded: when it stops at its bound, return `{ more: true }`, and the scheduler arms the next pass at once. When part of the work is slow by nature, such as building a connection, fork it into a scope that the object owns, for example one built in `layer`, and let `run` return. When the forked work changes a deadline, it calls `reconcile`.
+
+Delivery is at least once. If a pass stops after `run` commits changes but before the pass finishes, the next pass runs again, so keep `run` idempotent. Each wakeup has a permit that is not reentrant, so its `run` executes once at a time across alarms and requests. Never call a wakeup's own `run` from inside itself. Cloudflare runs one `alarm()` at a time per object.
 
 ## Deadlines
 
-The earliest `next` deadline across all wakeups owns the object's alarm. Reconciling reads every `next`, arms the alarm at the earliest timestamp (clamping due work to `now + 1` so it runs in an alarm turn rather than inside the request), and clears the alarm when no wakeup has work.
+The earliest `next` deadline across all wakeups owns the object's alarm. Reconciling reads every `next`, arms the alarm at the earliest timestamp (clamping due work to `now + 1` so it runs in a pass rather than inside the request), and clears the alarm when no wakeup has work.
 
-The host reconciles automatically at acquisition, after every `PUT`, `POST`, or `DELETE` request (even on failure), at the end of an alarm turn, and whenever a request calls `Wakeups.touch`:
+The host reconciles automatically at acquisition, after every `PUT`, `POST`, or `DELETE` request (even on failure), at the end of a pass, and whenever a request calls `Wakeups.touch`:
 
 ```ts
 import { Effect } from "effect";
@@ -83,9 +115,240 @@ A retryable `next` failure also backs off, while a `StorageFault` with `isRetrya
 
 Call `Wakeups.status` to inspect each wakeup's `next`, `failures`, `retryAt`, and `deferred` count. Wakeup-level backoff lives in memory and resets on eviction, while durable projection marks persist their own backoff and failure state in SQLite.
 
+The pass catches every failure, so the platform retries an alarm only when the object cannot be acquired.
+
 ## Recovery
 
-An armed alarm survives Durable Object eviction. If the object crashes after committing state but before arming the alarm, reconciliation on the next acquisition reads committed deadlines and restores the alarm. Always derive `next` from committed storage rather than memory when work must survive eviction.
+An armed alarm survives Durable Object eviction and deploys. If the object crashes after committing state but before arming the alarm, reconciliation on the next acquisition reads committed deadlines and restores the alarm. Always derive `next` from committed storage rather than memory when work must survive eviction.
+
+## Hand-written Durable Object classes
+
+A class that does not extend `StreamsyObject` runs its wakeups with `Wakeups.make`. Provide `AlarmSlot.native(ctx.storage)` and the services the wakeups need, build the scheduler once for the instance, keep its scope open for the instance's lifetime, and call its `alarm` from the class's `alarm()`:
+
+```ts
+import { Option } from "effect";
+declare const nextLeaseExpiry: Effect.Effect<Option.Option<number>>;
+declare const expireLeases: Effect.Effect<void>;
+// ---cut---
+import type { DurableObjectState } from "@cloudflare/workers-types";
+import { Effect, Scope } from "effect";
+import { AlarmSlot, Wakeup, Wakeups } from "@streamsy/cloudflare";
+
+const leases = Wakeup.make({ name: "app/lease-expiry", next: nextLeaseExpiry, run: expireLeases });
+
+export class LeaseObject {
+  readonly #scheduler: Promise<{ readonly alarm: Effect.Effect<void> }>;
+
+  constructor(state: DurableObjectState) {
+    // The one alarm writer in this object. Its scope lives as long as the instance.
+    this.#scheduler = Effect.runPromise(
+      Wakeups.make([leases]).pipe(
+        Effect.provide(AlarmSlot.native(state.storage)),
+        Effect.provideService(Scope.Scope, Scope.makeUnsafe()),
+      ),
+    );
+  }
+
+  async alarm() {
+    await Effect.runPromise((await this.#scheduler).alarm);
+  }
+}
+```
+
+`Wakeups.make` reconciles once when it builds, and returns `{ alarm, wakeups }`. Use `wakeups.reconcile` after code outside the scheduler changes a deadline. [Run in a Durable Object](/docs/postgres-cdc/durable-object#host-the-connector) shows a complete class that runs the `CdcHost` watchdog this way.
+
+## Alchemy objects
+
+`Host.objectHandlers` from `@streamsy/alchemy/cloudflare` runs the same scheduler in an [Alchemy](/docs/servers/cloudflare#alchemy) Durable Object, in one of two modes. In both modes the object's `alarm` handler runs the wakeup pass.
+
+In a module that an Alchemy stack loads, import `Wakeup`, `Wakeups` and `AlarmSlot` from `@streamsy/cloudflare/portable`. Alchemy imports the Worker module in Node when it plans or deploys, and the `@streamsy/cloudflare` root loads `cloudflare:workers`, which Node cannot load.
+
+### Shared mode
+
+Shared mode is the default: omit the `alarm` option. Alchemy's callback scheduler owns the native alarm. The host registers one Alchemy callback named `streamsy/wakeups`, and `Wakeups` books its next deadline as that callback's job. Your object can register its own callbacks with `Alchemy.makeCallback` beside it, in the same per-instance Effect:
+
+```ts
+declare const sendReminder: (payload: { readonly user: string }) => Effect.Effect<void>;
+// ---cut---
+import * as Cloudflare from "@alchemy.run/cloudflare";
+import * as Alchemy from "alchemy";
+import { Effect } from "effect";
+import { Http } from "@streamsy/http";
+import { Streamsy } from "@streamsy/core";
+import * as Host from "@streamsy/alchemy/cloudflare";
+import { DurableObjectStorage } from "@streamsy/storage/durable-object";
+
+const streams = Streamsy.group(Streamsy.Wildcard);
+
+export class Streams extends Cloudflare.DurableObject<Streams>()(
+  "Streams",
+  Effect.gen(function* () {
+    const state = yield* Cloudflare.DurableObjectState;
+
+    return Effect.gen(function* () {
+      // An app callback beside Streamsy's. reminders.schedule(id, { at, payload }) books a job.
+      const reminders = yield* Alchemy.makeCallback("app/reminder", sendReminder);
+
+      return yield* Host.objectHandlers({
+        app: Http.routes(streams, { prefix: "/streams", access: "full" }),
+        layer: DurableObjectStorage.layer(streams, { client: { storage: state.raw.storage } }),
+      });
+    });
+  }),
+) {}
+```
+
+- **Do not use the name `streamsy/wakeups`** for an app callback. Alchemy stores the name with each pending job, so it does not change between Streamsy releases.
+- **The callback only books the time.** Its handler does nothing. Alchemy's bridge calls the object's `alarm` handler after it dispatches the due callbacks, and that handler runs the pass. So the pass also runs on an alarm that fires only for an app callback, and it re-reads every wakeup's deadline.
+- **A failed dispatch skips the pass.** If Alchemy's dispatch fails, the bridge does not call `alarm`, and Cloudflare retries the alarm.
+
+### Exclusive mode
+
+Pass `alarm: AlarmSlot.native(state.raw.storage)` to let `Wakeups` own the native alarm, as in a `StreamsyObject`. The host then registers no callback:
+
+```ts
+import * as Cloudflare from "@alchemy.run/cloudflare";
+import { Effect } from "effect";
+import { Http } from "@streamsy/http";
+import { Streamsy } from "@streamsy/core";
+import * as Host from "@streamsy/alchemy/cloudflare";
+import { AlarmSlot } from "@streamsy/cloudflare/portable";
+import { DurableObjectStorage } from "@streamsy/storage/durable-object";
+
+const streams = Streamsy.group(Streamsy.Wildcard);
+
+export class Streams extends Cloudflare.DurableObject<Streams>()(
+  "Streams",
+  Effect.gen(function* () {
+    const state = yield* Cloudflare.DurableObjectState;
+
+    return Effect.suspend(() =>
+      Host.objectHandlers({
+        app: Http.routes(streams, { prefix: "/streams", access: "full" }),
+        layer: DurableObjectStorage.layer(streams, { client: { storage: state.raw.storage } }),
+        // Exclusive mode: no Alchemy.makeCallback and no scheduleEvent in this object.
+        alarm: AlarmSlot.native(state.raw.storage),
+      }),
+    );
+  }),
+) {}
+```
+
+In exclusive mode the object must not call `Alchemy.makeCallback` or `scheduleEvent`. Once the object has a callback, Alchemy's dispatch clears a native alarm for which it has no job, and the scheduler's alarm is lost. Pass the slot in `alarm`, not in `layer`: a slot in `layer` typechecks, but the host's callback slot replaces it and the object runs in shared mode.
+
+### Switch modes
+
+Moving an object from exclusive to shared mode needs no action. The object keeps its native alarm, which has no Alchemy job. When it fires, the object's `alarm` handler runs the pass, and the pass books the `streamsy/wakeups` job, so no pending wakeup is lost. Moving back from shared to exclusive mode is not tested.
+
+## Jobs with a payload
+
+A wakeup reads its deadline from state. It does not store jobs. For work like "send this message at 09:00", keep the jobs in a table in the object's storage and drive them from one wakeup whose next deadline is the earliest due job. Streamsy has no job queue API, and needs none for this:
+
+```ts
+declare const deliver: (payload: string) => Effect.Effect<void, Error>;
+// ---cut---
+import type { DurableObjectStorage as WorkersStorage } from "@cloudflare/workers-types";
+import { Clock, Context, Effect, Layer, Option, Schema } from "effect";
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { StreamsyObject, Wakeup } from "@streamsy/cloudflare";
+import { DurableObjectStorage } from "@streamsy/storage/durable-object";
+
+const batch = 50;
+
+class Jobs extends Context.Service<
+  Jobs,
+  {
+    readonly add: (job: { id: string; at: number; payload: string }) => Effect.Effect<void>;
+    readonly wakeup: Wakeup;
+  }
+>()("app/Jobs") {
+  static readonly layer = (storage: WorkersStorage) =>
+    Layer.effect(
+      Jobs,
+      Effect.sync(() => {
+        const sql = storage.sql;
+        sql.exec(
+          "CREATE TABLE IF NOT EXISTS app_jobs (id TEXT PRIMARY KEY, at INTEGER NOT NULL, payload TEXT NOT NULL)",
+        );
+        sql.exec("CREATE INDEX IF NOT EXISTS app_jobs_at ON app_jobs (at)");
+
+        const wakeup = Wakeup.make({
+          name: "app/jobs",
+          // The earliest job is the wakeup's deadline.
+          next: Effect.sync(() =>
+            Option.fromNullishOr(
+              sql.exec<{ at: number | null }>("SELECT min(at) AS at FROM app_jobs").one().at,
+            ),
+          ),
+          // A bounded pass. A job is deleted only after it was delivered.
+          run: Effect.gen(function* () {
+            const now = yield* Clock.currentTimeMillis;
+            const due = sql
+              .exec<{ id: string; payload: string }>(
+                "SELECT id, payload FROM app_jobs WHERE at <= ? ORDER BY at LIMIT ?",
+                now,
+                batch,
+              )
+              .toArray();
+
+            for (const job of due) {
+              yield* deliver(job.payload);
+              sql.exec("DELETE FROM app_jobs WHERE id = ?", job.id);
+            }
+
+            return { more: due.length === batch };
+          }),
+        });
+
+        return {
+          add: (job) =>
+            Effect.sync(() => {
+              sql.exec(
+                "INSERT OR REPLACE INTO app_jobs (id, at, payload) VALUES (?, ?, ?)",
+                job.id,
+                job.at,
+                job.payload,
+              );
+            }),
+          wakeup,
+        };
+      }),
+    );
+}
+
+/** The wakeup of the `Jobs` service in the object's context. */
+const jobsWakeup = Effect.map(Jobs, (jobs) => jobs.wakeup);
+
+const Job = Schema.Struct({ id: Schema.String, at: Schema.Number, payload: Schema.String });
+
+// A POST reconciles the alarm when it returns, so a new earliest job arms it.
+const AddJob = HttpRouter.add(
+  "POST",
+  "/jobs",
+  Effect.gen(function* () {
+    const job = yield* HttpServerRequest.schemaBodyJson(Job);
+    yield* (yield* Jobs).add(job);
+    return HttpServerResponse.empty({ status: 202 });
+  }).pipe(Effect.orDie),
+);
+
+export class JobsObject extends StreamsyObject.make({
+  app: AddJob,
+  layer: (state) =>
+    Layer.merge(
+      DurableObjectStorage.layerProtocol({ client: { storage: state.storage } }),
+      Jobs.layer(state.storage),
+    ),
+  wakeups: [jobsWakeup],
+}) {}
+```
+
+- **The table is the source of truth.** The job and its deadline commit together, so an eviction loses neither. The next acquisition reconciles the alarm from the table.
+- **Delivery is at least once.** A pass that stops after `deliver` and before the `DELETE` delivers the job again. Make `deliver` idempotent, for example by keying it on the job's `id`.
+- **One failing job backs off the whole wakeup.** The scheduler backs off by wakeup, not by job, so a job that keeps failing delays the jobs after it. To isolate jobs, store an attempt count and a retry time on each row, and read `next` from the retry time.
+- **Add a job outside a mutating request** with a call to `Wakeups.touch` or `Wakeups.reconcile`, as [Deadlines](#deadlines) shows.
+
+In an Alchemy object in shared mode, `Alchemy.makeCallback` is the other choice for jobs with a payload. Alchemy stores each job and its payload, and retries each one on its own. Its callbacks run beside Streamsy's, as [Shared mode](#shared-mode) shows.
 
 ## Projections
 
@@ -175,3 +438,5 @@ With durability enabled, trigger ingestion commits the trigger cursor and pendin
 - [Connect Durable Objects](/docs/servers/cloudflare/objects): Write frontier rows or read streams owned by another Durable Object.
 - [Attach a projection](/docs/projections/attach): Understand binding selection, durability, backoff, and trigger streams.
 - [Projection registry](/docs/projections/registry): Inspect runner status, stored failures, and `awaitOffset` on Durable Objects.
+- [Run in a Durable Object](/docs/postgres-cdc/durable-object): Run the Postgres CDC connector, whose watchdog is a wakeup.
+- [Alchemy reference](/docs/reference/alchemy/cloudflare): The `alarm` option and the two modes of `objectHandlers`.
