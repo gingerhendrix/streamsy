@@ -7,6 +7,7 @@ import { compile, type Program } from "./planner.ts";
 import { accepts, aggregate, closure, concat, join, linear, top } from "./operators.ts";
 import { delta, runtime, type Delta, type Deltas } from "./runtime.ts";
 import { checkData, dataFault, ViewDataFault } from "./data-fault.ts";
+import { PlanCheckFailed } from "../check.ts";
 import { rekey } from "./key-ownership.ts";
 import type { Store } from "../store.ts";
 
@@ -51,7 +52,15 @@ export const makeEngine = Effect.fn("ViewsSql.makeEngine")(function* (
     maxAffectedKeys !== undefined &&
     (!Number.isSafeInteger(maxAffectedKeys) || maxAffectedKeys <= 0)
   )
-    throw new RangeError("maxAffectedKeys must be a positive safe integer");
+    return yield* new PlanCheckFailed({
+      issues: [
+        {
+          code: "invalid-option",
+          path: "maxAffectedKeys",
+          message: `maxAffectedKeys must be a positive safe integer, got ${maxAffectedKeys}`,
+        },
+      ],
+    });
 
   const program: Program = yield* compile(views, stateOutputKeys);
 

@@ -4,6 +4,7 @@ import type { StreamRoute } from "@streamsy/core/protocol";
 import type { Bindable } from "@streamsy/core/internal";
 import type { InputCore } from "./bound-input.ts";
 import { deepFreeze, type RelationExpression } from "./relation.ts";
+import { declarationMistake } from "./check.ts";
 import {
   aggregate,
   conjoin,
@@ -287,7 +288,12 @@ export function from<
 ): Relation<C[K]["schema"]["Type"], State<Codecs, C, R>> {
   const entry = state.collections[collection];
 
-  if (entry === undefined) throw new RangeError(`Unknown State collection ${collection}`);
+  if (entry === undefined)
+    return declarationMistake({
+      code: "unknown-collection",
+      path: `View.from(${state.key}, ${JSON.stringify(collection)})`,
+      message: `State ${state.key} has no collection ${collection}`,
+    });
   const id = JSON.stringify([state.key, collection]);
 
   return relation(

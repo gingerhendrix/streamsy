@@ -100,11 +100,11 @@ export const compile = Effect.fn("ViewsSql.compile")(function* (
         joinKeys(node.on) === undefined
       )
         issues.push({
-          code: "unsupported-sql-plan",
+          code: "non-equality-join",
           view: plan.name,
           nodeId: node.id,
           path: "nodes",
-          message: "SQL joins require an equality between left-only and right-only expressions",
+          message: "joins require an equality between left-only and right-only expressions",
         });
 
       if (node.kind !== "source") continue;
@@ -114,7 +114,7 @@ export const compile = Effect.fn("ViewsSql.compile")(function* (
 
       if (previous !== undefined && previous !== signature)
         issues.push({
-          code: "unsupported-sql-plan",
+          code: "conflicting-source",
           view: plan.name,
           nodeId: node.id,
           path: "sourceId",

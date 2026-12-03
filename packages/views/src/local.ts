@@ -6,6 +6,7 @@ import { withLocalDraft, type LocalHost } from "./local-host.ts";
 import { compileSeedFilter } from "./local-seed.ts";
 import { groupEdits, OutputRelation } from "./output-relation.ts";
 import { compilePlan, deepFreeze } from "./relation.ts";
+import { declarationMistake } from "./check.ts";
 import { encodeRowKey } from "./runtime/key.ts";
 import type { ViewDataFault } from "./sql/data-fault.ts";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- makeEngine compiles an inert plan.
@@ -162,7 +163,12 @@ export function makeLocal<C extends LocalParams, const V extends Views>(
       const relation = relations[name]!;
 
       if (relation.routing !== undefined)
-        throw new RangeError("View.routed requires a routed output");
+        declarationMistake({
+          code: "routed-view-mismatch",
+          view: name,
+          path: "routing",
+          message: "View.routed requires a routed output",
+        });
 
       for (const [sourceId, { state, collection }] of relation.inputs) {
         inputs.set(state.key, state);

@@ -962,11 +962,13 @@ it.live(
         value: { id: "a", group: "g" },
       });
 
-      const conflict = yield* Effect.exit(
+      const conflict = yield* Effect.flip(
         makeEngine({ a: plan("a", [items]), b: plan("b", [source("items", "anotherId")]) }),
       );
 
-      expect(Exit.isFailure(conflict)).toBe(true);
+      expect(conflict.message).toBe(
+        "b sourceId: conflicting declarations for source items (conflicting-source)",
+      );
     }).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:" })));
   },
 );

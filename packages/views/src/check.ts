@@ -20,14 +20,27 @@ export const PlanIssueCode = Schema.Literals([
   "invalid-closure-depth",
   "invalid-closure-key",
   "unstable-top-order",
-  "unsupported-sql-plan",
+  "non-equality-join",
+  "conflicting-source",
+  "missing-parameter",
+  "unwrapped-output",
+  "duplicate-output-state",
+  "missing-output-view",
+  "unknown-output",
+  "unknown-output-collection",
+  "frontier-collection-target",
+  "no-output",
+  "routed-view-mismatch",
+  "invalid-option",
+  "unknown-collection",
 ]);
 
 export type PlanIssueCode = typeof PlanIssueCode.Type;
 
+/** One declaration mistake. `view` is the plan name; a circuit-level issue has none. */
 export const PlanIssue = Schema.Struct({
   code: PlanIssueCode,
-  view: Schema.String,
+  view: Schema.optionalKey(Schema.String),
   nodeId: Schema.optionalKey(Schema.String),
   path: Schema.String,
   message: Schema.String,
@@ -36,8 +49,14 @@ export const PlanIssue = Schema.Struct({
 export type PlanIssue = typeof PlanIssue.Type;
 
 /** One line for an issue: `output.view path: message (code)`. */
-export const formatPlanIssue = (issue: PlanIssue): string =>
-  `${formatViewLocation(viewLocation(issue.view))} ${issue.path}: ${issue.message} (${issue.code})`;
+export const formatPlanIssue = (issue: PlanIssue): string => {
+  const at =
+    issue.view === undefined
+      ? issue.path
+      : `${formatViewLocation(viewLocation(issue.view))} ${issue.path}`;
+
+  return `${at}: ${issue.message} (${issue.code})`;
+};
 
 /** A declaration mistake. Thrown when the view, live view, local view or circuit is declared. */
 export class PlanCheckFailed extends Schema.TaggedError<
@@ -51,6 +70,11 @@ export class PlanCheckFailed extends Schema.TaggedError<
     return Arr.join(Arr.map(this.issues, formatPlanIssue), "\n");
   }
 }
+
+/** Throw one declaration mistake, at module load, as `PlanCheckFailed`. */
+export const declarationMistake = (issue: PlanIssue): never => {
+  throw new PlanCheckFailed({ issues: [issue] });
+};
 
 export function collectPlanIssues(plan: RelationPlan): readonly PlanIssue[] {
   const view = plan.name;

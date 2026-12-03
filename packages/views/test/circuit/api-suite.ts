@@ -16,13 +16,7 @@ import { Projection, ProjectionWakeup, StateTable } from "@streamsy/projection";
 import { AlarmSlot } from "../../../cloudflare/src/alarm.ts";
 import { makeWakeups } from "../../../cloudflare/src/object-runtime.ts";
 import { eventually } from "../../../projection/test/support/eventually.ts";
-import {
-  PlanChanged,
-  PlanCheckFailed,
-  View,
-  ViewFault,
-  type TypedExpression,
-} from "../../src/index.ts";
+import { PlanChanged, PlanCheckFailed, View, type TypedExpression } from "../../src/index.ts";
 import { parameterReference } from "../../src/expression.ts";
 
 const Item = Schema.Struct({ id: Schema.String, value: Schema.Struct({ score: Schema.Finite }) });
@@ -450,7 +444,7 @@ export function registerApi(fixture: Fixture) {
     expect(Array.map(cause.issues, (issue) => issue.code)).toEqual(
       expect.arrayContaining([
         "join-alias-conflict",
-        "unsupported-sql-plan",
+        "non-equality-join",
         "undeclared-parameter",
         "invalid-top-limit",
         "unstable-top-order",
@@ -470,9 +464,11 @@ export function registerApi(fixture: Fixture) {
     };
 
     // @ts-expect-error an unwrapped output is invalid
-    expect(() => View.circuit(single)).toThrow(ViewFault);
+    expect(() => View.circuit(single)).toThrow(PlanCheckFailed);
     // @ts-expect-error each output must be wrapped
-    expect(() => View.circuit(multiple)).toThrow(ViewFault);
+    expect(() => View.circuit(multiple)).toThrow(
+      "outputs.original: Circuit output original requires Projection.perGeneration (unwrapped-output)",
+    );
   });
 
   it("rejects partial and duplicate output coverage at declaration time", () => {

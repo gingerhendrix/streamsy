@@ -298,9 +298,11 @@ it("reserves the frontier output collection only when enabled", () => {
       frontier: true,
       views: { ...definition.views, position: reflected },
     }),
-  ).toThrow(new RangeError(`A view cannot target frontier collection ${Results.key}/position`));
+  ).toThrow(
+    `views.position: A view cannot target frontier collection ${Results.key}/position (frontier-collection-target)`,
+  );
   expect(() => View.circuit(definition)).toThrow(
-    new RangeError(`Missing view for output collection ${Results.key}/position`),
+    `views.position: Missing view for output collection ${Results.key}/position (missing-output-view)`,
   );
   expect(() =>
     View.circuit({ ...definition, views: { ...definition.views, position: reflected } }),

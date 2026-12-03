@@ -21,6 +21,7 @@ import { circuitErrors, normalizeUnit } from "./circuit-engine.ts";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- Each scoped reader owns these private output relations.
 import { emptyInputs, makeLiveOutputs } from "./live-output.ts";
 import { compilePlan } from "./relation.ts";
+import { declarationMistake } from "./check.ts";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- makeEngine compiles an inert plan.
 import { makeEngine } from "./sql/engine.ts";
 import { ownerMemoryBackend } from "./owner-backend.ts";
@@ -121,7 +122,12 @@ export function live<C extends StreamRoute.ParamCodecs = {}, const V extends Vie
       const relation = relations[name]!;
 
       if (relation.routing !== undefined)
-        throw new RangeError("View.routed requires a routed output");
+        declarationMistake({
+          code: "routed-view-mismatch",
+          view: name,
+          path: "routing",
+          message: "View.routed requires a routed output",
+        });
 
       for (const [sourceId, input] of relation.inputs) sources.set(sourceId, input);
 

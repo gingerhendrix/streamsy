@@ -1,5 +1,6 @@
 import { Array as Arr } from "effect";
 import { Invoke } from "./ir/contracts.ts";
+import { declarationMistake } from "./check.ts";
 
 import type {
   AggregateExpression,
@@ -340,7 +341,11 @@ export function fn<
   ...operands: { readonly [K in keyof Args]: ValueExpression<Args[K]> }
 ) => TypedExpression<Result> {
   if (name.trim().length === 0 || !Number.isSafeInteger(version) || version < 1)
-    throw new RangeError("View.fn requires a name and a positive integer version");
+    return declarationMistake({
+      code: "invalid-option",
+      path: `View.fn(${JSON.stringify(name)}, ${version})`,
+      message: "View.fn requires a name and a positive integer version",
+    });
 
   return (...operands) =>
     decorate<Result>(

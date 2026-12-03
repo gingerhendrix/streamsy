@@ -48,6 +48,7 @@ import type { Input, Relation } from "./view.ts";
 import { dataFault, ViewDataFault } from "./sql/data-fault.ts";
 import { circuitErrors, normalizeUnit } from "./circuit-engine.ts";
 import { encodeRowKey } from "./runtime/key.ts";
+import { declarationMistake } from "./check.ts";
 import {
   isJsonObject,
   type Expression,
@@ -254,6 +255,7 @@ export class PlanChanged extends Schema.TaggedError<
 const rowReference = (...path: string[]): Expression => ({ kind: "reference", scope: "row", path });
 
 const outputExpression = (
+  planName: string,
   view: CircuitView,
   collectionKey: string,
   routeBy: readonly string[] | undefined,
@@ -261,7 +263,13 @@ const outputExpression = (
   const { routing, expression } = view;
 
   if (routeBy === undefined) {
-    if (routing !== undefined) throw new RangeError("View.routed requires a routed output");
+    if (routing !== undefined)
+      declarationMistake({
+        code: "routed-view-mismatch",
+        view: planName,
+        path: "routing",
+        message: "View.routed requires a routed output",
+      });
 
     return { kind: "key", input: expression, key: keyExpression(collectionKey) };
   }
@@ -271,9 +279,12 @@ const outputExpression = (
     Record.keys(routing.by).length !== routeBy.length ||
     !Array.every(routeBy, (name) => Record.has(routing.by, name))
   )
-    throw new RangeError(
-      `Each routed view must supply route expressions for ${Array.join(routeBy, ", ")}`,
-    );
+    return declarationMistake({
+      code: "routed-view-mismatch",
+      view: planName,
+      path: "routing",
+      message: `Each routed view must supply route expressions for ${Array.join(routeBy, ", ")}`,
+    });
 
   const routedFields = Record.fromEntries(
     Array.map(Record.toEntries(routing.by), ([name, value]) => [`route:${name}`, value]),
@@ -531,43 +542,84 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
   const checkParams = (state: Input, generationParam?: string, routeBy?: readonly string[]) => {
     for (const name of Record.keys(state.paramCodecs))
       if (name !== generationParam && !routeBy?.includes(name) && !Record.has(codecs, name))
-        throw new RangeError(`Missing circuit parameter ${name}`);
+        declarationMistake({
+          code: "missing-parameter",
+          path: `params.${name}`,
+          message: `Missing circuit parameter ${name}, which State ${state.key} needs`,
+        });
   };
+
+  // Paths name the definition field the mistake is in.
+  const outputPath = (route: string) =>
+    singleOutput === undefined ? `outputs.${route}` : "output";
+
+  const viewsPath = (route: string) => (singleOutput === undefined ? `views.${route}` : "views");
 
   for (const route of Array.sort(Record.keys(routedOutputs), Order.String)) {
     const output = routedOutputs[route];
 
     if (output === undefined || !Projection.isPerGeneration(output))
-      throw new ViewFault({ message: `Circuit output ${route} requires Projection.perGeneration` });
+      return declarationMistake({
+        code: "unwrapped-output",
+        path: outputPath(route),
+        message: `Circuit output ${route} requires Projection.perGeneration`,
+      });
 
     const { route: state, param, routeBy } = Projection.generationBinding(output);
     checkParams(state, param, routeBy);
 
-    if (owned.has(state.key)) throw new RangeError(`Duplicate output State class ${state.key}`);
+    if (owned.has(state.key))
+      declarationMistake({
+        code: "duplicate-output-state",
+        path: outputPath(route),
+        message: `Duplicate output State class ${state.key}`,
+      });
     owned.add(state.key);
     const relations = views[route];
     const frontierCollection = frontiers?.get(route);
 
-    if (relations === undefined) throw new RangeError(`Missing views for output ${route}`);
+    if (relations === undefined)
+      return declarationMistake({
+        code: "missing-output-view",
+        path: viewsPath(route),
+        message: `Missing views for output ${route}`,
+      });
 
     for (const collection of Record.keys(state.collections))
       if (collection !== frontierCollection && !Record.has(relations, collection))
-        throw new RangeError(`Missing view for output collection ${state.key}/${collection}`);
+        declarationMistake({
+          code: "missing-output-view",
+          path: `${viewsPath(route)}.${collection}`,
+          message: `Missing view for output collection ${state.key}/${collection}`,
+        });
 
     for (const name of Array.sort(Record.keys(relations), Order.String)) {
       if (name === frontierCollection)
-        throw new RangeError(`A view cannot target frontier collection ${state.key}/${name}`);
+        declarationMistake({
+          code: "frontier-collection-target",
+          path: `${viewsPath(route)}.${name}`,
+          message: `A view cannot target frontier collection ${state.key}/${name}`,
+        });
 
       const relation = relations[name];
 
-      if (relation === undefined) throw new RangeError(`Missing view ${name}`);
+      if (relation === undefined)
+        return declarationMistake({
+          code: "missing-output-view",
+          path: `${viewsPath(route)}.${name}`,
+          message: `Missing view ${name}`,
+        });
       const collection = state.collections[name];
 
       if (!Record.has(state.collections, name) || collection === undefined)
-        throw new RangeError(`Unknown output collection ${state.key}/${name}`);
+        return declarationMistake({
+          code: "unknown-output-collection",
+          path: `${viewsPath(route)}.${name}`,
+          message: `Unknown output collection ${state.key}/${name}`,
+        });
 
       const planName = JSON.stringify([route, name]);
-      const expression = outputExpression(relation, collection.key, routeBy);
+      const expression = outputExpression(planName, relation, collection.key, routeBy);
       const plan = compilePlan(planName, expression, parameters);
       plans[planName] = orderPlanFields(
         routeBy === undefined ? plan : { ...plan, routeArity: routeBy.length },
@@ -578,10 +630,20 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
     }
   }
 
-  if (owned.size === 0) throw new RangeError("A circuit needs an output State class");
+  if (owned.size === 0)
+    declarationMistake({
+      code: "no-output",
+      path: "outputs",
+      message: "A circuit needs an output State class",
+    });
 
   for (const route of Record.keys(views))
-    if (!Record.has(routedOutputs, route)) throw new RangeError(`Unknown circuit output ${route}`);
+    if (!Record.has(routedOutputs, route))
+      declarationMistake({
+        code: "unknown-output",
+        path: `views.${route}`,
+        message: `Unknown circuit output ${route}`,
+      });
 
   const inputs: Record<string, Input> = {};
 
