@@ -3,7 +3,7 @@ import { runConformanceTests } from "@durable-streams/server-conformance-tests";
 import { afterAll, beforeAll, describe } from "vitest";
 import { Effect } from "effect";
 import { MemoryStorage } from "@streamsy/core";
-import { testHost, type TestHost } from "../../serve/test/support/scoped-host.ts";
+import { testHost, type TestHost } from "../../http/test/support/scoped-host.ts";
 
 let host: TestHost | undefined;
 

@@ -16,8 +16,8 @@ import { SecureRandom } from "effect/crypto";
 import { BunCrypto, BunRuntime } from "@effect/platform-bun";
 import { MemoryStorage, Streamsy } from "@streamsy/core";
 import { CheckpointStore, Projection } from "@streamsy/projection";
-import { Serve } from "@streamsy/serve";
-import { listener } from "@streamsy/serve/bun";
+import { Http } from "@streamsy/http";
+import { listener } from "@streamsy/http/bun";
 import { BunStorage } from "@streamsy/storage/bun";
 import { Array, Config, DateTime, Effect, Layer, Match, Option, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse, HttpServerError } from "effect/http";
@@ -238,7 +238,7 @@ const getList = Effect.gen(function* () {
   const { listId } = yield* HttpRouter.schemaPathParams(ListParams);
   yield* requireList(listId);
 
-  return yield* Serve.value(
+  return yield* Http.value(
     ListResponse,
     Effect.map(Projection.current(todoList.at({ listId })), ({ state, offsets }) => ({
       ...state,
@@ -323,7 +323,7 @@ export const Routes = Layer.mergeAll(
   HttpRouter.add("GET", "/lists/:listId/todos/:todoId", getTodo),
   HttpRouter.add("GET", "/lists/:listId/checkpoint", getCheckpoint),
   // The raw event stream of a list, read-only, over the Durable Streams protocol.
-  Serve.mount(TodoEvents, "/streams/todo-lists/:listId"),
+  Http.mount(TodoEvents, "/streams/todo-lists/:listId"),
 );
 
 // ---------------------------------------------------------------------------
@@ -368,7 +368,7 @@ const Listener = Layer.unwrap(
 );
 
 if (import.meta.main) {
-  BunRuntime.runMain(Layer.launch(Serve.layer(app(Host)).pipe(Layer.provide(Listener))), {
-    teardown: Serve.teardown,
+  BunRuntime.runMain(Layer.launch(Http.serve(app(Host)).pipe(Layer.provide(Listener))), {
+    teardown: Http.teardown,
   });
 }

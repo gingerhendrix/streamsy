@@ -1,6 +1,6 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each subscription owns its remote client and heap. */
 import { Streamsy, ZERO_OFFSET } from "@streamsy/core";
-import { RemoteStreams } from "@streamsy/core/remote";
+import { RemoteStreams } from "@streamsy/http";
 import { Array, Effect, Layer, Queue, Record, Schema, Stream, Struct } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Subscription } from "foldkit";

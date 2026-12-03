@@ -1,5 +1,5 @@
 import { BunHttpServer, BunRuntime } from "@effect/platform-bun";
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
 import { Effect, Layer } from "effect";
 import index from "../public/web/index.html";
 import { ApiLive, HealthLive } from "./api.ts";
@@ -32,13 +32,13 @@ const Listener = Layer.unwrap(
   ),
 );
 
-const Server = Serve.layer(
+const Server = Http.serve(
   Layer.mergeAll(
     ApiLive,
     IndexApiLive,
     HealthLive,
-    Serve.mount(Folders, "/streams/folders"),
-    Serve.mount(FolderFrontier, "/streams/wake"),
+    Http.mount(Folders, "/streams/folders"),
+    Http.mount(FolderFrontier, "/streams/wake"),
     mountFiles(),
   ),
 ).pipe(
@@ -51,4 +51,4 @@ const Server = Serve.layer(
   Layer.provide(StorageLive),
 );
 
-BunRuntime.runMain(Layer.launch(Server), { teardown: Serve.teardown });
+BunRuntime.runMain(Layer.launch(Server), { teardown: Http.teardown });

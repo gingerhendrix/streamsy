@@ -3,8 +3,9 @@ import { runConformanceTests } from "@durable-streams/server-conformance-tests";
 import { afterAll, beforeAll, describe } from "vitest";
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
-import { Streamsy, Http, MemoryStorage } from "@streamsy/core";
-import { listener } from "@streamsy/serve/bun";
+import { Http } from "@streamsy/http";
+import { Streamsy, MemoryStorage } from "@streamsy/core";
+import { listener } from "@streamsy/http/bun";
 
 describe("Streamsy.Wildcard memory Bun host", () => {
   const config = { baseUrl: "" };

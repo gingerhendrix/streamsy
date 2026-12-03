@@ -5,7 +5,7 @@ import { MysqlClient } from "@effect/sql-mysql2";
 import { afterAll, beforeAll, describe } from "vitest";
 import { Effect, Exit, Redacted, Scope } from "effect";
 import { SqlStorage } from "@streamsy/storage";
-import { testHost, type TestHost } from "../../serve/test/support/scoped-host.ts";
+import { testHost, type TestHost } from "../../http/test/support/scoped-host.ts";
 import { freshDatabase, sqlDialects } from "../../storage/test/dialects/support.ts";
 
 const url = sqlDialects.mysql.url;

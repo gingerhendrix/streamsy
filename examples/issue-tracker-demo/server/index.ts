@@ -1,5 +1,5 @@
 import { BunCrypto, BunHttpServer, BunRuntime } from "@effect/platform-bun";
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
 import { Effect, Layer } from "effect";
 import index from "../public/index.html";
 import { ApiLive, ApiNotFoundLive } from "./api.ts";
@@ -34,18 +34,18 @@ const ListenerLive = Layer.unwrap(
 const RoutesLive = Layer.mergeAll(
   ApiLive,
   ApiNotFoundLive,
-  Serve.mount(Workspaces, "/streams/workspace/:workspaceId"),
+  Http.mount(Workspaces, "/streams/workspace/:workspaceId"),
 );
 
 // `Layer.provide` builds its argument first and releases it last. Storage opens
 // first and the main workspace is seeded before the listener starts. On
-// shutdown `Serve.layer` answers parked long polls with 204, then the
+// shutdown `Http.serve` answers parked long polls with 204, then the
 // listener stops, and storage closes last.
-const ServerLive = Serve.layer(RoutesLive).pipe(
+const ServerLive = Http.serve(RoutesLive).pipe(
   Layer.provide(ListenerLive),
   Layer.provide(SeedLive),
   Layer.provide(IssueTrackerLive),
   Layer.provide([StorageLive, BunCrypto.layerSecureRandom]),
 );
 
-BunRuntime.runMain(Layer.launch(ServerLive), { teardown: Serve.teardown });
+BunRuntime.runMain(Layer.launch(ServerLive), { teardown: Http.teardown });

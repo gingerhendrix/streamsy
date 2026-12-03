@@ -4,8 +4,8 @@
  * show that the bound does not cut a parked response.
  */
 import { NodeRuntime } from "@effect/platform-node";
-import { Serve } from "@streamsy/serve";
-import { listener } from "@streamsy/serve/node";
+import { Http } from "@streamsy/http";
+import { listener } from "@streamsy/http/node";
 import { Config, Effect, Layer, Option } from "effect";
 import { hostLayer } from "./sqlite-host.ts";
 
@@ -28,4 +28,4 @@ const Host = Layer.unwrap(
   ),
 );
 
-NodeRuntime.runMain(Layer.launch(Host), { teardown: Serve.teardown });
+NodeRuntime.runMain(Layer.launch(Host), { teardown: Http.teardown });

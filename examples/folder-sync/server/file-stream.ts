@@ -1,11 +1,11 @@
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
 import { Effect, Schema } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { Files, FolderKey } from "./streams.ts";
 
 /** Capture the complete key: a valid FolderKey can exceed the router's named-parameter limit. */
 export const mountFiles = (path: `/${string}` = "/streams/*") =>
-  Serve.route(
+  Http.get(
     path,
     Effect.gen(function* () {
       const { "*": rest } = yield* HttpRouter.schemaPathParams(
@@ -21,7 +21,7 @@ export const mountFiles = (path: `/${string}` = "/streams/*") =>
         Effect.mapError(() => new InvalidFolderStream()),
       );
 
-      return yield* Serve.state(Files.at({ folderId }));
+      return yield* Http.state(Files.at({ folderId }));
     }).pipe(
       Effect.catchTags({
         SchemaError: () => Effect.succeed(HttpServerResponse.empty({ status: 404 })),

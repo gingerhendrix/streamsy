@@ -1,7 +1,7 @@
 import { Layer, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import { MemoryStorage, type StorageFault, Streamsy, type TransportFault } from "@streamsy/core";
-import { RemoteStreams } from "@streamsy/core/remote";
+import { RemoteStreams } from "@streamsy/http";
 import { BunStorage } from "@streamsy/storage/bun";
 
 class Notes extends Streamsy.json<Notes>()("StorageHost/Notes", "notes", {

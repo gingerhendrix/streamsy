@@ -5,7 +5,8 @@ import {
   HttpServerResponse,
   type HttpServerRespondable,
 } from "effect/http";
-import { Http, type StorageFault, type StorageOwner } from "@streamsy/core";
+import { Http } from "@streamsy/http";
+import type { StorageFault, StorageOwner } from "@streamsy/core";
 import { AlarmSlot } from "./alarm.ts";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- This private composition root acquires the scheduler with the object context before compiling either host.
 import { Wakeups, RequestTouch, makeWakeups, type WakeupSource } from "./wakeup.ts";

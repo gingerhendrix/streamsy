@@ -18,7 +18,7 @@
     "@durable-streams/tanstack-ai-transport": "0.0.10",
     "@effect/platform-bun": "4.2.0",
     "@streamsy/core": "workspace:*",
-    "@streamsy/serve": "workspace:*",
+    "@streamsy/http": "workspace:*",
     "@streamsy/storage": "workspace:*",
     "@tanstack/ai": "1.4.0",
     "@tanstack/ai-client": "1.1.0",

@@ -1,4 +1,5 @@
-import { Http, MemoryStorage, Streamsy } from "@streamsy/core";
+import { Http } from "@streamsy/http";
+import { MemoryStorage, Streamsy } from "@streamsy/core";
 import { Layer } from "effect";
 import { HttpRouter } from "effect/http";
 import { Shop } from "../circuit/support/shop.ts";

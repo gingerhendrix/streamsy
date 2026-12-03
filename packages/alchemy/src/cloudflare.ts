@@ -23,7 +23,7 @@ import {
   HttpServerRespondable,
   HttpServerResponse,
 } from "effect/http";
-import { securityHeaders, streamPath as protocolPath } from "@streamsy/core/http";
+import { securityHeaders, streamPath as protocolPath } from "@streamsy/http/adapter";
 
 /** An Alchemy HttpEffect; authenticate before evaluating this router. */
 export const router = (options: {

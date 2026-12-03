@@ -4,7 +4,7 @@ import { runConformanceTests } from "@durable-streams/server-conformance-tests";
 import { afterAll, beforeAll, describe } from "vitest";
 import { NodeCrypto } from "@effect/platform-node";
 import { Context, Effect, Layer } from "effect";
-import { testHost, type TestHost } from "../../serve/test/support/scoped-host.ts";
+import { testHost, type TestHost } from "../../http/test/support/scoped-host.ts";
 import { BunStorage } from "@streamsy/storage/bun";
 
 let host: TestHost | undefined;

@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/async-function -- Web boundary tests use requests and response body promises.
 import { afterEach, expect, test } from "vitest";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
-import { Http } from "@streamsy/core";
+import * as HttpAdapter from "@streamsy/http/adapter";
 import { Array, ConfigProvider, Layer } from "effect";
 import { HttpRouter } from "effect/http";
 import * as App from "../src/app.ts";
@@ -19,7 +19,7 @@ const app = (env: Record<string, string> = {}) => {
       runtime: "test",
       drivers: { sqlite: (filename) => SqliteClient.make({ filename }) },
     }).pipe(
-      Layer.provide(Http.layerShutdownSignal),
+      Layer.provide(HttpAdapter.layerShutdownSignal),
       Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
     ),
     { disableLogger: true },

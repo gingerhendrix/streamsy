@@ -1,6 +1,6 @@
 import { StorageFault } from "@streamsy/core";
 import { BunHttpServer } from "@effect/platform-bun";
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
 import { CheckpointStore, ProjectionFault } from "@streamsy/projection";
 import { ConfigProvider, Effect, Layer } from "effect";
 import { HttpRouter } from "effect/http";
@@ -47,7 +47,7 @@ export const protocolHost = (options: { failStorage?: () => boolean } = {}) => {
     Layer.mergeAll(
       ApiLive,
       IndexApiLive,
-      Serve.mount(Folders, "/streams/folders"),
+      Http.mount(Folders, "/streams/folders"),
       mountFiles(),
     ).pipe(
       Layer.provide(FileIndexLive),

@@ -14,9 +14,9 @@
   "dependencies": {
     "@effect/platform-bun": "4.2.0",
     "@streamsy/core": "workspace:*",
+    "@streamsy/http": "workspace:*",
     "@streamsy/issue-tracker-demo-contract": "workspace:*",
     "@streamsy/projection": "workspace:*",
-    "@streamsy/serve": "workspace:*",
     "@streamsy/storage": "workspace:*",
     "effect": "4.2.0",
     "issue-tracker-demo": "workspace:*",

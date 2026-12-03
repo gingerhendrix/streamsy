@@ -1,9 +1,9 @@
 import { Array, Context, Effect, Layer, Predicate, Schema, type Scope, Stream } from "effect";
 import { HttpServer } from "effect/http";
-import { DurableState, Http, Streamsy } from "@streamsy/core";
+import { Http } from "@streamsy/http";
+import { DurableState, Streamsy } from "@streamsy/core";
 import { CheckpointStore, Projection } from "@streamsy/projection";
-import { Serve } from "@streamsy/serve";
-import { listener } from "@streamsy/serve/bun";
+import { listener } from "@streamsy/http/bun";
 import { BunStorage } from "@streamsy/storage/bun";
 import { migrateReadModel, WIP_LIMIT, workspaceProjection } from "./projection.ts";
 import { type EventChange, Events, type WorkspaceEvent, Workspaces } from "./schema.ts";
@@ -48,7 +48,7 @@ export const startServer = Effect.fn("Spike.startServer")(function* (scope: Scop
   );
 
   const context = yield* Layer.buildWithScope(
-    Serve.layer(Http.routes(Streamsy.group(Workspaces), { prefix: "/streams", access: "full" }), {
+    Http.serve(Http.routes(Streamsy.group(Workspaces), { prefix: "/streams", access: "full" }), {
       disableLogger: true,
       disableListenLog: true,
     }).pipe(

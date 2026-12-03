@@ -8,7 +8,7 @@ import { FetchHttpClient } from "effect/http";
 import { Streamsy } from "@streamsy/core";
 import { CheckpointStore, Commit, Projection } from "@streamsy/projection";
 import { readSlice } from "../src/read.ts";
-import { RemoteStreams } from "@streamsy/core/remote";
+import { RemoteStreams } from "@streamsy/http";
 import { Miniflare } from "miniflare";
 import { Accepted, Source, group } from "./support/frontier-stream-fixtures.ts";
 

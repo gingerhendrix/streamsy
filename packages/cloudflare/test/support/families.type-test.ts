@@ -1,5 +1,6 @@
 import { Schema } from "effect";
-import { Http, Streamsy } from "@streamsy/core";
+import { Http } from "@streamsy/http";
+import { Streamsy } from "@streamsy/core";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import { StreamsyObject } from "../../src/object.ts";
 

@@ -1,5 +1,5 @@
 import type { DurableObjectNamespace, ExportedHandler } from "@cloudflare/workers-types";
-import { securityHeaders, streamPath as protocolPath } from "@streamsy/core/http";
+import { securityHeaders, streamPath as protocolPath } from "@streamsy/http/adapter";
 import { Placement, type Placement as PlacementType } from "./placement.ts";
 
 export interface RouterOptions<Env> {

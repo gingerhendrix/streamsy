@@ -1,5 +1,5 @@
 import { BunRuntime } from "@effect/platform-bun";
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
 import { Config, Effect, FileSystem, Layer } from "effect";
 import { BunFileSystem } from "@effect/platform-bun";
 import { server } from "./server.ts";
@@ -25,4 +25,4 @@ const application = Layer.unwrap(
   }),
 ).pipe(Layer.provide(BunFileSystem.layer));
 
-BunRuntime.runMain(Layer.launch(application), { teardown: Serve.teardown });
+BunRuntime.runMain(Layer.launch(application), { teardown: Http.teardown });

@@ -17,6 +17,7 @@
     "@effect/platform-bun": "4.2.0",
     "@streamsy/cloudflare": "workspace:*",
     "@streamsy/core": "workspace:*",
+    "@streamsy/http": "workspace:*",
     "@streamsy/projection": "workspace:*",
     "@streamsy/storage": "workspace:*",
     "@streamsy/y-durable-streams": "workspace:*",

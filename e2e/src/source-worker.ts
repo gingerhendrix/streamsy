@@ -1,6 +1,7 @@
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import { Effect, Layer } from "effect";
-import { Streamsy, Http } from "@streamsy/core";
+import { Http } from "@streamsy/http";
+import { Streamsy } from "@streamsy/core";
 import * as Host from "@streamsy/alchemy/cloudflare";
 import { Placement, alarmSlotLayer } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";

@@ -1,7 +1,7 @@
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import { StorageFault, Streamsy } from "@streamsy/core";
 import { ProjectionWakeup } from "@streamsy/projection";
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
 import { StreamsyObject } from "@streamsy/cloudflare";
 import { Cause, ConfigProvider, Context, Effect, Layer, Schema } from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
@@ -111,8 +111,8 @@ const IndexApp = Layer.mergeAll(
   IndexRequestLive.pipe(Layer.provide(HttpServer.layerServices)),
   HealthLive,
   IndexInternal,
-  Serve.mount(Folders, "/streams/folders"),
-  Serve.mount(FolderFrontier, "/streams/wake"),
+  Http.mount(Folders, "/streams/folders"),
+  Http.mount(FolderFrontier, "/streams/wake"),
   // Folder objects append frontier rows here through the object stub. The Worker
   // edge answers 404 for every `/__` path, so no client reaches this mount.
   frontierLink.routes,

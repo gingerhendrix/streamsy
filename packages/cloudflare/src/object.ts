@@ -3,7 +3,7 @@ import { DurableObject } from "cloudflare:workers";
 import { Context, Effect, Layer, ManagedRuntime, Option } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import type { StorageFault, StorageOwner } from "@streamsy/core";
-import { LIVE_PING, LIVE_PONG, LiveCloseCode } from "@streamsy/core/http";
+import { LIVE_PING, LIVE_PONG, LiveCloseCode } from "@streamsy/http/adapter";
 import { alarmSlotLayer } from "./alarm.ts";
 import type { WakeupSource } from "./wakeup.ts";
 import { withLinks } from "./links.ts";

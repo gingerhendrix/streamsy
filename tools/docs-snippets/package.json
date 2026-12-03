@@ -13,6 +13,7 @@
     "@streamsy/alchemy": "workspace:*",
     "@streamsy/cloudflare": "workspace:*",
     "@streamsy/core": "workspace:*",
+    "@streamsy/http": "workspace:*",
     "@streamsy/postgres-cdc": "workspace:*",
     "@streamsy/projection": "workspace:*",
     "@streamsy/serve": "workspace:*",

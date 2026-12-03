@@ -1,9 +1,6 @@
 /* oxlint-disable effecttsgo/any-unknown-in-error-context -- Exercises the public Wakeup.run boundary, whose app error type is unknown. */
-import {
-  type StreamsReader,
-  type StreamsWriter,
-  routes as protocolRoutes,
-} from "@streamsy/core/protocol";
+import { routes as protocolRoutes } from "@streamsy/http/adapter";
+import type { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import { expect, it as baseIt } from "@effect/vitest";
 import {
   Array,

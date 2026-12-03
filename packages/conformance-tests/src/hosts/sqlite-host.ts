@@ -1,11 +1,11 @@
 /**
  * A Streamsy host over SQLite through `node:sqlite`, shared by the Node and
- * Deno entries. It serves the wildcard group with `Serve.layer`, so a stop
+ * Deno entries. It serves the wildcard group with `Http.serve`, so a stop
  * drains live reads, and prints one JSON line with the bound URL.
  */
 import { SqliteClient } from "@effect/sql-sqlite-node";
-import { Http, Streamsy } from "@streamsy/core";
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
+import { Streamsy } from "@streamsy/core";
 import { SqlStorage } from "@streamsy/storage";
 import { Config, Effect, Layer, Option, Schema } from "effect";
 import { HttpServer } from "effect/http";
@@ -54,7 +54,7 @@ export const hostLayer = <A, E>(options: HostOptions<A, E>) =>
         }),
       });
 
-      const serve = Serve.layer(routes, { disableLogger: true, disableListenLog: true }).pipe(
+      const serve = Http.serve(routes, { disableLogger: true, disableListenLog: true }).pipe(
         Layer.provide(
           SqlStorage.layer(streams, {
             longPollTimeoutMs: config.longPollTimeoutMs,

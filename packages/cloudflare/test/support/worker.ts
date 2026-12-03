@@ -1,5 +1,6 @@
 import { Clock } from "effect";
-import { routes as protocolRoutes } from "@streamsy/core/protocol";
+import { Http } from "@streamsy/http";
+import { routes as protocolRoutes } from "@streamsy/http/adapter";
 /* oxlint-disable effecttsgo/async-function -- This fixture owns the real workerd boundary. */
 import type {
   AlarmInvocationInfo,
@@ -10,7 +11,6 @@ import { Context, Effect, Layer, Option, Schema } from "effect";
 import { StorageFault, StorageOwner, StreamId } from "@streamsy/core";
 import { decorateOwner, ownerParts } from "@streamsy/core/internal";
 import { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
-import { Serve } from "@streamsy/serve";
 import { StreamsyObject, Wakeup, router } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import { byStreamOptions } from "./fixture-options.ts";
@@ -161,11 +161,11 @@ const probeLayer = (
 class ProbeObject extends StreamsyObject.make<Env, StreamsReader | StreamsWriter>({
   app: Layer.mergeAll(
     protocolRoutes({ prefix: "/streams" }),
-    Serve.route(
+    Http.get(
       "/serve-value/:seat",
       Effect.flatMap(
-        Serve.params({ paramSchema: Schema.Struct({ seat: Schema.FiniteFromString }) }),
-        ({ seat }) => Serve.value(Schema.Struct({ seat: Schema.Finite }), Effect.succeed({ seat })),
+        Http.params({ paramSchema: Schema.Struct({ seat: Schema.FiniteFromString }) }),
+        ({ seat }) => Http.value(Schema.Struct({ seat: Schema.Finite }), Effect.succeed({ seat })),
       ),
     ),
   ),

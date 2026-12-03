@@ -16,6 +16,7 @@
   "dependencies": {
     "@effect/platform-browser": "4.2.0",
     "@streamsy/core": "workspace:*",
+    "@streamsy/http": "workspace:*",
     "@streamsy/issue-tracker-demo-contract": "workspace:*",
     "@streamsy/sync": "workspace:*",
     "@streamsy/views": "workspace:*",

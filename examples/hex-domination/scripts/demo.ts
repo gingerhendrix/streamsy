@@ -30,7 +30,7 @@ export const REQUIRED_WORKSPACE_DISTS = [
   "packages/core/dist/index.js",
   "packages/storage/dist/bun.js",
   "packages/projection/dist/index.js",
-  "packages/serve/dist/index.js",
+  "packages/http/dist/index.js",
 ] as const;
 
 export function missingWorkspaceDists(

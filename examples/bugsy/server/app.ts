@@ -1,7 +1,6 @@
 import { Streamsy } from "@streamsy/core";
-import { Http } from "@streamsy/core";
+import { Http } from "@streamsy/http";
 import { Projection } from "@streamsy/projection";
-import { Serve } from "@streamsy/serve";
 import { Effect, Layer, Record, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { SqlClient } from "effect/sql";
@@ -13,9 +12,9 @@ import { routes } from "./streams.ts";
 import { transact } from "./state.ts";
 
 export const workspaceSummary = Effect.gen(function* () {
-  const params = yield* Serve.params(Board);
+  const params = yield* Http.params(Board);
 
-  return yield* Serve.value(
+  return yield* Http.value(
     WorkspaceSummary,
     Projection.read(tracker.at(params)).pipe(
       Effect.map(({ state }) => ({
@@ -31,10 +30,10 @@ export const workspaceSummary = Effect.gen(function* () {
 });
 
 export const outputRoutes = Layer.mergeAll(
-  Serve.mount(Board, "/state/workspaces/:workspaceId/issues"),
-  Serve.mount(LabelCounts, "/state/workspaces/:workspaceId/label-counts"),
-  Serve.mount(Transitions, "/feed/workspaces/:workspaceId/issue-transitions"),
-  Serve.route("/workspaces/:workspaceId/summary", workspaceSummary),
+  Http.mount(Board, "/state/workspaces/:workspaceId/issues"),
+  Http.mount(LabelCounts, "/state/workspaces/:workspaceId/label-counts"),
+  Http.mount(Transitions, "/feed/workspaces/:workspaceId/issue-transitions"),
+  Http.get("/workspaces/:workspaceId/summary", workspaceSummary),
 );
 
 /** The route names a workspace that this server does not run. */
@@ -128,7 +127,7 @@ export const app = (workspaces: ReadonlyArray<string>) =>
     }),
     outputRoutes,
     HttpRouter.add("POST", "/api/workspaces/:workspaceId/commands", commands(workspaces)),
-    Serve.route("/api/workspaces/:workspaceId/status", status(workspaces)),
-    Serve.route("/api/workspaces/:workspaceId/drafts", drafts(workspaces)),
+    Http.get("/api/workspaces/:workspaceId/status", status(workspaces)),
+    Http.get("/api/workspaces/:workspaceId/drafts", drafts(workspaces)),
     HttpRouter.add("GET", "/", json({ service: "bugsy", workspaces })),
   );

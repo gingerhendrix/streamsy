@@ -1,9 +1,9 @@
-import { Http, MemoryStorage, Streamsy } from "@streamsy/core";
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
+import { MemoryStorage, Streamsy } from "@streamsy/core";
 import { Layer } from "effect";
 
 const streams = Streamsy.group(Streamsy.Wildcard);
 
-export const Server = Serve.layer(Http.routes(streams, { access: "full" })).pipe(
+export const Server = Http.serve(Http.routes(streams, { access: "full" })).pipe(
   Layer.provide(MemoryStorage.layer(streams)),
 );

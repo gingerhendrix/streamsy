@@ -6,7 +6,8 @@ import type {
 } from "@cloudflare/workers-types";
 import { Effect, Layer, Option } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
-import { Http, StreamBusy, Streamsy } from "@streamsy/core";
+import { Http } from "@streamsy/http";
+import { StreamBusy, Streamsy } from "@streamsy/core";
 import { CheckpointStore, Commit, Projection, StateTable } from "@streamsy/projection";
 import { Placement, router, rule, StreamsyObject } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";

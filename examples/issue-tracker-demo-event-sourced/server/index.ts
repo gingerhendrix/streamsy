@@ -1,5 +1,5 @@
 import { BunCrypto, BunHttpServer, BunRuntime } from "@effect/platform-bun";
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
 import { Effect, Layer } from "effect";
 // The base app's page, scripts and styles. This variant changes only the server.
 import index from "issue-tracker-demo/public/index.html";
@@ -36,7 +36,7 @@ const ListenerLive = Layer.unwrap(
 const RoutesLive = Layer.mergeAll(
   ApiLive,
   ApiNotFoundLive,
-  Serve.mount(Workspaces, "/streams/workspace/:workspaceId"),
+  Http.mount(Workspaces, "/streams/workspace/:workspaceId"),
 );
 
 // `Layer.provide` builds its argument first and releases it last. Storage and
@@ -44,7 +44,7 @@ const RoutesLive = Layer.mergeAll(
 // seeds `main` and starts a read model runner for each workspace before the
 // listener starts. On shutdown the listener stops, the runners stop, and
 // storage closes last.
-const ServerLive = Serve.layer(RoutesLive).pipe(
+const ServerLive = Http.serve(RoutesLive).pipe(
   Layer.provide(ListenerLive),
   Layer.provide(BootLive),
   Layer.provide(IssueTrackerLive),
@@ -52,4 +52,4 @@ const ServerLive = Serve.layer(RoutesLive).pipe(
   Layer.provide([StorageLive, BunCrypto.layerSecureRandom]),
 );
 
-BunRuntime.runMain(Layer.launch(ServerLive), { teardown: Serve.teardown });
+BunRuntime.runMain(Layer.launch(ServerLive), { teardown: Http.teardown });

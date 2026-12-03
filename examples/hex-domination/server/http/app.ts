@@ -1,7 +1,7 @@
 /* oxlint-disable effecttsgo/async-function -- Web-standard fetch handlers are Promise-native framework adapters; they delegate game and projection work to the existing application services and runtime. */
 /* oxlint-disable effecttsgo/global-date -- The Web request adapter supplies the current command timestamp to the domain contract. */
 /** Web-standard Risk API and narrowly scoped read-only Streamsy facade. */
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
 import { HttpRouter } from "effect/http";
 import { Effect, Layer } from "effect";
 import { BoardStream, type GameStreams } from "../game/streams.ts";
@@ -175,7 +175,7 @@ export function buildApp(deps: AppDeps): App {
   // Capture the exact storage context used by commands and the projection.
   // Mounting no other declaration makes the raw canonical and action streams unreachable.
   const boardWeb = HttpRouter.toWebHandler(
-    Serve.mount(BoardStream, "/streams/games/:gameId/projections/board/:generation", {
+    Http.mount(BoardStream, "/streams/games/:gameId/projections/board/:generation", {
       contract: BOARD_REDUCER_VERSION,
     }).pipe(
       HttpRouter.provideRequest(

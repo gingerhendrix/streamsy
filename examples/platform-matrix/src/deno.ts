@@ -4,8 +4,9 @@
  */
 import { DenoRuntime } from "@effect/platform-deno";
 import { SqliteClient } from "@effect/sql-sqlite-node";
-import { Serve } from "@streamsy/serve";
-import { listener, nodeSqliteCompat } from "@streamsy/serve/deno";
+import { Http } from "@streamsy/http";
+import { listener } from "@streamsy/http/deno";
+import { nodeSqliteCompat } from "@streamsy/storage/deno";
 import { Effect, Layer } from "effect";
 import * as Server from "./server.ts";
 
@@ -19,4 +20,4 @@ const Main = Server.layer(
   (port) => listener({ port }),
 );
 
-DenoRuntime.runMain(Layer.launch(Main), { teardown: Serve.teardown });
+DenoRuntime.runMain(Layer.launch(Main), { teardown: Http.teardown });

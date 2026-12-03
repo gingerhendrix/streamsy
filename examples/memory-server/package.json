@@ -12,7 +12,7 @@
   "dependencies": {
     "@effect/platform-bun": "4.2.0",
     "@streamsy/core": "workspace:*",
-    "@streamsy/serve": "workspace:*",
+    "@streamsy/http": "workspace:*",
     "effect": "4.2.0"
   },
   "devDependencies": {

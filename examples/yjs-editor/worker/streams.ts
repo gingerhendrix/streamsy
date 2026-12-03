@@ -1,4 +1,5 @@
-import { Http, StreamAddress, Streamsy } from "@streamsy/core";
+import * as HttpAdapter from "@streamsy/http/adapter";
+import { StreamAddress, Streamsy } from "@streamsy/core";
 import { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import { Effect, Option, Schema } from "effect";
 import { HttpServerRequest } from "effect/http";
@@ -74,11 +75,11 @@ const producerHeaders = [
   "stream-producer-seq",
 ];
 
-const backingStream = Http.app({ pathPrefix: "/v1/stream", maxMessageSize });
+const backingStream = HttpAdapter.app({ pathPrefix: "/v1/stream", maxMessageSize });
 
 /**
  * Run the base protocol program on one stream, passing the request's unread
- * body through. `Http.app` reads the stream id from the Web request's URL, so
+ * body through. `HttpAdapter.app` reads the stream id from the Web request's URL, so
  * the request is rebuilt rather than modified.
  */
 export const forward = Effect.fn("Yjs.forward")(function* <A, R>(

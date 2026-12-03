@@ -4,8 +4,8 @@ import { afterAll, beforeAll, describe } from "vitest";
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { MemoryStorage } from "@streamsy/core";
-import { RemoteStreams } from "@streamsy/core/remote";
-import { testHost, type TestHost } from "../../serve/test/support/scoped-host.ts";
+import { RemoteStreams } from "@streamsy/http";
+import { testHost, type TestHost } from "../../http/test/support/scoped-host.ts";
 
 let backend: TestHost | undefined;
 

@@ -2,8 +2,8 @@
 import { afterEach, expect, test } from "vitest";
 import { Array, Clock, DateTime, Effect, Option } from "effect";
 import { MemoryStorage } from "@streamsy/core";
-import { request as httpRequest } from "../../serve/test/support/http.ts";
-import { testHost } from "../../serve/test/support/scoped-host.ts";
+import { request as httpRequest } from "../../http/test/support/http.ts";
+import { testHost } from "../../http/test/support/scoped-host.ts";
 import {
   cleanupHarnesses,
   closeAfterTest,

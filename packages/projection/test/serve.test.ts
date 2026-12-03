@@ -9,7 +9,7 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { Streams } from "@streamsy/core/protocol";
 import { Projection } from "@streamsy/projection";
 import { memoryHost } from "./support/memory-host.ts";
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
 
 const params = { seat: Schema.FiniteFromString };
 
@@ -82,24 +82,24 @@ test("declared rows, stream and state share one memory app and their declared co
   const services = await runtime.runPromise(Effect.context());
 
   const App = Layer.mergeAll(
-    Serve.mount(board, "/board/:seat"),
-    Serve.mount(transitions, "/transitions/:seat"),
-    Serve.route(
+    Http.mount(board, "/board/:seat"),
+    Http.mount(transitions, "/transitions/:seat"),
+    Http.get(
       "/summary/:seat",
-      Effect.flatMap(Serve.params(board), (p) =>
-        Serve.value(
+      Effect.flatMap(Http.params(board), (p) =>
+        Http.value(
           Schema.Struct({ total: Schema.FiniteFromString }),
           Projection.read(tracker.at(p)).pipe(Effect.map(({ state }) => state)),
         ),
       ),
     ),
-    Serve.route(
+    Http.get(
       "/me",
-      Effect.flatMap(Seat, (p) => Serve.stream(transitions.at(p))),
+      Effect.flatMap(Seat, (p) => Http.stream(transitions.at(p))),
     ).pipe(Layer.provide(auth.layer)),
-    Serve.route(
+    Http.get(
       "/my-board",
-      Effect.flatMap(Seat, (p) => Serve.state(board.at(p))),
+      Effect.flatMap(Seat, (p) => Http.state(board.at(p))),
     ).pipe(Layer.provide(auth.layer)),
   );
 
@@ -197,15 +197,15 @@ test("declared rows, stream and state share one memory app and their declared co
 // Compile-only probes: bad routes must never reach registration.
 const typeChecks = () => {
   // @ts-expect-error route params must equal stream params
-  Serve.mount(board, "/board/:wrong");
+  Http.mount(board, "/board/:wrong");
   // @ts-expect-error missing stream parameter
-  Serve.mount(transitions, "/transitions");
+  Http.mount(transitions, "/transitions");
   // @ts-expect-error extra route parameter
-  Serve.mount(board, "/summary/:seat/:extra");
+  Http.mount(board, "/summary/:seat/:extra");
   // @ts-expect-error decoded params retain the number codec
-  void Serve.stream(transitions.at({ seat: "42" }));
+  void Http.stream(transitions.at({ seat: "42" }));
   // @ts-expect-error a stream declaration does not supply rows collections
-  void Serve.state(transitions.at({ seat: 42 }));
+  void Http.state(transitions.at({ seat: 42 }));
 
   const date = Projection.mapAccumBatch({
     commit: Commit.producer,
@@ -219,17 +219,17 @@ const typeChecks = () => {
     mapAccumBatch: (state) => Effect.succeed([state, {}] as const),
   });
 
-  void Serve.value(
+  void Http.value(
     // @ts-expect-error Date is not a JSON encoded value; rejected before requests
     Schema.Struct({ date: Schema.Date }),
     Projection.read(date.singleton).pipe(Effect.map(({ state }) => state)),
   );
 
   const missingState = HttpRouter.toWebHandler(
-    Serve.route(
+    Http.get(
       "/summary/:seat",
-      Effect.flatMap(Serve.params(board), (p) =>
-        Serve.value(
+      Effect.flatMap(Http.params(board), (p) =>
+        Http.value(
           Schema.Struct({ total: Schema.FiniteFromString }),
           Projection.read(tracker.at(p)).pipe(Effect.map(({ state }) => state)),
         ),
@@ -276,9 +276,9 @@ const typeChecks = () => {
     mapAccumBatch: (state) => Effect.succeed([state, { board: [], transitions: [] }] as const),
   });
 
-  void Serve.state(board.at({ seat: 42 }));
-  void Serve.stream(transitions.at({ seat: 42 }));
-  void Serve.value(
+  void Http.state(board.at({ seat: 42 }));
+  void Http.stream(transitions.at({ seat: 42 }));
+  void Http.value(
     Schema.Struct({ total: Schema.FiniteFromString }),
     Projection.read(fixed.singleton).pipe(Effect.map(({ state }) => state)),
   );

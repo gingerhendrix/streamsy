@@ -1,7 +1,8 @@
 import type { DurableObjectNamespace } from "@cloudflare/workers-types";
 import type { Layer } from "effect";
 import type { HttpRouter } from "effect/http";
-import { Http, type Streamsy } from "@streamsy/core";
+import { Http } from "@streamsy/http";
+import type { Streamsy } from "@streamsy/core";
 import { ObjectStreams, type ObjectFetch } from "./object-streams.ts";
 import type { Placement } from "./placement.ts";
 

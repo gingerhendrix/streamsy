@@ -1,7 +1,7 @@
 /* oxlint-disable effecttsgo/async-function, effecttsgo/abort-controller-in-effect -- Scope owns native TanStack controllers and Promise writer tasks at the framework adapter boundary. */
-import { Http, Streamsy, ZERO_OFFSET } from "@streamsy/core";
-import { Serve } from "@streamsy/serve";
-import { listener } from "@streamsy/serve/bun";
+import { Http } from "@streamsy/http";
+import { Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import { listener } from "@streamsy/http/bun";
 import { BunStorage } from "@streamsy/storage/bun";
 import { toDurableStreamResponse } from "@durable-streams/tanstack-ai-transport";
 import { RUN_CANCEL_REASON } from "@tanstack/ai";
@@ -225,7 +225,7 @@ const routes = (port: number, owner: ReturnType<typeof nativeRuns>) =>
           "/debug/model-calls",
           Effect.sync(() => json(owner.stats())),
         ),
-        Serve.mount(Responses, "/responses/:id"),
+        Http.mount(Responses, "/responses/:id"),
         Http.routes(group, { prefix: "/streams", access: "full" }),
       );
     }),
@@ -236,7 +236,7 @@ export const server = (options: { database: string; port: number; paceMs?: numbe
     Effect.sync(() => {
       const owner = nativeRuns(options.paceMs ?? 150);
 
-      const http = Serve.layer(routes(options.port, owner)).pipe(
+      const http = Http.serve(routes(options.port, owner)).pipe(
         Layer.provide(listener({ port: options.port, hostname: "127.0.0.1" })),
         Layer.provide(BunStorage.layer(group, { client: { filename: options.database } })),
       );

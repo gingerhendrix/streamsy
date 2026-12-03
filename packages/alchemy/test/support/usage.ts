@@ -1,4 +1,4 @@
-import { routes as protocolRoutes } from "@streamsy/core/protocol";
+import { routes as protocolRoutes } from "@streamsy/http/adapter";
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import type { HttpEffect } from "alchemy/Http";
 import { Effect, Layer } from "effect";

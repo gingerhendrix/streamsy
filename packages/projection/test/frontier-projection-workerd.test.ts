@@ -6,7 +6,7 @@ import { afterEach, expect, test } from "vitest";
 import { Array, Duration, Effect, Layer, Option, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { DurableState, StreamId, Streamsy } from "@streamsy/core";
-import { RemoteStreams } from "@streamsy/core/remote";
+import { RemoteStreams } from "@streamsy/http";
 import { Miniflare } from "miniflare";
 import { Files, UserFrontier } from "./support/frontier-streams.ts";
 

@@ -1,4 +1,5 @@
-import { Streamsy, Http } from "@streamsy/core";
+import { Http } from "@streamsy/http";
+import { Streamsy } from "@streamsy/core";
 import type { DurableObjectNamespace } from "@cloudflare/workers-types";
 import { Placement, StreamsyObject, router } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";

@@ -11,9 +11,9 @@ import { Client } from "pg";
 import { BunHttpServer } from "@effect/platform-bun";
 import { PgClient } from "@effect/sql-pg";
 import { Batch, DurableState, MemoryStorage, StreamAddress, Streamsy } from "@streamsy/core";
-import { routes, Streams, StreamsReader } from "@streamsy/core/protocol";
-import { RemoteStreams } from "@streamsy/core/remote";
-import { Serve } from "@streamsy/serve";
+import { RemoteStreams, Http } from "@streamsy/http";
+import { routes } from "@streamsy/http/adapter";
+import { Streams, StreamsReader } from "@streamsy/core/protocol";
 import { BunStorage } from "@streamsy/storage/bun";
 import {
   Array,
@@ -426,7 +426,7 @@ integration("HTTP redelivery of a commit that Postgres sends again", () => {
       ).after;
 
     const server = ManagedRuntime.make(
-      Serve.layer(routes()).pipe(
+      Http.serve(routes()).pipe(
         Layer.provideMerge(MemoryStorage.layerProtocol()),
         Layer.provideMerge(BunHttpServer.layer({ port: 0, hostname: "127.0.0.1" })),
       ),

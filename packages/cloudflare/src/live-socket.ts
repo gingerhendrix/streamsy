@@ -13,7 +13,7 @@ import {
   securityHeaders,
   streamPath,
   upgradeRequired,
-} from "@streamsy/core/http";
+} from "@streamsy/http/adapter";
 
 /**
  * Live reads over hibernatable WebSockets, a Streamsy extension to Durable

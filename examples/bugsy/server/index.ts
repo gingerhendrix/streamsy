@@ -1,8 +1,8 @@
 import { BunRuntime, BunServices } from "@effect/platform-bun";
 import { MysqlClient } from "@effect/sql-mysql2";
 import { PgClient } from "@effect/sql-pg";
-import { Serve } from "@streamsy/serve";
-import { listener } from "@streamsy/serve/bun";
+import { Http } from "@streamsy/http";
+import { listener } from "@streamsy/http/bun";
 import { Effect, FileSystem, Layer, Path } from "effect";
 import { app } from "./app.ts";
 import { ServerConfig, storageChoice, type StorageChoice } from "./config.ts";
@@ -29,11 +29,11 @@ const Server = Layer.unwrap(
     const config = yield* ServerConfig;
     const host = applicationLayer(yield* storage(yield* storageChoice(config)), config.workspaces);
 
-    return Serve.layer(app(config.workspaces)).pipe(
+    return Http.serve(app(config.workspaces)).pipe(
       Layer.provide(host),
       Layer.provideMerge(listener({ port: config.port })),
     );
   }),
 ).pipe(Layer.provide(BunServices.layer));
 
-BunRuntime.runMain(Layer.launch(Server), { teardown: Serve.teardown });
+BunRuntime.runMain(Layer.launch(Server), { teardown: Http.teardown });

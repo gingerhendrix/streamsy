@@ -31,7 +31,7 @@ import {
   testHost,
   type TestHost,
   type TestHostOptions,
-} from "../../serve/test/support/scoped-host.ts";
+} from "../../http/test/support/scoped-host.ts";
 import { SqlClient, SqlError } from "effect/sql";
 import { BunStorage } from "@streamsy/storage/bun";
 import { makeBoundaryTestProbe, sharedSqlClientLayer } from "../src/boundary.ts";

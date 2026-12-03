@@ -15,7 +15,7 @@
     "@effect/platform-bun": "4.2.0",
     "@streamsy/core": "workspace:*",
     "@streamsy/durable-response-contract": "workspace:*",
-    "@streamsy/serve": "workspace:*",
+    "@streamsy/http": "workspace:*",
     "@streamsy/storage": "workspace:*",
     "effect": "4.2.0"
   },

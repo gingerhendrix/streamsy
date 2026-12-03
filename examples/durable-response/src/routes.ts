@@ -1,5 +1,5 @@
 import { ChatRequest, Id, responsePath, StopRequest } from "@streamsy/durable-response-contract";
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
 import { Effect, Layer, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { Generations } from "./generations.ts";
@@ -84,5 +84,5 @@ export const routes = Layer.mergeAll(
   stop,
   probe,
   debug,
-  Serve.mount(Responses, "/responses/:id"),
+  Http.mount(Responses, "/responses/:id"),
 );

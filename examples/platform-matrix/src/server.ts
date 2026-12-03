@@ -1,8 +1,8 @@
 /**
  * The server Layer shared by the runtime entries: the app routes under
- * `Serve.layer`, which drains live reads before the listener closes.
+ * `Http.serve`, which drains live reads before the listener closes.
  */
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
 import { Config, Effect, Layer } from "effect";
 import type { HttpServer } from "effect/http";
 import * as App from "./app.ts";
@@ -17,6 +17,6 @@ export const layer = <E>(
 ) =>
   Layer.unwrap(
     Effect.map(PortConfig, (port) =>
-      Serve.layer(App.routes(options)).pipe(Layer.provide(listener(port))),
+      Http.serve(App.routes(options)).pipe(Layer.provide(listener(port))),
     ),
   );

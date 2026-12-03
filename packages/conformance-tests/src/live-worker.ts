@@ -7,7 +7,8 @@ import type {
 } from "@cloudflare/workers-types";
 import { Effect, Layer, Option } from "effect";
 import { HttpRouter, HttpServerRequest } from "effect/http";
-import { Http, StorageOwner, StreamId, Streamsy } from "@streamsy/core";
+import { Http } from "@streamsy/http";
+import { StorageOwner, StreamId, Streamsy } from "@streamsy/core";
 import { ownerParts } from "@streamsy/core/internal";
 import {
   Placement,

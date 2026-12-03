@@ -7,9 +7,9 @@ import type {
 } from "@cloudflare/workers-types";
 import { Context, Effect, Layer } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
-import { Http, Streamsy } from "@streamsy/core";
+import { Http } from "@streamsy/http";
+import { Streamsy } from "@streamsy/core";
 import { CheckpointStore, ProjectionWakeup } from "@streamsy/projection";
-import { Serve } from "@streamsy/serve";
 import { ObjectLink, Placement, rule, StreamsyObject } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import { Files, filesFrontier, UserFrontier } from "./frontier-streams.ts";
@@ -124,7 +124,7 @@ export class UserObject extends StreamsyObject.make<
   app: Layer.mergeAll(
     // Only object stubs reach this mount: the Worker below does not route `/__wake`.
     frontierLink.routes,
-    Serve.mount(UserFrontier, "/users/:user/wake"),
+    Http.mount(UserFrontier, "/users/:user/wake"),
     createWake,
   ),
   layer: userLayer,

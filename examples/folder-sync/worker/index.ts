@@ -1,6 +1,6 @@
 /* oxlint-disable effecttsgo/async-function -- Native Workers fetch transport boundary. */
 import { Option, Schema } from "effect";
-import { Http } from "@streamsy/core";
+import { Http } from "@streamsy/http";
 import { bearerMatches } from "../server/auth.ts";
 import { FolderId } from "../server/domain.ts";
 import { FolderKey } from "../server/streams.ts";

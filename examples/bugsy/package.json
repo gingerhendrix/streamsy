@@ -20,8 +20,8 @@
     "@effect/sql-pg": "4.2.0",
     "@effect/sql-sqlite-bun": "4.2.0",
     "@streamsy/core": "workspace:*",
+    "@streamsy/http": "workspace:*",
     "@streamsy/projection": "workspace:*",
-    "@streamsy/serve": "workspace:*",
     "@streamsy/storage": "workspace:*",
     "effect": "4.2.0",
     "typescript": "catalog:"

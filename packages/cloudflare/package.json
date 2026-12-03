@@ -31,18 +31,18 @@
     "access": "public"
   },
   "scripts": {
-    "build": "tsdown src/index.ts src/host.ts --format esm --dts --out-dir dist --clean --deps.never-bundle effect --deps.never-bundle @streamsy/core --deps.never-bundle cloudflare:workers --deps.never-bundle @cloudflare/workers-types",
+    "build": "tsdown src/index.ts src/host.ts --format esm --dts --out-dir dist --clean --deps.never-bundle effect --deps.never-bundle @streamsy/core --deps.never-bundle @streamsy/http --deps.never-bundle cloudflare:workers --deps.never-bundle @cloudflare/workers-types",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.cloudflare.json --noEmit",
     "test:unit": "bun --bun vitest run --dir test"
   },
   "dependencies": {
-    "@streamsy/core": "workspace:^"
+    "@streamsy/core": "workspace:^",
+    "@streamsy/http": "workspace:^"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "4.20251228.0",
     "@effect/platform-bun": "4.2.0",
     "@effect/vitest": "catalog:",
-    "@streamsy/serve": "workspace:*",
     "@streamsy/storage": "workspace:*",
     "@types/bun": "^1.4.3",
     "effect": "4.2.0",

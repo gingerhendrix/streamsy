@@ -1,6 +1,6 @@
 import { BunRuntime } from "@effect/platform-bun";
-import { Serve } from "@streamsy/serve";
-import { listener } from "@streamsy/serve/bun";
+import { Http } from "@streamsy/http";
+import { listener } from "@streamsy/http/bun";
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { DemoConfig } from "./config.ts";
@@ -17,9 +17,9 @@ const pollerLayer = Layer.unwrap(
 
 const listenerLayer = Layer.unwrap(Effect.map(DemoConfig, ({ port }) => listener({ port })));
 
-const serverLayer = Serve.layer(app).pipe(
+const serverLayer = Http.serve(app).pipe(
   Layer.provide(pollerLayer.pipe(Layer.provideMerge(demoHostLayer))),
   Layer.provide(listenerLayer),
 );
 
-BunRuntime.runMain(Layer.launch(serverLayer), { teardown: Serve.teardown });
+BunRuntime.runMain(Layer.launch(serverLayer), { teardown: Http.teardown });

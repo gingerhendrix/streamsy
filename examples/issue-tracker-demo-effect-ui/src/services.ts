@@ -1,4 +1,4 @@
-import { RemoteStreams } from "@streamsy/core/remote";
+import { RemoteStreams } from "@streamsy/http";
 import { Context, Effect, Layer } from "effect";
 import { workspaceStreams } from "./workspace-views.ts";
 

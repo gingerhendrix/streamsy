@@ -26,13 +26,14 @@
     "access": "public"
   },
   "scripts": {
-    "build": "tsdown src/cloudflare.ts --format esm --dts --out-dir dist --clean --deps.never-bundle effect --deps.never-bundle @streamsy/core --deps.never-bundle @streamsy/cloudflare --deps.never-bundle alchemy --deps.never-bundle @alchemy.run/cloudflare",
+    "build": "tsdown src/cloudflare.ts --format esm --dts --out-dir dist --clean --deps.never-bundle effect --deps.never-bundle @streamsy/core --deps.never-bundle @streamsy/http --deps.never-bundle @streamsy/cloudflare --deps.never-bundle alchemy --deps.never-bundle @alchemy.run/cloudflare",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.cloudflare.json --noEmit",
     "test:unit": "bun --bun vitest run --dir test"
   },
   "dependencies": {
     "@streamsy/cloudflare": "workspace:^",
-    "@streamsy/core": "workspace:^"
+    "@streamsy/core": "workspace:^",
+    "@streamsy/http": "workspace:^"
   },
   "devDependencies": {
     "@alchemy.run/cloudflare": "2.0.0-beta.87",

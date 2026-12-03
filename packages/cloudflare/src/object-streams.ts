@@ -2,8 +2,8 @@ import type { DurableObjectNamespace } from "@cloudflare/workers-types";
 import { Array, Effect, Layer, Predicate } from "effect";
 import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http";
 import type { Streamsy } from "@streamsy/core";
-import { streamPath as protocolPath } from "@streamsy/core/http";
-import { RemoteStreams } from "@streamsy/core/remote";
+import { RemoteStreams } from "@streamsy/http";
+import { streamPath as protocolPath } from "@streamsy/http/adapter";
 import type { Placement } from "./placement.ts";
 import { resolvePlacement } from "./router.ts";
 

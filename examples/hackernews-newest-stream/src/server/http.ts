@@ -1,4 +1,4 @@
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
 import { Effect, Layer } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { streamPath } from "./config.ts";
@@ -12,7 +12,7 @@ const currentStats = Effect.gen(function* () {
   return yield* poller.stats;
 });
 
-export const stateRoute = Serve.mount(HackerNewsStories, streamPath);
+export const stateRoute = Http.mount(HackerNewsStories, streamPath);
 
 /** The page and State route share an origin, so no CORS middleware is needed. */
 export const app = Layer.mergeAll(

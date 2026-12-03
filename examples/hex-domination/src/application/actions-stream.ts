@@ -10,7 +10,7 @@ import { Schema } from "effect";
  * — the durable action-stream offset is the only position state — and a stalled
  * connection cannot silently outlive the game it belongs to.
  *
- * Framing follows Streamsy core's SSE conventions (`packages/core/src/http/
+ * Framing follows Streamsy core's SSE conventions (`packages/http/src/protocol/
  * sse-event-encoder.ts`): a `data` event carries a JSON array split one element
  * per `data:` line, and a `control` event carries this resource's cursor. The
  * control payload is the demo's own — `nextOffset`/`upToDate`/`closed` name what

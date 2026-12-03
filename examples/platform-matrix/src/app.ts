@@ -7,8 +7,8 @@
  * `GET /healthz` names the runtime and lists the mounted backends, and each
  * backend that is not mounted with the reason.
  */
-import { Http } from "@streamsy/core";
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
+import * as HttpAdapter from "@streamsy/http/adapter";
 import { Array, Effect, Layer, Record } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as Backends from "./backends.ts";
@@ -22,7 +22,7 @@ type WebHandler = (request: Request) => Promise<Response>;
  */
 const mount = (backend: Backends.Mounted) =>
   Effect.gen(function* () {
-    const signal = yield* Http.ShutdownSignal;
+    const signal = yield* HttpAdapter.ShutdownSignal;
     const storage = yield* Layer.build(backend.layer);
 
     const web = yield* Effect.acquireRelease(
@@ -30,7 +30,7 @@ const mount = (backend: Backends.Mounted) =>
         HttpRouter.toWebHandler(
           Http.routes(Backends.streams, { prefix: `/${backend.name}`, access: "full" }).pipe(
             Layer.provideMerge(Layer.succeedContext(storage)),
-            Layer.provideMerge(Layer.succeed(Http.ShutdownSignal, signal)),
+            Layer.provideMerge(Layer.succeed(HttpAdapter.ShutdownSignal, signal)),
           ),
           { disableLogger: true },
         ),
@@ -73,7 +73,7 @@ export interface Options {
   readonly drivers: Backends.Drivers;
 }
 
-/** The app routes. Provide `Http.ShutdownSignal`; `Serve.layer` does. */
+/** The app routes. Provide `HttpAdapter.ShutdownSignal`; `Http.serve` does. */
 export const routes = (options: Options) =>
   Layer.unwrap(
     Effect.gen(function* () {
@@ -100,7 +100,7 @@ export const routes = (options: Options) =>
       });
 
       return Layer.mergeAll(
-        Serve.route("/healthz", Effect.succeed(health)),
+        Http.get("/healthz", Effect.succeed(health)),
         HttpRouter.add("*", "/*", dispatch),
       );
     }),

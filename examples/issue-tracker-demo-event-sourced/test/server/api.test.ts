@@ -1,6 +1,6 @@
 import { BunHttpServer } from "@effect/platform-bun";
 import { StorageFault } from "@streamsy/core";
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
 import { it } from "@effect/vitest";
 import { afterAll, describe, expect } from "vitest";
 import { Array, Effect, Exit, Layer, Schedule, Schema, Scope } from "effect";
@@ -25,7 +25,7 @@ const { handler, dispose } = HttpRouter.toWebHandler(
   Layer.mergeAll(
     ApiLive,
     ApiNotFoundLive,
-    Serve.mount(Workspaces, "/streams/workspace/:workspaceId"),
+    Http.mount(Workspaces, "/streams/workspace/:workspaceId"),
   ).pipe(
     Layer.provide(host),
     Layer.provide(BunHttpServer.layerHttpServices),

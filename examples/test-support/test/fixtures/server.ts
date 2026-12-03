@@ -1,6 +1,6 @@
 import { BunRuntime } from "@effect/platform-bun";
-import { Serve } from "@streamsy/serve";
-import { listener } from "@streamsy/serve/bun";
+import { Http } from "@streamsy/http";
+import { listener } from "@streamsy/http/bun";
 import { Config, Console, Effect, Layer } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 
@@ -17,7 +17,7 @@ const Server = Layer.unwrap(
         ? Layer.effectDiscard(Effect.addFinalizer(() => Console.error("fixture wrote to stderr")))
         : Layer.empty;
 
-    return Serve.layer(routes, { disableLogger: true }).pipe(
+    return Http.serve(routes, { disableLogger: true }).pipe(
       Layer.provide(onStop),
       Layer.provide(listener({ port })),
     );
@@ -28,7 +28,4 @@ const Server = Layer.unwrap(
 // oxlint-disable-next-line effecttsgo/process-env
 const mode = process.env["FIXTURE_MODE"];
 
-BunRuntime.runMain(
-  Layer.launch(Server),
-  mode === "interrupted" ? {} : { teardown: Serve.teardown },
-);
+BunRuntime.runMain(Layer.launch(Server), mode === "interrupted" ? {} : { teardown: Http.teardown });

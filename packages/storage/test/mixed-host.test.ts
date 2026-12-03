@@ -1,7 +1,8 @@
 /* oxlint-disable effecttsgo/async-function, effecttsgo/global-fetch -- This is the real Bun/Web host boundary. */
 import { expect, test } from "vitest";
 import { Layer, Schema } from "effect";
-import { Http, MemoryStorage, Streamsy } from "@streamsy/core";
+import { Http } from "@streamsy/http";
+import { MemoryStorage, Streamsy } from "@streamsy/core";
 import { BunStorage } from "@streamsy/storage/bun";
 import { HttpRouter } from "effect/http";
 

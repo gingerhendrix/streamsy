@@ -6,7 +6,7 @@ import type {
   Response as WorkerResponse,
 } from "@cloudflare/workers-types";
 import { Layer, Schema } from "effect";
-import { Http } from "@streamsy/core";
+import { Http } from "@streamsy/http";
 import { CheckpointStore, Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
 import { StreamsyObject } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";

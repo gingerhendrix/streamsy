@@ -16,7 +16,7 @@
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
-    "@streamsy/serve": "workspace:*",
+    "@streamsy/http": "workspace:*",
     "@types/bun": "^1.4.3",
     "typescript": "catalog:",
     "vitest": "catalog:"
