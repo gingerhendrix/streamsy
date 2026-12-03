@@ -1,7 +1,18 @@
 /* oxlint-disable anti-slop-effect/no-service-constructor-imports -- The suite constructs its isolated engine or test scheduler. */
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each test is an entry point with its own in-memory host. */
 import { expect, it } from "@effect/vitest";
-import { Array, Context, Effect, Layer, Option, Schedule, Schema } from "effect";
+import {
+  Array,
+  Cause,
+  Context,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Record,
+  Schedule,
+  Schema,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { SqlClient } from "effect/sql";
 import {
@@ -52,6 +63,15 @@ class Mirror extends Streamsy.state<Mirror>()(
   "view-api/mirror/:minimum/g/:generation",
   {
     params: Results.paramCodecs,
+    collections: { row: { schema: Item, key: "id" } },
+  },
+) {}
+
+class RoutedMirror extends Streamsy.state<RoutedMirror>()(
+  "ViewsTest/ApiRoutedMirror",
+  "view-api/routed/:minimum/g/:generation/:bucket",
+  {
+    params: { ...Results.paramCodecs, bucket: Schema.String },
     collections: { row: { schema: Item, key: "id" } },
   },
 ) {}
@@ -180,7 +200,7 @@ const resultRows = (params: { readonly minimum: number; readonly generation: num
 
 export function registerApi(fixture: Fixture) {
   const host = Projection.Registry.layer.pipe(
-    Layer.provideMerge(circuitHost(fixture, Streamsy.group(Source, Results, Mirror))),
+    Layer.provideMerge(circuitHost(fixture, Streamsy.group(Source, Results, Mirror, RoutedMirror))),
   );
 
   it.effect("resolves missing function arguments and binds decoded parameters per namespace", () =>
@@ -343,6 +363,75 @@ export function registerApi(fixture: Fixture) {
         expect((yield* mirror.at({ ...params, generation: 1 }).head()).offset).toBe(tail);
         expect(yield* Projection.saved(declaration.at(params))).toEqual(checkpoint);
       }).pipe(Effect.provide(host)),
+  );
+
+  it.effect("View.saved reads each output of a circuitOutputs binding and skips routed ones", () =>
+    Effect.gen(function* () {
+      yield* seed;
+
+      const binding = View.circuitOutputs({
+        id: "api-saved-outputs",
+        params: Source.paramCodecs,
+        outputs: {
+          selected: Projection.perGeneration(Results, "generation"),
+          original: Projection.perGeneration(Mirror, "generation"),
+          routed: Projection.perGeneration(RoutedMirror, "generation", { routeBy: ["bucket"] }),
+        },
+        views: ({ minimum }) => ({
+          selected: { row: buildResult("label", 1)(minimum) },
+          original: { row: items },
+          routed: { row: View.routed(items, { by: (row) => ({ bucket: row.id }) }) },
+        }),
+      }).at(bindings[0]!);
+
+      expect(yield* View.saved(binding)).toEqual({
+        rows: { selected: { row: [] }, original: { row: [] } },
+      });
+
+      yield* Projection.run(binding);
+      const { rows } = yield* View.saved(binding);
+
+      expect(new Set(Record.keys(rows))).toEqual(new Set(["original", "selected"]));
+      // Encoded row-key order, as View.live orders rows: a string key encodes as
+      // `s<length>:<key>`, so "s12:missing-leaf" sorts before "s7:present".
+      expect(rows.selected.row).toEqual([
+        { id: "missing-leaf", label: "no label" },
+        { id: "missing-alias", label: "no alias" },
+        { id: "present", label: "original", original: "original" },
+      ]);
+      expect(Array.map(rows.original.row, (row) => row.id)).toEqual([
+        "missing-leaf",
+        "missing-alias",
+        "hidden",
+        "present",
+      ]);
+      expect(rows.original.row[0]).toEqual({ id: "missing-leaf", value: { score: 2 } });
+
+      const routed = yield* RoutedMirror;
+      expect(
+        (yield* routed.at({ ...bindings[0]!, generation: 1, bucket: "present" }).collect()).items,
+      ).toHaveLength(1);
+    }).pipe(Effect.provide(host)),
+  );
+
+  it.effect("View.saved rejects a View.circuit with a routed output as a defect", () =>
+    Effect.gen(function* () {
+      const binding = View.circuit({
+        id: "api-saved-routed",
+        params: Source.paramCodecs,
+        output: Projection.perGeneration(RoutedMirror, "generation", { routeBy: ["bucket"] }),
+        views: { row: View.routed(items, { by: (row) => ({ bucket: row.id }) }) },
+      }).at(bindings[0]!);
+
+      // @ts-expect-error View.saved does not read a routed output
+      const exit = yield* View.saved(binding).pipe(Effect.exit);
+      const defect = Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined;
+      expect(defect).toBeInstanceOf(PlanCheckFailed);
+      expect(defect).toMatchObject({
+        issues: [{ code: "routed-output-read", output: "output", path: "output" }],
+      });
+      expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true);
+    }).pipe(Effect.provide(host)),
   );
 
   it.live(

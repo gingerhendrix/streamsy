@@ -225,6 +225,10 @@ const checkRecompute = (
     return result.rows;
   });
 
+/** Saved rows by their State key, to compare with materialized rows. */
+const keyed = <Row extends object>(rows: ReadonlyArray<Row>, key: keyof Row) =>
+  new Map(Array.map(rows, (row) => [String(row[key]), row] as const));
+
 const downstream = (sourceGeneration: number, generation: number) =>
   View.circuit({
     id: "downstream",
@@ -382,6 +386,65 @@ export function registerLifecycle(fixture: Fixture) {
 
       for (const name of Record.keys(Results.collections))
         expect(yield* resultRows(second, name)).toEqual(recomputed[name]);
+    }).pipe(Effect.provide(host)),
+  );
+
+  it.live("View.saved reads the rows of the binding's generation, in row-key order", () =>
+    Effect.gen(function* () {
+      yield* migrateViews;
+      yield* migrateReader;
+      const binding = circuit().at(params);
+
+      expect(yield* View.saved(binding)).toEqual({
+        rows: { goldOrder: [], customerTotals: [], topOrder: [], lineage: [] },
+      });
+
+      yield* seed;
+      const input = yield* Shop;
+      const small = { ...order, orderId: "o2", total: 1 };
+      const large = { ...order, orderId: "o10", total: 30 };
+
+      yield* input
+        .at(params)
+        .append(
+          DurableState.changes(Shop, [
+            DurableState.upsert("order", small),
+            DurableState.upsert("order", large),
+          ]),
+        );
+      yield* Projection.run(binding);
+
+      const firstRows = (yield* View.saved(binding)).rows;
+      const recomputed = yield* checkRecompute(first, [order, small, large], views);
+      expect(keyed(firstRows.goldOrder, "orderId")).toEqual(recomputed.goldOrder);
+      expect(keyed(firstRows.customerTotals, "customerId")).toEqual(recomputed.customerTotals);
+      expect(keyed(firstRows.topOrder, "orderId")).toEqual(recomputed.topOrder);
+      expect(keyed(firstRows.lineage, "id")).toEqual(recomputed.lineage);
+      // Encoded row-key order, as View.live orders rows: "s2:o2" sorts before "s3:o10".
+      expect(Array.map(firstRows.goldOrder, (row) => row.orderId)).toEqual(["o1", "o2", "o10"]);
+
+      const rebuilt = circuit(2, true).at(params);
+      yield* Projection.run(rebuilt);
+      const secondRows = (yield* View.saved(rebuilt)).rows;
+      expect(Array.map(secondRows.goldOrder, (row) => row.orderId)).toEqual(["o1", "o10"]);
+      expect(keyed(secondRows.goldOrder, "orderId")).toEqual(
+        (yield* checkRecompute(second, [order, small, large], changedViews)).goldOrder,
+      );
+      expect((yield* View.saved(binding)).rows).toEqual(firstRows);
+    }).pipe(Effect.provide(host)),
+  );
+
+  it.live("View.saved fails for a retired generation", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const declaration = circuit(2, true);
+      yield* Projection.run(declaration.at(params));
+      yield* Projection.retire(declaration, params, { generation: 1 });
+
+      expect(yield* View.saved(circuit().at(params)).pipe(Effect.flip)).toMatchObject({
+        reason: { _tag: "RetiredGeneration" },
+      });
+      expect((yield* View.saved(declaration.at(params))).rows.goldOrder).toHaveLength(1);
     }).pipe(Effect.provide(host)),
   );
 

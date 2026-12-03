@@ -31,6 +31,7 @@ export const PlanIssueCode = Schema.Literals([
   "frontier-collection-target",
   "no-output",
   "routed-view-mismatch",
+  "routed-output-read",
   "invalid-option",
   "unknown-collection",
 ]);

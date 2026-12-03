@@ -33,6 +33,8 @@ export const smoke = Effect.gen(function* () {
 
 Because `ShopViews` is wrapped with `Projection.perGeneration`, generation `2` writes to `shop/main/views/g/2` while generation `1` (`shop/main/views/g/1`) stays untouched. Rows filtered out by the new plan simply never appear in generation `2`.
 
+`View.saved(rebuilt.at(params))` reads the rows of generation `2`, and `View.saved(initial)` still reads generation `1`. Each binding carries its own generation. See [Read the saved rows](/docs/views/declare-and-run#read-the-saved-rows).
+
 On startup, `Projection.attach` and `ProjectionWakeup.attach` inspect the checkpoint inventory for the circuit `id` (or use a custom `bindings` Effect you supply) and automatically queue bindings that have a live checkpoint at an older generation but none at the new generation—plus `{}` for parameterless circuits. See [Choose the binding inventory](/docs/projections/rebuild#choose-the-binding-inventory).
 
 Before queuing startup replay, the runner creates fixed wrapped output streams; routed streams are created on demand during units. Keep readers and output `StateTable` bindings pinned to generation `1` until replay finishes—see [Check replay progress](/docs/projections/rebuild#check-replay-progress).
