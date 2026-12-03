@@ -57,7 +57,7 @@ An invalid `baseUrl` fails the Layer build with `TransportFault` (`reason: "conf
 
 Set `live: "sse"` on either `RemoteStreams.layer` or `RemoteStreams.layerProtocol` to use Server-Sent Events for `readNext` and the live phase of `follow`. Catch-up pages continue to use normal HTTP `GET` requests, and the server must allow `GET` with `live=sse` plus `HEAD` to resolve the stream's content type.
 
-The client reuses an open SSE connection across sequential reads at the same offset and reconnects automatically when the server closes a stream after its deadline. Idle connections close after 30 seconds, and all open connections close when the Layer scope ends ([`RemoteStreams.Options`](/docs/reference/core/remote-streams#remotestreamsoptions)).
+The client reuses an open SSE connection across sequential reads at the same offset and reconnects automatically when the server closes a stream after its deadline. Idle connections close after 30 seconds, and all open connections close when the Layer scope ends ([`RemoteStreams.Options`](/docs/reference/http/remote-streams#remotestreamsoptions)).
 
 ## Capabilities
 
@@ -75,7 +75,7 @@ The remote server's `Http.routes` `access` setting must allow the HTTP methods y
 | `append`, `close`                | `POST`          | `append` or `full`       |
 | `create`, `fork`, `remove`       | `PUT`, `DELETE` | `full`                   |
 
-Disallowed methods return 405 and fail the Effect call. Catch-up page sizes and long-poll timeouts are controlled by the server, and HTTP responses map back to the same typed rejections and faults as local storage. Consult the [HTTP wire protocol](/docs/reference/core/http#wire-protocol) for server status codes and [`RemoteStreams`](/docs/reference/core/remote-streams) for client-side validation rules.
+Disallowed methods return 405 and fail the Effect call. Catch-up page sizes and long-poll timeouts are controlled by the server, and HTTP responses map back to the same typed rejections and faults as local storage. Consult the [HTTP wire protocol](/docs/reference/http/protocol#wire-protocol) for server status codes and [`RemoteStreams`](/docs/reference/http/remote-streams) for client-side validation rules.
 
 ## Projections
 
@@ -105,4 +105,4 @@ Both options use the server's [CORS configuration](/docs/servers/protocol#browse
 - [Expose the stream protocol](/docs/servers/protocol): Configure `Http.routes`, per-stream access, auth middleware, and CORS on the server.
 - [Browser sync](/docs/sync): Choose between TanStack DB, `View.live`, and `@streamsy/sync` for browser clients.
 - [Connect Durable Objects](/docs/servers/cloudflare/objects): Use zero-network object links between Cloudflare Durable Objects.
-- [`RemoteStreams` reference](/docs/reference/core/remote-streams): Full signatures and error rules for `layer` and `layerProtocol`.
+- [`RemoteStreams` reference](/docs/reference/http/remote-streams): Full signatures and error rules for `layer` and `layerProtocol`.

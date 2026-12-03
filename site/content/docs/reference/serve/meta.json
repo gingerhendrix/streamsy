@@ -1,4 +1,0 @@
-{
-  "title": "@streamsy/http, cloudflare and alchemy",
-  "pages": ["serve", "serve-errors", "contract", "bun", "node", "deno", "cloudflare", "alchemy"]
-}

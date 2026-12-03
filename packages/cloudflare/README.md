@@ -11,7 +11,7 @@ bun add @streamsy/cloudflare @streamsy/core effect
 ## Documentation
 
 - [Cloudflare guide](https://streamsy.dev/docs/servers/cloudflare)
-- [API reference](https://streamsy.dev/docs/reference/serve/cloudflare)
+- [API reference](https://streamsy.dev/docs/reference/cloudflare)
 - [Streamsy docs](https://streamsy.dev)
 
 ## License

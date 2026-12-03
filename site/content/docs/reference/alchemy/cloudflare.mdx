@@ -57,7 +57,7 @@ same<typeof router, typeof Alchemy.router>(true);
 
 `Alchemy.router` returns an Effect that forwards the current HTTP request to the object that placement names, and succeeds with the response of the object. Authenticate the caller before you run this Effect.
 
-`objects` is an Alchemy namespace binding. `prefix` defaults to `/`, and `placement` defaults to `Placement.byStream()`. The rules for the prefix, reserved paths, and placement failures are those of [`Cloudflare.router`](/docs/reference/serve/cloudflare#cloudflarerouter). The object gets the request unchanged. When the stub fails with `HttpServerError`, the Effect fails with the same error.
+`objects` is an Alchemy namespace binding. `prefix` defaults to `/`, and `placement` defaults to `Placement.byStream()`. The rules for the prefix, reserved paths, and placement failures are those of [`Cloudflare.router`](/docs/reference/cloudflare#cloudflarerouter). The object gets the request unchanged. When the stub fails with `HttpServerError`, the Effect fails with the same error.
 
 ### `Alchemy.objectFetch`
 
@@ -144,7 +144,7 @@ same<typeof objectHandlers, typeof Alchemy.objectHandlers>(true);
 | `wakeups` | More wakeups. They run after stream expiry                                                     |
 | `links`   | The clients of streams on other objects, as an array                                           |
 
-The rules for acquisition, reconciliation, and link clashes are those of [`StreamsyObject`](/docs/reference/serve/cloudflare#cloudflarestreamsyobject). When the acquisition fails, the host closes its scope, `fetch` answers 503 with `Retry-After: 1`, and the next call acquires again. When the acquisition fails during an alarm, `alarm` dies, so the platform retries the alarm.
+The rules for acquisition, reconciliation, and link clashes are those of [`StreamsyObject`](/docs/reference/cloudflare#cloudflarestreamsyobject). When the acquisition fails, the host closes its scope, `fetch` answers 503 with `Retry-After: 1`, and the next call acquires again. When the acquisition fails during an alarm, `alarm` dies, so the platform retries the alarm.
 
 ### `Alchemy.ObjectHandlers`
 
@@ -181,4 +181,4 @@ same<ObjectHandlers, Alchemy.ObjectHandlers>(true);
 
 ## Cloudflare exports
 
-`@streamsy/alchemy/cloudflare` exports only the handlers above. Import `Placement`, `rule`, `Wakeup`, `Wakeups`, `AlarmSlot`, `ObjectStreams`, `ObjectLink` and their types from [`@streamsy/cloudflare`](/docs/reference/serve/cloudflare).
+`@streamsy/alchemy/cloudflare` exports only the handlers above. Import `Placement`, `rule`, `Wakeup`, `Wakeups`, `AlarmSlot`, `ObjectStreams`, `ObjectLink` and their types from [`@streamsy/cloudflare`](/docs/reference/cloudflare).

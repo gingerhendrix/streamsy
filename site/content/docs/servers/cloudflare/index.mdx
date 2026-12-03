@@ -130,14 +130,14 @@ Unauthorized requests return 401 without waking any object. When forwarding Serv
 
 A Durable Object acquires its storage Layer lazily on first access and keeps it until the platform evicts the object:
 
-| Event                                                                               | Behavior                                                                                                           |
-| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| First access                                                                        | Builds `layer`, reconciles alarm deadlines, and compiles the HTTP handler once                                     |
-| Acquisition fails                                                                   | Returns 503 with `retry-after: 1` and retries on the next access                                                   |
-| `PUT`, `POST`, or `DELETE`                                                          | Reconciles the alarm after the request finishes, even if it fails                                                  |
-| Request calls [`Wakeups.touch`](/docs/reference/serve/cloudflare#cloudflarewakeups) | Reconciles the alarm when the request ends                                                                         |
-| Alarm fires                                                                         | Runs due wakeups, then reconciles the next deadline ([Schedule work with alarms](/docs/servers/cloudflare/alarms)) |
-| Unhandled defect in a handler                                                       | Returns 500 with security headers                                                                                  |
+| Event                                                                         | Behavior                                                                                                           |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| First access                                                                  | Builds `layer`, reconciles alarm deadlines, and compiles the HTTP handler once                                     |
+| Acquisition fails                                                             | Returns 503 with `retry-after: 1` and retries on the next access                                                   |
+| `PUT`, `POST`, or `DELETE`                                                    | Reconciles the alarm after the request finishes, even if it fails                                                  |
+| Request calls [`Wakeups.touch`](/docs/reference/cloudflare#cloudflarewakeups) | Reconciles the alarm when the request ends                                                                         |
+| Alarm fires                                                                   | Runs due wakeups, then reconciles the next deadline ([Schedule work with alarms](/docs/servers/cloudflare/alarms)) |
+| Unhandled defect in a handler                                                 | Returns 500 with security headers                                                                                  |
 
 Only the Cloudflare platform starts alarm turns, and the object removes expired streams automatically at their expiry deadlines ([Expiry](/docs/streams/create#expiry)).
 
@@ -191,7 +191,7 @@ export class Streams extends Cloudflare.DurableObject<Streams>()(
 
 `Host.objectHandlers` shares one storage acquisition across `fetch` and `alarm` and releases it when the instance scope closes. Unlike `StreamsyObject.make`, you must include `AlarmSlot.native(state.raw.storage)` from `@streamsy/cloudflare` in `layer` explicitly.
 
-In your Worker, `Host.router({ objects, prefix: "/streams", placement })` returns an `HttpEffect` so authentication can run before it in the same Effect. Run locally with `alchemy dev` and deploy with `alchemy deploy` ([`@streamsy/alchemy/cloudflare` reference](/docs/reference/serve/alchemy)).
+In your Worker, `Host.router({ objects, prefix: "/streams", placement })` returns an `HttpEffect` so authentication can run before it in the same Effect. Run locally with `alchemy dev` and deploy with `alchemy deploy` ([`@streamsy/alchemy/cloudflare` reference](/docs/reference/alchemy/cloudflare)).
 
 ## Remote clients
 

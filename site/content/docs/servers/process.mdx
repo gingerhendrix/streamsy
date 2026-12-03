@@ -145,7 +145,7 @@ Each runtime module exports `listener(options)`:
 | `idleTimeout`             | `0`         | Bun      | `0` prevents Bun from closing parked long polls       |
 | `server`                  | `{}`        | Node     | Options forwarded to `node:http` `createServer`       |
 
-The listener binds when its Layer builds and fails startup with `HttpServerError.ServeError` if the port is unavailable. Before routes attach and after they detach, the server responds with 503 and `Retry-After: 1`. See the [Bun](/docs/reference/serve/bun), [Node](/docs/reference/serve/node), and [Deno](/docs/reference/serve/deno) references for full types.
+The listener binds when its Layer builds and fails startup with `HttpServerError.ServeError` if the port is unavailable. Before routes attach and after they detach, the server responds with 503 and `Retry-After: 1`. See the [Bun](/docs/reference/http/bun), [Node](/docs/reference/http/node), and [Deno](/docs/reference/http/deno) references for full types.
 
 ## Background work
 

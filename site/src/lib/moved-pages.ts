@@ -36,8 +36,8 @@ export const movedPageEntries: ReadonlyArray<readonly [string, string]> = [
   ["user/durable-state", "streams/durable-state"],
   ["http", "servers"],
   ["http/fetch", "servers/remote"],
-  ["http/routes", "servers/protocol"],
-  ["http/serve", "servers/serve"],
+  ["http/routes", "servers/http"],
+  ["http/serve", "servers/http"],
   ["http/remote", "servers/remote"],
   ["hosting", "storage"],
   ["hosting/bun", "servers/process"],
@@ -67,6 +67,19 @@ export const movedPageEntries: ReadonlyArray<readonly [string, string]> = [
   ["streams/wake", "streams/frontier"],
   ["reference/core/wake", "reference/core/frontier"],
   ["projections/accepted", "projections/frontier"],
+  // 0.18.0 split @streamsy/serve into @streamsy/http, @streamsy/cloudflare and @streamsy/alchemy.
+  ["servers/protocol", "servers/http"],
+  ["servers/serve", "servers/http"],
+  ["reference/serve/serve", "reference/http/http"],
+  ["reference/serve/serve-errors", "reference/http/http"],
+  ["reference/serve/contract", "upgrading"],
+  ["reference/serve/bun", "reference/http/bun"],
+  ["reference/serve/node", "reference/http/node"],
+  ["reference/serve/deno", "reference/http/deno"],
+  ["reference/serve/cloudflare", "reference/cloudflare"],
+  ["reference/serve/alchemy", "reference/alchemy/cloudflare"],
+  ["reference/core/http", "reference/http/protocol"],
+  ["reference/core/remote-streams", "reference/http/remote-streams"],
 ];
 
 export const movedPages = uniqueMap("movedPages", movedPageEntries);
@@ -81,8 +94,10 @@ export const movedPages = uniqueMap("movedPages", movedPageEntries);
  * and that each value exists.
  */
 export const movedSectionEntries: ReadonlyArray<readonly [string, string]> = [
-  // http/serve
-  ["servers/serve#long-running-hosts", "servers/process#clean-shutdown"],
+  // http/serve, then servers/serve
+  ["servers/http#long-running-hosts", "servers/process#clean-shutdown"],
+  // servers/protocol and servers/serve merged into servers/http in 0.18.0
+  ["servers/http#browser-clients-and-cors", "servers/http#browsers-and-cors"],
   // http/remote
   ["servers/remote#limits", "servers/remote#projections"],
   // hosting
@@ -372,13 +387,13 @@ export const movedSectionEntries: ReadonlyArray<readonly [string, string]> = [
   // streams/ readability rewrite
   ["streams#pick-a-guide", "streams#next-steps"],
   ["streams#kinds-of-stream", "streams/declare#factories"],
-  ["streams/create#over-http", "reference/core/http#create-fork-and-remove"],
-  ["streams/read#over-http", "reference/core/http#read"],
-  ["streams/read#catch-up-reads", "reference/core/http#catch-up-reads"],
-  ["streams/read#long-poll", "reference/core/http#long-poll"],
-  ["streams/read#sse", "reference/core/http#sse"],
-  ["streams/read#status-codes", "reference/core/http#status-codes"],
-  ["streams/write#over-http", "reference/core/http#append"],
+  ["streams/create#over-http", "reference/http/protocol#create-fork-and-remove"],
+  ["streams/read#over-http", "reference/http/protocol#read"],
+  ["streams/read#catch-up-reads", "reference/http/protocol#catch-up-reads"],
+  ["streams/read#long-poll", "reference/http/protocol#long-poll"],
+  ["streams/read#sse", "reference/http/protocol#sse"],
+  ["streams/read#status-codes", "reference/http/protocol#status-codes"],
+  ["streams/write#over-http", "reference/http/protocol#append"],
   ["streams/durable-state#serve-and-project", "streams/durable-state#next-steps"],
   // servers/ and overview readability rewrite
   ["#where-next", "#next-steps"],

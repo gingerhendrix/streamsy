@@ -11,7 +11,7 @@ Import `Placement`, `ObjectLink`, `ObjectStreams`, `Wakeup` and `AlarmSlot` from
 ## Documentation
 
 - [Alchemy section of the Cloudflare guide](https://streamsy.dev/docs/servers/cloudflare#alchemy)
-- [API reference](https://streamsy.dev/docs/reference/serve/alchemy)
+- [API reference](https://streamsy.dev/docs/reference/alchemy/cloudflare)
 - [Streamsy docs](https://streamsy.dev)
 
 ## License

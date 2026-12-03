@@ -1,8 +1,0 @@
----
-title: Contract
-description: The contract protocol and @streamsy/serve/contract are deleted in 0.18. Put a version in the URL to tell clients that a route changed.
----
-
-The contract protocol is deleted. `@streamsy/serve/contract`, `@streamsy/http/contract`, `PublicErrorSchema`, the contract and version headers, the `contract` option and the five 409, 500 and 503 error classes have no replacement.
-
-`Http.mount`, [`Http.read`](/docs/reference/serve/serve#httpread) and [`Http.value`](/docs/reference/serve/serve#httpvalue) answer with the Durable Streams headers only. A read error answers as [`Http.routes`](/docs/reference/core/http#httproutes) answers it. To tell clients that a route's meaning changed, put a version or the projection generation in its URL. `Http.value` keeps its ETag, so a changed value still invalidates a cached one.

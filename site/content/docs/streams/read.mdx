@@ -220,7 +220,7 @@ Import these failure unions from `@streamsy/core`. Every failure carries a `_tag
 
 A `DecodeFault` fails the entire batch and stops the read, naming the stream and batch index in its `message` ([`DecodeFault`](/docs/reference/core/faults#decodefault)). Durable State readers skip well-formed changes to undeclared collections by default ([Read and fold rows](/docs/streams/durable-state#read-and-fold-rows)).
 
-Every `Http.routes` access level allows HTTP `GET` and `HEAD` reads ([Expose the stream protocol](/docs/servers/protocol)). For catch-up caching, long-poll cursors, SSE framing, and HTTP status codes, check [Read over HTTP](/docs/reference/core/http#read).
+Every `Http.routes` access level allows HTTP `GET` and `HEAD` reads ([Expose the stream protocol](/docs/servers/protocol)). For catch-up caching, long-poll cursors, SSE framing, and HTTP status codes, check [Read over HTTP](/docs/reference/http/protocol#read).
 
 ## Next steps
 

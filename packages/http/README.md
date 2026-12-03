@@ -11,7 +11,7 @@ Host authors use `@streamsy/http/adapter` for the raw protocol program, the stre
 ## Documentation
 
 - [Servers guide](https://streamsy.dev/docs/servers)
-- [API reference](https://streamsy.dev/docs/reference/core/http)
+- [API reference](https://streamsy.dev/docs/reference/http/protocol)
 - [Streamsy docs](https://streamsy.dev)
 
 ## License

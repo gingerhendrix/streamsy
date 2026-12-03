@@ -62,28 +62,26 @@ The guides show how to use Streamsy. The reference describes each public export 
 
 ## `@streamsy/http`
 
-| Page                                                  | Entry point                                     | Exports                                                                                                      |
-| ----------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| [Http](/docs/reference/core/http)                     | `@streamsy/http`, `@streamsy/http/adapter`      | `Http.routes` and the host exports: `app`, the raw `routes`, the live socket frames, and the shutdown signal |
-| [Http routes and server](/docs/reference/serve/serve) | `@streamsy/http`                                | `Http.mount`, `get`, `params`, `read`, `value`, `serve`, `teardown`, and their options                       |
-| [Http errors](/docs/reference/serve/serve-errors)     | `@streamsy/http`                                | `Http.InvalidParams`                                                                                         |
-| [RemoteStreams](/docs/reference/core/remote-streams)  | `@streamsy/http`                                | `RemoteStreams.layer`, `layerProtocol`, `Options`, and `TransportFault`                                      |
-| [Contract](/docs/reference/serve/contract)            | None. Deleted in 0.18                           | The contract protocol is deleted                                                                             |
-| [Bun](/docs/reference/serve/bun)                      | `@streamsy/http/bun`                            | The Bun listener, its options, and its defaults                                                              |
-| [Node](/docs/reference/serve/node)                    | `@streamsy/http/node`                           | The Node listener, its options, and its defaults                                                             |
-| [Deno](/docs/reference/serve/deno)                    | `@streamsy/http/deno`, `@streamsy/storage/deno` | The Deno listener, its options and defaults, and `nodeSqliteCompat`                                          |
+| Page                                                         | Entry point                                     | Exports                                                                                                      |
+| ------------------------------------------------------------ | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| [Http routes and server](/docs/reference/http/http)          | `@streamsy/http`                                | `Http.mount`, `get`, `params`, `read`, `value`, `serve`, `teardown`, their options, and `Http.InvalidParams` |
+| [Protocol routes and adapter](/docs/reference/http/protocol) | `@streamsy/http`, `@streamsy/http/adapter`      | `Http.routes` and the host exports: `app`, the raw `routes`, the live socket frames, and the shutdown signal |
+| [RemoteStreams](/docs/reference/http/remote-streams)         | `@streamsy/http`                                | `RemoteStreams.layer`, `layerProtocol`, `Options`, and `TransportFault`                                      |
+| [Bun](/docs/reference/http/bun)                              | `@streamsy/http/bun`                            | The Bun listener, its options, and its defaults                                                              |
+| [Node](/docs/reference/http/node)                            | `@streamsy/http/node`                           | The Node listener, its options, and its defaults                                                             |
+| [Deno](/docs/reference/http/deno)                            | `@streamsy/http/deno`, `@streamsy/storage/deno` | The Deno listener, its options and defaults, and `nodeSqliteCompat`                                          |
 
 ## `@streamsy/cloudflare`
 
-| Page                                           | Entry point            | Exports                                                                    |
-| ---------------------------------------------- | ---------------------- | -------------------------------------------------------------------------- |
-| [Cloudflare](/docs/reference/serve/cloudflare) | `@streamsy/cloudflare` | Worker routing, Durable Object hosts, placement, wakeups, and object links |
+| Page                                     | Entry point            | Exports                                                                    |
+| ---------------------------------------- | ---------------------- | -------------------------------------------------------------------------- |
+| [Cloudflare](/docs/reference/cloudflare) | `@streamsy/cloudflare` | Worker routing, Durable Object hosts, placement, wakeups, and object links |
 
 ## `@streamsy/alchemy`
 
-| Page                                     | Entry point                    | Exports                                        |
-| ---------------------------------------- | ------------------------------ | ---------------------------------------------- |
-| [Alchemy](/docs/reference/serve/alchemy) | `@streamsy/alchemy/cloudflare` | Effect routing, object transports and handlers |
+| Page                                          | Entry point                    | Exports                                        |
+| --------------------------------------------- | ------------------------------ | ---------------------------------------------- |
+| [Alchemy](/docs/reference/alchemy/cloudflare) | `@streamsy/alchemy/cloudflare` | Effect routing, object transports and handlers |
 
 ## `@streamsy/sync`
 

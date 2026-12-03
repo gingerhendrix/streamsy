@@ -157,14 +157,14 @@ export const BrowserApp = Layer.mergeAll(App, Cors);
 
 | Method    | Operation                                          | Wire reference                                                                          |
 | --------- | -------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `PUT`     | Create a stream, or fork with `Stream-Forked-From` | [Create, fork, and remove](/docs/reference/core/http#create-fork-and-remove)            |
-| `POST`    | Append items or close a stream                     | [Append](/docs/reference/core/http#append)                                              |
-| `GET`     | Catch-up read, `live=long-poll`, or `live=sse`     | [Read](/docs/reference/core/http#read)                                                  |
-| `HEAD`    | Stream tail offset and configuration               | [Read](/docs/reference/core/http#read)                                                  |
-| `DELETE`  | Remove a stream                                    | [Create, fork, and remove](/docs/reference/core/http#create-fork-and-remove)            |
+| `PUT`     | Create a stream, or fork with `Stream-Forked-From` | [Create, fork, and remove](/docs/reference/http/protocol#create-fork-and-remove)        |
+| `POST`    | Append items or close a stream                     | [Append](/docs/reference/http/protocol#append)                                          |
+| `GET`     | Catch-up read, `live=long-poll`, or `live=sse`     | [Read](/docs/reference/http/protocol#read)                                              |
+| `HEAD`    | Stream tail offset and configuration               | [Read](/docs/reference/http/protocol#read)                                              |
+| `DELETE`  | Remove a stream                                    | [Create, fork, and remove](/docs/reference/http/protocol#create-fork-and-remove)        |
 | `OPTIONS` | CORS preflight                                     | [PROTOCOL.md](https://github.com/durable-streams/durable-streams/blob/main/PROTOCOL.md) |
 
-Long polls return 204 with a cursor on timeout, and SSE responses close after `sseDeadlineMs` so clients reconnect from their last reported offset. For exact request headers, response headers, caching rules, and status codes, consult the [HTTP wire protocol reference](/docs/reference/core/http#wire-protocol).
+Long polls return 204 with a cursor on timeout, and SSE responses close after `sseDeadlineMs` so clients reconnect from their last reported offset. For exact request headers, response headers, caching rules, and status codes, consult the [HTTP wire protocol reference](/docs/reference/http/protocol#wire-protocol).
 
 ## Extensions
 
@@ -195,11 +195,11 @@ const web = HttpRouter.toWebHandler(App.pipe(HttpRouter.provideRequest(storage))
 
 `HttpRouter.provideRequest` builds `storage` once and supplies its services to every request. Call `web.dispose()` during shutdown to close storage cleanly.
 
-`toWebHandler` does not drain active live reads on shutdown, so prefer `Http.serve` for long-running process servers ([Run a process server](/docs/servers/process)). If you are building low-level protocol tools that operate directly on `StreamsReader` and `StreamsWriter` without typed stream classes, use `app` from `@streamsy/http/adapter` instead ([`HttpAdapter.app` reference](/docs/reference/core/http#httpadapterapp)).
+`toWebHandler` does not drain active live reads on shutdown, so prefer `Http.serve` for long-running process servers ([Run a process server](/docs/servers/process)). If you are building low-level protocol tools that operate directly on `StreamsReader` and `StreamsWriter` without typed stream classes, use `app` from `@streamsy/http/adapter` instead ([`HttpAdapter.app` reference](/docs/reference/http/protocol#httpadapterapp)).
 
 ## Next steps
 
 - [Serve application reads](/docs/servers/serve): Mount read-only feeds and computed values at application URLs.
 - [Connect to a remote server](/docs/servers/remote): Consume `Http.routes` from another Effect program using `RemoteStreams.layer`.
 - [Run a process server](/docs/servers/process): Run `Http.routes` on Bun, Node, or Deno with graceful shutdown draining.
-- [`Http` reference](/docs/reference/core/http): Complete options, `Http.app`, and wire-protocol status tables.
+- [`Http` reference](/docs/reference/http/protocol): Complete options, `Http.app`, and wire-protocol status tables.

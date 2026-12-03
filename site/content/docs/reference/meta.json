@@ -1,4 +1,15 @@
 {
   "title": "Reference",
-  "pages": ["index", "core", "projection", "views", "postgres-cdc", "storage", "serve", "sync"]
+  "pages": [
+    "index",
+    "core",
+    "projection",
+    "views",
+    "postgres-cdc",
+    "storage",
+    "http",
+    "cloudflare",
+    "alchemy",
+    "sync"
+  ]
 }

@@ -208,7 +208,7 @@ Because typed handles send the class's content type, a content-type `AppendConfl
 
 Caller bugs die as defects instead of typed failures: `InvalidAppendRequest` (empty items without `close: true`), `InvalidEpochSeq` (higher epoch with non-zero `producerSeq`), rejections ruled out by the options, and `RangeError` for an empty `Uint8Array`. Low-level `StreamsWriter` keeps every rejection typed ([`AppendError`](/docs/reference/core/errors#appenderror)).
 
-To accept `POST` appends over HTTP, expose the stream with `access: "append"` or `"full"` via [`Http.routes`](/docs/servers/protocol). For exact request headers, status codes, 409 disambiguation headers, and remote capability checks, check [Append over HTTP](/docs/reference/core/http#append).
+To accept `POST` appends over HTTP, expose the stream with `access: "append"` or `"full"` via [`Http.routes`](/docs/servers/protocol). For exact request headers, status codes, 409 disambiguation headers, and remote capability checks, check [Append over HTTP](/docs/reference/http/protocol#append).
 
 ## Next steps
 

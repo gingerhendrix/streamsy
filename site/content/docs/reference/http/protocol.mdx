@@ -1,5 +1,5 @@
 ---
-title: Http
+title: Protocol routes and adapter
 description: Reference for the Http namespace in @streamsy/http and the host exports in @streamsy/http/adapter. They serve the Durable Streams protocol over HTTP for a group of stream classes.
 ---
 
@@ -203,7 +203,7 @@ declare function checkReadOptions(options: Http.ReadOptions): void;
 same<typeof checkReadOptions, typeof HttpAdapter.checkReadOptions>(true);
 ```
 
-`checkReadOptions` throws a `RangeError` when `options.sseDeadlineMs` is set and is not a positive finite number. `app` and `routes` call it when they are built, and [`Http.read`](/docs/reference/serve/serve#httpread) calls it when its handler runs. [`Http.ReadOptions`](/docs/reference/serve/serve#httpreadoptions) is on the Http routes page. A host that builds its own read route can call it to fail at the same point.
+`checkReadOptions` throws a `RangeError` when `options.sseDeadlineMs` is set and is not a positive finite number. `app` and `routes` call it when they are built, and [`Http.read`](/docs/reference/http/http#httpread) calls it when its handler runs. [`Http.ReadOptions`](/docs/reference/http/http#httpreadoptions) is on the Http routes page. A host that builds its own read route can call it to fail at the same point.
 
 ### `HttpAdapter.streamPath`
 

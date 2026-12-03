@@ -1,20 +1,26 @@
 ---
 title: Http routes and server
-description: Reference for the route and server functions of the Http namespace in @streamsy/http. They mount read routes, serve JSON values, and drain live reads when a host stops.
+description: Reference for the route and server functions of the Http namespace in @streamsy/http. They mount read routes, serve JSON values, drain live reads when a host stops, and answer a bad path param with Http.InvalidParams.
 ---
 
 ```ts
 import { Http } from "@streamsy/http";
 import type { ShutdownSignal } from "@streamsy/http/adapter";
 import type { Duration, Effect, Layer, Runtime, Schema } from "effect";
-import type { HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http";
+import type {
+  HttpRouter,
+  HttpServer,
+  HttpServerRequest,
+  HttpServerRespondable,
+  HttpServerResponse,
+} from "effect/http";
 import type { Streamsy } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 ```
 
-`Http.mount`, `Http.get` and the functions on this page build the HTTP read routes for streams and Durable State, and the responses for computed JSON values. `Http.serve` serves the routes and drains live reads when the host stops. See [Serve application reads](/docs/servers/serve) and [Clean shutdown](/docs/servers/process#clean-shutdown).
+`Http.mount`, `Http.get` and the functions on this page build the HTTP read routes for streams and Durable State, and the responses for computed JSON values. `Http.serve` serves the routes and drains live reads when the host stops. See [Expose streams over HTTP](/docs/servers/http) and [Clean shutdown](/docs/servers/process#clean-shutdown).
 
-`Http.InvalidParams` is on the [Http errors](/docs/reference/serve/serve-errors) page. `Http.routes` is on the [Http](/docs/reference/core/http) page.
+[`Http.InvalidParams`](#httpinvalidparams) is the one error class on `Http`. `Http.routes` is on the [Protocol routes and adapter](/docs/reference/http/protocol) page.
 
 ## `Http.mount`
 
@@ -234,7 +240,7 @@ declare function get<E, R>(
 same<typeof get, typeof Http.get>(true);
 ```
 
-`get` adds a route for every method at `path`, so no request for `path` falls through to a protocol wildcard route. It runs `handler` for GET and HEAD. It answers any other method with 405, `allow: GET, HEAD`, and [`Http.securityHeaders`](/docs/reference/core/http#httpsecurityheaders).
+`get` adds a route for every method at `path`, so no request for `path` falls through to a protocol wildcard route. It runs `handler` for GET and HEAD. It answers any other method with 405, `allow: GET, HEAD`, and [`Http.securityHeaders`](/docs/reference/http/protocol#httpsecurityheaders).
 
 The Layer type carries the errors and services of `handler` as router request types. `get` does not decode params, and it does not change the response of `handler` to a HEAD request.
 
@@ -279,9 +285,9 @@ declare const read: <A, K, RD, RE>(
 same<typeof read, typeof Http.read>(true);
 ```
 
-`read` answers the request with the stream at `address`, as [`Http.routes`](/docs/reference/core/http#httproutes) answers a read of its id. It serves catch-up reads, long polls, SSE, and HEAD requests, for any stream and for the change feed of a Durable State stream.
+`read` answers the request with the stream at `address`, as [`Http.routes`](/docs/reference/http/protocol#httproutes) answers a read of its id. It serves catch-up reads, long polls, SSE, and HEAD requests, for any stream and for the change feed of a Durable State stream.
 
-`read` answers every failure itself, so its error type is `never`. An absent stream answers 404, a removed stream 410, an invalid offset or read request 400, and a `StorageFault` or `TransportFault` 500. Every response carries [`Http.securityHeaders`](/docs/reference/core/http#httpsecurityheaders).
+`read` answers every failure itself, so its error type is `never`. An absent stream answers 404, a removed stream 410, an invalid offset or read request 400, and a `StorageFault` or `TransportFault` 500. Every response carries [`Http.securityHeaders`](/docs/reference/http/protocol#httpsecurityheaders).
 
 On a Durable State stream, `read` sends stored control messages in order with the changes. It does not create snapshots. See [State routes](/docs/servers/serve#state-routes).
 
@@ -458,3 +464,34 @@ same<
 ```
 
 `ServeOptions` holds the options of `HttpRouter.serve` and one more field, `drainTimeout`. `drainTimeout` is the longest time that `serve` waits for live reads to end, and defaults to 2 seconds. The other fields mean what they mean for `HttpRouter.serve`.
+
+## `Http.InvalidParams`
+
+```ts
+// ---cut-start---
+import { Http } from "@streamsy/http";
+import type { Effect } from "effect";
+import { HttpServerRespondable, type HttpServerResponse } from "effect/http";
+import type { Fields } from "./reference-check.ts";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+interface InvalidParams {
+  readonly _tag: "InvalidParams";
+  readonly route: string;
+  readonly parameter: string;
+  readonly detail: string;
+  [HttpServerRespondable.symbol](): Effect.Effect<
+    HttpServerResponse.HttpServerResponse,
+    never,
+    never
+  >;
+}
+// ---cut-after---
+same<InvalidParams, Fields<Http.InvalidParams>>(true);
+```
+
+A `mount` route or `params` fails with `Http.InvalidParams` when the path params do not decode or cannot form a canonical stream id. Its response status is 400.
+
+The class is a `Schema.TaggedError`, so it is an `Error` with a `_tag` that you can `yield*`. Its `HttpServerRespondable.symbol` method renders the error as a JSON response with `Http.securityHeaders` and `cache-control: no-store`. [`Http.read`](#httpread) answers every read failure itself, as the protocol routes do, and [`Http.value`](#httpvalue) answers an encode failure with 500.
+
+`route` is the matched route pattern, and `parameter` is always `"params"`. `detail` is `"Invalid path parameters"` when the params do not decode, and `"Parameters cannot form a canonical stream id"` when `declaration.at` throws.

@@ -87,7 +87,7 @@ const Opponent = Http.get(
 );
 ```
 
-Serve routes allow `GET` and `HEAD` and reject other methods with 405 (`allow: GET, HEAD`). Invalid parameters fail with 400 (`InvalidParams`). Every other answer is the one [`Http.routes`](/docs/servers/protocol) gives for the same read: an absent stream returns 404, a removed stream 410, an invalid offset 400, and a storage failure 500. Read the [Http routes reference](/docs/reference/serve/serve) for the complete status catalog.
+Serve routes allow `GET` and `HEAD` and reject other methods with 405 (`allow: GET, HEAD`). Invalid parameters fail with 400 (`InvalidParams`). Every other answer is the one [`Http.routes`](/docs/servers/protocol) gives for the same read: an absent stream returns 404, a removed stream 410, an invalid offset 400, and a storage failure 500. Read the [Http routes reference](/docs/reference/http/http) for the complete status catalog.
 
 Registering two routes with the same path shape fails when the Layer builds. Use URL-safe stream segments because Serve decodes path parameters whereas `Http.routes` matches raw encoded IDs.
 
@@ -248,4 +248,4 @@ export const Feeds = HttpApiBuilder.group(Api, "feeds", (handlers) =>
 - [Run a process server](/docs/servers/process): Launch Serve routes on Bun, Node, or Deno with graceful live-read draining.
 - [Expose the stream protocol](/docs/servers/protocol): Add full Durable Streams HTTP routes when remote clients need direct protocol access.
 - [Browser sync](/docs/sync): Consume read-only State routes from TanStack DB, `View.live`, or `@streamsy/sync`.
-- [Http routes reference](/docs/reference/serve/serve): Full signatures and options for `mount`, `get`, `read`, and `value`.
+- [Http routes reference](/docs/reference/http/http): Full signatures and options for `mount`, `get`, `read`, and `value`.
