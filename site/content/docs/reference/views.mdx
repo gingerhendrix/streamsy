@@ -24,7 +24,6 @@ import {
 } from "@streamsy/views";
 import type {
   AnyExpression,
-  BooleanExpression,
   CircuitBinding,
   CircuitDeclaration,
   CircuitError,
@@ -45,7 +44,6 @@ import type {
   LocalParamValues,
   LocalSeedRow,
   ParameterExpressions,
-  Reference,
   Relation,
   RoutedView,
   State,
@@ -91,8 +89,6 @@ Install with `bun add @streamsy/views @streamsy/projection @streamsy/core effect
 | `RoutedView`                | Type                         | Routed circuit view returned by `View.routed`                                                        |
 | `TypedExpression`           | Type                         | Typed expression node with fluent comparison, boolean, numeric, sort, optional, and field operations |
 | `AnyExpression`             | Type                         | Any `TypedExpression`, whatever its value type. `select`, `groupBy` and `top` accept it              |
-| `Reference`                 | Type                         | Alias for `TypedExpression<T>` passed to operator callbacks                                          |
-| `BooleanExpression`         | Type                         | Alias for `TypedExpression<boolean>`                                                                 |
 | `TypedAggregateExpression`  | Type                         | Expression returned by the `View` aggregate functions                                                |
 
 ## `View` namespace
@@ -120,6 +116,9 @@ Install with `bun add @streamsy/views @streamsy/projection @streamsy/core effect
 | `View.fn`                 | Function | Declare a named, versioned, pure synchronous expression function                     |
 | `View.literal`            | Function | Wrap a JSON value as a `TypedExpression`                                             |
 | `View.key`                | Function | Build a composite key expression or use `View.key.asc()` to sort by the relation key |
+| `View.inputs`             | Function | The input map of a relation or routed view: source id to State class and collection  |
+| `View.Row`                | Type     | The row type of a relation or routed view                                            |
+| `View.Any`                | Type     | Any relation or routed view, whatever its row and inputs                             |
 | `View.State`              | Type     | Same as root `State`                                                                 |
 | `View.Input`              | Type     | Same as root `Input`                                                                 |
 | `View.Relation`           | Type     | Same as root `Relation`                                                              |
@@ -153,7 +152,7 @@ Creates a source relation for `collection` on `state`. Throws `PlanCheckFailed` 
 ```ts no-twoslash
 declare function routed<Row, Inputs extends Input, const By extends RouteFields>(
   source: Relation<Row, Inputs>,
-  spec: { readonly by: (row: Reference<Row>) => By; readonly row?: never },
+  spec: { readonly by: (row: TypedExpression<Row>) => By; readonly row?: never },
 ): RoutedView<Row, Inputs, By>;
 
 declare function routed<
@@ -164,8 +163,8 @@ declare function routed<
 >(
   source: Relation<Row, Inputs>,
   spec: {
-    readonly by: (row: Reference<Row>) => By;
-    readonly row: (row: Reference<Row>) => TypedExpression<Result>;
+    readonly by: (row: TypedExpression<Row>) => By;
+    readonly row: (row: TypedExpression<Row>) => TypedExpression<Result>;
   },
 ): RoutedView<Result, Inputs, By>;
 ```
@@ -374,26 +373,24 @@ same<typeof key, typeof View.key>(true);
 
 ```ts no-twoslash
 interface Relation<Row, Inputs extends Input = Input> {
-  readonly rowType?: Row;
-  readonly expression: RelationExpression<Row>;
-  readonly inputs: ReadonlyMap<string, { readonly state: Inputs; readonly collection: string }>;
   readonly where: (
     predicate: (
-      row: Reference<Row>,
-    ) => BooleanExpression | readonly [BooleanExpression, ...BooleanExpression[]],
+      row: TypedExpression<Row>,
+    ) =>
+      TypedExpression<boolean> | readonly [TypedExpression<boolean>, ...TypedExpression<boolean>[]],
   ) => Relation<Row, Inputs>;
   readonly select: <F extends Readonly<Record<string, AnyExpression>>>(
-    fields: (row: Reference<Row>) => F,
+    fields: (row: TypedExpression<Row>) => F,
   ) => Relation<Selected<F>, Inputs>;
   readonly selectRow: <Result extends JsonObject>(
-    expression: (row: Reference<Row>) => TypedExpression<Result>,
+    expression: (row: TypedExpression<Row>) => TypedExpression<Result>,
   ) => Relation<Result, Inputs>;
   readonly concat: <Other, OtherInputs extends Input>(
     other: Relation<Other, OtherInputs>,
   ) => Relation<Row | Other, Inputs | OtherInputs>;
   readonly closure: <Part extends JsonValue | undefined = undefined>(spec: {
-    readonly parent: (row: Reference<Row>) => ValueExpression<string | undefined>;
-    readonly part?: (row: Reference<Row>) => ValueExpression<Part>;
+    readonly parent: (row: TypedExpression<Row>) => ValueExpression<string | undefined>;
+    readonly part?: (row: TypedExpression<Row>) => ValueExpression<Part>;
     readonly maxDepth: number;
   }) => Relation<
     {
@@ -408,26 +405,32 @@ interface Relation<Row, Inputs extends Input = Input> {
     other: Relation<Right, Other>,
     spec: {
       readonly as: JoinAlias<Row, Alias>;
-      readonly on: (left: Reference<Row>, right: Reference<Right>) => BooleanExpression;
+      readonly on: (
+        left: TypedExpression<Row>,
+        right: TypedExpression<Right>,
+      ) => TypedExpression<boolean>;
     },
   ) => Relation<Row & Record<Alias, Right>, Inputs | Other>;
   readonly leftJoin: <Right, Other extends Input, const Alias extends string>(
     other: Relation<Right, Other>,
     spec: {
       readonly as: JoinAlias<Row, Alias>;
-      readonly on: (left: Reference<Row>, right: Reference<Right>) => BooleanExpression;
+      readonly on: (
+        left: TypedExpression<Row>,
+        right: TypedExpression<Right>,
+      ) => TypedExpression<boolean>;
     },
   ) => Relation<Row & Partial<Record<Alias, Right>>, Inputs | Other>;
   readonly groupBy: <F extends Readonly<Record<string, AnyExpression>>>(
-    fields: (row: Reference<Row>) => F,
+    fields: (row: TypedExpression<Row>) => F,
   ) => {
     readonly aggregate: <A extends Readonly<Record<string, TypedAggregateExpression<unknown>>>>(
-      aggregates: (row: Reference<Row>) => A,
+      aggregates: (row: TypedExpression<Row>) => A,
     ) => Relation<Selected<F> & { readonly [K in keyof A]: AggregateValue<A[K]> }, Inputs>;
   };
   readonly top: (spec: {
-    readonly partitionBy?: (row: Reference<Row>) => AnyExpression | readonly AnyExpression[];
-    readonly by: (row: Reference<Row>) => readonly SortTerm[];
+    readonly partitionBy?: (row: TypedExpression<Row>) => AnyExpression | readonly AnyExpression[];
+    readonly by: (row: TypedExpression<Row>) => readonly SortTerm[];
     readonly limit: number;
   }) => Relation<Row, Inputs>;
 }
@@ -444,6 +447,29 @@ type JoinAlias<Row, Alias extends string> = Alias extends keyof Row
 - `selectRow` projects the whole row from one expression that returns a JSON object. It keeps the input relation key, as `select` does. A circuit uses its output State collection's declared key when writing the row.
 - `concat` preserves all input values and prefixes each encoded relation key with its side as `["l", encodedKey]` or `["r", encodedKey]`.
 - `closure` follows one parent per string relation key for at most `maxDepth` edges. A missing parent row is a final ancestor. Cycles stop before an ancestor repeats or the walk returns to its starting node. Each output key contains the encoded node and ancestor keys. Pass `part` to include the path values from the row below the ancestor down to the node. If any part on an emitted path is absent, the unit fails with `ViewDataFault` and the reason `AbsentValue`. Read the path as `row.path`. The selectors accept typed expressions, including optional parent values.
+
+A relation keeps its plan expression, its inputs and its row type behind a symbol that the package does not export. Read them with these:
+
+```ts no-twoslash
+declare function inputs<Inputs extends Input>(
+  view: Relation<unknown, Inputs> | RoutedView<unknown, Inputs, RouteFields>,
+): ReadonlyMap<string, { readonly state: Inputs; readonly collection: string }>;
+
+// In effect. The real types read the internal symbol, which only relations and routed views carry.
+type Any = Relation<unknown> | RoutedView<unknown, Input, RouteFields>;
+
+type Row<R extends Any> =
+  R extends Relation<infer Row>
+    ? Row
+    : R extends RoutedView<infer Row, Input, RouteFields>
+      ? Row
+      : never;
+```
+
+- `View.inputs(relation)` maps each source id to its State class and collection.
+- `View.Row<typeof relation>` is the row type. A hand-written output schema can check itself with `satisfies Schema.Schema<View.Row<typeof relation>>`.
+- `View.Any` accepts any relation or routed view, as `View.live`, `View.local` and `View.circuit` do.
+- `View.key(a, b, ...)` builds a composite key. `View.key(a, b, c).eq(View.key(x, y, z))` is a join on several fields. See [Join on several fields](/docs/views/relations#join-on-several-fields-with-viewkey).
 
 See [Build relations](/docs/views/relations) for worked examples of every operator.
 
@@ -679,6 +705,7 @@ import type {
   LocalParams as ExportedLocalParams,
   LocalSeedRow as ExportedLocalSeedRow,
   Relation,
+  View,
   ViewClosed,
   ViewDataFault,
 } from "@streamsy/views";
@@ -742,7 +769,7 @@ interface LocalCircuit<V extends Readonly<Record<string, Relation<any, any>>>> {
     changes: readonly LocalInputChange[],
   ) => Effect.Effect<readonly LocalOutputChange[], ViewClosed | ViewDataFault>;
   readonly rows: () => {
-    readonly [K in keyof V]: ReadonlyArray<V[K] extends { readonly rowType?: infer A } ? A : never>;
+    readonly [K in keyof V]: ReadonlyArray<View.Row<V[K]>>;
   };
   readonly close: Effect.Effect<void, ViewClosed | ViewDataFault>;
 }

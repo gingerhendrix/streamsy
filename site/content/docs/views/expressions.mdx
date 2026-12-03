@@ -21,7 +21,8 @@ Top-level helpers on `View`:
 
 - **`View.literal(value)`:** Lifts a constant JSON value into an expression when you need to call expression methods on a literal.
 - **`View.field(expr, "name")`:** Reads a field whose name is one of the 16 method names in the table above (such as `in`, `eq`, `or` or `not`). Every other name, including `kind`, `path` and `scope`, is a field, so `row.path` reads the `path` array that `closure` emits.
-- **`View.key` / `View.key.asc()`:** References the encoded relation key (for example as the final tie-breaker in `top`).
+- **`View.key(a, b, ...)`:** Builds a composite key from `string`, `number` or `boolean` expressions. Compare two composite keys with `eq` to join on several fields, such as `View.key(a, b, c).eq(View.key(x, y, z))` ([Join on several fields](/docs/views/relations#join-on-several-fields-with-viewkey)).
+- **`View.key.asc()`:** Sorts by the encoded relation key, as the final tie-breaker in `top`.
 
 See [`TypedExpression` operations](/docs/reference/views#typedexpression-operations) for full signatures.
 
