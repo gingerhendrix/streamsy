@@ -67,18 +67,28 @@ The codemod does not change the [Cloudflare and Alchemy](#cloudflare-and-alchemy
 
 ### Cloudflare and Alchemy
 
-| 0.17                                                                                                  | 0.18                                                                             |
-| ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `import { StreamsyObject, router } from "@streamsy/serve/cloudflare"`                                 | `import { StreamsyObject, router } from "@streamsy/cloudflare"`                  |
-| `import * as Host from "@streamsy/serve/alchemy"`                                                     | `import * as Host from "@streamsy/alchemy/cloudflare"`                           |
-| `Host.router`, `Host.objectFetch`, `Host.objectHandlers`                                              | Unchanged, from `@streamsy/alchemy/cloudflare`                                   |
-| `Host.Placement`, `Host.rule`, `Host.Wakeup`, `Host.Wakeups`, `Host.ObjectStreams`, `Host.ObjectLink` | The same names from `@streamsy/cloudflare`                                       |
-| `Host.alarmSlotLayer(storage)`, or `alarmSlotLayer` from `@streamsy/serve/cloudflare`                 | `AlarmSlot.native(storage)` from `@streamsy/cloudflare`                          |
-| Service keys `@streamsy/serve/cloudflare/...`                                                         | `@streamsy/cloudflare/...`. They exist only in memory, so no stored data changes |
+| 0.17                                                                                                  | 0.18                                                                                             |
+| ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `import { StreamsyObject, router } from "@streamsy/serve/cloudflare"`                                 | `import { StreamsyObject, router } from "@streamsy/cloudflare"`                                  |
+| `import * as Host from "@streamsy/serve/alchemy"`                                                     | `import * as Host from "@streamsy/alchemy/cloudflare"`                                           |
+| `Host.router`, `Host.objectFetch`, `Host.objectHandlers`                                              | Unchanged, from `@streamsy/alchemy/cloudflare`                                                   |
+| `Host.Placement`, `Host.rule`, `Host.Wakeup`, `Host.Wakeups`, `Host.ObjectStreams`, `Host.ObjectLink` | The same names from `@streamsy/cloudflare/portable`                                              |
+| `Host.alarmSlotLayer(storage)`, or `alarmSlotLayer` from `@streamsy/serve/cloudflare`                 | `AlarmSlot.native(storage)` from `@streamsy/cloudflare`, or from `/portable` in an Alchemy stack |
+| Service keys `@streamsy/serve/cloudflare/...`                                                         | `@streamsy/cloudflare/...`. They exist only in memory, so no stored data changes                 |
 
 `Wakeups.make(wakeups)` is new. It runs app wakeups over the `AlarmSlot` in context, so a hand-written Durable Object class can schedule work without `StreamsyObject`. The `wakeups` option of `StreamsyObject.make` and `objectHandlers` is unchanged. The `streamsy/` wakeup name prefix is reserved for Streamsy. Read [Cloudflare](/docs/reference/cloudflare) and [Alchemy](/docs/reference/alchemy/cloudflare) for the reference.
 
-The alarm modes of an Alchemy object are documented in a later 0.18 change.
+An Alchemy object now runs in shared alarm mode by default. `Host.objectHandlers` registers one Alchemy callback named `streamsy/wakeups` and books its alarm through it, so the object can register its own callbacks with `Alchemy.makeCallback`. In an Alchemy stack, import from `@streamsy/cloudflare/portable`, not the root. The root loads `cloudflare:workers`, which `alchemy plan` and `alchemy deploy` cannot load in Node.
+
+| 0.17                                                                                          | 0.18                                                                                                  |
+| --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `layer: Layer.mergeAll(storage, alarmSlotLayer(state.raw.storage))` in `objectHandlers`       | `layer: storage`. The host books the alarm through the `streamsy/wakeups` callback                    |
+| Keep Streamsy as the only owner of the native alarm                                           | `layer: storage, alarm: AlarmSlot.native(state.raw.storage)`. No `Alchemy.makeCallback` in the object |
+| `Alchemy.makeCallback` in a Streamsy object: not supported                                    | Supported in shared mode, beside `streamsy/wakeups`                                                   |
+| `import { Placement, Wakeup } from "@streamsy/cloudflare"` in a module an Alchemy stack loads | `import { Placement, Wakeup } from "@streamsy/cloudflare/portable"`                                   |
+| `objectHandlers(...)` requires `Scope`                                                        | It also requires Alchemy's `RuntimeContext`. The object's per-instance Effect provides it             |
+
+The first alarm after the switch to shared mode runs the wakeup pass, which books the callback job, so an object keeps its pending wakeups.
 
 ### Postgres CDC on a Durable Object
 

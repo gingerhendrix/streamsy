@@ -13,6 +13,8 @@ import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 
 The Cloudflare host sends each protocol request to the Durable Object that owns the stream. Each object has its own storage, routes, and alarm. See [Run on Cloudflare](/docs/servers/cloudflare).
 
+`@streamsy/cloudflare/portable` exports every name on this page except `StreamsyObject` and its types, and it does not load `cloudflare:workers`. Import from it in code that Node or Bun also loads, such as an Alchemy stack.
+
 ## Object host
 
 ### `Cloudflare.StreamsyObject`
@@ -522,7 +524,7 @@ same<AlarmSlot, Cloudflare.AlarmSlot>(true);
 
 `AlarmSlot.native` provides the slot with `getAlarm`, `setAlarm`, and `deleteAlarm` on the storage of the object. `AlarmStorage` names only those three methods, so `state.storage` satisfies it. When no alarm is set, the slot reads `None`. When a platform Promise rejects, the Effect dies.
 
-`StreamsyObject.make` provides this Layer itself. An Alchemy object must include it in the Layer that it passes to `objectHandlers`.
+`StreamsyObject.make` provides this Layer itself. An Alchemy object passes it as the `alarm` option of [`objectHandlers`](/docs/reference/alchemy/cloudflare#alchemyobjecthandlers) to run in exclusive mode.
 
 ### `Cloudflare.WakeupProgress`
 
