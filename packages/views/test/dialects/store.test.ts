@@ -1,7 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Array, Cause, Effect } from "effect";
 import { Statement } from "effect/sql";
-import { NonRetryable } from "@streamsy/projection";
 import { encodeRowKey } from "../../src/runtime/key.ts";
 import { ViewDataFault } from "../../src/sql/data-fault.ts";
 import { scalarKey } from "../../src/sql/encoding.ts";
@@ -143,7 +142,7 @@ for (const fixture of serverFixtures) {
           key: lone,
           reason: { _tag: "InvalidKey" },
           message: '* rows at key "\\ud800": Key "\\ud800" contains a lone surrogate',
-          [NonRetryable]: true,
+          isRetryable: false,
         });
         expect(yield* store.rows("rows")).toEqual([]);
       }),
@@ -167,7 +166,7 @@ for (const fixture of serverFixtures) {
             const cause = yield* backend.atomic(write).pipe(Effect.sandbox, Effect.flip);
             const fault = Cause.squash(cause);
             expect(fault).toBeInstanceOf(ViewDataFault);
-            expect(fault).toMatchObject({ key: invalidKey, [NonRetryable]: true });
+            expect(fault).toMatchObject({ key: invalidKey, isRetryable: false });
           }
 
           expect(yield* store.rows("r0")).toEqual([]);

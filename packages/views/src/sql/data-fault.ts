@@ -1,5 +1,4 @@
 import { Schema } from "effect";
-import { NonRetryable } from "@streamsy/projection";
 import { formatViewLocation, operatorName, viewLocation } from "../plan-name.ts";
 import { DataReasonError, TypeMismatch, ViewDataReason } from "./data-reason.ts";
 
@@ -34,10 +33,6 @@ export class ViewDataFault extends Schema.TaggedError<
   key: Schema.NullOr(rowKeySchema),
   reason: ViewDataReason,
 }) {
-  // `isRetryable` is the property to read. Projection stops an attached binding only through
-  // the symbol until it reads `isRetryable` as well.
-  readonly [NonRetryable] = true;
-
   /** The reason, as the JavaScript error cause. */
   override readonly cause = this.reason;
 

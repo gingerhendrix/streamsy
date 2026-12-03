@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { Array, Context, Deferred, Effect, Fiber, Layer, Result } from "effect";
 import { SqlClient, Statement } from "effect/sql";
 import { DurableState } from "@streamsy/core";
-import { NonRetryable, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 import { dialectClient, sqlDialects } from "../../../storage/test/dialects/support.ts";
 import { StorageFault } from "@streamsy/core";
 import { postgres } from "../../src/sql/postgres.ts";
@@ -162,7 +162,7 @@ describe.skipIf(pg.url === undefined)("Postgres Views concurrency", () => {
       yield* sql`UPDATE views_host.streamsy_view_layout SET version = 3`;
       expect(yield* migrate.pipe(Effect.flip)).toMatchObject({
         message: "Unsupported Views layout version 3. Supported version is 1",
-        [NonRetryable]: true,
+        isRetryable: false,
       });
     }),
   );
@@ -179,7 +179,7 @@ describe.skipIf(pg.url === undefined)("Postgres Views concurrency", () => {
 
           expect(fault).toMatchObject({
             message: "Unsupported Views layout version 4. Supported version is 1",
-            [NonRetryable]: true,
+            isRetryable: false,
           });
           expect(yield* sql.unsafe(pg.tables)).toEqual([]);
         }),

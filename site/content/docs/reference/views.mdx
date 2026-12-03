@@ -517,13 +517,12 @@ Only a change to the host's layers fixes either check, so a circuit unit that fa
 
 ## Faults
 
-Every views error has an `isRetryable` getter that returns `false`, so `isRetryableFault` from `@streamsy/core` returns `false` for it. `ViewPlanChanged`, `ViewDataFault` and `ViewClosed` also keep `[NonRetryable]: true`, which is what makes `Projection.attach` and `ProjectionWakeup.attach` stop the binding without a retry.
+Every views error has an `isRetryable` getter that returns `false`, so `isRetryableFault` from `@streamsy/core` returns `false` for it. `Projection.attach` and `ProjectionWakeup.attach` stop a binding without a retry when it fails with an error whose `isRetryable` is `false`, so a binding that fails with `ViewPlanChanged` or `ViewDataFault` stops. Its stored failure reason is `NonRetryableHandler`.
 
 ### `ViewPlanChanged`
 
 ```ts
 // ---cut-start---
-import { NonRetryable } from "@streamsy/projection";
 import type * as Real from "@streamsy/views";
 import { same, type Fields, type Flat } from "./reference-check.ts";
 // ---cut-end---
@@ -534,7 +533,6 @@ interface ViewPlanChanged {
   readonly params: { readonly [name: string]: string };
   readonly stored: string;
   readonly requested: string;
-  readonly [NonRetryable]: true;
   readonly isRetryable: boolean;
 }
 // ---cut-after---
@@ -547,7 +545,6 @@ The circuit binding with this `id`, `generation` and encoded `params` stored the
 
 ```ts
 // ---cut-start---
-import { NonRetryable } from "@streamsy/projection";
 import type * as Real from "@streamsy/views";
 import type { ViewDataReason } from "@streamsy/views";
 import { same, type Fields, type Flat } from "./reference-check.ts";
@@ -559,7 +556,6 @@ interface ViewDataFault {
   readonly operator: string;
   readonly key: string | number | boolean | readonly (string | number | boolean)[] | null;
   readonly reason: ViewDataReason;
-  readonly [NonRetryable]: true;
   readonly isRetryable: boolean;
 }
 // ---cut-after---
@@ -601,14 +597,12 @@ const handled = unit.pipe(
 
 ```ts
 // ---cut-start---
-import { NonRetryable } from "@streamsy/projection";
 import type * as Real from "@streamsy/views";
 import { same, type Fields, type Flat } from "./reference-check.ts";
 // ---cut-end---
 interface ViewClosed {
   readonly _tag: "ViewClosed";
   readonly id: string;
-  readonly [NonRetryable]: true;
   readonly isRetryable: boolean;
 }
 // ---cut-after---

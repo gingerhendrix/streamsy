@@ -11,7 +11,7 @@ import {
   type Fixture,
 } from "../support/memory.ts";
 import { DurableState, Streamsy } from "@streamsy/core";
-import { NonRetryable, Projection, StateTable } from "@streamsy/projection";
+import { Projection, StateTable } from "@streamsy/projection";
 import { ViewPlanChanged, View } from "../../src/index.ts";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- Inject a failure after the real memory backend clears its state.
 import { currentBackend } from "../../src/owner-backend.ts";
@@ -344,7 +344,7 @@ export function registerLifecycle(fixture: Fixture) {
             limit: 3,
             message: 'maxAffectedKeys (3) exceeded at key "c1"',
           },
-          [NonRetryable]: true,
+          isRetryable: false,
         });
         expect(yield* state).toEqual(before);
         expect(yield* Projection.saved(limited)).toEqual(checkpoint);

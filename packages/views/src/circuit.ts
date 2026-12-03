@@ -10,7 +10,6 @@ import {
 } from "@streamsy/core";
 import { Streams, StreamsWriter, type StreamRoute } from "@streamsy/core/protocol";
 import {
-  NonRetryable,
   OutputRejected,
   Projection,
   ProjectionFault,
@@ -354,10 +353,6 @@ export class ViewPlanChanged extends Schema.TaggedError<
   stored: Schema.String,
   requested: Schema.String,
 }) {
-  // `isRetryable` is the property to read. Projection stops an attached binding only through
-  // the symbol until it reads `isRetryable` as well.
-  readonly [NonRetryable] = true;
-
   override get message(): string {
     return `View circuit ${this.id} generation ${this.generation} has a stored plan ${this.stored}, and this deploy declares ${this.requested}. Raise generation to rebuild.`;
   }

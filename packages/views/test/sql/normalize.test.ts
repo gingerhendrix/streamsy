@@ -1,6 +1,5 @@
 import { expect, it } from "@effect/vitest";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
-import { NonRetryable } from "@streamsy/projection";
 import { Effect, Record } from "effect";
 import { encodeRowKey } from "../../src/runtime/key.ts";
 import { dataFault } from "../../src/sql/data-fault.ts";
@@ -91,7 +90,7 @@ it.live("keeps invalid State values as non-retryable data faults", () =>
             _tag: "TypeMismatch",
             message: 'input row is not a JSON object: Expected JSON value\n  at ["invalid"]',
           },
-          [NonRetryable]: true,
+          isRetryable: false,
         },
       });
     }

@@ -17,7 +17,7 @@ packages:
 
 **Breaking change:** `ViewFault` is removed. A call on a closed local circuit or host fails with `ViewClosed { id }`. Params that do not re-encode, an operator store outside the owner transaction, an unsupported SQL dialect and any other engine error are defects, and a local call no longer turns a defect into a failure. `View.migrate` fails with `SqlError | StorageFault`: a stored layout newer than this release is a `StorageFault` that is not retryable, and a MySQL migration lock not acquired in 30 seconds is a retryable one. `CircuitError` is `ViewPlanChanged | ViewDataFault | ProjectionFault`. `View.live` readers fail with `LiveError`, `ViewDataFault | ProjectionFault`, and `View.local` calls with `ViewDataFault | ViewClosed`.
 
-`ViewPlanChanged`, `ViewDataFault`, `ViewClosed` and `PlanCheckFailed` have an `isRetryable` getter that returns `false`, so `isRetryableFault` reads them. They keep `[NonRetryable]: true` until projection reads `isRetryable` as well.
+**Breaking change:** `ViewPlanChanged`, `ViewDataFault`, `ViewClosed` and `PlanCheckFailed` have an `isRetryable` getter that returns `false`, so `isRetryableFault` reads them. The views errors no longer carry `[NonRetryable]: true`. An attached binding still stops on them without a retry, because projection now stops a binding on any failure whose `isRetryable` is `false`. Read `error.isRetryable` or `isRetryableFault(error)` in place of `error[NonRetryable]`.
 
 `@streamsy/sync` catches `ViewClosed` and `ViewDataFault`, and also a defect, for each query: the query gets a `SyncFailure` and the other queries keep running.
 
@@ -33,6 +33,7 @@ packages:
 | `View.circuit({ outputs: { a, b }, views: { a: {...}, b: {...} } })`    | `View.circuitOutputs({ outputs: { a, b }, views: { a: {...}, b: {...} } })`  |
 | `View.migrate`: `Effect<void, SqlError \| ViewFault, StorageOwner>`     | `Effect<void, SqlError \| StorageFault, StorageOwner>`                       |
 | `View.live` reader error `CircuitError`                                 | `LiveError`                                                                  |
+| `fault[NonRetryable] === true` on a views error                         | `fault.isRetryable === false`                                                |
 
 ```ts
 import { Effect } from "effect";

@@ -42,9 +42,11 @@ describe("views errors are not retryable", () => {
     });
   }
 
-  it("keeps the NonRetryable symbol on the errors a runner can see", () => {
-    expect(errors.ViewDataFault[NonRetryable]).toBe(true);
-    expect(errors.ViewPlanChanged[NonRetryable]).toBe(true);
-    expect(errors.ViewClosed[NonRetryable]).toBe(true);
+  // Projection stops an attached binding on `isRetryable: false`, so no class needs the marker.
+  it("stops a binding through isRetryable alone, with no NonRetryable marker", () => {
+    for (const error of [errors.ViewDataFault, errors.ViewPlanChanged, errors.ViewClosed]) {
+      expect(error.isRetryable).toBe(false);
+      expect(NonRetryable in error).toBe(false);
+    }
   });
 });
