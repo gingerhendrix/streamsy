@@ -30,13 +30,18 @@
       "types": "./dist/durable-object.d.ts",
       "import": "./dist/durable-object.js",
       "default": "./dist/durable-object.js"
+    },
+    "./deno": {
+      "types": "./dist/deno.d.ts",
+      "import": "./dist/deno.js",
+      "default": "./dist/deno.js"
     }
   },
   "publishConfig": {
     "access": "public"
   },
   "scripts": {
-    "build": "tsdown src/index.ts src/bun.ts src/durable-object.ts --format esm --dts --out-dir dist --clean --deps.never-bundle effect --deps.never-bundle bun:sqlite --deps.never-bundle @streamsy/core --deps.never-bundle @effect/platform-bun --deps.never-bundle @effect/sql-sqlite-bun --deps.never-bundle @effect/sql-sqlite-do",
+    "build": "tsdown src/index.ts src/bun.ts src/durable-object.ts src/deno.ts --format esm --dts --out-dir dist --clean --deps.never-bundle effect --deps.never-bundle bun:sqlite --deps.never-bundle node:sqlite --deps.never-bundle @streamsy/core --deps.never-bundle @effect/platform-bun --deps.never-bundle @effect/sql-sqlite-bun --deps.never-bundle @effect/sql-sqlite-do",
     "typecheck": "tsc --noEmit",
     "test:unit": "bun --bun vitest run --dir test",
     "test:dialects": "bun --bun vitest run test/dialects"
@@ -52,7 +57,7 @@
     "@effect/sql-sqlite-bun": "4.2.0",
     "@effect/sql-sqlite-do": "4.2.0",
     "@effect/vitest": "catalog:",
-    "@streamsy/serve": "workspace:*",
+    "@streamsy/http": "workspace:*",
     "@types/bun": "^1.4.3",
     "effect": "4.2.0",
     "miniflare": "4.20260730.0",
