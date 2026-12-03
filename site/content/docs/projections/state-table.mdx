@@ -152,7 +152,7 @@ Pages are not taken from a single snapshot, so resume live streaming from the fi
 
 ## Sync
 
-`table.sync()` advances the table head to the stream's current tail inside the caller's `StorageOwner` transaction. Call it inside a `transaction: true` handler or inside `owner.withTransaction(...)`. Calling `sync` without an open transaction on that owner (or on a forked fiber on a memory host) fails with `ProjectionFault` (phase `process`, reason `UnsupportedComposition`).
+`table.sync()` advances the table head to the stream's current tail inside the caller's `StorageOwner` transaction. Call it inside a `transaction: true` handler or inside `owner.withTransaction(...)`. Calling `sync` without an open transaction on that owner (or on a forked fiber on a memory host) fails with `ProjectionFault` (phase `handler`, reason `UnsupportedComposition`).
 
 ```ts
 // @filename: streams.ts

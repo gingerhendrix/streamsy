@@ -32,7 +32,7 @@ const program = Effect.gen(function* () {
   ]);
   const total = revenue.singleton;
   yield* Projection.run(total);
-  const { state } = yield* Projection.read(total);
+  const { state } = yield* Projection.saved(total);
   return state; // 12 on a fresh host
 });
 ```
@@ -58,20 +58,20 @@ Declare the value with `state: { schema, initial }` ([`StateDefinition`](/docs/r
 
 Because the checkpoint stores the encoded value and input offsets together, a read always observes a consistent pair. Each save replaces the previous value without keeping history.
 
-A value that fails to encode fails the unit with `ProjectionFault` (phase `process`, reason `EncodeFault`) without saving. A stored value that fails to decode fails `load` with `InvalidRecord`. When you make an incompatible schema change, declare a new generation ([Generations](/docs/projections/rebuild#generations)).
+A value that fails to encode fails the unit with `ProjectionFault` (phase `handler`, reason `EncodeFault`) without saving. A stored value that fails to decode fails `load` with `InvalidRecord`. When you make an incompatible schema change, declare a new generation ([Generations](/docs/projections/rebuild#generations)).
 
 ## Read
 
-`Projection.read(projection)` loads the checkpoint record through the binding's write path and returns `{ state, offsets }` without reading any input streams or running the handler.
+`Projection.saved(projection)` loads the last saved checkpoint through the binding's write path and returns `{ state, offsets }` without reading any input streams or running the handler. Before the first run it returns `initial`, and the result does not move until a runner commits a unit. To fold the inputs' tail now, use [`Projection.current`](/docs/reference/projection/runners#projectioncurrent).
 
 | Checkpoint state | `state`       | `offsets`             |
 | ---------------- | ------------- | --------------------- |
 | No record yet    | `initial`     | Start of each input   |
 | Saved record     | Decoded value | Offsets saved with it |
 
-Declarations without `state` return `{ state: undefined, offsets }`. `Projection.read` requires the binding's write path services (`CheckpointStore` by default, or `StorageOwner` with `transaction: true`) and fails with a `ProjectionFault` (for example `IdentityMismatch`) if stored inputs no longer match the declaration.
+Declarations without `state` return `{ state: undefined, offsets }`. `Projection.saved` requires the binding's write path services (`CheckpointStore` by default, or `StorageOwner` with `transaction: true`) and fails with a `ProjectionFault` (for example `IdentityMismatch`) if stored inputs no longer match the declaration.
 
-`Projection.run` returns the same `state` and `offsets` in its `Progress` result ([Runners](/docs/projections/run#runners)). To expose a value over HTTP, call `Projection.read` inside a route handler as shown in [Projection outputs](/docs/servers/http#projection-outputs).
+`Projection.run` returns the same `state` and `offsets` in its `Progress` result ([Runners](/docs/projections/run#runners)). To expose a value over HTTP, call `Projection.saved` inside a route handler as shown in [Projection outputs](/docs/servers/http#projection-outputs).
 
 ## Size
 

@@ -13,7 +13,7 @@ Each circuit unit reads one page per input stream after its checkpoint offset, i
 - **Coalescing:** Multiple changes to the same input key within a single unit coalesce against the circuit's stored source integral.
 - **Deletes and controls:** Deletes do not require `old_value`. A `reset` retracts every stored row of that source. A `snapshot-start` keeps existing rows visible until `snapshot-end`, then retracts unseen keys (snapshot state persists across units). Both `reset` and snapshot completion can visit an entire relation.
 - **Keys and `undefined`:** Numeric State keys use their string wire form while numeric row fields keep their numeric type. Views strips `undefined` object properties at every depth and rejects `undefined` array elements with `ViewDataFault`.
-- **Emitted changes:** Output messages are absolute upserts and deletes without `old_value`, stamped with `headers: { txid: unit.key }`. Each unit appends at most one change per `(collection, key)`; unchanged rows emit nothing.
+- **Emitted changes:** Output messages are absolute upserts and deletes without `old_value`, stamped with `headers: { txid: unit.idempotencyKey }`. Each unit appends at most one change per `(collection, key)`. Unchanged rows emit nothing.
 - **Filter pushdown:** A source read only through direct `where` filters stores only rows matching at least one filter. If any view reads the source unfiltered, the circuit stores its full integral.
 
 ## String, extrema, and top ordering
