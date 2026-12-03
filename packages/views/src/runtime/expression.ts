@@ -49,7 +49,7 @@ function invoke(
     throw new DataReasonError(
       new FunctionFailed({
         message: `View.fn ${name} version ${version} threw: ${detail}`,
-        name,
+        fn: name,
         version,
         cause,
       }),

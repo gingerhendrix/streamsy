@@ -331,7 +331,7 @@ it.live("recovers a typed circuit fault inside the draft and commits the other c
             key: "b",
             reason: {
               _tag: "FunctionFailed",
-              name: "local/require-positive",
+              fn: "local/require-positive",
               version: 1,
               message: "View.fn local/require-positive version 1 threw: negative local total",
               cause: new TypeError("negative local total"),

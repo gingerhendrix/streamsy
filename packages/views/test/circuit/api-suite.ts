@@ -627,7 +627,7 @@ export function registerApi(fixture: Fixture) {
               key: expect.any(String),
               reason: {
                 _tag: "FunctionFailed",
-                name: "api/throwing-label",
+                fn: "api/throwing-label",
                 version: 1,
                 cause: new Error("no label"),
               },

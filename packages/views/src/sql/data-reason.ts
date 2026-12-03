@@ -61,9 +61,7 @@ export class FunctionFailed extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("FunctionFailed", {
   ...reasonFields,
-  // The plan names this field `name`. String(reason) then starts with the View.fn name.
-  // oxlint-disable-next-line effecttsgo/error-payload-shadows-name -- The field is the View.fn name, as the plan specifies.
-  name: Schema.String,
+  fn: Schema.String,
   version: Schema.Finite,
   cause: Schema.Defect(),
 }) {}

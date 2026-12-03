@@ -18,7 +18,7 @@ const errors = {
     key: "a1",
     reason: new FunctionFailed({
       message: "View.fn score version 1 threw: no",
-      name: "score",
+      fn: "score",
       version: 1,
       cause: new Error("no"),
     }),

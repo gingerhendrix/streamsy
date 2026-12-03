@@ -95,7 +95,7 @@ Rules for `View.fn`:
 - **Versioned in the plan hash:** Both `name` (non-blank string) and `version` (positive integer) are hashed into the circuit plan. Bump `version` whenever the implementation changes, and raise the circuit's `generation` so existing bindings rebuild ([Lifecycle and rebuilds](/docs/views/lifecycle)).
 - **Optional arguments:** Absent optional expressions arrive as `undefined`; present values keep their exact value (including `null`). TypeScript requires the parameter to accept `undefined` unless you resolve it first with `orElse` or `unwrap`.
 - **Return values:** Returning `undefined` inside `select` omits that field from the output row. A `View.fn` used in `where` must return a `boolean`.
-- **Throwing:** If the implementation throws, the unit rolls back and fails with a non-retryable `ViewDataFault` whose reason is `FunctionFailed`. The reason has the function's `name` and `version`, and what it threw as `cause`; the fault has the view, operator and key of the row. An attached binding stops without a retry.
+- **Throwing:** If the implementation throws, the unit rolls back and fails with a non-retryable `ViewDataFault` whose reason is `FunctionFailed`. The reason has the function's name as `fn`, its `version`, and what it threw as `cause`; the fault has the view, operator and key of the row. An attached binding stops without a retry.
 
 ## Binding parameter expressions
 

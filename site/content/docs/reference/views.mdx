@@ -368,7 +368,7 @@ same<typeof literal, typeof View.literal>(true);
 same<typeof key, typeof View.key>(true);
 ```
 
-`View.fn` throws `PlanCheckFailed` (`code: "invalid-option"`) if `name` is blank or `version` is not a positive safe integer. If the implementation throws while a unit runs, the unit fails with `ViewDataFault` and the reason `FunctionFailed`, which has the function's `name` and `version` and, as `cause`, what it threw.
+`View.fn` throws `PlanCheckFailed` (`code: "invalid-option"`) if `name` is blank or `version` is not a positive safe integer. If the implementation throws while a unit runs, the unit fails with `ViewDataFault` and the reason `FunctionFailed`, which has the function's name as `fn`, its `version` and, as `cause`, what it threw.
 
 ## `Relation`
 
@@ -531,18 +531,18 @@ A row failed in a view. `output` is the circuit output route, and is absent for 
 
 `reason` is one of these tagged errors. Each has a `message`. Narrow one with `Effect.catchReason("ViewDataFault", tag, ...)`, or several with `Effect.catchReasons`:
 
-| Reason                 | Extra fields               | Cause                                                                                        |
-| ---------------------- | -------------------------- | -------------------------------------------------------------------------------------------- |
-| `AbsentValue`          |                            | `unwrap` of an absent value, an absent expression result, or an absent closure part          |
-| `TypeMismatch`         |                            | A value with the wrong JSON type for its operator, or an input row that is not a JSON object |
-| `NumericOverflow`      |                            | `add` or `sum` produced a number that is not finite                                          |
-| `KeyMismatch`          |                            | An input key disagrees with the key its row gives                                            |
-| `InvalidKey`           |                            | An empty or invalid State output key, a lone surrogate in a key, or an over-long identifier  |
-| `DuplicateOutputKey`   |                            | Two rows of one view have the same output key                                                |
-| `AffectedKeysExceeded` | `limit`                    | The unit changed more relation keys than `maxAffectedKeys`                                   |
-| `UnroutableRow`        |                            | A routed row's route values do not make a valid output stream address                        |
-| `FunctionFailed`       | `name`, `version`, `cause` | A `View.fn` implementation threw. `cause` is what it threw                                   |
-| `AliasShadowsField`    | `alias`                    | A join alias is a field of the left row at run time                                          |
+| Reason                 | Extra fields             | Cause                                                                                        |
+| ---------------------- | ------------------------ | -------------------------------------------------------------------------------------------- |
+| `AbsentValue`          |                          | `unwrap` of an absent value, an absent expression result, or an absent closure part          |
+| `TypeMismatch`         |                          | A value with the wrong JSON type for its operator, or an input row that is not a JSON object |
+| `NumericOverflow`      |                          | `add` or `sum` produced a number that is not finite                                          |
+| `KeyMismatch`          |                          | An input key disagrees with the key its row gives                                            |
+| `InvalidKey`           |                          | An empty or invalid State output key, a lone surrogate in a key, or an over-long identifier  |
+| `DuplicateOutputKey`   |                          | Two rows of one view have the same output key                                                |
+| `AffectedKeysExceeded` | `limit`                  | The unit changed more relation keys than `maxAffectedKeys`                                   |
+| `UnroutableRow`        |                          | A routed row's route values do not make a valid output stream address                        |
+| `FunctionFailed`       | `fn`, `version`, `cause` | A `View.fn` implementation threw. `cause` is what it threw                                   |
+| `AliasShadowsField`    | `alias`                  | A join alias is a field of the left row at run time                                          |
 
 ```ts
 import { Effect } from "effect";
@@ -553,7 +553,7 @@ declare const unit: Effect.Effect<void, ViewDataFault>;
 const handled = unit.pipe(
   Effect.catchReasons("ViewDataFault", {
     AffectedKeysExceeded: (reason) => Effect.succeed(`limit ${reason.limit}`),
-    FunctionFailed: (reason, fault) => Effect.fail(`${fault.view}: ${reason.name} threw`),
+    FunctionFailed: (reason, fault) => Effect.fail(`${fault.view}: ${reason.fn} threw`),
   }),
 );
 ```
