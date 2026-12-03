@@ -1,6 +1,6 @@
 import type { DurableObjectState, WebSocket } from "@cloudflare/workers-types";
 import { Array, Effect, Option, PubSub, Schema, type Scope, Semaphore } from "effect";
-import { StorageOwner } from "@streamsy/core";
+import { Offset, type StartOffset, StorageOwner } from "@streamsy/core";
 import { ownerParts } from "@streamsy/core/internal";
 import {
   LIVE_SOCKET_PROTOCOL,
@@ -68,13 +68,27 @@ const UPGRADE_HEADERS = [
 
 const encoder = new TextEncoder();
 
+/**
+ * A read start the object's handler accepts: `-1`, `now`, or an offset. The handler
+ * rejects any other `offset` query with `400`.
+ */
+const StartOffsetSchema = Schema.Union([Schema.Literals(["-1", "now"]), Offset]);
+
+const isStartOffset: (offset: string) => offset is StartOffset = Schema.is(StartOffsetSchema);
+
+const isOffset = Schema.is(Offset);
+
 /** Version 1 of the per-socket state. A socket with another version closes with `1012`. */
 const Attachment = Schema.Struct({
   v: Schema.Literal(1),
   id: Schema.String,
   /** The stream URL without its query. Pushes read through it. */
   url: Schema.String,
-  offset: Schema.String,
+  /**
+   * The requested start until the first page is sent, then that page's next offset. A
+   * connect whose first page is over the catch-up limit stores the requested start.
+   */
+  offset: StartOffsetSchema,
   cursor: Schema.String,
   contentType: Schema.String,
 });
@@ -133,7 +147,7 @@ interface Page {
   readonly response: Response;
   readonly body: Uint8Array;
   readonly empty: boolean;
-  readonly nextOffset: string;
+  readonly nextOffset: Offset;
   readonly upToDate: boolean;
   readonly closed: boolean;
   readonly contentType: string;
@@ -147,6 +161,14 @@ const readPage = Effect.fn("LiveSocket.readPage")(function* (
 
   if (response.status !== 200) return { status: response.status, response } as const;
 
+  const nextOffset = response.headers.get("stream-next-offset");
+
+  // The object's own handler sets it on every 200 read.
+  if (nextOffset === null || !isOffset(nextOffset))
+    return yield* Effect.die(
+      new Error(`Live socket read has no valid stream-next-offset: ${String(nextOffset)}`),
+    );
+
   const body = new Uint8Array(yield* Effect.promise(() => response.arrayBuffer()));
   const contentType = response.headers.get("content-type") ?? "application/octet-stream";
   const json = contentType.toLowerCase().startsWith("application/json");
@@ -157,7 +179,7 @@ const readPage = Effect.fn("LiveSocket.readPage")(function* (
     body,
     // An empty JSON batch is the two bytes `[]`.
     empty: body.byteLength === 0 || (json && body.byteLength === 2 && body[0] === 0x5b),
-    nextOffset: response.headers.get("stream-next-offset") ?? "",
+    nextOffset,
     upToDate: response.headers.get("stream-up-to-date") === "true",
     closed: response.headers.get("stream-closed") === "true",
     contentType,
@@ -260,13 +282,16 @@ export const makeLiveSockets = Effect.fn("LiveSocket.make")(function* (
 
         if (!isPage(first)) return first.response;
 
+        // The handler answered 200, so it accepted the offset. This only narrows its type.
+        if (!isStartOffset(requested)) return textResponse("Invalid offset format", 400);
+
         if (state.getWebSockets(LIVE_TAG).length >= settings.maxSockets)
           return textResponse("Too many live sockets", 503, { "retry-after": "1" });
 
         const frames: Array<Frame> = [openFrame(first.contentType, first.nextOffset)];
         let cursor = cursorParam ?? "";
         let page: Page = first;
-        let offset = requested;
+        let offset: StartOffset = requested;
         let sent = 0;
         let closeCode: number | undefined;
 
@@ -367,7 +392,7 @@ export const makeLiveSockets = Effect.fn("LiveSocket.make")(function* (
     const closeAll = (code: number, reason: string) =>
       Effect.forEach(sockets, (ws) => close(ws, code, reason));
 
-    let offset = head.attachment.offset;
+    let offset: StartOffset = head.attachment.offset;
     let cursor = head.attachment.cursor;
     let sent = 0;
 
