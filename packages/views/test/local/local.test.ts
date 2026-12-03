@@ -285,7 +285,11 @@ it.live("fails a join whose alias names a field of a left row", () =>
       const result = yield* Effect.result(host.transaction(definition.open(host, { seed })));
       expect(Result.isFailure(result) && result.failure).toBeInstanceOf(ViewDataFault);
       expect(Result.isFailure(result) && result.failure).toMatchObject({
-        reason: 'join alias "note" is a field of the left row',
+        reason: {
+          _tag: "AliasShadowsField",
+          alias: "note",
+          message: 'join alias "note" is a field of the left row',
+        },
       });
     }),
   ),
@@ -322,13 +326,26 @@ it.live("recovers a typed circuit fault inside the draft and commits the other c
           const result = yield* Effect.result(bad.apply([put("b", -1)]));
           expect(Result.isFailure(result) && result.failure).toBeInstanceOf(ViewDataFault);
           expect(Result.isFailure(result) && result.failure).toMatchObject({
+            view: "checked",
+            operator: "project/0",
             key: "b",
-            reason: "negative local total",
+            reason: {
+              _tag: "FunctionFailed",
+              name: "local/require-positive",
+              version: 1,
+              message: "View.fn local/require-positive version 1 threw: negative local total",
+              cause: new TypeError("negative local total"),
+            },
           });
-          const defect = yield* Effect.result(bad.apply([put("b", 0)]));
-          expect(Result.isFailure(defect) && defect.failure).toMatchObject({
-            _tag: "ViewFault",
-            cause: { message: "local operator failed" },
+          // Any throw of a View.fn is a FunctionFailed reason, not only a TypeError.
+          const thrown = yield* Effect.result(bad.apply([put("b", 0)]));
+          expect(Result.isFailure(thrown) && thrown.failure).toMatchObject({
+            _tag: "ViewDataFault",
+            reason: {
+              _tag: "FunctionFailed",
+              message: "View.fn local/require-positive version 1 threw: local operator failed",
+              cause: new Error("local operator failed"),
+            },
           });
 
           // Reapplying the committed row to the failed circuit sees no change.

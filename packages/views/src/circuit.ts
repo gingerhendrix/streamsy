@@ -45,7 +45,7 @@ import { currentBackend, memoryEnlistFault } from "./owner-backend.ts";
 import { ViewFault } from "./view-fault.ts";
 import type { AddressOf } from "./bound-input.ts";
 import type { Input, Relation } from "./view.ts";
-import { dataFault, ViewDataFault } from "./sql/data-fault.ts";
+import { dataFault, TypeMismatch, UnroutableRow, ViewDataFault } from "./sql/data-fault.ts";
 import { circuitErrors, normalizeUnit } from "./circuit-engine.ts";
 import { encodeRowKey } from "./runtime/key.ts";
 import { declarationMistake } from "./check.ts";
@@ -845,18 +845,18 @@ function declare<C extends StreamRoute.ParamCodecs, HE, HR>(
 
             if (known === undefined) {
               const values = Record.fromEntries(Array.zip(routeBy, parts));
-              address = yield* output
-                .open(values)
-                .pipe(
-                  Effect.catchReason("ProjectionFault", "InvalidStreamParams", (reason) =>
-                    Effect.fail(
-                      dataFault({ view: change.view, node: plan.output })(
-                        key,
-                        `Cannot route row ${key}. ${reason.message}`,
-                      ),
+              address = yield* output.open(values).pipe(
+                Effect.catchReason("ProjectionFault", "InvalidStreamParams", (reason) =>
+                  Effect.fail(
+                    dataFault({ view: change.view, node: plan.output })(
+                      key,
+                      new UnroutableRow({
+                        message: `Cannot route row ${key}. ${reason.message}`,
+                      }),
                     ),
                   ),
-                );
+                ),
+              );
               opened.set(identity, address);
             } else address = known;
 
@@ -866,7 +866,7 @@ function declare<C extends StreamRoute.ParamCodecs, HE, HR>(
               if (row === undefined || !isJsonObject(row))
                 return yield* dataFault({ view: change.view, node: plan.output })(
                   key,
-                  "row projection must produce a JSON object",
+                  new TypeMismatch({ message: "row projection must produce a JSON object" }),
                 );
               value = row;
             }

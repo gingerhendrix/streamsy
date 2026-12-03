@@ -1,7 +1,7 @@
 import { Array as Arr, Effect, Predicate, Record, Schema } from "effect";
 import { DurableState } from "@streamsy/core";
 import { encodeRowKey } from "../runtime/key.ts";
-import { type DataFault } from "./data-fault.ts";
+import { type DataFault, TypeMismatch } from "./data-fault.ts";
 import type { StateChange } from "./engine.ts";
 import type { Store } from "../store.ts";
 
@@ -127,7 +127,14 @@ export const normalize = Effect.fn("View.normalize")(function* (
     if (DurableState.isUpsert(event)) {
       const value = yield* Schema.decodeUnknownEffect(Schema.JsonObject)(
         omitUndefinedMembers(event.value),
-      ).pipe(Effect.mapError((error) => fault(key, error.message)));
+      ).pipe(
+        Effect.mapError((error) =>
+          fault(
+            key,
+            new TypeMismatch({ message: `input row is not a JSON object: ${error.message}` }),
+          ),
+        ),
+      );
 
       pending.set(key, { kind: "upsert", sourceId, key, value });
 

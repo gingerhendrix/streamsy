@@ -87,7 +87,10 @@ it.live("keeps invalid State values as non-retryable data faults", () =>
         failure: {
           _tag: "ViewDataFault",
           key: "one",
-          reason: 'Expected JSON value\n  at ["invalid"]',
+          reason: {
+            _tag: "TypeMismatch",
+            message: 'input row is not a JSON object: Expected JSON value\n  at ["invalid"]',
+          },
           [NonRetryable]: true,
         },
       });

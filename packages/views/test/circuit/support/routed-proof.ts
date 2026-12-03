@@ -187,7 +187,7 @@ export const routedProof = Effect.fn("ViewsTest.routedProof")(function* (wakeup:
   if (
     !Result.isFailure(failed) ||
     failed.failure._tag !== "ViewDataFault" ||
-    failed.failure.reason !== "duplicate output key"
+    failed.failure.reason._tag !== "DuplicateOutputKey"
   )
     throw new Error("Duplicate key within one stream was accepted");
   compare((yield* Projection.saved(binding)).offsets, before, "Duplicate advanced the checkpoint");
@@ -206,7 +206,8 @@ export const routedProof = Effect.fn("ViewsTest.routedProof")(function* (wakeup:
     !Result.isFailure(rejected) ||
     rejected.failure._tag !== "ViewDataFault" ||
     rejected.failure.key !== "invalid" ||
-    !rejected.failure.reason.includes("not a canonical id segment")
+    rejected.failure.reason._tag !== "UnroutableRow" ||
+    !rejected.failure.reason.message.includes("not a canonical id segment")
   )
     throw new Error(`Invalid route did not fail as row data: ${String(rejected)}`);
   compare(

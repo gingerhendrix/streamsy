@@ -7,7 +7,7 @@ import { compareRowKeys, encodeRowKey } from "../runtime/key.ts";
 import type { Entry, IndexEntry, Query, Store } from "../store.ts";
 import { nonRetryableViewFault, type ViewFault } from "../view-fault.ts";
 import { decodeAcc, decodeRow } from "./codecs.ts";
-import { dataFault } from "./data-fault.ts";
+import { dataFault, InvalidKey } from "./data-fault.ts";
 
 const layoutVersion = 1;
 
@@ -45,7 +45,9 @@ const idFault = (id: string) => {
 
   return dataFault({ view: "*", node: source })(
     source,
-    `Views identifier for ${JSON.stringify(source)} exceeds ${idLimit} UTF-8 bytes`,
+    new InvalidKey({
+      message: `Views identifier for ${JSON.stringify(source)} exceeds ${idLimit} UTF-8 bytes`,
+    }),
   );
 };
 
@@ -60,7 +62,7 @@ function keyBytes(node: string, key: string, original: RowKey = key) {
     return Effect.fail(
       dataFault({ view: "*", node })(
         original,
-        `Key ${JSON.stringify(original)} contains a lone surrogate`,
+        new InvalidKey({ message: `Key ${JSON.stringify(original)} contains a lone surrogate` }),
       ),
     );
 

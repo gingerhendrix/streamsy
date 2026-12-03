@@ -93,9 +93,9 @@ it.live("rejects a second owner in the same or a later unit and rolls back the f
       failure: {
         _tag: "ViewDataFault",
         view: "byCustomer",
-        node: "keyed",
+        operator: "keyed",
         key: "c1",
-        reason: "duplicate output key",
+        reason: { _tag: "DuplicateOutputKey", message: "duplicate output key" },
       },
     });
     expect(yield* engine.process(backend, "probe", [remove("o2")])).toEqual([]);
@@ -252,9 +252,12 @@ it.live("reports source and aggregate data faults with the offending input key",
       failure: {
         _tag: "ViewDataFault",
         view: "totals",
-        node: "orders",
+        operator: "source",
         key: "other",
-        reason: "input key disagrees with source key expression",
+        reason: {
+          _tag: "KeyMismatch",
+          message: "input key disagrees with source key expression",
+        },
       },
     });
     // The max arrangement accepts strings, so the numeric aggregate supplies this fault.
@@ -269,9 +272,9 @@ it.live("reports source and aggregate data faults with the offending input key",
       failure: {
         _tag: "ViewDataFault",
         view: "totals",
-        node: "totals",
+        operator: "totals",
         key: "o1",
-        reason: "sum requires finite numbers",
+        reason: { _tag: "TypeMismatch", message: "sum requires finite numbers" },
       },
     });
   }).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:" }))),

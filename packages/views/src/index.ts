@@ -2,7 +2,20 @@ export * as View from "./view.ts";
 
 export { ViewPlanChanged, ViewFault } from "./circuit.ts";
 
-export { ViewDataFault } from "./sql/data-fault.ts";
+export {
+  AbsentValue,
+  AffectedKeysExceeded,
+  AliasShadowsField,
+  DuplicateOutputKey,
+  FunctionFailed,
+  InvalidKey,
+  KeyMismatch,
+  NumericOverflow,
+  TypeMismatch,
+  UnroutableRow,
+  ViewDataFault,
+  ViewDataReason,
+} from "./sql/data-fault.ts";
 
 export { PlanCheckFailed } from "./check.ts";
 

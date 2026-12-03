@@ -106,6 +106,15 @@ const filter = View.fn(
     score >= minimum && active !== false,
 );
 
+const throwingLabel = View.fn("api/throwing-label", 1, (_id: string): string => {
+  throw new Error("no label");
+});
+
+const absentLabel = joined.select((row) => ({
+  id: row.id,
+  label: row.details.unwrap().value.label.orElse("missing"),
+}));
+
 const buildResult = (name: string, version: number) => {
   const label = View.fn(
     name,
@@ -516,7 +525,7 @@ export function registerApi(fixture: Fixture) {
   });
 
   for (const alarm of [false, true]) {
-    for (const fault of ["plan", "data", "fan-out"] as const) {
+    for (const fault of ["plan", "data", "fan-out", "function"] as const) {
       it.effect(`permanent circuit faults stop (alarm=${alarm}, fault=${fault})`, () =>
         Effect.gen(function* () {
           yield* TestClock.setTime(0);
@@ -541,13 +550,13 @@ export function registerApi(fixture: Fixture) {
             bindingRetry: retry,
             maxAffectedKeys: fault === "fan-out" ? 1 : undefined,
             views: (params) => ({
-              row:
-                fault === "plan"
-                  ? buildResult("changed", 1)(params.minimum)
-                  : joined.select((row) => ({
-                      id: row.id,
-                      label: row.details.unwrap().value.label.orElse("missing"),
-                    })),
+              row: {
+                plan: () => buildResult("changed", 1)(params.minimum),
+                function: () =>
+                  items.select((row) => ({ id: row.id, label: throwingLabel(row.id) })),
+                data: () => absentLabel,
+                "fan-out": () => absentLabel,
+              }[fault](),
             }),
           });
 
@@ -595,6 +604,7 @@ export function registerApi(fixture: Fixture) {
                   plan: "has a stored plan",
                   data: "cannot unwrap an absent value",
                   "fan-out": "maxAffectedKeys (1) exceeded at key",
+                  function: "View.fn api/throwing-label version 1 threw: no label",
                 }[fault],
               ),
             }),
@@ -606,6 +616,23 @@ export function registerApi(fixture: Fixture) {
           expect(steps).toBe(0);
           expect((yield* registry.failed(binding))[0]?.attempts).toBe(1);
           expect(yield* Projection.saved(binding)).toEqual(before);
+
+          if (fault === "function") {
+            const failure = yield* Projection.run(binding).pipe(Effect.flip);
+
+            expect(failure).toMatchObject({
+              _tag: "ViewDataFault",
+              output: "output",
+              view: "row",
+              key: expect.any(String),
+              reason: {
+                _tag: "FunctionFailed",
+                name: "api/throwing-label",
+                version: 1,
+                cause: new Error("no label"),
+              },
+            });
+          }
 
           if (fault === "fan-out") {
             const output = yield* Results;

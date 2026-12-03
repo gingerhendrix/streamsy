@@ -139,9 +139,10 @@ for (const fixture of serverFixtures) {
         expect(fault).toMatchObject({
           _tag: "ViewDataFault",
           view: "*",
-          node: "rows",
+          operator: "rows",
           key: lone,
-          message: '*/rows: Key "\\ud800" contains a lone surrogate',
+          reason: { _tag: "InvalidKey" },
+          message: '* rows at key "\\ud800": Key "\\ud800" contains a lone surrogate',
           [NonRetryable]: true,
         });
         expect(yield* store.rows("rows")).toEqual([]);

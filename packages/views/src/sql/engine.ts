@@ -6,7 +6,7 @@ import type { JsonObject, RowKey, RelationPlan } from "../ir/contracts.ts";
 import { compile, type Program } from "./planner.ts";
 import { accepts, aggregate, closure, concat, join, linear, top } from "./operators.ts";
 import { delta, runtime, type Delta, type Deltas } from "./runtime.ts";
-import { checkData, dataFault, ViewDataFault } from "./data-fault.ts";
+import { checkData, KeyMismatch, ViewDataFault } from "./data-fault.ts";
 import { PlanCheckFailed } from "../check.ts";
 import { rekey } from "./key-ownership.ts";
 import type { Store } from "../store.ts";
@@ -83,8 +83,8 @@ export const makeEngine = Effect.fn("ViewsSql.makeEngine")(function* (
       for (const c of input) {
         const source = sources.get(c.sourceId);
 
-        if (!source)
-          return yield* dataFault({ view: "*", node: c.sourceId })(c.key, "unknown source");
+        // Callers pass only the program's own sources.
+        if (!source) return yield* Effect.die(new Error(`Unknown Views source ${c.sourceId}`));
 
         const fault = rt.fault(source.id);
 
@@ -95,7 +95,10 @@ export const makeEngine = Effect.fn("ViewsSql.makeEngine")(function* (
             const raw = asRowKey(evaluate(source.key, { row: c.value, key: c.key, parameter }));
 
             if (encodeRowKey(source.stateKey ? String(raw) : raw) !== encoded)
-              throw fault(c.key, "input key disagrees with source key expression");
+              throw fault(
+                c.key,
+                new KeyMismatch({ message: "input key disagrees with source key expression" }),
+              );
           }
 
           return encoded;

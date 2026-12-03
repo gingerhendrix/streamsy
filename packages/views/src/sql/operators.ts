@@ -17,7 +17,14 @@ import {
   type TopNNode,
   type RowKey,
 } from "../ir/contracts.ts";
-import { checkData, type DataFault } from "./data-fault.ts";
+import {
+  AbsentValue,
+  AliasShadowsField,
+  checkData,
+  type DataFault,
+  NumericOverflow,
+  TypeMismatch,
+} from "./data-fault.ts";
 import { findArrangement, joinKeys, type Program } from "./planner.ts";
 import { difference, type Delta, type Deltas, type Runtime } from "./runtime.ts";
 import type { Accumulator, Entry, Store } from "../store.ts";
@@ -34,7 +41,8 @@ export function accepts(
   return checkData(fault, key, () => {
     const accepted = evaluate(node.predicate, { row, key, parameter });
 
-    if (typeof accepted !== "boolean") throw fault(key, "filter predicate must be Boolean");
+    if (typeof accepted !== "boolean")
+      throw fault(key, new TypeMismatch({ message: "filter predicate must be Boolean" }));
 
     return accepted;
   });
@@ -56,7 +64,11 @@ export function linear(
       if (node.row !== undefined) {
         const row = evaluate(node.row, scopes);
 
-        if (!isJsonObject(row)) throw fault(entry.key, "row projection must produce a JSON object");
+        if (!isJsonObject(row))
+          throw fault(
+            entry.key,
+            new TypeMismatch({ message: "row projection must produce a JSON object" }),
+          );
 
         return { key: entry.key, row };
       }
@@ -116,7 +128,8 @@ export const closure = Effect.fnUntraced(function* (
     rt.fanOutReadLimit === undefined ? undefined : { limit: rt.fanOutReadLimit };
 
   const stringKey = (key: RowKey) => {
-    if (!Predicate.isString(key)) throw fault(key, "closure requires string row keys");
+    if (!Predicate.isString(key))
+      throw fault(key, new TypeMismatch({ message: "closure requires string row keys" }));
 
     return key;
   };
@@ -130,7 +143,8 @@ export const closure = Effect.fnUntraced(function* (
 
       if (isMissing(parent) || parent === key) return null;
 
-      if (!Predicate.isString(parent)) throw fault(key, "closure requires string parent keys");
+      if (!Predicate.isString(parent))
+        throw fault(key, new TypeMismatch({ message: "closure requires string parent keys" }));
 
       if (node.part === undefined) return { parent };
 
@@ -196,7 +210,8 @@ export const closure = Effect.fnUntraced(function* (
         const row = { node: key, ancestor: parent, depth };
 
         if (node.part !== undefined) {
-          if (part === undefined) throw fault(current, "closure path part is absent");
+          if (part === undefined)
+            throw fault(current, new AbsentValue({ message: "closure path part is absent" }));
           path.unshift(part);
         }
 
@@ -276,7 +291,13 @@ export const join = Effect.fnUntraced(function* (
 
       // The type of `as` rejects a left field. A cast or an unknown row type reaches here.
       if (Rec.has(left.row, node.rightAlias))
-        return yield* fault(left.key, `join alias "${node.rightAlias}" is a field of the left row`);
+        return yield* fault(
+          left.key,
+          new AliasShadowsField({
+            message: `join alias "${node.rightAlias}" is a field of the left row`,
+            alias: node.rightAlias,
+          }),
+        );
 
       const key = checkData(fault, left.key, () =>
         evaluateOptional(keys.left, { row: left.row, key: left.key, parameter: rt.parameter }),
@@ -334,7 +355,7 @@ export const aggregate = Effect.fnUntraced(function* (
         if (isMissing(value)) return [];
 
         if (typeof value !== "number" || !Number.isFinite(value))
-          throw fault(key, "sum requires finite numbers");
+          throw fault(key, new TypeMismatch({ message: "sum requires finite numbers" }));
 
         return [{ field, value, sign }];
       }),
@@ -415,7 +436,7 @@ export const aggregate = Effect.fnUntraced(function* (
         }
 
         if (Arr.some(Rec.values(sums), (sum) => !Number.isFinite(sum)))
-          return yield* fault(g.key, "sum overflow");
+          return yield* fault(g.key, new NumericOverflow({ message: "sum overflow" }));
         next = integerMass ? { count, sums, integerMass } : { count, sums };
       }
     }

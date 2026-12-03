@@ -2,7 +2,7 @@ import { Array, Effect, Predicate } from "effect";
 import type { KeyNode } from "../ir/contracts.ts";
 import { evaluate, type ExpressionScopes } from "../runtime/expression.ts";
 import { asRowKey, encodeRowKey } from "../runtime/key.ts";
-import { checkData, type DataFault } from "./data-fault.ts";
+import { checkData, type DataFault, DuplicateOutputKey, InvalidKey } from "./data-fault.ts";
 import { difference, type Deltas } from "./runtime.ts";
 import type { Entry, Store } from "../store.ts";
 
@@ -38,20 +38,25 @@ export const rekey = Effect.fnUntraced(function* (
       if (routeArity === 0) {
         key = String(evaluated);
 
-        if (key === "") return yield* fault(key, "State key must not be empty");
+        if (key === "")
+          return yield* fault(key, new InvalidKey({ message: "State key must not be empty" }));
       } else if (routeArity !== undefined) {
         if (!Array.isArray<typeof evaluated>(evaluated) || evaluated.length !== routeArity + 1)
-          return yield* fault(d.key, "Invalid routed State key");
+          return yield* fault(d.key, new InvalidKey({ message: "Invalid routed State key" }));
         const wireKey = evaluated[routeArity];
 
         if (wireKey === "" || (!Predicate.isString(wireKey) && !Predicate.isNumber(wireKey)))
-          return yield* fault(d.key, "State key must be a non-empty string or a number");
+          return yield* fault(
+            d.key,
+            new InvalidKey({ message: "State key must be a non-empty string or a number" }),
+          );
         key = [...evaluated.slice(0, routeArity), String(wireKey)];
       }
 
       const id = encodeRowKey(key);
 
-      if (entries.has(id)) return yield* fault(key, "duplicate output key");
+      if (entries.has(id))
+        return yield* fault(key, new DuplicateOutputKey({ message: "duplicate output key" }));
       entries.set(id, { key, row, owner });
     }
   }
@@ -65,7 +70,7 @@ export const rekey = Effect.fnUntraced(function* (
       const occupied = current.get(id);
 
       if (occupied !== undefined && occupied !== entry.owner && occupied !== before.get(id)?.owner)
-        return yield* fault(entry.key, "duplicate output key");
+        return yield* fault(entry.key, new DuplicateOutputKey({ message: "duplicate output key" }));
 
       if (occupied !== entry.owner) claims.set(id, entry.owner);
     }

@@ -339,7 +339,11 @@ export function registerLifecycle(fixture: Fixture) {
         expect(fault).toMatchObject({
           _tag: "ViewDataFault",
           key: "c1",
-          reason: 'maxAffectedKeys (3) exceeded at key "c1"',
+          reason: {
+            _tag: "AffectedKeysExceeded",
+            limit: 3,
+            message: 'maxAffectedKeys (3) exceeded at key "c1"',
+          },
           [NonRetryable]: true,
         });
         expect(yield* state).toEqual(before);
@@ -760,10 +764,11 @@ export function registerLifecycle(fixture: Fixture) {
         const fault = yield* Projection.run(declaration).pipe(Effect.flip);
         expect(fault).toMatchObject({
           _tag: "ViewDataFault",
-          view: '["output","row"]',
-          node: '["output","row"]/key/0',
+          output: "output",
+          view: "row",
+          operator: "key/0",
           key: "1",
-          reason: "duplicate output key",
+          reason: { _tag: "DuplicateOutputKey", message: "duplicate output key" },
         });
         expect(yield* Projection.saved(declaration)).toEqual(before);
         expect((yield* stream.at({ generation: 1 }).head()).offset).toBe(head.offset);
