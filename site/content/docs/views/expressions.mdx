@@ -98,7 +98,7 @@ Rules for `View.fn`:
 
 ## Binding parameter expressions
 
-In `View.circuit`, `View.live`, and `View.local`, you can pass a callback `views: (params) => ({ ... })` so expressions can reference decoded JSON-valued binding parameters:
+In `View.circuit`, `View.live`, and `View.local`, you can pass a callback `views: (params) => ({ ... })` so expressions can reference JSON-valued binding parameters. `View.circuit` and `View.live` decode them from the route. `View.local` takes them as passed to `open`, typed by its `params` schemas:
 
 ```ts
 // @filename: notes.ts

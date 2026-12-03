@@ -22,6 +22,10 @@ import type {
   LocalOpenArgs,
   LocalOpenOptions,
   LocalOutputChange,
+  LocalParameterExpressions,
+  LocalParams,
+  LocalParamValues,
+  LocalSeedRow,
   ParameterExpressions,
   Reference,
   Relation,
@@ -36,36 +40,40 @@ Install with `bun add @streamsy/views @streamsy/projection @streamsy/core effect
 
 ## Root exports
 
-| Export                     | Kind                         | Purpose                                                                                              |
-| -------------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `View`                     | Namespace                    | Relation builders, routing, aggregates, expressions, and circuit entry points                        |
-| `LiveReader`               | Type                         | Scoped reader opened by `View.live`'s `open(params)`                                                 |
-| `LiveReaders`              | Type                         | Declaration returned by `View.live`, with `open` for a reader                                        |
-| `LiveSnapshot`             | Type                         | Committed rows and input offsets with initial catch-up status                                        |
-| `LocalHost`                | Type                         | Scoped memory host that provides a transaction for local circuits                                    |
-| `LocalDefinition`          | Type                         | Compiled set of named views returned by `View.local`                                                 |
-| `LocalCircuit`             | Type                         | Seeded instance of a local definition with keyed deltas and committed rows                           |
-| `LocalInputChange`         | Type                         | Keyed upsert or delete for a State collection                                                        |
-| `LocalOpenOptions`         | Type                         | The `seed` option of `LocalDefinition.open`                                                          |
-| `LocalOpenArgs`            | Type                         | The arguments of `open` after the host: `options` alone without params, else `params, options`       |
-| `LocalOutputChange`        | Type                         | Keyed upsert or delete for a named view                                                              |
-| `PlanChanged`              | Class (`Schema.TaggedError`) | Non-retryable fault (`_tag: "ViewPlanChanged"`) when a namespace's plan hash changes                 |
-| `ViewFault`                | Class (`Schema.TaggedError`) | Operational or setup fault (`_tag: "ViewFault"`)                                                     |
-| `ViewDataFault`            | Class (`Schema.TaggedError`) | Non-retryable row-level or `maxAffectedKeys` fault (`_tag: "ViewDataFault"`)                         |
-| `PlanCheckFailed`          | Class (`Schema.TaggedError`) | Compile-time plan check error (`_tag: "PlanCheckFailed"`) with `issues`                              |
-| `CircuitDeclaration`       | Type                         | Projection `Declaration` returned by `View.circuit`                                                  |
-| `CircuitBinding`           | Type                         | Bound projection returned by `declaration.at(params)`                                                |
-| `CircuitError`             | Type                         | Union `PlanChanged \| ViewFault \| ViewDataFault \| ProjectionFault`                                 |
-| `ParameterExpressions`     | Type                         | Map of JSON-valued binding parameters to `TypedExpression` values                                    |
-| `State`                    | Type                         | Structural contract of a `Streamsy.state` class                                                      |
-| `Input`                    | Type                         | Existential input State class boundary used in `Relation` and `View.circuit`                         |
-| `Relation`                 | Type                         | Typed relation handle returned by `View.from` and relation operators                                 |
-| `RoutedView`               | Type                         | Routed circuit view returned by `View.routed`                                                        |
-| `TypedExpression`          | Type                         | Typed expression node with fluent comparison, boolean, numeric, sort, optional, and field operations |
-| `AnyExpression`            | Type                         | Any `TypedExpression`, whatever its value type. `select`, `groupBy` and `top` accept it              |
-| `Reference`                | Type                         | Alias for `TypedExpression<T>` passed to operator callbacks                                          |
-| `BooleanExpression`        | Type                         | Alias for `TypedExpression<boolean>`                                                                 |
-| `TypedAggregateExpression` | Type                         | Expression returned by the `View` aggregate functions                                                |
+| Export                      | Kind                         | Purpose                                                                                              |
+| --------------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `View`                      | Namespace                    | Relation builders, routing, aggregates, expressions, and circuit entry points                        |
+| `LiveReader`                | Type                         | Scoped reader opened by `View.live`'s `open(params)`                                                 |
+| `LiveReaders`               | Type                         | Declaration returned by `View.live`, with `open` for a reader                                        |
+| `LiveSnapshot`              | Type                         | Committed rows and input offsets with initial catch-up status                                        |
+| `LocalHost`                 | Type                         | Scoped memory host that provides a transaction for local circuits                                    |
+| `LocalDefinition`           | Type                         | Compiled set of named views returned by `View.local`                                                 |
+| `LocalCircuit`              | Type                         | Seeded instance of a local definition with keyed deltas and committed rows                           |
+| `LocalInputChange`          | Type                         | Keyed upsert or delete for a State collection                                                        |
+| `LocalSeedRow`              | Type                         | The upsert form of `LocalInputChange`, returned by `View.upsert` and taken by `open`'s `seed`        |
+| `LocalOpenOptions`          | Type                         | The `seed` option of `LocalDefinition.open`                                                          |
+| `LocalOpenArgs`             | Type                         | The arguments of `open` after the host: `options` alone without params, else `params, options`       |
+| `LocalOutputChange`         | Type                         | Keyed upsert or delete for a named view                                                              |
+| `LocalParams`               | Type                         | The `params` of `View.local`: any schema record, read only for each schema's `Type`                  |
+| `LocalParamValues`          | Type                         | The param values `open` takes: each schema's `Type`                                                  |
+| `LocalParameterExpressions` | Type                         | `ParameterExpressions` over a `LocalParams` record                                                   |
+| `PlanChanged`               | Class (`Schema.TaggedError`) | Non-retryable fault (`_tag: "ViewPlanChanged"`) when a namespace's plan hash changes                 |
+| `ViewFault`                 | Class (`Schema.TaggedError`) | Operational or setup fault (`_tag: "ViewFault"`)                                                     |
+| `ViewDataFault`             | Class (`Schema.TaggedError`) | Non-retryable row-level or `maxAffectedKeys` fault (`_tag: "ViewDataFault"`)                         |
+| `PlanCheckFailed`           | Class (`Schema.TaggedError`) | Compile-time plan check error (`_tag: "PlanCheckFailed"`) with `issues`                              |
+| `CircuitDeclaration`        | Type                         | Projection `Declaration` returned by `View.circuit`                                                  |
+| `CircuitBinding`            | Type                         | Bound projection returned by `declaration.at(params)`                                                |
+| `CircuitError`              | Type                         | Union `PlanChanged \| ViewFault \| ViewDataFault \| ProjectionFault`                                 |
+| `ParameterExpressions`      | Type                         | Map of JSON-valued binding parameters to `TypedExpression` values                                    |
+| `State`                     | Type                         | Structural contract of a `Streamsy.state` class                                                      |
+| `Input`                     | Type                         | Existential input State class boundary used in `Relation` and `View.circuit`                         |
+| `Relation`                  | Type                         | Typed relation handle returned by `View.from` and relation operators                                 |
+| `RoutedView`                | Type                         | Routed circuit view returned by `View.routed`                                                        |
+| `TypedExpression`           | Type                         | Typed expression node with fluent comparison, boolean, numeric, sort, optional, and field operations |
+| `AnyExpression`             | Type                         | Any `TypedExpression`, whatever its value type. `select`, `groupBy` and `top` accept it              |
+| `Reference`                 | Type                         | Alias for `TypedExpression<T>` passed to operator callbacks                                          |
+| `BooleanExpression`         | Type                         | Alias for `TypedExpression<boolean>`                                                                 |
+| `TypedAggregateExpression`  | Type                         | Expression returned by the `View` aggregate functions                                                |
 
 ## `View` namespace
 
@@ -79,6 +87,8 @@ Install with `bun add @streamsy/views @streamsy/projection @streamsy/core effect
 | `View.live`               | Function | Compile named views for a scoped heap reader                                         |
 | `View.local`              | Function | Compile named views for direct updates on a memory host                              |
 | `View.localHost`          | Effect   | Acquire a fresh memory host in an Effect scope                                       |
+| `View.upsert`             | Function | Build a `LocalSeedRow` from an encoded row of a State collection                     |
+| `View.remove`             | Function | Build a delete `LocalInputChange` for a key of a State collection                    |
 | `View.migrate`            | Effect   | Create operator tables on a SQLite, Postgres, or MySQL storage owner                 |
 | `View.count`              | Function | Count rows in a `groupBy` group                                                      |
 | `View.sum`                | Function | Sum a numeric expression in a `groupBy` group                                        |
@@ -221,22 +231,24 @@ Open a reader outside any transaction. A terminal startup or follower fault fail
 
 ### `View.local`
 
-`View.local({ id, params?, views })` returns a [`LocalDefinition<C, V>`](#localhost-localdefinition-and-localcircuit). Supply a record of named relations or a function from typed parameter expressions to that record. As with `View.live`, the parameter codecs must cover the input declarations' parameters. A routed relation or missing input parameter throws `RangeError`. An invalid compiled plan throws `PlanCheckFailed`. `View.local` has no `maxAffectedKeys` option.
+`View.local({ id, params?, views })` returns a [`LocalDefinition<C, V>`](#localhost-localdefinition-and-localcircuit). Supply a record of named relations or a function from typed parameter expressions to that record. `params` takes any schema record (`LocalParams`). Views reads only each schema's `Type`, to type the parameter expressions and the values `open` takes, and never decodes or encodes the params. As with `View.live`, the params must cover the input declarations' parameters, with the same types. A routed relation or missing input parameter throws `RangeError`. An invalid compiled plan throws `PlanCheckFailed`. `View.local` has no `maxAffectedKeys` option.
 
-| Interface         | Member                         | Result                                                             | Behavior                                                                                                       |
-| ----------------- | ------------------------------ | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| `LocalDefinition` | `id`                           | `string`                                                           | Declaration identifier used to namespace opened circuits                                                       |
-| `LocalDefinition` | `open(host, params, { seed })` | `Effect<LocalCircuit<V>, ViewFault \| ViewDataFault>`              | Seeds an independent circuit from an iterable of current input upserts. Without params: `open(host, { seed })` |
-| `LocalCircuit`    | `seeded`                       | `readonly LocalOutputChange[]`                                     | Keyed changes produced by opening the circuit                                                                  |
-| `LocalCircuit`    | `apply(changes)`               | `Effect<readonly LocalOutputChange[], ViewFault \| ViewDataFault>` | Applies an array of `LocalInputChange` and returns the output changes; fails with `ViewFault` after `close`    |
-| `LocalCircuit`    | `rows()`                       | Read-only arrays keyed by the declared view names                  | Returns each view's committed rows in encoded key order, with the row type inferred from the view              |
-| `LocalCircuit`    | `close`                        | `Effect<void, ViewFault \| ViewDataFault>`                         | Idempotently clears the circuit's operator state and published rows on commit                                  |
+| Interface         | Member                         | Result                                                             | Behavior                                                                                                    |
+| ----------------- | ------------------------------ | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| `LocalDefinition` | `id`                           | `string`                                                           | Declaration identifier used to namespace opened circuits                                                    |
+| `LocalDefinition` | `open(host, params, { seed })` | `Effect<LocalCircuit<V>, ViewFault \| ViewDataFault>`              | Seeds an independent circuit from an iterable of `LocalSeedRow`. Without params: `open(host, { seed })`     |
+| `LocalCircuit`    | `seeded`                       | `readonly LocalOutputChange[]`                                     | Keyed changes produced by opening the circuit                                                               |
+| `LocalCircuit`    | `apply(changes)`               | `Effect<readonly LocalOutputChange[], ViewFault \| ViewDataFault>` | Applies an array of `LocalInputChange` and returns the output changes; fails with `ViewFault` after `close` |
+| `LocalCircuit`    | `rows()`                       | Read-only arrays keyed by the declared view names                  | Returns each view's committed rows in encoded key order, with the row type inferred from the view           |
+| `LocalCircuit`    | `close`                        | `Effect<void, ViewFault \| ViewDataFault>`                         | Idempotently clears the circuit's operator state and published rows on commit                               |
 
-A `LocalInputChange` contains `state`, `collection`, `kind`, and a string `key`. `state` is the key of the declaration passed to `View.from`. A `LocalOutputChange` contains `view`, `kind`, and a `key` that is a string, finite number, boolean, or a read-only array of those values. For both types, an upsert has a JSON object `value` and a delete omits it.
+`open`, `apply`, and `close` each join the host transaction open on the calling fiber, or start one and commit it when none is open.
+
+A `LocalInputChange` contains `state`, `collection`, `kind`, and a string `key`. `state` is the key of the declaration passed to `View.from`. `View.upsert(state, collection, value)` builds the upsert, a `LocalSeedRow`. `value` has the collection schema's `Encoded` type. `View.upsert` does not encode or check it, so it cannot fail, and its `key` is `String(value[keyField])`. `View.remove(state, collection, key)` builds the delete. Both check the collection name and the value against the State class at compile time. A `LocalOutputChange` contains `view`, `kind`, and a `key` that is a string, finite number, boolean, or a read-only array of those values. For both types, an upsert has a JSON object `value` and a delete omits it.
 
 ### `View.localHost`
 
-`View.localHost` is an `Effect<LocalHost, never, Scope>`. Each acquisition creates a fresh host. `host.transaction(body)` preserves the body's success, error, and service types. Run circuit writes on the calling fiber in this transaction. Writes and published rows commit together, and a failed transaction rolls them back. Calls outside the owning draft fail with `ViewFault` with the enlist failure as its cause. Scope closure releases the host and its circuits; subsequent calls against a closed host fail with `ViewFault` (`"Local Views host is closed"`). See [Maintain local views](/docs/views/local).
+`View.localHost` is an `Effect<LocalHost, never, Scope>`. Each acquisition creates a fresh host. `host.transaction(body)` preserves the body's success, error, and service types. Local calls inside it join it on the calling fiber, and a local call outside any transaction runs in its own. Writes and published rows commit together, and a failed transaction rolls them back. A local call from another fiber, or inside the transaction of another host, is a defect. Scope closure releases the host and its circuits; subsequent calls against a closed host fail with `ViewFault` (`"Local Views host is closed"`). See [Maintain local views](/docs/views/local).
 
 ### `View.migrate`
 
@@ -562,7 +574,6 @@ The snapshot and its rows are read-only. Use a State input's `key` to look up it
 
 ```ts
 // ---cut-start---
-import type { StreamRoute } from "@streamsy/core/protocol";
 import type { Effect, Schema } from "effect";
 import type {
   LocalCircuit as ExportedLocalCircuit,
@@ -572,6 +583,9 @@ import type {
   LocalOpenArgs as ExportedLocalOpenArgs,
   LocalOpenOptions as ExportedLocalOpenOptions,
   LocalOutputChange as ExportedLocalOutputChange,
+  LocalParamValues as ExportedLocalParamValues,
+  LocalParams as ExportedLocalParams,
+  LocalSeedRow as ExportedLocalSeedRow,
   Relation,
   ViewDataFault,
   ViewFault,
@@ -604,16 +618,23 @@ interface LocalHost {
   readonly transaction: <A, E, R>(body: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
 }
 
+type LocalSeedRow = Extract<LocalInputChange, { readonly kind: "upsert" }>;
+
 interface LocalOpenOptions {
-  readonly seed: Iterable<Extract<LocalInputChange, { readonly kind: "upsert" }>>;
+  readonly seed: Iterable<LocalSeedRow>;
 }
 
-type LocalOpenArgs<C extends StreamRoute.ParamCodecs> = [keyof C] extends [never]
+/** Any schema record. Only each schema's `Type` is read. Nothing decodes the params. */
+type LocalParams = Readonly<Record<string, Schema.Top>>;
+
+type LocalParamValues<C extends LocalParams> = { readonly [K in keyof C]: C[K]["Type"] };
+
+type LocalOpenArgs<C extends LocalParams> = [keyof C] extends [never]
   ? [options: LocalOpenOptions]
-  : [params: StreamRoute.Params<C>, options: LocalOpenOptions];
+  : [params: LocalParamValues<C>, options: LocalOpenOptions];
 
 interface LocalDefinition<
-  C extends StreamRoute.ParamCodecs,
+  C extends LocalParams,
   V extends Readonly<Record<string, Relation<any, any>>>,
 > {
   readonly id: string;
@@ -644,6 +665,12 @@ same<
   ExportedLocalDefinition<{ shop: typeof Schema.String }, Views>
 >(true);
 same<LocalOpenOptions, ExportedLocalOpenOptions>(true);
+same<LocalSeedRow, ExportedLocalSeedRow>(true);
+same<LocalParams, ExportedLocalParams>(true);
+same<
+  LocalParamValues<{ minimum: typeof Schema.Finite }>,
+  ExportedLocalParamValues<{ minimum: typeof Schema.Finite }>
+>(true);
 same<LocalOpenArgs<{}>, ExportedLocalOpenArgs<{}>>(true);
 same<LocalCircuit<Views>, ExportedLocalCircuit<Views>>(true);
 ```
