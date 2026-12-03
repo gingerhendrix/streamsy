@@ -50,11 +50,11 @@ Every constructor accepts `transaction: true` to land each unit in the host's `S
 Without `transaction`, the constructor chooses the default write path and the binding requires `CheckpointStore`. With `transaction: true`, the binding requires `StorageOwner` instead of `CheckpointStore`, and reads and writes its checkpoints through that owner under the same record keys as [`CheckpointStore.layer`](/docs/reference/projection/checkpoint-store#checkpointstore). See [Guarantees and transactions](/docs/projections/commits).
 
 - Every declared output must be on the transaction's `StorageOwner`. When one is not, `Projection.attach` dies at layer build and a direct `Projection.run` dies in the call. The defect names the projection, the output, and both owner ids.
-- A direct stream write in the handler to a stream on another owner fails with phase `process` and reason `UnsupportedComposition`.
+- A direct stream write in the handler to a stream on another owner fails with phase `handler` and reason `UnsupportedComposition`.
 - When the checkpoint changed after the runner read it, the unit fails with phase `checkpoint` and reason `TokenConflict`.
-- An output append failure has phase `process`: a storage or transport fault is the reason itself, a busy output uses `StreamBusy`, an encoding failure uses `EncodeFault`, and other rejections use `OutputRejected`.
+- An output append failure has phase `handler`: a storage or transport fault is the reason itself, a busy output uses `StreamBusy`, an encoding failure uses `EncodeFault`, and other rejections use `OutputRejected`.
 - When the owner's transaction fails, the unit fails with phase `checkpoint`, and the reason is the owner's `StorageFault` with `operation: "transaction"`.
-- A retry reads the inputs again, so a longer tail can change `unit.key`. An external call in the handler happens at least once.
+- A retry reads the inputs again, so a longer tail can change `unit.idempotencyKey`. An external call in the handler happens at least once.
 
 ### Nesting
 
@@ -185,7 +185,7 @@ interface Common<
   HE = never,
   HR = never,
 > {
-  readonly retry?: {
+  readonly bindingRetry?: {
     readonly schedule?: import("effect").Schedule.Schedule<unknown>;
     readonly maxAttempts?: number;
     readonly onExhausted?: (
@@ -356,7 +356,7 @@ same<Flat<ReturnType<ShownTx>>, Flat<ReturnType<RealTx>>>(true);
 - `state` sets the schema and the initial value. See [`StateDefinition`](/docs/reference/projection/declarations#statedefinition).
 - Without `transaction`, the state and input offsets are saved in one compare-and-set write, and the binding requires `CheckpointStore`. When `frontier` names a frontier stream without `transaction`, the unit pins producer positions for that stream.
 - With [`transaction: true`](#transaction), the state, offsets, any handler SQL on the owner's client, and any frontier stream append commit in the storage owner's transaction, and the binding requires `StorageOwner`.
-- After each unit, the runner encodes the value with `state.schema`. When the value does not encode, the unit fails with a `ProjectionFault` with phase `process` and reason `EncodeFault`.
+- After each unit, the runner encodes the value with `state.schema`. When the value does not encode, the unit fails with a `ProjectionFault` with phase `handler` and reason `EncodeFault`.
 - When the runner retries a unit, it calls the handler again for each entry. Keep the handler free of external effects.
 
 ### `Projection.process`
@@ -473,7 +473,7 @@ interface Common<
   HE = never,
   HR = never,
 > {
-  readonly retry?: {
+  readonly bindingRetry?: {
     readonly schedule?: import("effect").Schedule.Schedule<unknown>;
     readonly maxAttempts?: number;
     readonly onExhausted?: (
@@ -743,7 +743,7 @@ const r3Real = Projection.process(txNoOutputsDef);
 same<Flat<typeof r3>, Flat<typeof r3Real>>(true);
 ```
 
-`process` declares a projection that runs an effect for each unit. Without `transaction`, `process` is at least once. The input range is pinned, the handler runs, and then the offsets are saved. A crash between the two repeats the handler on the same range, so make external effects idempotent with `unit.key`. The binding requires `CheckpointStore`.
+`process` declares a projection that runs an effect for each unit. Without `transaction`, `process` is at least once. The input range is pinned, the handler runs, and then the offsets are saved. A crash between the two repeats the handler on the same range, so make external effects idempotent with `unit.idempotencyKey`. The binding requires `CheckpointStore`.
 
 The runner calls the `process` handler once for each unit, with one [`Slice`](/docs/reference/projection/units#slice) for each input. The projection keeps no state. To handle one entry at a time, wrap the handler with [`Projection.each`](/docs/reference/projection/runners#projectioneach).
 
@@ -770,7 +770,7 @@ same<WakeAt, RealWakeAt>(true);
 same<typeof wakeAt, typeof Projection.wakeAt>(true);
 ```
 
-Return this request from `process` to replace its recorded wake. Returning void clears it. The time must convert to non-negative safe integer epoch milliseconds. `wakeAt` never throws. When the handler returns a request with any other time, the unit fails with a `ProjectionFault` in phase `process` with reason [`InvalidWakeTime`](/docs/reference/projection/faults#reasons), before anything is written.
+Return this request from `process` to replace its recorded wake. Returning void clears it. The time must convert to non-negative safe integer epoch milliseconds. `wakeAt` never throws. When the handler returns a request with any other time, the unit fails with a `ProjectionFault` in phase `handler` with reason [`InvalidWakeTime`](/docs/reference/projection/faults#reasons), before anything is written.
 
 Timers work on `Projection.process` with or without `transaction: true`. Other handler results are discarded. See [Timers](/docs/projections/process#timers) for due units and runner timing.
 
@@ -854,7 +854,7 @@ interface Common<
   HE = never,
   HR = never,
 > {
-  readonly retry?: {
+  readonly bindingRetry?: {
     readonly schedule?: import("effect").Schedule.Schedule<unknown>;
     readonly maxAttempts?: number;
     readonly onExhausted?: (
@@ -1032,7 +1032,7 @@ same<Flat<ReturnType<ShownTx>>, Flat<ReturnType<RealTx>>>(true);
 - With [`transaction: true`](#transaction), the output appends and the checkpoint commit together in the storage owner's transaction. Every output must be on that owner, and the binding requires `StorageOwner`.
 - `frontier: true` adds [frontier rows](/docs/projections/outputs#frontier-rows) after the handler's rows in the same append. It requires at least one fixed State output with a frontier collection.
 - `at` throws a `RangeError` when two outputs name the same stream, when an output names an input stream, or when an output is not a JSON or State stream.
-- When the value of an output name is not an array, or a change names a collection that the output does not declare, the unit dies with a `RangeError`. A change whose value does not encode fails with a `ProjectionFault` with phase `process` and reason `EncodeFault`.
+- When the value of an output name is not an array, or a change names a collection that the output does not declare, the unit dies with a `RangeError`. A change whose value does not encode fails with a `ProjectionFault` with phase `handler` and reason `EncodeFault`.
 
 The bound projection also has `streams`, which holds the address of each output after `at` binds the params.
 
@@ -1119,7 +1119,7 @@ interface Common<
   HE = never,
   HR = never,
 > {
-  readonly retry?: {
+  readonly bindingRetry?: {
     readonly schedule?: import("effect").Schedule.Schedule<unknown>;
     readonly maxAttempts?: number;
     readonly onExhausted?: (
@@ -1391,7 +1391,7 @@ interface Common<
   HE = never,
   HR = never,
 > {
-  readonly retry?: {
+  readonly bindingRetry?: {
     readonly schedule?: import("effect").Schedule.Schedule<unknown>;
     readonly maxAttempts?: number;
     readonly onExhausted?: (
@@ -1975,7 +1975,7 @@ interface Common<
   HE = never,
   HR = never,
 > {
-  readonly retry?: {
+  readonly bindingRetry?: {
     readonly schedule?: import("effect").Schedule.Schedule<unknown>;
     readonly maxAttempts?: number;
     readonly onExhausted?: (

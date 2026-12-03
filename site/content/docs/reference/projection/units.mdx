@@ -164,7 +164,7 @@ interface Unit<P = Record<string, string>> {
   readonly params: P;
   readonly ranges: Record<string, Range>;
   readonly due: import("effect").Option.Option<number>;
-  readonly key: string;
+  readonly idempotencyKey: string;
 }
 // ---cut-after---
 same<Unit<{ readonly user: string }>, Real.Unit<{ readonly user: string }>>(true);
@@ -173,18 +173,18 @@ same<Unit, Real.Unit>(true);
 
 A `Unit` identifies the unit that a handler runs. A handler gets the decoded params as `params`.
 
-| Field          | Meaning                                                                                                |
-| -------------- | ------------------------------------------------------------------------------------------------------ |
-| `projectionId` | The `id` of the projection                                                                             |
-| `generation`   | The declared generation                                                                                |
-| `params`       | The params that the declaration was bound with                                                         |
-| `ranges`       | The range of each input that advanced, closed or was removed                                           |
-| `due`          | `Some(recordedTime)` for a due process unit, otherwise `None`                                          |
-| `key`          | A string made from the id, the generation, the encoded params, `ranges`, and the due time when present |
+| Field            | Meaning                                                                                                |
+| ---------------- | ------------------------------------------------------------------------------------------------------ |
+| `projectionId`   | The `id` of the projection                                                                             |
+| `generation`     | The declared generation                                                                                |
+| `params`         | The params that the declaration was bound with                                                         |
+| `ranges`         | The range of each input that advanced, closed or was removed                                           |
+| `due`            | `Some(recordedTime)` for a due process unit, otherwise `None`                                          |
+| `idempotencyKey` | A string made from the id, the generation, the encoded params, `ranges`, and the due time when present |
 
-A due unit without new input has empty slices and ranges. `due` is the recorded deadline, not the clock time at execution. Its key includes that time; units without a due time keep their existing key encoding.
+A due unit without new input has empty slices and ranges. `due` is the recorded deadline, not the clock time at execution. Its idempotency key includes that time. Units without a due time keep their existing encoding.
 
-A pinned write path (the emit kinds and `process` without `transaction: true`) reads the same ranges on a retry, so `key` stays the same. A `transaction: true` retry reads the inputs again, and a longer tail changes `key`. In an entry handler, `ranges` describes the whole unit, not the entry.
+A pinned write path (the emit kinds and `process` without `transaction: true`) reads the same ranges on a retry, so `idempotencyKey` stays the same. A `transaction: true` retry reads the inputs again, and a longer tail changes `idempotencyKey`. In an entry handler, `ranges` describes the whole unit, not the entry.
 
 ### `Range`
 
@@ -240,7 +240,7 @@ type In = { readonly notes: (typeof Notes)["singleton"] };
 same<Snapshot<number, In>, Real.Snapshot<number, In>>(true);
 ```
 
-A `Snapshot` is a state value and the input offsets that it is at. [`Projection.read`](/docs/reference/projection/runners#projectionread) and [`Projection.current`](/docs/reference/projection/runners#projectioncurrent) return one. `state` is `undefined` when the declaration has no `state:`.
+A `Snapshot` is a state value and the input offsets that it is at. [`Projection.saved`](/docs/reference/projection/runners#projectionsaved) and [`Projection.current`](/docs/reference/projection/runners#projectioncurrent) return one. `state` is `undefined` when the declaration has no `state:`.
 
 ## Results
 
@@ -254,7 +254,7 @@ import { Notes } from "./notes-streams.ts";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface PassResult<Inputs extends InputMap = InputMap> {
-  readonly status: "progress" | "caught-up" | "source-closed";
+  readonly status: "committed" | "caught-up" | "source-closed";
   readonly units: number;
   readonly items: number;
   readonly offsets: Offsets<Inputs>;
@@ -269,7 +269,7 @@ same<PassResult, Real.PassResult>(true);
 
 | Status          | Meaning                                                                           |
 | --------------- | --------------------------------------------------------------------------------- |
-| `progress`      | The pass committed a unit                                                         |
+| `committed`     | The pass committed a unit                                                         |
 | `caught-up`     | The pass found no new input                                                       |
 | `source-closed` | Every input is closed and read, or the pass committed the unit of a removed input |
 
@@ -390,9 +390,9 @@ See [Binding concurrency](/docs/reference/projection/runners#binding-concurrency
 
 With `durable: false`, pending work and timers reset on restart; a recorded timer then waits for its next input.
 
-In both modes, a retryable failed binding uses the declaration's [binding retry policy](/docs/reference/projection/runners#binding-retry), defaulting to 1 s doubling to 1 hour. Handler errors and defects follow the same rule. A non-retryable projection or storage fault stops its binding until retry, schedule or restart. The `passRetry` schedule paces retryable failures of the runner's own marks, cursor or trigger operations.
+In both modes, a retryable failed binding uses the declaration's [binding retry policy](/docs/reference/projection/runners#binding-retry), defaulting to 1 s doubling to 1 hour. Handler errors and defects follow the same rule unless the error carries the `NonRetryable` marker or a boolean `isRetryable: false`. A non-retryable projection fault, storage fault, or handler error stops its binding until retry, schedule, or restart. The `passRetry` schedule paces retryable failures of the runner's own marks, cursor, or trigger operations.
 
-In durable mode, each commit that writes an input also writes a pending mark for each binding that it touches, in the same transaction. A binding that catches up keeps a sleeping mark when its checkpoint records a wake; otherwise it deletes its mark, unless a write during the run marked it again. After a restart, an eviction, or a deploy, the runner reads the marks, runs due bindings and retains future timer deadlines. When a binding fails, the runner backs off or stops its mark and logs a warning, and the other bindings still run. A start makes stopped marks due once. By default a retryable failure starts a 1 s wait, doubling with consecutive failures up to 1 hour. The declaration's `retry` can change its timing and budget. The runner removes a mark whose params no longer decode, and logs a warning.
+In durable mode, each commit that writes an input also writes a pending mark for each binding that it touches, in the same transaction. A binding that catches up keeps a sleeping mark when its checkpoint records a wake. Otherwise it deletes its mark, unless a write during the run marked it again. After a restart, an eviction, or a deploy, the runner reads the marks, runs due bindings, and retains future timer deadlines. When a binding fails, the runner backs off or stops its mark and logs a warning, and the other bindings still run. A start makes stopped marks due once. By default a retryable failure starts a 1 s wait, doubling with consecutive failures up to 1 hour. The declaration's `bindingRetry` can change its timing and budget. The runner removes a mark whose params no longer decode, and logs a warning.
 
 Every storage host's `StorageOwner` keeps the projection marks, so durable mode has no failure mode of its own on a host. The runner throws a `RangeError` when `batch` is not a positive safe integer.
 
@@ -419,7 +419,7 @@ type BoundOf<D> = D extends { readonly singleton: infer B }
 type Input = StreamDeclaration | Streamsy.Address<any, any>;
 // ---cut-end---
 type Attachable<B, HE = never, HR = never, Params = Readonly<Record<string, unknown>>> = {
-  readonly retry?:
+  readonly bindingRetry?:
     | {
         readonly schedule?: import("effect").Schedule.Schedule<unknown>;
         readonly maxAttempts?: number;

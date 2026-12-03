@@ -156,7 +156,13 @@ declare function circuit<
   readonly id: string;
   readonly generation?: number;
   readonly params?: C;
-  readonly retry?: CircuitDeclaration<C, { output: V }, { output: O }, HE, HR>["retry"];
+  readonly bindingRetry?: CircuitDeclaration<
+    C,
+    { output: V },
+    { output: O },
+    HE,
+    HR
+  >["bindingRetry"];
   readonly frontier?: W;
   readonly maxAffectedKeys?: number;
   readonly wakeAt?: (unit: Unit<StreamRoute.Params<NoInfer<C>>>) => void | WakeAt;
@@ -176,7 +182,7 @@ declare function circuit<
   readonly id: string;
   readonly generation?: number;
   readonly params?: C;
-  readonly retry?: CircuitDeclaration<C, V, O, HE, HR>["retry"];
+  readonly bindingRetry?: CircuitDeclaration<C, V, O, HE, HR>["bindingRetry"];
   readonly frontier?: W;
   readonly maxAffectedKeys?: number;
   readonly wakeAt?: (unit: Unit<StreamRoute.Params<NoInfer<C>>>) => void | WakeAt;

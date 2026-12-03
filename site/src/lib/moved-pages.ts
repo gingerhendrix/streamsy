@@ -485,6 +485,8 @@ export const movedSectionEntries: ReadonlyArray<readonly [string, string]> = [
   ["streams/read#status-codes", "reference/http/protocol#status-codes"],
   ["streams/write#over-http", "reference/http/protocol#append"],
   ["streams/durable-state#serve-and-project", "streams/durable-state#next-steps"],
+  // Projection.read became Projection.saved in 0.18
+  ["reference/projection/runners#projectionread", "reference/projection/runners#projectionsaved"],
   // servers/ and overview readability rewrite
   ["#where-next", "#next-steps"],
   ["servers#pick-a-guide", "servers#next-steps"],

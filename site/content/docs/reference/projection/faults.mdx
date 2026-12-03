@@ -47,7 +47,7 @@ import { same, type Fields, type Flat } from "./reference-check.ts";
 // ---cut-end---
 interface ProjectionFault {
   readonly _tag: "ProjectionFault";
-  readonly phase: "load" | "read" | "pin" | "process" | "checkpoint";
+  readonly phase: "load" | "read" | "pin" | "handler" | "checkpoint";
   readonly input?: string;
   readonly reason:
     | TokenConflict
@@ -82,7 +82,7 @@ same<ProjectionFault, Flat<Fields<Real.ProjectionFault>>>(true);
 | `load`       | The record or the input identity                               |
 | `read`       | An input read                                                  |
 | `pin`        | The pin write, the read of a pinned range, or an output append |
-| `process`    | The handler result, or a write while the handler ran           |
+| `handler`    | The handler result, or a write while the handler ran           |
 | `checkpoint` | The checkpoint write after the handler. The handler has run    |
 
 Catch every projection fault with `Effect.catchTag("ProjectionFault", ...)`. Narrow one reason with `Effect.catchReason`, or several with `Effect.catchReasons`. The handler gets the reason and the fault:
@@ -132,7 +132,7 @@ Each reason is a `Schema.TaggedError` with a `message` and an optional `cause`. 
 
 `ProjectionFaultReason` is the `Schema.Union` of these classes, and `ProjectionFaultReasonTag` is the union of their tags, which [`RunnerFailure.reason`](/docs/reference/projection/runners#projectionregistry) holds.
 
-The fault's `isRetryable` is the retry flag of its reason. It is `true` for `TokenConflict` and `StreamBusy`, and for a `StorageFault` or `TransportFault` whose own flag is `true`. Every other reason is non-retryable. Attached runners stop the binding, trigger stream or runner that hit a non-retryable fault; handler errors and defects retry. `follow` fails its stream on handler errors, defects and non-retryable faults. `run` retries no fault. After `HistoryUnavailable` or `RangeUnreproducible`, recover with a new generation. After `InputNotFound`, create the input stream and run again. `InputNotFound` is non-retryable because no retry creates the stream. `InvalidWakeTime` is non-retryable because the same input gives the same time again: fix the handler or the data, then retry the binding.
+The fault's `isRetryable` is the retry flag of its reason. It is `true` for `TokenConflict` and `StreamBusy`, and for a `StorageFault` or `TransportFault` whose own flag is `true`. Every other reason is non-retryable. Attached runners stop the binding, trigger stream, or runner that hit a non-retryable fault. They also stop a binding when a handler fails with the `NonRetryable` marker or a boolean `isRetryable: false`. Other handler errors and defects retry. `follow` fails its stream on handler errors, defects, and non-retryable faults. `run` retries no fault. After `HistoryUnavailable` or `RangeUnreproducible`, recover with a new generation. After `InputNotFound`, create the input stream and run again. `InputNotFound` is non-retryable because no retry creates the stream. `InvalidWakeTime` is non-retryable because the same input gives the same time again: fix the handler or the data, then retry the binding.
 
 A bad `limit` or `repairIntervalMs`, a list `limit` of a `StateTable`, an undeclared output and an output item that the handler type does not allow are defects: the effect dies with a `RangeError` that names the option or output. A declared output of a `transaction: true` projection on another storage owner is also a defect, not `UnsupportedComposition`. See [Transaction](/docs/reference/projection/constructors#transaction).
 
