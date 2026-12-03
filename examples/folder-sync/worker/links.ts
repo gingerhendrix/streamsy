@@ -1,5 +1,5 @@
 import { Streamsy } from "@streamsy/core";
-import { ObjectLink, Placement } from "@streamsy/serve/cloudflare";
+import { ObjectLink, Placement } from "@streamsy/cloudflare";
 import { Files, FolderFrontier } from "../server/streams.ts";
 import { placement } from "./placement.ts";
 

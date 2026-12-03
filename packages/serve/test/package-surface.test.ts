@@ -10,9 +10,7 @@ const dist = (name: string) => new URL(`../dist/${name}`, import.meta.url).pathn
 test("the package exposes only route, contract and host entries", () => {
   expect(Array.sort(Record.keys(manifest.exports), Order.String)).toEqual([
     ".",
-    "./alchemy",
     "./bun",
-    "./cloudflare",
     "./contract",
     "./deno",
     "./node",
@@ -34,14 +32,4 @@ test("the Deno SQLite helper leaves node:sqlite able to open a database", async 
   const { DatabaseSync } = await import("node:sqlite");
   const prototype: { enableLoadExtension?: unknown } = DatabaseSync.prototype;
   expect(prototype.enableLoadExtension).toBeTypeOf("function");
-});
-
-test("Cloudflare entries expose wakeups and the slot layer without the raw slot tag", async () => {
-  const alchemy = await import("@streamsy/serve/alchemy");
-  expect(Record.keys(alchemy)).toContain("Wakeup");
-  expect(Record.keys(alchemy)).toContain("Wakeups");
-  expect(Record.keys(alchemy)).toContain("alarmSlotLayer");
-
-  for (const name of ["Alarm", "AlarmSlot", "alarmLayer", "alarm", "reconcileAlarm"])
-    expect(Record.keys(alchemy)).not.toContain(name);
 });

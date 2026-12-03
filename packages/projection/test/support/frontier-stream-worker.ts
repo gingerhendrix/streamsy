@@ -8,7 +8,7 @@ import type {
 import { Layer, Schema } from "effect";
 import { Http } from "@streamsy/core";
 import { CheckpointStore, Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
-import { StreamsyObject } from "@streamsy/serve/cloudflare";
+import { StreamsyObject } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import { Accepted, Source, group } from "./frontier-stream-fixtures.ts";
 

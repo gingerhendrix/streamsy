@@ -16,8 +16,8 @@ import {
 import { DurableState, Offset, StorageFault, Streamsy, ZERO_OFFSET } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import { Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
-import { AlarmSlot } from "../../serve/src/cloudflare/alarm.ts";
-import { makeWakeups, Wakeups } from "../../serve/src/cloudflare/wakeup.ts";
+import { AlarmSlot } from "../../cloudflare/src/alarm.ts";
+import { makeWakeups, Wakeups } from "../../cloudflare/src/wakeup.ts";
 import { memoryHost } from "./support/memory-host.ts";
 import { currentMarks, withMarks } from "./support/owner-parts.ts";
 

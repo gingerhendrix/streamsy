@@ -1,6 +1,6 @@
 # @streamsy/serve
 
-Effect `HttpRouter` routes for serving streams, Durable State, and canonical JSON values, plus host adapters for Bun, Node, Deno, Cloudflare Durable Objects, and Alchemy, including graceful live-read draining and projection wakeups.
+Effect `HttpRouter` routes for serving streams, Durable State, and canonical JSON values, plus host adapters for Bun, Node, and Deno, including graceful live-read draining.
 
 ```sh
 bun add @streamsy/serve @streamsy/core effect

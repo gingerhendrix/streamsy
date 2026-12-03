@@ -1,18 +1,14 @@
-export {
-  StreamsyObject,
-  type ObjectConfiguration,
-  type ObjectInstance,
-} from "./cloudflare/object.ts";
+export { StreamsyObject, type ObjectConfiguration, type ObjectInstance } from "./object.ts";
 
-export type { LiveConfiguration, LiveSocketOptions } from "./cloudflare/live-socket.ts";
+export type { LiveConfiguration, LiveSocketOptions } from "./live-socket.ts";
 
-export { Placement } from "./cloudflare/placement.ts";
+export { Placement } from "./placement.ts";
 
-export { rule } from "./cloudflare/placement.ts";
+export { rule } from "./placement.ts";
 
-export { router } from "./cloudflare/router.ts";
+export { router } from "./router.ts";
 
-export type { RouterOptions } from "./cloudflare/router.ts";
+export type { RouterOptions } from "./router.ts";
 
 export {
   Wakeup,
@@ -20,15 +16,11 @@ export {
   type WakeupHost,
   type WakeupProgress,
   type WakeupSource,
-} from "./cloudflare/wakeup.ts";
+} from "./wakeup.ts";
 
-export { alarmSlotLayer } from "./cloudflare/alarm.ts";
+export { alarmSlotLayer } from "./alarm.ts";
 
-export {
-  ObjectStreams,
-  type ObjectFetch,
-  type ObjectStreamsOptions,
-} from "./cloudflare/object-streams.ts";
+export { ObjectStreams, type ObjectFetch, type ObjectStreamsOptions } from "./object-streams.ts";
 
 export {
   ObjectLink,
@@ -36,4 +28,4 @@ export {
   type LinkClient,
   type LinkRoutes,
   type ObjectLinkOptions,
-} from "./cloudflare/object-link.ts";
+} from "./object-link.ts";

@@ -5,7 +5,7 @@ import { expect } from "vitest";
 import { Array, Effect, Exit, Layer, Option, Schema, Scope } from "effect";
 import { DurableState, MemoryStorage, type StorageShape, Streamsy } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
-import type { Wakeup } from "@streamsy/serve/cloudflare";
+import type { Wakeup } from "@streamsy/cloudflare";
 import { Projection, ProjectionWakeup } from "@streamsy/projection";
 import { memoryHost } from "./support/memory-host.ts";
 import { currentStorage, withStorage } from "./support/owner-parts.ts";

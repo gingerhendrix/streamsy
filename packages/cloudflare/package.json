@@ -1,0 +1,60 @@
+{
+  "name": "@streamsy/cloudflare",
+  "version": "0.17.0",
+  "description": "Cloudflare Worker routing and Durable Object hosts for Streamsy, with placement, object links, live sockets and wakeups.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gingerhendrix/streamsy.git",
+    "directory": "packages/cloudflare"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./host": {
+      "types": "./dist/host.d.ts",
+      "import": "./dist/host.js",
+      "default": "./dist/host.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsdown src/index.ts src/host.ts --format esm --dts --out-dir dist --clean --deps.never-bundle effect --deps.never-bundle @streamsy/core --deps.never-bundle cloudflare:workers --deps.never-bundle @cloudflare/workers-types",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.cloudflare.json --noEmit",
+    "test:unit": "bun --bun vitest run --dir test"
+  },
+  "dependencies": {
+    "@streamsy/core": "workspace:^"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "4.20251228.0",
+    "@effect/platform-bun": "4.2.0",
+    "@effect/vitest": "catalog:",
+    "@streamsy/serve": "workspace:*",
+    "@streamsy/storage": "workspace:*",
+    "@types/bun": "^1.4.3",
+    "effect": "4.2.0",
+    "miniflare": "4.20260730.0",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "peerDependencies": {
+    "effect": "^4.2.0"
+  },
+  "tsdown": {
+    "fixedExtension": false,
+    "tsconfig": "tsconfig.build.json"
+  }
+}

@@ -11,8 +11,8 @@ import {
 import { CheckpointStore, Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
 import { CheckpointRecord, recordKey, type Loaded } from "@streamsy/projection/checkpoint";
 import { canonicalParams, encodeKey } from "../src/unit.ts";
-import { AlarmSlot } from "../../serve/src/cloudflare/alarm.ts";
-import { makeWakeups } from "../../serve/src/cloudflare/wakeup.ts";
+import { AlarmSlot } from "../../cloudflare/src/alarm.ts";
+import { makeWakeups } from "../../cloudflare/src/wakeup.ts";
 import { eventually } from "./support/eventually.ts";
 import { withFamilies } from "./support/families.ts";
 import {

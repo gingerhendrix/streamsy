@@ -1,0 +1,57 @@
+{
+  "name": "@streamsy/alchemy",
+  "version": "0.17.0",
+  "description": "Alchemy adapters for Streamsy hosts: a Worker router, object transports and Durable Object handlers for Cloudflare.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gingerhendrix/streamsy.git",
+    "directory": "packages/alchemy"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./cloudflare": {
+      "types": "./dist/cloudflare.d.ts",
+      "import": "./dist/cloudflare.js",
+      "default": "./dist/cloudflare.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsdown src/cloudflare.ts --format esm --dts --out-dir dist --clean --deps.never-bundle effect --deps.never-bundle @streamsy/core --deps.never-bundle @streamsy/cloudflare --deps.never-bundle alchemy --deps.never-bundle @alchemy.run/cloudflare",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.cloudflare.json --noEmit",
+    "test:unit": "bun --bun vitest run --dir test"
+  },
+  "dependencies": {
+    "@streamsy/cloudflare": "workspace:^",
+    "@streamsy/core": "workspace:^"
+  },
+  "devDependencies": {
+    "@alchemy.run/cloudflare": "2.0.0-beta.87",
+    "@cloudflare/workers-types": "4.20251228.0",
+    "@effect/vitest": "catalog:",
+    "@streamsy/storage": "workspace:*",
+    "@types/bun": "^1.4.3",
+    "alchemy": "2.0.0-beta.87",
+    "effect": "4.2.0",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "peerDependencies": {
+    "@alchemy.run/cloudflare": "2.0.0-beta.87",
+    "alchemy": "2.0.0-beta.87",
+    "effect": "^4.2.0"
+  },
+  "tsdown": {
+    "fixedExtension": false,
+    "tsconfig": "tsconfig.build.json"
+  }
+}

@@ -13,8 +13,8 @@ import {
 } from "../support/memory.ts";
 import { DurableState, Streamsy, ZERO_OFFSET } from "@streamsy/core";
 import { Projection, ProjectionWakeup, StateTable } from "@streamsy/projection";
-import { AlarmSlot } from "../../../serve/src/cloudflare/alarm.ts";
-import { makeWakeups } from "../../../serve/src/cloudflare/wakeup.ts";
+import { AlarmSlot } from "../../../cloudflare/src/alarm.ts";
+import { makeWakeups } from "../../../cloudflare/src/wakeup.ts";
 import { eventually } from "../../../projection/test/support/eventually.ts";
 import {
   PlanChanged,

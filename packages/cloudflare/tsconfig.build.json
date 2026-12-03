@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.cloudflare.json",
+  "include": ["src/**/*"],
+  "exclude": ["node_modules", "dist"]
+}

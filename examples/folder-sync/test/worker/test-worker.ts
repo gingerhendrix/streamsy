@@ -1,7 +1,7 @@
 /* oxlint-disable effecttsgo/async-function -- Native Workers fetch boundary of the test-only entry. */
 import { Effect, Layer, Schema } from "effect";
 import { Http, Streamsy } from "@streamsy/core";
-import { StreamsyObject } from "@streamsy/serve/cloudflare";
+import { StreamsyObject } from "@streamsy/cloudflare";
 import { fileResponse, folderConfiguration } from "../../worker/objects.ts";
 import { Files, FolderKey, FolderFrontier } from "../../server/streams.ts";
 import { bearerMatches } from "../../server/auth.ts";

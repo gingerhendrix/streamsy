@@ -1,7 +1,8 @@
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import { Effect, Layer } from "effect";
 import { Streamsy, Http } from "@streamsy/core";
-import * as Host from "@streamsy/serve/alchemy";
+import * as Host from "@streamsy/alchemy/cloudflare";
+import { Placement, alarmSlotLayer } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import {
   COMPATIBILITY_DATE,
@@ -26,7 +27,7 @@ export class StreamsObject extends Cloudflare.DurableObject<StreamsObject>()(
               client: { storage: state.raw.storage },
               longPollTimeoutMs: CONFORMANCE_LONG_POLL_TIMEOUT_MS,
             }),
-            Host.alarmSlotLayer(state.raw.storage),
+            alarmSlotLayer(state.raw.storage),
           ),
         }),
       ),
@@ -41,7 +42,7 @@ const worker = Effect.gen(function* () {
     fetch: Host.router({
       objects,
       prefix: "/streams",
-      placement: Host.Placement.byKey(() => "conformance"),
+      placement: Placement.byKey(() => "conformance"),
     }),
   };
 });

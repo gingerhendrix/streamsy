@@ -5,11 +5,11 @@
     "types": ["@cloudflare/workers-types"]
   },
   "include": [
-    "src/cloudflare.ts",
-    "src/cloudflare/**/*",
-    "src/alchemy.ts",
-    "test/support/cloudflare/**/*",
-    "test/support/alchemy/**/*"
+    "src/**/*",
+    "test/support/families.type-test.ts",
+    "test/support/fixture-options.ts",
+    "test/support/worker-by-key.ts",
+    "test/support/worker.ts"
   ],
-  "exclude": ["node_modules", "dist", "test/support/cloudflare/harness.ts"]
+  "exclude": ["node_modules", "dist"]
 }

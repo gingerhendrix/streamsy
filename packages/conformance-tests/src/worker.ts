@@ -1,6 +1,6 @@
 import { Streamsy, Http } from "@streamsy/core";
 import type { DurableObjectNamespace } from "@cloudflare/workers-types";
-import { Placement, StreamsyObject, router } from "@streamsy/serve/cloudflare";
+import { Placement, StreamsyObject, router } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 
 interface Env {

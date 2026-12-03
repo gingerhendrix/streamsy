@@ -3,7 +3,9 @@
   "compilerOptions": {
     "types": ["bun"],
     "paths": {
-      "@streamsy/serve/alchemy": ["../packages/serve/dist/alchemy.d.ts"],
+      "@streamsy/alchemy/cloudflare": ["../packages/alchemy/dist/cloudflare.d.ts"],
+      "@streamsy/cloudflare": ["../packages/cloudflare/dist/index.d.ts"],
+      "@streamsy/cloudflare/host": ["../packages/cloudflare/dist/host.d.ts"],
       "@streamsy/storage/durable-object": ["../packages/storage/dist/durable-object.d.ts"],
       "@streamsy/core": ["../packages/core/dist/index.d.ts"]
     },

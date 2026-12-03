@@ -8,7 +8,7 @@ import { Effect, Layer, Option, Schema } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { DurableState, Offset, StorageFault, Streamsy, ZERO_OFFSET } from "@streamsy/core";
 import { CheckpointStore, Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
-import { StreamsyObject } from "@streamsy/serve/cloudflare";
+import { StreamsyObject } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import { SqlClient } from "effect/sql";
 import { currentRecords, currentMarks, withRecords } from "./owner-parts.ts";

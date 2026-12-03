@@ -4,7 +4,8 @@ import type { HttpEffect } from "alchemy/Http";
 import { Effect, Layer } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
-import * as Host from "@streamsy/serve/alchemy";
+import { Placement, alarmSlotLayer } from "@streamsy/cloudflare";
+import * as Host from "@streamsy/alchemy/cloudflare";
 
 /** Only the runtime phase reads raw storage. No stack is executed by this fixture. */
 export class StreamsObject extends Cloudflare.DurableObject<StreamsObject>()(
@@ -15,7 +16,7 @@ export class StreamsObject extends Cloudflare.DurableObject<StreamsObject>()(
         app: protocolRoutes({ prefix: "/streams" }),
         layer: Layer.mergeAll(
           DurableObjectStorage.layerProtocol({ client: { storage: state.raw.storage } }),
-          Host.alarmSlotLayer(state.raw.storage),
+          alarmSlotLayer(state.raw.storage),
         ),
       }),
     ),
@@ -28,7 +29,7 @@ export const worker = Effect.gen(function* () {
   const routed: HttpEffect = Host.router({
     objects,
     prefix: "/streams",
-    placement: Host.Placement.byStream(),
+    placement: Placement.byStream(),
   });
 
   return {

@@ -1,15 +1,19 @@
 import type { StorageFault, StorageOwner } from "@streamsy/core";
+// Types only: the root entry loads `cloudflare:workers`, which Alchemy's
+// deploy and plan phases cannot load in Node.
+import type { LinkClient, ObjectFetch, WakeupSource } from "@streamsy/cloudflare";
 import {
   acquireObject,
+  isReserved,
+  objectTransportError,
+  Placement,
   providedApp,
+  resolvePlacement,
   unavailable,
+  withLinks,
+  type AlarmSlot,
   type ObjectApp,
-} from "./cloudflare/object-runtime.ts";
-import type { AlarmSlot } from "./cloudflare/alarm.ts";
-import type { WakeupSource } from "./cloudflare/wakeup.ts";
-import { withLinks } from "./cloudflare/links.ts";
-import type { LinkClient } from "./cloudflare/object-link.ts";
-import { objectTransportError, type ObjectFetch } from "./cloudflare/object-streams.ts";
+} from "@streamsy/cloudflare/host";
 import type { DurableObject } from "@alchemy.run/cloudflare";
 import { Effect, Option, type Layer, type Scope } from "effect";
 import {
@@ -20,42 +24,12 @@ import {
   HttpServerResponse,
 } from "effect/http";
 import { securityHeaders, streamPath as protocolPath } from "@streamsy/core/http";
-import { Placement, type Placement as PlacementType } from "./cloudflare/placement.ts";
-import { isReserved, resolvePlacement } from "./cloudflare/router.ts";
-
-export {
-  Wakeup,
-  Wakeups,
-  type WakeupHost,
-  type WakeupProgress,
-  type WakeupSource,
-} from "./cloudflare/wakeup.ts";
-
-export { alarmSlotLayer } from "./cloudflare/alarm.ts";
-
-export { Placement };
-
-export {
-  ObjectStreams,
-  type ObjectFetch,
-  type ObjectStreamsOptions,
-} from "./cloudflare/object-streams.ts";
-
-export {
-  ObjectLink,
-  type LinkAccess,
-  type LinkClient,
-  type LinkRoutes,
-  type ObjectLinkOptions,
-} from "./cloudflare/object-link.ts";
-
-export { rule } from "./cloudflare/placement.ts";
 
 /** An Alchemy HttpEffect; authenticate before evaluating this router. */
 export const router = (options: {
   readonly objects: Pick<DurableObject, "getByName">;
   readonly prefix?: `/${string}`;
-  readonly placement?: PlacementType;
+  readonly placement?: Placement;
 }): Effect.Effect<
   HttpServerResponse.HttpServerResponse,
   HttpServerError.HttpServerError,

@@ -25,6 +25,7 @@
     "@durable-streams/state": "^0.3.2",
     "@effect/platform-bun": "4.2.0",
     "@effect/sql-sqlite-bun": "4.2.0",
+    "@streamsy/cloudflare": "workspace:*",
     "@streamsy/core": "workspace:*",
     "@streamsy/projection": "workspace:*",
     "@streamsy/serve": "workspace:*",

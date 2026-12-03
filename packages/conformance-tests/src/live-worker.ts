@@ -15,7 +15,7 @@ import {
   Wakeup,
   router,
   type LiveConfiguration,
-} from "@streamsy/serve/cloudflare";
+} from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 
 /**

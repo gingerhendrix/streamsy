@@ -1,4 +1,4 @@
-import { Placement, rule } from "@streamsy/serve/cloudflare";
+import { Placement, rule } from "@streamsy/cloudflare";
 import { Files } from "../server/streams.ts";
 import type { Env } from "./env.ts";
 

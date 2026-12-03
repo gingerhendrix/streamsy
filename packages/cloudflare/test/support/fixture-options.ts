@@ -1,4 +1,4 @@
-import { Placement } from "@streamsy/serve/cloudflare";
+import { Placement } from "@streamsy/cloudflare";
 
 export const byStreamOptions = {
   prefix: "/streams",

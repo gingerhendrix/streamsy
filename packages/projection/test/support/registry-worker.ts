@@ -20,7 +20,7 @@ import {
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { StorageFault, Streamsy } from "@streamsy/core";
 import { CheckpointStore, Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
-import { StreamsyObject, Wakeups } from "@streamsy/serve/cloudflare";
+import { StreamsyObject, Wakeups } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import { currentMarks } from "./owner-parts.ts";
 

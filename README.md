@@ -13,12 +13,14 @@ Documentation: [streamsy.dev](https://streamsy.dev)
 | [`@streamsy/core`](packages/core/README.md)                 | Protocol, typed refs, stream services, memory Layer, HTTP app, remote client   |
 | [`@streamsy/storage`](packages/storage/README.md)           | SQLite storage for Bun and Durable Objects, plus Postgres and MySQL            |
 | [`@streamsy/projection`](packages/projection/README.md)     | Checkpointed projections with named stream, rows and value outputs             |
-| [`@streamsy/serve`](packages/serve/README.md)               | HttpRouter routes, Bun and Cloudflare hosts, projection wakeups                |
+| [`@streamsy/serve`](packages/serve/README.md)               | HttpRouter routes and Bun, Node and Deno hosts                                 |
+| [`@streamsy/cloudflare`](packages/cloudflare/README.md)     | Cloudflare Worker router, Durable Object hosts, object links, wakeups          |
+| [`@streamsy/alchemy`](packages/alchemy/README.md)           | Alchemy adapters for the Cloudflare host                                       |
 | [`@streamsy/views`](packages/views/README.md)               | Incremental views over State collections on SQLite, Postgres, MySQL, or memory |
 | [`@streamsy/postgres-cdc`](packages/postgres-cdc/README.md) | Postgres logical replication into a State stream                               |
 | [`@streamsy/sync`](packages/sync/README.md)                 | Experimental optimistic sync, with an Effect UI adapter                        |
 
-All seven packages share one version. `effect` 4 is a peer dependency. See
+All nine packages share one version. `effect` 4 is a peer dependency. See
 [docs/releasing.md](docs/releasing.md) for the release process.
 
 ## Quick start

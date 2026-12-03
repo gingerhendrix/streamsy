@@ -75,11 +75,11 @@ const defaultRetry = Schedule.exponential("1 second").pipe(
 
 // Each acquired object supplies its own permits to requests and alarms.
 const Permits = Context.Reference<ReadonlyMap<string, Semaphore.Semaphore> | undefined>(
-  "@streamsy/serve/cloudflare/WakeupPermits",
+  "@streamsy/cloudflare/WakeupPermits",
   { defaultValue: () => undefined },
 );
 
-const Guarded = Symbol.for("@streamsy/serve/cloudflare/WakeupPermit");
+const Guarded = Symbol.for("@streamsy/cloudflare/WakeupPermit");
 
 const reportsMore = (value: void | WakeupProgress) =>
   Predicate.hasProperty(value, "more") && value.more;
@@ -123,11 +123,11 @@ export class Wakeups extends Context.Service<
       }>
     >;
   }
->()("@streamsy/serve/cloudflare/Wakeups") {}
+>()("@streamsy/cloudflare/Wakeups") {}
 
 /** Request-local marker: simultaneous requests cannot consume each other's touch. */
 export const RequestTouch = Context.Reference<{ touched: boolean } | undefined>(
-  "@streamsy/serve/cloudflare/RequestTouch",
+  "@streamsy/cloudflare/RequestTouch",
   { defaultValue: () => undefined },
 );
 

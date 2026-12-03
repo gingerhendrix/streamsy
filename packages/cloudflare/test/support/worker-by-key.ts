@@ -1,5 +1,5 @@
 import type { DurableObjectNamespace } from "@cloudflare/workers-types";
-import { router } from "@streamsy/serve/cloudflare";
+import { router } from "@streamsy/cloudflare";
 import { ProbeByKeyObject } from "./worker.ts";
 import { byKeyOptions } from "./fixture-options.ts";
 

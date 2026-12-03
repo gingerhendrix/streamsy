@@ -2,8 +2,10 @@ import { expect, it as baseIt } from "@effect/vitest";
 import { Effect, Exit, Schema } from "effect";
 import { HttpServerError, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { StreamRoute } from "@streamsy/core/protocol";
-import * as Host from "@streamsy/serve/alchemy";
-import { rule } from "../src/cloudflare/placement.ts";
+// The @streamsy/cloudflare root loads `cloudflare:workers`, which Bun cannot
+// load, so these tests take its values from the source modules.
+import { Placement, rule } from "../../cloudflare/src/placement.ts";
+import * as Host from "@streamsy/alchemy/cloudflare";
 
 const request = (path: string) =>
   HttpServerRequest.fromWeb(
@@ -25,7 +27,7 @@ baseIt.effect(
 
       const response = yield* Host.router({
         prefix: "/streams",
-        placement: Host.Placement.byKey((path) => path.split("/")[0] ?? ""),
+        placement: Placement.byKey((path) => path.split("/")[0] ?? ""),
         objects: {
           getByName: (name) => {
             names.push(name);
@@ -59,19 +61,19 @@ baseIt.effect("Alchemy router shares prefix and placement failures without forwa
     });
 
     const cases = [
-      { path: "/outside/a", placement: Host.Placement.byStream(), status: 400 },
-      { path: "/streams", placement: Host.Placement.byStream(), status: 400 },
-      { path: "/streams/a", placement: Host.Placement.byKey(() => ""), status: 400 },
+      { path: "/outside/a", placement: Placement.byStream(), status: 400 },
+      { path: "/streams", placement: Placement.byStream(), status: 400 },
+      { path: "/streams/a", placement: Placement.byKey(() => ""), status: 400 },
       {
         path: "/streams/a",
-        placement: Host.Placement.byKey(() => {
+        placement: Placement.byKey(() => {
           throw new Error("bad owner");
         }),
         status: 500,
       },
       {
         path: "/streams/other/a",
-        placement: Host.Placement.byRoute([rule({ stream: route, owner: ({ user }) => user })]),
+        placement: Placement.byRoute([rule({ stream: route, owner: ({ user }) => user })]),
         status: 400,
       },
     ];
@@ -119,7 +121,7 @@ baseIt.effect("Alchemy router preserves the stub's HttpServerError", () =>
 baseIt.effect("Alchemy router answers 404 for a reserved /__ path without forwarding", () =>
   Effect.gen(function* () {
     const response = yield* Host.router({
-      placement: Host.Placement.byKey(() => "index"),
+      placement: Placement.byKey(() => "index"),
       objects: {
         getByName: () => {
           throw new Error("must not forward");

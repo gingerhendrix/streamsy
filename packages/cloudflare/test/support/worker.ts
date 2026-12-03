@@ -11,7 +11,7 @@ import { StorageFault, StorageOwner, StreamId } from "@streamsy/core";
 import { decorateOwner, ownerParts } from "@streamsy/core/internal";
 import { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import { Serve } from "@streamsy/serve";
-import { StreamsyObject, Wakeup, router } from "@streamsy/serve/cloudflare";
+import { StreamsyObject, Wakeup, router } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import { byStreamOptions } from "./fixture-options.ts";
 

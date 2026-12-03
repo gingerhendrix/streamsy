@@ -92,6 +92,8 @@ const paper = tegami({
     },
   },
   packages: {
+    "@streamsy/alchemy": { group: "streamsy" },
+    "@streamsy/cloudflare": { group: "streamsy" },
     "@streamsy/core": { group: "streamsy" },
     "@streamsy/postgres-cdc": { group: "streamsy" },
     "@streamsy/projection": { group: "streamsy" },

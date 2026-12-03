@@ -1,6 +1,6 @@
 /* oxlint-disable effecttsgo/async-function -- Native Workers fetch boundary. */
 import type { ExecutionContext, IncomingRequestCfProperties } from "@cloudflare/workers-types";
-import { router } from "@streamsy/serve/cloudflare";
+import { router } from "@streamsy/cloudflare";
 import type { Env } from "./env.ts";
 import { placement } from "./placement.ts";
 import { documentId, parseDocumentRoute } from "./route.ts";

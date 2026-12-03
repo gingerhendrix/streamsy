@@ -10,7 +10,7 @@ import {
   probe,
   waitUntil,
   type Harness,
-} from "./support/cloudflare/harness.ts";
+} from "./support/harness.ts";
 
 afterEach(cleanupHarnesses);
 

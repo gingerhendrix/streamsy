@@ -1,10 +1,10 @@
 import { expect, it as baseIt, layer } from "@effect/vitest";
 import { Array, Deferred, Effect, Fiber, Layer, Logger, Stream } from "effect";
 import { StorageFault, StorageOwner } from "@streamsy/core";
-import { storageLayer, storageOf } from "../support/storage-owner.ts";
-import { AlarmSlot } from "../../src/cloudflare/alarm.ts";
-import { withMutationReconciliation } from "../../src/cloudflare/host-program.ts";
-import { makeWakeups } from "../../src/cloudflare/wakeup.ts";
+import { storageLayer, storageOf } from "./support/storage-owner.ts";
+import { AlarmSlot } from "../src/alarm.ts";
+import { withMutationReconciliation } from "../src/host-program.ts";
+import { makeWakeups } from "../src/wakeup.ts";
 
 let failDeadline = false;
 

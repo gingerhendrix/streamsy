@@ -2,10 +2,10 @@ import { expect, layer } from "@effect/vitest";
 import { Array, Clock, Context, Effect, Layer, Option, Schedule, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { StorageFault, StorageOwner, StreamId } from "@streamsy/core";
-import { storageLayer, storageOf } from "../support/storage-owner.ts";
-import { AlarmSlot } from "../../src/cloudflare/alarm.ts";
+import { storageLayer, storageOf } from "./support/storage-owner.ts";
+import { AlarmSlot } from "../src/alarm.ts";
 
-import { makeWakeups, Wakeups, type WakeupHost } from "../../src/cloudflare/wakeup.ts";
+import { makeWakeups, Wakeups, type WakeupHost } from "../src/wakeup.ts";
 
 const fakeStorage = (next: Option.Option<{ readonly at: number; readonly streamId: string }>) =>
   storageOf({

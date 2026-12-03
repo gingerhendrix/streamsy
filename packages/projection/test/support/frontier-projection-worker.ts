@@ -10,7 +10,7 @@ import { HttpRouter, HttpServerResponse } from "effect/http";
 import { Http, Streamsy } from "@streamsy/core";
 import { CheckpointStore, ProjectionWakeup } from "@streamsy/projection";
 import { Serve } from "@streamsy/serve";
-import { ObjectLink, Placement, rule, StreamsyObject } from "@streamsy/serve/cloudflare";
+import { ObjectLink, Placement, rule, StreamsyObject } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import { Files, filesFrontier, UserFrontier } from "./frontier-streams.ts";
 

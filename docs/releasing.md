@@ -1,6 +1,6 @@
 # Releasing Streamsy
 
-Streamsy uses [Tegami](https://tegami.fuma-nama.dev) to version and publish its seven public packages: `@streamsy/core`, `@streamsy/storage`, `@streamsy/projection`, `@streamsy/serve`, `@streamsy/views`, `@streamsy/postgres-cdc` and `@streamsy/sync`. They share one version and one `v<version>` tag. The config is in `scripts/tegami.mts`.
+Streamsy uses [Tegami](https://tegami.fuma-nama.dev) to version and publish its nine public packages: `@streamsy/core`, `@streamsy/storage`, `@streamsy/cloudflare`, `@streamsy/alchemy`, `@streamsy/projection`, `@streamsy/serve`, `@streamsy/views`, `@streamsy/postgres-cdc` and `@streamsy/sync`. They share one version and one `v<version>` tag. The config is in `scripts/tegami.mts`.
 
 ## Release notes
 
@@ -23,7 +23,7 @@ packages:
 The remote client now resumes from the last offset it received.
 ```
 
-Use `patch`, `minor` or `major` in the frontmatter. The seven packages share a version, so a note for one package bumps all seven. Target `"group:streamsy"` when the note is about every package.
+Use `patch`, `minor` or `major` in the frontmatter. The nine packages share a version, so a note for one package bumps all nine. Target `"group:streamsy"` when the note is about every package.
 
 ### Write one note for each user-facing change
 
@@ -49,7 +49,7 @@ The private workspaces (examples, tools and `@streamsy/conformance-tests`) get a
 
 ## New packages
 
-A package that joins the `streamsy` group must start at the group's current version. Tegami's `syncBump` gives every package in the group the same bump type, not the same version. A new package at another version would get a different version, and the `streamsy-shared-release-tag` plugin in `scripts/tegami.mts` then fails with `Streamsy release packages have mismatched versions`. So when you add the package to the group, set its `version` in `package.json` once to the version that the other packages have on `main`. This is the one exception to the rule against editing versions by hand. `@streamsy/views` joined at `0.12.0` this way, and `@streamsy/postgres-cdc` and `@streamsy/sync` at `0.15.0`.
+A package that joins the `streamsy` group must start at the group's current version. Tegami's `syncBump` gives every package in the group the same bump type, not the same version. A new package at another version would get a different version, and the `streamsy-shared-release-tag` plugin in `scripts/tegami.mts` then fails with `Streamsy release packages have mismatched versions`. So when you add the package to the group, set its `version` in `package.json` once to the version that the other packages have on `main`. This is the one exception to the rule against editing versions by hand. `@streamsy/views` joined at `0.12.0` this way, `@streamsy/postgres-cdc` and `@streamsy/sync` at `0.15.0`, and `@streamsy/cloudflare` and `@streamsy/alchemy` at `0.16.0`.
 
 npm trusted publishing works only for a package that already exists on npm. Before you merge a Version Packages pull request that contains a new public package, create the package and its trusted publisher once from your own machine. `npm trust` needs npm 11.10.0 or newer, and your npm account needs two-factor authentication.
 

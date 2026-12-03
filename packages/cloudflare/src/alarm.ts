@@ -8,7 +8,7 @@ export class AlarmSlot extends Context.Service<
     readonly arm: (at: number) => Effect.Effect<void>;
     readonly clear: Effect.Effect<void>;
   }
->()("@streamsy/serve/cloudflare/AlarmSlot") {}
+>()("@streamsy/cloudflare/AlarmSlot") {}
 
 export const alarmSlotLayer = (storage: DurableObjectStorage): Layer.Layer<AlarmSlot> =>
   Layer.succeed(AlarmSlot, {

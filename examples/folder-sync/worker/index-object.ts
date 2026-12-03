@@ -2,7 +2,7 @@ import type { DurableObjectState } from "@cloudflare/workers-types";
 import { StorageFault, Streamsy } from "@streamsy/core";
 import { ProjectionWakeup } from "@streamsy/projection";
 import { Serve } from "@streamsy/serve";
-import { StreamsyObject } from "@streamsy/serve/cloudflare";
+import { StreamsyObject } from "@streamsy/cloudflare";
 import { Cause, ConfigProvider, Context, Effect, Layer, Schema } from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
 import { HealthLive } from "../server/api.ts";

@@ -1,0 +1,19 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ESNext", "DOM"],
+    "types": ["bun"],
+    "paths": {
+      "@cloudflare/workers-types": ["./test/support/workers-types-test.d.ts"]
+    }
+  },
+  "include": ["test/**/*"],
+  "exclude": [
+    "node_modules",
+    "dist",
+    "test/support/families.type-test.ts",
+    "test/support/fixture-options.ts",
+    "test/support/worker-by-key.ts",
+    "test/support/worker.ts"
+  ]
+}

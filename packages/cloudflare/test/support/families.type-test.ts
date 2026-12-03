@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { Http, Streamsy } from "@streamsy/core";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
-import { StreamsyObject } from "../../../src/cloudflare/object.ts";
+import { StreamsyObject } from "../../src/object.ts";
 
 class Notes extends Streamsy.json<Notes>()("ObjectTypes/Notes", "notes", {
   schema: Schema.String,

@@ -22,10 +22,14 @@ import {
 } from "effect";
 import { StorageFault, MemoryStorage, Streamsy } from "@streamsy/core";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
-import { AlarmSlot } from "../src/cloudflare/alarm.ts";
+import { AlarmSlot } from "../../cloudflare/src/alarm.ts";
 import { TestClock } from "effect/testing";
-import { Wakeup, Wakeups, makeWakeups } from "../src/cloudflare/wakeup.ts";
-import { ObjectLink, Placement, objectFetch, objectHandlers } from "../src/alchemy.ts";
+// The @streamsy/cloudflare root loads `cloudflare:workers`, which Bun cannot
+// load, so these tests take its values from the source modules.
+import { ObjectLink } from "../../cloudflare/src/object-link.ts";
+import { Placement } from "../../cloudflare/src/placement.ts";
+import { Wakeup, Wakeups, makeWakeups } from "../../cloudflare/src/wakeup.ts";
+import { objectFetch, objectHandlers } from "../src/cloudflare.ts";
 
 const caller = Context.Reference("AlchemyTest/Caller", { defaultValue: () => "missing" });
 
@@ -183,7 +187,7 @@ baseIt.effect.each(["typed", "defect"])(
 );
 
 const request = (
-  handlers: import("../src/alchemy.ts").ObjectHandlers,
+  handlers: import("../src/cloudflare.ts").ObjectHandlers,
   path: string,
   method = "GET",
   headers: Record<string, string> = {},

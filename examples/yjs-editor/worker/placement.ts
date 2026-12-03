@@ -1,4 +1,4 @@
-import { Placement, rule } from "@streamsy/serve/cloudflare";
+import { Placement, rule } from "@streamsy/cloudflare";
 import { Awareness, AwarenessIndex, Snapshots, Updates } from "./streams.ts";
 
 /** One object owns every stream of a document. */

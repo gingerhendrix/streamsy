@@ -1,19 +1,17 @@
 /* oxlint-disable effecttsgo/strict-effect-provide, unicorn/consistent-function-scoping -- Each test program is its own entry point, and the helpers stay beside the test that reads them. */
 import { expect, it as baseIt } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, Layer, Option, Schema } from "effect";
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { HttpRouter } from "effect/http";
 import { MemoryStorage, Streamsy } from "@streamsy/core";
-import { AlarmSlot } from "../../src/cloudflare/alarm.ts";
-import { withLinks } from "../../src/cloudflare/links.ts";
-import { ObjectLink } from "../../src/cloudflare/object-link.ts";
+import { withLinks } from "../src/links.ts";
+import { ObjectLink } from "../src/object-link.ts";
 import {
   ObjectStreams,
   objectRouter,
   objectTransportError,
   type ObjectFetch,
-} from "../../src/cloudflare/object-streams.ts";
-import { Placement, rule } from "../../src/cloudflare/placement.ts";
-import { objectHandlers } from "../../src/alchemy.ts";
+} from "../src/object-streams.ts";
+import { Placement, rule } from "../src/placement.ts";
 
 class Notes extends Streamsy.json<Notes>()("ObjectLinks/Notes", "notes/:user", {
   params: { user: Schema.String },
@@ -349,57 +347,5 @@ baseIt.live("an own layer that also provides a linked stream fails to start", ()
 
     expect(error?._tag).toBe("StorageFault");
     expect(error?.message).toContain("ObjectLinks/Notes is linked to another object");
-  }),
-);
-
-const slot = Layer.succeed(AlarmSlot, {
-  current: Effect.succeedNone,
-  arm: () => Effect.void,
-  clear: Effect.void,
-});
-
-const get = (handlers: Effect.Success<ReturnType<typeof objectHandlers>>, path: string) =>
-  handlers.fetch.pipe(
-    Effect.provideService(
-      HttpServerRequest.HttpServerRequest,
-      HttpServerRequest.fromWeb(new Request(`https://streamsy.internal${path}`)),
-    ),
-    Effect.map((response) => response.status),
-  );
-
-baseIt.live("the Alchemy host refuses a clash and serves linked streams to its app", () =>
-  Effect.gen(function* () {
-    const owner = owners();
-    yield* Effect.addFinalizer(() => owner.dispose);
-
-    const probe = HttpRouter.add(
-      "GET",
-      "/probe",
-      Effect.flatMap(Notes, (service) => service.at({ user: "ann" }).create()).pipe(
-        Effect.as(HttpServerResponse.text("ok")),
-        Effect.orDie,
-      ),
-    );
-
-    const clashing = yield* objectHandlers({
-      app: probe,
-      layer: Layer.merge(MemoryStorage.layer(Streamsy.group(Notes)), slot).pipe(
-        Layer.provideMerge(MemoryStorage.layerProtocol()),
-      ),
-      links: [link.client(owner.fetch)],
-    });
-
-    expect(yield* get(clashing, "/probe")).toBe(503);
-
-    const linked = yield* objectHandlers({
-      app: probe,
-      layer: Layer.merge(MemoryStorage.layer(Streamsy.group(Other)), slot).pipe(
-        Layer.provideMerge(MemoryStorage.layerProtocol()),
-      ),
-      links: [link.client(owner.fetch)],
-    });
-
-    expect(yield* get(linked, "/probe")).toBe(200);
-    expect(owner.names).toEqual(["user-ann"]);
   }),
 );

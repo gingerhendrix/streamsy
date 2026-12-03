@@ -56,7 +56,7 @@ const assertBuiltExports = (): void => {
   for (const path of [
     join(repositoryRoot, "packages", "core", "dist", "index.js"),
     join(repositoryRoot, "packages", "storage", "dist", "durable-object.js"),
-    join(repositoryRoot, "packages", "serve", "dist", "cloudflare.js"),
+    join(repositoryRoot, "packages", "cloudflare", "dist", "index.js"),
   ]) {
     if (!existsSync(path)) failPrerequisite(`Missing built public export ${path}`);
   }

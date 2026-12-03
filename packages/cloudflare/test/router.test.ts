@@ -3,8 +3,8 @@ import { expect, test } from "vitest";
 import type { DurableObjectNamespace, ExportedHandler } from "@cloudflare/workers-types";
 import { Schema } from "effect";
 import { StreamRoute } from "@streamsy/core/protocol";
-import { Placement, rule } from "../../src/cloudflare/placement.ts";
-import { router } from "../../src/cloudflare/router.ts";
+import { Placement, rule } from "../src/placement.ts";
+import { router } from "../src/router.ts";
 
 type FakeNamespace = DurableObjectNamespace & {
   readonly names: Array<string>;

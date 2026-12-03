@@ -23,6 +23,7 @@
     "@durable-streams/client": "0.2.7",
     "@durable-streams/server-conformance-tests": "^0.3.7",
     "@durable-streams/state": "0.3.2",
+    "@streamsy/cloudflare": "workspace:*",
     "@streamsy/core": "workspace:*",
     "@streamsy/serve": "workspace:*",
     "@streamsy/storage": "workspace:*"

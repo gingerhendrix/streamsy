@@ -1,7 +1,7 @@
 {
   "name": "@streamsy/serve",
   "version": "0.17.0",
-  "description": "Effect HttpRouter routes and Bun, Node, Deno and Cloudflare hosts with projection wakeups.",
+  "description": "Effect HttpRouter routes and Bun, Node and Deno hosts with graceful live-read draining.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -31,16 +31,6 @@
       "import": "./dist/deno.js",
       "default": "./dist/deno.js"
     },
-    "./cloudflare": {
-      "types": "./dist/cloudflare.d.ts",
-      "import": "./dist/cloudflare.js",
-      "default": "./dist/cloudflare.js"
-    },
-    "./alchemy": {
-      "types": "./dist/alchemy.d.ts",
-      "import": "./dist/alchemy.js",
-      "default": "./dist/alchemy.js"
-    },
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
@@ -56,35 +46,27 @@
     "access": "public"
   },
   "scripts": {
-    "build": "tsdown src/index.ts src/contract.ts src/bun.ts src/node.ts src/deno.ts src/cloudflare.ts src/alchemy.ts --format esm --dts --out-dir dist --clean --deps.never-bundle effect --deps.never-bundle bun:sqlite --deps.never-bundle cloudflare:workers --deps.never-bundle @cloudflare/workers-types",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.cloudflare.json --noEmit && tsc -p tsconfig.cloudflare-tests.json --noEmit",
+    "build": "tsdown src/index.ts src/contract.ts src/bun.ts src/node.ts src/deno.ts --format esm --dts --out-dir dist --clean --deps.never-bundle effect --deps.never-bundle bun:sqlite",
+    "typecheck": "tsc --noEmit",
     "test:unit": "bun --bun vitest run --dir test"
   },
   "dependencies": {
     "@streamsy/core": "workspace:^"
   },
   "devDependencies": {
-    "@alchemy.run/cloudflare": "2.0.0-beta.87",
-    "@cloudflare/workers-types": "4.20251228.0",
     "@effect/platform-bun": "4.2.0",
     "@effect/platform-deno": "4.2.0",
     "@effect/platform-node": "4.2.0",
-    "@effect/sql-sqlite-do": "4.2.0",
     "@effect/vitest": "catalog:",
-    "@streamsy/storage": "workspace:*",
     "@types/bun": "^1.4.3",
-    "alchemy": "2.0.0-beta.87",
     "effect": "4.2.0",
-    "miniflare": "4.20260730.0",
     "typescript": "catalog:",
     "vitest": "catalog:"
   },
   "peerDependencies": {
-    "@alchemy.run/cloudflare": "2.0.0-beta.87",
     "@effect/platform-bun": "^4.2.0",
     "@effect/platform-deno": "^4.2.0",
     "@effect/platform-node": "^4.2.0",
-    "alchemy": "2.0.0-beta.87",
     "effect": "^4.2.0"
   },
   "peerDependenciesMeta": {
@@ -95,12 +77,6 @@
       "optional": true
     },
     "@effect/platform-node": {
-      "optional": true
-    },
-    "alchemy": {
-      "optional": true
-    },
-    "@alchemy.run/cloudflare": {
       "optional": true
     }
   },
