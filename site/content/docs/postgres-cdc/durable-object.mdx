@@ -3,9 +3,11 @@ title: Run in a Durable Object
 description: Host @streamsy/postgres-cdc in a Cloudflare Durable Object with CdcHost, with the measured behaviour for idle time, deploys, alarms, throughput, cost and WAL retention.
 ---
 
-One Cloudflare Durable Object can run the connector over [`DurableObjectStorage`](/docs/reference/storage/durable-object-storage). The object holds the replication connection, and the open socket keeps the object in memory. `CdcHost` from `@streamsy/postgres-cdc/cloudflare` adds what the object needs around the connector: a stored start flag, a watchdog, a stop that can drop the replication slot, and a status report. The watchdog is a [`Wakeup`](/docs/servers/cloudflare/alarms), so the object's one alarm stays with the `Wakeups` scheduler from `@streamsy/cloudflare`.
+One Cloudflare Durable Object can run the connector over [`DurableObjectStorage`](/docs/reference/storage/durable-object-storage). The object holds the replication connection, and the open socket keeps the object in memory. `CdcHost` from `@streamsy/postgres-cdc/cloudflare` adds what the object needs around the connector: a stored start flag, a watchdog, a stop that can drop the replication slot, and a status report. The watchdog is a [`Wakeup`](/docs/servers/cloudflare/alarms), so the object's [one alarm has one owner](/docs/servers/cloudflare/alarms#one-alarm-one-owner): the `Wakeups` scheduler from `@streamsy/cloudflare`. The host never writes the alarm itself.
 
-Unit tests cover each member, a Postgres test covers the slot drop, and a CI test runs the host's lifecycle in local workerd against Postgres. The lifecycle and CPU-limit numbers on this page come from a run of `CdcHost` on Cloudflare on 2026-12-02, and the throughput table from a test of `CdcHost` on Cloudflare on 2026-11-29, as [Measured lifecycle](#measured-lifecycle) and [Throughput and CPU limit](#throughput-and-cpu-limit) say for each number.
+You can run the host in a [hand-written class](#host-the-connector) with `Wakeups.make`, or [inside a `StreamsyObject`](#inside-a-streamsyobject) with `CdcHost.layer` and `CdcHost.wakeup`, beside stream expiry and your own wakeups.
+
+Unit tests cover each member, a Postgres test covers the slot drop, and CI tests run the host's lifecycle in local workerd, against Postgres in a hand-written class and with a stand-in connector in a `StreamsyObject`. The lifecycle and CPU-limit numbers on this page come from a run of `CdcHost` on Cloudflare on 2026-12-02, and the throughput table from a test of `CdcHost` on Cloudflare on 2026-11-29, as [Measured lifecycle](#measured-lifecycle) and [Throughput and CPU limit](#throughput-and-cpu-limit) say for each number. Both runs used the 0.17 host, which wrote the alarm itself. The 0.18 host runs the same watchdog, on the same `alarmEvery` period, as a wakeup. The Cloudflare runs have not been repeated with it.
 
 ## Configure the Worker
 
@@ -118,21 +120,89 @@ Route requests to one named object, for example `env.CDC.get(env.CDC.idFromName(
 
 ## What the host does
 
-| Member   | When to call it                | What it does                                                                                                                                                                   |
-| -------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `start`  | Once, from an operator request | Sets the start flag in the object's storage, reconciles the scheduler so the watchdog is armed, and builds the connector layer. It also restarts a connector in state `failed` |
-| `resume` | In the constructor             | Builds the connector when the flag is set. A new instance then resumes from the [slot record](/docs/postgres-cdc/run#wire-checkpoint-storage-postgrescdcslots)                 |
-| `wakeup` | Pass it to `Wakeups.make`      | The watchdog. While the flag is set, it is due one `alarmEvery` after the last check, and its run builds the connector if this instance has none                               |
-| `stop`   | From an operator request       | Clears the flag, reconciles the scheduler, and closes the connector. With `dropSlot: true` it also drops the replication slot                                                  |
-| `status` | As often as you like           | Returns a `CdcHost.Report`                                                                                                                                                     |
+| Member   | When to call it                                             | What it does                                                                                                                                                                   |
+| -------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `start`  | Once, from an operator request                              | Sets the start flag in the object's storage, reconciles the scheduler so the watchdog is armed, and builds the connector layer. It also restarts a connector in state `failed` |
+| `resume` | In the constructor. `CdcHost.layer` calls it for you        | Builds the connector when the flag is set. A new instance then resumes from the [slot record](/docs/postgres-cdc/run#wire-checkpoint-storage-postgrescdcslots)                 |
+| `wakeup` | Pass it to `Wakeups.make`, or `CdcHost.wakeup` to `wakeups` | The watchdog. While the flag is set, it is due one `alarmEvery` after the last check, and its run builds the connector if this instance has none                               |
+| `stop`   | From an operator request                                    | Clears the flag, reconciles the scheduler, and closes the connector. With `dropSlot: true` it also drops the replication slot                                                  |
+| `status` | As often as you like                                        | Returns a `CdcHost.Report`                                                                                                                                                     |
 
 The flag and the last start live under one storage key, `postgres-cdc/host` by default. The `key` option changes it. `alarmEvery` sets the time between watchdog runs, 1 minute by default.
 
-A Durable Object has one alarm, and `Wakeups` writes it. The host never calls `setAlarm` or `deleteAlarm`, so `stop` leaves the alarm armed for any other wakeup in the same scheduler. Put other deadline work in the object into a `Wakeup` in the same `Wakeups.make` call. Inside a `StreamsyObject`, provide `CdcHost.layer` from the object's `layer` and pass `wakeups: [CdcHost.wakeup]`.
+A Durable Object has one alarm, and `Wakeups` writes it. The host never calls `setAlarm` or `deleteAlarm`, so `stop` leaves the alarm armed for any other wakeup in the same scheduler. Do not call them yourself in this object either: put other deadline work into a `Wakeup` in the same `Wakeups.make` call ([Schedule work with alarms](/docs/servers/cloudflare/alarms)).
+
+The watchdog is named `streamsy/postgres-cdc/<key>`, so two hosts in one object need different `key` options. Its run builds the connector when this instance has none. The scheduler runs due wakeups one after another, so a slow build delays the other wakeups that are due in the same pass, such as stream expiry.
 
 `resume`, `start`, `stop`, the watchdog run and `status` each run in a span named `CdcHost.resume`, `CdcHost.start`, `CdcHost.stop`, `CdcHost.wakeup` and `CdcHost.status`. The span includes the wait for the host's lock, because one member runs at a time. The slot drop in `stop` runs in the span `PostgresCdc.dropSlot`.
 
 When the connector layer fails to build, `start`, `resume` and the watchdog log the failure and leave the flag set. The next watchdog run tries again. The watchdog does not restart a connector in state `failed`, including one whose fiber died with a defect, because a [failure that stops the connector](/docs/postgres-cdc/recovery#failures-that-stop-the-connector) needs a change first. Call `start` after you make that change. A new instance of the object also starts a failed connector again, because the flag is still set.
+
+## Inside a StreamsyObject
+
+In a [`StreamsyObject`](/docs/servers/cloudflare), the host is a service. Provide `CdcHost.layer` from the object's `layer`, over the storage of the output and the slot record, and register its watchdog with `wakeups: [CdcHost.wakeup]`. The object's routes read the host with `CdcHost.Host`:
+
+```ts
+// ---cut-start---
+import { Schema } from "effect";
+// ---cut-end---
+import { Effect, Layer, Redacted } from "effect";
+import { HttpRouter, HttpServerResponse } from "effect/http";
+import { StreamsyObject } from "@streamsy/cloudflare";
+import { Streamsy } from "@streamsy/core";
+import { PostgresCdc } from "@streamsy/postgres-cdc";
+import { CdcHost } from "@streamsy/postgres-cdc/cloudflare";
+import { DurableObjectStorage } from "@streamsy/storage/durable-object";
+
+// ---cut-start---
+class AppDb extends Streamsy.state<AppDb>()("App/Db", "pg/app", {
+  collections: { projects: { schema: Schema.Struct({ id: Schema.Int }), key: "id" } },
+}) {}
+// ---cut-end---
+const streams = Streamsy.group(AppDb, PostgresCdc.Slots);
+
+interface Env {
+  readonly CDC_URL: string;
+}
+
+const Status = HttpRouter.add(
+  "GET",
+  "/cdc/status",
+  Effect.gen(function* () {
+    const host = yield* CdcHost.Host;
+    return HttpServerResponse.jsonUnsafe(yield* host.status);
+  }),
+);
+
+export class CdcObject extends StreamsyObject.make<Env, CdcHost.Host>({
+  app: Status,
+  layer: (state, env) =>
+    CdcHost.layer({
+      storage: state.storage,
+      connector: {
+        url: Redacted.make(env.CDC_URL),
+        publication: "app_changes",
+        slot: "app_changes_slot",
+        output: AppDb.singleton,
+      },
+    }).pipe(
+      Layer.provideMerge(
+        DurableObjectStorage.layer(streams, { client: { storage: state.storage } }),
+      ),
+    ),
+  // The watchdog shares the object's alarm with stream expiry and your own wakeups.
+  wakeups: [CdcHost.wakeup],
+}) {}
+```
+
+`CdcHost.layer` takes the options of `CdcHost.make` without `storageLayer`, because it builds the connector over the storage in its context. It closes the connector when the object's scope closes. Add `start` and `stop` routes as the hand-written class above does, and check the caller first.
+
+Two things differ from the hand-written class:
+
+- **`resume` runs when `CdcHost.layer` builds.** A `StreamsyObject` builds its `layer` on the first request or alarm, not in the constructor, so a new instance resumes the connector then. The alarm creates the instance with no request, so the watchdog still brings the connector back after a deploy or a restart. That is inferred. The local workerd test of a new instance that resumes through the alarm runs the hand-written class, and no deploy has rechecked either host.
+- **Building the connector blocks acquisition.** While `CdcHost.layer` builds the connector, the object answers no request and runs no pass.
+
+Without `wakeups: [CdcHost.wakeup]` the host has no watchdog, and nothing reports an error. `status.alarmAt` is then `null`.
 
 ## Read the status
 
@@ -164,6 +234,8 @@ When the connector layer fails to build, `start`, `resume` and the watchdog log 
 
 These results come from one run of `CdcHost` on Cloudflare on 2026-12-02. The run used one Durable Object, compatibility date `2026-11-01`, against PlanetScale Postgres 18.7, with `alarmEvery` at 60 s, the default. A writer committed one row each minute. Every number in the table is measured.
 
+The run used the 0.17 host in a hand-written class, and that host set the alarm itself. In 0.18 the `Wakeups` scheduler sets the same alarm, at the same time, for the watchdog. The rows that depend on the alarm, the two deploy rows, are kept by inference and have not been run again with the 0.18 host.
+
 | Case                                    | Result                                                                                                                                                                                                                                                   |
 | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `start` to `streaming`, with a snapshot | Within 1.3 s, including two request round trips. The snapshot held 33 rows in two tables                                                                                                                                                                 |
@@ -194,7 +266,7 @@ Cloudflare keeps the old instance for about 5 minutes after a deploy. In that ti
 - Alarms fire on the old instance.
 - The old instance holds the slot, so no second connector reads it.
 
-Then the old instance closes, and the connector is down until something creates the new instance. The alarm does that within one `alarmEvery` period. The new instance resumes from the slot, with no new snapshot.
+Then the old instance closes, and the connector is down until something creates the new instance. The alarm does that within one `alarmEvery` period, or sooner when another wakeup in the object is due first. The new instance resumes from the slot, with no new snapshot. Inside a `StreamsyObject` the resume runs when that alarm acquires the object. No deploy has run the 0.18 host, so this is kept by inference.
 
 To see which code answers, set the `version` option, for example from an environment variable that you change at each deploy, and compare `instance.version` and `instance.startedAt` in the status.
 
@@ -256,5 +328,5 @@ Drop the slot before you delete the Worker or the object. The host cannot drop a
 - **TLS host name.** workerd checks the server's host name. On 2026-12-02 a Worker connected with the host name on the server's certificate, and failed with `Connection terminated unexpectedly` with a host name that resolves to the same server but is not on its certificate. `sslmode` `verify-full`, `require` and `no-verify` all failed the same way, and `disable` reached the server, which required TLS. So the server certificate must match the host name in the connection string, and `sslmode` does not turn the check off. That conclusion is inferred, because workerd's error does not name the cause. workerd also logs `startTls called with unsupported expectedServerHostname option` on each connect. The 2026-12-02 run did not check that log again.
 - **Wrangler.** The measured Worker needs a `wrangler` whose workerd supports its compatibility date. `wrangler` 4.100.0 refused `2026-11-01`, and 4.169.0 ran it.
 - **One object for each slot.** The host does not stop two objects from using one slot name.
-- **Cloudflare is not in CI.** CI runs the host's lifecycle in local workerd (Miniflare) against Postgres: start, a live row, a resume through the alarm in a new instance, and a stop that drops the slot. Behaviour that only Cloudflare shows, such as deploys, eviction and CPU limits, is tested by hand, last on 2026-12-02.
+- **Cloudflare is not in CI.** CI runs the host's lifecycle in local workerd (Miniflare) against Postgres: start, a live row, a resume through the alarm in a new instance, and a stop that drops the slot. Behaviour that only Cloudflare shows, such as deploys, eviction and CPU limits, is tested by hand, last on 2026-12-02 with the 0.17 host.
 - **CPU limit.** Without `limits.cpu_ms`, the object restarts under constant load. Set it as [Throughput and CPU limit](#throughput-and-cpu-limit) shows.
