@@ -76,3 +76,9 @@ For each new package, `pretrust` publishes `0.0.0-tegami-trusted-publish-setup` 
 Pretrust leaves no change to commit, so merge the pull request next. Remove the worktree after the release with `git worktree remove version-packages`.
 
 If a release job fails with `Failed to mark <package> as latest`, the packages are already on npm. Rerun the failed job with `gh run rerun <run-id> --failed`. Tegami skips versions that are on npm, so the rerun skips the `dist-tag` step and finishes the GitHub release and the docs deploys.
+
+## Removed packages
+
+To stop releasing a package, delete its workspace folder and remove it from `packages` in `scripts/tegami.mts`, from the root `build` and `pack:dry-run` scripts, and from the package list in `.github/workflows/publish.yml`. Tegami builds its package list from the workspace, so it skips a removed package's entries in `.tegami/publish-lock.yaml` and drops them when it writes the next lock. A release note that targets `"group:streamsy"` does not bump the removed package. A note that names the removed package in its frontmatter makes Tegami print `no detected packages from name` and skip that package, so target the group instead.
+
+Add a release note that says the package is removed. After the release publishes, deprecate the package on npm with `npm deprecate <package> "<message with a link to the migration>"`. `@streamsy/serve` was removed this way in 0.18.0.
