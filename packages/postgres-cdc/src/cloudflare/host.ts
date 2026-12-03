@@ -14,22 +14,47 @@ import {
 import type { PostgresFault } from "../errors.ts";
 import type { Collections, Options as ConnectorOptions } from "../options.ts";
 import type { Slots } from "../output.ts";
-import { layer } from "../postgres-cdc.ts";
+import { layer as connectorLayer } from "../postgres-cdc.ts";
 import { Service, type Failure, type Status } from "../run.ts";
 import { dropSlot } from "../drop-slot.ts";
 
-/** The part of `DurableObjectStorage` that the host uses. Pass `state.storage`. */
+/**
+ * The part of `DurableObjectStorage` that the host uses. Pass `state.storage`. The host
+ * never writes the object's alarm. The scheduler that runs `Host.wakeup` owns it.
+ */
 export interface HostStorage {
   get(key: string): Promise<Schema.Json | undefined>;
   put(key: string, value: Schema.Json): Promise<void>;
-  getAlarm(): Promise<number | null>;
-  setAlarm(scheduledTime: number): Promise<void>;
-  deleteAlarm(): Promise<void>;
+}
+
+/**
+ * The scheduler services that `Host.wakeup` receives through `bind`. `Wakeups` from
+ * `@streamsy/cloudflare` passes a value with these members and more.
+ */
+export interface WakeupHost {
+  /** Recompute the object's alarm from every registered wakeup's next deadline. */
+  readonly reconcile: Effect.Effect<void>;
+}
+
+/**
+ * The host's watchdog as a `Wakeup` of `@streamsy/cloudflare`. The type is a structural
+ * copy, so this package does not depend on `@streamsy/cloudflare`. Register it with
+ * `Wakeups.make([host.wakeup])`, or with `wakeups: [CdcHost.wakeup]` on `StreamsyObject.make`.
+ */
+export interface Wakeup {
+  /** `streamsy/postgres-cdc/<key>`, unique for each host in one object. */
+  readonly name: string;
+  /** One `alarmEvery` after the last check while the start flag is set. None when it is clear. */
+  readonly next: Effect.Effect<Option.Option<number>>;
+  /** Start the connector if this instance runs none. It never fails. */
+  readonly run: Effect.Effect<void>;
+  /** The scheduler calls it once when it acquires the wakeup. */
+  readonly bind: (host: WakeupHost) => Effect.Effect<void>;
 }
 
 /** The options of `make`. */
 export interface Options<Self, C extends Collections, E> {
-  /** The object's `state.storage`. The host keeps its start flag and its alarm there. */
+  /** The object's `state.storage`. The host keeps its start flag there. */
   readonly storage: HostStorage;
   /**
    * The connector's own options, as `PostgresCdc.layer` takes them. The host builds
@@ -43,7 +68,7 @@ export interface Options<Self, C extends Collections, E> {
    * The host builds it with the connector at each start and closes it at `stop`.
    */
   readonly storageLayer: Layer.Layer<Self | Slots, E>;
-  /** Time between watchdog alarms. Default 1 minute. */
+  /** Time between watchdog runs. Default 1 minute. */
   readonly alarmEvery?: Duration.Input;
   /** The storage key of the start flag. Default `postgres-cdc/host`. */
   readonly key?: string;
@@ -106,7 +131,10 @@ export interface Report {
     readonly version: string | null;
   };
   readonly lastStart: typeof StartRecord.Type | null;
-  /** Epoch milliseconds of the next watchdog alarm. */
+  /**
+   * Epoch milliseconds of the next watchdog run. `null` when the flag is clear, or when no
+   * scheduler runs `wakeup`. The object's alarm can be earlier, for another wakeup.
+   */
   readonly alarmAt: number | null;
 }
 
@@ -118,26 +146,30 @@ export interface Stopped {
 export interface Host {
   /**
    * Start the connector when the stored flag is set. Call it in the object's constructor,
-   * inside `blockConcurrencyWhile`. It logs a failure to start and leaves the retry to the alarm.
+   * inside `blockConcurrencyWhile`. It logs a failure to start and leaves the retry to the
+   * watchdog. `CdcHost.layer` calls it when it builds.
    */
   readonly resume: Effect.Effect<void>;
   /**
-   * Set the flag, arm the alarm and start the connector. Restarts a connector whose state
-   * is `failed`. Otherwise a second call changes nothing.
+   * Set the flag, reconcile the scheduler so the watchdog is armed, and start the connector.
+   * Restarts a connector whose state is `failed`. Otherwise a second call changes nothing.
    */
   readonly start: Effect.Effect<void>;
   /**
-   * Clear the flag and the alarm, and close the connector. With `dropSlot`, also drop the
-   * replication slot, so Postgres keeps no WAL for it. The next start then takes a new snapshot.
+   * Clear the flag, reconcile the scheduler, and close the connector. The object's alarm
+   * stays armed when another wakeup, such as stream expiry, still needs it. With `dropSlot`,
+   * also drop the replication slot, so Postgres keeps no WAL for it. The next start then
+   * takes a new snapshot.
    */
   readonly stop: (options?: {
     readonly dropSlot?: boolean;
   }) => Effect.Effect<Stopped, PostgresFault>;
   /**
-   * The watchdog. Call it from the object's `alarm()`. While the flag is set, it starts the
-   * connector if this instance runs none, then arms the next alarm.
+   * The watchdog. While the flag is set, it is due one `alarmEvery` after the last check, and
+   * its run starts the connector if this instance runs none. Register it with one scheduler
+   * in the object. Without one, nothing arms the alarm and no watchdog runs.
    */
-  readonly alarm: Effect.Effect<void>;
+  readonly wakeup: Wakeup;
   readonly status: Effect.Effect<Report>;
 }
 
@@ -186,19 +218,23 @@ const reportedState = (status: Status): Report["state"] =>
 
 /**
  * A host for one connector in one Durable Object. It keeps a start flag in the object's
- * storage, so a new instance starts the connector again, and an alarm that creates that
- * instance when no request does.
+ * storage, so a new instance starts the connector again. Its `wakeup` keeps the object's
+ * alarm armed while the flag is set, so the alarm creates that instance when no request does.
  */
 export const make = <Self, C extends Collections, E>(
   options: Options<Self, C, E>,
 ): Effect.Effect<Host> =>
   makeWith(options, {
-    connector: layer(options.connector).pipe(Layer.provide(options.storageLayer)),
+    connector: connectorLayer(options.connector).pipe(Layer.provide(options.storageLayer)),
     dropSlot: dropSlot(options.connector.url, options.connector.slot),
   });
 
 /** `make` over its parts. The host's tests replace the connector and the slot drop. */
 export const makeWith = <E>(options: HostOptions, parts: Parts<E>): Effect.Effect<Host> =>
+  Effect.map(build(options, parts), ({ host }) => host);
+
+/** The host, and the close of the connector it runs. `layer` closes it with its scope. */
+const build = <E>(options: HostOptions, parts: Parts<E>) =>
   Effect.gen(function* () {
     const { storage } = options;
     const key = options.key ?? "postgres-cdc/host";
@@ -208,10 +244,14 @@ export const makeWith = <E>(options: HostOptions, parts: Parts<E>): Effect.Effec
     );
 
     const startedAt = yield* Clock.currentTimeMillis;
-    // start, stop, resume and alarm interleave at each await. One runs at a time.
+    // start, stop, resume and the watchdog interleave at each await. One runs at a time.
     const lock = yield* Semaphore.make(1);
 
     let current: Running | undefined;
+    /** The scheduler that runs `wakeup`. Unset until it binds. */
+    let scheduler: WakeupHost | undefined;
+    /** The last watchdog check. The next one is due `alarmEvery` later. In memory only. */
+    let lastCheck = startedAt;
 
     const read = Effect.promise(() => storage.get(key)).pipe(
       Effect.map((value) =>
@@ -221,15 +261,11 @@ export const makeWith = <E>(options: HostOptions, parts: Parts<E>): Effect.Effec
 
     const write = (record: HostRecord) => Effect.promise(() => storage.put(key, record));
 
-    const arm = Effect.gen(function* () {
-      const now = yield* Clock.currentTimeMillis;
+    const reconcile = Effect.suspend(() => scheduler?.reconcile ?? Effect.void);
 
-      yield* Effect.promise(() => storage.setAlarm(now + alarmEvery));
+    const checked = Effect.map(Clock.currentTimeMillis, (now) => {
+      lastCheck = now;
     });
-
-    const armIfUnset = Effect.promise(() => storage.getAlarm()).pipe(
-      Effect.flatMap((at) => (at === null ? arm : Effect.void)),
-    );
 
     const close = Effect.suspend(() => {
       const running = current;
@@ -286,46 +322,65 @@ export const makeWith = <E>(options: HostOptions, parts: Parts<E>): Effect.Effec
       yield* write({ running: true, lastStart: { at: yield* Clock.currentTimeMillis, reason } });
     });
 
-    /** A failure to build leaves the flag set, so the next alarm tries again. */
+    /** A failure to build leaves the flag set, so the next watchdog run tries again. */
     const logged = (reason: StartReason) =>
       ensure(reason).pipe(
         Effect.catch((error) => Effect.logWarning("PostgresCdc host could not start", error)),
       );
 
-    return {
+    const wakeup: Wakeup = {
+      name: `streamsy/postgres-cdc/${key}`,
+      next: Effect.map(read, (record) =>
+        record.running ? Option.some(lastCheck + alarmEvery) : Option.none(),
+      ),
+      run: Effect.gen(function* () {
+        // `stop` cleared the flag. Do not start.
+        if ((yield* read).running) yield* logged("alarm");
+      }).pipe(
+        Effect.ensuring(checked),
+        Semaphore.withPermit(lock),
+        Effect.withSpan("CdcHost.wakeup"),
+      ),
+      bind: (host) =>
+        Effect.sync(() => {
+          scheduler = host;
+        }),
+    };
+
+    const host: Host = {
       resume: Effect.gen(function* () {
         if (!(yield* read).running) return;
         yield* logged("resume");
-        yield* armIfUnset;
       }).pipe(Semaphore.withPermit(lock), Effect.withSpan("CdcHost.resume")),
       start: Effect.gen(function* () {
         const record = yield* read;
 
-        // Set the flag and the alarm first. If the build fails, the alarm tries again.
-        if (!record.running) yield* write({ running: true, lastStart: record.lastStart });
-        yield* armIfUnset;
+        // Set the flag and arm the watchdog first. If the build fails, the watchdog tries again.
+        if (!record.running) {
+          yield* write({ running: true, lastStart: record.lastStart });
+          yield* checked;
+        }
+
+        yield* reconcile;
 
         if (current !== undefined && (yield* observe(current)).state === "failed") yield* close;
         yield* logged("start");
       }).pipe(Semaphore.withPermit(lock), Effect.withSpan("CdcHost.start")),
       stop: Effect.fn("CdcHost.stop")(function* (stop?: { readonly dropSlot?: boolean }) {
         yield* write({ running: false, lastStart: (yield* read).lastStart });
-        yield* Effect.promise(() => storage.deleteAlarm());
+        // The watchdog is no longer due. The scheduler keeps the alarm for its other wakeups.
+        yield* reconcile;
         yield* close;
 
         if (stop?.dropSlot !== true) return { slot: "kept" as const };
 
         return { slot: yield* parts.dropSlot };
       }, Semaphore.withPermit(lock)),
-      alarm: Effect.gen(function* () {
-        // `stop` cleared the flag. Do not start, and do not arm the next alarm.
-        if (!(yield* read).running) return;
-        yield* logged("alarm").pipe(Effect.ensuring(arm));
-      }).pipe(Semaphore.withPermit(lock), Effect.withSpan("CdcHost.alarm")),
+      wakeup,
       status: Effect.gen(function* () {
         const record = yield* read;
         const now = yield* Clock.currentTimeMillis;
-        const alarmAt = yield* Effect.promise(() => storage.getAlarm());
+        const alarmAt = record.running && scheduler !== undefined ? lastCheck + alarmEvery : null;
         const connector = current === undefined ? undefined : yield* observe(current);
 
         return {
@@ -344,4 +399,51 @@ export const makeWith = <E>(options: HostOptions, parts: Parts<E>): Effect.Effec
         };
       }).pipe(Effect.withSpan("CdcHost.status")),
     };
+
+    return { host, close };
   });
+
+/** The host in an object's context. `CdcHost.layer` provides it. */
+export const Host = Context.Service<Host>("@streamsy/postgres-cdc/CdcHost");
+
+/** The options of `layer`: those of `make`, with the storage taken from the context. */
+export type LayerOptions<Self, C extends Collections> = Omit<
+  Options<Self, C, never>,
+  "storageLayer"
+>;
+
+/**
+ * The host as a service, for a `StreamsyObject`'s `layer`. It builds the connector over the
+ * output storage and slot record in its context, resumes when the stored flag is set, and
+ * closes the connector with its scope. Register `wakeup` in the object's `wakeups`.
+ */
+export const layer = <Self, C extends Collections>(
+  options: LayerOptions<Self, C>,
+): Layer.Layer<Host, never, Self | Slots> =>
+  Layer.unwrap(
+    Effect.map(Effect.context<Self | Slots>(), (context) =>
+      layerWith(options, {
+        connector: connectorLayer(options.connector).pipe(
+          Layer.provide(Layer.succeedContext(context)),
+        ),
+        dropSlot: dropSlot(options.connector.url, options.connector.slot),
+      }),
+    ),
+  );
+
+/** `layer` over its parts. The host's tests replace the connector and the slot drop. */
+export const layerWith = <E>(options: HostOptions, parts: Parts<E>): Layer.Layer<Host> =>
+  Layer.effect(
+    Host,
+    Effect.gen(function* () {
+      const { host, close } = yield* build(options, parts);
+
+      yield* Effect.addFinalizer(() => close);
+      yield* host.resume;
+
+      return host;
+    }),
+  );
+
+/** The watchdog of the host in context, for `wakeups: [CdcHost.wakeup]`. */
+export const wakeup: Effect.Effect<Wakeup, never, Host> = Effect.map(Host, (host) => host.wakeup);

@@ -1,9 +1,14 @@
-/** The public `CdcHost` namespace. `host.ts` also holds the internal `makeWith` for tests. */
+/** The public `CdcHost` namespace. `host.ts` also holds the internal `makeWith` and `layerWith` for tests. */
 export {
+  Host,
+  layer,
   make,
-  type Host,
+  wakeup,
   type HostStorage,
+  type LayerOptions,
   type Options,
   type Report,
   type Stopped,
+  type Wakeup,
+  type WakeupHost,
 } from "./host.ts";

@@ -1,22 +1,42 @@
 /**
- * The Durable Object host over a fake storage and a fake connector layer. Each test runs
- * `resume`, `start`, `stop` and `alarm` as the object's hooks would.
+ * The Durable Object host over a fake storage, a fake connector layer and a fake scheduler
+ * with one alarm. Each test runs `resume`, `start`, `stop` and the alarm as the object's
+ * hooks would. `test/workerd/object.test.ts` runs the host under the real `Wakeups`.
  */
 import { expect, it } from "@effect/vitest";
-import { Array, Deferred, Effect, Fiber, Layer, Option, type Schema, Stream, Tracer } from "effect";
+import {
+  Array,
+  Clock,
+  Context,
+  Deferred,
+  Exit,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  type Schema,
+  Scope,
+  Stream,
+  Tracer,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { CdcHost } from "../../src/cloudflare.ts";
-import { makeWith } from "../../src/cloudflare/host.ts";
+import { layerWith, makeWith } from "../../src/cloudflare/host.ts";
 import { PostgresFault } from "../../src/errors.ts";
 import { initialStatus, Service, type Failure, type Status } from "../../src/run.ts";
 import { options, storage as memoryStorage } from "../support/fixtures.ts";
 
 const key = "postgres-cdc/host";
 
+/** The object's one alarm, which the fake scheduler writes. */
+interface Slot {
+  alarm: number | null;
+}
+
 /** The storage of one object. It outlives the instances that `makeHost` builds over it. */
 const makeStorage = () => {
   const values = new Map<string, Schema.Json>();
-  let alarm: number | null = null;
+  const slot: Slot = { alarm: null };
 
   const storage: CdcHost.HostStorage = {
     get: (name) => Promise.resolve(values.get(name)),
@@ -25,21 +45,33 @@ const makeStorage = () => {
 
       return Promise.resolve();
     },
-    getAlarm: () => Promise.resolve(alarm),
-    setAlarm: (at) => {
-      alarm = at;
-
-      return Promise.resolve();
-    },
-    deleteAlarm: () => {
-      alarm = null;
-
-      return Promise.resolve();
-    },
   };
 
-  return { storage, values, alarm: () => alarm };
+  return { storage, values, slot, alarm: () => slot.alarm };
 };
+
+/**
+ * A scheduler with the one wakeup, as `Wakeups` runs it: the alarm is the wakeup's next
+ * deadline, and a pass runs the wakeup when it is due, then reconciles.
+ */
+const schedule = (wakeup: CdcHost.Wakeup, slot: Slot) =>
+  Effect.gen(function* () {
+    const reconcile = Effect.map(wakeup.next, (next) => {
+      slot.alarm = Option.getOrNull(next);
+    });
+
+    yield* wakeup.bind({ reconcile });
+    yield* reconcile;
+
+    const alarm = Effect.gen(function* () {
+      const next = yield* wakeup.next;
+
+      if (Option.isSome(next) && next.value <= (yield* Clock.currentTimeMillis)) yield* wakeup.run;
+      yield* reconcile;
+    });
+
+    return { alarm };
+  });
 
 /** A connector layer that counts its builds and closes, with a status the test sets. */
 const makeConnector = () => {
@@ -73,14 +105,25 @@ const makeConnector = () => {
   };
 };
 
+/** One object instance: the host, and the alarm of its scheduler. */
 const makeHost = (
-  storage: CdcHost.HostStorage,
+  object: ReturnType<typeof makeStorage>,
   connector: Layer.Layer<Service, PostgresFault>,
   version?: string,
   dropSlot: Effect.Effect<"dropped" | "absent", PostgresFault> = Effect.die(
     new Error("unexpected slot drop"),
   ),
-) => makeWith({ storage, alarmEvery: "1 minute", version }, { connector, dropSlot });
+) =>
+  Effect.gen(function* () {
+    const host = yield* makeWith(
+      { storage: object.storage, alarmEvery: "1 minute", version },
+      { connector, dropSlot },
+    );
+
+    const { alarm } = yield* schedule(host.wakeup, object.slot);
+
+    return Object.assign(host, { alarm });
+  });
 
 /** Let forked fibers run: the connector fiber, and the host's watch over it. */
 const settle = Effect.yieldNow.pipe(Effect.repeat({ times: 20 }));
@@ -89,7 +132,7 @@ it.effect("start sets the flag, arms the alarm and builds the connector once", (
   Effect.gen(function* () {
     const object = makeStorage();
     const connector = makeConnector();
-    const host = yield* makeHost(object.storage, connector.layer);
+    const host = yield* makeHost(object, connector.layer);
 
     expect(yield* host.status).toMatchObject({ running: false, state: "stopped", alarmAt: null });
     yield* TestClock.setTime(1000);
@@ -119,7 +162,7 @@ it.effect("a new instance resumes when the flag is set, and not when it is clear
   Effect.gen(function* () {
     const object = makeStorage();
     const connector = makeConnector();
-    const idle = yield* makeHost(object.storage, connector.layer);
+    const idle = yield* makeHost(object, connector.layer);
 
     yield* idle.resume;
     expect(connector.counts.built).toBe(0);
@@ -128,7 +171,7 @@ it.effect("a new instance resumes when the flag is set, and not when it is clear
     yield* idle.start;
     yield* TestClock.setTime(5000);
     // A deploy or an eviction: a new instance over the same storage.
-    const next = yield* makeHost(object.storage, connector.layer, "v2");
+    const next = yield* makeHost(object, connector.layer, "v2");
 
     yield* next.resume;
     expect(connector.counts.built).toBe(2);
@@ -141,14 +184,14 @@ it.effect("a new instance resumes when the flag is set, and not when it is clear
   }),
 );
 
-it.effect("the alarm starts a missing connector and arms the next alarm", () =>
+it.effect("the watchdog starts a missing connector and arms the next alarm", () =>
   Effect.gen(function* () {
     const object = makeStorage();
     const connector = makeConnector();
 
-    yield* (yield* makeHost(object.storage, connector.layer)).start;
+    yield* (yield* makeHost(object, connector.layer)).start;
     // A new instance whose constructor did not resume, for example after a failed build.
-    const host = yield* makeHost(object.storage, connector.layer);
+    const host = yield* makeHost(object, connector.layer);
 
     yield* TestClock.setTime(60_000);
     yield* host.alarm;
@@ -169,7 +212,7 @@ it.effect("stop clears the flag and the alarm, closes the connector and keeps th
   Effect.gen(function* () {
     const object = makeStorage();
     const connector = makeConnector();
-    const host = yield* makeHost(object.storage, connector.layer);
+    const host = yield* makeHost(object, connector.layer);
 
     yield* host.start;
     expect(yield* host.stop()).toEqual({ slot: "kept" });
@@ -209,7 +252,7 @@ it.effect("stop with dropSlot closes the connector, then drops the slot", () =>
       return results[closedAtDrop.length - 1] ?? Effect.die(new Error("too many drops"));
     });
 
-    const host = yield* makeHost(object.storage, connector.layer, undefined, drop);
+    const host = yield* makeHost(object, connector.layer, undefined, drop);
 
     yield* host.start;
     expect(yield* host.stop({ dropSlot: true })).toEqual({ slot: "dropped" });
@@ -242,7 +285,7 @@ it.effect("two members called together run one at a time", () =>
     // The build waits for the test, as a slow connection would.
     const slow = Layer.unwrap(Effect.as(Deferred.await(gate), connector.layer));
 
-    const host = yield* makeHost(object.storage, slow);
+    const host = yield* makeHost(object, slow);
     const starting = yield* Effect.forkChild(host.start);
 
     yield* settle;
@@ -266,7 +309,7 @@ it.effect("a second start at a later time does not move the alarm", () =>
   Effect.gen(function* () {
     const object = makeStorage();
     const connector = makeConnector();
-    const host = yield* makeHost(object.storage, connector.layer);
+    const host = yield* makeHost(object, connector.layer);
 
     yield* TestClock.setTime(1000);
     yield* host.start;
@@ -280,7 +323,7 @@ it.effect("a second start at a later time does not move the alarm", () =>
   }),
 );
 
-it.effect("a failed build leaves the flag set, and the alarm tries again", () =>
+it.effect("a failed build leaves the flag set, and the watchdog tries again", () =>
   Effect.gen(function* () {
     const object = makeStorage();
     const connector = makeConnector();
@@ -296,7 +339,7 @@ it.effect("a failed build leaves the flag set, and the alarm tries again", () =>
       ),
     );
 
-    const host = yield* makeHost(object.storage, flaky);
+    const host = yield* makeHost(object, flaky);
 
     yield* host.start;
     expect(yield* host.status).toMatchObject({ running: true, state: "stopped", lastStart: null });
@@ -313,14 +356,15 @@ it.effect("a failed build leaves the flag set, and the alarm tries again", () =>
   }),
 );
 
-it.effect("start restarts a failed connector, and the alarm does not", () =>
+it.effect("start restarts a failed connector, and the watchdog does not", () =>
   Effect.gen(function* () {
     const object = makeStorage();
     const connector = makeConnector();
-    const host = yield* makeHost(object.storage, connector.layer);
+    const host = yield* makeHost(object, connector.layer);
 
     yield* host.start;
     connector.set({ ...initialStatus, state: "failed" });
+    yield* TestClock.setTime(60_000);
     yield* host.alarm;
     expect(connector.counts).toEqual({ built: 1, closed: 0 });
     expect(yield* host.status).toMatchObject({ running: true, state: "failed" });
@@ -331,7 +375,7 @@ it.effect("start restarts a failed connector, and the alarm does not", () =>
 );
 
 it.effect(
-  "a connector fiber that dies reports failed, start rebuilds it, and the alarm does not",
+  "a connector fiber that dies reports failed, start rebuilds it, and the watchdog does not",
   () =>
     Effect.gen(function* () {
       const object = makeStorage();
@@ -360,7 +404,7 @@ it.effect(
         }),
       );
 
-      const host = yield* makeHost(object.storage, dying);
+      const host = yield* makeHost(object, dying);
 
       yield* TestClock.setTime(1000);
       yield* host.start;
@@ -371,6 +415,7 @@ it.effect(
         failure: { at: 1000, isRetryable: false, tag: "Defect", message: "connector defect" },
       });
 
+      yield* TestClock.setTime(61_000);
       yield* host.alarm;
       yield* settle;
       expect(counts).toEqual({ built: 1, closed: 0 });
@@ -428,7 +473,7 @@ it.effect("an interrupted start closes the connector it was building", () =>
       }),
     );
 
-    const host = yield* makeHost(object.storage, slow);
+    const host = yield* makeHost(object, slow);
     const starting = yield* Effect.forkChild(host.start);
 
     yield* settle;
@@ -449,7 +494,7 @@ it.effect("a value in storage that is not a host record reads as stopped", () =>
     const connector = makeConnector();
 
     object.values.set(key, { running: "yes" });
-    const host = yield* makeHost(object.storage, connector.layer);
+    const host = yield* makeHost(object, connector.layer);
 
     yield* host.resume;
     expect(connector.counts.built).toBe(0);
@@ -475,7 +520,7 @@ it.effect("a retried SQLSTATE 55006 reports waiting-for-slot", () =>
   Effect.gen(function* () {
     const object = makeStorage();
     const connector = makeConnector();
-    const host = yield* makeHost(object.storage, connector.layer);
+    const host = yield* makeHost(object, connector.layer);
 
     const reported = (status: Status) =>
       Effect.gen(function* () {
@@ -516,11 +561,12 @@ it.effect("each member runs in its own span", () =>
       },
     });
 
-    const host = yield* makeHost(object.storage, connector.layer);
+    const host = yield* makeHost(object, connector.layer);
 
     yield* Effect.gen(function* () {
       yield* host.resume;
       yield* host.start;
+      yield* TestClock.setTime(60_000);
       yield* host.alarm;
       yield* host.status;
       yield* host.stop();
@@ -529,9 +575,74 @@ it.effect("each member runs in its own span", () =>
     expect(Array.filter(names, (name) => name.startsWith("CdcHost."))).toEqual([
       "CdcHost.resume",
       "CdcHost.start",
-      "CdcHost.alarm",
+      "CdcHost.wakeup",
       "CdcHost.status",
       "CdcHost.stop",
     ]);
+  }),
+);
+
+it.effect("the wakeup is named after the key, and is due only while the flag is set", () =>
+  Effect.gen(function* () {
+    const object = makeStorage();
+    const connector = makeConnector();
+    const host = yield* makeHost(object, connector.layer);
+
+    expect(host.wakeup.name).toBe("streamsy/postgres-cdc/postgres-cdc/host");
+    expect(yield* host.wakeup.next).toEqual(Option.none());
+    yield* host.start;
+    expect(yield* host.wakeup.next).toEqual(Option.some(60_000));
+    yield* host.stop();
+    expect(yield* host.wakeup.next).toEqual(Option.none());
+
+    // A run after a stop starts nothing.
+    yield* host.wakeup.run;
+    expect(connector.counts).toEqual({ built: 1, closed: 1 });
+  }),
+);
+
+it.effect("without a scheduler, start runs the connector and reports no watchdog", () =>
+  Effect.gen(function* () {
+    const object = makeStorage();
+    const connector = makeConnector();
+
+    const host = yield* makeWith(
+      { storage: object.storage },
+      { connector: connector.layer, dropSlot: Effect.succeed("absent") },
+    );
+
+    yield* host.start;
+    expect(connector.counts.built).toBe(1);
+    expect(yield* host.status).toMatchObject({ running: true, state: "streaming", alarmAt: null });
+  }),
+);
+
+it.effect("CdcHost.layer resumes when it builds and closes the connector with its scope", () =>
+  Effect.gen(function* () {
+    const object = makeStorage();
+    const connector = makeConnector();
+    const parts = { connector: connector.layer, dropSlot: Effect.succeed("absent" as const) };
+
+    // Set the flag through a first instance, as `POST /start` did before an eviction.
+    yield* (yield* makeWith({ storage: object.storage }, parts)).start;
+    expect(connector.counts).toEqual({ built: 1, closed: 0 });
+
+    const scope = yield* Scope.make();
+
+    const context = yield* Layer.buildWithScope(
+      layerWith({ storage: object.storage }, parts),
+      scope,
+    );
+
+    const host = Context.get(context, CdcHost.Host);
+
+    expect(connector.counts).toEqual({ built: 2, closed: 0 });
+    expect(yield* host.status).toMatchObject({ lastStart: { reason: "resume" } });
+    expect(yield* CdcHost.wakeup.pipe(Effect.provide(context))).toBe(host.wakeup);
+
+    yield* Scope.close(scope, Exit.void);
+    expect(connector.counts).toEqual({ built: 2, closed: 1 });
+    // Closing the scope is not a stop: the flag stays set for the next instance.
+    expect(object.values.get(key)).toMatchObject({ running: true });
   }),
 );
