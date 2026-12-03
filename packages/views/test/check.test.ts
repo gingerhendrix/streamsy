@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { Streamsy } from "@streamsy/core";
 import { Array as Arr, Schema } from "effect";
 import { View, type Relation } from "../src/index.ts";
-import { collectPlanIssues } from "../src/check.ts";
+import { collectPlanIssues, PlanCheckFailed } from "../src/check.ts";
 import { compilePlan } from "../src/relation.ts";
 
 const Order = Schema.Struct({
@@ -100,5 +100,45 @@ describe("top final term", () => {
     );
 
     expect(issue?.message).toContain("View.key.asc()");
+  });
+});
+
+const declareUnstableTop = () =>
+  View.local({
+    id: "unstable",
+    views: { top: orders.top({ by: (o) => [o.rank.asc()], limit: 1 }) },
+  });
+
+describe("PlanCheckFailed", () => {
+  it("prints one line for each issue, with the circuit output and view", () => {
+    const failed = new PlanCheckFailed({
+      issues: [
+        {
+          code: "unstable-top-order",
+          view: "topOrder",
+          path: "nodes[2].orderBy",
+          message: "top needs View.key.asc() as its final term",
+        },
+        {
+          code: "invalid-top-limit",
+          view: JSON.stringify(["output", "spend"]),
+          path: "nodes[1].limit",
+          message: "top limit must be a positive integer",
+        },
+      ],
+    });
+
+    expect(failed.message).toBe(
+      "topOrder nodes[2].orderBy: top needs View.key.asc() as its final term (unstable-top-order)\n" +
+        "output.spend nodes[1].limit: top limit must be a positive integer (invalid-top-limit)",
+    );
+    expect(String(failed)).toMatch(/^PlanCheckFailed: topOrder nodes\[2\]\.orderBy: /);
+  });
+
+  it("is the error a declaration throws, with the message", () => {
+    expect(declareUnstableTop).toThrow(PlanCheckFailed);
+    expect(declareUnstableTop).toThrow(
+      /^top nodes\[\d+\]\.orderBy: top needs View\.key\.asc\(\).*\(unstable-top-order\)$/,
+    );
   });
 });

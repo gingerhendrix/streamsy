@@ -1,5 +1,6 @@
 import { Schema, Record as Rec, Array as Arr, Option, Predicate } from "effect";
 import { canonicalJson } from "./runtime/key.ts";
+import { formatViewLocation, viewLocation } from "./plan-name.ts";
 import type {
   Expression,
   ReferenceScope,
@@ -34,12 +35,22 @@ export const PlanIssue = Schema.Struct({
 
 export type PlanIssue = typeof PlanIssue.Type;
 
+/** One line for an issue: `output.view path: message (code)`. */
+export const formatPlanIssue = (issue: PlanIssue): string =>
+  `${formatViewLocation(viewLocation(issue.view))} ${issue.path}: ${issue.message} (${issue.code})`;
+
+/** A declaration mistake. Thrown when the view, live view, local view or circuit is declared. */
 export class PlanCheckFailed extends Schema.TaggedError<
   PlanCheckFailed,
   { readonly brand: unique symbol }
 >()("PlanCheckFailed", {
   issues: Schema.Array(PlanIssue),
-}) {}
+}) {
+  /** One line for each issue. */
+  override get message(): string {
+    return Arr.join(Arr.map(this.issues, formatPlanIssue), "\n");
+  }
+}
 
 export function collectPlanIssues(plan: RelationPlan): readonly PlanIssue[] {
   const view = plan.name;
