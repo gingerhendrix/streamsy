@@ -1,18 +1,19 @@
-/* oxlint-disable typescript/no-explicit-any, typescript/no-unnecessary-type-parameters -- IsAny detects an erased type, and Same compares two types with a phantom parameter. */
+/* oxlint-disable typescript/no-explicit-any, typescript/no-unnecessary-type-parameters, effecttsgo/any-unknown-in-error-context -- IsAny detects an erased type, Same compares two types with a phantom parameter, and runInputs widens the error and services as a user helper would. */
 /**
  * `Projection.Bound` (projections 0.18 plan, section 5).
  *
  * 1. Every constructor's binding is assignable to `Bound` (`View.circuit` is checked in views).
  * 2. A declaration is not.
  * 3. A helper generic over `B extends Bound` keeps the binding's types through the runners.
+ * 4. A helper generic over the binding's own parameters (`Projection.Bound<I>`) is accepted.
  */
 import { Effect, Schema } from "effect";
 
 import { Streamsy } from "@streamsy/core";
 
-import { Projection } from "../src/index.ts";
+import { Projection, type InputMap } from "../src/index.ts";
 
-import type { Bound } from "../src/bound.ts";
+type Bound = Projection.Bound;
 
 class Numbers extends Streamsy.json<Numbers>()("Bound/Numbers", "numbers", {
   schema: Schema.Finite,
@@ -126,4 +127,67 @@ export type KeepsTypes = [
   Assert<Same<typeof processed, ReturnType<typeof Projection.run<typeof logged.singleton>>>>,
   Assert<Same<Effect.Success<typeof processed>["state"], undefined>>,
   Assert<Same<typeof emitted, ReturnType<typeof Projection.run<typeof doubled.singleton>>>>,
+];
+
+const passLogged = <B extends Bound>(bound: B) => Projection.pass(bound);
+
+const followLogged = <B extends Bound>(bound: B) => Projection.follow(bound, { limit: 1 });
+
+const savedLogged = <B extends Bound>(bound: B) => Projection.saved(bound);
+
+// `current` takes only `fold` bindings, so its constraint is its own parameter type.
+const currentLogged = <B extends Parameters<typeof Projection.current>[0]>(bound: B) =>
+  Projection.current(bound);
+
+export type EveryRunner = [
+  Assert<
+    Same<
+      ReturnType<typeof passLogged<typeof total.singleton>>,
+      ReturnType<typeof Projection.pass<typeof total.singleton>>
+    >
+  >,
+  Assert<
+    Same<
+      ReturnType<typeof followLogged<typeof running.singleton>>,
+      ReturnType<typeof Projection.follow<typeof running.singleton>>
+    >
+  >,
+  Assert<
+    Same<
+      ReturnType<typeof savedLogged<typeof batched.singleton>>,
+      ReturnType<typeof Projection.saved<typeof batched.singleton>>
+    >
+  >,
+  Assert<
+    Same<
+      ReturnType<typeof currentLogged<typeof total.singleton>>,
+      ReturnType<typeof Projection.current<typeof total.singleton>>
+    >
+  >,
+];
+
+// The attach runners are generic over the declaration.
+const attachAll = <
+  D extends { readonly singleton: Bound } & Parameters<typeof Projection.attach>[0],
+>(
+  attachable: D,
+) => Projection.attach(attachable);
+
+export type Attached = Assert<
+  Same<
+    ReturnType<typeof attachAll<typeof routed>>,
+    ReturnType<typeof Projection.attach<typeof routed>>
+  >
+>;
+
+// Finding 4: a helper over the binding's own parameters still type-checks.
+const runInputs = <I extends InputMap, S>(
+  bound: Projection.Bound<I, unknown, unknown, unknown, unknown, S>,
+) => Projection.run(bound);
+
+export const viaInputs = runInputs(total.singleton);
+
+export type KeepsInputs = [
+  Assert<Same<Effect.Success<typeof viaInputs>["state"], number>>,
+  Assert<Same<keyof Effect.Success<typeof viaInputs>["offsets"], "numbers">>,
 ];

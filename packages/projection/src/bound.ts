@@ -11,18 +11,24 @@ import type { WritePath } from "./write/model.ts";
 
 /**
  * Any bound projection: `declaration.singleton`, `declaration.at(params)`, or a binding that
- * another package builds, such as a `View.circuit` binding. A declaration is not a `Bound`.
+ * another package builds, such as a `View.circuit` binding. A declaration is not a `Bound`:
+ * bind it first.
  *
  * Use it as the constraint of a helper that takes any bound projection. The runners are
- * generic over the binding, so a helper written this way keeps the binding's types:
+ * generic over the binding and compute their result types from it, so the helper keeps the
+ * binding's state, offsets, error and services:
  *
  * ```ts
  * const runLogged = <B extends Projection.Bound>(bound: B) =>
  *   Projection.run(bound).pipe(Effect.tap(Effect.log));
  *
- * // `state` is the declaration's state type and `offsets` keeps the input names.
- * const { state, offsets } = yield* runLogged(total.singleton);
+ * // state is number, and offsets has one key per input of `total`.
+ * const progress = runLogged(total.singleton);
  * ```
+ *
+ * The type parameters are the binding's inputs, handler error, handler services, write path
+ * services, handler result, state and output services. Their defaults accept every binding.
+ * `Projection.current` takes only `fold` bindings.
  */
 export type Bound<
   I extends InputMap = any,

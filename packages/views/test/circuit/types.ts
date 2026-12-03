@@ -10,6 +10,13 @@ const binding = declaration.at({ shop: "a" });
 
 const run = Projection.run(binding);
 
+// A circuit binding is a bound projection, and a helper over `Projection.Bound` keeps its types.
+export const asBound: Projection.Bound = binding;
+
+const runBound = <B extends Projection.Bound>(bound: B) => Projection.run(bound);
+
+const viaHelper = runBound(binding);
+
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 
 type Assert<T extends true> = T;
@@ -17,6 +24,7 @@ type Assert<T extends true> = T;
 export type CircuitBackendChecks = [
   Assert<Same<Effect.Services<ReturnType<typeof binding.process>>, StorageOwner | Results>>,
   Assert<Same<Effect.Services<typeof run>, StorageOwner | Shop | Results>>,
+  Assert<Same<typeof viaHelper, typeof run>>,
 ];
 
 Projection.attach(declaration, { durable: true });
