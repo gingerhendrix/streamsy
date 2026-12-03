@@ -10,7 +10,7 @@ packages:
 
 **Breaking change:** `Http.stream(address)` and `Http.state(address)` merge into `Http.read(address, options?)`. Without the fingerprint the two were the same read. `Http.read` answers every read failure itself, as `Http.routes` answers it, so its error type is `never`. The `Http.read(id, options)` of 0.17, which read an already resolved id and required `StreamsReader`, becomes internal. Read by address with the new `Http.read`, or serve the protocol with `Http.routes`.
 
-`Http.InvalidParams` stays, and a bad path param still answers 400 with a JSON body. `@streamsy/serve` is now an empty, deprecated package. The codemod `scripts/codemods/0.18-http.ts` renames `Http.stream`, `Http.state` and `Http.ContractReadOptions`, and warns about each `contract` option, contract import, error class and contract header it finds.
+`Http.InvalidParams` stays, and a bad path param still answers 400 with a JSON body. The codemod `scripts/codemods/0.18-http.ts` renames `Http.stream`, `Http.state` and `Http.ContractReadOptions`, and warns about each `contract` option, contract import, error class and contract header it finds.
 
 What changes on the wire for `mount` and `read` routes:
 

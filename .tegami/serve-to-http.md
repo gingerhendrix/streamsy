@@ -10,7 +10,7 @@ packages:
 
 **Breaking change:** The Bun, Node and Deno listeners move from `@streamsy/serve/bun`, `/node` and `/deno` to `@streamsy/http/bun`, `/node` and `/deno`. `@effect/platform-bun`, `@effect/platform-node` and `@effect/platform-deno` are optional peer dependencies of `@streamsy/http`, as they were of `@streamsy/serve`.
 
-`@streamsy/serve` keeps only the contract: `@streamsy/serve/contract` and `PublicErrorSchema` re-export the same values from `@streamsy/http`. `PublicErrorSchema` is also exported from `@streamsy/http`. The trace span names of the routes change from `Serve.*` to `Http.*`.
+`PublicErrorSchema` is also exported from `@streamsy/http`. The trace span names of the routes change from `Serve.*` to `Http.*`.
 
 | Before                                                 | After                                                 |
 | ------------------------------------------------------ | ----------------------------------------------------- |
