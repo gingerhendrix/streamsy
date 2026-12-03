@@ -31,7 +31,7 @@ import type { Effect, Layer, Option, Schedule, Scope, Stream } from "effect";
 
 A runner takes the bound projection that [`declaration.at(params)`](/docs/reference/projection/declarations#declaration) or `declaration.singleton` returns. It reads each input after its checkpoint offset, runs the handler over the unit, and writes the checkpoint through the binding's write path. See [Running](/docs/projections/run) and [Read, decide, append](/docs/projections/state#read-decide-append).
 
-The signatures use types that have no exported name, such as `Executable`. [Types with no exported name](#types-with-no-exported-name) shows each one. Use one writer for each projection key: one `follow` stream, one attached runner, or one `run` at a time. A second writer fails with a `ProjectionFault` with reason `TokenConflict`.
+The signatures use internal constraint and extraction types such as `Runnable` and `BoundServices`. [Types with no exported name](#types-with-no-exported-name) shows each one, along with the exported `Projection.Bound` type for user helpers. Use one writer for each projection key: one `follow` stream, one attached runner, or one `run` at a time. A second writer fails with a `ProjectionFault` with reason `TokenConflict`.
 
 ## Runners
 
@@ -39,30 +39,19 @@ The signatures use types that have no exported name, such as `Executable`. [Type
 
 ```ts
 // ---cut-start---
-import type { Effect, Layer, Option, Schedule, Scope, Stream } from "effect";
-import type { AppendFailure, Decided, StorageOwner, Streamsy } from "@streamsy/core";
-import type * as Real from "@streamsy/projection";
+import { Schema, type Effect } from "effect";
+import type { StorageOwner, Streamsy } from "@streamsy/core";
 import {
   Projection,
-  type AttachOptions,
-  type Attachable,
-  type CurrentProjection,
-  type DecideSpec,
-  type Entry,
-  type FollowOptions,
-  type FrontierStream,
+  type CheckpointStore,
   type Identity,
   type InputMap,
   type PassResult,
   type ProjectionFault,
   type ProjectionKey,
-  type Progress,
-  type RunOptions,
-  type Slices,
-  type Snapshot,
   type StateSchema,
-  type Unit,
 } from "@streamsy/projection";
+import { Drafts, Notes } from "./notes-streams.ts";
 import { same } from "./reference-check.ts";
 // Use the type of the private symbols from the public runner signatures.
 declare const GenerationOutputs: Extract<keyof Parameters<typeof Projection.pass>[0], symbol>;
@@ -75,59 +64,76 @@ interface WritePath<out Q> {
   readonly cleanup?: ((key: ProjectionKey) => Effect.Effect<void, ProjectionFault, Q>) | undefined;
   readonly [Requires]?: () => Q;
 }
-// The bound projection that `pass`, `run`, `follow`, and `attach` take.
-interface Executable<
-  I extends InputMap,
-  E,
-  R,
-  Q,
-  Result,
-  S = unknown,
-  OR = never,
-> extends Identity {
-  readonly [GenerationOutputs]?: ReadonlyMap<string, { readonly shared: boolean }>;
-  readonly inputs: I;
-  readonly state?: BoundState<S>;
-  readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
-  readonly writePath: WritePath<Q>;
-  readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
-  readonly process: (
-    batch: Slices<I>,
-    unit: Unit,
-    encoded?: string,
-    prepared?: unknown,
-    attempt?: number,
-  ) => Effect.Effect<Result, E, R>;
-}
-
-// The state of a bound projection. `initial` has the params bound.
 interface BoundState<A> {
   readonly schema: StateSchema<A>;
   readonly initial: () => A;
 }
-
-// The stream services of the inputs.
+interface Runnable extends Identity {
+  readonly [GenerationOutputs]?: ReadonlyMap<string, { readonly shared: boolean }>;
+  readonly inputs: InputMap;
+  readonly state?: BoundState<any> | undefined;
+  readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, unknown>>>;
+  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, unknown>;
+  readonly writePath: WritePath<unknown>;
+  readonly prepare?: (...args: never) => Effect.Effect<unknown, unknown, unknown>;
+  readonly process: (...args: never) => Effect.Effect<unknown, unknown, unknown>;
+}
+type BoundInputs<B> = B extends { readonly inputs: infer I extends InputMap } ? I : never;
+type ProcessError<B> = B extends {
+  readonly process: (...args: any) => Effect.Effect<any, infer E, any>;
+}
+  ? E
+  : never;
+type PrepareError<B> = B extends { readonly prepare?: infer P }
+  ? P extends (...args: any) => Effect.Effect<any, infer E, any>
+    ? E
+    : never
+  : never;
+type BoundError<B> = B extends unknown ? ProcessError<B> | PrepareError<B> : never;
+type HandlerServices<B> = B extends {
+  readonly process: (...args: any) => Effect.Effect<any, any, infer R>;
+}
+  ? R
+  : never;
+type WriteServices<B> = B extends { readonly writePath: WritePath<infer Q> } ? Q : never;
+type StreamServices<B> = B extends { readonly streams?: infer M }
+  ? M extends Readonly<Record<string, Streamsy.Address<unknown, infer OR>>>
+    ? OR
+    : never
+  : never;
+type AcceptedServices<B> = B extends { readonly accepted?: infer A }
+  ? A extends Streamsy.Address<Streamsy.FrontierEvent, infer OR>
+    ? OR
+    : never
+  : never;
 type InputServices<Inputs extends InputMap> = Inputs[keyof Inputs]["stream"]["Identifier"];
-
-// The services of the trigger classes.
-type TriggerServices<T extends ReadonlyArray<FrontierStream<{}>>> = T[number]["Identifier"];
-
-// The state type of a result: `undefined` for a projection with no `state:`.
-type StateValue<S> = [S] extends [never] ? undefined : S;
-
-// What `saved` needs from a bound projection.
-type Readable<Inputs extends InputMap, S, Q> = Identity & {
-  readonly inputs: Inputs;
-  readonly state?: BoundState<S>;
-  readonly writePath: WritePath<Q>;
-};
+type BoundServices<B> = B extends unknown
+  ? | HandlerServices<B>
+    | WriteServices<B>
+    | StreamServices<B>
+    | AcceptedServices<B>
+    | InputServices<BoundInputs<B>>
+  : never;
 // ---cut-end---
-declare function pass<Inputs extends InputMap, E, R, Q, Result, OR = never>(
-  projection: Executable<Inputs, E, R, Q, Result, unknown, OR>,
-): Effect.Effect<PassResult<Inputs>, E | ProjectionFault, R | Q | OR | InputServices<Inputs>>;
+declare function pass<B extends Runnable>(
+  projection: B,
+): Effect.Effect<PassResult<BoundInputs<B>>, BoundError<B> | ProjectionFault, BoundServices<B>>;
 // ---cut-after---
-same<typeof pass, typeof Projection.pass>(true);
+class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
+type In = { readonly notes: (typeof Notes)["singleton"] };
+type FoldBound = Projection.Bound<
+  In,
+  Oops,
+  Drafts,
+  CheckpointStore,
+  { readonly value: number; readonly encoded: string },
+  number,
+  Notes
+>;
+type StatelessBound = Projection.Bound<In, Oops, Drafts, StorageOwner, void, never>;
+same<Parameters<typeof pass>, Parameters<typeof Projection.pass>>(true);
+same<typeof pass<FoldBound>, typeof Projection.pass<FoldBound>>(true);
+same<typeof pass<StatelessBound>, typeof Projection.pass<StatelessBound>>(true);
 ```
 
 `pass` runs at most one unit and returns a [`PassResult`](/docs/reference/projection/units#passresult). It loads the checkpoint through the write path, reads one page of each input in declaration order, runs the handler, and lands the unit through the write path.
@@ -136,36 +142,26 @@ same<typeof pass, typeof Projection.pass>(true);
 - When the checkpoint holds a pinned unit, `pass` reads the pinned ranges again and runs that unit first. A declaration whose write path does not pin (`fold` without a frontier stream, or any constructor with `transaction: true`) fails with reason `InvalidRecord`.
 - When an input is gone, `pass` runs one final unit with `gone` on its slice, then forgets the binding. Its status is `source-closed`.
 - A handler failure fails `pass` with the error of the handler. `pass` does not wrap it.
-- The Effect requires the handler services `R`, the write path services `Q` (`CheckpointStore` by default, or `StorageOwner` plus `cleanup` and `prepare` services with `transaction: true`), the output services `OR`, and the services of the input streams.
+- The Effect requires the binding's handler services, write path services (`CheckpointStore` by default, or `StorageOwner` plus `cleanup` and `prepare` services with `transaction: true`), output services, and input stream services.
 
 ### `Projection.run`
 
 ```ts
 // ---cut-start---
-import type { Effect, Layer, Option, Schedule, Scope, Stream } from "effect";
-import type { AppendFailure, Decided, StorageOwner, Streamsy } from "@streamsy/core";
-import type * as Real from "@streamsy/projection";
+import { Schema, type Effect } from "effect";
+import type { StorageOwner, Streamsy } from "@streamsy/core";
 import {
   Projection,
-  type AttachOptions,
-  type Attachable,
-  type CurrentProjection,
-  type DecideSpec,
-  type Entry,
-  type FollowOptions,
-  type FrontierStream,
+  type CheckpointStore,
   type Identity,
   type InputMap,
-  type PassResult,
   type ProjectionFault,
   type ProjectionKey,
   type Progress,
   type RunOptions,
-  type Slices,
-  type Snapshot,
   type StateSchema,
-  type Unit,
 } from "@streamsy/projection";
+import { Drafts, Notes } from "./notes-streams.ts";
 import { same } from "./reference-check.ts";
 // Use the type of the private symbols from the public runner signatures.
 declare const GenerationOutputs: Extract<keyof Parameters<typeof Projection.pass>[0], symbol>;
@@ -178,64 +174,88 @@ interface WritePath<out Q> {
   readonly cleanup?: ((key: ProjectionKey) => Effect.Effect<void, ProjectionFault, Q>) | undefined;
   readonly [Requires]?: () => Q;
 }
-// The bound projection that `pass`, `run`, `follow`, and `attach` take.
-interface Executable<
-  I extends InputMap,
-  E,
-  R,
-  Q,
-  Result,
-  S = unknown,
-  OR = never,
-> extends Identity {
-  readonly [GenerationOutputs]?: ReadonlyMap<string, { readonly shared: boolean }>;
-  readonly inputs: I;
-  readonly state?: BoundState<S>;
-  readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
-  readonly writePath: WritePath<Q>;
-  readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
-  readonly process: (
-    batch: Slices<I>,
-    unit: Unit,
-    encoded?: string,
-    prepared?: unknown,
-    attempt?: number,
-  ) => Effect.Effect<Result, E, R>;
-}
-
-// The state of a bound projection. `initial` has the params bound.
 interface BoundState<A> {
   readonly schema: StateSchema<A>;
   readonly initial: () => A;
 }
-
-// The stream services of the inputs.
-type InputServices<Inputs extends InputMap> = Inputs[keyof Inputs]["stream"]["Identifier"];
-
-// The services of the trigger classes.
-type TriggerServices<T extends ReadonlyArray<FrontierStream<{}>>> = T[number]["Identifier"];
-
-// The state type of a result: `undefined` for a projection with no `state:`.
+interface Runnable extends Identity {
+  readonly [GenerationOutputs]?: ReadonlyMap<string, { readonly shared: boolean }>;
+  readonly inputs: InputMap;
+  readonly state?: BoundState<any> | undefined;
+  readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, unknown>>>;
+  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, unknown>;
+  readonly writePath: WritePath<unknown>;
+  readonly prepare?: (...args: never) => Effect.Effect<unknown, unknown, unknown>;
+  readonly process: (...args: never) => Effect.Effect<unknown, unknown, unknown>;
+}
+type BoundInputs<B> = B extends { readonly inputs: infer I extends InputMap } ? I : never;
+type BoundStateType<B> = B extends { readonly state?: infer D }
+  ? D extends { readonly initial: () => infer S }
+    ? S
+    : never
+  : never;
 type StateValue<S> = [S] extends [never] ? undefined : S;
-
-// What `saved` needs from a bound projection.
-type Readable<Inputs extends InputMap, S, Q> = Identity & {
-  readonly inputs: Inputs;
-  readonly state?: BoundState<S>;
-  readonly writePath: WritePath<Q>;
-};
+type BoundStateValue<B> = StateValue<BoundStateType<B>>;
+type ProcessError<B> = B extends {
+  readonly process: (...args: any) => Effect.Effect<any, infer E, any>;
+}
+  ? E
+  : never;
+type PrepareError<B> = B extends { readonly prepare?: infer P }
+  ? P extends (...args: any) => Effect.Effect<any, infer E, any>
+    ? E
+    : never
+  : never;
+type BoundError<B> = B extends unknown ? ProcessError<B> | PrepareError<B> : never;
+type HandlerServices<B> = B extends {
+  readonly process: (...args: any) => Effect.Effect<any, any, infer R>;
+}
+  ? R
+  : never;
+type WriteServices<B> = B extends { readonly writePath: WritePath<infer Q> } ? Q : never;
+type StreamServices<B> = B extends { readonly streams?: infer M }
+  ? M extends Readonly<Record<string, Streamsy.Address<unknown, infer OR>>>
+    ? OR
+    : never
+  : never;
+type AcceptedServices<B> = B extends { readonly accepted?: infer A }
+  ? A extends Streamsy.Address<Streamsy.FrontierEvent, infer OR>
+    ? OR
+    : never
+  : never;
+type InputServices<Inputs extends InputMap> = Inputs[keyof Inputs]["stream"]["Identifier"];
+type BoundServices<B> = B extends unknown
+  ? | HandlerServices<B>
+    | WriteServices<B>
+    | StreamServices<B>
+    | AcceptedServices<B>
+    | InputServices<BoundInputs<B>>
+  : never;
 // ---cut-end---
-declare function run<Inputs extends InputMap, E, R, Q, Result, S = never, OR = never>(
-  projection: Executable<Inputs, E, R, Q, Result, S, OR>,
+declare function run<B extends Runnable>(
+  projection: B,
   options?: RunOptions,
 ): Effect.Effect<
-  Progress<StateValue<S>, Inputs>,
-  E | ProjectionFault,
-  R | Q | OR | InputServices<Inputs>
+  Progress<BoundStateValue<B>, BoundInputs<B>>,
+  BoundError<B> | ProjectionFault,
+  BoundServices<B>
 >;
 // ---cut-after---
-same<typeof run, typeof Projection.run>(true);
+class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
+type In = { readonly notes: (typeof Notes)["singleton"] };
+type FoldBound = Projection.Bound<
+  In,
+  Oops,
+  Drafts,
+  CheckpointStore,
+  { readonly value: number; readonly encoded: string },
+  number,
+  Notes
+>;
+type StatelessBound = Projection.Bound<In, Oops, Drafts, StorageOwner, void, never>;
+same<Parameters<typeof run>, Parameters<typeof Projection.run>>(true);
+same<typeof run<FoldBound>, typeof Projection.run<FoldBound>>(true);
+same<typeof run<StatelessBound>, typeof Projection.run<StatelessBound>>(true);
 ```
 
 `run` repeats [`pass`](#projectionpass) until a pass commits nothing, or until it has committed `options.limit` units. It returns a [`Progress`](/docs/reference/projection/units#progress) with the state and offsets that the last pass left, and decodes the state once. It handles recorded wakes when due but does not wait for a future deadline. A cycle commits at most one due unit without input; return a time after `unit.due` for the next wake.
@@ -249,30 +269,20 @@ same<typeof run, typeof Projection.run>(true);
 
 ```ts
 // ---cut-start---
-import type { Effect, Layer, Option, Schedule, Scope, Stream } from "effect";
-import type { AppendFailure, Decided, StorageOwner, Streamsy } from "@streamsy/core";
-import type * as Real from "@streamsy/projection";
+import { Schema, type Effect, type Stream } from "effect";
+import type { StorageOwner, Streamsy } from "@streamsy/core";
 import {
   Projection,
-  type AttachOptions,
-  type Attachable,
-  type CurrentProjection,
-  type DecideSpec,
-  type Entry,
+  type CheckpointStore,
   type FollowOptions,
-  type FrontierStream,
   type Identity,
   type InputMap,
-  type PassResult,
   type ProjectionFault,
   type ProjectionKey,
   type Progress,
-  type RunOptions,
-  type Slices,
-  type Snapshot,
   type StateSchema,
-  type Unit,
 } from "@streamsy/projection";
+import { Drafts, Notes } from "./notes-streams.ts";
 import { same } from "./reference-check.ts";
 // Use the type of the private symbols from the public runner signatures.
 declare const GenerationOutputs: Extract<keyof Parameters<typeof Projection.pass>[0], symbol>;
@@ -285,64 +295,88 @@ interface WritePath<out Q> {
   readonly cleanup?: ((key: ProjectionKey) => Effect.Effect<void, ProjectionFault, Q>) | undefined;
   readonly [Requires]?: () => Q;
 }
-// The bound projection that `pass`, `run`, `follow`, and `attach` take.
-interface Executable<
-  I extends InputMap,
-  E,
-  R,
-  Q,
-  Result,
-  S = unknown,
-  OR = never,
-> extends Identity {
-  readonly [GenerationOutputs]?: ReadonlyMap<string, { readonly shared: boolean }>;
-  readonly inputs: I;
-  readonly state?: BoundState<S>;
-  readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
-  readonly writePath: WritePath<Q>;
-  readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
-  readonly process: (
-    batch: Slices<I>,
-    unit: Unit,
-    encoded?: string,
-    prepared?: unknown,
-    attempt?: number,
-  ) => Effect.Effect<Result, E, R>;
-}
-
-// The state of a bound projection. `initial` has the params bound.
 interface BoundState<A> {
   readonly schema: StateSchema<A>;
   readonly initial: () => A;
 }
-
-// The stream services of the inputs.
-type InputServices<Inputs extends InputMap> = Inputs[keyof Inputs]["stream"]["Identifier"];
-
-// The services of the trigger classes.
-type TriggerServices<T extends ReadonlyArray<FrontierStream<{}>>> = T[number]["Identifier"];
-
-// The state type of a result: `undefined` for a projection with no `state:`.
+interface Runnable extends Identity {
+  readonly [GenerationOutputs]?: ReadonlyMap<string, { readonly shared: boolean }>;
+  readonly inputs: InputMap;
+  readonly state?: BoundState<any> | undefined;
+  readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, unknown>>>;
+  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, unknown>;
+  readonly writePath: WritePath<unknown>;
+  readonly prepare?: (...args: never) => Effect.Effect<unknown, unknown, unknown>;
+  readonly process: (...args: never) => Effect.Effect<unknown, unknown, unknown>;
+}
+type BoundInputs<B> = B extends { readonly inputs: infer I extends InputMap } ? I : never;
+type BoundStateType<B> = B extends { readonly state?: infer D }
+  ? D extends { readonly initial: () => infer S }
+    ? S
+    : never
+  : never;
 type StateValue<S> = [S] extends [never] ? undefined : S;
-
-// What `saved` needs from a bound projection.
-type Readable<Inputs extends InputMap, S, Q> = Identity & {
-  readonly inputs: Inputs;
-  readonly state?: BoundState<S>;
-  readonly writePath: WritePath<Q>;
-};
+type BoundStateValue<B> = StateValue<BoundStateType<B>>;
+type ProcessError<B> = B extends {
+  readonly process: (...args: any) => Effect.Effect<any, infer E, any>;
+}
+  ? E
+  : never;
+type PrepareError<B> = B extends { readonly prepare?: infer P }
+  ? P extends (...args: any) => Effect.Effect<any, infer E, any>
+    ? E
+    : never
+  : never;
+type BoundError<B> = B extends unknown ? ProcessError<B> | PrepareError<B> : never;
+type HandlerServices<B> = B extends {
+  readonly process: (...args: any) => Effect.Effect<any, any, infer R>;
+}
+  ? R
+  : never;
+type WriteServices<B> = B extends { readonly writePath: WritePath<infer Q> } ? Q : never;
+type StreamServices<B> = B extends { readonly streams?: infer M }
+  ? M extends Readonly<Record<string, Streamsy.Address<unknown, infer OR>>>
+    ? OR
+    : never
+  : never;
+type AcceptedServices<B> = B extends { readonly accepted?: infer A }
+  ? A extends Streamsy.Address<Streamsy.FrontierEvent, infer OR>
+    ? OR
+    : never
+  : never;
+type InputServices<Inputs extends InputMap> = Inputs[keyof Inputs]["stream"]["Identifier"];
+type BoundServices<B> = B extends unknown
+  ? | HandlerServices<B>
+    | WriteServices<B>
+    | StreamServices<B>
+    | AcceptedServices<B>
+    | InputServices<BoundInputs<B>>
+  : never;
 // ---cut-end---
-declare function follow<Inputs extends InputMap, E, R, Q, Result, S = never, OR = never>(
-  projection: Executable<Inputs, E, R, Q, Result, S, OR>,
+declare function follow<B extends Runnable>(
+  projection: B,
   options?: FollowOptions,
 ): Stream.Stream<
-  Progress<StateValue<S>, Inputs>,
-  E | ProjectionFault,
-  R | Q | OR | InputServices<Inputs>
+  Progress<BoundStateValue<B>, BoundInputs<B>>,
+  BoundError<B> | ProjectionFault,
+  BoundServices<B>
 >;
 // ---cut-after---
-same<typeof follow, typeof Projection.follow>(true);
+class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
+type In = { readonly notes: (typeof Notes)["singleton"] };
+type FoldBound = Projection.Bound<
+  In,
+  Oops,
+  Drafts,
+  CheckpointStore,
+  { readonly value: number; readonly encoded: string },
+  number,
+  Notes
+>;
+type StatelessBound = Projection.Bound<In, Oops, Drafts, StorageOwner, void, never>;
+same<Parameters<typeof follow>, Parameters<typeof Projection.follow>>(true);
+same<typeof follow<FoldBound>, typeof Projection.follow<FoldBound>>(true);
+same<typeof follow<StatelessBound>, typeof Projection.follow<StatelessBound>>(true);
 ```
 
 `follow` returns a pull stream of cycles. Each cycle runs [`run`](#projectionrun) to caught up, closed, or `limit`, and each element is the [`Progress`](/docs/reference/projection/units#progress) of one cycle. While the stream runs, it is the writer of the projection key.
@@ -357,30 +391,21 @@ same<typeof follow, typeof Projection.follow>(true);
 
 ```ts
 // ---cut-start---
-import type { Effect, Layer, Option, Schedule, Scope, Stream } from "effect";
-import type { AppendFailure, Decided, StorageOwner, Streamsy } from "@streamsy/core";
-import type * as Real from "@streamsy/projection";
+import { Schema, type Effect, type Layer } from "effect";
+import type { StorageOwner, Streamsy } from "@streamsy/core";
 import {
   Projection,
   type AttachOptions,
   type Attachable,
-  type CurrentProjection,
-  type DecideSpec,
-  type Entry,
-  type FollowOptions,
+  type CheckpointStore,
   type FrontierStream,
   type Identity,
   type InputMap,
-  type PassResult,
   type ProjectionFault,
   type ProjectionKey,
-  type Progress,
-  type RunOptions,
-  type Slices,
-  type Snapshot,
   type StateSchema,
-  type Unit,
 } from "@streamsy/projection";
+import { Drafts, Notes } from "./notes-streams.ts";
 import { same } from "./reference-check.ts";
 // Use the type of the private symbols from the public runner signatures.
 declare const GenerationOutputs: Extract<keyof Parameters<typeof Projection.pass>[0], symbol>;
@@ -393,77 +418,90 @@ interface WritePath<out Q> {
   readonly cleanup?: ((key: ProjectionKey) => Effect.Effect<void, ProjectionFault, Q>) | undefined;
   readonly [Requires]?: () => Q;
 }
-// The bound projection that `pass`, `run`, `follow`, and `attach` take.
-interface Executable<
-  I extends InputMap,
-  E,
-  R,
-  Q,
-  Result,
-  S = unknown,
-  OR = never,
-> extends Identity {
-  readonly [GenerationOutputs]?: ReadonlyMap<string, { readonly shared: boolean }>;
-  readonly inputs: I;
-  readonly state?: BoundState<S>;
-  readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
-  readonly writePath: WritePath<Q>;
-  readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
-  readonly process: (
-    batch: Slices<I>,
-    unit: Unit,
-    encoded?: string,
-    prepared?: unknown,
-    attempt?: number,
-  ) => Effect.Effect<Result, E, R>;
-}
-
-// The state of a bound projection. `initial` has the params bound.
 interface BoundState<A> {
   readonly schema: StateSchema<A>;
   readonly initial: () => A;
 }
-
-// The stream services of the inputs.
+type DecodedParams = Readonly<Record<string, unknown>>;
+interface Runnable extends Identity {
+  readonly [GenerationOutputs]?: ReadonlyMap<string, { readonly shared: boolean }>;
+  readonly inputs: InputMap;
+  readonly state?: BoundState<any> | undefined;
+  readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, unknown>>>;
+  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, unknown>;
+  readonly writePath: WritePath<unknown>;
+  readonly prepare?: (...args: never) => Effect.Effect<unknown, unknown, unknown>;
+  readonly process: (...args: never) => Effect.Effect<unknown, unknown, unknown>;
+}
+type BoundInputs<B> = B extends { readonly inputs: infer I extends InputMap } ? I : never;
+type HandlerServices<B> = B extends {
+  readonly process: (...args: any) => Effect.Effect<any, any, infer R>;
+}
+  ? R
+  : never;
+type WriteServices<B> = B extends { readonly writePath: WritePath<infer Q> } ? Q : never;
+type StreamServices<B> = B extends { readonly streams?: infer M }
+  ? M extends Readonly<Record<string, Streamsy.Address<unknown, infer OR>>>
+    ? OR
+    : never
+  : never;
+type AcceptedServices<B> = B extends { readonly accepted?: infer A }
+  ? A extends Streamsy.Address<Streamsy.FrontierEvent, infer OR>
+    ? OR
+    : never
+  : never;
 type InputServices<Inputs extends InputMap> = Inputs[keyof Inputs]["stream"]["Identifier"];
-
-// The services of the trigger classes.
+type BoundServices<B> = B extends unknown
+  ? | HandlerServices<B>
+    | WriteServices<B>
+    | StreamServices<B>
+    | AcceptedServices<B>
+    | InputServices<BoundInputs<B>>
+  : never;
 type TriggerServices<T extends ReadonlyArray<FrontierStream<{}>>> = T[number]["Identifier"];
-
-// The state type of a result: `undefined` for a projection with no `state:`.
-type StateValue<S> = [S] extends [never] ? undefined : S;
-
-// What `saved` needs from a bound projection.
-type Readable<Inputs extends InputMap, S, Q> = Identity & {
-  readonly inputs: Inputs;
-  readonly state?: BoundState<S>;
-  readonly writePath: WritePath<Q>;
-};
+type AnyAttachable = Attachable<Runnable, unknown, unknown, never>;
+type AttachBinding<D> = D extends { readonly singleton: infer B }
+  ? B
+  : D extends { readonly at: (...args: never) => infer B }
+    ? B
+    : never;
+type AttachParams<D> = D extends { readonly at: (params: infer P) => Runnable } ? P : DecodedParams;
+type ExhaustedServices<D> = D extends { readonly bindingRetry?: infer Retry }
+  ? NonNullable<Retry> extends { readonly onExhausted?: infer F }
+    ? NonNullable<F> extends (...args: never) => Effect.Effect<unknown, unknown, infer HR>
+      ? HR
+      : never
+    : never
+  : never;
 // ---cut-end---
 declare function attach<
-  I extends InputMap,
-  E,
-  R,
-  Q,
-  Result,
-  OR = never,
-  HE = never,
-  HR = never,
-  Params extends Readonly<Record<string, unknown>> = Readonly<Record<string, unknown>>,
+  D extends AnyAttachable,
   BE = never,
   BR = never,
   const T extends ReadonlyArray<FrontierStream<{}>> = readonly [],
 >(
-  projection: Attachable<Executable<I, E, R, Q, Result, unknown, OR>, HE, HR, Params>,
-  options?: AttachOptions<NoInfer<Params>, BE, BR, T>,
+  projection: D,
+  options?: AttachOptions<AttachParams<D>, BE, BR, T>,
 ): Layer.Layer<
   never,
   never,
-  StorageOwner | R | Q | OR | HR | InputServices<I> | BR | TriggerServices<T>
+  StorageOwner | BoundServices<AttachBinding<D>> | ExhaustedServices<D> | BR | TriggerServices<T>
 >;
 // ---cut-after---
-same<typeof attach, typeof Projection.attach>(true);
+class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
+type In = { readonly notes: (typeof Notes)["singleton"] };
+type FoldBound = Projection.Bound<
+  In,
+  Oops,
+  Drafts,
+  CheckpointStore,
+  { readonly value: number; readonly encoded: string },
+  number,
+  Notes
+>;
+type FoldDecl = Attachable<FoldBound, never, Drafts, { readonly draftId: string }>;
+same<Parameters<typeof attach>, Parameters<typeof Projection.attach>>(true);
+same<typeof attach<FoldDecl, Oops, Notes>, typeof Projection.attach<FoldDecl, Oops, Notes>>(true);
 ```
 
 `attach` returns a Layer that runs a projection whenever a local commit writes one of its inputs. It takes the declaration, not a bound projection. Use it on long-lived hosts, such as Bun and Node. On a Cloudflare object, use [`ProjectionWakeup`](#projectionwakeup).
@@ -579,30 +617,22 @@ Do not also run an attached binding under `follow`.
 
 ```ts
 // ---cut-start---
-import type { Cause, Effect, Layer, Option, Schedule, Scope, Stream } from "effect";
-import type { AppendFailure, Decided, StorageOwner, StorageFault, Streamsy } from "@streamsy/core";
+import { Schema, type Cause, type Effect, type Option, type Schedule, type Scope } from "effect";
+import type { StorageOwner, StorageFault, Streamsy } from "@streamsy/core";
 import type * as Real from "@streamsy/projection";
 import {
   Projection,
   type AttachOptions,
   type Attachable,
-  type CurrentProjection,
-  type DecideSpec,
-  type Entry,
-  type FollowOptions,
+  type CheckpointStore,
   type FrontierStream,
   type Identity,
   type InputMap,
-  type PassResult,
   type ProjectionFault,
   type ProjectionKey,
-  type Progress,
-  type RunOptions,
-  type Slices,
-  type Snapshot,
   type StateSchema,
-  type Unit,
 } from "@streamsy/projection";
+import { Drafts, Notes } from "./notes-streams.ts";
 import { same } from "./reference-check.ts";
 // Use the type of the private symbols from the public runner signatures.
 declare const GenerationOutputs: Extract<keyof Parameters<typeof Projection.pass>[0], symbol>;
@@ -615,53 +645,55 @@ interface WritePath<out Q> {
   readonly cleanup?: ((key: ProjectionKey) => Effect.Effect<void, ProjectionFault, Q>) | undefined;
   readonly [Requires]?: () => Q;
 }
-// The bound projection that `pass`, `run`, `follow`, and `attach` take.
-interface Executable<
-  I extends InputMap,
-  E,
-  R,
-  Q,
-  Result,
-  S = unknown,
-  OR = never,
-> extends Identity {
-  readonly [GenerationOutputs]?: ReadonlyMap<string, { readonly shared: boolean }>;
-  readonly inputs: I;
-  readonly state?: BoundState<S>;
-  readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
-  readonly writePath: WritePath<Q>;
-  readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
-  readonly process: (
-    batch: Slices<I>,
-    unit: Unit,
-    encoded?: string,
-    prepared?: unknown,
-    attempt?: number,
-  ) => Effect.Effect<Result, E, R>;
-}
-
-// The state of a bound projection. `initial` has the params bound.
 interface BoundState<A> {
   readonly schema: StateSchema<A>;
   readonly initial: () => A;
 }
-
-// The stream services of the inputs.
+type DecodedParams = Readonly<Record<string, unknown>>;
+interface Runnable extends Identity {
+  readonly [GenerationOutputs]?: ReadonlyMap<string, { readonly shared: boolean }>;
+  readonly inputs: InputMap;
+  readonly state?: BoundState<any> | undefined;
+  readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, unknown>>>;
+  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, unknown>;
+  readonly writePath: WritePath<unknown>;
+  readonly prepare?: (...args: never) => Effect.Effect<unknown, unknown, unknown>;
+  readonly process: (...args: never) => Effect.Effect<unknown, unknown, unknown>;
+}
+type BoundInputs<B> = B extends { readonly inputs: infer I extends InputMap } ? I : never;
+type HandlerServices<B> = B extends {
+  readonly process: (...args: any) => Effect.Effect<any, any, infer R>;
+}
+  ? R
+  : never;
+type WriteServices<B> = B extends { readonly writePath: WritePath<infer Q> } ? Q : never;
+type StreamServices<B> = B extends { readonly streams?: infer M }
+  ? M extends Readonly<Record<string, Streamsy.Address<unknown, infer OR>>>
+    ? OR
+    : never
+  : never;
+type AcceptedServices<B> = B extends { readonly accepted?: infer A }
+  ? A extends Streamsy.Address<Streamsy.FrontierEvent, infer OR>
+    ? OR
+    : never
+  : never;
+type OutputServices<B> = B extends unknown ? StreamServices<B> | AcceptedServices<B> : never;
 type InputServices<Inputs extends InputMap> = Inputs[keyof Inputs]["stream"]["Identifier"];
-
-// The services of the trigger classes.
 type TriggerServices<T extends ReadonlyArray<FrontierStream<{}>>> = T[number]["Identifier"];
-
-// The state type of a result: `undefined` for a projection with no `state:`.
-type StateValue<S> = [S] extends [never] ? undefined : S;
-
-// What `saved` needs from a bound projection.
-type Readable<Inputs extends InputMap, S, Q> = Identity & {
-  readonly inputs: Inputs;
-  readonly state?: BoundState<S>;
-  readonly writePath: WritePath<Q>;
-};
+type AnyAttachable = Attachable<Runnable, unknown, unknown, never>;
+type AttachBinding<D> = D extends { readonly singleton: infer B }
+  ? B
+  : D extends { readonly at: (...args: never) => infer B }
+    ? B
+    : never;
+type AttachParams<D> = D extends { readonly at: (params: infer P) => Runnable } ? P : DecodedParams;
+type ExhaustedServices<D> = D extends { readonly bindingRetry?: infer Retry }
+  ? NonNullable<Retry> extends { readonly onExhausted?: infer F }
+    ? NonNullable<F> extends (...args: never) => Effect.Effect<unknown, unknown, infer HR>
+      ? HR
+      : never
+    : never
+  : never;
 interface WakeupHost {
   readonly reconcile: Effect.Effect<void>;
   readonly retry: Effect.Effect<void>;
@@ -673,27 +705,35 @@ interface WakeupHost {
 // ---cut-end---
 declare const ProjectionWakeup: {
   attach: <
-    I extends InputMap,
-    E,
-    R,
-    Q,
-    Result,
-    OR = never,
-    HE = never,
-    HR = never,
-    Params extends Readonly<Record<string, unknown>> = Readonly<Record<string, unknown>>,
+    D extends AnyAttachable,
     BE = never,
     BR = never,
     const T extends ReadonlyArray<FrontierStream<{}>> = readonly [],
   >(
-    projection: Attachable<Executable<I, E, R, Q, Result, unknown, OR>, HE, HR, Params>,
-    options?: AttachOptions<NoInfer<Params>, BE, BR, T>,
+    projection: D,
+    options?: AttachOptions<AttachParams<D>, BE, BR, T>,
   ) => Effect.Effect<
     {
       name: string;
-      next: Effect.Effect<Option.Option<number>, StorageFault, Q | OR | InputServices<I> | BR>;
+      next: Effect.Effect<
+        Option.Option<number>,
+        StorageFault,
+        | WriteServices<AttachBinding<D>>
+        | OutputServices<AttachBinding<D>>
+        | InputServices<BoundInputs<AttachBinding<D>>>
+        | BR
+      >;
       retryable: (cause: Cause.Cause<unknown>) => boolean;
-      run: Effect.Effect<{ more: boolean }, StorageFault, R | Q | OR | HR | InputServices<I> | BR>;
+      run: Effect.Effect<
+        { more: boolean },
+        StorageFault,
+        | HandlerServices<AttachBinding<D>>
+        | WriteServices<AttachBinding<D>>
+        | OutputServices<AttachBinding<D>>
+        | ExhaustedServices<D>
+        | InputServices<BoundInputs<AttachBinding<D>>>
+        | BR
+      >;
       bind: (host: WakeupHost) => Effect.Effect<void>;
       changed: Effect.Effect<void>;
       retry: Schedule.Schedule<unknown>;
@@ -704,7 +744,25 @@ declare const ProjectionWakeup: {
   >;
 };
 // ---cut-after---
-same<typeof ProjectionWakeup, typeof Real.ProjectionWakeup>(true);
+class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
+type In = { readonly notes: (typeof Notes)["singleton"] };
+type FoldBound = Projection.Bound<
+  In,
+  Oops,
+  Drafts,
+  CheckpointStore,
+  { readonly value: number; readonly encoded: string },
+  number,
+  Notes
+>;
+type FoldDecl = Attachable<FoldBound, never, Drafts, { readonly draftId: string }>;
+same<Parameters<typeof ProjectionWakeup.attach>, Parameters<typeof Real.ProjectionWakeup.attach>>(
+  true,
+);
+same<
+  typeof ProjectionWakeup.attach<FoldDecl, Oops, Notes>,
+  typeof Real.ProjectionWakeup.attach<FoldDecl, Oops, Notes>
+>(true);
 ```
 
 `ProjectionWakeup.attach` returns the wakeup of a projection for the `wakeups` of a Cloudflare object. It uses the same runner as [`attach`](#projectionattach), and the same rules apply, except that `durable` defaults to `true`. After an eviction or a deploy, the acquisition of the object reads the marks and arms the alarm. A cold start makes stopped durable bindings due once. Stopped marks alone arm no alarm. Acquire it in the scope of the object Layer, before any request writes. See [Projections on Cloudflare](/docs/servers/cloudflare/alarms#projections) on Cloudflare.
@@ -724,30 +782,19 @@ same<typeof ProjectionWakeup, typeof Real.ProjectionWakeup>(true);
 
 ```ts
 // ---cut-start---
-import type { Effect, Layer, Option, Schedule, Scope, Stream } from "effect";
-import type { AppendFailure, Decided, StorageOwner, Streamsy } from "@streamsy/core";
-import type * as Real from "@streamsy/projection";
+import { Schema, type Effect } from "effect";
+import type { StorageOwner } from "@streamsy/core";
 import {
   Projection,
-  type AttachOptions,
-  type Attachable,
-  type CurrentProjection,
-  type DecideSpec,
-  type Entry,
-  type FollowOptions,
-  type FrontierStream,
+  type CheckpointStore,
   type Identity,
   type InputMap,
-  type PassResult,
   type ProjectionFault,
   type ProjectionKey,
-  type Progress,
-  type RunOptions,
-  type Slices,
   type Snapshot,
   type StateSchema,
-  type Unit,
 } from "@streamsy/projection";
+import { Drafts, Notes } from "./notes-streams.ts";
 import { same } from "./reference-check.ts";
 declare const Requires: Extract<keyof Parameters<typeof Projection.forget>[0]["writePath"], symbol>;
 type Kind = "fold" | "process" | "emit" | "mapAccum" | "mapAccumBatch";
@@ -758,58 +805,44 @@ interface WritePath<out Q> {
   readonly cleanup?: ((key: ProjectionKey) => Effect.Effect<void, ProjectionFault, Q>) | undefined;
   readonly [Requires]?: () => Q;
 }
-// The bound projection that `pass`, `run`, `follow`, and `attach` take.
-interface Executable<
-  I extends InputMap,
-  E,
-  R,
-  Q,
-  Result,
-  S = unknown,
-  OR = never,
-> extends Identity {
-  readonly inputs: I;
-  readonly state?: BoundState<S>;
-  readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
-  readonly writePath: WritePath<Q>;
-  readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
-  readonly process: (
-    batch: Slices<I>,
-    unit: Unit,
-    encoded?: string,
-    prepared?: unknown,
-    attempt?: number,
-  ) => Effect.Effect<Result, E, R>;
-}
-
-// The state of a bound projection. `initial` has the params bound.
 interface BoundState<A> {
   readonly schema: StateSchema<A>;
   readonly initial: () => A;
 }
-
-// The stream services of the inputs.
-type InputServices<Inputs extends InputMap> = Inputs[keyof Inputs]["stream"]["Identifier"];
-
-// The services of the trigger classes.
-type TriggerServices<T extends ReadonlyArray<FrontierStream<{}>>> = T[number]["Identifier"];
-
-// The state type of a result: `undefined` for a projection with no `state:`.
-type StateValue<S> = [S] extends [never] ? undefined : S;
-
-// What `saved` needs from a bound projection.
 type Readable<Inputs extends InputMap, S, Q> = Identity & {
   readonly inputs: Inputs;
   readonly state?: BoundState<S>;
   readonly writePath: WritePath<Q>;
 };
+type BoundInputs<B> = B extends { readonly inputs: infer I extends InputMap } ? I : never;
+type BoundStateType<B> = B extends { readonly state?: infer D }
+  ? D extends { readonly initial: () => infer S }
+    ? S
+    : never
+  : never;
+type StateValue<S> = [S] extends [never] ? undefined : S;
+type BoundStateValue<B> = StateValue<BoundStateType<B>>;
+type WriteServices<B> = B extends { readonly writePath: WritePath<infer Q> } ? Q : never;
 // ---cut-end---
-declare function saved<Inputs extends InputMap, S = never, Q = never>(
-  projection: Readable<Inputs, S, Q>,
-): Effect.Effect<Snapshot<StateValue<S>, Inputs>, ProjectionFault, Q>;
+declare function saved<B extends Readable<InputMap, any, unknown>>(
+  projection: B,
+): Effect.Effect<Snapshot<BoundStateValue<B>, BoundInputs<B>>, ProjectionFault, WriteServices<B>>;
 // ---cut-after---
-same<typeof saved, typeof Projection.saved>(true);
+class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
+type In = { readonly notes: (typeof Notes)["singleton"] };
+type FoldBound = Projection.Bound<
+  In,
+  Oops,
+  Drafts,
+  CheckpointStore,
+  { readonly value: number; readonly encoded: string },
+  number,
+  Notes
+>;
+type StatelessBound = Projection.Bound<In, Oops, Drafts, StorageOwner, void, never>;
+same<Parameters<typeof saved>, Parameters<typeof Projection.saved>>(true);
+same<typeof saved<FoldBound>, typeof Projection.saved<FoldBound>>(true);
+same<typeof saved<StatelessBound>, typeof Projection.saved<StatelessBound>>(true);
 ```
 
 `saved` returns the last saved checkpoint: the state and the offsets from one checkpoint record, so the state always matches the offsets. It loads the record through the binding's write path and reads no input.
@@ -822,30 +855,18 @@ same<typeof saved, typeof Projection.saved>(true);
 
 ```ts
 // ---cut-start---
-import type { Effect, Layer, Option, Schedule, Scope, Stream } from "effect";
-import type { AppendFailure, Decided, StorageOwner, Streamsy } from "@streamsy/core";
-import type * as Real from "@streamsy/projection";
+import { Schema, type Effect } from "effect";
 import {
   Projection,
-  type AttachOptions,
-  type Attachable,
-  type CurrentProjection,
-  type DecideSpec,
-  type Entry,
-  type FollowOptions,
-  type FrontierStream,
+  type CheckpointStore,
   type Identity,
   type InputMap,
-  type PassResult,
   type ProjectionFault,
   type ProjectionKey,
-  type Progress,
-  type RunOptions,
-  type Slices,
   type Snapshot,
   type StateSchema,
-  type Unit,
 } from "@streamsy/projection";
+import { Drafts, Notes } from "./notes-streams.ts";
 import { same } from "./reference-check.ts";
 declare const Requires: Extract<keyof Parameters<typeof Projection.forget>[0]["writePath"], symbol>;
 type Kind = "fold" | "process" | "emit" | "mapAccum" | "mapAccumBatch";
@@ -856,58 +877,67 @@ interface WritePath<out Q> {
   readonly cleanup?: ((key: ProjectionKey) => Effect.Effect<void, ProjectionFault, Q>) | undefined;
   readonly [Requires]?: () => Q;
 }
-// The bound projection that `pass`, `run`, `follow`, and `attach` take.
-interface Executable<
-  I extends InputMap,
-  E,
-  R,
-  Q,
-  Result,
-  S = unknown,
-  OR = never,
-> extends Identity {
-  readonly inputs: I;
-  readonly state?: BoundState<S>;
-  readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
-  readonly writePath: WritePath<Q>;
-  readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
-  readonly process: (
-    batch: Slices<I>,
-    unit: Unit,
-    encoded?: string,
-    prepared?: unknown,
-    attempt?: number,
-  ) => Effect.Effect<Result, E, R>;
-}
-
-// The state of a bound projection. `initial` has the params bound.
 interface BoundState<A> {
   readonly schema: StateSchema<A>;
   readonly initial: () => A;
 }
-
-// The stream services of the inputs.
-type InputServices<Inputs extends InputMap> = Inputs[keyof Inputs]["stream"]["Identifier"];
-
-// The services of the trigger classes.
-type TriggerServices<T extends ReadonlyArray<FrontierStream<{}>>> = T[number]["Identifier"];
-
-// The state type of a result: `undefined` for a projection with no `state:`.
-type StateValue<S> = [S] extends [never] ? undefined : S;
-
-// What `saved` needs from a bound projection.
-type Readable<Inputs extends InputMap, S, Q> = Identity & {
-  readonly inputs: Inputs;
-  readonly state?: BoundState<S>;
-  readonly writePath: WritePath<Q>;
+type Folding = Identity & {
+  readonly inputs: InputMap;
+  readonly state: BoundState<any>;
+  readonly writePath: WritePath<unknown>;
+  readonly process: (
+    ...args: never
+  ) => Effect.Effect<{ readonly value: unknown; readonly encoded: string }, unknown, unknown>;
 };
+type BoundInputs<B> = B extends { readonly inputs: infer I extends InputMap } ? I : never;
+type BoundStateType<B> = B extends { readonly state?: infer D }
+  ? D extends { readonly initial: () => infer S }
+    ? S
+    : never
+  : never;
+type ProcessError<B> = B extends {
+  readonly process: (...args: any) => Effect.Effect<any, infer E, any>;
+}
+  ? E
+  : never;
+type PrepareError<B> = B extends { readonly prepare?: infer P }
+  ? P extends (...args: any) => Effect.Effect<any, infer E, any>
+    ? E
+    : never
+  : never;
+type BoundError<B> = B extends unknown ? ProcessError<B> | PrepareError<B> : never;
+type HandlerServices<B> = B extends {
+  readonly process: (...args: any) => Effect.Effect<any, any, infer R>;
+}
+  ? R
+  : never;
+type WriteServices<B> = B extends { readonly writePath: WritePath<infer Q> } ? Q : never;
+type InputServices<Inputs extends InputMap> = Inputs[keyof Inputs]["stream"]["Identifier"];
 // ---cut-end---
-declare function current<Inputs extends InputMap, S, E, R, Q>(
-  projection: CurrentProjection<Inputs, S, E, R, Q>,
-): Effect.Effect<Snapshot<S, Inputs>, E | ProjectionFault, Q | R | InputServices<Inputs>>;
+declare function current<B extends Folding>(
+  projection: B,
+): Effect.Effect<
+  Snapshot<BoundStateType<B>, BoundInputs<B>>,
+  BoundError<B> | ProjectionFault,
+  WriteServices<B> | HandlerServices<B> | InputServices<BoundInputs<B>>
+>;
 // ---cut-after---
-same<typeof current, typeof Projection.current>(true);
+class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
+type In = { readonly notes: (typeof Notes)["singleton"] };
+type FoldBound = Omit<
+  Projection.Bound<
+    In,
+    Oops,
+    Drafts,
+    CheckpointStore,
+    { readonly value: number; readonly encoded: string },
+    number,
+    Notes
+  >,
+  "state"
+> & { readonly state: BoundState<number> };
+same<Parameters<typeof current>, Parameters<typeof Projection.current>>(true);
+same<typeof current<FoldBound>, typeof Projection.current<FoldBound>>(true);
 ```
 
 `current` loads the checkpoint and folds the input tail in memory, so the result includes every entry appended before the call. It takes no lock and writes no checkpoint and no outputs. It needs a projection with `state:`. See [`CurrentProjection`](/docs/reference/projection/declarations#currentprojection).
@@ -921,89 +951,19 @@ same<typeof current, typeof Projection.current>(true);
 
 ```ts
 // ---cut-start---
-import type { Effect, Layer, Option, Schedule, Scope, Stream } from "effect";
-import type { AppendFailure, Decided, StorageOwner, Streamsy } from "@streamsy/core";
-import type * as Real from "@streamsy/projection";
+import { Schema, type Effect } from "effect";
+import type { AppendFailure, Decided } from "@streamsy/core";
 import {
   Projection,
-  type AttachOptions,
-  type Attachable,
+  type CheckpointStore,
   type CurrentProjection,
   type DecideSpec,
-  type Entry,
-  type FollowOptions,
-  type FrontierStream,
-  type Identity,
   type InputMap,
-  type PassResult,
   type ProjectionFault,
-  type ProjectionKey,
-  type Progress,
-  type RunOptions,
-  type Slices,
-  type Snapshot,
-  type StateSchema,
-  type Unit,
 } from "@streamsy/projection";
-import { same } from "./reference-check.ts";
-declare const Requires: Extract<keyof Parameters<typeof Projection.forget>[0]["writePath"], symbol>;
-type Kind = "fold" | "process" | "emit" | "mapAccum" | "mapAccumBatch";
-interface WritePath<out Q> {
-  readonly kind: Kind;
-  readonly transaction: boolean;
-  readonly frontierStream?: true | undefined;
-  readonly cleanup?: ((key: ProjectionKey) => Effect.Effect<void, ProjectionFault, Q>) | undefined;
-  readonly [Requires]?: () => Q;
-}
-// The bound projection that `pass`, `run`, `follow`, and `attach` take.
-interface Executable<
-  I extends InputMap,
-  E,
-  R,
-  Q,
-  Result,
-  S = unknown,
-  OR = never,
-> extends Identity {
-  readonly inputs: I;
-  readonly state?: BoundState<S>;
-  readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
-  readonly writePath: WritePath<Q>;
-  readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
-  readonly process: (
-    batch: Slices<I>,
-    unit: Unit,
-    encoded?: string,
-    prepared?: unknown,
-    attempt?: number,
-  ) => Effect.Effect<Result, E, R>;
-}
-
-// The state of a bound projection. `initial` has the params bound.
-interface BoundState<A> {
-  readonly schema: StateSchema<A>;
-  readonly initial: () => A;
-}
-
-// The stream services of the inputs.
-type InputServices<Inputs extends InputMap> = Inputs[keyof Inputs]["stream"]["Identifier"];
-
-// The services of the trigger classes.
-type TriggerServices<T extends ReadonlyArray<FrontierStream<{}>>> = T[number]["Identifier"];
-
-// The state type of a result: `undefined` for a projection with no `state:`.
-type StateValue<S> = [S] extends [never] ? undefined : S;
-
-// What `saved` needs from a bound projection.
-type Readable<Inputs extends InputMap, S, Q> = Identity & {
-  readonly inputs: Inputs;
-  readonly state?: BoundState<S>;
-  readonly writePath: WritePath<Q>;
-};
-import { Schema } from "effect";
-import type { CheckpointStore } from "@streamsy/projection";
 import { Drafts, Notes } from "./notes-streams.ts";
+import { same } from "./reference-check.ts";
+type InputServices<Inputs extends InputMap> = Inputs[keyof Inputs]["stream"]["Identifier"];
 // ---cut-end---
 declare function decide<
   Inputs extends InputMap,
@@ -1046,30 +1006,8 @@ The package declares the error type as a longer conditional type. That type also
 
 ```ts
 // ---cut-start---
-import type { Effect, Layer, Option, Schedule, Scope, Stream } from "effect";
-import type { AppendFailure, Decided, StorageOwner, Streamsy } from "@streamsy/core";
-import type * as Real from "@streamsy/projection";
-import {
-  Projection,
-  type AttachOptions,
-  type Attachable,
-  type CurrentProjection,
-  type DecideSpec,
-  type Entry,
-  type FollowOptions,
-  type FrontierStream,
-  type Identity,
-  type InputMap,
-  type PassResult,
-  type ProjectionFault,
-  type ProjectionKey,
-  type Progress,
-  type RunOptions,
-  type Slices,
-  type Snapshot,
-  type StateSchema,
-  type Unit,
-} from "@streamsy/projection";
+import type { Effect } from "effect";
+import { Projection, type ProjectionFault, type ProjectionKey } from "@streamsy/projection";
 import { same } from "./reference-check.ts";
 declare const Requires: Extract<keyof Parameters<typeof Projection.forget>[0]["writePath"], symbol>;
 type Kind = "fold" | "process" | "emit" | "mapAccum" | "mapAccumBatch";
@@ -1080,52 +1018,6 @@ interface WritePath<out Q> {
   readonly cleanup?: ((key: ProjectionKey) => Effect.Effect<void, ProjectionFault, Q>) | undefined;
   readonly [Requires]?: () => Q;
 }
-// The bound projection that `pass`, `run`, `follow`, and `attach` take.
-interface Executable<
-  I extends InputMap,
-  E,
-  R,
-  Q,
-  Result,
-  S = unknown,
-  OR = never,
-> extends Identity {
-  readonly inputs: I;
-  readonly state?: BoundState<S>;
-  readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
-  readonly writePath: WritePath<Q>;
-  readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
-  readonly process: (
-    batch: Slices<I>,
-    unit: Unit,
-    encoded?: string,
-    prepared?: unknown,
-    attempt?: number,
-  ) => Effect.Effect<Result, E, R>;
-}
-
-// The state of a bound projection. `initial` has the params bound.
-interface BoundState<A> {
-  readonly schema: StateSchema<A>;
-  readonly initial: () => A;
-}
-
-// The stream services of the inputs.
-type InputServices<Inputs extends InputMap> = Inputs[keyof Inputs]["stream"]["Identifier"];
-
-// The services of the trigger classes.
-type TriggerServices<T extends ReadonlyArray<FrontierStream<{}>>> = T[number]["Identifier"];
-
-// The state type of a result: `undefined` for a projection with no `state:`.
-type StateValue<S> = [S] extends [never] ? undefined : S;
-
-// What `saved` needs from a bound projection.
-type Readable<Inputs extends InputMap, S, Q> = Identity & {
-  readonly inputs: Inputs;
-  readonly state?: BoundState<S>;
-  readonly writePath: WritePath<Q>;
-};
 // ---cut-end---
 declare function forget<R>(
   projection: ProjectionKey & { readonly writePath: WritePath<R> },
@@ -1160,86 +1052,8 @@ Retirement uses live and forgotten route records to find routed streams. Pass a 
 
 ```ts
 // ---cut-start---
-import type { Effect, Layer, Option, Schedule, Scope, Stream } from "effect";
-import type { AppendFailure, Decided, StorageOwner, Streamsy } from "@streamsy/core";
-import type * as Real from "@streamsy/projection";
-import {
-  Projection,
-  type AttachOptions,
-  type Attachable,
-  type CurrentProjection,
-  type DecideSpec,
-  type Entry,
-  type FollowOptions,
-  type FrontierStream,
-  type Identity,
-  type InputMap,
-  type PassResult,
-  type ProjectionFault,
-  type ProjectionKey,
-  type Progress,
-  type RunOptions,
-  type Slices,
-  type Snapshot,
-  type StateSchema,
-  type Unit,
-} from "@streamsy/projection";
+import { Projection, type Entry, type InputMap, type Slices } from "@streamsy/projection";
 import { same } from "./reference-check.ts";
-declare const Requires: Extract<keyof Parameters<typeof Projection.forget>[0]["writePath"], symbol>;
-type Kind = "fold" | "process" | "emit" | "mapAccum" | "mapAccumBatch";
-interface WritePath<out Q> {
-  readonly kind: Kind;
-  readonly transaction: boolean;
-  readonly frontierStream?: true | undefined;
-  readonly cleanup?: ((key: ProjectionKey) => Effect.Effect<void, ProjectionFault, Q>) | undefined;
-  readonly [Requires]?: () => Q;
-}
-// The bound projection that `pass`, `run`, `follow`, and `attach` take.
-interface Executable<
-  I extends InputMap,
-  E,
-  R,
-  Q,
-  Result,
-  S = unknown,
-  OR = never,
-> extends Identity {
-  readonly inputs: I;
-  readonly state?: BoundState<S>;
-  readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
-  readonly writePath: WritePath<Q>;
-  readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
-  readonly process: (
-    batch: Slices<I>,
-    unit: Unit,
-    encoded?: string,
-    prepared?: unknown,
-    attempt?: number,
-  ) => Effect.Effect<Result, E, R>;
-}
-
-// The state of a bound projection. `initial` has the params bound.
-interface BoundState<A> {
-  readonly schema: StateSchema<A>;
-  readonly initial: () => A;
-}
-
-// The stream services of the inputs.
-type InputServices<Inputs extends InputMap> = Inputs[keyof Inputs]["stream"]["Identifier"];
-
-// The services of the trigger classes.
-type TriggerServices<T extends ReadonlyArray<FrontierStream<{}>>> = T[number]["Identifier"];
-
-// The state type of a result: `undefined` for a projection with no `state:`.
-type StateValue<S> = [S] extends [never] ? undefined : S;
-
-// What `saved` needs from a bound projection.
-type Readable<Inputs extends InputMap, S, Q> = Identity & {
-  readonly inputs: Inputs;
-  readonly state?: BoundState<S>;
-  readonly writePath: WritePath<Q>;
-};
 // ---cut-end---
 declare function items<Inputs extends InputMap>(
   batch: Slices<Inputs>,
@@ -1254,86 +1068,15 @@ same<typeof items, typeof Projection.items>(true);
 
 ```ts
 // ---cut-start---
-import type { Effect, Layer, Option, Schedule, Scope, Stream } from "effect";
-import type { AppendFailure, Decided, StorageOwner, Streamsy } from "@streamsy/core";
-import type * as Real from "@streamsy/projection";
+import type { Effect } from "effect";
 import {
   Projection,
-  type AttachOptions,
-  type Attachable,
-  type CurrentProjection,
-  type DecideSpec,
   type Entry,
-  type FollowOptions,
-  type FrontierStream,
-  type Identity,
   type InputMap,
-  type PassResult,
-  type ProjectionFault,
-  type ProjectionKey,
-  type Progress,
-  type RunOptions,
   type Slices,
-  type Snapshot,
-  type StateSchema,
   type Unit,
 } from "@streamsy/projection";
 import { same } from "./reference-check.ts";
-declare const Requires: Extract<keyof Parameters<typeof Projection.forget>[0]["writePath"], symbol>;
-type Kind = "fold" | "process" | "emit" | "mapAccum" | "mapAccumBatch";
-interface WritePath<out Q> {
-  readonly kind: Kind;
-  readonly transaction: boolean;
-  readonly frontierStream?: true | undefined;
-  readonly cleanup?: ((key: ProjectionKey) => Effect.Effect<void, ProjectionFault, Q>) | undefined;
-  readonly [Requires]?: () => Q;
-}
-// The bound projection that `pass`, `run`, `follow`, and `attach` take.
-interface Executable<
-  I extends InputMap,
-  E,
-  R,
-  Q,
-  Result,
-  S = unknown,
-  OR = never,
-> extends Identity {
-  readonly inputs: I;
-  readonly state?: BoundState<S>;
-  readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
-  readonly writePath: WritePath<Q>;
-  readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
-  readonly process: (
-    batch: Slices<I>,
-    unit: Unit,
-    encoded?: string,
-    prepared?: unknown,
-    attempt?: number,
-  ) => Effect.Effect<Result, E, R>;
-}
-
-// The state of a bound projection. `initial` has the params bound.
-interface BoundState<A> {
-  readonly schema: StateSchema<A>;
-  readonly initial: () => A;
-}
-
-// The stream services of the inputs.
-type InputServices<Inputs extends InputMap> = Inputs[keyof Inputs]["stream"]["Identifier"];
-
-// The services of the trigger classes.
-type TriggerServices<T extends ReadonlyArray<FrontierStream<{}>>> = T[number]["Identifier"];
-
-// The state type of a result: `undefined` for a projection with no `state:`.
-type StateValue<S> = [S] extends [never] ? undefined : S;
-
-// What `saved` needs from a bound projection.
-type Readable<Inputs extends InputMap, S, Q> = Identity & {
-  readonly inputs: Inputs;
-  readonly state?: BoundState<S>;
-  readonly writePath: WritePath<Q>;
-};
 // ---cut-end---
 declare function each<Inputs extends InputMap, E, R, P = Record<string, string>>(
   handle: (entry: Entry<Inputs>, unit: Unit<P>) => Effect.Effect<unknown, E, R>,
@@ -1348,86 +1091,8 @@ same<typeof each, typeof Projection.each>(true);
 
 ```ts
 // ---cut-start---
-import type { Effect, Layer, Option, Schedule, Scope, Stream } from "effect";
-import type { AppendFailure, Decided, StorageOwner, Streamsy } from "@streamsy/core";
-import type * as Real from "@streamsy/projection";
-import {
-  Projection,
-  type AttachOptions,
-  type Attachable,
-  type CurrentProjection,
-  type DecideSpec,
-  type Entry,
-  type FollowOptions,
-  type FrontierStream,
-  type Identity,
-  type InputMap,
-  type PassResult,
-  type ProjectionFault,
-  type ProjectionKey,
-  type Progress,
-  type RunOptions,
-  type Slices,
-  type Snapshot,
-  type StateSchema,
-  type Unit,
-} from "@streamsy/projection";
+import { Projection, type Identity, type ProjectionKey } from "@streamsy/projection";
 import { same } from "./reference-check.ts";
-declare const Requires: Extract<keyof Parameters<typeof Projection.forget>[0]["writePath"], symbol>;
-type Kind = "fold" | "process" | "emit" | "mapAccum" | "mapAccumBatch";
-interface WritePath<out Q> {
-  readonly kind: Kind;
-  readonly transaction: boolean;
-  readonly frontierStream?: true | undefined;
-  readonly cleanup?: ((key: ProjectionKey) => Effect.Effect<void, ProjectionFault, Q>) | undefined;
-  readonly [Requires]?: () => Q;
-}
-// The bound projection that `pass`, `run`, `follow`, and `attach` take.
-interface Executable<
-  I extends InputMap,
-  E,
-  R,
-  Q,
-  Result,
-  S = unknown,
-  OR = never,
-> extends Identity {
-  readonly inputs: I;
-  readonly state?: BoundState<S>;
-  readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
-  readonly writePath: WritePath<Q>;
-  readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
-  readonly process: (
-    batch: Slices<I>,
-    unit: Unit,
-    encoded?: string,
-    prepared?: unknown,
-    attempt?: number,
-  ) => Effect.Effect<Result, E, R>;
-}
-
-// The state of a bound projection. `initial` has the params bound.
-interface BoundState<A> {
-  readonly schema: StateSchema<A>;
-  readonly initial: () => A;
-}
-
-// The stream services of the inputs.
-type InputServices<Inputs extends InputMap> = Inputs[keyof Inputs]["stream"]["Identifier"];
-
-// The services of the trigger classes.
-type TriggerServices<T extends ReadonlyArray<FrontierStream<{}>>> = T[number]["Identifier"];
-
-// The state type of a result: `undefined` for a projection with no `state:`.
-type StateValue<S> = [S] extends [never] ? undefined : S;
-
-// What `saved` needs from a bound projection.
-type Readable<Inputs extends InputMap, S, Q> = Identity & {
-  readonly inputs: Inputs;
-  readonly state?: BoundState<S>;
-  readonly writePath: WritePath<Q>;
-};
 // ---cut-end---
 declare function key(projection: Identity): ProjectionKey;
 // ---cut-after---
@@ -1442,30 +1107,23 @@ The runner signatures use these types. The package does not export them.
 
 ```ts
 // ---cut-start---
-import type { Effect, Layer, Option, Schedule, Scope, Stream } from "effect";
-import type { AppendFailure, Decided, StorageOwner, Streamsy } from "@streamsy/core";
-import type * as Real from "@streamsy/projection";
+import { Schema, type Effect } from "effect";
+import type { StorageOwner, Streamsy } from "@streamsy/core";
 import {
   Projection,
-  type AttachOptions,
   type Attachable,
-  type CurrentProjection,
-  type DecideSpec,
-  type Entry,
-  type FollowOptions,
+  type CheckpointStore,
   type FrontierStream,
   type Identity,
   type InputMap,
-  type PassResult,
   type ProjectionFault,
   type ProjectionKey,
   type Progress,
   type RunOptions,
-  type Slices,
   type Snapshot,
   type StateSchema,
-  type Unit,
 } from "@streamsy/projection";
+import { Drafts, Notes } from "./notes-streams.ts";
 import { same } from "./reference-check.ts";
 // Use the type of the private symbols from the public runner signatures.
 declare const GenerationOutputs: Extract<keyof Parameters<typeof Projection.pass>[0], symbol>;
@@ -1481,70 +1139,149 @@ interface WritePath<out Q> {
   readonly [Requires]?: () => Q;
 }
 
-// The bound projection that `pass`, `run`, `follow`, and `attach` take.
-interface Executable<
-  I extends InputMap,
-  E,
-  R,
-  Q,
-  Result,
-  S = unknown,
-  OR = never,
-> extends Identity {
-  readonly [GenerationOutputs]?: ReadonlyMap<string, { readonly shared: boolean }>;
-  readonly inputs: I;
-  readonly state?: BoundState<S>;
-  readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
-  readonly writePath: WritePath<Q>;
-  readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
-  readonly process: (
-    batch: Slices<I>,
-    unit: Unit,
-    encoded?: string,
-    prepared?: unknown,
-    attempt?: number,
-  ) => Effect.Effect<Result, E, R>;
-}
-
 // The state of a bound projection. `initial` has the params bound.
 interface BoundState<A> {
   readonly schema: StateSchema<A>;
   readonly initial: () => A;
 }
 
-// The stream services of the inputs.
+type DecodedParams = Readonly<Record<string, unknown>>;
+
+// The runner constraint for bound projections.
+interface Runnable extends Identity {
+  readonly [GenerationOutputs]?: ReadonlyMap<string, { readonly shared: boolean }>;
+  readonly inputs: InputMap;
+  readonly state?: BoundState<any> | undefined;
+  readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, unknown>>>;
+  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, unknown>;
+  readonly writePath: WritePath<unknown>;
+  readonly prepare?: (...args: never) => Effect.Effect<unknown, unknown, unknown>;
+  readonly process: (...args: never) => Effect.Effect<unknown, unknown, unknown>;
+}
+
+// Type extractors that read inputs, state, error, and services from a binding.
+type BoundInputs<B> = B extends { readonly inputs: infer I extends InputMap } ? I : never;
+type BoundStateType<B> = B extends { readonly state?: infer D }
+  ? D extends { readonly initial: () => infer S }
+    ? S
+    : never
+  : never;
+type StateValue<S> = [S] extends [never] ? undefined : S;
+type BoundStateValue<B> = StateValue<BoundStateType<B>>;
+type ProcessError<B> = B extends {
+  readonly process: (...args: any) => Effect.Effect<any, infer E, any>;
+}
+  ? E
+  : never;
+type PrepareError<B> = B extends { readonly prepare?: infer P }
+  ? P extends (...args: any) => Effect.Effect<any, infer E, any>
+    ? E
+    : never
+  : never;
+type BoundError<B> = B extends unknown ? ProcessError<B> | PrepareError<B> : never;
+type HandlerServices<B> = B extends {
+  readonly process: (...args: any) => Effect.Effect<any, any, infer R>;
+}
+  ? R
+  : never;
+type WriteServices<B> = B extends { readonly writePath: WritePath<infer Q> } ? Q : never;
+type StreamServices<B> = B extends { readonly streams?: infer M }
+  ? M extends Readonly<Record<string, Streamsy.Address<unknown, infer OR>>>
+    ? OR
+    : never
+  : never;
+type AcceptedServices<B> = B extends { readonly accepted?: infer A }
+  ? A extends Streamsy.Address<Streamsy.FrontierEvent, infer OR>
+    ? OR
+    : never
+  : never;
+type OutputServices<B> = B extends unknown ? StreamServices<B> | AcceptedServices<B> : never;
 type InputServices<Inputs extends InputMap> = Inputs[keyof Inputs]["stream"]["Identifier"];
+type BoundServices<B> = B extends unknown
+  ? | HandlerServices<B>
+    | WriteServices<B>
+    | StreamServices<B>
+    | AcceptedServices<B>
+    | InputServices<BoundInputs<B>>
+  : never;
 
 // The services of the trigger classes.
 type TriggerServices<T extends ReadonlyArray<FrontierStream<{}>>> = T[number]["Identifier"];
 
-// The state type of a result: `undefined` for a projection with no `state:`.
-type StateValue<S> = [S] extends [never] ? undefined : S;
-
-// What `saved` needs from a bound projection.
+// What `saved` and `current` need from a bound projection.
 type Readable<Inputs extends InputMap, S, Q> = Identity & {
   readonly inputs: Inputs;
   readonly state?: BoundState<S>;
   readonly writePath: WritePath<Q>;
 };
+type Folding = Identity & {
+  readonly inputs: InputMap;
+  readonly state: BoundState<any>;
+  readonly writePath: WritePath<unknown>;
+  readonly process: (
+    ...args: never
+  ) => Effect.Effect<{ readonly value: unknown; readonly encoded: string }, unknown, unknown>;
+};
+
+// What `attach` and `ProjectionWakeup.attach` read from a declaration.
+type AnyAttachable = Attachable<Runnable, unknown, unknown, never>;
+type AttachBinding<D> = D extends { readonly singleton: infer B }
+  ? B
+  : D extends { readonly at: (...args: never) => infer B }
+    ? B
+    : never;
+type AttachParams<D> = D extends { readonly at: (params: infer P) => Runnable } ? P : DecodedParams;
+type ExhaustedServices<D> = D extends { readonly bindingRetry?: infer Retry }
+  ? NonNullable<Retry> extends { readonly onExhausted?: infer F }
+    ? NonNullable<F> extends (...args: never) => Effect.Effect<unknown, unknown, infer HR>
+      ? HR
+      : never
+    : never
+  : never;
 // ---cut-after---
-declare function run<Inputs extends InputMap, E, R, Q, Result, S = never, OR = never>(
-  projection: Executable<Inputs, E, R, Q, Result, S, OR>,
+class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
+type In = { readonly notes: (typeof Notes)["singleton"] };
+type FoldBound = Projection.Bound<
+  In,
+  Oops,
+  Drafts,
+  CheckpointStore,
+  { readonly value: number; readonly encoded: string },
+  number,
+  Notes
+>;
+type StatelessBound = Projection.Bound<In, Oops, Drafts, StorageOwner, void, never>;
+declare function run<B extends Runnable>(
+  projection: B,
   options?: RunOptions,
 ): Effect.Effect<
-  Progress<StateValue<S>, Inputs>,
-  E | ProjectionFault,
-  R | Q | OR | InputServices<Inputs>
+  Progress<BoundStateValue<B>, BoundInputs<B>>,
+  BoundError<B> | ProjectionFault,
+  BoundServices<B>
 >;
-same<typeof run, typeof Projection.run>(true);
-declare function saved<Inputs extends InputMap, S = never, Q = never>(
-  projection: Readable<Inputs, S, Q>,
-): Effect.Effect<Snapshot<StateValue<S>, Inputs>, ProjectionFault, Q>;
-same<typeof saved, typeof Projection.saved>(true);
+same<Parameters<typeof run>, Parameters<typeof Projection.run>>(true);
+same<typeof run<FoldBound>, typeof Projection.run<FoldBound>>(true);
+same<typeof run<StatelessBound>, typeof Projection.run<StatelessBound>>(true);
+declare function saved<B extends Readable<InputMap, any, unknown>>(
+  projection: B,
+): Effect.Effect<Snapshot<BoundStateValue<B>, BoundInputs<B>>, ProjectionFault, WriteServices<B>>;
+same<Parameters<typeof saved>, Parameters<typeof Projection.saved>>(true);
+same<typeof saved<FoldBound>, typeof Projection.saved<FoldBound>>(true);
+same<typeof saved<StatelessBound>, typeof Projection.saved<StatelessBound>>(true);
 ```
 
-A bound projection from any constructor is an `Executable`. The runner uses its optional symbol-keyed metadata to track generation-addressed outputs. `BoundState` is the state of a bound projection: `initial` already has the params bound, and it runs only when no state is stored.
+A helper can take any bound projection as `<B extends Projection.Bound>(bound: B)`, including `declaration.singleton`, `declaration.at(params)`, or a `View.circuit` binding.
+
+```ts
+// ---cut-start---
+import { Effect } from "effect";
+import { Projection } from "@streamsy/projection";
+// ---cut-end---
+const runLogged = <B extends Projection.Bound>(bound: B) =>
+  Projection.run(bound).pipe(Effect.tap(Effect.log));
+```
+
+Because the runner computes its result from `B`, the helper keeps the binding's state and offset types.
 
 ## `Projection.Registry`
 
