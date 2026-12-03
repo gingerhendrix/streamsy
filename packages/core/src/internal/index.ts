@@ -59,3 +59,22 @@ export { bindDeclaration, type Bindable } from "./bind-declaration.ts";
 
 /** True when a stream route is a template route whose template names no parameter. */
 export { isSingletonRoute } from "../toolkit/route-internal.ts";
+
+/** Live cursors shared by the HTTP read paths in `@streamsy/http`. */
+export {
+  generateCursor,
+  CURSOR_EPOCH_MS,
+  CURSOR_INTERVAL_MS,
+} from "../policy/cursor-generator.ts";
+
+/** Create option checks shared by storage and the remote client in `@streamsy/http`. */
+export { validateCreateOptions } from "../policy/create-validation.ts";
+
+/** Stream group binding and checks shared by `Http.routes` and `RemoteStreams.layer`. */
+export { bind, checkStreams, type Identifiers } from "../toolkit/streamsy.ts";
+
+/** Offset guards shared by the HTTP read and append paths. */
+export { isStreamsyOffset, isValid as isValidOffset } from "../offset/index.ts";
+
+/** The memory `StorageOwner` layer, without the protocol layer on top. */
+export { layer as memoryStorageLayer, type MemoryOptions } from "../storage/memory/layer.ts";
