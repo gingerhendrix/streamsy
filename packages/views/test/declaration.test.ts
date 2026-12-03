@@ -54,6 +54,9 @@ const thrown = (declare: () => void): PlanCheckFailed => {
 // oxlint-disable-next-line typescript/no-explicit-any -- The runtime checks guard definitions the types reject.
 const circuitUnchecked = (definition: any) => View.circuit(definition);
 
+// oxlint-disable-next-line typescript/no-explicit-any -- The runtime checks guard definitions the types reject.
+const circuitOutputsUnchecked = (definition: any) => View.circuitOutputs(definition);
+
 describe("declaration mistakes throw PlanCheckFailed with a message", () => {
   it("missing-parameter", () => {
     expect(
@@ -83,7 +86,7 @@ describe("declaration mistakes throw PlanCheckFailed with a message", () => {
   it("duplicate-output-state", () => {
     expect(
       thrown(() =>
-        View.circuit({
+        View.circuitOutputs({
           id: "decl",
           params,
           outputs: {
@@ -109,7 +112,7 @@ describe("declaration mistakes throw PlanCheckFailed with a message", () => {
     ).toBe(`views.item: Missing view for output collection ${Out.key}/item (missing-output-view)`);
     expect(
       thrown(() =>
-        circuitUnchecked({
+        circuitOutputsUnchecked({
           id: "decl",
           params,
           outputs: { a: Projection.perGeneration(Out, "generation") },
@@ -135,7 +138,7 @@ describe("declaration mistakes throw PlanCheckFailed with a message", () => {
   it("unknown-output", () => {
     expect(
       thrown(() =>
-        circuitUnchecked({
+        circuitOutputsUnchecked({
           id: "decl",
           params,
           outputs: { a: Projection.perGeneration(Out, "generation") },
@@ -147,7 +150,7 @@ describe("declaration mistakes throw PlanCheckFailed with a message", () => {
 
   it("no-output", () => {
     expect(
-      thrown(() => circuitUnchecked({ id: "decl", params, outputs: {}, views: {} })).message,
+      thrown(() => circuitOutputsUnchecked({ id: "decl", params, outputs: {}, views: {} })).message,
     ).toBe("outputs: A circuit needs an output State class (no-output)");
   });
 

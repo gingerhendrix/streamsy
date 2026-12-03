@@ -214,7 +214,7 @@ export function registerApi(fixture: Fixture) {
     Effect.gen(function* () {
       yield* seed;
 
-      const multiple = View.circuit({
+      const multiple = View.circuitOutputs({
         id: definition.id,
         params: definition.params,
         outputs: { output: Projection.perGeneration(Results, "generation") },
@@ -287,7 +287,7 @@ export function registerApi(fixture: Fixture) {
         yield* TestClock.setTime(0);
         yield* seed;
 
-        const declaration = View.circuit({
+        const declaration = View.circuitOutputs({
           id: "api-multi",
           params: Source.paramCodecs,
           outputs: {
@@ -332,7 +332,7 @@ export function registerApi(fixture: Fixture) {
         const params = bindings[0]!;
         const outputParams = { ...params, generation: 1 };
 
-        const binding = View.circuit({
+        const binding = View.circuitOutputs({
           id: "api-empty-output",
           params: Source.paramCodecs,
           outputs: {
@@ -391,7 +391,7 @@ export function registerApi(fixture: Fixture) {
     const declare = (version: number | undefined) => {
       const legacy = { version };
 
-      return View.circuit({
+      return View.circuitOutputs({
         ...legacy,
         id: definition.id,
         params: definition.params,
@@ -466,7 +466,7 @@ export function registerApi(fixture: Fixture) {
     // @ts-expect-error an unwrapped output is invalid
     expect(() => View.circuit(single)).toThrow(PlanCheckFailed);
     // @ts-expect-error each output must be wrapped
-    expect(() => View.circuit(multiple)).toThrow(
+    expect(() => View.circuitOutputs(multiple)).toThrow(
       "outputs.original: Circuit output original requires Projection.perGeneration (unwrapped-output)",
     );
   });
@@ -480,7 +480,7 @@ export function registerApi(fixture: Fixture) {
       }),
     ).toThrow("Missing view for output collection");
     expect(() =>
-      View.circuit({
+      View.circuitOutputs({
         id: "partial",
         params: Source.paramCodecs,
         outputs: {
@@ -491,7 +491,7 @@ export function registerApi(fixture: Fixture) {
       }),
     ).toThrow("Missing view for output collection");
     expect(() =>
-      View.circuit({
+      View.circuitOutputs({
         id: "duplicate",
         params: Source.paramCodecs,
         outputs: {

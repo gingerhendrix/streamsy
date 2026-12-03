@@ -312,7 +312,7 @@ export const key = Object.assign(compositeKey, {
   asc: (): SortTerm => ({ expression: irOf(keyRef), direction: "ascending" }),
 });
 
-export { circuit, migrate } from "./circuit.ts";
+export { circuit, circuitOutputs, migrate } from "./circuit.ts";
 
 export type { CircuitDeclaration, CircuitBinding } from "./circuit.ts";
 

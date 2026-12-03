@@ -88,11 +88,16 @@ type OutputState<O extends Output> =
 
 type CollectionsOf<O extends Output> = OutputState<O>["collections"];
 
+/*
+ * A mistake in a circuit's views is a message type, not `never`: the compiler reports it at the
+ * view's field as a missing property whose name says what is wrong.
+ */
+
 type RouteFits<V extends CircuitView, O extends Output> =
   O extends Projection.PerGeneration<infer S extends Input, string, infer By>
     ? [By] extends [never]
       ? V extends { readonly routing: object }
-        ? never
+        ? { readonly "View.routed requires a routed output": true }
         : V
       : V extends { readonly routing: object; readonly routeType?: infer Fields }
         ? [keyof Fields, By] extends [By, keyof Fields]
@@ -102,11 +107,21 @@ type RouteFits<V extends CircuitView, O extends Output> =
                   ? never
                   : K
                 : K;
-            }[By] extends never
-            ? V
+            }[By] extends infer Mismatched
+            ? [Mismatched] extends [never]
+              ? V
+              : {
+                  readonly "route expression does not have the type of the route param": {
+                    readonly param: Mismatched;
+                  };
+                }
             : never
-          : never
-        : never
+          : {
+              readonly "View.routed by must name exactly the routeBy params": {
+                readonly routeBy: By;
+              };
+            }
+        : { readonly "a routed output needs View.routed": { readonly routeBy: By } }
     : never;
 
 type Fits<V extends Views, O extends Output> = {
@@ -114,9 +129,13 @@ type Fits<V extends Views, O extends Output> = {
     ? V[K] extends { readonly rowType?: infer Row }
       ? [Row] extends [CollectionsOf<O>[K]["schema"]["Type"]]
         ? RouteFits<V[K], O>
-        : never
+        : {
+            readonly "view row does not fit the output collection": {
+              readonly missing: Exclude<keyof CollectionsOf<O>[K]["schema"]["Type"], keyof Row>;
+            };
+          }
       : never
-    : never;
+    : { readonly "output State has no collection with this name": K };
 };
 
 type InvalidStateParams<C extends LocalParams, I extends Input, Exempt extends string = never> = {
@@ -143,7 +162,11 @@ export type ValidInputs<C extends LocalParams, V extends Views> = {
   >
     ? InvalidParams<C, I> extends never
       ? V[K]
-      : never
+      : {
+          readonly "view reads a State param that params lacks or types differently": {
+            readonly param: InvalidParams<C, I>;
+          };
+        }
     : never;
 };
 
@@ -453,7 +476,10 @@ export type CircuitDeclaration<
   FR = never,
 > = Declaration<C, CircuitBinding<V, O, FR>, HE, HR>;
 
-/** A group of views is one transactional Projection.process declaration. */
+/**
+ * A group of views is one transactional Projection.process declaration. Its views write the
+ * collections of one output State. `View.circuitOutputs` writes several.
+ */
 export function circuit<
   C extends StreamRoute.ParamCodecs = {},
   const V extends Views = Views,
@@ -463,9 +489,15 @@ export function circuit<
   W extends FrontierOption = undefined,
 >(
   definition: SingleDefinition<C, V, O, HE, HR, W>,
-): CircuitDeclaration<C, { output: V }, { output: O }, HE, HR, Projection.FrontierServices<W>>;
+): CircuitDeclaration<C, { output: V }, { output: O }, HE, HR, Projection.FrontierServices<W>> {
+  return declare(definition);
+}
 
-export function circuit<
+/**
+ * A circuit with several output States. `outputs` names each output, and `views` has one group of
+ * views for each name.
+ */
+export function circuitOutputs<
   C extends StreamRoute.ParamCodecs = {},
   const V extends ViewMap = ViewMap,
   const O extends OutputMap = OutputMap,
@@ -474,9 +506,34 @@ export function circuit<
   W extends FrontierOption = undefined,
 >(
   definition: MultiDefinition<C, V, O, HE, HR, W>,
+): CircuitDeclaration<C, V, O, HE, HR, Projection.FrontierServices<W>> {
+  return declare(definition);
+}
+
+// The public functions check the definition. These overloads restore their result types.
+function declare<
+  C extends StreamRoute.ParamCodecs,
+  V extends Views,
+  O extends Output,
+  HE,
+  HR,
+  W extends FrontierOption,
+>(
+  definition: SingleDefinition<C, V, O, HE, HR, W>,
+): CircuitDeclaration<C, { output: V }, { output: O }, HE, HR, Projection.FrontierServices<W>>;
+
+function declare<
+  C extends StreamRoute.ParamCodecs,
+  V extends ViewMap,
+  O extends OutputMap,
+  HE,
+  HR,
+  W extends FrontierOption,
+>(
+  definition: MultiDefinition<C, V, O, HE, HR, W>,
 ): CircuitDeclaration<C, V, O, HE, HR, Projection.FrontierServices<W>>;
 
-export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
+function declare<C extends StreamRoute.ParamCodecs, HE, HR>(
   definition: Common<C, ViewMap, OutputMap, HE, HR, FrontierOption> &
     (
       | {
