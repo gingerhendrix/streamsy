@@ -3,7 +3,7 @@ title: How projections work
 description: Compare derivation tools, pass steps, projection constructors, write paths, and fact versus state streams.
 ---
 
-`@streamsy/projection` reads one or more input streams in checkpointed units and maintains derived data or runs side effects from them. Each unit processes the new items since the last checkpoint, invokes your handler, and saves the updated input offsets through the binding's [write path](/docs/projections/commits) so restarts resume where they left off.
+`@streamsy/projection` reads one or more input streams in checkpointed units and maintains derived data or runs side effects from them. Each unit processes the new items since the last checkpoint, invokes your handler, and saves the updated input offsets through the binding's [write path](/docs/projections/guarantees) so restarts resume where they left off.
 
 ## Choose the right derivation tool
 
@@ -49,7 +49,7 @@ Each constructor chooses a default write path when you omit `transaction`, or la
 | `emit`, `mapAccum`, `mapAccumBatch` | The input range and the output producer positions are pinned before the append. A retry appends no item twice                                       | Output appends and the checkpoint commit together. Every output must be on the storage owner |
 | `process`                           | **At least once.** The range is pinned, the handler runs, then the offsets are saved. A crash between the two repeats the handler on the same range | Handler writes through the owner's client commit with the checkpoint                         |
 
-Without `transaction: true`, bindings require `CheckpointStore`. With `transaction: true`, they require `StorageOwner`. Read [Guarantees and transactions](/docs/projections/commits) for retry behavior, `prepare`, `cleanup`, and custom checkpoint storage.
+Without `transaction: true`, bindings require `CheckpointStore`. With `transaction: true`, they require `StorageOwner`. Read [Guarantees and transactions](/docs/projections/guarantees) for retry behavior, `prepare`, `cleanup`, and custom checkpoint storage.
 
 ## Example
 
@@ -99,4 +99,4 @@ A fact stream (`Streamsy.json`) records domain events. A state stream (`Streamsy
 - [Define a projection](/docs/projections/define): Declare inputs, parameters, outputs, and handlers.
 - [Run a projection](/docs/projections/run): Execute units with `pass`, `run`, and `follow`, and choose a host trigger.
 - [Attach a projection](/docs/projections/attach): Run bindings automatically on local commits, timer wakes, and trigger streams.
-- [Guarantees and transactions](/docs/projections/commits): Compare default write paths and `transaction: true` guarantees.
+- [Guarantees and transactions](/docs/projections/guarantees): Compare default write paths and `transaction: true` guarantees.

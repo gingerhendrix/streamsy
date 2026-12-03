@@ -36,8 +36,8 @@ A parameterless declaration exposes `.singleton`, a cached bound projection read
 | `inputs`      | Record of input stream classes or fixed addresses ([Inputs](#inputs))                                                                                                                                                             |
 | `outputs`     | Required for `emit`, `mapAccum`, and `mapAccumBatch`, optional for transactional `process` ([Output streams](/docs/projections/outputs))                                                                                          |
 | `state`       | Required for `fold`, `mapAccum`, and `mapAccumBatch`: `{ schema, initial }` ([Values](/docs/projections/state))                                                                                                                   |
-| `transaction` | Optional. Pass `true` to land each unit in the storage owner's transaction, requiring `StorageOwner` instead of `CheckpointStore` ([Guarantees and transactions](/docs/projections/commits))                                      |
-| `cleanup`     | Optional callback on any constructor with `transaction: true`, run in the owner's transaction on `forget` and `retire` ([Cleanup](/docs/projections/commits#cleanup))                                                             |
+| `transaction` | Optional. Pass `true` to land each unit in the storage owner's transaction, requiring `StorageOwner` instead of `CheckpointStore` ([Guarantees and transactions](/docs/projections/guarantees))                                   |
+| `cleanup`     | Optional callback on any constructor with `transaction: true`, run in the owner's transaction on `forget` and `retire` ([Cleanup](/docs/projections/guarantees#cleanup))                                                          |
 | `frontier`    | Optional. Pass a frontier stream class to publish committed input offsets, or `true` on `emit`, `mapAccum`, and `mapAccumBatch` to write frontier rows to a fixed State output ([Publish a frontier](/docs/projections/frontier)) |
 | `prepare`     | Optional pre-transaction hook for `process` with `transaction: true` ([Prepare](/docs/projections/process#prepare))                                                                                                               |
 | Handler       | Field matching the constructor name (`fold`, `emit`, `mapAccum`, `mapAccumBatch`, or `process`) ([Handler](#handler))                                                                                                             |
@@ -120,7 +120,7 @@ Each constructor invokes its handler either once per entry or once per unit:
 
 For local inputs, `batch.input.offsets[i]` and `entry.offset` record the exact storage offset of each decoded item, so reading from `entry.offset` resumes right after it. `nextOffset` can advance past the last decoded item when a State page ends with skipped changes. HTTP reads return page boundaries only and omit per-item offsets.
 
-`unit.ranges` contains `{ from, nextOffset }` for every input that advanced (even if all changes on a non-strict State page were skipped), closed, or went missing in this unit. `unit.idempotencyKey` hashes `projectionId`, `generation`, encoded `params`, `ranges`, and any recorded `due` time. Pinned write paths (emit kinds and `process` without `transaction: true`) replay the exact same ranges and keep `unit.idempotencyKey` stable across retries, while `transaction: true` re-reads inputs and may produce a new `unit.idempotencyKey` if new items arrived ([Guarantees and transactions](/docs/projections/commits)).
+`unit.ranges` contains `{ from, nextOffset }` for every input that advanced (even if all changes on a non-strict State page were skipped), closed, or went missing in this unit. `unit.idempotencyKey` hashes `projectionId`, `generation`, encoded `params`, `ranges`, and any recorded `due` time. Pinned write paths (emit kinds and `process` without `transaction: true`) replay the exact same ranges and keep `unit.idempotencyKey` stable across retries, while `transaction: true` re-reads inputs and may produce a new `unit.idempotencyKey` if new items arrived ([Guarantees and transactions](/docs/projections/guarantees)).
 
 If a handler fails, the runner fails with the handler's error without advancing offsets, and the next pass retries the same items. The host provides any services the handler requires (a SQL handler with `transaction: true` reads the storage owner's `SqlClient` from context).
 
@@ -172,5 +172,5 @@ Even when a declaration type-checks, runtime checks throw a `RangeError` for inv
 
 - [Run a projection](/docs/projections/run): Execute units with `pass`, `run`, and `follow`.
 - [Attach a projection](/docs/projections/attach): Wire background execution on local commits and trigger streams.
-- [Guarantees and transactions](/docs/projections/commits): Compare default write paths and `transaction: true`.
+- [Guarantees and transactions](/docs/projections/guarantees): Compare default write paths and `transaction: true`.
 - [Values](/docs/projections/state): Fold small values into checkpoint state and make conditional appends with `Projection.decide`.

@@ -12,7 +12,7 @@
     "outputs",
     "process",
     "---Durability and lifecycle---",
-    "commits",
+    "guarantees",
     "checkpoints",
     "rebuild",
     "---State tables---",

@@ -148,7 +148,7 @@ Because Durable Objects receive no stop signal and can be evicted between reques
 Choose how to run projections on a Durable Object based on whether work must survive eviction:
 
 - **Background projections and Views:** Attach projections, `StateTable`, or `View.circuit` with `ProjectionWakeup.attach` so local commits schedule work in alarm turns ([Schedule work with alarms](/docs/servers/cloudflare/alarms#projections) and [Durable Objects storage](/docs/storage/durable-objects#projections-state-tables-and-views)).
-- **External deliveries and deferred retries:** Pair `ProjectionWakeup.attach` with an [at-least-once `Projection.process`](/docs/projections/commits#at-least-once-process) using `unit.idempotencyKey` as your idempotency key, configure a [binding retry policy](/docs/reference/projection/runners#binding-retry), and return [`Projection.wakeAt`](/docs/projections/process#timers) for snoozes or deferred retries ([Effects](/docs/projections/effects)).
+- **External deliveries and deferred retries:** Pair `ProjectionWakeup.attach` with an [at-least-once `Projection.process`](/docs/projections/guarantees#at-least-once-process) using `unit.idempotencyKey` as your idempotency key, configure a [binding retry policy](/docs/reference/projection/runners#binding-retry), and return [`Projection.wakeAt`](/docs/projections/process#timers) for snoozes or deferred retries ([Effects](/docs/projections/effects)).
 - **Short request-time catch-up:** For small bounded work that must finish before responding, call `Projection.run` directly in request middleware ([Triggers](/docs/projections/run#triggers)).
 
 ## Alchemy

@@ -197,7 +197,7 @@ export const issueRows = Projection.process({
 });
 ```
 
-Because the SQL helpers use `sql.onDialectOrElse`, the same projection runs unchanged on SQLite, Postgres, and MySQL. See [Guarantees and transactions](/docs/projections/commits#transaction) and [Commit with your own tables](/docs/storage/sqlite#commit-with-your-own-tables).
+Because the SQL helpers use `sql.onDialectOrElse`, the same projection runs unchanged on SQLite, Postgres, and MySQL. See [Guarantees and transactions](/docs/projections/guarantees#transaction) and [Commit with your own tables](/docs/storage/sqlite#commit-with-your-own-tables).
 
 ### Derived output streams (`tracker`)
 

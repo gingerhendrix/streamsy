@@ -67,7 +67,7 @@ File bytes stay out of the stream logs so replays stay light:
 
 Search (`/api/search` and `/api/ls`) is powered by a single `Projection.process` (`search`) backed by SQLite FTS5:
 
-- **Two-phase indexing (`prepare` + `process`).** `prepare` streams at most 1 MiB of text per changed blob into a staging table _outside_ the checkpoint transaction so large blobs never bloat transaction hold times or JS memory. `process` then moves the staged text into FTS5 and updates the manifest table atomically with [`transaction: true`](/docs/projections/commits#transaction).
+- **Two-phase indexing (`prepare` + `process`).** `prepare` streams at most 1 MiB of text per changed blob into a staging table _outside_ the checkpoint transaction so large blobs never bloat transaction hold times or JS memory. `process` then moves the staged text into FTS5 and updates the manifest table atomically with [`transaction: true`](/docs/projections/guarantees#transaction).
 - **Bun vs. Cloudflare wiring.** On Bun, `search` and `filesFrontier` attach directly to local `Files` commits (`Projection.attach(..., { durable: true })`). On Cloudflare, each folder lives in its own Durable Object (`FOLDERS`) while the registry, `FolderFrontier`, and FTS5 index live in one `IndexObject` (`INDEX`). Folder objects push frontier rows to `IndexObject` over an internal `ObjectLink` (`/__wake`), and `IndexObject` attaches `search` with `triggers: [FolderFrontier]`—reading `Files` back through a read-only `/__files` link so each failing folder backs off independently. See [Trigger streams](/docs/projections/attach#trigger-streams) and [Durable Objects](/docs/servers/cloudflare/objects).
 
 ## Inside the workspace

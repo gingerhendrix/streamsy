@@ -3,7 +3,7 @@ title: Checkpoints and faults
 description: Understand where projections store progress, configure checkpoint Layers, enforce one writer per key, forget checkpoints, and recover from faults.
 ---
 
-A checkpoint records a projection binding's progress: the input offsets it has committed, any encoded fold state, output producer positions, and any pinned unit in progress. Your declaration's [write path](/docs/projections/commits) reads and writes these records through either `StorageOwner` or `CheckpointStore`. For full types, read [`CheckpointStore`](/docs/reference/projection/checkpoint-store#checkpointstore) and [`CheckpointRecord`](/docs/reference/projection/checkpoint-store#checkpointrecord).
+A checkpoint records a projection binding's progress: the input offsets it has committed, any encoded fold state, output producer positions, and any pinned unit in progress. Your declaration's [write path](/docs/projections/guarantees) reads and writes these records through either `StorageOwner` or `CheckpointStore`. For full types, read [`CheckpointStore`](/docs/reference/projection/checkpoint-store#checkpointstore) and [`CheckpointRecord`](/docs/reference/projection/checkpoint-store#checkpointrecord).
 
 To start over from `"-1"` and replay into fresh output streams, raise `generation` as described in [Rebuild a projection](/docs/projections/rebuild#generations).
 
@@ -149,7 +149,7 @@ A pass fails with either the handler's own error (unwrapped) or a `ProjectionFau
 | `OutputRejected`         | An output is missing on another owner, closed, already populated, changed on pinned retry, or rejected a write             | Create the output, stop competing writers, fix non-deterministic routing, or raise `generation`               |
 | `InvalidStreamParams`    | A routed output parameter value cannot encode into a valid stream ID                                                       | Validate the value before routing or treat the source row as bad data                                         |
 | `InvalidWakeTime`        | A `process` handler returned `Projection.wakeAt` with a negative, fractional, unsafe, or non-finite time                   | Fix the handler or the data that the time comes from, then call `registry.retry`                              |
-| `UnsupportedComposition` | The write path, storage owner, or host cannot support the operation                                                        | Check [Transaction](/docs/projections/commits#transaction) and [Several backends](#several-backends)          |
+| `UnsupportedComposition` | The write path, storage owner, or host cannot support the operation                                                        | Check [Transaction](/docs/projections/guarantees#transaction) and [Several backends](#several-backends)       |
 
 Invalid options (`limit`, `repairIntervalMs`) and undeclared output route names are defects that die with `RangeError`, not `ProjectionFault`.
 
@@ -166,6 +166,6 @@ Explicit `version` fields on declarations now throw `RangeError` at declaration 
 ## Next steps
 
 - [Rebuild a projection](/docs/projections/rebuild): Upgrade handlers with generations, run side-by-side cutovers, and retire old generations.
-- [Guarantees and transactions](/docs/projections/commits): Review how each write path loads, pins, and saves checkpoints.
+- [Guarantees and transactions](/docs/projections/guarantees): Review how each write path loads, pins, and saves checkpoints.
 - [Observe and control attached runners](/docs/projections/registry): Inspect failed bindings and trigger retries with `Projection.Registry`.
 - [Projection faults reference](/docs/reference/projection/faults): Browse exact error schemas and `ProjectionRetry` defaults.
