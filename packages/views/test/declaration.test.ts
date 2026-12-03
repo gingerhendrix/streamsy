@@ -106,6 +106,7 @@ describe("declaration mistakes throw PlanCheckFailed with a message", () => {
           id: "decl",
           params,
           output: Projection.perGeneration(Out, "generation"),
+          // @ts-expect-error views needs a view for each output collection
           views: {},
         }),
       ).message,

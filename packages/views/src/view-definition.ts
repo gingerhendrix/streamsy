@@ -11,8 +11,8 @@ type ReaderView = Any & {
 export type Views = Readonly<Record<string, ReaderView>>;
 
 export type ViewDeclarations<C extends LocalParams, V extends Views> =
-  | (V & ValidInputs<NoInfer<C>, V>)
-  | ((params: LocalParameterExpressions<NoInfer<C>>) => V & ValidInputs<NoInfer<C>, V>);
+  | (ValidInputs<NoInfer<C>, V> & V)
+  | ((params: LocalParameterExpressions<NoInfer<C>>) => ValidInputs<NoInfer<C>, V> & V);
 
 export function resolveViews<C extends LocalParams, V extends Views>(
   views: ViewDeclarations<C, V>,

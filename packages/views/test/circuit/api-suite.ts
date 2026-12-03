@@ -497,6 +497,7 @@ export function registerApi(fixture: Fixture) {
       View.circuit({
         ...definition,
         output: Projection.perGeneration(Results, "generation"),
+        // @ts-expect-error views needs a view for each output collection
         views: {},
       }),
     ).toThrow("Missing view for output collection");
@@ -508,6 +509,7 @@ export function registerApi(fixture: Fixture) {
           a: Projection.perGeneration(Mirror, "generation"),
           b: Projection.perGeneration(Results, "generation"),
         },
+        // @ts-expect-error views needs a view for each output collection
         views: { a: { row: items }, b: {} },
       }),
     ).toThrow("Missing view for output collection");

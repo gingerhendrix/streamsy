@@ -91,39 +91,63 @@ type CollectionsOf<O extends Output> = OutputState<O>["collections"];
 
 /*
  * A mistake in a circuit's views is a message type, not `never`: the compiler reports it at the
- * view's field as a missing property whose name says what is wrong.
+ * view's field as a missing property whose name says what is wrong. A view without a mistake maps
+ * to `unknown`. The checks come before the views in each intersection, so the compiler prints the
+ * message first and not two relation types that read the same.
  */
 
 type RouteFits<V extends CircuitView, O extends Output> =
   O extends Projection.PerGeneration<infer S extends Input, string, infer By>
-    ? [By] extends [never]
-      ? V extends { readonly routing: object }
-        ? { readonly "View.routed requires a routed output": true }
-        : V
-      : V extends { readonly routing: object; readonly routeType?: infer Fields }
-        ? [keyof Fields, By] extends [By, keyof Fields]
-          ? {
-              [K in By]: K extends keyof Fields & keyof S["paramCodecs"]
-                ? ExpressionValue<Fields[K]> extends S["paramCodecs"][K]["Type"]
-                  ? never
-                  : K
-                : K;
-            }[By] extends infer Mismatched
-            ? [Mismatched] extends [never]
-              ? V
-              : {
-                  readonly "route expression does not have the type of the route param": {
-                    readonly param: Mismatched;
-                  };
-                }
-            : never
-          : {
-              readonly "View.routed by must name exactly the routeBy params": {
-                readonly routeBy: By;
-              };
-            }
-        : { readonly "a routed output needs View.routed": { readonly routeBy: By } }
+    ? string extends By
+      ? unknown // `output` is not a PerGeneration, and the compiler reports it there.
+      : [By] extends [never]
+        ? V extends { readonly routing: object }
+          ? { readonly "View.routed requires a routed output": true }
+          : unknown
+        : V extends { readonly routing: object; readonly routeType?: infer Fields }
+          ? [keyof Fields, By] extends [By, keyof Fields]
+            ? {
+                [K in By]: K extends keyof Fields & keyof S["paramCodecs"]
+                  ? ExpressionValue<Fields[K]> extends S["paramCodecs"][K]["Type"]
+                    ? never
+                    : K
+                  : K;
+              }[By] extends infer Mismatched
+              ? [Mismatched] extends [never]
+                ? unknown
+                : {
+                    readonly "route expression does not have the type of the route param": {
+                      readonly param: Mismatched;
+                    };
+                  }
+              : never
+            : {
+                readonly "View.routed by must name exactly the routeBy params": {
+                  readonly routeBy: By;
+                };
+              }
+          : { readonly "a routed output needs View.routed": { readonly routeBy: By } }
     : never;
+
+type RequiredKeys<T> = {
+  [K in keyof T]-?: {} extends Pick<T, K> ? never : K;
+}[keyof T];
+
+/** The fields the row lacks, and the fields whose type the collection does not accept. */
+type RowMismatch<Row, Target> = {
+  readonly missing: Exclude<RequiredKeys<Target>, keyof Row>;
+  readonly wrongType: {
+    [K in keyof Row & keyof Target]: [Row[K]] extends [Target[K]] ? never : K;
+  }[keyof Row & keyof Target];
+} extends { readonly missing: infer Missing; readonly wrongType: infer WrongType }
+  ? [Missing] extends [never]
+    ? [WrongType] extends [never]
+      ? { readonly missing: Missing }
+      : { readonly wrongType: WrongType }
+    : [WrongType] extends [never]
+      ? { readonly missing: Missing }
+      : { readonly missing: Missing; readonly wrongType: WrongType }
+  : never;
 
 type Fits<V extends Views, O extends Output> = {
   readonly [K in keyof V]: K extends keyof CollectionsOf<O>
@@ -131,9 +155,10 @@ type Fits<V extends Views, O extends Output> = {
       ? [Row] extends [CollectionsOf<O>[K]["schema"]["Type"]]
         ? RouteFits<V[K], O>
         : {
-            readonly "view row does not fit the output collection": {
-              readonly missing: Exclude<keyof CollectionsOf<O>[K]["schema"]["Type"], keyof Row>;
-            };
+            readonly "view row does not fit the output collection": RowMismatch<
+              Row,
+              CollectionsOf<O>[K]["schema"]["Type"]
+            >;
           }
       : never
     : { readonly "output State has no collection with this name": K };
@@ -161,7 +186,7 @@ export type ValidInputs<C extends LocalParams, V extends Views> = {
     infer I extends Input
   >
     ? InvalidParams<C, I> extends never
-      ? V[K]
+      ? unknown
       : {
           readonly "view reads a State param that params lacks or types differently": {
             readonly param: InvalidParams<C, I>;
@@ -169,6 +194,49 @@ export type ValidInputs<C extends LocalParams, V extends Views> = {
         }
     : never;
 };
+
+/** The params that `ValidInputs` already reports at a view of `V`. */
+type ViewsInvalidParams<C extends LocalParams, V extends Views> = {
+  [K in keyof V]: V[K][typeof RelationInternals]["inputs"] extends RelationInputs<
+    infer I extends Input
+  >
+    ? InvalidParams<C, I>
+    : never;
+}[keyof V];
+
+/**
+ * A mistake in the params an output needs, as a message type at `output`. A State param that a
+ * view also reads is reported only at the view.
+ */
+type OutputParams<C extends LocalParams, O extends Output, Reported> =
+  O extends Projection.PerGeneration<infer S extends Input, infer N, infer By>
+    ? [Extract<N | By, keyof C>] extends [never]
+      ? [Exclude<InvalidStateParams<C, S, N | By>, Reported>] extends [never]
+        ? unknown
+        : {
+            readonly "output State reads a param that params lacks or types differently": {
+              readonly param: Exclude<InvalidStateParams<C, S, N | By>, Reported>;
+            };
+          }
+      : {
+          readonly "params must not declare the generation or routeBy param of the output": {
+            readonly param: Extract<N | By, keyof C>;
+          };
+        }
+    : unknown;
+
+/** A message in place of `never`, for `outputs` passed to `View.circuit`. */
+type OutputsOnCircuit =
+  "View.circuit takes one output. Use View.circuitOutputs for several outputs";
+
+/** `views` is empty. */
+type NoViews<V, O extends Output> = [keyof V] extends [never]
+  ? {
+      readonly "views needs a view for each output collection": {
+        readonly missing: keyof CollectionsOf<O>;
+      };
+    }
+  : unknown;
 
 export type CircuitError = ViewPlanChanged | ViewDataFault | ProjectionFault;
 
@@ -233,9 +301,12 @@ type SingleDefinition<
   HR,
   W extends FrontierOption = undefined,
 > = Common<C, { output: V }, { output: O }, HE, HR, W> & {
-  readonly output: O & (InvalidParams<NoInfer<C>, O> extends never ? unknown : never);
-  readonly outputs?: never;
-  readonly views: WithParameters<C, V & Fits<V, NoInfer<O>> & ValidInputs<NoInfer<C>, V>>;
+  readonly output: OutputParams<NoInfer<C>, O, ViewsInvalidParams<NoInfer<C>, V>> & O;
+  readonly outputs?: OutputsOnCircuit;
+  readonly views: WithParameters<
+    C,
+    NoViews<V, NoInfer<O>> & Fits<V, NoInfer<O>> & ValidInputs<NoInfer<C>, V> & V
+  >;
 };
 
 type MultiDefinition<
@@ -247,16 +318,24 @@ type MultiDefinition<
   W extends FrontierOption = undefined,
 > = Common<C, V, O, HE, HR, W> & {
   readonly output?: never;
-  readonly outputs: O & {
-    readonly [K in keyof O]: InvalidParams<NoInfer<C>, O[K]> extends never ? O[K] : never;
-  };
+  readonly outputs: {
+    readonly [K in keyof O]: OutputParams<
+      NoInfer<C>,
+      O[K],
+      K extends keyof V ? ViewsInvalidParams<NoInfer<C>, V[K]> : never
+    > &
+      O[K];
+  } & O;
   readonly views: WithParameters<
     C,
-    V & {
+    {
       readonly [K in keyof O]: K extends keyof V
-        ? V[K] & Fits<V[K], NoInfer<O[K]>> & ValidInputs<NoInfer<C>, V[K]>
+        ? NoViews<V[K], NoInfer<O[K]>> &
+            Fits<V[K], NoInfer<O[K]>> &
+            ValidInputs<NoInfer<C>, V[K]> &
+            V[K]
         : never;
-    } & { readonly [K in Exclude<keyof V, keyof O>]: never }
+    } & { readonly [K in Exclude<keyof V, keyof O>]: never } & V
   >;
 };
 
@@ -558,7 +637,7 @@ function declare<C extends StreamRoute.ParamCodecs, HE, HR>(
       | {
           readonly output: Output;
           readonly views: WithParameters<C, Views>;
-          readonly outputs?: never;
+          readonly outputs?: OutputsOnCircuit;
         }
       | {
           readonly output?: never;

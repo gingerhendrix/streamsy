@@ -36,3 +36,11 @@ type DayScope = Pick<TypedExpression<typeof DayStreamRow.Type>, "workspace" | "d
 ```
 
 See [Join on several fields](https://streamsy.dev/docs/views/relations#join-on-several-fields-with-viewkey) and [Row types and inputs](https://streamsy.dev/docs/views/relations#row-types-and-inputs).
+
+## Clearer `View.circuit` compiler errors
+
+- A view whose row has a field of the wrong type is reported as `"view row does not fit the output collection": { wrongType: "revenue" }`. It was `{ missing: never }`.
+- A State param that `params` lacks is reported once, at the view that reads it. `output` no longer also reports it as `not assignable to type 'never'`. A param that only the output State reads, or a generation or routeBy param declared in `params`, is reported at `output` with a message.
+- `outputs` passed to `View.circuit` is reported as `not assignable to type "View.circuit takes one output. Use View.circuitOutputs for several outputs"`.
+- An empty `views` is a compile error, `"views needs a view for each output collection"`. It compiled and threw `missing-output-view` at load.
+- The message comes first in the expected type, so the compiler no longer prints the headline "Two different types with this name exist, but they are unrelated". An unwrapped output is reported only at `output`.
