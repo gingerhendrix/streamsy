@@ -226,7 +226,7 @@ same<typeof router, typeof Cloudflare.router>(true);
 
 `Cloudflare.router` returns a Worker fetch handler that forwards each protocol request to the object that placement names. Placement gets the stream path without the mount prefix. The object gets the original request unchanged, with its encoded path segments, query, headers, and body. The router sends a fork request to the object of the child stream.
 
-Authenticate the caller before you pass the request to the router. The router serves protocol paths only, so route Serve paths in your own Worker code.
+Authenticate the caller before you pass the request to the router. The router serves protocol paths only, so route `Http.mount` and `Http.get` paths in your own Worker code.
 
 | Condition                                     | Response                       |
 | --------------------------------------------- | ------------------------------ |

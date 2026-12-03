@@ -55,7 +55,7 @@ Because both sides program strictly to that contract, **any server variant can p
 
 1. **Optimistic write with a `txid`.** The browser picks the row ID and a UUID `txid`, inserts the row locally (marked `$synced: false` so it renders faded), and posts to `/api/w/:ws/*` without timestamps—the server owns time.
 2. **Read, fold, and conditional append.** `IssueTracker.mutate` calls `workspaces.decide`, folding the workspace stream into a `MaterializedState`, checking domain rules (including the three-in-progress WIP limit), and appending the change with `expectedOffset`. If another tab appended first, `decide` folds the new tail and validates again (up to three retries, then `409`). If two tabs race for the last WIP slot, one lands and the retry sees three issues in progress and answers `422`.
-3. **Read-only stream route.** The same router mounts `Workspaces` read-only at `/streams/workspace/:workspaceId` via [`Http.mount`](/docs/servers/serve#mount-a-stream). Direct stream writes return `405`, so every mutation passes through API validation.
+3. **Read-only stream route.** The same router mounts `Workspaces` read-only at `/streams/workspace/:workspaceId` via [`Http.mount`](/docs/servers/http#mount-a-stream). Direct stream writes return `405`, so every mutation passes through API validation.
 4. **Live sync and confirmation.** `createStreamDB` tails the stream into TanStack DB collections and resolves `awaitTxId(txid)` when the server's change arrives, turning the row solid across all open tabs. If the API rejects the write, TanStack DB rolls back the local row.
 
 ## Inside the base app
@@ -176,7 +176,7 @@ const ServerLive = Http.serve(RoutesLive).pipe(
 BunRuntime.runMain(Layer.launch(ServerLive), { teardown: Http.teardown });
 ```
 
-See [Serve application reads](/docs/servers/serve) and [Clean shutdown](/docs/servers/process#clean-shutdown).
+See [Expose streams over HTTP](/docs/servers/http) and [Clean shutdown](/docs/servers/process#clean-shutdown).
 
 ### Optimistic actions and live queries in the browser
 

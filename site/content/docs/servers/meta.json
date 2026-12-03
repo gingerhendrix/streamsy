@@ -1,4 +1,4 @@
 {
   "title": "Servers and clients",
-  "pages": ["index", "serve", "protocol", "remote", "---Runtimes---", "process", "cloudflare"]
+  "pages": ["index", "http", "remote", "---Runtimes---", "process", "cloudflare"]
 }

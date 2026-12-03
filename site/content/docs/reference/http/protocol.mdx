@@ -11,7 +11,7 @@ import type { Duration, Effect, Layer, Stream } from "effect";
 import type { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 ```
 
-`Http` serves the Durable Streams protocol over HTTP. An application mounts [`Http.routes`](#httproutes) for a group. Protocol tools and hosts use the other exports. See [Expose the stream protocol](/docs/servers/protocol).
+`Http` serves the Durable Streams protocol over HTTP. An application mounts [`Http.routes`](#httproutes) for a group. Protocol tools and hosts use the other exports. See [Expose streams over HTTP](/docs/servers/http#the-protocol-routes).
 
 Host authors import the protocol program, the stream path, the live socket frames and the shutdown signal from `@streamsy/http/adapter`, with each name at the top level. This page shows them in the `HttpAdapter.` form. `routes` from `@streamsy/http/adapter` is the raw protocol route, with no access rules. It is not `Http.routes`.
 
@@ -392,7 +392,7 @@ A long poll that starts after the drain started answers 204 at once.
 
 ## Wire protocol
 
-The HTTP handlers in [`Http.routes`](#httproutes) and [`HttpAdapter.app`](#httpadapterapp) implement the Durable Streams wire protocol plus Streamsy's extensions (`Stream-Expected-Offset`, `stream-conflict-reason`, and `live=websocket`). For serving guides and middleware setup, read [Expose the stream protocol](/docs/servers/protocol).
+The HTTP handlers in [`Http.routes`](#httproutes) and [`HttpAdapter.app`](#httpadapterapp) implement the Durable Streams wire protocol plus Streamsy's extensions (`Stream-Expected-Offset`, `stream-conflict-reason`, and `live=websocket`). For serving guides and middleware setup, read [Expose streams over HTTP](/docs/servers/http#the-protocol-routes).
 
 ### Create, fork, and remove
 
@@ -418,7 +418,7 @@ A `PUT` reads these request headers. A non-empty request body is stored as `init
 
 A successful `PUT` answers with `content-type` and `stream-next-offset`, plus `stream-closed: true` when the stream is closed.
 
-`Http.routes` does not apply the stream class's declared content type on raw HTTP requests. A `PUT` without `Content-Type` creates an `application/octet-stream` stream, causing a later typed `create` on that ID to fail with `CreateConflict` ([What the server checks](/docs/servers/protocol#what-the-server-checks)).
+`Http.routes` does not apply the stream class's declared content type on raw HTTP requests. A `PUT` without `Content-Type` creates an `application/octet-stream` stream, causing a later typed `create` on that ID to fail with `CreateConflict` ([What the server checks](/docs/servers/http#what-the-server-checks)).
 
 | Status | When                                                                                                                                                                                                                                                               |
 | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

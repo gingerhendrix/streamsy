@@ -130,11 +130,11 @@ Forks cannot cross storage Layers. On Cloudflare, the source and child must live
 
 Never reuse a stream ID after removal or expiry. A new stream created under the same ID restarts at `ZERO_OFFSET`, causing readers with saved offsets to skip new messages and projections to stop with `HistoryUnavailable` until the new tail passes their checkpoint. Always allocate a fresh ID for a new stream.
 
-To expose create, fork, and remove over HTTP, mount the group with `access: "full"` using [`Http.routes`](/docs/servers/protocol). For exact `PUT` and `DELETE` headers, status codes, and remote error mapping, check [Create, fork, and remove over HTTP](/docs/reference/http/protocol#create-fork-and-remove).
+To expose create, fork, and remove over HTTP, mount the group with `access: "full"` using [`Http.routes`](/docs/servers/http#the-protocol-routes). For exact `PUT` and `DELETE` headers, status codes, and remote error mapping, check [Create, fork, and remove over HTTP](/docs/reference/http/protocol#create-fork-and-remove).
 
 ## Next steps
 
 - [Write](/docs/streams/write): Append items atomically, close streams, retry with producer positions, and fence writers.
 - [Read](/docs/streams/read): Catch up in batches, fold items, and follow live changes.
 - [Choose storage](/docs/storage): Pick a persistent backend for streams and forks.
-- [Expose the stream protocol](/docs/servers/protocol): Configure `Http.routes` access rules and protect `full` endpoints.
+- [Expose streams over HTTP](/docs/servers/http#the-protocol-routes): Configure `Http.routes` access rules and protect `full` endpoints.

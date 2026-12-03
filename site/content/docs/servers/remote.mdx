@@ -37,7 +37,7 @@ const remote = RemoteStreams.layer(shop, {
 const head = await Effect.runPromise(program.pipe(Effect.provide(remote)));
 ```
 
-Each stream call maps to HTTP requests beneath `baseUrl`, so `Orders` targets `https://streams.example.com/streams/orders`. The remote server must serve the [Durable Streams protocol routes](/docs/servers/protocol) under that prefix.
+Each stream call maps to HTTP requests beneath `baseUrl`, so `Orders` targets `https://streams.example.com/streams/orders`. The remote server must serve the [Durable Streams protocol routes](/docs/servers/http) under that prefix.
 
 `FetchHttpClient.layer` uses the runtime's global `fetch`, and any Effect `HttpClient` works in its place for custom transports, proxies, or test stubs. Between Cloudflare Durable Objects, prefer an internal [object link](/docs/servers/cloudflare/objects) instead of going over the network.
 
@@ -95,14 +95,14 @@ For multi-host projection wiring, read [Trigger streams](/docs/projections/attac
 
 Browser apps have two ways to talk to protocol routes depending on whether they bundle Effect:
 
-- **Lightweight wire clients:** Use the Durable Streams [TypeScript client](https://durablestreams.com/typescript-client) and `@durable-streams/state` with [TanStack DB](/docs/sync/tanstack-db) to decode the wire format without bundling Effect. The same clients read [application read routes](/docs/servers/serve).
+- **Lightweight wire clients:** Use the Durable Streams [TypeScript client](https://durablestreams.com/typescript-client) and `@durable-streams/state` with [TanStack DB](/docs/sync/tanstack-db) to decode the wire format without bundling Effect. The same clients read [application read routes](/docs/servers/http).
 - **Effect browser clients:** Provide `RemoteStreams.layer` with `FetchHttpClient.layer` to reuse the server's stream classes and schemas directly in the browser, such as for [`View.live`](/docs/sync/live).
 
-Both options use the server's [CORS configuration](/docs/servers/protocol#browsers-and-cors). Read [Browser sync](/docs/sync) for a full comparison.
+Both options use the server's [CORS configuration](/docs/servers/http#browsers-and-cors). Read [Browser sync](/docs/sync) for a full comparison.
 
 ## Next steps
 
-- [Expose the stream protocol](/docs/servers/protocol): Configure `Http.routes`, per-stream access, auth middleware, and CORS on the server.
+- [Expose streams over HTTP](/docs/servers/http#the-protocol-routes): Configure `Http.routes`, per-stream access, auth middleware, and CORS on the server.
 - [Browser sync](/docs/sync): Choose between TanStack DB, `View.live`, and `@streamsy/sync` for browser clients.
 - [Connect Durable Objects](/docs/servers/cloudflare/objects): Use zero-network object links between Cloudflare Durable Objects.
 - [`RemoteStreams` reference](/docs/reference/http/remote-streams): Full signatures and error rules for `layer` and `layerProtocol`.

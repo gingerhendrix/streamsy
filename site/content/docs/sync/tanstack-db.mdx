@@ -15,7 +15,7 @@ bun add @durable-streams/state @tanstack/db @tanstack/react-db
 
 ## 1. Serve a Durable State stream on the server
 
-Mount your `Streamsy.state` declaration read-only with [`Http.mount`](/docs/servers/serve), and stamp changes written by your API with the client's `txid`:
+Mount your `Streamsy.state` declaration read-only with [`Http.mount`](/docs/servers/http#mount-a-stream), and stamp changes written by your API with the client's `txid`:
 
 ```ts
 // @filename: streams.ts
@@ -45,7 +45,7 @@ export const writeIssue = (workspaceId: string, issue: Issue, txid: string) =>
   });
 ```
 
-If your browser runs on a different origin than the server, add CORS middleware exposing the Durable Streams headers. See [Browser clients and CORS](/docs/servers/serve#browser-clients-and-cors).
+If your browser runs on a different origin than the server, add CORS middleware exposing the Durable Streams headers. See [Browsers and CORS](/docs/servers/http#browsers-and-cors).
 
 ## 2. Declare the client state schema
 

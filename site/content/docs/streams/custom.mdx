@@ -39,10 +39,10 @@ Because `Http.routes` dispatches each request to the first matching stream in th
 
 ## Serving
 
-Because custom streams have no `paramSchema`, `Http.mount` cannot bind them automatically. Serve individual custom streams with `Http.get` and `Http.read(address)` instead ([Serve application reads](/docs/servers/serve)).
+Because custom streams have no `paramSchema`, `Http.mount` cannot bind them automatically. Serve individual custom streams with `Http.get` and `Http.read(address)` instead ([Expose streams over HTTP](/docs/servers/http)).
 
 ## Next steps
 
 - [Declare streams](/docs/streams/declare): Compare factories, template parameters, groups, and error types.
-- [Expose the stream protocol](/docs/servers/protocol): Serve a `Streamsy.Wildcard` or mixed group with `Http.routes`.
+- [Expose streams over HTTP](/docs/servers/http#the-protocol-routes): Serve a `Streamsy.Wildcard` or mixed group with `Http.routes`.
 - [Memory server example](/docs/examples/memory-server): Run a full HTTP Durable Streams server backed by `Streamsy.Wildcard`.

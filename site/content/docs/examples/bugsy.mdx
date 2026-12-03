@@ -40,7 +40,7 @@ You can also run the end-to-end smoke scripts (`bun run smoke:bugsy` and `bun ru
 
 ## Five inputs, two independent projections
 
-![Architecture diagram. A client posts a command to the API route. transact appends one fact to the input streams with expectedOffset. The issueRows projection writes SQLite application tables. The tracker projection writes three output streams. Watchers run both projections when an input changes. Commands fold a value view in memory. Serve routes publish the results read-only.](/docs/examples/bugsy-architecture.svg)
+![Architecture diagram. A client posts a command to the API route. transact appends one fact to the input streams with expectedOffset. The issueRows projection writes SQLite application tables. The tracker projection writes three output streams. Watchers run both projections when an input changes. Commands fold a value view in memory. Http.mount routes publish the results read-only.](/docs/examples/bugsy-architecture.svg)
 
 Every workspace (`:workspaceId`) owns five input streams, three derived output streams, and three projections:
 
@@ -245,7 +245,7 @@ Startup `run` finishes before its watcher starts so each workspace key has only 
 
 ### Serving outputs, ETag summaries, and clean shutdown
 
-`outputRoutes` mounts `Board`, `LabelCounts`, and `Transitions` read-only with `Http.mount` and serves `/workspaces/:workspaceId/summary` with [`Http.value`](/docs/servers/serve#values) (automatic ETags and `304` responses, with count-neutral edits preserving the ETag):
+`outputRoutes` mounts `Board`, `LabelCounts`, and `Transitions` read-only with `Http.mount` and serves `/workspaces/:workspaceId/summary` with [`Http.value`](/docs/servers/http#values) (automatic ETags and `304` responses, with count-neutral edits preserving the ETag):
 
 ```ts title="server/app.ts"
 export const workspaceSummary = Effect.gen(function* () {
@@ -291,7 +291,7 @@ const Server = Layer.unwrap(
 BunRuntime.runMain(Layer.launch(Server), { teardown: Http.teardown });
 ```
 
-See [Serve application reads](/docs/servers/serve) and [Clean shutdown](/docs/servers/process#clean-shutdown).
+See [Expose streams over HTTP](/docs/servers/http) and [Clean shutdown](/docs/servers/process#clean-shutdown).
 
 ## Going further
 
@@ -300,7 +300,7 @@ See [Serve application reads](/docs/servers/serve) and [Clean shutdown](/docs/se
 - **Eventual consistency across projections.** `issueRows` and `tracker` maintain separate checkpoints, and `tracker`'s three outputs do not commit atomically with each other. Clients that need read-after-write guarantees should wait for the command's offset on the target output stream (or `/status`).
 - **Command idempotency and watcher recovery.** Commands are accepted before projections run and have no idempotency key; pair with the [Command stream](/docs/examples/command-stream) pattern if callers retry writes. A failed watcher logs and exits rather than auto-restarting, so a broken workspace serves stale rows until repaired (or run under `Projection.attach` with retry policies).
 - **State growth and replay cost.** State output readers replay from `-1` with no snapshots, and `tracker` rewrites its entire `WorkspaceState` on every batch. Larger workspaces need snapshot compaction and narrower state.
-- **Unknown workspaces and auth.** Reads do not trigger projections: an unknown workspace gets `404` on API and missing output streams, and zero counts on `/summary` (the initial `tracker` value). Both `/streams/*` and API routes are unauthenticated—see [Access](/docs/servers/protocol#access) and [Protect the routes](/docs/servers/protocol#protect-the-routes).
+- **Unknown workspaces and auth.** Reads do not trigger projections: an unknown workspace gets `404` on API and missing output streams, and zero counts on `/summary` (the initial `tracker` value). Both `/streams/*` and API routes are unauthenticated—see [Access](/docs/servers/http#access) and [Protect the routes](/docs/servers/http#protect-the-routes).
 
 ### Related examples
 

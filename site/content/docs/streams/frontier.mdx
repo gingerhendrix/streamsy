@@ -167,7 +167,7 @@ const actionsOf = (
   Effect.map(decodePage(body), (events) => Streamsy.frontierActions(events, { cursors, snapshot }));
 ```
 
-`frontierActions` produces the same `FrontierItem` list as `followFrontier` and returns `{ items, snapshot }`. Forward `snapshot` into the next page call because snapshots can span pages, and save `stream-next-offset` only after handling all items. Serve a frontier stream like any State stream ([State routes](/docs/servers/serve#state-routes)), as demonstrated in the [folder sync example](/docs/examples/folder-sync#browser-and-sync-cli) and [`Frontier` reference](/docs/reference/core/frontier).
+`frontierActions` produces the same `FrontierItem` list as `followFrontier` and returns `{ items, snapshot }`. Forward `snapshot` into the next page call because snapshots can span pages, and save `stream-next-offset` only after handling all items. Serve a frontier stream like any State stream ([State routes](/docs/servers/http#state-routes)), as demonstrated in the [folder sync example](/docs/examples/folder-sync#browser-and-sync-cli) and [`Frontier` reference](/docs/reference/core/frontier).
 
 ## Next steps
 

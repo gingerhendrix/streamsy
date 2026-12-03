@@ -13,7 +13,7 @@ import {
 // does in the browser.
 describe("forwardedSection", () => {
   test("a kept fragment stays on its page", () => {
-    expect(forwardedSection("servers/protocol", "#options")).toBeUndefined();
+    expect(forwardedSection("servers/http", "#options")).toBeUndefined();
     expect(forwardedSection("servers/process", "#listener")).toBeUndefined();
   });
 
@@ -51,13 +51,13 @@ describe("forwardedSection", () => {
     expect(forwardedSection("servers/process", "#nope")).toBeUndefined();
     expect(forwardedSection("servers/process", "#")).toBeUndefined();
     expect(forwardedSection("servers/process", "")).toBeUndefined();
-    expect(forwardedSection("servers/protocol", "#sqlite-storage")).toBeUndefined();
+    expect(forwardedSection("servers/http", "#sqlite-storage")).toBeUndefined();
   });
 
   test("a malformed fragment names no section and does not throw", () => {
     expect(() => decodeURIComponent("%E0%A4%A")).toThrow(URIError);
     expect(forwardedSection("storage", "#%E0%A4%A")).toBeUndefined();
-    expect(forwardedSection("servers/protocol", "#100%")).toBeUndefined();
+    expect(forwardedSection("servers/http", "#100%")).toBeUndefined();
     expect(forwardedSection("servers/process", "#sqlite-storage%")).toBeUndefined();
     expect(forwardedSection("servers/process", "#%")).toBeUndefined();
   });

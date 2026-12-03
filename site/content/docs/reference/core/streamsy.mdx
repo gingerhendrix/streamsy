@@ -404,7 +404,7 @@ same<
 
 `E` is added to the error channel of every method and of `address`. It is `never` on the service of a stream without params, and `InvalidStreamParams` on a handle from `at(params)`. `address` gives the address of the stream. `head` and `remove` do not decode items, so their error types have no `DecodeFault`.
 
-Projection, Serve, and the storage hosts use `owner` and `wire`. An application uses only the methods. `owner` is the [`OwnerId`](/docs/reference/core/storage#ownerid) of the storage owner that stores the stream, so `stream.owner === owner.id` tests ownership.
+Projection, `/http`, and the storage hosts use `owner` and `wire`. An application uses only the methods. `owner` is the [`OwnerId`](/docs/reference/core/storage#ownerid) of the storage owner that stores the stream, so `stream.owner === owner.id` tests ownership.
 
 ## `Streamsy.StreamFamily`
 
@@ -480,7 +480,7 @@ same<Address<string, Self>, Streamsy.Address<string, Self>>(true);
 same<Address<string, Self, Decoding>, Streamsy.Address<string, Self, Decoding>>(true);
 ```
 
-`singleton` and `at(params)` return an `Address`: a [`StreamAddress.StreamAddress`](/docs/reference/core/stream-address#streamaddressstreamaddress) with the service key of its class as `stream`. An address names one stream. It holds no stream data, and it is not an Effect `Ref`. Projection inputs, `DurableState.changes`, and Serve routes take addresses.
+`singleton` and `at(params)` return an `Address`: a [`StreamAddress.StreamAddress`](/docs/reference/core/stream-address#streamaddressstreamaddress) with the service key of its class as `stream`. An address names one stream. It holds no stream data, and it is not an Effect `Ref`. Projection inputs, `DurableState.changes`, and `Http.read` take addresses.
 
 ## `Streamsy.JsonClass`
 

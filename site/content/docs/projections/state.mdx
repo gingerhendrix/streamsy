@@ -71,7 +71,7 @@ A value that fails to encode fails the unit with `ProjectionFault` (phase `proce
 
 Declarations without `state` return `{ state: undefined, offsets }`. `Projection.read` requires the Commit's `load` services (such as `CheckpointStore`) and fails with a `ProjectionFault` (for example `IdentityMismatch`) if stored inputs no longer match the declaration.
 
-`Projection.run` returns the same `state` and `offsets` in its `Progress` result ([Runners](/docs/projections/run#runners)). To expose a value over HTTP, call `Projection.read` inside a route handler as shown in [Projection outputs](/docs/servers/serve#projection-outputs).
+`Projection.run` returns the same `state` and `offsets` in its `Progress` result ([Runners](/docs/projections/run#runners)). To expose a value over HTTP, call `Projection.read` inside a route handler as shown in [Projection outputs](/docs/servers/http#projection-outputs).
 
 ## Size
 

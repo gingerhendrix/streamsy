@@ -93,7 +93,7 @@ const placement = Placement.byRoute([
 
 ## Forward requests
 
-`router` forwards protocol paths only and does not authenticate callers. Write the Worker's `fetch` handler to check credentials first, then dispatch Serve paths and protocol paths to their owning objects:
+`router` forwards protocol paths only and does not authenticate callers. Write the Worker's `fetch` handler to check credentials first, then dispatch `Http.mount` paths and protocol paths to their owning objects:
 
 ```ts
 // @include: cloudflare-app
@@ -124,7 +124,7 @@ export default {
 } satisfies ExportedHandler<Env>;
 ```
 
-Unauthorized requests return 401 without waking any object. When forwarding Serve routes under `Placement.byRoute`, compute the same object name your placement rules produce. Never forward paths whose first segment starts with `__` from your Worker because those prefixes are reserved for internal [object links](/docs/servers/cloudflare/objects).
+Unauthorized requests return 401 without waking any object. When forwarding `Http.mount` routes under `Placement.byRoute`, compute the same object name your placement rules produce. Never forward paths whose first segment starts with `__` from your Worker because those prefixes are reserved for internal [object links](/docs/servers/cloudflare/objects).
 
 ## Object lifecycle
 

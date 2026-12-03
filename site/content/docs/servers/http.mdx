@@ -1,13 +1,31 @@
 ---
-title: Expose the stream protocol
-description: Serve the Durable Streams HTTP protocol for a group of streams with Http.routes, configure per-stream access, and protect routes with middleware.
+title: Expose streams over HTTP
+description: Serve streams over HTTP with @streamsy/http. Http.routes serves the Durable Streams protocol for a group, Http.mount serves one stream at an application URL, and Http.get serves a read you build yourself.
 ---
 
-`Http.routes(group, options)` from `@streamsy/core` serves the Durable Streams HTTP protocol for every stream class in a group under one URL prefix. It returns an Effect `HttpRouter` route Layer.
+`@streamsy/http` exposes your streams over HTTP. Each call below returns an Effect `HttpRouter` route Layer, and you combine the Layers with `Layer.mergeAll`:
 
-Choose [`Http.mount`](/docs/servers/serve) when browsers read specific feeds at application URLs while writes stay behind your own API. Choose `Http.routes` when remote Effect programs (`RemoteStreams.layer`), Durable Streams protocol clients, or cross-object links need direct protocol access across a group, including `PUT`, `POST`, and `DELETE`.
+| Call                                                                                | Serves                                                    | Methods                          |
+| ----------------------------------------------------------------------------------- | --------------------------------------------------------- | -------------------------------- |
+| `Http.routes(group, { access })`                                                    | Every stream in the group, at its own id under a prefix   | By access: read, append, or full |
+| `Http.mount(Stream, path)`                                                          | One stream class at a URL you choose, with decoded params | GET and HEAD                     |
+| `Http.get(path, handler)` with `Http.read(address)` or `Http.value(schema, effect)` | A read you build yourself                                 | GET and HEAD                     |
 
-```ts include routes-app
+Most applications serve browser feeds with `Http.mount` and keep writes behind their own authenticated API routes. Add `Http.routes` when remote Effect programs (`RemoteStreams.layer`), Durable Streams protocol clients, or cross-object links need direct protocol access across a group, including `PUT`, `POST`, and `DELETE`.
+
+No route creates streams, runs projections, or authenticates callers. Each route Layer requires the stream services it serves.
+
+## Install
+
+Install `@streamsy/http` alongside `@streamsy/core` and Effect:
+
+```sh
+bun add @streamsy/http @streamsy/core effect
+```
+
+## Quick example
+
+```ts include http-app
 // @filename: app.ts
 // ---cut---
 import { Layer, Schema } from "effect";
@@ -19,23 +37,35 @@ export class Events extends Streamsy.json<Events>()("Game/Events", "events/:seat
   schema: Schema.String,
 }) {}
 
+export class Cards extends Streamsy.state<Cards>()("Game/Cards", "cards/:seat", {
+  params: { seat: Schema.String },
+  collections: { cards: { schema: Schema.Struct({ id: Schema.String }), key: "id" } },
+}) {}
+
 export class Scores extends Streamsy.json<Scores>()("Game/Scores", "scores", {
   schema: Schema.Finite,
 }) {}
 
-export const game = Streamsy.group(Events, Scores);
+export const game = Streamsy.group(Events, Cards, Scores);
 
 export const App = Layer.mergeAll(
   Http.routes(game, {
     prefix: "/streams",
     access: (stream) => (stream === Events ? "append" : "read"),
   }),
+  Http.mount(Events, "/feed/:seat"),
+  Http.mount(Cards, "/state/:seat"),
+  Http.mount(Scores, "/scores"),
 );
 ```
 
-With this route Layer, clients can append to `/streams/events/1` and read `/streams/scores`. Provide a [storage Layer](/docs/storage) for `game`, then run `App` on a [process server](/docs/servers/process) or [Cloudflare Durable Object](/docs/servers/cloudflare).
+Clients can append to `/streams/events/1` and read every stream under `/streams`. `GET /feed/1` reads `events/1`, `GET /state/1` reads `cards/1`, and `GET /scores` reads the singleton `scores` stream. Provide a [storage Layer](/docs/storage) for `game`, then run `App` on a [process server](/docs/servers/process) or a [Cloudflare Durable Object](/docs/servers/cloudflare).
 
-## Options
+## The protocol routes
+
+`Http.routes(group, options)` serves the Durable Streams HTTP protocol for every stream class in a group under one URL prefix.
+
+### Options
 
 | Option            | Default    | Purpose                                                                       |
 | ----------------- | ---------- | ----------------------------------------------------------------------------- |
@@ -49,7 +79,7 @@ With this route Layer, clients can append to `/streams/events/1` and read `/stre
 
 The path segment after `prefix` is matched against stream templates in group order, returning 404 when no class matches. A request to the bare prefix has an empty stream ID and returns 400 on a `Wildcard` group or 404 on a typed group. To expose every stream ID without declaring schemas, pass `Streamsy.group(Streamsy.Wildcard)` as shown in the [memory server example](/docs/examples/memory-server).
 
-## Access
+### Access
 
 | Access   | Allowed HTTP methods                              |
 | -------- | ------------------------------------------------- |
@@ -61,7 +91,7 @@ Every rule allows reads. Requests using a disallowed method receive 405 with an 
 
 `access` restricts HTTP methods only and does not authenticate callers. Any caller who can reach a `full` route can create and remove streams, so add auth middleware before exposing write routes publicly ([Protect the routes](#protect-the-routes)).
 
-## What the server checks
+### What the server checks
 
 `Http.routes` validates protocol framing and stream configuration, not your Effect item schemas:
 
@@ -77,12 +107,135 @@ Because `Http.routes` never runs item schemas on raw writes, an untyped HTTP cli
 
 To guarantee every write passes through your codecs, set `access: "read"` on `Http.routes` and write through typed stream handles in your own server routes ([Declare streams](/docs/streams/declare)).
 
+### Protocol
+
+| Method    | Operation                                          | Wire reference                                                                          |
+| --------- | -------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `PUT`     | Create a stream, or fork with `Stream-Forked-From` | [Create, fork, and remove](/docs/reference/http/protocol#create-fork-and-remove)        |
+| `POST`    | Append items or close a stream                     | [Append](/docs/reference/http/protocol#append)                                          |
+| `GET`     | Catch-up read, `live=long-poll`, or `live=sse`     | [Read](/docs/reference/http/protocol#read)                                              |
+| `HEAD`    | Stream tail offset and configuration               | [Read](/docs/reference/http/protocol#read)                                              |
+| `DELETE`  | Remove a stream                                    | [Create, fork, and remove](/docs/reference/http/protocol#create-fork-and-remove)        |
+| `OPTIONS` | CORS preflight                                     | [PROTOCOL.md](https://github.com/durable-streams/durable-streams/blob/main/PROTOCOL.md) |
+
+Long polls return 204 with a cursor on timeout, and SSE responses close after `sseDeadlineMs` so clients reconnect from their last reported offset. For exact request headers, response headers, caching rules, and status codes, consult the [HTTP wire protocol reference](/docs/reference/http/protocol#wire-protocol).
+
+### Extensions
+
+Streamsy adds three extensions to the standard Durable Streams HTTP protocol:
+
+- **`Stream-Expected-Offset` on `POST`:** Appends only when the current tail matches the header value. A mismatch writes nothing and returns 409 with the current tail in `stream-next-offset`.
+- **`stream-conflict-reason` on append 409:** Distinguishes `sequence` conflicts (`Stream-Seq` did not advance) from `content-type` conflicts so retrying writers can tell duplicates apart. `RemoteStreams` maps this header into [`AppendConflict.reason`](/docs/reference/core/errors#appendconflict).
+- **`live=websocket` on `GET`:** Hibernatable WebSocket live reads on Cloudflare `StreamsyObject` hosts with `live.websocket` enabled. All other hosts return 426 so clients fall back to long polling ([Follow streams over WebSockets](/docs/servers/cloudflare/live-sockets)).
+
+## Mount a stream
+
+`Http.mount(Stream, path)` decodes route parameters with the stream's parameter codecs, resolves the address, and serves it with `Http.read`.
+
+- **Parameterized streams:** `path` must name the exact parameters declared on the stream class, or TypeScript rejects the call.
+- **Singleton streams:** Pass a static path without `:param` segments, such as `Http.mount(Scores, "/scores")`.
+- **Custom address resolution:** Use `Http.get(path, handler)` with `Http.params(Stream)` when the URL parameters differ from the target stream address:
+
+```ts
+// @include: http-app
+// @filename: index.ts
+// ---cut---
+import { Effect } from "effect";
+import { Http } from "@streamsy/http";
+import { Events } from "./app.ts";
+
+const Opponent = Http.get(
+  "/opponent/:seat",
+  Effect.flatMap(Http.params(Events), ({ seat }) =>
+    Http.read(Events.at({ seat: seat === "1" ? "2" : "1" })),
+  ),
+);
+```
+
+`mount` and `get` routes allow `GET` and `HEAD` and reject other methods with 405 (`allow: GET, HEAD`). Invalid parameters fail with 400 (`InvalidParams`). Every other answer is the one `Http.routes` gives for the same read: an absent stream returns 404, a removed stream 410, an invalid offset 400, and a storage failure 500. Read the [Http routes reference](/docs/reference/http/http) for the complete status catalog.
+
+Registering two routes with the same path shape fails when the Layer builds. Use URL-safe stream segments, because `mount` decodes path parameters whereas `Http.routes` matches raw encoded IDs.
+
+## Choose a response
+
+A `get` handler is an Effect returning an `HttpServerResponse`. Like `mount`, it only reads: it never creates streams, runs projections, or writes checkpoints.
+
+| Handler                      | Serves                                                                     | Response                              |
+| ---------------------------- | -------------------------------------------------------------------------- | ------------------------------------- |
+| `Http.read(address)`         | The messages of one stream, or the change feed of one Durable State stream | Durable Streams read, with live modes |
+| `Http.value(schema, effect)` | One JSON value that an Effect computes on each request                     | Canonical JSON with an ETag           |
+
+Responses carry the Durable Streams headers only. To tell clients that a route's meaning changed, put a version or the projection generation in its URL, for example `/projections/board/:generation`.
+
+## State routes
+
+`Http.read` on a Durable State stream serves its change feed without building snapshots. A new client reads from offset `-1` and applies every change in order.
+
+Stored control messages (`snapshot-start`, `snapshot-end`, and `reset`) pass through in order alongside data changes, so a client clears its local rows at a `reset` and continues forward ([Durable State](/docs/streams/durable-state)).
+
+## Values
+
+`Http.value(schema, effect, options?)` runs `effect` on each request, encodes the result with `schema`, and serializes canonical JSON with sorted object keys. Encoded values must contain finite JSON numbers, or the handler answers 500.
+
+Each response includes a strong `ETag` (matching `If-None-Match` returns 304) and `Cache-Control` (`private, max-age=0, must-revalidate` by default, configurable via `options.cache`). Errors from `effect` stay in the Effect error channel so your route can map or recover from them.
+
+## Projection outputs
+
+`mount` and `get` routes read projection output streams and checkpointed values without running the projection itself. Drive the projection separately using an [attached runner or trigger](/docs/projections/run#triggers).
+
+```ts
+import { Effect, Layer, Schema } from "effect";
+import { DurableState, Streamsy } from "@streamsy/core";
+import { Commit, Projection } from "@streamsy/projection";
+import { Http } from "@streamsy/http";
+
+const params = { seat: Schema.String };
+const Summary = Schema.Struct({ total: Schema.Finite });
+
+class Numbers extends Streamsy.json<Numbers>()("Seats/Numbers", "numbers/:seat", {
+  params,
+  schema: Schema.Finite,
+}) {}
+
+class Board extends Streamsy.state<Board>()("Seats/Board", "board/:seat", {
+  params,
+  collections: {
+    card: { schema: Schema.Struct({ id: Schema.String, total: Schema.Finite }), key: "id" },
+  },
+}) {}
+
+const tracker = Projection.mapAccumBatch({
+  id: "tracker",
+  params,
+  inputs: { numbers: Numbers },
+  outputs: { board: Board },
+  commit: Commit.transaction,
+  state: { schema: Summary, initial: { total: 0 } },
+  mapAccumBatch: (state, batch) => {
+    const total = state.total + batch.numbers.items.reduce((sum, n) => sum + n, 0);
+    return [{ total }, { board: [DurableState.upsert("card", { id: "total", total })] }] as const;
+  },
+});
+
+export const OutputRoutes = Layer.mergeAll(
+  Http.mount(Board, "/board/:seat"),
+  Http.get(
+    "/summary/:seat",
+    Effect.flatMap(Http.params(Board), (p) =>
+      Http.value(Summary, Projection.read(tracker.at(p)).pipe(Effect.map(({ state }) => state))),
+    ),
+  ),
+);
+```
+
+An output stream that the projection has not created yet returns 404. `Projection.read` returns the declared `initial` value before the first committed unit, so `/summary/1` responds with `{"total":0}` rather than 404. Provide the output stream services along with the storage owner (or `CheckpointStore` for non-transactional Commits) required by the projection ([Checkpoints and faults](/docs/projections/checkpoints#layers)).
+
 ## Protect the routes
 
 Authenticate requests before `Http.routes` handles them by attaching `HttpRouter` middleware:
 
 ```ts
-// @include: routes-app
+// @include: http-app
 // @filename: index.ts
 // ---cut---
 import { Effect, Layer } from "effect";
@@ -107,14 +260,51 @@ export const Protected = Http.routes(game, { prefix: "/streams", access: "full" 
 );
 ```
 
-Requests without a valid token receive 401 without touching storage. Apply the same middleware pattern to private [Serve routes](/docs/servers/serve#auth-and-request-parameters). On Cloudflare, authenticate inside the Worker `fetch` handler before forwarding requests to a Durable Object ([Forward requests](/docs/servers/cloudflare#forward-requests)).
+Requests without a valid token receive 401 without touching storage. On Cloudflare, authenticate inside the Worker `fetch` handler before forwarding requests to a Durable Object ([Forward requests](/docs/servers/cloudflare#forward-requests)).
+
+### Auth and request parameters
+
+Path decoding is not authorization: `Http.mount(Events, "/feed/:seat")` serves whichever seat appears in the URL. To restrict access to a caller's own stream, verify credentials in `HttpRouter` middleware and derive the stream address from the authenticated service:
+
+```ts
+// @include: http-app
+// @filename: index.ts
+// ---cut---
+import { Context, Effect, Layer, Option } from "effect";
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { Http } from "@streamsy/http";
+import { Events } from "./app.ts";
+
+class CurrentSeat extends Context.Service<CurrentSeat, { readonly id: string }>()("CurrentSeat") {}
+
+declare const seatForToken: (token: string) => Effect.Effect<Option.Option<string>>;
+
+const SeatAuth = HttpRouter.middleware<{ provides: CurrentSeat }>()((handler) =>
+  Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const token = request.headers["authorization"]?.replace(/^Bearer /, "");
+    const seat = token === undefined ? Option.none() : yield* seatForToken(token);
+    if (Option.isNone(seat)) return HttpServerResponse.empty({ status: 401 });
+    return yield* Effect.provideService(handler, CurrentSeat, { id: seat.value });
+  }),
+);
+
+export const Mine = Http.get(
+  "/me",
+  Effect.flatMap(CurrentSeat, (seat) => Http.read(Events.at({ seat: seat.id }))),
+).pipe(Layer.provide(SeatAuth.layer));
+```
+
+Unauthenticated requests receive 401 before touching storage, and `/me` never trusts a seat from the URL. A read streams stored bytes as written, without re-validating historical items against your schema. When you also expose `Http.routes` for private data, protect those routes as well.
 
 ## Browsers and CORS
 
-`Http.routes` responds to `OPTIONS` preflights with 204 and permissive preflight headers, but omits CORS headers on actual data responses. To let a browser on another origin read or write protocol routes, merge `HttpRouter.cors` beside `App`:
+A browser reads these routes with any Durable Streams client, such as `@durable-streams/client` and `@durable-streams/state`, without bundling Effect.
+
+`Http.routes` responds to `OPTIONS` preflights with 204 and permissive preflight headers, but omits CORS headers on actual data responses. To let a browser on another origin read or write the routes, merge `HttpRouter.cors` beside `App`:
 
 ```ts
-// @include: routes-app
+// @include: http-app
 // @filename: index.ts
 // ---cut---
 import { Layer } from "effect";
@@ -151,35 +341,38 @@ const Cors = HttpRouter.cors({
 export const BrowserApp = Layer.mergeAll(App, Cors);
 ```
 
-`HttpRouter.cors` replaces the default preflight response and attaches CORS headers to every response. If your policy also allows `PUT` (`access: "full"`), add `stream-ttl`, `stream-expires-at`, `stream-forked-from`, `stream-fork-offset`, and `stream-fork-sub-offset` to `allowedHeaders`.
+`HttpRouter.cors` replaces the default preflight response and attaches CORS headers to every response. For read-only routes, `allowedMethods: ["GET", "HEAD", "OPTIONS"]` and `allowedHeaders: ["authorization", "if-none-match"]` are enough, with the first five `exposedHeaders`. If your policy also allows `PUT` (`access: "full"`), add `stream-ttl`, `stream-expires-at`, `stream-forked-from`, `stream-fork-offset`, and `stream-fork-sub-offset` to `allowedHeaders`.
 
-## Protocol
+## HttpApiBuilder
 
-| Method    | Operation                                          | Wire reference                                                                          |
-| --------- | -------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `PUT`     | Create a stream, or fork with `Stream-Forked-From` | [Create, fork, and remove](/docs/reference/http/protocol#create-fork-and-remove)        |
-| `POST`    | Append items or close a stream                     | [Append](/docs/reference/http/protocol#append)                                          |
-| `GET`     | Catch-up read, `live=long-poll`, or `live=sse`     | [Read](/docs/reference/http/protocol#read)                                              |
-| `HEAD`    | Stream tail offset and configuration               | [Read](/docs/reference/http/protocol#read)                                              |
-| `DELETE`  | Remove a stream                                    | [Create, fork, and remove](/docs/reference/http/protocol#create-fork-and-remove)        |
-| `OPTIONS` | CORS preflight                                     | [PROTOCOL.md](https://github.com/durable-streams/durable-streams/blob/main/PROTOCOL.md) |
+You can serve any `Http.read` or `Http.value` handler inside an `HttpApiBuilder` group using `handleRaw`. `Http.read` answers every read error itself, so the handler needs no error mapping:
 
-Long polls return 204 with a cursor on timeout, and SSE responses close after `sseDeadlineMs` so clients reconnect from their last reported offset. For exact request headers, response headers, caching rules, and status codes, consult the [HTTP wire protocol reference](/docs/reference/http/protocol#wire-protocol).
+```ts
+// @include: http-app
+// @filename: index.ts
+// ---cut---
+import { Schema } from "effect";
+import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
+import { Http } from "@streamsy/http";
+import { Events } from "./app.ts";
 
-## Extensions
+const Api = HttpApi.make("Game").add(
+  HttpApiGroup.make("feeds").add(
+    HttpApiEndpoint.get("feed", "/api/feed/:seat", { params: { seat: Schema.String } }),
+  ),
+);
 
-Streamsy adds three extensions to the standard Durable Streams HTTP protocol:
-
-- **`Stream-Expected-Offset` on `POST`:** Appends only when the current tail matches the header value. A mismatch writes nothing and returns 409 with the current tail in `stream-next-offset`.
-- **`stream-conflict-reason` on append 409:** Distinguishes `sequence` conflicts (`Stream-Seq` did not advance) from `content-type` conflicts so retrying writers can tell duplicates apart. `RemoteStreams` maps this header into [`AppendConflict.reason`](/docs/reference/core/errors#appendconflict).
-- **`live=websocket` on `GET`:** Hibernatable WebSocket live reads on Cloudflare `StreamsyObject` hosts with `live.websocket` enabled. All other hosts return 426 so clients fall back to long polling ([Follow streams over WebSockets](/docs/servers/cloudflare/live-sockets)).
+export const Feeds = HttpApiBuilder.group(Api, "feeds", (handlers) =>
+  handlers.handleRaw("feed", ({ params }) => Http.read(Events.at(params))),
+);
+```
 
 ## Web handler
 
-To mount `Http.routes` on a runtime that expects a standard web `fetch` handler, convert the route Layer with `HttpRouter.toWebHandler`:
+To mount the routes on a runtime that expects a standard web `fetch` handler, convert the route Layer with `HttpRouter.toWebHandler`:
 
 ```ts
-// @include: routes-app
+// @include: http-app
 // @filename: index.ts
 // ---cut---
 import { HttpRouter } from "effect/http";
@@ -199,7 +392,8 @@ const web = HttpRouter.toWebHandler(App.pipe(HttpRouter.provideRequest(storage))
 
 ## Next steps
 
-- [Serve application reads](/docs/servers/serve): Mount read-only feeds and computed values at application URLs.
 - [Connect to a remote server](/docs/servers/remote): Consume `Http.routes` from another Effect program using `RemoteStreams.layer`.
-- [Run a process server](/docs/servers/process): Run `Http.routes` on Bun, Node, or Deno with graceful shutdown draining.
-- [`Http` reference](/docs/reference/http/protocol): Complete options, `Http.app`, and wire-protocol status tables.
+- [Run a process server](/docs/servers/process): Run the routes on Bun, Node, or Deno with graceful live-read draining.
+- [Browser sync](/docs/sync): Consume read-only State routes from TanStack DB, `View.live`, or `@streamsy/sync`.
+- [Http routes reference](/docs/reference/http/http): Full signatures and options for `mount`, `get`, `read`, `value`, and `serve`.
+- [Protocol routes reference](/docs/reference/http/protocol): `Http.routes` options, `HttpAdapter.app`, and the wire-protocol status tables.

@@ -7,7 +7,7 @@ Todo is the smallest event-sourced HTTP API in the repository, with the entire s
 
 It brings four core Streamsy patterns together without extra scaffolding:
 
-- **Parameterized streams (`Streamsy.json`):** Each list gets its own `todo-lists/:listId` stream, isolated from other lists and readable directly over the Durable Streams protocol via [`Http.mount`](/docs/servers/serve#mount-a-stream).
+- **Parameterized streams (`Streamsy.json`):** Each list gets its own `todo-lists/:listId` stream, isolated from other lists and readable directly over the Durable Streams protocol via [`Http.mount`](/docs/servers/http#mount-a-stream).
 - **Optimistic command writes (`Projection.decide`):** Write routes fold the current list, validate the command, and append new events conditionally—retrying lost races automatically and skipping no-op writes.
 - **Read-your-writes with checkpoints (`Projection.current` + `Projection.attach`):** `Projection.attach` updates each list's checkpoint in the background after every append, while reads call `Projection.current` so they always include the latest write.
 - **Swappable storage layers:** Runs in memory by default and persists streams and checkpoints to SQLite when `TODO_DB` is set.
@@ -70,7 +70,7 @@ Invalid bodies or path params return `400`. `appended` is `false` when a command
 1. **Commands validate against the latest state.** Each write route runs [`Projection.decide`](/docs/projections/state#read-decide-append) on `todoList.at({ listId })`. Streamsy loads the list's checkpoint, folds any newer events in memory, passes the state to the decision function, and appends returned events using the read offset as `expectedOffset`. If a concurrent write moved the stream, Streamsy refolds and retries (answering `409` if retries are exhausted). Failed decisions and no-op commands append nothing.
 2. **Checkpoints stay fresh in the background.** `Projection.attach(todoList, { durable: true })` advances each list's checkpoint after every append and catches up any missed updates after a restart. See [Attach](/docs/projections/attach).
 3. **Reads guarantee read-your-writes.** `GET /lists/:listId` calls `Projection.current`, which starts from the saved checkpoint and folds only the events after it—usually none, since `Projection.attach` keeps the checkpoint current. `GET /lists/:listId/checkpoint` calls `Projection.read` to inspect the saved checkpoint directly.
-4. **Clients can follow raw events directly.** [`Http.mount`](/docs/servers/serve#mount-a-stream) exposes `TodoEvents` read-only at `/streams/todo-lists/:listId`, so any Durable Streams client can tail a list's history without writing to it.
+4. **Clients can follow raw events directly.** [`Http.mount`](/docs/servers/http#mount-a-stream) exposes `TodoEvents` read-only at `/streams/todo-lists/:listId`, so any Durable Streams client can tail a list's history without writing to it.
 
 ## Inside `server.ts`
 
@@ -199,7 +199,7 @@ const editTodo = Effect.fn("Todo.edit")(function* (listId: string, todoId: strin
 
 ### Reads, routes, and `Http.mount`
 
-`GET /lists/:listId` uses `Projection.current` with [`Http.value`](/docs/servers/serve#values) to encode the materialized list and offset as JSON, while `GET /lists/:listId/checkpoint` uses `Projection.read` to return only what the background attachment has persisted:
+`GET /lists/:listId` uses `Projection.current` with [`Http.value`](/docs/servers/http#values) to encode the materialized list and offset as JSON, while `GET /lists/:listId/checkpoint` uses `Projection.read` to return only what the background attachment has persisted:
 
 ```ts title="server.ts"
 const getList = Effect.gen(function* () {
@@ -280,7 +280,7 @@ See [Use SQLite](/docs/storage/sqlite#bun) and [Checkpoints](/docs/projections/c
 - **Whole-list checkpoint state.** `todoList` stores the entire `TodoList` as one checkpoint value and rewrites it on every update. That works well for small, bounded lists; for large or growing collections, project into SQL tables with `Projection.process` and `Commit.transaction`.
 - **Listing all lists.** Because each list lives in its own stream, the API has no global index of lists. Add a registry stream (as in [Folder sync](/docs/examples/folder-sync)) or a SQLite index table if you need to enumerate lists.
 - **IDs, deletes, and contention.** Todo ids take 8 hex characters of a UUID without collision checks, there is no delete command, and `Projection.decide` uses its default retry schedule. For hot streams in production, use full UUIDs and pass a custom `retry` schedule with backoff.
-- **Authentication.** `Http.mount` refuses writes (`405`), but reads on `/streams/todo-lists/:listId` are open. Add auth middleware before serving private lists—see [Auth and request parameters](/docs/servers/serve#auth-and-request-parameters).
+- **Authentication.** `Http.mount` refuses writes (`405`), but reads on `/streams/todo-lists/:listId` are open. Add auth middleware before serving private lists—see [Auth and request parameters](/docs/servers/http#auth-and-request-parameters).
 
 ### Related examples
 

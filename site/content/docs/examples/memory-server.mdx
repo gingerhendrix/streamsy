@@ -50,7 +50,7 @@ bun run --cwd examples/memory-server smoke:http
 Four pieces make up the entire server:
 
 - **Dynamic stream paths (`Streamsy.Wildcard`):** `Streamsy.group(Streamsy.Wildcard)` claims every stream ID so clients can create arbitrary streams on the fly without pre-declaring schemas. See [Custom streams](/docs/streams/custom).
-- **Protocol routes (`Http.routes`):** Serves the full Durable Streams HTTP surface—catch-up reads, conditional `ETag`/`304`, long polling, and SSE. Setting `access: "full"` permits create, append, read, and delete over HTTP. See [HTTP protocol](/docs/servers/protocol).
+- **Protocol routes (`Http.routes`):** Serves the full Durable Streams HTTP surface—catch-up reads, conditional `ETag`/`304`, long polling, and SSE. Setting `access: "full"` permits create, append, read, and delete over HTTP. See [HTTP protocol](/docs/servers/http).
 - **Swappable storage (`MemoryStorage.layer`):** Keeps streams in process memory. Because storage is provided as a standard Effect `Layer`, moving to SQLite or another backend leaves the route definitions unchanged. See [Choose storage](/docs/storage).
 - **Graceful live-read shutdown (`Http.serve` + `Http.teardown`):** The Bun listener sets a 60-second `idleTimeout` so 30-second protocol long polls do not time out prematurely. On `SIGINT` or `SIGTERM`, `Http.serve` answers parked long polls with `204` and ends open SSE responses before closing storage, and `Http.teardown` exits `0`. See [Clean shutdown](/docs/servers/process#clean-shutdown).
 
@@ -121,7 +121,7 @@ The routes and listener stay identical. See [Use SQLite](/docs/storage/sqlite) f
 
 ### Production notes
 
-- **Restrict stream access and add authentication.** `Streamsy.Wildcard` with `access: "full"` lets any caller create, write, or delete any stream. In production, declare explicit stream classes, serve streams read-only (`access: "read"` or [`Http.mount`](/docs/servers/serve#mount-a-stream)) while routing writes through your own API, and add auth middleware. See [Access](/docs/servers/protocol#access) and [Protect the routes](/docs/servers/protocol#protect-the-routes).
+- **Restrict stream access and add authentication.** `Streamsy.Wildcard` with `access: "full"` lets any caller create, write, or delete any stream. In production, declare explicit stream classes, serve streams read-only (`access: "read"` or [`Http.mount`](/docs/servers/http#mount-a-stream)) while routing writes through your own API, and add auth middleware. See [Access](/docs/servers/http#access) and [Protect the routes](/docs/servers/http#protect-the-routes).
 - **Memory storage is process-local.** Every restart starts with an empty store—use it for local exploration and tests, and swap in a durable storage layer when data must survive restarts.
 
 ### Related examples

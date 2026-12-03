@@ -47,7 +47,7 @@ export const App = Layer.mergeAll(
 );
 ```
 
-This example uses `access: "full"` for quick local testing so callers can create streams with `PUT /streams/events/1`, append with `POST`, and read via `GET /feed/1`. Tighten [per-stream access](/docs/servers/protocol#access) and add auth middleware before deploying.
+This example uses `access: "full"` for quick local testing so callers can create streams with `PUT /streams/events/1`, append with `POST`, and read via `GET /feed/1`. Tighten [per-stream access](/docs/servers/http#access) and add auth middleware before deploying.
 
 ## Bun
 
@@ -200,5 +200,5 @@ Live reads hold requests open until data arrives or a deadline fires: long polls
 
 - [Choose storage](/docs/storage): Pick SQLite, Postgres, MySQL, or Memory storage for your process host.
 - [Attach a projection](/docs/projections/attach): Run checkpointed projections and trigger streams inside the server scope.
-- [Serve application reads](/docs/servers/serve): Mount read-only application routes and configure CORS.
+- [Expose streams over HTTP](/docs/servers/http): Mount read-only application routes and configure CORS.
 - [Run on Cloudflare](/docs/servers/cloudflare): Host the same routes on Cloudflare Workers and Durable Objects.

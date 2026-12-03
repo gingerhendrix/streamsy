@@ -35,7 +35,7 @@ This app is the working reference for the [read, decide, append](/docs/projectio
 
 1. **Fetch once, reconcile via `Projection.decide`.** On each poll pass, the server fetches the 50 newest stories from Hacker News once, then runs `Projection.decide` over `newestRows` (an unattached `Projection.fold` of `HackerNewsStories`). `diffNewest` compares the folded rows with the fetched stories and produces only the needed upserts and deletes—appending nothing when nothing changed.
 2. **Retry conflicts without re-fetching.** If another writer moved `hackernews/newest` before the append landed, `Projection.decide` catches `OffsetMismatch`, refolds the updated tail, re-diffs against the same `fetched` snapshot, and retries up to three times via a custom `Schedule`.
-3. **Serve read-only and tail in the browser.** [`Http.mount`](/docs/servers/serve#mount-a-stream) publishes `HackerNewsStories` read-only at `/state/newest` on the same origin as the UI (so no CORS middleware is needed). The browser opens it with `createStreamDB` from `@durable-streams/state` over long polling and renders directly from TanStack DB's `useLiveQuery`.
+3. **Serve read-only and tail in the browser.** [`Http.mount`](/docs/servers/http#mount-a-stream) publishes `HackerNewsStories` read-only at `/state/newest` on the same origin as the UI (so no CORS middleware is needed). The browser opens it with `createStreamDB` from `@durable-streams/state` over long polling and renders directly from TanStack DB's `useLiveQuery`.
 
 ## Inside the poller and browser
 
@@ -198,7 +198,7 @@ function HnApp({ db }: { db: HnDb }) {
           Array.map(stories, (story) => <StoryRow key={story.id} story={story} />)
 ```
 
-See [Serve application reads](/docs/servers/serve) and [Conditional writes](/docs/streams/write#conditional-writes).
+See [Expose streams over HTTP](/docs/servers/http) and [Conditional writes](/docs/streams/write#conditional-writes).
 
 ## Going further
 

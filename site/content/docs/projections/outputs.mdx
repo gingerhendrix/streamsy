@@ -230,7 +230,7 @@ Because unit boundaries depend on page size and retries, make `mapAccumBatch` pr
 - Returning items under an undeclared route name is a compile error and dies with `RangeError` at runtime. Encoding failures fail the unit with `EncodeFault`.
 - One Commit governs one projection. To combine transactional SQL writes with outputs on another owner, chain two projections through a stream.
 
-To serve output streams and checkpoint values over HTTP, read [Projection outputs](/docs/servers/serve#projection-outputs).
+To serve output streams and checkpoint values over HTTP, read [Projection outputs](/docs/servers/http#projection-outputs).
 
 ## Next steps
 

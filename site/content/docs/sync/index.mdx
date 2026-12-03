@@ -21,9 +21,9 @@ If you don't need reactive queries, you can also use the low-level Durable Strea
 
 Every browser sync setup shares the same three server-side pieces:
 
-1. **Expose a read-only State stream.** Use [`Http.mount`](/docs/servers/serve) at an application URL (such as `/streams/workspace/:workspaceId`) or [`Http.routes`](/docs/servers/protocol) with `access: "read"`. Keep writes behind your authenticated API routes.
+1. **Expose a read-only State stream.** Use [`Http.mount`](/docs/servers/http#mount-a-stream) at an application URL (such as `/streams/workspace/:workspaceId`) or [`Http.routes`](/docs/servers/http#the-protocol-routes) with `access: "read"`. Keep writes behind your authenticated API routes.
 2. **Write changes with confirmation metadata.** When a write API appends to a State stream, stamp each `DurableState.upsert` / `DurableState.remove` with a client-supplied `headers.txid`, or return a [`Streamsy.Token`](/docs/reference/core/streamsy#streamsytoken-and-streamsytoken) (`Streamsy.token(address, appendResult)`).
-3. **Configure CORS if cross-origin.** Expose the Durable Streams response headers (and `stream-conflict-reason` on protocol mounts). See [Browser clients and CORS](/docs/servers/serve#browser-clients-and-cors).
+3. **Configure CORS if cross-origin.** Expose the Durable Streams response headers (and `stream-conflict-reason` on protocol mounts). See [Browsers and CORS](/docs/servers/http#browsers-and-cors).
 
 ## Confirming writes
 
