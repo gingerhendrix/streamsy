@@ -202,7 +202,7 @@ layer(Protocol.bind(memory, Streamsy.group(Input)).pipe(Layer.provideMerge(memor
         expect(first.wakeAt).toEqual(Option.some(0));
         expect((yield* Projection.run(timer)).units).toBe(1);
         const pass = yield* Projection.pass(timer);
-        expect(pass).toMatchObject({ units: 1, items: 0, status: "progress" });
+        expect(pass).toMatchObject({ units: 1, items: 0, status: "committed" });
         expect(pass).not.toHaveProperty("wakeAt");
       }),
   );

@@ -64,7 +64,7 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
       yield* initialize;
       const full = yield* Projection.pass(positives);
       expect(full.items).toBe(3);
-      expect(full.status).toBe("progress");
+      expect(full.status).toBe("committed");
       const empty = yield* Projection.pass(positives);
       expect(empty.status).toBe("caught-up");
       expect(empty.units).toBe(0);

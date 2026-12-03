@@ -827,7 +827,7 @@ layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
       const result = yield* withWriter(Projection.pass(s.doubled), appends.patch);
       expect(appends.outcomes).toEqual(["Duplicate"]);
       expect(result.items).toBe(3);
-      expect(result.status).toBe("progress");
+      expect(result.status).toBe("committed");
       expect(s.seen[1]?.items).toEqual([1, 2, 3]);
       expect(yield* readAll(s.output)).toEqual(["2", "4", "6"]);
       expect((yield* Projection.run(s.doubled)).items).toBe(2);

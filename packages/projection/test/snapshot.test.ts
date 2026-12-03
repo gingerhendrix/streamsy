@@ -138,7 +138,7 @@ for (const [name, host] of hosts) {
           }),
         }).singleton;
 
-        expect((yield* counted(Projection.pass(manual))).status).toBe("progress");
+        expect((yield* counted(Projection.pass(manual))).status).toBe("committed");
         expect((yield* counted(Projection.pass(manual))).status).toBe("caught-up");
         const byPass = loads;
         loads = 0;
