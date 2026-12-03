@@ -7,27 +7,32 @@ import { entryImports, matching } from "../../../examples/test-support/entry-imp
 
 const dist = (name: string) => new URL(`../dist/${name}`, import.meta.url).pathname;
 
-test("the package exposes the root, adapter, contract and host entries", () => {
+test("the package exposes the root, adapter and host entries", () => {
   expect(Array.sort(Record.keys(manifest.exports), Order.String)).toEqual([
     ".",
     "./adapter",
     "./bun",
-    "./contract",
     "./deno",
     "./node",
   ]);
 });
 
-test("the root exposes Http, RemoteStreams and PublicErrorSchema", () => {
-  expect(Array.sort(Record.keys(Root), Order.String)).toEqual([
-    "Http",
-    "PublicErrorSchema",
-    "RemoteStreams",
-  ]);
+test("the root exposes Http and RemoteStreams", () => {
+  expect(Array.sort(Record.keys(Root), Order.String)).toEqual(["Http", "RemoteStreams"]);
 });
 
 test("Http carries the routes and the renamed Serve functions, not the adapter parts", () => {
-  for (const name of ["routes", "mount", "get", "params", "value", "serve", "teardown"])
+  for (const name of [
+    "routes",
+    "mount",
+    "get",
+    "params",
+    "read",
+    "value",
+    "serve",
+    "teardown",
+    "InvalidParams",
+  ])
     expect(Record.keys(Root.Http)).toContain(name);
 
   for (const name of [
@@ -37,6 +42,13 @@ test("Http carries the routes and the renamed Serve functions, not the adapter p
     "layerShutdownSignal",
     "layer",
     "route",
+    "stream",
+    "state",
+    "ResumeRejected",
+    "ContractChanged",
+    "ProtocolVersionUnsupported",
+    "TransportUnavailable",
+    "WireEncodeFailed",
   ])
     expect(Record.keys(Root.Http)).not.toContain(name);
 });

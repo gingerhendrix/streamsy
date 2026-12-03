@@ -95,11 +95,11 @@ test("declared rows, stream and state share one memory app and their declared co
     ),
     Http.get(
       "/me",
-      Effect.flatMap(Seat, (p) => Http.stream(transitions.at(p))),
+      Effect.flatMap(Seat, (p) => Http.read(transitions.at(p))),
     ).pipe(Layer.provide(auth.layer)),
     Http.get(
       "/my-board",
-      Effect.flatMap(Seat, (p) => Http.state(board.at(p))),
+      Effect.flatMap(Seat, (p) => Http.read(board.at(p))),
     ).pipe(Layer.provide(auth.layer)),
   );
 
@@ -142,7 +142,7 @@ test("declared rows, stream and state share one memory app and their declared co
     );
     const rows = await web.handler(new Request("http://host/board/42?offset=-1"));
     expect(rows.status).toBe(200);
-    expect(rows.headers.get("x-streamsy-state-version")).toBe("1");
+    expect(rows.headers.get("x-streamsy-state-version")).toBeNull();
     expect(await rows.json()).toEqual([
       {
         type: "board",
@@ -203,9 +203,7 @@ const typeChecks = () => {
   // @ts-expect-error extra route parameter
   Http.mount(board, "/summary/:seat/:extra");
   // @ts-expect-error decoded params retain the number codec
-  void Http.stream(transitions.at({ seat: "42" }));
-  // @ts-expect-error a stream declaration does not supply rows collections
-  void Http.state(transitions.at({ seat: 42 }));
+  void Http.read(transitions.at({ seat: "42" }));
 
   const date = Projection.mapAccumBatch({
     commit: Commit.producer,
@@ -276,8 +274,8 @@ const typeChecks = () => {
     mapAccumBatch: (state) => Effect.succeed([state, { board: [], transitions: [] }] as const),
   });
 
-  void Http.state(board.at({ seat: 42 }));
-  void Http.stream(transitions.at({ seat: 42 }));
+  void Http.read(board.at({ seat: 42 }));
+  void Http.read(transitions.at({ seat: 42 }));
   void Http.value(
     Schema.Struct({ total: Schema.FiniteFromString }),
     Projection.read(fixed.singleton).pipe(Effect.map(({ state }) => state)),

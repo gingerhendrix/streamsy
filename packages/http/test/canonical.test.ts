@@ -1,6 +1,5 @@
-/* oxlint-disable anti-slop/no-unknown-parameters -- The drift test feeds intentionally invalid JSON to both decoders. */
 import { describe, expect, test } from "vitest";
-import { canonicalJson, contractFingerprint, valueEtag } from "../src/canonical.ts";
+import { canonicalJson, valueEtag } from "../src/canonical.ts";
 
 describe("canonical encoding", () => {
   test("sorts object keys and preserves array order", () => {
@@ -19,104 +18,11 @@ describe("canonical encoding", () => {
   });
 });
 
-describe("digests", () => {
-  test("a fingerprint is eight lowercase hex characters and follows the value", () => {
-    const one = contractFingerprint({ route: "/a", params: ["x"] });
-    expect(one).toMatch(/^[0-9a-f]{8}$/);
-    expect(contractFingerprint({ params: ["x"], route: "/a" })).toBe(one);
-    expect(contractFingerprint({ route: "/b", params: ["x"] })).not.toBe(one);
-  });
-
+describe("entity tags", () => {
   test("an entity tag is a quoted sixteen-hex validator that changes with the bytes", () => {
     const tag = valueEtag('{"issues":1}');
     expect(tag).toMatch(/^"[0-9a-f]{16}"$/);
     expect(valueEtag('{"issues":1}')).toBe(tag);
     expect(valueEtag('{"issues":2}')).not.toBe(tag);
   });
-});
-
-import { Array, Record, Schema } from "effect";
-import { PublicErrorSchema } from "../src/errors.ts";
-import { decodePublicError, type PublicError } from "../src/canonical.ts";
-
-const errors: readonly PublicError[] = [
-  { _tag: "InvalidParams", route: "/feed", parameter: "seat", detail: "invalid" },
-  {
-    _tag: "ProtocolVersionUnsupported",
-    route: "/feed",
-    supported: 1,
-    received: "2",
-    recovery: "replay-from-start",
-  },
-  {
-    _tag: "ResumeRejected",
-    route: "/feed",
-    reason: "invalid-offset",
-    recovery: "replay-from-start",
-  },
-  {
-    _tag: "ResumeRejected",
-    route: "/feed",
-    reason: "history-unavailable",
-    recovery: "replay-from-start",
-  },
-  {
-    _tag: "ResumeRejected",
-    route: "/feed",
-    reason: "contract-changed",
-    recovery: "replay-from-start",
-  },
-  { _tag: "ContractChanged", route: "/doc", recovery: "refetch" },
-  { _tag: "TransportUnavailable", route: "/feed", detail: "unavailable" },
-  { _tag: "WireEncodeFailed", route: "/value", detail: "invalid" },
-];
-
-const accepts = (decode: (value: unknown) => PublicError, value: unknown) => {
-  try {
-    return { ok: true, value: decode(value) };
-  } catch {
-    return { ok: false };
-  }
-};
-
-test("S-4 server Schema and browser decoder agree on the wire JSON domain", () => {
-  const server = Schema.decodeUnknownSync(PublicErrorSchema);
-
-  const candidates: unknown[] = [null, [], {}, 1, "error"];
-
-  for (const error of errors) {
-    expect(server(error)).toEqual(decodePublicError(error));
-    candidates.push(error, { ...error, extra: "ignored" });
-
-    for (const key of Record.keys<string, unknown>(error)) {
-      const missing = Record.fromEntries(
-        Array.filter(Record.toEntries<string, unknown>(error), ([name]) => name !== key),
-      );
-
-      candidates.push(missing);
-
-      for (const wrong of [null, false, [], {}, 2, "unknown"])
-        candidates.push({ ...error, [key]: wrong });
-    }
-  }
-
-  for (const candidate of candidates)
-    expect(accepts(decodePublicError, candidate)).toEqual(accepts(server, candidate));
-});
-
-test("browser decoder rejects accessor and boxed required fields", () => {
-  let accessed = false;
-  expect(() =>
-    decodePublicError({
-      ...errors[0],
-      get route() {
-        accessed = true;
-
-        return "/feed";
-      },
-    }),
-  ).toThrow();
-  expect(accessed).toBe(false);
-  expect(() => decodePublicError({ ...errors[0], route: Object("feed") })).toThrow();
-  expect(() => canonicalJson({ number: Number.NaN })).toThrow();
 });

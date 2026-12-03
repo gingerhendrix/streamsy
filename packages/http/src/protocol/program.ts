@@ -4,7 +4,6 @@ import { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import { StreamId } from "@streamsy/core";
 import type { StreamsFault } from "@streamsy/core";
 import * as Responses from "./responses.ts";
-import { securityHeaders } from "./security-headers.ts";
 import { streamPath } from "./stream-path-service.ts";
 import { requestBodyReader } from "./request-body-reader.ts";
 import { discardRequestBody } from "./request-body-discard.ts";
@@ -12,8 +11,8 @@ import * as Create from "./create.ts";
 import * as Append from "./append.ts";
 import { read, checkReadOptions } from "./read-program.ts";
 import { requestUrl } from "./route.ts";
-import { protocolErrorResponse } from "./protocol-error-response.ts";
-import { isProtocolError, type ProtocolError } from "@streamsy/core";
+import { protocolResponse } from "./protocol-response.ts";
+import type { ProtocolError } from "@streamsy/core";
 
 export interface HttpOptions {
   readonly pathPrefix?: string;
@@ -24,11 +23,6 @@ export interface HttpOptions {
 }
 
 const responses = Responses;
-
-const failure = (error: ProtocolError) =>
-  Effect.map(HttpServerRequest.HttpServerRequest, (request) =>
-    protocolErrorResponse(error, { method: request.method }),
-  );
 
 /**
  * The public HTTP program. It is the whole application an Effect host serves.
@@ -147,17 +141,5 @@ export function app(options: HttpOptions = {}) {
       default:
         return responses.methodNotAllowed();
     }
-  }).pipe(
-    Effect.catchIf(isProtocolError, failure),
-    Effect.catchTags({
-      StorageFault: () => Effect.succeed(responses.internalError()),
-      TransportFault: () => Effect.succeed(responses.internalError()),
-    }),
-    Effect.map((response) => {
-      // Raw preserves the legacy Web response's byte and content-type conventions.
-      const result = response instanceof Response ? responses.fromWeb(response) : response;
-
-      return HttpServerResponse.setHeaders(result, securityHeaders);
-    }),
-  );
+  }).pipe(protocolResponse);
 }

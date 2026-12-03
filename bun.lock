@@ -249,7 +249,6 @@
         "@streamsy/core": "workspace:*",
         "@streamsy/http": "workspace:*",
         "@streamsy/projection": "workspace:*",
-        "@streamsy/serve": "workspace:*",
         "@streamsy/storage": "workspace:*",
         "@tanstack/db": "0.15.1",
         "@tanstack/react-db": "^0.5.11",
@@ -806,9 +805,6 @@
     "packages/serve": {
       "name": "@streamsy/serve",
       "version": "0.17.0",
-      "dependencies": {
-        "@streamsy/http": "workspace:^",
-      },
       "devDependencies": {
         "@types/bun": "^1.4.3",
         "effect": "4.2.0",
@@ -930,7 +926,6 @@
         "@streamsy/http": "workspace:*",
         "@streamsy/postgres-cdc": "workspace:*",
         "@streamsy/projection": "workspace:*",
-        "@streamsy/serve": "workspace:*",
         "@streamsy/storage": "workspace:*",
         "@streamsy/sync": "workspace:*",
         "@streamsy/views": "workspace:*",

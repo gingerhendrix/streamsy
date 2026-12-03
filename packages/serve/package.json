@@ -1,7 +1,7 @@
 {
   "name": "@streamsy/serve",
   "version": "0.17.0",
-  "description": "Deprecated. The contract re-exports that remain until it is deleted. Use @streamsy/http.",
+  "description": "Deprecated and empty. Use @streamsy/http.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -20,22 +20,14 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
-    },
-    "./contract": {
-      "types": "./dist/contract.d.ts",
-      "import": "./dist/contract.js",
-      "default": "./dist/contract.js"
     }
   },
   "publishConfig": {
     "access": "public"
   },
   "scripts": {
-    "build": "tsdown src/index.ts src/contract.ts --format esm --dts --out-dir dist --clean --deps.never-bundle effect --deps.never-bundle @streamsy/http",
+    "build": "tsdown src/index.ts --format esm --dts --out-dir dist --clean",
     "typecheck": "tsc --noEmit"
-  },
-  "dependencies": {
-    "@streamsy/http": "workspace:^"
   },
   "devDependencies": {
     "@types/bun": "^1.4.3",

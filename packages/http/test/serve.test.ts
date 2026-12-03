@@ -6,7 +6,6 @@ import { expect, test } from "vitest";
 import { Context, Effect, Layer, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { Http } from "../src/index.ts";
-import * as Contract from "../src/canonical.ts";
 
 class stream extends Streamsy.json<stream>()("serve/serve.test/stream", "events/:seat", {
   params: { seat: Schema.String },
@@ -45,7 +44,7 @@ function app() {
       Http.mount(rows, "/state/:seat"),
       Http.get(
         "/me",
-        Effect.flatMap(Seat, (p) => Http.stream(stream.at(p))),
+        Effect.flatMap(Seat, (p) => Http.read(stream.at(p))),
       ).pipe(Layer.provide(auth.layer)),
     ).pipe(HttpRouter.provideRequest(storage)),
     { disableLogger: true },
@@ -66,7 +65,7 @@ test("Serve owns every method beneath the root protocol wildcard", async () => {
     expect(await (await web.handler(new Request("http://host/feed/a"))).json()).toEqual(["one"]);
     const head = await web.handler(new Request("http://host/feed/a", { method: "HEAD" }));
     expect(head.status).toBe(200);
-    expect(head.headers.get(Contract.STREAM_VERSION_HEADER)).toBe("1");
+    expect(head.headers.get("x-streamsy-stream-version")).toBeNull();
     expect(await head.text()).toBe("");
 
     for (const method of ["POST", "PUT", "DELETE", "OPTIONS"]) {
@@ -88,7 +87,7 @@ test("an address handler reads the middleware seat and unauthenticated requests 
     protocolRoutes({ prefix: "/_seed" }),
     Http.get(
       "/me",
-      Effect.flatMap(Seat, (p) => Http.stream(stream.at(p))),
+      Effect.flatMap(Seat, (p) => Http.read(stream.at(p))),
     ),
   ).pipe(Layer.provide(auth.layer), HttpRouter.provideRequest(storage));
 
@@ -113,13 +112,13 @@ test("an address handler reads the middleware seat and unauthenticated requests 
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual(["private-seat-item"]);
-    expect(response.headers.get(Contract.STREAM_CONTRACT_HEADER)).toMatch(/^[0-9a-f]{8}$/);
+    expect(response.headers.get("x-streamsy-stream-contract")).toBeNull();
   } finally {
     await web.dispose();
   }
 });
 
-test("state has collection fingerprint, replay headers and no snapshot reset", async () => {
+test("state reads answer as the protocol routes do and ignore the snapshot reset header", async () => {
   const web = app();
 
   try {
@@ -133,27 +132,24 @@ test("state has collection fingerprint, replay headers and no snapshot reset", a
     const response = await web.handler(new Request("http://host/state/a?offset=-1"));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual([]);
-    expect(response.headers.get(Contract.STATE_VERSION_HEADER)).toBe("1");
+    expect(response.headers.get("x-streamsy-state-version")).toBeNull();
+    expect(response.headers.get("x-streamsy-state-contract")).toBeNull();
     expect(
       (
         await web.handler(
           new Request("http://host/state/a", { headers: { "x-streamsy-state-reset": "snapshot" } }),
         )
       ).status,
-    ).toBe(400);
+    ).toBe(200);
     const invalid = await web.handler(new Request("http://host/state/a?offset=invalid"));
-    expect(invalid.status).toBe(409);
-    expect(await invalid.json()).toMatchObject({
-      _tag: "ResumeRejected",
-      recovery: "replay-from-start",
-    });
+    expect(invalid.status).toBe(400);
     expect((await web.handler(new Request("http://host/state/a?cursor=invalid"))).status).toBe(400);
   } finally {
     await web.dispose();
   }
 });
 
-test("state serves stored controls beside changes and still refuses a snapshot reset", async () => {
+test("state serves stored controls beside changes", async () => {
   const web = app();
 
   const items = [
@@ -175,13 +171,6 @@ test("state serves stored controls beside changes and still refuses a snapshot r
     const response = await web.handler(new Request("http://host/state/b?offset=-1"));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual(items);
-    expect(
-      (
-        await web.handler(
-          new Request("http://host/state/b", { headers: { "x-streamsy-state-reset": "snapshot" } }),
-        )
-      ).status,
-    ).toBe(400);
   } finally {
     await web.dispose();
   }
@@ -291,21 +280,15 @@ test("decoded stream parameters differ from raw protocol ids for encoded segment
   }
 });
 
-test("CORS handles Serve preflight and exposes cursor and contract headers", async () => {
+test("CORS handles mount preflight and exposes the cursor headers", async () => {
   const web = HttpRouter.toWebHandler(
     Layer.mergeAll(
       Http.mount(stream, "/feed/:seat"),
       HttpRouter.cors({
         allowedOrigins: ["https://app.example.com"],
         allowedMethods: ["GET", "HEAD", "OPTIONS"],
-        allowedHeaders: [Contract.STREAM_CONTRACT_HEADER],
-        exposedHeaders: [
-          "stream-next-offset",
-          "stream-cursor",
-          "stream-up-to-date",
-          "etag",
-          Contract.STREAM_CONTRACT_HEADER,
-        ],
+        allowedHeaders: ["if-none-match"],
+        exposedHeaders: ["stream-next-offset", "stream-cursor", "stream-up-to-date", "etag"],
       }),
     ).pipe(HttpRouter.provideRequest(storage)),
     { disableLogger: true },
@@ -318,87 +301,66 @@ test("CORS handles Serve preflight and exposes cursor and contract headers", asy
         headers: {
           origin: "https://app.example.com",
           "access-control-request-method": "GET",
-          "access-control-request-headers": Contract.STREAM_CONTRACT_HEADER,
+          "access-control-request-headers": "if-none-match",
         },
       }),
     );
 
     expect(response.status).toBe(204);
-    expect(response.headers.get("access-control-allow-headers")).toContain(
-      Contract.STREAM_CONTRACT_HEADER,
-    );
+    expect(response.headers.get("access-control-allow-headers")).toContain("if-none-match");
 
     const read = await web.handler(
       new Request("http://host/feed/a", { headers: { origin: "https://app.example.com" } }),
     );
 
     expect(read.headers.get("access-control-expose-headers")).toContain("stream-next-offset");
-    expect(read.headers.get("access-control-expose-headers")).toContain(
-      Contract.STREAM_CONTRACT_HEADER,
-    );
+    expect(read.headers.get("access-control-expose-headers")).toContain("stream-cursor");
   } finally {
     await web.dispose();
   }
 });
 
-test("fingerprints bind addresses, collection keys, and explicit contract revisions", async () => {
-  class changed extends Streamsy.state<changed>()("serve/serve.test/changed", "rows/:seat", {
-    params: { seat: Schema.String },
-    collections: {
-      cards: { schema: Schema.Struct({ id: Schema.String, other: Schema.String }), key: "other" },
-    },
-  }) {}
+test("a resume on an absent or removed stream answers as the protocol routes do", async () => {
+  const web = app();
 
-  const fingerprint = async (
-    route: Layer.Layer<
-      never,
-      never,
-      | HttpRouter.HttpRouter
-      | HttpRouter.Request.From<"Requires", rows | changed>
-      | HttpRouter.Request.From<"Error", Http.ServeError>
-    >,
-    seat: string,
-  ) => {
-    const web = HttpRouter.toWebHandler(
-      route.pipe(
-        HttpRouter.provideRequest(
-          Protocol.bind(protocol, Streamsy.group(changed)).pipe(Layer.provideMerge(storage)),
-        ),
-      ),
-      {
-        disableLogger: true,
-      },
+  try {
+    expect((await web.handler(new Request("http://host/feed/absent?offset=-1"))).status).toBe(404);
+
+    await web.handler(
+      new Request("http://host/events/removed", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: '"one"',
+      }),
     );
 
-    try {
-      return (await web.handler(new Request(`http://host/state/${seat}`))).headers.get(
-        Contract.STATE_CONTRACT_HEADER,
-      );
-    } finally {
-      await web.dispose();
-    }
-  };
+    const first = await web.handler(new Request("http://host/feed/removed?offset=-1"));
+    const offset = first.headers.get("stream-next-offset")!;
+    await first.text();
 
-  const first = await fingerprint(Http.mount(rows, "/state/:seat"), "a");
-  expect(first).toMatch(/^[0-9a-f]{8}$/);
-  expect(await fingerprint(Http.mount(rows, "/state/:seat"), "a")).toBe(first);
-  expect(await fingerprint(Http.mount(rows, "/state/:seat"), "b")).not.toBe(first);
-  expect(await fingerprint(Http.mount(changed, "/state/:seat"), "a")).not.toBe(first);
-  expect(await fingerprint(Http.mount(rows, "/state/:seat", { contract: 2 }), "a")).not.toBe(first);
+    expect(
+      (await web.handler(new Request("http://host/events/removed", { method: "DELETE" }))).status,
+    ).toBe(204);
+
+    for (const seat of ["removed", "absent"]) {
+      const route = await web.handler(new Request(`http://host/events/${seat}?offset=${offset}`));
+      const mounted = await web.handler(new Request(`http://host/feed/${seat}?offset=${offset}`));
+      expect([404, 410]).toContain(mounted.status);
+      expect(mounted.status).toBe(route.status);
+    }
+  } finally {
+    await web.dispose();
+  }
 });
 
-test("handlers compose with app routes and apps can catch Serve errors", async () => {
+test("handlers compose with app routes and a read error answers in the protocol's form", async () => {
   const web = HttpRouter.toWebHandler(
     Layer.mergeAll(
       HttpRouter.add("GET", "/health", HttpServerResponse.text("ok")),
       HttpRouter.add(
         "GET",
         "/custom/:seat",
-        Effect.flatMap(Http.params(stream), (p) => Http.stream(stream.at(p))).pipe(
-          Effect.catchTag("ProtocolVersionUnsupported", () =>
-            Effect.succeed(HttpServerResponse.text("Upgrade required", { status: 426 })),
-          ),
-        ),
+        Effect.flatMap(Http.params(stream), (p) => Http.read(stream.at(p))),
       ),
     ).pipe(HttpRouter.provideRequest(storage)),
     { disableLogger: true },
@@ -409,39 +371,31 @@ test("handlers compose with app routes and apps can catch Serve errors", async (
     expect(
       (
         await web.handler(
-          new Request("http://host/custom/a", {
-            headers: { [Contract.STREAM_VERSION_HEADER]: "2" },
-          }),
+          new Request("http://host/custom/a", { headers: { "x-streamsy-stream-version": "2" } }),
         )
       ).status,
-    ).toBe(426);
+    ).toBe(404);
     const rejected = await web.handler(new Request("http://host/custom/a?offset=invalid"));
-    expect(rejected.status).toBe(409);
-    expect(rejected.headers.get("cache-control")).toBe("no-store");
-    expect(rejected.headers.get(Contract.STREAM_VERSION_HEADER)).toBe("1");
-    expect(await rejected.json()).toEqual({
-      _tag: "ResumeRejected",
-      route: "/custom/:seat",
-      reason: "invalid-offset",
-      recovery: "replay-from-start",
-    });
+    expect(rejected.status).toBe(400);
+    expect(rejected.headers.get("x-streamsy-stream-version")).toBeNull();
+    expect(rejected.headers.get("x-content-type-options")).toBe("nosniff");
   } finally {
     await web.dispose();
   }
 });
 
-test("value handlers retain compute errors and encode failures as typed errors", async () => {
+class ComputeFailed extends Schema.TaggedError<ComputeFailed, { readonly brand: unique symbol }>()(
+  "ComputeFailed",
+  {},
+) {}
+
+test("value handlers retain compute errors and answer an encode failure with 500", async () => {
   const web = HttpRouter.toWebHandler(
     Layer.mergeAll(
       Http.get(
         "/failed",
-        Http.value(
-          Schema.String,
-          Effect.fail(
-            new Http.TransportUnavailable({ route: "/failed", detail: "Custom compute failure" }),
-          ),
-        ).pipe(
-          Effect.catchTag("TransportUnavailable", () =>
+        Http.value(Schema.String, Effect.fail(new ComputeFailed())).pipe(
+          Effect.catchTag("ComputeFailed", () =>
             Effect.succeed(HttpServerResponse.empty({ status: 502 })),
           ),
         ),
@@ -456,23 +410,15 @@ test("value handlers retain compute errors and encode failures as typed errors",
     expect((await web.handler(new Request("http://host/failed"))).status).toBe(502);
     const invalid = await web.handler(new Request("http://host/invalid"));
     expect(invalid.status).toBe(500);
-    expect(await invalid.json()).toEqual({
-      _tag: "WireEncodeFailed",
-      route: "/invalid",
-      detail: "Value cannot be encoded",
-    });
+    expect(invalid.headers.get("cache-control")).toBe("no-store");
 
-    const changed = await web.handler(
-      new Request("http://host/value", { headers: { [Contract.VALUE_CONTRACT_HEADER]: "old" } }),
+    const ignored = await web.handler(
+      new Request("http://host/value", { headers: { "x-streamsy-value-contract": "old" } }),
     );
 
-    expect(changed.status).toBe(409);
-    expect(changed.headers.get(Contract.VALUE_CONTRACT_HEADER)).toMatch(/^[0-9a-f]{8}$/);
-    expect(await changed.json()).toEqual({
-      _tag: "ContractChanged",
-      route: "/value",
-      recovery: "refetch",
-    });
+    expect(ignored.status).toBe(200);
+    expect(ignored.headers.get("x-streamsy-value-contract")).toBeNull();
+    expect(await ignored.text()).toBe('"ok"');
   } finally {
     await web.dispose();
   }

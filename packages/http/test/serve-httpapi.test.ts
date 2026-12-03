@@ -1,12 +1,11 @@
 /* oxlint-disable effecttsgo/async-function -- These tests own the Web request boundary. */
 import { expect, test } from "vitest";
-import { Effect, Layer, Schema } from "effect";
-import { HttpRouter, HttpServerRespondable, Etag } from "effect/http";
+import { Layer, Schema } from "effect";
+import { HttpRouter, Etag } from "effect/http";
 import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import { BunServices, BunHttpPlatform } from "@effect/platform-bun";
 import { Streamsy, MemoryStorage } from "@streamsy/core";
 import { Http } from "../src/index.ts";
-import * as Contract from "../src/canonical.ts";
 
 class Events extends Streamsy.json<Events>()("serve/httpapi/Events", "events/:seat", {
   params: { seat: Schema.String },
@@ -15,28 +14,15 @@ class Events extends Streamsy.json<Events>()("serve/httpapi/Events", "events/:se
 
 class Api extends HttpApi.make("ServeApi").add(
   HttpApiGroup.make("feed").add(
-    HttpApiEndpoint.get("declared", "/declared/:seat", {
-      params: { seat: Schema.String },
-      error: [
-        Http.ProtocolVersionUnsupported,
-        Http.ResumeRejected,
-        Http.TransportUnavailable,
-        Http.WireEncodeFailed,
-      ],
-    }),
-    HttpApiEndpoint.get("respondable", "/respondable/:seat", { params: { seat: Schema.String } }),
+    HttpApiEndpoint.get("declared", "/declared/:seat", { params: { seat: Schema.String } }),
   ),
 ) {}
 
 const Feed = HttpApiBuilder.group(Api, "feed", (handlers) =>
-  handlers
-    .handleRaw("declared", ({ params }) => Http.stream(Events.at(params)))
-    .handleRaw("respondable", ({ params }) =>
-      Http.stream(Events.at(params)).pipe(Effect.catch(HttpServerRespondable.toResponse)),
-    ),
+  handlers.handleRaw("declared", ({ params }) => Http.read(Events.at(params))),
 );
 
-test("handleRaw serves stream responses; declared errors use HttpApi encoding", async () => {
+test("handleRaw serves stream responses, and read errors answer in the protocol's form", async () => {
   const web = HttpRouter.toWebHandler(
     Layer.mergeAll(
       HttpApiBuilder.layer(Api),
@@ -65,31 +51,10 @@ test("handleRaw serves stream responses; declared errors use HttpApi encoding", 
     const read = await web.handler(new Request("http://host/declared/a?offset=-1"));
     expect(read.status).toBe(200);
     expect(await read.json()).toEqual(["one"]);
-    expect(read.headers.get(Contract.STREAM_VERSION_HEADER)).toBe("1");
+    expect(read.headers.get("x-streamsy-stream-version")).toBeNull();
 
-    for (const path of ["declared", "respondable"]) {
-      const response = await web.handler(
-        new Request(`http://host/${path}/a`, {
-          headers: { [Contract.STREAM_VERSION_HEADER]: "2" },
-        }),
-      );
-
-      expect(response.status).toBe(409);
-      expect(await response.json()).toEqual({
-        _tag: "ProtocolVersionUnsupported",
-        route: `/${path}/:seat`,
-        supported: 1,
-        received: "2",
-        recovery: "replay-from-start",
-      });
-      // HttpApi encodes declared errors itself. Adapt to a response to retain Serve headers.
-      expect(response.headers.get(Contract.STREAM_VERSION_HEADER)).toBe(
-        path === "respondable" ? "1" : null,
-      );
-      expect(response.headers.get("cache-control")).toBe(
-        path === "respondable" ? "no-store" : null,
-      );
-    }
+    const invalid = await web.handler(new Request("http://host/declared/a?offset=invalid"));
+    expect(invalid.status).toBe(400);
   } finally {
     await web.dispose();
   }

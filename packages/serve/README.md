@@ -1,12 +1,12 @@
 # @streamsy/serve
 
-Deprecated. The routes, the server runner and the Bun, Node and Deno listeners moved to [`@streamsy/http`](https://www.npmjs.com/package/@streamsy/http). `Http.mount` is now `Http.mount`, `Http.get` is `Http.get`, `Http.serve` is `Http.serve` and `Http.teardown` is `Http.teardown`.
+Deprecated, and empty. The routes, the server runner and the Bun, Node and Deno listeners moved to [`@streamsy/http`](https://www.npmjs.com/package/@streamsy/http), on its `Http` namespace: `mount`, `get` (was `route`), `read` (was `stream` and `state`), `params`, `value`, `serve` (was `layer`) and `teardown`.
 
 ```sh
 bun add @streamsy/http @streamsy/core effect
 ```
 
-This package keeps only the contract re-exports, `@streamsy/serve/contract` and `PublicErrorSchema`, until the contract is deleted.
+The contract protocol, `@streamsy/serve/contract` and `PublicErrorSchema` are deleted. To tell clients that a route's meaning changed, put a version in its URL.
 
 ## License
 
