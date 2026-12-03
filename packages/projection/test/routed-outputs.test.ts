@@ -57,7 +57,7 @@ const declaration = (
     ...definition,
     cleanup,
     generation,
-    retry: { schedule: Schedule.spaced("1 second") },
+    bindingRetry: { schedule: Schedule.spaced("1 second") },
     process: (batch, _unit, { outputs: { out } }) =>
       Effect.gen(function* () {
         const { wire } = yield* Output;

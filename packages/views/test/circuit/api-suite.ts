@@ -530,7 +530,7 @@ export function registerApi(fixture: Fixture) {
 
           const bad = View.circuit({
             ...definition,
-            retry,
+            bindingRetry: retry,
             maxAffectedKeys: fault === "fan-out" ? 1 : undefined,
             views: (params) => ({
               row:

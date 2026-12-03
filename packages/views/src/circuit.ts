@@ -176,7 +176,7 @@ type Common<
   readonly generation?: number;
   /** The param codecs. Omit them, or pass `{}`, for a circuit without params. */
   readonly params?: C;
-  readonly retry?: CircuitDeclaration<C, V, O, HE, HR>["retry"];
+  readonly bindingRetry?: CircuitDeclaration<C, V, O, HE, HR>["bindingRetry"];
   /**
    * Publish reflected input offsets as frontier rows. `true` appends them to each fixed State
    * output with a frontier collection; a frontier stream gets them as part of the unit.

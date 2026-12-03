@@ -18,7 +18,7 @@ const common = {
   id: "typed-hook",
   params: { id: Schema.FiniteFromString },
   inputs: { source: Source },
-  retry: {
+  bindingRetry: {
     onExhausted: (unit: Unit<{ readonly id: number }>) =>
       Effect.flatMap(FailureSink, (sink) => sink.record(unit)),
   },
@@ -61,7 +61,7 @@ const mapAccumBatch = Projection.mapAccumBatch({
 
 export const hooks = Array.map(
   [process, fold, emit, mapAccum, mapAccumBatch],
-  (declaration) => declaration.retry,
+  (declaration) => declaration.bindingRetry,
 );
 
 // Hook services reach both hosts and are independent of handler and write path requirements.
@@ -81,7 +81,7 @@ void noHookService;
 // Even a service that transaction: true supplies to the handler stays required by the hook.
 const sqlHook = Projection.process({
   ...common,
-  retry: { onExhausted: () => Effect.asVoid(SqlClient.SqlClient) },
+  bindingRetry: { onExhausted: () => Effect.asVoid(SqlClient.SqlClient) },
   transaction: true,
   process: () => Effect.asVoid(SqlClient.SqlClient),
 });

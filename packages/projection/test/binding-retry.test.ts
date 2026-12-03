@@ -46,6 +46,22 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
     }),
   );
 
+  it.effect("a declaration rejects the 0.17 retry field from an unchecked caller", () =>
+    Effect.sync(() => {
+      const definition = {
+        id: "legacy-binding-retry",
+        inputs: { source: Source },
+        retry: { maxAttempts: 1 },
+        process: () => Effect.void,
+      };
+
+      // @ts-expect-error retry was renamed to bindingRetry
+      expect(() => Projection.process(definition)).toThrow(
+        "Projection legacy-binding-retry: retry was renamed to bindingRetry.",
+      );
+    }),
+  );
+
   for (const alarm of [false, true]) {
     for (const durable of [false, true]) {
       it.effect(
@@ -62,7 +78,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
               id,
               params: { id: Schema.String },
               inputs: { source: Source },
-              retry: {
+              bindingRetry: {
                 schedule: Schedule.exponential("5 seconds"),
                 maxAttempts: 3,
                 onExhausted: (unit, failure) =>
@@ -175,7 +191,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
             id: `restart-binding-policy-${alarm}`,
             params: { id: Schema.String },
             inputs: { source: Source },
-            retry: {
+            bindingRetry: {
               schedule: Schedule.spaced("7 seconds").pipe(
                 Schedule.modifyDelay(({ duration }) =>
                   Effect.sync(() => {
@@ -236,7 +252,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
             id: `hook-${fault}-${alarm}`,
             params: { id: Schema.FiniteFromString },
             inputs: { source: NumericSource },
-            retry: {
+            bindingRetry: {
               maxAttempts: 1,
               onExhausted: (unit) =>
                 Effect.suspend(() => {
@@ -354,7 +370,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
           id: `finite-binding-policy-${alarm}`,
           params: { id: Schema.String },
           inputs: { source: Source },
-          retry: {
+          bindingRetry: {
             schedule: Schedule.recurs(1).pipe(Schedule.addDelay(() => Effect.succeed("2 seconds"))),
             onExhausted: () =>
               Effect.sync(() => {
@@ -397,7 +413,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         id: "direct-attempt",
         params: { id: Schema.String },
         inputs: { source: Source },
-        retry: { maxAttempts: 1, onExhausted: () => Effect.die("direct runs must not exhaust") },
+        bindingRetry: { maxAttempts: 1, onExhausted: () => Effect.die("direct runs must not exhaust") },
         process: (_, __, context) =>
           Effect.sync(() => {
             attempts.push(context.attempt);

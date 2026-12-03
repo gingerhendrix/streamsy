@@ -92,7 +92,7 @@ const retry = View.circuit({
   params: { shop: Schema.String },
   output: Projection.perGeneration(Results, "generation"),
   views,
-  retry: { maxAttempts: 3, onExhausted: () => Effect.fail("reported") },
+  bindingRetry: { maxAttempts: 3, onExhausted: () => Effect.fail("reported") },
 });
 
 Projection.attach(retry, { durable: true });
