@@ -10,7 +10,7 @@ packages:
 
 The watchdog is named `streamsy/postgres-cdc/<key>`. While the start flag is set, it is due one `alarmEvery` after its last check. `status.alarmAt` is now the watchdog's next deadline, and is `null` when no scheduler runs `wakeup`.
 
-`CdcHost.layer(options)` and `CdcHost.wakeup` are new, for a `StreamsyObject`. `CdcHost.layer` takes the options of `make` without `storageLayer`, and builds the connector over the output storage and slot record in its context. It resumes when the flag is set, and closes the connector with its scope. `CdcHost.Host` is also the service key of the host.
+`CdcHost.layer(options)` and `CdcHost.wakeup` are new, for a `StreamsyObject`. `CdcHost.layer` takes the options of `make` without `storageLayer`, and builds the connector over the output storage and slot record in its context. It resumes when the flag is set, and closes the connector with its scope. `CdcHost.Host` is also the service key of the host. See [Run in a Durable Object](https://streamsy.dev/docs/postgres-cdc/durable-object).
 
 | Before                                                      | After                                                                                                                                                                          |
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
