@@ -69,6 +69,11 @@ export class PlanCheckFailed extends Schema.TaggedError<
   override get message(): string {
     return Arr.join(Arr.map(this.issues, formatPlanIssue), "\n");
   }
+
+  /** A declaration mistake needs a code change. */
+  get isRetryable(): boolean {
+    return false;
+  }
 }
 
 /** Throw one declaration mistake, at module load, as `PlanCheckFailed`. */

@@ -34,6 +34,8 @@ export class ViewDataFault extends Schema.TaggedError<
   key: Schema.NullOr(rowKeySchema),
   reason: ViewDataReason,
 }) {
+  // `isRetryable` is the property to read. Projection stops an attached binding only through
+  // the symbol until it reads `isRetryable` as well.
   readonly [NonRetryable] = true;
 
   /** The reason, as the JavaScript error cause. */
@@ -41,6 +43,11 @@ export class ViewDataFault extends Schema.TaggedError<
 
   override get message(): string {
     return `${formatViewLocation(this)} ${this.operator} at key ${JSON.stringify(this.key)}: ${this.reason.message}`;
+  }
+
+  /** A retry fails the same way. */
+  get isRetryable(): boolean {
+    return false;
   }
 }
 

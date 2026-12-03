@@ -8,9 +8,16 @@ export class ViewClosed extends Schema.TaggedError<ViewClosed, { readonly brand:
     id: Schema.String,
   },
 ) {
+  // `isRetryable` is the property to read. Projection stops an attached binding only through
+  // the symbol until it reads `isRetryable` as well.
   readonly [NonRetryable] = true;
 
   override get message(): string {
     return `Local Views circuit ${this.id} is closed`;
+  }
+
+  /** A retry fails the same way. */
+  get isRetryable(): boolean {
+    return false;
   }
 }

@@ -272,10 +272,17 @@ export class ViewPlanChanged extends Schema.TaggedError<
   stored: Schema.String,
   requested: Schema.String,
 }) {
+  // `isRetryable` is the property to read. Projection stops an attached binding only through
+  // the symbol until it reads `isRetryable` as well.
   readonly [NonRetryable] = true;
 
   override get message(): string {
     return `View circuit ${this.id} generation ${this.generation} has a stored plan ${this.stored}, and this deploy declares ${this.requested}. Raise generation to rebuild.`;
+  }
+
+  /** A retry fails the same way. */
+  get isRetryable(): boolean {
+    return false;
   }
 }
 
