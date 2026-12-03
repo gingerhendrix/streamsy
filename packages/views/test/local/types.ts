@@ -7,6 +7,8 @@ import {
   type LocalHost,
   type LocalInputChange,
   type LocalOutputChange,
+  type LocalParameterExpressions,
+  type LocalParamValues,
   type LocalSeedRow,
   type ViewDataFault,
   type ViewFault,
@@ -59,7 +61,7 @@ export type LocalTypeChecks = [
 ];
 
 export function check(host: LocalHost, circuit: Circuit) {
-  // @ts-expect-error decoded numeric parameter required
+  // @ts-expect-error the parameter takes the schema Type, a number
   void declaration.open(host, { shop: "typed", minimum: "2" }, { seed: [] });
 
   // @ts-expect-error only declared views appear in rows
@@ -140,4 +142,43 @@ export function checkChanges(host: LocalHost) {
 export type LocalChangeChecks = [
   Assert<Same<LocalSeedRow, Extract<LocalInputChange, { readonly kind: "upsert" }>>>,
   Assert<Same<ReturnType<typeof View.remove>, LocalInputChange>>,
+];
+
+// Local params accept any schema record, including schemas whose encoded form is not a string.
+const schemaParams = {
+  shop: Schema.String,
+  minimum: Schema.Finite,
+  window: Schema.Struct({ from: Schema.Finite, to: Schema.Finite }),
+};
+
+const schemaDeclaration = View.local({
+  id: "local-types-schema-params",
+  params: schemaParams,
+  views: ({ minimum }) => ({ orders: orders.where((row) => row.total.gt(minimum)) }),
+});
+
+export function checkSchemaParams(host: LocalHost) {
+  void schemaDeclaration.open(
+    host,
+    { shop: "s", minimum: 1, window: { from: 0, to: 1 } },
+    { seed: [] },
+  );
+
+  const window = { from: 0, to: 1 };
+  // @ts-expect-error the parameter takes the schema Type
+  void schemaDeclaration.open(host, { shop: "s", minimum: "1", window }, { seed: [] });
+}
+
+export type LocalParamChecks = [
+  Assert<
+    Same<
+      LocalParamValues<typeof schemaParams>,
+      {
+        readonly shop: string;
+        readonly minimum: number;
+        readonly window: { readonly from: number; readonly to: number };
+      }
+    >
+  >,
+  Assert<Same<keyof LocalParameterExpressions<typeof schemaParams>, "shop" | "minimum" | "window">>,
 ];

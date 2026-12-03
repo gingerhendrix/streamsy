@@ -468,3 +468,21 @@ it.live("applies changes built with View.upsert and View.remove", () =>
     }),
   ),
 );
+
+it.live("takes params typed by any schema and never decodes them", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const host = yield* View.localHost;
+
+      const above = View.local({
+        id: "local-schema-params",
+        // A decode of 1 would fail this check. Local params are never decoded.
+        params: { minimum: Schema.Finite.check(Schema.isGreaterThan(100)) },
+        views: ({ minimum }) => ({ items: items.where((row) => row.total.gt(minimum)) }),
+      });
+
+      const circuit = yield* above.open(host, { minimum: 1 }, { seed: [put("a", 1), put("b", 2)] });
+      expect(circuit.rows()).toEqual({ items: [put("b", 2).value] });
+    }),
+  ),
+);

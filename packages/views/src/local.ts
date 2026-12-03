@@ -1,6 +1,6 @@
 import type { DurableState } from "@streamsy/core";
-import type { StreamRoute } from "@streamsy/core/protocol";
 import { Array, Effect, Record } from "effect";
+import type { LocalParams, LocalParamValues } from "./circuit.ts";
 import type { JsonObject, RowKey } from "./ir/contracts.ts";
 import { withLocalDraft, type LocalHost } from "./local-host.ts";
 import { compileSeedFilter } from "./local-seed.ts";
@@ -80,8 +80,13 @@ export function remove<S extends LocalState>(
   return { state: state.key, collection, kind: "delete", key: String(key) };
 }
 
-type LocalOptions<C extends StreamRoute.ParamCodecs, V extends Views> = {
+type LocalOptions<C extends LocalParams, V extends Views> = {
   readonly id: string;
+  /**
+   * A schema for each param, used only for its `Type`. It types the parameter expressions and the
+   * values passed to `open`. Nothing decodes or encodes the params: `open` takes the values as
+   * they are.
+   */
   readonly params?: C;
   readonly views: ViewDeclarations<C, V>;
 };
@@ -95,12 +100,12 @@ export interface LocalOpenOptions {
  * The arguments of `open` after the host: `options` alone for a definition without params, and
  * `params, options` otherwise.
  */
-export type LocalOpenArgs<C extends StreamRoute.ParamCodecs> = [keyof C] extends [never]
+export type LocalOpenArgs<C extends LocalParams> = [keyof C] extends [never]
   ? [options: LocalOpenOptions]
-  : [params: StreamRoute.Params<C>, options: LocalOpenOptions];
+  : [params: LocalParamValues<C>, options: LocalOpenOptions];
 
 /** A compiled set of views. Open an independent circuit for each set of current rows. */
-export interface LocalDefinition<C extends StreamRoute.ParamCodecs, V extends Views> {
+export interface LocalDefinition<C extends LocalParams, V extends Views> {
   readonly id: string;
   /** A definition without params takes no params argument: `open(host, { seed })`. */
   readonly open: (
@@ -129,17 +134,20 @@ export interface LocalCircuit<V extends Views> {
   readonly close: Effect.Effect<void, LocalFault>;
 }
 
-/** Compile named views for direct, transactional updates in memory. */
+/**
+ * Compile named views for direct, transactional updates in memory. `params` takes any schema
+ * record and nothing decodes it: `open` takes param values of each schema's `Type` as they are.
+ */
 export function local<
-  // oxlint-disable-next-line typescript/no-generated-empty-object-type -- Definitions can omit the parameter codecs.
-  C extends StreamRoute.ParamCodecs = Record<never, never>,
+  // oxlint-disable-next-line typescript/no-generated-empty-object-type -- Definitions can omit the params.
+  C extends LocalParams = Record<never, never>,
   const V extends Views = Views,
 >(definition: LocalOptions<C, V>): LocalDefinition<C, V> {
   return makeLocal(definition, "filtered");
 }
 
 /** Benchmarks and tests can run the same local circuit with seed filtering bypassed. */
-export function makeLocal<C extends StreamRoute.ParamCodecs, const V extends Views>(
+export function makeLocal<C extends LocalParams, const V extends Views>(
   definition: LocalOptions<C, V>,
   seedMode: "filtered" | "unfiltered",
 ): LocalDefinition<C, V> {
@@ -197,7 +205,7 @@ export function makeLocal<C extends StreamRoute.ParamCodecs, const V extends Vie
   const makeCircuit = (
     host: LocalHost,
     namespace: string,
-    parameter: StreamRoute.Params<C> | undefined,
+    parameter: LocalParamValues<C> | undefined,
   ) => {
     const outputs = Record.fromEntries(
       Array.map(names, (name) => [name, new OutputRelation()] as const),
@@ -268,7 +276,7 @@ export function makeLocal<C extends StreamRoute.ParamCodecs, const V extends Vie
   const open: LocalDefinition<C, V>["open"] = (host, ...args) =>
     withLocalDraft(host, (state, callbacks) =>
       Effect.gen(function* () {
-        const [values, { seed }] = paramsAndOptions<StreamRoute.Params<C>>(args);
+        const [values, { seed }] = paramsAndOptions<LocalParamValues<C>>(args);
         const namespace = `${id}#${++state.nextNamespace}`;
 
         const parameter =

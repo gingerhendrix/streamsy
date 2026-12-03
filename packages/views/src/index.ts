@@ -10,6 +10,9 @@ export type {
   CircuitBinding,
   CircuitDeclaration,
   CircuitError,
+  LocalParameterExpressions,
+  LocalParams,
+  LocalParamValues,
   ParameterExpressions,
 } from "./circuit.ts";
 
