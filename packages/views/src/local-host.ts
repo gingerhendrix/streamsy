@@ -4,14 +4,16 @@ import { memoryEnlist } from "./memory/enlist.ts";
 import { Context, Effect, Layer, type Scope } from "effect";
 import type { Backend } from "./backend.ts";
 import type { ViewDataFault } from "./sql/data-fault.ts";
-import type { MemoryEnlistFailure } from "./store.ts";
 import type { SqlEngineFault } from "./sql/engine.ts";
 import { ownerMemoryBackend } from "./owner-backend.ts";
 import { ViewFault } from "./view-fault.ts";
 
 /** A scoped memory host shared by independent local circuits. */
 export interface LocalHost {
-  /** Run on the calling fiber in one draft. Nested transactions on this host join that draft. */
+  /**
+   * Run on the calling fiber in one draft. Nested transactions on this host join that draft, so
+   * local calls inside it commit or roll back together. A local call outside it runs in its own.
+   */
   readonly transaction: <A, E, R>(body: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
 }
 
@@ -66,12 +68,10 @@ export const localHost: Effect.Effect<LocalHost, never, Scope.Scope> = Effect.ac
     }),
 );
 
-const draftFault = (cause: MemoryEnlistFailure) =>
-  new ViewFault({
-    message: "Local Views require the active host transaction on this fiber",
-    cause,
-  });
-
+/**
+ * Run one local call in the host's transaction. A call with no transaction open starts one and
+ * commits it. A call inside `host.transaction` joins that draft.
+ */
 export function withLocalDraft<A>(
   host: LocalHost,
   run: (
@@ -87,27 +87,35 @@ export function withLocalDraft<A>(
 
     if (state === undefined) return yield* new ViewFault({ message: "Local Views host is closed" });
 
-    const callbacks: DraftCallbacks = {};
-    yield* state
-      .enlist({
-        onCommit: () => {
-          if (localHosts.has(host)) callbacks.commit?.();
-        },
-        onRollback: () => callbacks.rollback?.(),
-      })
-      .pipe(Effect.mapError(draftFault));
+    return yield* host.transaction(
+      Effect.gen(function* () {
+        const callbacks: DraftCallbacks = {};
 
-    // Keep the backend mark through output preparation, so a failed call can be
-    // caught in the draft without committing any of the call's writes.
-    return yield* state.backend.atomic(Effect.suspend(() => run(state, callbacks))).pipe(
-      Effect.catchTags({
-        MemoryEnlistFault: (cause) => Effect.fail(draftFault(cause)),
-        SqlEngineFault: ({ cause }) => new ViewFault({ message: "Circuit operator failed", cause }),
-        SqlError: (cause) => new ViewFault({ message: "Cannot update local circuit state", cause }),
+        // The host transaction is open on this fiber, so enlisting cannot fail.
+        yield* state
+          .enlist({
+            onCommit: () => {
+              if (localHosts.has(host)) callbacks.commit?.();
+            },
+            onRollback: () => callbacks.rollback?.(),
+          })
+          .pipe(Effect.orDie);
+
+        // Keep the backend mark through output preparation, so a failed call can be
+        // caught in the draft without committing any of the call's writes.
+        return yield* state.backend.atomic(Effect.suspend(() => run(state, callbacks))).pipe(
+          Effect.catchTags({
+            MemoryEnlistFault: Effect.die,
+            SqlEngineFault: ({ cause }) =>
+              new ViewFault({ message: "Circuit operator failed", cause }),
+            SqlError: (cause) =>
+              new ViewFault({ message: "Cannot update local circuit state", cause }),
+          }),
+          Effect.catchDefect(
+            (cause) => new ViewFault({ message: "Cannot update local circuit", cause }),
+          ),
+        );
       }),
-      Effect.catchDefect(
-        (cause) => new ViewFault({ message: "Cannot update local circuit", cause }),
-      ),
     );
   }).pipe(Effect.uninterruptible);
 }

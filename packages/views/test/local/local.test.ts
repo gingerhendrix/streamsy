@@ -1,6 +1,6 @@
 import { Streamsy } from "@streamsy/core";
 import { expect, it } from "@effect/vitest";
-import { Effect, Result, Schema } from "effect";
+import { Effect, Exit, Result, Schema } from "effect";
 import { View, ViewDataFault, ViewFault, type LocalInputChange } from "../../src/index.ts";
 import { localHosts } from "../../src/local-host.ts";
 import { memoryStateOf } from "../../src/memory/backend.ts";
@@ -80,28 +80,85 @@ it.live("returns keyed seed and apply deltas and reads committed rows in key ord
   ),
 );
 
-it.live("requires the host draft even for empty inputs and rejects other owners", () =>
+it.live("commits a call made outside a host transaction in its own draft", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const host = yield* View.localHost;
+      const circuit = yield* all.open(host, { seed: [put("a", 1)] });
+      expect(circuit.rows()).toEqual({ items: [put("a", 1).value] });
+
+      yield* circuit.apply([put("b", 2), remove("a")]);
+      expect(circuit.rows()).toEqual({ items: [put("b", 2).value] });
+
+      expect(yield* circuit.apply([])).toEqual([]);
+
+      yield* circuit.close;
+      expect(circuit.rows()).toEqual({ items: [] });
+      expect(memoryStateOf(localHosts.get(host)!.backend)?.size).toBe(0);
+    }),
+  ),
+);
+
+it.live("rolls back a call that joins an outer transaction that fails", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const host = yield* View.localHost;
+      const circuit = yield* all.open(host, { seed: [put("a", 1)] });
+
+      const failure = yield* host
+        .transaction(
+          Effect.gen(function* () {
+            yield* circuit.apply([put("b", 2)]);
+            yield* host.transaction(circuit.apply([put("c", 3)]));
+            expect(circuit.rows()).toEqual({ items: [put("a", 1).value] });
+
+            return yield* Effect.fail("boom" as const);
+          }),
+        )
+        .pipe(Effect.flip);
+
+      expect(failure).toBe("boom");
+      expect(circuit.rows()).toEqual({ items: [put("a", 1).value] });
+
+      // The rolled-back rows are gone from the circuit state as well as from its outputs.
+      expect(yield* circuit.apply([put("b", 4)])).toEqual([
+        { view: "items", kind: "upsert", key: "b", value: put("b", 4).value },
+      ]);
+    }),
+  ),
+);
+
+it.live("commits two circuits opened in one outer transaction together", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const host = yield* View.localHost;
+
+      const [first, second] = yield* host.transaction(
+        Effect.gen(function* () {
+          const a = yield* all.open(host, { seed: [put("a", 1)] });
+          const b = yield* all.open(host, { seed: [put("b", 2)] });
+          yield* a.apply([put("c", 3)]);
+          expect(a.rows()).toEqual({ items: [] });
+          expect(b.rows()).toEqual({ items: [] });
+
+          return [a, b] as const;
+        }),
+      );
+
+      expect(first.rows()).toEqual({ items: [put("a", 1).value, put("c", 3).value] });
+      expect(second.rows()).toEqual({ items: [put("b", 2).value] });
+    }),
+  ),
+);
+
+it.live("dies when a call runs inside another host's transaction", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const host = yield* View.localHost;
       const other = yield* View.localHost;
-      const open = all.open(host, { seed: [] });
-      const circuit = yield* host.transaction(open);
+      const exit = yield* Effect.exit(other.transaction(all.open(host, { seed: [] })));
 
-      const actions: readonly Effect.Effect<unknown, ViewFault | ViewDataFault>[] = [
-        open,
-        circuit.apply([]),
-        circuit.close,
-        other.transaction(open),
-      ];
-
-      for (const action of actions) {
-        const result = yield* Effect.result(action);
-        expect(Result.isFailure(result) && result.failure).toMatchObject({
-          _tag: "ViewFault",
-          cause: { _tag: "MemoryEnlistFault" },
-        });
-      }
+      expect(Exit.hasDies(exit)).toBe(true);
     }),
   ),
 );
