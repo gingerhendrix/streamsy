@@ -5,6 +5,7 @@ import {
   Projection,
   ProjectionWakeup,
   StateTable,
+  type InputOffset,
   type ProjectionFault,
 } from "@streamsy/projection";
 
@@ -58,7 +59,7 @@ export type Checks = [
   Assert<
     Same<
       Effect.Success<typeof get>,
-      { offset: string; value: { readonly id: string; readonly count: number } | undefined }
+      { offset: InputOffset; value: { readonly id: string; readonly count: number } | undefined }
     >
   >,
   Assert<

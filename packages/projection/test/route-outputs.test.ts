@@ -1,7 +1,7 @@
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Array, Cause, Effect, Exit, Schema, Stream } from "effect";
-import { DurableState, Offset, Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import { DurableState, Offset, Streamsy } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
 import { layerSqlite } from "./support/sqlite.ts";
 import { memoryHost } from "./support/memory-host.ts";
@@ -142,7 +142,7 @@ layer(Families.withFamilies(memoryHost(), Input, Board))((it) => {
       expect(Cause.pretty(Exit.isFailure(exit) ? exit.cause : Cause.empty)).toContain(
         "invalid row change for output board",
       );
-      expect((yield* Projection.saved(projection)).offsets.input).toBe(ZERO_OFFSET);
+      expect((yield* Projection.saved(projection)).offsets.input).toBe("-1");
     }),
   );
 });

@@ -2,7 +2,7 @@ import { layer } from "@effect/vitest";
 import * as FamilyFixture from "./support/families.ts";
 import { expect } from "vitest";
 import { Array, Cause, Deferred, Effect, Exit, Fiber, Option, Schema, Stream } from "effect";
-import { StorageFault, ZERO_OFFSET, type StreamsFault } from "@streamsy/core";
+import { Offset, StorageFault, ZERO_OFFSET, type StreamsFault } from "@streamsy/core";
 import { Streams, StreamsReader, type Reader } from "@streamsy/core/protocol";
 import { SqlClient } from "effect/sql";
 import { CheckpointStore, Projection, ProjectionFault } from "@streamsy/projection";
@@ -263,7 +263,7 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
       // The kernel forgot the binding, so a checkpoint read gives the initial state.
       const read = yield* Projection.saved(sum);
       expect(read.state).toBe(0);
-      expect(read.offsets).toEqual({ input: ZERO_OFFSET });
+      expect(read.offsets).toEqual({ input: "-1" });
     }),
   );
 });
@@ -320,6 +320,37 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
 });
 
 layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
+  it.effect("a 0.17 record at the zero offset loads unchanged and resumes after it", () =>
+    Effect.gen(function* () {
+      yield* initialize;
+      const before = yield* Projection.run(sum);
+      const sql = yield* SqlClient.SqlClient;
+      const key = recordKey(Projection.key(sum));
+
+      const rows = yield* sql<{
+        readonly value: string;
+      }>`SELECT owner_value AS value FROM streamsy_owner_records WHERE owner_key = ${key}`;
+
+      const stored = Option.getOrThrow(Option.fromUndefinedOr(rows[0])).value;
+
+      // 0.17 started an input at the zero offset, not "-1". Write the record it saved then.
+      const legacy = stored
+        .replace(/"input":"\d{16}_\d{16}"/, `"input":"${ZERO_OFFSET}"`)
+        .replace(/"state":"3"/, '"state":"0"');
+
+      expect(legacy).toContain(`"input":"${ZERO_OFFSET}"`);
+      expect(legacy).toContain('"state":"0"');
+      yield* sql`UPDATE streamsy_owner_records SET owner_value = ${legacy} WHERE owner_key = ${key}`;
+
+      expect(yield* Projection.saved(sum)).toEqual({ state: 0, offsets: { input: ZERO_OFFSET } });
+      const resumed = yield* Projection.run(sum);
+      expect(resumed.state).toBe(3);
+      expect(resumed.offsets).toEqual(before.offsets);
+    }),
+  );
+});
+
+layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
   it.effect("invalid stored record stops", () =>
     Effect.gen(function* () {
       yield* initialize;
@@ -332,7 +363,7 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
       }>`SELECT owner_value AS value FROM streamsy_owner_records WHERE owner_key = ${key}`;
 
       const stored = Option.getOrThrow(Option.fromUndefinedOr(rows[0])).value;
-      const bad = stored.replace(/"input":"\d{16}_\d{16}"/, '"input":"not-an-offset"');
+      const bad = stored.replace(/"input":"\d{16}_\d{16}"/, '"input":"now"');
       expect(bad).not.toBe(stored);
 
       for (const value of ["{not json", '{"version":1,"record":{}}', bad]) {
@@ -390,6 +421,11 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
   it.effect("nonadvancing read is rejected without a commit", () =>
     Effect.gen(function* () {
       yield* initialize;
+      yield* Projection.run(positives);
+      const before = (yield* inspect).loaded;
+      // A read from "-1" has no earlier offset to check, so start from a saved offset.
+      const from = Offset.make((yield* Projection.saved(positives)).offsets.input);
+      yield* Streams.append(input, [4]);
 
       const failed = fault(
         yield* failure(
@@ -398,7 +434,7 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
             (reader) => (id, options) =>
               reader
                 .read(id, options)
-                .pipe(Effect.map((result) => ({ ...result, nextOffset: ZERO_OFFSET }))),
+                .pipe(Effect.map((result) => ({ ...result, nextOffset: from }))),
           ),
         ),
       );
@@ -406,7 +442,7 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
       expect(failed.phase).toBe("read");
       expect(failed.reason._tag).toBe("InvalidSource");
       expect(failed.input).toBe("input");
-      expect(Option.isNone((yield* inspect).loaded.record)).toBe(true);
+      expect((yield* inspect).loaded).toEqual(before);
     }),
   );
 });

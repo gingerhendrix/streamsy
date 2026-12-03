@@ -1,7 +1,7 @@
 import { BunServices } from "@effect/platform-bun";
 import { restore } from "../src/checkpoint-store.ts";
 import * as FamilyFixture from "./support/families.ts";
-import { Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import { Streamsy } from "@streamsy/core";
 import { expect, layer } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Option, Path, Schema } from "effect";
 import { SqlClient } from "effect/sql";
@@ -136,7 +136,7 @@ for (const [name, host] of hosts) {
         ).toEqual(Option.none());
         expect(yield* Projection.saved(total)).toEqual({
           state: 0,
-          offsets: { input: ZERO_OFFSET },
+          offsets: { input: "-1" },
         });
         yield* Projection.forget(total);
         yield* Projection.forget({ ...total, id: "never-ran" });

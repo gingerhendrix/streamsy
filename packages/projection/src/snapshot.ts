@@ -7,9 +7,13 @@ import type { BoundState } from "./state.ts";
 import { decodeState } from "./state.ts";
 import type { WritePath } from "./write/model.ts";
 import { loader } from "./write/path.ts";
+import type { InputOffset } from "./stored-offset.ts";
 
-/** The accepted offset of each input, keyed by input name. The next pass reads after these. */
-export type Offsets<Inputs extends InputMap> = { readonly [K in keyof Inputs]: string };
+/**
+ * The accepted offset of each input, keyed by input name. The next pass reads after these.
+ * An input that the binding has not read yet is at `"-1"`, the protocol's read start.
+ */
+export type Offsets<Inputs extends InputMap> = { readonly [K in keyof Inputs]: InputOffset };
 
 /** The state and the offsets it is at. `state` is `undefined` when the declaration has no `state:`. */
 export interface Snapshot<S, Inputs extends InputMap> {
@@ -19,7 +23,7 @@ export interface Snapshot<S, Inputs extends InputMap> {
 
 /** Internal: the offsets of a record, typed by the declared inputs. */
 export const offsetsOf = <Inputs extends InputMap>(record: {
-  readonly inputs: Record<string, string>;
+  readonly inputs: Record<string, InputOffset>;
 }): Offsets<Inputs> =>
   // SAFETY: a restored or advanced record has one offset for every declared input.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: Restoration supplies one offset per declared input; TS cannot infer the mapped keys from a string record.

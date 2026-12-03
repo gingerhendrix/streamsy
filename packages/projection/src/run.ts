@@ -14,7 +14,7 @@ import {
   type Slice,
   type Slices,
 } from "./batch.ts";
-import { advance, rangesOf, restore } from "./checkpoint-store.ts";
+import { adoptedStarts, advance, rangesOf, restore } from "./checkpoint-store.ts";
 import { HandlerFailed, type Pending } from "./write/model.ts";
 import {
   withState as settled,
@@ -34,7 +34,8 @@ import {
   type Snapshot,
   type StateValue,
 } from "./snapshot.ts";
-import { unitOf, type Unit } from "./unit.ts";
+import { unitOf, type Range, type Unit } from "./unit.ts";
+import { START } from "./stored-offset.ts";
 import { boundOutputs } from "./outputs.ts";
 import { GenerationOutputs } from "./per-generation.ts";
 
@@ -125,6 +126,8 @@ const step = Effect.fn("Projection.pass")(function* <
   let count = 0;
   let due = pending?.due;
   let dueOnly = pending !== undefined && due !== undefined && Record.isEmptyRecord(pending.ranges);
+  // Inputs that a first read moved off "-1" with no messages. Saved with the unit, no range.
+  let adopted: Record<string, Range> = {};
 
   if (pending === undefined && before.record.wakeAt !== undefined) {
     const now = yield* Clock.currentTimeMillis;
@@ -139,7 +142,7 @@ const step = Effect.fn("Projection.pass")(function* <
     for (const [name, address] of inputEntries(projection.inputs)) {
       const range = pending.ranges[name];
 
-      if (range === undefined) slices[name] = emptySlice(before.record.inputs[name] ?? "");
+      if (range === undefined) slices[name] = emptySlice(before.record.inputs[name] ?? START);
       else {
         const read = yield* reproduce(name, address, range);
         slices[name] = read.slice;
@@ -168,6 +171,7 @@ const step = Effect.fn("Projection.pass")(function* <
     );
 
     const empty = Record.isEmptyRecord(counts);
+    adopted = adoptedStarts(batch, counts);
 
     if (empty && !terminal && (due === undefined || !allowEmptyDue))
       return {
@@ -189,7 +193,7 @@ const step = Effect.fn("Projection.pass")(function* <
       // SAFETY: every declared key is retained, and an empty slice fits every item codec.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Record.map erases mapped input keys while retaining every slice.
       batch = Record.map(batch, (_slice, name) =>
-        emptySlice(before.record.inputs[name] ?? ""),
+        emptySlice(before.record.inputs[name] ?? START),
       ) as Slices<Inputs>;
     }
   }
@@ -199,7 +203,9 @@ const step = Effect.fn("Projection.pass")(function* <
     (slice) => slice.gone === true,
   );
 
-  const ranges = pending?.ranges ?? (dueOnly ? {} : rangesOf(batch));
+  const ranges =
+    pending?.ranges ??
+    (dueOnly ? {} : Record.filter(rangesOf(batch), (_range, name) => !Record.has(adopted, name)));
 
   const unit = unitOf(projection.id, projection.generation, projection.params, ranges, due);
 
@@ -214,7 +220,7 @@ const step = Effect.fn("Projection.pass")(function* <
 
   const next = {
     ...record,
-    inputs: advance(record.inputs, ranges),
+    inputs: advance(advance(record.inputs, adopted), ranges),
     closed,
   };
 

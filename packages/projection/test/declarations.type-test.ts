@@ -6,6 +6,7 @@ import {
   CheckpointStore,
   Projection,
   StateTable,
+  type InputOffset,
   type ProjectionFault,
 } from "@streamsy/projection";
 
@@ -163,7 +164,7 @@ export type Checks = [
   Assert<Same<Effect.Services<typeof statefulRun>, Input | Result | CheckpointStore>>,
   Assert<Same<SuccessOf<typeof foldedRead>["state"], typeof Totals.Type>>,
   Assert<Same<keyof SuccessOf<typeof foldedRead>["offsets"], "input" | "other">>,
-  Assert<Same<SuccessOf<typeof foldedRead>["offsets"]["other"], string>>,
+  Assert<Same<SuccessOf<typeof foldedRead>["offsets"]["other"], InputOffset>>,
   Assert<Same<SuccessOf<typeof statefulRead>["state"], number>>,
   Assert<Same<keyof SuccessOf<typeof statefulRead>["offsets"], "input">>,
   Assert<Same<SuccessOf<typeof statelessRead>["state"], undefined>>,

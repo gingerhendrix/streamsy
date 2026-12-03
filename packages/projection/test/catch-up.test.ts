@@ -1,7 +1,7 @@
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Deferred, Effect, Exit, Fiber, Option, Schema } from "effect";
-import { Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import { type Offset, Streamsy, ZERO_OFFSET } from "@streamsy/core";
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
 import { CheckpointStore, Projection } from "@streamsy/projection";
 import { TestClock } from "effect/testing";
@@ -106,7 +106,7 @@ layer(host)((it) => {
         expect((yield* (yield* CheckpointStore).load(bound)).record).toEqual(Option.none());
         expect(yield* Projection.lag(bound, open)).toEqual({
           caughtUp: true,
-          inputs: { source: { committed: ZERO_OFFSET, target: ZERO_OFFSET, behind: false } },
+          inputs: { source: { committed: "-1", target: ZERO_OFFSET, behind: false } },
         });
         expect(yield* (yield* Output).at(params).head().pipe(Effect.flip)).toMatchObject({
           _tag: "StreamNotFound",
@@ -118,7 +118,7 @@ layer(host)((it) => {
         expect((yield* Projection.lag(bound, open)).caughtUp).toBe(true);
         expect(yield* Projection.lag(bound, closed)).toEqual({
           caughtUp: false,
-          inputs: { source: { committed: ZERO_OFFSET, target: ZERO_OFFSET, behind: true } },
+          inputs: { source: { committed: "-1", target: ZERO_OFFSET, behind: true } },
         });
         yield* Projection.pass(bound);
         expect((yield* Projection.lag(bound, closed)).caughtUp).toBe(true);
@@ -167,7 +167,7 @@ layer(host)((it) => {
       expect((yield* output.at(params).head()).offset).not.toBe(ZERO_OFFSET);
       expect(yield* Projection.lag(bound, fixed)).toMatchObject({
         caughtUp: false,
-        inputs: { source: { committed: ZERO_OFFSET, behind: true } },
+        inputs: { source: { committed: "-1", behind: true } },
       });
       expect((yield* Projection.lag(bound, empty)).caughtUp).toBe(false);
 
@@ -252,19 +252,20 @@ layer(host)((it) => {
       const loaded = yield* store.load(key);
       const { identity, inputs, adapters } = Option.getOrThrow(loaded.record);
 
-      const token = yield* store.compareAndSet(key, loaded.token, {
-        identity,
-        inputs: { source: "bad offset" },
-        adapters,
-      });
+      // The record schema decodes offsets, so the store refuses a corrupt one before it is saved.
+      expect(
+        yield* Effect.flip(
+          store.compareAndSet(key, loaded.token, {
+            identity,
+            // SAFETY: a corrupt record. "now" is a read sentinel, not an offset.
+            // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The test passes a value that the record type rejects.
+            inputs: { source: "now" as Offset },
+            adapters,
+          }),
+        ),
+      ).toMatchObject({ phase: "checkpoint", reason: { _tag: "InvalidRecord" } });
 
-      expect(yield* Effect.flip(Projection.lag(bound, fixed))).toMatchObject({
-        phase: "load",
-        reason: { _tag: "InvalidRecord" },
-        input: "source",
-      });
-
-      yield* store.compareAndSet(key, token, { identity, inputs, adapters, ended: true });
+      yield* store.compareAndSet(key, loaded.token, { identity, inputs, adapters, ended: true });
       expect(yield* Effect.flip(Projection.lag(bound, fixed))).toMatchObject({
         phase: "load",
         reason: { _tag: "HistoryUnavailable" },

@@ -1,4 +1,5 @@
 import { Array, Option, Order, Record, Schema } from "effect";
+import { InputOffset } from "./stored-offset.ts";
 
 /** Length-safe encoding of inert string components; no persistence decoding here. */
 export const encodeKey = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
@@ -10,14 +11,14 @@ const terminal = {
   gone: Schema.optionalKey(Schema.Literal(true)),
 };
 
-export const Range = Schema.Struct({ from: Schema.String, nextOffset: Schema.String, ...terminal });
+export const Range = Schema.Struct({ from: InputOffset, nextOffset: InputOffset, ...terminal });
 
 export interface Range extends Schema.Schema.Type<typeof Range> {}
 
 /** A range with the item count a retry must reproduce exactly. */
 export const PinnedRange = Schema.Struct({
-  from: Schema.String,
-  nextOffset: Schema.String,
+  from: InputOffset,
+  nextOffset: InputOffset,
   count: Counter,
   upToDate: Schema.optionalKey(Schema.Boolean),
   ...terminal,

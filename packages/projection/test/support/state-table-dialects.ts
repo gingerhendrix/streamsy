@@ -19,7 +19,7 @@ import {
   Schema,
 } from "effect";
 import { SqlClient } from "effect/sql";
-import { DurableState, MemoryStorage, Streamsy, ZERO_OFFSET, StorageOwner } from "@streamsy/core";
+import { DurableState, MemoryStorage, Streamsy, StorageOwner } from "@streamsy/core";
 import { SqlStorage } from "@streamsy/storage";
 import { BunStorage } from "@streamsy/storage/bun";
 import {
@@ -277,14 +277,14 @@ export const registerStateTableDialects = () => {
               // A memory owner has no tables, so migrate does nothing there.
               yield* StateTable.migrate;
               const table = BoardTable.at({ id: "empty" });
-              expect(yield* table.offset()).toBe(ZERO_OFFSET);
+              expect(yield* table.offset()).toBe("-1");
               expect(yield* table.get("issue", "missing")).toEqual({
-                offset: ZERO_OFFSET,
+                offset: "-1",
                 value: undefined,
               });
               expect((yield* table.getMany("issue", ["missing"])).rows).toEqual(new Map());
               expect(yield* table.list("issue", { limit: 2 })).toEqual({
-                offset: ZERO_OFFSET,
+                offset: "-1",
                 rows: [],
                 next: undefined,
               });
@@ -415,7 +415,7 @@ export const registerStateTableDialects = () => {
 
               yield* StateTable.clear(table);
               expect(yield* database(id)).toEqual({ rows: [], heads: [] });
-              expect(yield* table.offset()).toBe(ZERO_OFFSET);
+              expect(yield* table.offset()).toBe("-1");
               yield* transaction(table.sync());
               expect(yield* database(id)).toEqual(before);
             }),

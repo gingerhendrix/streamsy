@@ -37,7 +37,7 @@ import {
   type ProjectionFaultReason,
 } from "./fault.ts";
 import { inOwnerTransaction, storageFault } from "./storage-fault.ts";
-import { storedOffset } from "./stored-offset.ts";
+import { START, storedOffset, type InputOffset } from "./stored-offset.ts";
 import { Change, message } from "./state-table-message.ts";
 import { decodeRow, encodeRow, storedValues } from "./state-table-rows.ts";
 import { currentStore, ownerStore } from "./state-table-owner.ts";
@@ -46,7 +46,7 @@ import { createTables } from "./state-table-sql.ts";
 import type { Head, Store } from "./state-table-store.ts";
 import { TransactionGenerationOutputs } from "./per-generation.ts";
 
-const empty: Head = { applied_offset: ZERO_OFFSET, epoch: 0, snapshot_open: 0 };
+const empty: Head = { applied_offset: START, epoch: 0, snapshot_open: 0 };
 
 /** The offset that the rows reflect. A table with no head has no rows. */
 const appliedOffset = (store: Store, id: string) =>
@@ -185,12 +185,15 @@ const synchronize = <R>(address: Raw<R>): Effect.Effect<void, ProjectionFault, S
 
     let state = Option.getOrElse(stored, () => empty);
 
-    if (Option.isNone(stored) || compare(state.applied_offset, tail.offset) > 0) {
+    if (
+      Option.isNone(stored) ||
+      (state.applied_offset !== START && compare(state.applied_offset, tail.offset) > 0)
+    ) {
       yield* store.clearRows(address.id);
       state = empty;
     }
 
-    while (compare(state.applied_offset, tail.offset) < 0) {
+    while (state.applied_offset === START || compare(state.applied_offset, tail.offset) < 0) {
       const start = yield* storedOffset(state.applied_offset, {
         phase: "read",
         what: `The applied offset of ${address.id}`,
@@ -211,7 +214,8 @@ const synchronize = <R>(address: Raw<R>): Effect.Effect<void, ProjectionFault, S
       );
 
       // A read that does not advance would loop for ever.
-      if (compare(page.nextOffset, state.applied_offset) <= 0) return yield* unavailable();
+      if (state.applied_offset !== START && compare(page.nextOffset, state.applied_offset) <= 0)
+        return yield* unavailable();
 
       state = {
         ...(yield* apply(
@@ -241,7 +245,8 @@ const applySlice = <R>(
 
     if (
       (Option.isSome(stored) && stored.value.applied_offset === slice.from) ||
-      (Option.isNone(stored) && slice.from === ZERO_OFFSET)
+      // A checkpoint from 0.17 starts at the zero offset instead of "-1".
+      (Option.isNone(stored) && (slice.from === START || slice.from === ZERO_OFFSET))
     ) {
       if (Option.isNone(stored)) yield* store.clearRows(address.id);
 
@@ -287,7 +292,7 @@ export interface Bound<C extends DurableState.Collections, R> {
     collection: K,
     key: string,
   ) => Effect.Effect<
-    { readonly offset: string; readonly value: C[K]["schema"]["Type"] | undefined },
+    { readonly offset: InputOffset; readonly value: C[K]["schema"]["Type"] | undefined },
     Schema.SchemaError | ReadError,
     StorageOwner | C[K]["schema"]["DecodingServices"]
   >;
@@ -296,7 +301,7 @@ export interface Bound<C extends DurableState.Collections, R> {
     collection: K,
     keys: ReadonlyArray<string>,
   ) => Effect.Effect<
-    { readonly offset: string; readonly rows: ReadonlyMap<string, C[K]["schema"]["Type"]> },
+    { readonly offset: InputOffset; readonly rows: ReadonlyMap<string, C[K]["schema"]["Type"]> },
     Schema.SchemaError | ReadError,
     StorageOwner | C[K]["schema"]["DecodingServices"]
   >;
@@ -306,7 +311,7 @@ export interface Bound<C extends DurableState.Collections, R> {
     options?: ListOptions,
   ) => Effect.Effect<
     {
-      readonly offset: string;
+      readonly offset: InputOffset;
       readonly rows: ReadonlyArray<{
         readonly key: string;
         readonly value: C[K]["schema"]["Type"];
@@ -318,7 +323,7 @@ export interface Bound<C extends DurableState.Collections, R> {
   >;
   /** The stream offset that the rows reflect. */
   // oxlint-disable-next-line effecttsgo/lazy-effect -- Every member of a bound table is a call, so each call gets its own span.
-  readonly offset: () => Effect.Effect<string, ReadError, StorageOwner>;
+  readonly offset: () => Effect.Effect<InputOffset, ReadError, StorageOwner>;
   /** Apply the stream from the head of the table to its tail, in the caller's transaction. */
   // oxlint-disable-next-line effecttsgo/lazy-effect -- Every member of a bound table is a call, so each call gets its own span.
   readonly sync: () => Effect.Effect<void, ProjectionFault, StorageOwner | R>;

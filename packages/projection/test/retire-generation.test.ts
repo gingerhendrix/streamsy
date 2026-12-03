@@ -659,7 +659,7 @@ layer(host)((it) => {
         expect(rows.rows).toEqual([{ key: "a", value: { id: "a", count: 2 } }]);
 
         yield* StateTable.clear(old);
-        expect(yield* old.list("sum")).toMatchObject({ offset: ZERO_OFFSET, rows: [] });
+        expect(yield* old.list("sum")).toMatchObject({ offset: "-1", rows: [] });
         expect(yield* store.load(old)).toEqual(checkpoint);
         expect(yield* current.list("sum")).toEqual(rows);
         expect((yield* (yield* Rows).at(rev).collect()).items).toHaveLength(1);
@@ -675,7 +675,7 @@ layer(host)((it) => {
         yield* Projection.retire(sums(2), params, { generation: 1 });
         yield* StateTable.clear(old);
         yield* StateTable.clear(old);
-        expect(yield* old.list("sum")).toMatchObject({ offset: ZERO_OFFSET, rows: [] });
+        expect(yield* old.list("sum")).toMatchObject({ offset: "-1", rows: [] });
         expect(yield* current.list("sum")).toEqual(rows);
       }),
   );

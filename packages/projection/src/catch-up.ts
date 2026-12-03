@@ -3,7 +3,6 @@ import {
   DecodeFault,
   Offset,
   StreamId,
-  StreamsyOffset,
   compare,
   type StreamsFault,
   type Streamsy,
@@ -14,12 +13,12 @@ import {
   ProjectionFault,
   HistoryUnavailable,
   IdentityMismatch,
-  InvalidRecord,
   inputNotFound,
   InvalidSource,
 } from "./fault.ts";
 import type { Readable } from "./snapshot.ts";
 import { loader } from "./write/path.ts";
+import { isOffset, START, type InputOffset } from "./stored-offset.ts";
 
 const Tail = Schema.Struct({ stream: StreamId, offset: Offset, closed: Schema.Boolean });
 
@@ -31,7 +30,8 @@ export type Tails<Inputs extends InputMap = InputMap> = {
 };
 
 export interface InputLag {
-  readonly committed: Offset;
+  /** `"-1"` until a pass has read the input. */
+  readonly committed: InputOffset;
   readonly target: Offset;
   /** True while the input needs an offset, a close, or settlement of a pinned range. */
   readonly behind: boolean;
@@ -46,9 +46,6 @@ export interface Lag<Inputs extends InputMap = InputMap> {
 type Sources<Inputs extends InputMap> = Pick<Identity, "id"> & { readonly inputs: Inputs };
 
 type Checkpointed<Inputs extends InputMap, Q> = Omit<Readable<Inputs, never, Q>, "state">;
-
-// Projection keeps Streamsy offsets until it carries the opaque `Offset` through its own state.
-const isOffset = Schema.is(StreamsyOffset);
 
 const historyUnavailable = (input: string, message: string, cause?: unknown) =>
   new ProjectionFault({ phase: "read", input, reason: new HistoryUnavailable({ message, cause }) });
@@ -84,6 +81,44 @@ const head = Effect.fn("Projection.catchUp.head")(function* <R>(
     });
 
   return { stream: address.id, offset: result.offset, closed: result.closed };
+});
+
+/**
+ * Whether an input that the binding has not read is behind `target`. Offsets are opaque, so
+ * `"-1"` cannot be compared with a tail. One read from the start answers instead: an input with
+ * no messages up to the tail is empty, and the next pass saves its real offset.
+ */
+const unreadBehind = Effect.fn("Projection.catchUp.unread")(function* <R>(
+  name: string,
+  address: Streamsy.Address<unknown, R>,
+  target: Offset,
+): Effect.fn.Return<boolean, ProjectionFault, R> {
+  const { wire } = yield* address.stream;
+
+  const storageFailure = (cause: StreamsFault) =>
+    new ProjectionFault({ phase: "read", input: name, reason: cause });
+
+  const result = yield* wire.read(address.id, { offset: START }).pipe(
+    Effect.catchTags({
+      InvalidReadRequest: (cause) =>
+        new ProjectionFault({
+          phase: "read",
+          input: name,
+          reason: new InvalidSource({ message: cause.message, cause }),
+        }),
+      StreamNotFound: (cause) =>
+        new ProjectionFault({
+          phase: "read",
+          input: name,
+          reason: inputNotFound(address.id, cause),
+        }),
+      StreamGone: (cause) => historyUnavailable(name, `Input stream ${address.id} is gone`, cause),
+      StorageFault: storageFailure,
+      TransportFault: storageFailure,
+    }),
+  );
+
+  return result.messages.length > 0 || compare(result.nextOffset, target) < 0;
 });
 
 /** Capture each resolved input head once. The vector can be reused while producers keep writing. */
@@ -156,16 +191,10 @@ const measure = Effect.fnUntraced(function* <Inputs extends InputMap, Q>(
   const entries = yield* Effect.forEach(
     inputEntries(projection.inputs),
     Effect.fnUntraced(function* ([name, address]) {
-      const committed = record.inputs[name];
+      // `restore` checked that the record has an offset for every input.
+      const committed = record.inputs[name]!;
       // SAFETY: `tails` produced the targets, or `validateTails` matched every input name.
       const target = targets[name]!;
-
-      if (!isOffset(committed))
-        return yield* new ProjectionFault({
-          phase: "load",
-          input: name,
-          reason: new InvalidRecord({ message: `Stored offset for ${name} is not a valid offset` }),
-        });
 
       if (verifyHeads) {
         const current = yield* head(name, address);
@@ -179,7 +208,9 @@ const measure = Effect.fnUntraced(function* <Inputs extends InputMap, Q>(
       }
 
       const behind =
-        compare(committed, target.offset) < 0 ||
+        (committed === START
+          ? yield* unreadBehind(name, address, target.offset)
+          : compare(committed, target.offset) < 0) ||
         (target.closed && record.closed?.[name] !== true) ||
         (record.pending !== undefined && Record.has(record.pending.ranges, name));
 

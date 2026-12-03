@@ -117,5 +117,5 @@ for (const [name, host] of [
 }
 
 test("a skipped input has offsets: []", () => {
-  expect(emptySlice("cursor").offsets).toEqual([]);
+  expect(emptySlice("-1").offsets).toEqual([]);
 });

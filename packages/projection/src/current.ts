@@ -42,9 +42,10 @@ export const current = Effect.fn("Projection.current")(function* <
     const page = yield* readInputs(projection.inputs, offsets);
 
     if (Record.isEmptyRecord(page.counts)) {
+      // An empty page can still move an input off "-1" to the stream's real start.
       const snapshot: Snapshot<S, Inputs> = {
         state,
-        offsets: offsetsOf<Inputs>({ inputs: offsets }),
+        offsets: offsetsOf<Inputs>({ inputs: advance(offsets, rangesOf(page.slices)) }),
       };
 
       return snapshot;
