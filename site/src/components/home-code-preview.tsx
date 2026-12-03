@@ -147,22 +147,22 @@ await Effect.runPromise(program.pipe(Effect.provide(MemoryStorage.layer(shop))))
     id: "project",
     label: "Project",
     filename: "projection.ts",
-    caption: "Materialize OrderEvents into the keyed Orders state stream with Commit.producer.",
+    caption:
+      "Materialize OrderEvents into the keyed Orders state stream with pinned producer positions.",
     href: "/docs/projections",
     linkLabel: "Projections guide",
     code: `import { Schema } from "effect";
 import { DurableState } from "@streamsy/core";
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 import { OrderEvents, Orders } from "./streams.ts";
 
 // Project append-only facts into keyed Durable State rows.
-// Commit.producer pins producer positions so retries never write duplicate changes.
+// Pinned producer positions ensure retries never write duplicate changes.
 export const ordersProjection = Projection.emit({
   id: "shop-orders",
   params: { shopId: Schema.String },
   inputs: { events: OrderEvents },
   outputs: { orders: Orders },
-  commit: Commit.producer,
   emit: ({ item }) => ({
     orders: [
       item.type === "placed"

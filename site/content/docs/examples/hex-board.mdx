@@ -27,7 +27,7 @@ The test suite runs against temporary SQLite files (to exercise real restarts) a
 
 Each game lives in one parameterized JSON stream (`games/:gameId/events`), and `board` (`Projection.fold`) folds that stream into `{ ordinal, board }`:
 
-- **No application tables.** With the default [`Commit.checkpoint`](/docs/projections/commits#checkpoint), `CheckpointStore.layer` encodes `BoardState` alongside the input offsets in one row of `streamsy_owner_records`. A restarted process loads that record via `Projection.read` and resumes from the saved offset without replaying earlier events.
+- **No application tables.** With the default [compare-and-set](/docs/projections/commits#compare-and-set) write path, `CheckpointStore.layer` encodes `BoardState` alongside the input offsets in one row of `streamsy_owner_records`. A restarted process loads that record via `Projection.read` and resumes from the saved offset without replaying earlier events.
 - **Deterministic move IDs across restarts.** Every event in a projection unit shares the unit's end offset (`unit.ranges.input.nextOffset`), so offsets alone cannot distinguish individual moves within a batch. Storing `ordinal` inside `BoardState` gives each move a stable, monotonic ID across batch boundaries and restarts.
 - **Typed domain rollbacks.** The pure reducer returns `Result<BoardState, ProjectionIntegrityError>`. Lifting that into the Effect error channel with `Effect.fromResult` makes `Projection.run` fail with `ProjectionIntegrityError` on contradictory events—leaving both the saved board and checkpoint offset untouched.
 
@@ -151,7 +151,7 @@ The restarted process sees `0` new items and the exact `before` state, then appe
 
 ### Production notes
 
-- **Keep checkpoint values bounded.** Every unit decodes, folds, re-encodes, and rewrites the whole `BoardState`. With the move feed capped at 40 entries, the encoded board stayed bounded at `21,599 B` after 3,005 generated events (`22,944 B` peak)—well suited to single-value checkpoint state. Unbounded collections that grow with history belong in application SQL tables updated through `Projection.process` and `Commit.transaction`. See [State size](/docs/projections/state#size).
+- **Keep checkpoint values bounded.** Every unit decodes, folds, re-encodes, and rewrites the whole `BoardState`. With the move feed capped at 40 entries, the encoded board stayed bounded at `21,599 B` after 3,005 generated events (`22,944 B` peak), well suited to single-value checkpoint state. Unbounded collections that grow with history belong in application SQL tables updated through `Projection.process` with `transaction: true`. See [State size](/docs/projections/state#size).
 - **Schema changes require a new generation.** Because `BoardState` is schema-encoded inside the checkpoint record, incompatible schema changes need a new projection generation. See [Checkpoints and generations](/docs/projections/rebuild#generations).
 - **Fixed offline fixtures.** The suite replays two pre-generated deterministic game logs (`full.json` and `long.json`); the [example README](https://github.com/gingerhendrix/streamsy/tree/main/examples/hex-board) documents how they were produced.
 

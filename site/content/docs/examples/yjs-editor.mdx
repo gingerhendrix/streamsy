@@ -44,7 +44,7 @@ Every document maps to four Streamsy streams under `/v1/stream/yjs/:service/docs
 
 Snapshot creation and snapshot discovery are intentionally separated so write and join requests stay fast:
 
-- **Alarm-driven compaction (`Projection.fold` + `ProjectionWakeup.attach`).** Every `.updates` commit records a durable pending mark in the same SQLite transaction, waking the Durable Object alarm off the write path. The `compaction` fold tracks only three numbers in checkpoint state (`bytes`, `pending`, and the latest `snapshot` offset). Once `pending` crosses `COMPACTION_THRESHOLD` (1 MiB in production), it loads the prior snapshot into a `Y.Doc`, side-reads `.updates` to the tail, writes the merged snapshot in 1 MiB chunks, deletes the prior snapshot, and commits the new snapshot and fold state in one `Commit.transaction`.
+- **Alarm-driven compaction (`Projection.fold` + `ProjectionWakeup.attach`).** Every `.updates` commit records a durable pending mark in the same SQLite transaction, waking the Durable Object alarm off the write path. The `compaction` fold tracks only three numbers in checkpoint state (`bytes`, `pending`, and the latest `snapshot` offset). Once `pending` crosses `COMPACTION_THRESHOLD` (1 MiB in production), it loads the prior snapshot into a `Y.Doc`, side-reads `.updates` to the tail, writes the merged snapshot in 1 MiB chunks, deletes the prior snapshot, and commits the new snapshot and fold state in one storage owner transaction (`transaction: true`).
 - **Zero-work discovery (`Projection.read`).** When a third window joins and requests `GET ?offset=snapshot`, the Worker does no Yjs merging—it reads `state.snapshot` straight from the fold checkpoint and returns a `307` redirect to `<offset>_snapshot` (or `-1` if no snapshot exists yet) with `Cache-Control: private, max-age=5`. The peer downloads the snapshot with `stream-next-offset`, then tails only updates after that offset.
 
 Compaction never prunes `.updates`, so lagging peers keep reading without interruption; snapshots optimize join latency and transfer size rather than disk usage.
@@ -115,7 +115,7 @@ export const compaction = Projection.fold({
   params: { document: Schema.String },
   inputs: { updates: Updates },
   state: { schema: FoldState, initial: { bytes: 0, pending: 0 } },
-  commit: Commit.transaction,
+  transaction: true,
   retry: { maxAttempts: 5 },
   fold: (state, { item, offset }, unit) =>
     Effect.gen(function* () {

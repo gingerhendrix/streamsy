@@ -11,7 +11,7 @@ An output projection appends derived items to one or more output streams. Use `P
 // @filename: minimal.ts
 import { Effect, Schema } from "effect";
 import { Streamsy } from "@streamsy/core";
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 
 export class Numbers extends Streamsy.json<Numbers>()("Minimal/Numbers", "numbers", {
   schema: Schema.Finite,
@@ -31,7 +31,7 @@ export const minimal = Effect.gen(function* () {
       id: "doubled",
       inputs: { input: Numbers },
       outputs: { output: Doubled },
-      commit: Commit.transaction,
+      transaction: true,
       emit: ({ item }) => ({ output: [item * 2] }),
     }).singleton,
     { limit: 10 },
@@ -41,7 +41,7 @@ export const minimal = Effect.gen(function* () {
 // ---cut---
 import { Schema } from "effect";
 import { Streamsy } from "@streamsy/core";
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 import { Numbers } from "./minimal.ts";
 
 export class Tripled extends Streamsy.json<Tripled>()("Minimal/Tripled", "tripled", {
@@ -52,14 +52,13 @@ export const tripled = Projection.emit({
   id: "tripled",
   inputs: { input: Numbers },
   outputs: { output: Tripled },
-  commit: Commit.producer,
   emit: ({ item }) => ({ output: [item * 3] }),
 });
 ```
 
-`outputs` maps route names to `Streamsy.json` or `Streamsy.state` stream classes, fixed addresses, or classes wrapped with `Projection.perGeneration`. `emit(entry, unit)` returns a record of item arrays keyed by route name (directly or as an `Effect`). The runner collects items across all entries in unit order, and the Commit appends them.
+`outputs` maps route names to `Streamsy.json` or `Streamsy.state` stream classes, fixed addresses, or classes wrapped with `Projection.perGeneration`. `emit(entry, unit)` returns a record of item arrays keyed by route name (directly or as an `Effect`). The runner collects items across all entries in unit order and appends them through the binding's write path.
 
-Output projections have no default Commit. Choose [`Commit.transaction`](/docs/projections/commits#transaction) to commit outputs atomically with the checkpoint on one storage owner, or [`Commit.producer`](/docs/projections/commits#producer) to deduplicate appends across hosts with producer positions.
+Without `transaction`, output projections pin producer positions ([Producer](/docs/projections/commits#producer)) so retries deduplicate appends across hosts. Set [`transaction: true`](/docs/projections/commits#transaction) to commit outputs atomically with the checkpoint on one storage owner.
 
 ## Generation-addressed outputs
 
@@ -68,7 +67,7 @@ Wrap a stream class with `Projection.perGeneration(route, param)` to embed the d
 ```ts
 import { Schema } from "effect";
 import { Streamsy } from "@streamsy/core";
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 
 class Input extends Streamsy.json<Input>()("Derived/Input", "input/:user", {
   params: { user: Schema.String },
@@ -86,7 +85,7 @@ const doubled = Projection.emit({
   params: { user: Schema.String },
   inputs: { input: Input },
   outputs: { doubled: Projection.perGeneration(Doubled, "rev") },
-  commit: Commit.transaction,
+  transaction: true,
   emit: ({ item }) => ({ doubled: [item * 2] }),
 });
 
@@ -96,11 +95,10 @@ const pinned = Doubled.at({ user: "u1", rev: 2 });
 
 Both `bound` and `pinned` resolve to `doubled/u1/g/2`. Pick a deterministic numeric codec that maps each generation to a unique path segment and decodes back to the same number.
 
-- **Automatic creation and empty-stream checks:** `Commit.transaction` creates fixed wrapped outputs (including a wrapped frontier stream) inside the first unit's transaction, verifying that any pre-existing stream is empty and open. `Commit.producer` creates a missing wrapped stream on the checkpoint owner when the first unpinned unit emits to it, checking that an existing head is open at the initial offset. A failed check stops with non-retryable `OutputRejected`.
+- **Automatic creation and empty-stream checks:** With `transaction: true`, the runner creates fixed wrapped outputs (including a wrapped frontier stream) inside the first unit's transaction, verifying that any pre-existing stream is empty and open. Without `transaction: true`, the producer path creates a missing wrapped stream on the checkpoint owner when the first unpinned unit emits to it, checking that an existing head is open at the initial offset. A failed check stops with non-retryable `OutputRejected`.
 - **Shared outputs (`{ shared: true }`):** By default, assume one writer per derived stream. Pass `{ shared: true }` to `Projection.perGeneration` only when multiple writers intentionally coordinate on one stream. It skips the empty-stream check, so replays can append duplicates or fold over existing rows.
-- **Provisioning early:** Because built-in Commits wait for a unit before creating outputs, call `Projection.createOutputs(bound)` when readers need an empty stream immediately or when a `Commit.producer` output lives on another owner. Repeating the call is safe for compatible streams.
-- **Cloudflare placement and State tables:** On Cloudflare, use `Placement.byRoute` without the generation parameter in the owner key (for example `owner: ({ user }) => user`) so every generation of a `Commit.transaction` output routes to the checkpoint's Durable Object. Bind `StateTable` readers with the same generation parameter as pinned readers.
-- **Custom Commits:** Read `pending.generationOutputs` for resolved addresses and sharing flags when creating and validating streams yourself.
+- **Provisioning early:** Because runners wait for a unit before creating outputs, call `Projection.createOutputs(bound)` when readers need an empty stream immediately or when a non-transactional output lives on another owner. Repeating the call is safe for compatible streams.
+- **Cloudflare placement and State tables:** On Cloudflare, use `Placement.byRoute` without the generation parameter in the owner key (for example `owner: ({ user }) => user`) so every generation of a `transaction: true` output routes to the checkpoint's Durable Object. Bind `StateTable` readers with the same generation parameter as pinned readers.
 
 After moving readers to a new generation, close or remove the old generation's exclusive outputs as described in [Rebuild a projection](/docs/projections/rebuild#retire-a-generation).
 
@@ -125,7 +123,7 @@ Add a `Streamsy.frontier` collection to a fixed State output and set `frontier: 
 // ---cut---
 import { Schema } from "effect";
 import { DurableState, Streamsy } from "@streamsy/core";
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 import { Numbers } from "./minimal.ts";
 
 class DoubledRows extends Streamsy.state<DoubledRows>()("Outputs/DoubledRows", "doubled-rows", {
@@ -139,7 +137,7 @@ export const doubledRows = Projection.emit({
   id: "doubled-rows",
   inputs: { numbers: Numbers },
   outputs: { rows: DoubledRows },
-  commit: Commit.transaction,
+  transaction: true,
   frontier: true,
   emit: ({ item }) => ({
     rows: [DurableState.upsert("result", { id: "latest", value: item * 2 })],
@@ -147,7 +145,7 @@ export const doubledRows = Projection.emit({
 });
 ```
 
-The kernel writes frontier upserts **after the handler's rows in the same append**, even for units where the handler emitted no rows. Use `Commit.transaction` or `Commit.producer`, declare exactly one `Streamsy.frontier` collection on at least one fixed State output (not on routed outputs), and read [Publish a frontier](/docs/projections/frontier) for forwarding chains, dedicated frontier streams, and `Streamsy.awaitFrontier`.
+The kernel writes frontier upserts **after the handler's rows in the same append**, even for units where the handler emitted no rows. This works with or without `transaction: true`. Declare exactly one `Streamsy.frontier` collection on at least one fixed State output (not on routed outputs), and read [Publish a frontier](/docs/projections/frontier) for forwarding chains, dedicated frontier streams, and `Streamsy.awaitFrontier`.
 
 ## Keep state while emitting
 
@@ -163,14 +161,13 @@ export * from "./shop-streams.ts";
 // @filename: index.ts
 // ---cut---
 import { Schema } from "effect";
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 import { Orders, OrderTotals } from "./streams.ts";
 
 const running = Projection.mapAccum({
   id: "running",
   inputs: { orders: Orders },
   outputs: { totals: OrderTotals },
-  commit: Commit.producer,
   state: { schema: Schema.Finite, initial: 0 },
   mapAccum: (sum, { item }) => {
     const next = sum + item.amount;
@@ -186,7 +183,7 @@ const running = Projection.mapAccum({
 ```ts
 import { Schema } from "effect";
 import { DurableState, Streamsy } from "@streamsy/core";
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 
 class Numbers extends Streamsy.json<Numbers>()("Tracker/Numbers", "numbers", {
   schema: Schema.Finite,
@@ -203,7 +200,6 @@ const tracker = Projection.mapAccumBatch({
   id: "tracker",
   inputs: { numbers: Numbers },
   outputs: { board: Board, transitions: Transitions },
-  commit: Commit.producer,
   state: { schema: Schema.Finite, initial: 0 },
   mapAccumBatch: (state, batch) => {
     const next = state + batch.numbers.items.reduce((sum, n) => sum + n, 0);
@@ -228,13 +224,13 @@ Because unit boundaries depend on page size and retries, make `mapAccumBatch` pr
 - Output route parameters must be a subset of the projection's parameters with matching types (aside from a `Projection.perGeneration` parameter).
 - Every output must be a `Streamsy.json` or `Streamsy.state` stream. Duplicate output addresses and outputs matching an input address throw `RangeError` at `at(params)`.
 - Returning items under an undeclared route name is a compile error and dies with `RangeError` at runtime. Encoding failures fail the unit with `EncodeFault`.
-- One Commit governs one projection. To combine transactional SQL writes with outputs on another owner, chain two projections through a stream.
+- One write path governs one projection. To combine transactional SQL writes with outputs on another owner, chain two projections through a stream.
 
 To serve output streams and checkpoint values over HTTP, read [Projection outputs](/docs/servers/http#projection-outputs).
 
 ## Next steps
 
-- [Commits](/docs/projections/commits): Compare `Commit.transaction` and `Commit.producer` step by step.
+- [Guarantees and transactions](/docs/projections/commits): Compare `transaction: true` and pinned producer positions step by step.
 - [Publish a frontier](/docs/projections/frontier): Publish frontier rows to State outputs or dedicated frontier streams and wait across owners.
 - [Rebuild a projection](/docs/projections/rebuild): Replay inputs into a fresh generation and retire old outputs safely.
 - [Keyed folds](/docs/projections/fold-by-key): Build large Durable State read models backed by a `StateTable`.

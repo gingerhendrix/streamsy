@@ -53,7 +53,7 @@ The app is built from three streams and three projections sharing one SQLite dat
 
 1. **Deduplicate and append once.** Calling `submit(request)` runs [`Projection.decide`](/docs/projections/state#read-decide-append) over `requested`. Streamsy folds `Commands` up to its current tail, passes the seen keys to the decision function, and appends the new request using that tail as `expectedOffset`. If another caller appended first, Streamsy catches the `OffsetMismatch`, refolds, and decides again. If the key is already in `requested`, the decision returns no items—nothing is appended, and the caller gets back `appended: false` along with the stream's offset.
 2. **Wake the worker.** Both `commandChanges` and `perform` are attached to the host with `durable: true` via [`Projection.attach`](/docs/projections/attach). Local commits to `Commands` notify `perform` directly and also run `commandChanges`, which updates `CommandChanges`. Attaching `perform` with `triggers: [CommandChanges]` lets a newly started or restarted worker discover existing sources from frontier history too. See [Frontier streams](/docs/streams/frontier) and [Trigger streams](/docs/projections/attach#trigger-streams).
-3. **Commit effect, checkpoint, and receipt together.** `perform` uses [`Commit.transaction`](/docs/projections/commits#transaction). Because the `results` table, the projection checkpoint, and the `CommandFrontier` stream all live in the same SQLite database, Streamsy commits all three in one SQLite transaction. If the handler fails, none of them commit and the worker retries cleanly.
+3. **Commit effect, checkpoint, and receipt together.** `perform` sets [`transaction: true`](/docs/projections/commits#transaction). Because the `results` table, the projection checkpoint, and the `CommandFrontier` stream all live in the same SQLite database, Streamsy commits all three in one SQLite transaction. If the handler fails, none of them commit and the worker retries cleanly.
 4. **Wait for the receipt.** After `Projection.decide`, `submit` calls `Streamsy.awaitFrontier` on `CommandFrontier` to wait until the worker's frontier offset reaches or passes the command's offset. Because `CommandFrontier` is an ordinary frontier stream, waiting works the same way whether the caller and worker share a process or communicate over HTTP. See [Publish a frontier](/docs/projections/frontier) and the [Command streams guide](/docs/projections/command-streams).
 
 ## Inside the command worker
@@ -132,14 +132,14 @@ Two details matter here:
 
 ### Worker
 
-The worker is a `Projection.process` declaration with `frontier: CommandFrontier` and `commit: Commit.transaction`. Inside `process`, yield `SqlClient.SqlClient` to read the storage owner’s client from context. Its statements use the same transaction as the checkpoint.
+The worker is a `Projection.process` declaration with `frontier: CommandFrontier` and `transaction: true`. Inside `process`, yield `SqlClient.SqlClient` to read the storage owner's client from context. Its statements use the same transaction as the checkpoint.
 
 ```ts title="src/app.ts"
 export const perform = Projection.process({
   id: "perform-commands",
   inputs: { commands: Commands },
   frontier: CommandFrontier,
-  commit: Commit.transaction,
+  transaction: true,
   process: (batch) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -166,7 +166,7 @@ export const commandChanges = Projection.frontier({
 
 ### Wiring storage and background runners
 
-`src/host.ts` sets up a single Bun SQLite protocol layer. Its `StorageOwner` runs the `Commit.transaction` units of `perform`, so streams, checkpoints, and application SQL share one database connection. `CheckpointStore.layer` sits on top for `commandChanges`, whose commit (`Commit.producer`) reads a `CheckpointStore`:
+`src/host.ts` sets up a single Bun SQLite protocol layer. Its `StorageOwner` runs the `transaction: true` units of `perform`, so streams, checkpoints, and application SQL share one database connection. `CheckpointStore.layer` sits on top for `commandChanges`, whose producer write path reads a `CheckpointStore`:
 
 ```ts title="src/host.ts"
 export const Storage = Layer.unwrap(
@@ -224,13 +224,13 @@ const flow = Effect.gen(function* () {
 
 - **Bound the deduplication state.** The `requested` fold stores every caller key in one JSON array. That is fine for a small demo, but a long-lived service needs a retention policy (or a lookup table) so the fold state does not grow unboundedly. Also note that caller keys identify the _original_ request: reusing a key with different `text` keeps the first request.
 - **Receipts track input progress, not business outcomes.** A `CommandFrontier` row only confirms that the worker has processed `Commands` through a given offset. Several commands processed in one batch produce a single frontier row, and a command that the worker explicitly rejected still advances the frontier offset. Store per-command business results in a result table or a dedicated output stream.
-- **External side effects need destination idempotency.** `Commit.transaction` makes local SQL writes atomic with the checkpoint and frontier receipt in this worker. The supported commits for a frontier stream are `Commit.transaction` and `Commit.producer`. If your worker calls an external API, pass the caller key as an idempotency key to the destination and record an explicit result fact. See the [Effects guide](/docs/projections/effects).
+- **External side effects need destination idempotency.** `transaction: true` makes local SQL writes atomic with the checkpoint and frontier receipt in this worker. If your worker calls an external API, pass the caller key as an idempotency key to the destination and record an explicit result fact. See the [Effects guide](/docs/projections/effects).
 - **Avoid re-scanning old receipts on long-lived callers.** By default, `Streamsy.awaitFrontier` reads `CommandFrontier` from the beginning of the stream (`-1`). In a busy system, pass a saved frontier stream cursor as the third argument (`{ from: savedCursor }`) so callers only inspect newly arrived receipts.
 - **Keep persistent storage and initialize tables up front.** Replace the temporary directory in `src/host.ts` with a persistent SQLite path, and create your application tables and streams before attaching background runners.
 
 ### Related examples
 
-- [Timer stream](/docs/examples/timer-stream) — another SQLite background worker using `Projection.process`, `Commit.transaction`, and a `TimerFrontier` stream, adding `Projection.wakeAt` for scheduled one-shot and cron work.
+- [Timer stream](/docs/examples/timer-stream): another SQLite background worker using `Projection.process`, `transaction: true`, and a `TimerFrontier` stream, adding `Projection.wakeAt` for scheduled one-shot and cron work.
 - [Todo](/docs/examples/todo) — pairs `Projection.decide` and `Projection.attach` with an HTTP JSON API.
 - [Bugsy](/docs/examples/bugsy) — scales transactional `Projection.process` up to five input streams, multiple SQL tables, and derived output streams.
 - [Command streams guide](/docs/projections/command-streams) — the full delivery rules and design tradeoffs behind this pattern.

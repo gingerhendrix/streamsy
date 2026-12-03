@@ -9,7 +9,7 @@ This example builds a durable timer engine from three Streamsy pieces:
 
 - **Schedules in Durable State.** Callers schedule, reschedule, or cancel timers with keyed upserts and deletes on a [Durable State stream](/docs/streams/durable-state) (`Timers`)—no separate cancel RPC needed.
 - **One shared wake per binding.** A single [process projection](/docs/projections/process#timers) mirrors active deadlines into a SQLite `due_timers` table and returns `Projection.wakeAt` for `MIN(due_at)`, so many timers share one sleeping binding.
-- **Transactional firing.** When the wake fires (`unit.due`), the handler appends facts to `Fired`, removes one-shots, advances cron rows, and schedules the next wake in one [`Commit.transaction`](/docs/projections/commits#transaction).
+- **Transactional firing.** When the wake fires (`unit.due`), the handler appends facts to `Fired`, removes one-shots, advances cron rows, and schedules the next wake in one [transaction](/docs/projections/commits#transaction) (`transaction: true`).
 
 To keep everything self-contained, the example runs as a single Bun process backed by SQLite. It schedules a one-shot timer about one second ahead, schedules and immediately cancels a second timer, and schedules a recurring seconds-level cron timer—then verifies that the cancelled timer never fires, the one-shot fires once and is removed, and the cron timer fires and advances to its next deadline.
 
@@ -51,7 +51,7 @@ The app uses three streams, one attached `Projection.process` worker, and one SQ
 
 1. **Schedule, reschedule, or cancel through Durable State.** Callers append keyed changes to `Timers` with `DurableState.changes`. An upsert inserts or updates the timer's deadline and cron expression; a delete removes it. See [Durable State streams](/docs/streams/durable-state).
 2. **Sync the due table and arm the earliest wake.** `fire` is attached with `durable: true` via [`Projection.attach`](/docs/projections/attach). Whenever new schedule changes land in `Timers`, `fire` applies them to `due_timers` (including `reset` and snapshot control messages), queries `SELECT MIN(due_at) FROM due_timers`, and returns `Projection.wakeAt(min)`—or `undefined` when the table is empty to clear the wake. Every returned wake replaces the previous one, so cancelling or moving the earliest timer updates the wake immediately. See [Timers](/docs/projections/process#timers) and [Recorded wakes](/docs/projections/run#recorded-wakes).
-3. **Fire due rows inside one transaction.** When the recorded wake time arrives, Streamsy invokes `fire` with an empty input batch and `unit.due` set (`Option.some(deadline)`). The handler selects every row with `due_at <= unit.due.value`, appends a fact to `Fired`, deletes one-shot rows, and updates cron rows to their next deadline. Because `fire` uses [`Commit.transaction`](/docs/projections/commits#transaction), the `due_timers` mutations, `Fired` appends, `TimerFrontier` receipt, checkpoint, and next wake all commit atomically.
+3. **Fire due rows inside one transaction.** When the recorded wake time arrives, Streamsy invokes `fire` with an empty input batch and `unit.due` set (`Option.some(deadline)`). The handler selects every row with `due_at <= unit.due.value`, appends a fact to `Fired`, deletes one-shot rows, and updates cron rows to their next deadline. Because `fire` sets [`transaction: true`](/docs/projections/commits#transaction), the `due_timers` mutations, `Fired` appends, `TimerFrontier` receipt, checkpoint, and next wake all commit atomically.
 4. **Catch up once after downtime.** If the host wakes up late past several cron ticks, `fire` emits **one** overdue fact (preserving the scheduled `dueAt` alongside the actual `firedAt`) and calls `Cron.next(cron, now)` to advance strictly past `now`. That avoids a burst of missed ticks after a long suspension and ensures the handler never re-arms an already-passed deadline.
 
 ## Inside the timer engine
@@ -90,7 +90,7 @@ See [Declare streams](/docs/streams/declare) and [Publish a frontier](/docs/proj
 
 ### Fire projection
 
-`fire` is a `Projection.process` declaration with `inputs: { timers: Timers }`, `outputs: { fired: Fired }`, `frontier: TimerFrontier`, and `commit: Commit.transaction`. Each pass does three things on the transaction's `SqlClient`:
+`fire` is a `Projection.process` declaration with `inputs: { timers: Timers }`, `outputs: { fired: Fired }`, `frontier: TimerFrontier`, and `transaction: true`. Each pass does three things on the transaction's `SqlClient`:
 
 1. Applies incoming `Timers` events to `due_timers`, including Durable State control messages (`reset`, `snapshot-start`, and `snapshot-end` using the `seen` column to drop rows absent from a snapshot).
 2. If `unit.due` is `Option.some`, queries all rows due through `unit.due.value`, appends their fired facts to `outputs.fired`, deletes one-shots, and advances cron rows strictly past `now`.
@@ -102,7 +102,7 @@ export const fire = Projection.process({
   inputs: { timers: Timers },
   outputs: { fired: Fired },
   frontier: TimerFrontier,
-  commit: Commit.transaction,
+  transaction: true,
   process: (batch, unit, { outputs }) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -214,7 +214,7 @@ const host = Layer.merge(
 
 ### Related examples
 
-- [Command stream](/docs/examples/command-stream) — another SQLite background worker using `Projection.process`, `Commit.transaction`, and a `CommandFrontier` stream, adding caller-key idempotency with `Projection.decide`.
+- [Command stream](/docs/examples/command-stream): another SQLite background worker using `Projection.process`, `transaction: true`, and a `CommandFrontier` stream, adding caller-key idempotency with `Projection.decide`.
 - [Bugsy](/docs/examples/bugsy) — scales transactional SQL tables and derived output streams across five input streams.
 - [Yjs editor](/docs/examples/yjs-editor) — runs a background projection on Cloudflare Durable Object alarms with `ProjectionWakeup.attach`.
 - [Process projections guide](/docs/projections/process#timers) — full API reference for `unit.due` and `Projection.wakeAt`.

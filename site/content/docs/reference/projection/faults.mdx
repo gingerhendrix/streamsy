@@ -118,10 +118,10 @@ Each reason is a `Schema.TaggedError` with a `message` and an optional `cause`. 
 | `IdentityMismatch`       | `@streamsy/projection` | An input or a tail differs from the stored identity                                                                                 |
 | `GenerationMismatch`     | `@streamsy/projection` | `awaitOffset` names a generation other than the attached one                                                                        |
 | `SupersededGeneration`   | `@streamsy/projection` | A newer generation has written to an output                                                                                         |
-| `InvalidRecord`          | `@streamsy/projection` | The stored record or state does not decode, or a pinned unit does not fit the Commit                                                |
+| `InvalidRecord`          | `@streamsy/projection` | The stored record or state does not decode, or a pinned unit cannot be resumed by the declaration's write path                      |
 | `InvalidSource`          | `@streamsy/projection` | An input read is invalid, has an invalid offset, or does not advance                                                                |
 | `OutputRejected`         | `@streamsy/projection` | An output stream is missing, closed, not empty when it must be, refused the append, or cannot hold a row                            |
-| `UnsupportedComposition` | `@streamsy/projection` | The Commit or the storage cannot do what the projection asks                                                                        |
+| `UnsupportedComposition` | `@streamsy/projection` | The write path or the storage cannot do what the projection asks                                                                    |
 | `InvalidWakeTime`        | `@streamsy/projection` | A `process` handler returned `Projection.wakeAt` with a time that is not a non-negative safe integer in epoch milliseconds          |
 | `StorageFault`           | `@streamsy/core`       | Storage or SQL failed. A SQL failure takes its retry flag from the SQL error                                                        |
 | `TransportFault`         | `@streamsy/core`       | The remote transport failed                                                                                                         |
@@ -134,7 +134,7 @@ Each reason is a `Schema.TaggedError` with a `message` and an optional `cause`. 
 
 The fault's `isRetryable` is the retry flag of its reason. It is `true` for `TokenConflict` and `StreamBusy`, and for a `StorageFault` or `TransportFault` whose own flag is `true`. Every other reason is non-retryable. Attached runners stop the binding, trigger stream or runner that hit a non-retryable fault; handler errors and defects retry. `follow` fails its stream on handler errors, defects and non-retryable faults. `run` retries no fault. After `HistoryUnavailable` or `RangeUnreproducible`, recover with a new generation. After `InputNotFound`, create the input stream and run again. `InputNotFound` is non-retryable because no retry creates the stream. `InvalidWakeTime` is non-retryable because the same input gives the same time again: fix the handler or the data, then retry the binding.
 
-A bad `limit` or `repairIntervalMs`, a list `limit` of a `StateTable`, an undeclared output and an output item that the handler type does not allow are defects: the effect dies with a `RangeError` that names the option or output. A declared output of a `Commit.transaction` projection on another storage owner is also a defect, not `UnsupportedComposition`. See [`Commit.transaction`](/docs/reference/projection/commit#committransaction).
+A bad `limit` or `repairIntervalMs`, a list `limit` of a `StateTable`, an undeclared output and an output item that the handler type does not allow are defects: the effect dies with a `RangeError` that names the option or output. A declared output of a `transaction: true` projection on another storage owner is also a defect, not `UnsupportedComposition`. See [Transaction](/docs/reference/projection/constructors#transaction).
 
 ## `ProjectionRetry`
 

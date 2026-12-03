@@ -38,13 +38,13 @@ Key details:
 Every Durable Object is an isolated storage owner. Each build of `DurableObjectStorage.layer` is a new owner with a new id:
 
 - **Single-object boundary:** Forks, multi-stream mutations, and `StorageOwner.withTransaction` transactions stay strictly inside one Durable Object.
-- **Writing across objects:** To deliver rows to a stream owned by another object, use a [`Commit.producer`](/docs/projections/commits#producer) projection output or an [object link](/docs/servers/cloudflare/objects).
+- **Writing across objects:** To deliver rows to a stream owned by another object, use a [producer-path](/docs/projections/commits#producer) projection output (omitting `transaction`) or an [object link](/docs/servers/cloudflare/objects).
 - **Your own SQL tables:** Wrap application SQL statements and stream writes in [`StorageOwner.withTransaction`](/docs/storage/sqlite#commit-with-your-own-tables) so they commit or roll back together. Never wrap stream mutations in a raw `sql.withTransaction`.
 - **One object per fiber:** Durable Object clients share the driver's transaction, so a second client joins the first. Use only one object's storage on a fiber. See [`StorageOwnerApi`](/docs/reference/core/storage#storageownerapi).
 
 ## Projections, State tables, and Views
 
-`DurableObjectStorage.layer` alone gives projections, `StateTable`, and `Views` the object's storage owner. Run `View.migrate` and `StateTable.migrate` during object layer initialization, then attach circuits and tables as alarm wakeups with `ProjectionWakeup.attach`. Add `CheckpointStore.layer` only when a projection uses `Commit.checkpoint`, `Commit.producer` (including `Projection.frontier`), or `Commit.atLeastOnce`.
+`DurableObjectStorage.layer` alone gives projections, `StateTable`, and `Views` the object's storage owner. Run `View.migrate` and `StateTable.migrate` during object layer initialization, then attach circuits and tables as alarm wakeups with `ProjectionWakeup.attach`. Add `CheckpointStore.layer` only when a projection omits `transaction: true` (including `Projection.frontier`).
 
 This example wires a Durable Object host for the `shopCircuit` from [Declare and run a circuit](/docs/views/declare-and-run#declare-input-and-output-state-classes), treating migration failures as fatal to object startup:
 

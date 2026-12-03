@@ -154,8 +154,8 @@ An adapter's Layer provides one `StorageOwner`, and `Protocol.layer` over it giv
 | Part              | Used by                                                             | Does                                                                                                |
 | ----------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | `storage`         | The protocol                                                        | The `StorageShape` of the adapter                                                                   |
-| `withTransaction` | `StorageOwner.withTransaction`, `Commit.transaction`                | Runs a body in the owner's transaction. `mutate` joins it, and wakes publish after the outer commit |
-| `records`         | `Commit.transaction`, `CheckpointStore.layer`                       | Reads, lists, writes, and removes encoded strings by key                                            |
+| `withTransaction` | `StorageOwner.withTransaction`, `transaction: true`                 | Runs a body in the owner's transaction. `mutate` joins it, and wakes publish after the outer commit |
+| `records`         | `transaction: true`, `CheckpointStore.layer`                        | Reads, lists, writes, and removes encoded strings by key                                            |
 | `hooks`           | Durable attached projections                                        | Runs a hook at the end of each owned transaction, before it commits                                 |
 | `marks`           | `Projection.attach` with `durable: true`, `ProjectionWakeup.attach` | Keeps the pending mark of each binding with work                                                    |
 | `backend`         | `StateTable`, Views                                                 | Says where Streamsy packages keep their own state. See below                                        |
@@ -191,7 +191,7 @@ Then serve `Http.routes(Streamsy.group(Streamsy.Wildcard), { access: "full" })` 
 
 ### What the tests establish
 
-The contract tests check the `StorageShape` members against the capabilities that `expected` declares. With `ownerRecords: true`, they also check that owner records and projection marks share the transaction of stream writes. They do not check `Commit.transaction` with application SQL, the behavior of several processes on one database, or performance. Test those against your backend yourself.
+The contract tests check the `StorageShape` members against the capabilities that `expected` declares. With `ownerRecords: true`, they also check that owner records and projection marks share the transaction of stream writes. They do not check `transaction: true` projections with application SQL, the behavior of several processes on one database, or performance. Test those against your backend yourself.
 
 ## Shipped adapters
 
@@ -204,4 +204,4 @@ The contract tests check the `StorageShape` members against the capabilities tha
 
 ## Projection storage
 
-A custom checkpoint Layer can implement `EncodedStore` and call `fromStore` from `@streamsy/projection/checkpoint`. The record holds the encoded state and offsets. `Commit.transaction` needs no checkpoint Layer: it reads and writes its checkpoint through the records of the `StorageOwner`, in the owner's transaction. See [Custom Commits](/docs/projections/commits#custom-commits) and [`CheckpointStore`](/docs/reference/projection/checkpoint-store).
+A custom checkpoint Layer can implement `EncodedStore` and call `fromStore` from `@streamsy/projection/checkpoint`. The record holds the encoded state and offsets. Projections with `transaction: true` need no checkpoint Layer: they read and write their checkpoint through the records of the `StorageOwner`, in the owner's transaction. See [Custom checkpoint storage](/docs/projections/commits#custom-checkpoint-storage) and [`CheckpointStore`](/docs/reference/projection/checkpoint-store).

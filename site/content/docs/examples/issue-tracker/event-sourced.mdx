@@ -21,14 +21,14 @@ Open `http://localhost:1338`. Set `ISSUE_TRACKER_DB=./tracker.sqlite` to persist
 
 ## What changes from the base app
 
-| Concern            | Base app                                  | This variant                                                               |
-| ------------------ | ----------------------------------------- | -------------------------------------------------------------------------- |
-| Source of truth    | Durable State stream of full rows         | Private JSON stream of domain events (`workspace-events/:workspaceId`)     |
-| Write payload      | One whole-row upsert                      | One or more granular events (e.g., `IssueRenamed` + `IssueStatusChanged`)  |
-| Rule validation    | `Workspaces.decide` folding the State log | `Projection.decide` over a `commandView` fold                              |
-| Browser stream     | Written directly by API handlers          | Written by `readModel` (`Projection.mapAccumBatch` + `Commit.transaction`) |
-| Dynamic workspaces | Created on demand as streams              | Tracked in a registry stream so each workspace gets a watcher fiber        |
-| Browser UI         | `src/`, `public/index.html`               | Imported directly from `issue-tracker-demo` (no copied files)              |
+| Concern            | Base app                                  | This variant                                                                 |
+| ------------------ | ----------------------------------------- | ---------------------------------------------------------------------------- |
+| Source of truth    | Durable State stream of full rows         | Private JSON stream of domain events (`workspace-events/:workspaceId`)       |
+| Write payload      | One whole-row upsert                      | One or more granular events (e.g., `IssueRenamed` + `IssueStatusChanged`)    |
+| Rule validation    | `Workspaces.decide` folding the State log | `Projection.decide` over a `commandView` fold                                |
+| Browser stream     | Written directly by API handlers          | Written by `readModel` (`Projection.mapAccumBatch` with `transaction: true`) |
+| Dynamic workspaces | Created on demand as streams              | Tracked in a registry stream so each workspace gets a watcher fiber          |
+| Browser UI         | `src/`, `public/index.html`               | Imported directly from `issue-tracker-demo` (no copied files)                |
 
 HTTP routes, schemas, and error codes (`422` for WIP limit, `409` on lost write races) stay identical.
 
@@ -37,7 +37,7 @@ HTTP routes, schemas, and error codes (`422` for WIP limit, `409` on lost write 
 Instead of mutating the `Workspaces` State stream directly, writes take a two-step path:
 
 1. **Validate and append domain events (`Projection.decide`).** API handlers run [`Projection.decide`](/docs/projections/state#read-decide-append) over `commandView` (a `Projection.fold` of `WorkspaceEvents`). A patch changing both title and status emits both `IssueRenamed` and `IssueStatusChanged` with the same `txid` and server timestamp.
-2. **Project rows onto `Workspaces` (`Projection.mapAccumBatch`).** A background [`Projection.mapAccumBatch`](/docs/projections/outputs#mapaccumbatch) (`readModel`) folds `WorkspaceEvents` with `Commit.transaction`. `IssueRenamed` carries only the new title while Durable State needs the full row, so each unit reads the issue rows it edits from a [`StateTable`](/docs/projections/state-table) of `Workspaces` in SQLite. It emits row upserts carrying the event's `txid` and `at` headers onto `Workspaces`.
+2. **Project rows onto `Workspaces` (`Projection.mapAccumBatch`).** A background [`Projection.mapAccumBatch`](/docs/projections/outputs#mapaccumbatch) (`readModel`) folds `WorkspaceEvents` with `transaction: true`. `IssueRenamed` carries only the new title while Durable State needs the full row, so each unit reads the issue rows it edits from a [`StateTable`](/docs/projections/state-table) of `Workspaces` in SQLite. It emits row upserts carrying the event's `txid` and `at` headers onto `Workspaces`.
 3. **Keep one watcher per workspace.** Because users can create workspaces at runtime, a registry stream records every workspace ID. At boot (and whenever a new workspace is created), a `FiberMap` starts one runner per workspace (`Projection.run` followed by `Projection.follow`), resuming from SQLite checkpoints after a restart.
 
 ## Inside the event-sourced server
@@ -103,9 +103,9 @@ const decideAt = <A, E>(
 
 Unlike the base app, an empty patch with neither `title` nor `status` produces no events and returns `400` (`NothingToChange`) because the browser awaits a `txid` on the stream for every accepted write.
 
-### Projecting into `Workspaces` with `Commit.transaction`
+### Projecting into `Workspaces` with `transaction: true`
 
-`readModel` outputs directly to the base app's `Workspaces` State stream. Copying `event.txid` and `event.at` onto the State change headers keeps the browser's `awaitTxId` working transparently. The issue rows live in `WorkspaceTable`, a `StateTable` of `Workspaces`, and not in checkpoint state. Each unit syncs the table to the tail of `Workspaces`, reads the issues that its events name with `getMany`, and folds its events over those rows. The fold keeps the unit's own writes, so an `IssueCreated` and an `IssueRenamed` in the same unit work. `Commit.transaction` commits the appended rows, the table and the checkpoint in one storage owner transaction, so retries after a crash never duplicate projected rows:
+`readModel` outputs directly to the base app's `Workspaces` State stream. Copying `event.txid` and `event.at` onto the State change headers keeps the browser's `awaitTxId` working transparently. The issue rows live in `WorkspaceTable`, a `StateTable` of `Workspaces`, and not in checkpoint state. Each unit syncs the table to the tail of `Workspaces`, reads the issues that its events name with `getMany`, and folds its events over those rows. The fold keeps the unit's own writes, so an `IssueCreated` and an `IssueRenamed` in the same unit work. `transaction: true` commits the appended rows, the table and the checkpoint in one storage owner transaction, so retries after a crash never duplicate projected rows:
 
 ```ts title="server/read-model.ts"
 const headers = (event: WorkspaceEvent) => ({
@@ -116,7 +116,7 @@ export const WorkspaceTable = StateTable.define(Workspaces);
 // ...
 export const readModel = Projection.mapAccumBatch({
   id: "issue-tracker-rows",
-  commit: Commit.transaction,
+  transaction: true,
   params: { workspaceId: Schema.String },
   inputs: { events: WorkspaceEvents },
   outputs: { workspace: Workspaces },
@@ -165,7 +165,7 @@ const boot = Effect.gen(function* () {
       }).pipe(
 ```
 
-`StorageLive` wraps the Bun SQLite storage layer in `CheckpointStore.layer` so events, projected rows, the row table, and checkpoints share one SQLite database. `BunStorage.layer` provides the `StorageOwner`: `Commit.transaction` runs each unit through it, and the read model's `StateTable` keeps its rows on the owner's SQLite client. `Layer.effectDiscard(StateTable.migrate)` creates the row table once when storage is built. With `ISSUE_TRACKER_DB` unset, the database is in memory. `server/index.ts` serves the base app's UI directly:
+`StorageLive` wraps the Bun SQLite storage layer in `CheckpointStore.layer` so events, projected rows, the row table, and checkpoints share one SQLite database. `BunStorage.layer` provides the `StorageOwner`: `transaction: true` runs each unit through it, and the read model's `StateTable` keeps its rows on the owner's SQLite client. `Layer.effectDiscard(StateTable.migrate)` creates the row table once when storage is built. With `ISSUE_TRACKER_DB` unset, the database is in memory. `server/index.ts` serves the base app's UI directly:
 
 ```ts title="server/index.ts"
 // The base app's page, scripts and styles. This variant changes only the server.

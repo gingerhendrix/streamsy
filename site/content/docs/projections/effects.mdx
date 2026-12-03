@@ -3,9 +3,9 @@ title: Effects
 description: Run durable external side effects with pinned at-least-once units, per-binding retry budgets, and checkpointed timers.
 ---
 
-In Streamsy, a durable external effect is a `Projection.process` combining `Commit.atLeastOnce`, a declaration `retry` budget, and checkpointed timers via `Projection.wakeAt`.
+In Streamsy, a durable external effect is a `Projection.process` without `transaction: true`, combined with a declaration `retry` budget and checkpointed timers via `Projection.wakeAt`.
 
-`Commit.atLeastOnce` pins each unit's input ranges and recorded due time before invoking the handler. If the handler or checkpoint save fails, the next pass replays the same ranges with the same `unit.key`. Pass `unit.key` to the external destination as its idempotency key so the destination drops duplicate deliveries, because checkpoints alone cannot prevent a repeated external call after a crash.
+Without `transaction: true`, `Projection.process` is at least once. It pins each unit's input ranges and recorded due time before invoking the handler. If the handler or checkpoint save fails, the next pass replays the same ranges with the same `unit.key`. Pass `unit.key` to the external destination as its idempotency key so the destination drops duplicate deliveries, because checkpoints alone cannot prevent a repeated external call after a crash.
 
 ## Snooze and wake
 
@@ -14,7 +14,7 @@ This projection tracks the latest snooze or cancellation per entity, schedules a
 ```ts
 import { Clock, Context, Effect, Schedule, Schema } from "effect";
 import { Streamsy } from "@streamsy/core";
-import { Commit, Projection, type RunnerFailure } from "@streamsy/projection";
+import { Projection, type RunnerFailure } from "@streamsy/projection";
 
 class Snoozes extends Streamsy.json<Snoozes>()("Effects/Snoozes", "snoozes/:id", {
   params: { id: Schema.String },
@@ -33,7 +33,6 @@ export const snoozeWake = Projection.process({
   id: "snooze-wake",
   params: { id: Schema.String },
   inputs: { snoozes: Snoozes },
-  commit: Commit.atLeastOnce,
   retry: {
     schedule: Schedule.exponential("1 second"),
     maxAttempts: 8,
@@ -75,7 +74,7 @@ A handler that appends to its own input stream must reach a terminal state that 
 ```ts
 import { Clock, Effect, Option, Schema } from "effect";
 import { Streamsy } from "@streamsy/core";
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 
 class Continue extends Streamsy.json<Continue>()("Effects/Continue", "continue", {
   schema: Schema.Literals(["continue", "confirm"]),
@@ -84,7 +83,6 @@ class Continue extends Streamsy.json<Continue>()("Effects/Continue", "continue",
 export const continueConfirm = Projection.process({
   id: "continue-confirm",
   inputs: { input: Continue },
-  commit: Commit.atLeastOnce,
   process: (batch, unit) =>
     Effect.gen(function* () {
       if (batch.input.items.includes("continue")) {
@@ -96,11 +94,11 @@ export const continueConfirm = Projection.process({
 });
 ```
 
-Under `Commit.atLeastOnce`, a retry can repeat the self-append. Deduplicate external calls with a caller key, or use `Commit.transaction` when appending facts on the same SQL storage owner so the append and checkpoint commit together ([Command streams](/docs/projections/command-streams)).
+Without `transaction: true`, a retry can repeat the self-append. Deduplicate external calls with a caller key, or set `transaction: true` when appending facts on the same SQL storage owner so the append and checkpoint commit together ([Command streams](/docs/projections/command-streams)).
 
 ## Per-entry queue interop
 
-If your application needs a separate per-entry delivery queue, offer entries to Effect's `PersistedQueue` inside a `Commit.transaction` handler. Build the queue's SQL store (`layerStoreSql`) from the same `SqlClient` as your SQL `StorageOwner` before starting runners so its migrations finish first, then call `offer` on the handler's fiber with a stable entry ID.
+If your application needs a separate per-entry delivery queue, offer entries to Effect's `PersistedQueue` inside a `transaction: true` handler. Build the queue's SQL store (`layerStoreSql`) from the same `SqlClient` as your SQL `StorageOwner` before starting runners so its migrations finish first, then call `offer` on the handler's fiber with a stable entry ID.
 
 Sharing the `SqlClient` commits the queue insert atomically with the projection checkpoint. Memory or Redis queue stores, separate database clients, and the queue consumer's own external deliveries remain outside that transaction.
 

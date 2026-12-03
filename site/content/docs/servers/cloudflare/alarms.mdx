@@ -393,7 +393,7 @@ export class FilesObject extends StreamsyObject.make({
 }) {}
 ```
 
-`DurableObjectStorage.layer` alone provides `StorageOwner` for `Commit.transaction` projections, `StateTable`, and `View.circuit`. Add `CheckpointStore.layer` (as in `FilesObject` above) only when a projection uses `Commit.checkpoint`, `Commit.producer` (including `Projection.frontier`), or `Commit.atLeastOnce` ([Durable Objects storage](/docs/storage/durable-objects#projections-state-tables-and-views)).
+`DurableObjectStorage.layer` alone provides `StorageOwner` for `transaction: true` projections, `StateTable`, and `View.circuit`. Add `CheckpointStore.layer` (as in `FilesObject` above) only when a projection omits `transaction: true` (including `Projection.frontier`) ([Durable Objects storage](/docs/storage/durable-objects#projections-state-tables-and-views)).
 
 Only commits on this object's storage schedule bindings. To write a frontier or output stream on another object, link that stream with an [object link](/docs/servers/cloudflare/objects).
 

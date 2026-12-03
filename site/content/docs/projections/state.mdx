@@ -39,7 +39,7 @@ const program = Effect.gen(function* () {
 
 `fold(state, entry, unit)` receives the current value and one entry, returning the next value directly or as an `Effect`. Each unit folds all entries from the first declared input, then the next input, and saves the final value once at the end of the unit.
 
-When `commit` is omitted, `fold` defaults to `Commit.checkpoint`, which saves the encoded state and updated offsets in one compare-and-set so an entry is never counted twice. Keep external side effects out of the fold step because retries re-run it. To write SQL rows alongside the value, pair `fold` with `Commit.transaction` ([SQL tables](/docs/projections/process#sql-tables)).
+Without `transaction`, `fold` saves the encoded state and updated offsets in one compare-and-set on `CheckpointStore` so an entry is never counted twice. Keep external side effects out of the fold step because retries re-run it. To write SQL rows alongside the value, set `transaction: true` on `fold` ([SQL tables](/docs/projections/process#sql-tables)).
 
 | Constructor                | Step signature                                               |
 | -------------------------- | ------------------------------------------------------------ |
@@ -62,14 +62,14 @@ A value that fails to encode fails the unit with `ProjectionFault` (phase `proce
 
 ## Read
 
-`Projection.read(projection)` loads the checkpoint record through the Commit and returns `{ state, offsets }` without reading any input streams or running the handler.
+`Projection.read(projection)` loads the checkpoint record through the binding's write path and returns `{ state, offsets }` without reading any input streams or running the handler.
 
 | Checkpoint state | `state`       | `offsets`             |
 | ---------------- | ------------- | --------------------- |
 | No record yet    | `initial`     | Start of each input   |
 | Saved record     | Decoded value | Offsets saved with it |
 
-Declarations without `state` return `{ state: undefined, offsets }`. `Projection.read` requires the Commit's `load` services (such as `CheckpointStore`) and fails with a `ProjectionFault` (for example `IdentityMismatch`) if stored inputs no longer match the declaration.
+Declarations without `state` return `{ state: undefined, offsets }`. `Projection.read` requires the binding's write path services (`CheckpointStore` by default, or `StorageOwner` with `transaction: true`) and fails with a `ProjectionFault` (for example `IdentityMismatch`) if stored inputs no longer match the declaration.
 
 `Projection.run` returns the same `state` and `offsets` in its `Progress` result ([Runners](/docs/projections/run#runners)). To expose a value over HTTP, call `Projection.read` inside a route handler as shown in [Projection outputs](/docs/servers/http#projection-outputs).
 
@@ -81,7 +81,7 @@ For larger or unbounded datasets, choose a row-oriented tool instead:
 
 - Use [State tables](/docs/projections/state-table) and [Keyed folds](/docs/projections/fold-by-key) to index and fold keyed rows on Durable State streams.
 - Use [Views](/docs/views) (`View.circuit`) for incremental joins, aggregates, top-N, and hierarchies.
-- Use `Projection.process` with `Commit.transaction` for custom [SQL tables](/docs/projections/process#sql-tables).
+- Use `Projection.process` with `transaction: true` for custom [SQL tables](/docs/projections/process#sql-tables).
 
 ## Read, decide, append
 

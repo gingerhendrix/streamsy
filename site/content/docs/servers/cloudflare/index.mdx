@@ -59,7 +59,7 @@ Bind `StreamsObject` to the `STREAMS` namespace with SQLite storage enabled in y
 
 `layer(state, env)` builds the object's storage Layer on first access. It provides [`StorageOwner`](/docs/reference/core/storage#storageowner) (the service that owns the object's SQLite transactions and commit notifications), the object's SQLite client, and the stream services for `app`. Pass the full `state.storage` handle to `DurableObjectStorage.layer` because the driver needs its transaction API. Long polls time out after 25 s by default.
 
-Each stream lives on the single Durable Object that owns it. Forks and transactions cannot span objects. To read or write streams owned by another object, use a `Commit.producer` projection output or an [object link](/docs/servers/cloudflare/objects). For SQLite transactions, checkpoints, and Views setup on Durable Objects, read [Durable Objects storage](/docs/storage/durable-objects).
+Each stream lives on the single Durable Object that owns it. Forks and transactions cannot span objects. To read or write streams owned by another object, use a non-transactional projection output (pinned producer positions) or an [object link](/docs/servers/cloudflare/objects). For SQLite transactions, checkpoints, and Views setup on Durable Objects, read [Durable Objects storage](/docs/storage/durable-objects).
 
 ## Placement
 
@@ -148,7 +148,7 @@ Because Durable Objects receive no stop signal and can be evicted between reques
 Choose how to run projections on a Durable Object based on whether work must survive eviction:
 
 - **Background projections and Views:** Attach projections, `StateTable`, or `View.circuit` with `ProjectionWakeup.attach` so local commits schedule work in alarm turns ([Schedule work with alarms](/docs/servers/cloudflare/alarms#projections) and [Durable Objects storage](/docs/storage/durable-objects#projections-state-tables-and-views)).
-- **External deliveries and deferred retries:** Pair `ProjectionWakeup.attach` with [`Commit.atLeastOnce`](/docs/projections/commits#atleastonce) using `unit.key` as your idempotency key, configure a [binding retry policy](/docs/reference/projection/runners#binding-retry), and return [`Projection.wakeAt`](/docs/projections/process#timers) for snoozes or deferred retries ([Effects](/docs/projections/effects)).
+- **External deliveries and deferred retries:** Pair `ProjectionWakeup.attach` with an [at-least-once `Projection.process`](/docs/projections/commits#at-least-once-process) using `unit.key` as your idempotency key, configure a [binding retry policy](/docs/reference/projection/runners#binding-retry), and return [`Projection.wakeAt`](/docs/projections/process#timers) for snoozes or deferred retries ([Effects](/docs/projections/effects)).
 - **Short request-time catch-up:** For small bounded work that must finish before responding, call `Projection.run` directly in request middleware ([Triggers](/docs/projections/run#triggers)).
 
 ## Alchemy

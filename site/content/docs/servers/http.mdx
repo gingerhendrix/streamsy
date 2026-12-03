@@ -186,7 +186,7 @@ Each response includes a strong `ETag` (matching `If-None-Match` returns 304) an
 ```ts
 import { Effect, Layer, Schema } from "effect";
 import { DurableState, Streamsy } from "@streamsy/core";
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 import { Http } from "@streamsy/http";
 
 const params = { seat: Schema.String };
@@ -209,7 +209,7 @@ const tracker = Projection.mapAccumBatch({
   params,
   inputs: { numbers: Numbers },
   outputs: { board: Board },
-  commit: Commit.transaction,
+  transaction: true,
   state: { schema: Summary, initial: { total: 0 } },
   mapAccumBatch: (state, batch) => {
     const total = state.total + batch.numbers.items.reduce((sum, n) => sum + n, 0);

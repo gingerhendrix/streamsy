@@ -135,10 +135,10 @@ Several Bun processes can share one SQLite file safely: creates, conditional app
 
 The SQLite storage Layer gives projections, `StateTable`, and `Views` its `StorageOwner`, so they all share the owner's `SqlClient` and transaction. No other Layer is needed:
 
-- `Commit.transaction` stores projection checkpoints in the storage owner's tables.
+- Projections with `transaction: true` store checkpoints in the storage owner's tables.
 - `StateTable` stores its rows in SQLite (run `StateTable.migrate` at startup).
 - `Views` stores operator state in SQLite (run `View.migrate` at startup).
-- `CheckpointStore.layer` stores the checkpoints of `Commit.checkpoint`, `Commit.producer`, and `Commit.atLeastOnce` in the owner's tables. Provide it over the storage Layer only when a projection uses one of those commits.
+- `CheckpointStore.layer` stores checkpoints for projections without `transaction: true` in the owner's tables. Provide it over the storage Layer only when a projection omits `transaction: true`.
 
 ### Migrations
 
@@ -196,8 +196,6 @@ Follow the [one-writer rule](/docs/projections/checkpoints#one-writer): do not c
 State tables and Views write on the storage owner's `SqlClient`, inside the owner's transaction. On any SQL dialect (SQLite, Postgres, or MySQL), if a circuit runs without an active transaction on the storage owner's client—even if a second client has its own transaction open—it fails with a non-retryable `ViewFault`:
 
 > `The Views SQL client is outside the storage owner's transaction`
-
-If your code names the circuit's commit type, use [`Commit.TransactionCommit`](/docs/reference/projection/commit#committransactioncommit).
 
 ## Next steps
 

@@ -3,7 +3,7 @@ title: Keyed folds
 description: Fold event streams into Durable State rows using FoldByKey.process or StateTable.unit, reading each key's previous row from its StateTable.
 ---
 
-A keyed fold reads input events, loads the previous row for each affected key from the output stream's [`StateTable`](/docs/projections/state-table), and appends one State change per modified key inside `Commit.transaction`. Use `FoldByKey.process` for single-collection folds, or `StateTable.unit` when you need multi-collection updates or frontier rows. For full signatures, read [`FoldByKey`](/docs/reference/projection/state-table#foldbykey).
+A keyed fold reads input events, loads the previous row for each affected key from the output stream's [`StateTable`](/docs/projections/state-table), and appends one State change per modified key with `transaction: true`. Use `FoldByKey.process` for single-collection folds, or `StateTable.unit` when you need multi-collection updates or frontier rows. For full signatures, read [`FoldByKey`](/docs/reference/projection/state-table#foldbykey).
 
 ## Declare a fold
 
@@ -12,7 +12,7 @@ List the target State stream in `outputs` and pass `FoldByKey.process(table, spe
 ```ts
 import { Layer, Schema } from "effect";
 import { Streamsy } from "@streamsy/core";
-import { Commit, FoldByKey, Projection, StateTable } from "@streamsy/projection";
+import { FoldByKey, Projection, StateTable } from "@streamsy/projection";
 
 const Declared = Schema.Struct({ agentId: Schema.String, name: Schema.String });
 const AgentEvent = Schema.Struct({
@@ -61,7 +61,7 @@ const agentDeclared = Projection.process({
   id: "agent-declared",
   inputs: { catalog: Catalog },
   outputs: { agents: Agents },
-  commit: Commit.transaction,
+  transaction: true,
   process: FoldByKey.process(AgentsTable, {
     output: "agents",
     collection: "agent",
@@ -75,7 +75,7 @@ const agentStatus = Projection.process({
   params: { agentId: Schema.String },
   inputs: { events: AgentEvents },
   outputs: { agents: Agents },
-  commit: Commit.transaction,
+  transaction: true,
   process: FoldByKey.process(AgentsTable, {
     output: "agents",
     collection: "status",
@@ -107,9 +107,9 @@ Because each fold owns a different collection, both projections safely share the
 
 ## What a unit does
 
-Inside the unit's `Commit.transaction`, after token and output checks pass, `FoldByKey.process` executes seven steps:
+Inside the unit's transaction (`transaction: true`), after token and output checks pass, `FoldByKey.process` executes seven steps:
 
-1. Creates the output stream if it is unwrapped and missing (`Projection.perGeneration` outputs are created by `Commit.transaction` on unit 1, and missing thereafter fails with `OutputRejected`).
+1. Creates the output stream if it is unwrapped and missing (`Projection.perGeneration` outputs are created in the transaction on unit 1, and missing thereafter fails with `OutputRejected`).
 2. Calls `table.sync()` to bring the output's `StateTable` up to the stream tail ([Sync](/docs/projections/state-table#sync)).
 3. Runs `records` and `key` across all input items, grouping records by key in first-seen order.
 4. Loads stored rows in chunks of 50 keys (52 SQL parameters per query, well under Cloudflare Durable Objects' 100-parameter limit).
@@ -137,7 +137,7 @@ Because `FoldByKeyError` is a handler error rather than a `ProjectionFault`, `Pr
 ```ts
 import { Array, Effect, Schema } from "effect";
 import { Streamsy } from "@streamsy/core";
-import { Commit, Projection, StateTable } from "@streamsy/projection";
+import { Projection, StateTable } from "@streamsy/projection";
 
 const Issue = Schema.Struct({ id: Schema.String, projectId: Schema.String, title: Schema.String });
 const Rename = Schema.Struct({ txid: Schema.String, issueId: Schema.String, title: Schema.String });
@@ -166,7 +166,7 @@ const syncedRenames = Projection.mapAccumBatch({
   params: { workspaceId: Schema.String },
   inputs: { renames: Renames },
   outputs: { synced: Synced },
-  commit: Commit.transaction,
+  transaction: true,
   frontier: true,
   state: { schema: Schema.Null, initial: null },
   mapAccumBatch: (state, batch, unit) =>
@@ -197,9 +197,9 @@ const syncedRenames = Projection.mapAccumBatch({
 
 - **`load` and `get`:** `load` prefetches rows in 50-key chunks. `get` returns this unit's latest write for a key, or else the stored row (loading single uncached keys on demand).
 - **`upsert` and `remove`:** Record changes in call order with optional `headers` (so repeated changes to one key preserve each `txid`). Both return `false` without recording a change when an upsert matches the current row's canonical JSON or when removing an absent key, letting you keep a secondary SQL table in step inside the same transaction.
-- **Commit and atomicity:** Return `rows.changes()` under the output's route name. Even when `changes()` is empty, the kernel appends the unit's frontier row to confirm rejected or no-op writes. Requires `Commit.transaction` or `Commit.transactionWithCleanup` (using `Commit.producer` fails with `UnsupportedComposition`). For `Projection.perGeneration` outputs, bind the table with `unit.generation`.
+- **Transaction and atomicity:** Return `rows.changes()` under the output's route name. Even when `changes()` is empty, the kernel appends the unit's frontier row to confirm rejected or no-op writes. Requires `transaction: true` (omitting `transaction` fails with `UnsupportedComposition`). For `Projection.perGeneration` outputs, bind the table with `unit.generation`.
 
-If you maintain a secondary SQL table alongside `StateTable.unit`, key its rows by `unit.generation` and binding params, and delete them inside [`Commit.transactionWithCleanup`](/docs/reference/projection/commit#committransactionwithcleanup) so `Projection.forget` and `Projection.retire` clean up atomically. Replaying from zero after `Projection.forget` also requires `StateTable.reset` ([Fix a fold](/docs/projections/state-table-operations#fix-a-fold)), because kept table rows cause matching upserts to return `false`.
+If you maintain a secondary SQL table alongside `StateTable.unit`, key its rows by `unit.generation` and binding params, and delete them inside [`cleanup`](/docs/reference/projection/constructors#cleanup) so `Projection.forget` and `Projection.retire` clean up atomically. Replaying from zero after `Projection.forget` also requires `StateTable.reset` ([Fix a fold](/docs/projections/state-table-operations#fix-a-fold)), because kept table rows cause matching upserts to return `false`.
 
 ### One frontier writer for each source
 

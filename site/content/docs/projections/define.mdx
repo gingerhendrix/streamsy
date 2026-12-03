@@ -1,9 +1,9 @@
 ---
 title: Define a projection
-description: Declare a projection's inputs, outputs, parameters, Commit, and handler, then bind parameters to run it.
+description: Declare a projection's inputs, outputs, parameters, transaction option, and handler, then bind parameters to run it.
 ---
 
-A projection declaration describes what streams to read, how to transform each unit, and which Commit persists the result. Declarations are pure values that read and write nothing until you bind their parameters and hand the binding to a runner. For full type signatures, read [Constructors](/docs/reference/projection/constructors) and [`Declaration`](/docs/reference/projection/declarations#declaration).
+A projection declaration describes what streams to read, how to transform each unit, and whether each unit lands in the storage owner's transaction. Declarations are pure values that read and write nothing until you bind their parameters and hand the binding to a runner. For full type signatures, read [Constructors](/docs/reference/projection/constructors) and [`Declaration`](/docs/reference/projection/declarations#declaration).
 
 ## Declare
 
@@ -14,14 +14,13 @@ Every constructor (`fold`, `emit`, `mapAccum`, `mapAccumBatch`, `process`) takes
 export * from "./shop-streams.ts";
 // @filename: order-totals.ts
 // ---cut---
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 import { Orders, OrderTotals } from "./streams.ts";
 
 export const orderTotals = Projection.emit({
   id: "order-totals",
   inputs: { input: Orders },
   outputs: { totals: OrderTotals },
-  commit: Commit.producer,
   emit: ({ item }) => ({ totals: [{ orderId: item.orderId, total: item.amount }] }),
 });
 export const orderTotalsProjection = orderTotals.singleton;
@@ -29,20 +28,21 @@ export const orderTotalsProjection = orderTotals.singleton;
 
 A parameterless declaration exposes `.singleton`, a cached bound projection ready for [`Projection.run`](/docs/projections/run) or `Projection.follow`. A declaration with `params` binds parameters with `.at(params)` instead and has no `.singleton`.
 
-| Field        | Purpose                                                                                                                                                                                                                                                                          |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`         | Projection name, stored as part of the checkpoint key                                                                                                                                                                                                                            |
-| `generation` | Whole number (default `1`), part of the checkpoint key and producer epoch ([Checkpoints and generations](/docs/projections/checkpoints))                                                                                                                                         |
-| `params`     | Parameter codecs keyed by name, omitted for singleton projections ([Parameters and binding](#parameters-and-binding))                                                                                                                                                            |
-| `inputs`     | Record of input stream classes or fixed addresses ([Inputs](#inputs))                                                                                                                                                                                                            |
-| `outputs`    | Required for `emit`, `mapAccum`, and `mapAccumBatch`, optional for transactional `process` ([Output streams](/docs/projections/outputs))                                                                                                                                         |
-| `state`      | Required for `fold`, `mapAccum`, and `mapAccumBatch`: `{ schema, initial }` ([Values](/docs/projections/state))                                                                                                                                                                  |
-| `commit`     | Persistence strategy, optional for `fold` (defaults to `Commit.checkpoint`) and required elsewhere ([Commits](/docs/projections/commits))                                                                                                                                        |
-| `frontier`   | Optional. Pass a frontier stream class to publish committed input offsets with `Commit.transaction` or `Commit.producer`, or `true` on `emit`, `mapAccum`, and `mapAccumBatch` to write frontier rows to a fixed State output ([Publish a frontier](/docs/projections/frontier)) |
-| `prepare`    | Optional pre-transaction hook for `process` with `Commit.transaction` ([Prepare](/docs/projections/process#prepare))                                                                                                                                                             |
-| Handler      | Field matching the constructor name (`fold`, `emit`, `mapAccum`, `mapAccumBatch`, or `process`) ([Handler](#handler))                                                                                                                                                            |
+| Field         | Purpose                                                                                                                                                                                                                           |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`          | Projection name, stored as part of the checkpoint key                                                                                                                                                                             |
+| `generation`  | Whole number (default `1`), part of the checkpoint key and producer epoch ([Checkpoints and generations](/docs/projections/checkpoints))                                                                                          |
+| `params`      | Parameter codecs keyed by name, omitted for singleton projections ([Parameters and binding](#parameters-and-binding))                                                                                                             |
+| `inputs`      | Record of input stream classes or fixed addresses ([Inputs](#inputs))                                                                                                                                                             |
+| `outputs`     | Required for `emit`, `mapAccum`, and `mapAccumBatch`, optional for transactional `process` ([Output streams](/docs/projections/outputs))                                                                                          |
+| `state`       | Required for `fold`, `mapAccum`, and `mapAccumBatch`: `{ schema, initial }` ([Values](/docs/projections/state))                                                                                                                   |
+| `transaction` | Optional. Pass `true` to land each unit in the storage owner's transaction, requiring `StorageOwner` instead of `CheckpointStore` ([Guarantees and transactions](/docs/projections/commits))                                      |
+| `cleanup`     | Optional callback on any constructor with `transaction: true`, run in the owner's transaction on `forget` and `retire` ([Cleanup](/docs/projections/commits#cleanup))                                                             |
+| `frontier`    | Optional. Pass a frontier stream class to publish committed input offsets, or `true` on `emit`, `mapAccum`, and `mapAccumBatch` to write frontier rows to a fixed State output ([Publish a frontier](/docs/projections/frontier)) |
+| `prepare`     | Optional pre-transaction hook for `process` with `transaction: true` ([Prepare](/docs/projections/process#prepare))                                                                                                               |
+| Handler       | Field matching the constructor name (`fold`, `emit`, `mapAccum`, `mapAccumBatch`, or `process`) ([Handler](#handler))                                                                                                             |
 
-`Projection.frontier` is a dedicated shorthand taking `input` and `output` instead of `inputs`, `outputs`, `commit`, and a handler ([Publish a frontier](/docs/projections/frontier#projectionfrontier)).
+`Projection.frontier` is a dedicated shorthand taking `input` and `output` instead of `inputs`, `outputs`, and a handler ([Publish a frontier](/docs/projections/frontier#projectionfrontier)).
 
 ## Inputs
 
@@ -63,7 +63,7 @@ export * from "./shop-streams.ts";
 // ---cut---
 import { Schema } from "effect";
 import { Streamsy } from "@streamsy/core";
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 import { OrderEvent, OrderRow } from "./streams.ts";
 
 class Facts extends Streamsy.json<Facts>()("Shop/Facts", "facts/:workspaceId", {
@@ -80,7 +80,6 @@ const workspaceTotals = Projection.emit({
   params: { workspaceId: Schema.String },
   inputs: { facts: Facts },
   outputs: { totals: Totals },
-  commit: Commit.producer,
   emit: ({ item }) => ({ totals: [{ orderId: item.orderId, total: item.amount }] }),
 });
 
@@ -121,9 +120,9 @@ Each constructor invokes its handler either once per entry or once per unit:
 
 For local inputs, `batch.input.offsets[i]` and `entry.offset` record the exact storage offset of each decoded item, so reading from `entry.offset` resumes right after it. `nextOffset` can advance past the last decoded item when a State page ends with skipped changes. HTTP reads return page boundaries only and omit per-item offsets.
 
-`unit.ranges` contains `{ from, nextOffset }` for every input that advanced (even if all changes on a non-strict State page were skipped), closed, or went missing in this unit. `unit.key` hashes `projectionId`, `generation`, encoded `params`, `ranges`, and any recorded `due` time. Pinned Commits (`Commit.producer`, `Commit.atLeastOnce`) replay the exact same ranges and keep `unit.key` stable across retries, while `Commit.transaction` re-reads inputs and may produce a new `unit.key` if new items arrived ([Commits](/docs/projections/commits)).
+`unit.ranges` contains `{ from, nextOffset }` for every input that advanced (even if all changes on a non-strict State page were skipped), closed, or went missing in this unit. `unit.key` hashes `projectionId`, `generation`, encoded `params`, `ranges`, and any recorded `due` time. Pinned write paths (emit kinds and `process` without `transaction: true`) replay the exact same ranges and keep `unit.key` stable across retries, while `transaction: true` re-reads inputs and may produce a new `unit.key` if new items arrived ([Guarantees and transactions](/docs/projections/commits)).
 
-If a handler fails, the runner fails with the handler's error without advancing offsets, and the next pass retries the same items. The host provides any services the handler requires (a SQL handler under `Commit.transaction` reads the storage owner's `SqlClient` from context).
+If a handler fails, the runner fails with the handler's error without advancing offsets, and the next pass retries the same items. The host provides any services the handler requires (a SQL handler with `transaction: true` reads the storage owner's `SqlClient` from context).
 
 ### Helpers
 
@@ -135,13 +134,12 @@ export * from "./shop-streams.ts";
 // @filename: index.ts
 // ---cut---
 import { Effect } from "effect";
-import { CheckpointStore, Commit, Projection } from "@streamsy/projection";
+import { CheckpointStore, Projection } from "@streamsy/projection";
 import { Orders } from "./streams.ts";
 
 const logOrders = Projection.process({
   id: "log-orders",
   inputs: { input: Orders },
-  commit: Commit.atLeastOnce,
   process: Projection.each(({ item }, unit) => Effect.log(`${item.orderId} in ${unit.key}`)),
 }).singleton;
 
@@ -164,7 +162,7 @@ Read [`Projection.key`](/docs/reference/projection/runners#projectionkey) and [`
 
 Even when a declaration type-checks, runtime checks throw a `RangeError` for invalid wiring:
 
-- Declaring `prepare` with any Commit other than `Commit.transaction` (or a compensation wrapper around it) throws `prepare requires Commit.transaction`.
+- Passing a removed `commit` field, a non-`true` `transaction` value, or `prepare`, `cleanup`, or `process` `outputs` without `transaction: true` throws a `RangeError` from unchecked callers.
 - Setting `frontier: true` throws when no fixed State output declares a `Streamsy.frontier` collection, when an output declares more than one, or when a routed output declares one.
 - Calling `at(params)` throws if a parameter fails to encode, if two outputs resolve to the same stream, if an output resolves to an input stream, or if an output is neither a JSON nor a State stream.
 
@@ -172,5 +170,5 @@ Even when a declaration type-checks, runtime checks throw a `RangeError` for inv
 
 - [Run a projection](/docs/projections/run): Execute units with `pass`, `run`, and `follow`.
 - [Attach a projection](/docs/projections/attach): Wire background execution on local commits and trigger streams.
-- [Commits](/docs/projections/commits): Choose between `checkpoint`, `transaction`, `producer`, and `atLeastOnce`.
+- [Guarantees and transactions](/docs/projections/commits): Compare default write paths and `transaction: true`.
 - [Values](/docs/projections/state): Fold small values into checkpoint state and make conditional appends with `Projection.decide`.

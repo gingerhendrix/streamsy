@@ -111,14 +111,32 @@ A `Declaration` is the inert value that a constructor returns. It reads no strea
 // ---cut-start---
 import type { Effect, Schema } from "effect";
 import type * as Real from "@streamsy/projection";
-import type { Commit, Identity, InputMap, Slices, StateSchema, Unit } from "@streamsy/projection";
+import {
+  Projection,
+  type Identity,
+  type InputMap,
+  type ProjectionFault,
+  type ProjectionKey,
+  type Slices,
+  type StateSchema,
+  type Unit,
+} from "@streamsy/projection";
 import { Notes } from "./notes-streams.ts";
 import { same } from "./reference-check.ts";
+declare const Requires: Extract<keyof Parameters<typeof Projection.forget>[0]["writePath"], symbol>;
+type Kind = "fold" | "process" | "emit" | "mapAccum" | "mapAccumBatch";
+interface WritePath<out Q> {
+  readonly kind: Kind;
+  readonly transaction: boolean;
+  readonly frontierStream?: true | undefined;
+  readonly cleanup?: ((key: ProjectionKey) => Effect.Effect<void, ProjectionFault, Q>) | undefined;
+  readonly [Requires]?: () => Q;
+}
 // ---cut-end---
 interface CurrentProjection<Inputs extends InputMap, S, E, R, Q> extends Identity {
   readonly inputs: Inputs;
   readonly state: BoundState<S>;
-  readonly commit: Pick<Commit.Commit<never, never, Q>, "load">;
+  readonly writePath: WritePath<Q>;
   readonly process: (
     batch: Slices<Inputs>,
     unit: Unit,

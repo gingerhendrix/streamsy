@@ -56,7 +56,7 @@ export const filesFrontier = Projection.frontier({
 });
 ```
 
-Each projection unit appends one upsert for its source with the unit's tail as `offset` using `Commit.producer`, so retries answer `Duplicate` without writing duplicates. Because the projection writes asynchronously, a frontier row trails its source by one projection pass. When a source is removed or expires, the binding deletes its row and forgets itself. `Projection.frontier` does not forward frontier rows from a State input and is shorthand for the [`frontier` option](/docs/projections/frontier#projectionfrontier) without a handler.
+Each projection unit appends one upsert for its source with the unit's tail as `offset` using pinned producer positions, so retries answer `Duplicate` without writing duplicates. Because the projection writes asynchronously, a frontier row trails its source by one projection pass. When a source is removed or expires, the binding deletes its row and forgets itself. `Projection.frontier` does not forward frontier rows from a State input and is shorthand for the [`frontier` option](/docs/projections/frontier#projectionfrontier) without a handler.
 
 If the frontier stream lives on the same storage owner as the projection's checkpoints, the binding creates it on demand. A frontier stream on another owner must exist before the first append (create it when that owner boots), or the pass fails with `ProjectionFault` (`phase: "pin"`, `reason: OutputRejected`).
 

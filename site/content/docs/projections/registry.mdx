@@ -13,14 +13,13 @@ Provide `Projection.Registry.layer` anywhere in the Layer graph over the same `S
 // @filename: streams.ts
 export * from "./shop-streams.ts";
 // @filename: order-totals.ts
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 import { Orders, OrderTotals } from "./streams.ts";
 
 export const orderTotals = Projection.emit({
   id: "order-totals",
   inputs: { input: Orders },
   outputs: { totals: OrderTotals },
-  commit: Commit.producer,
   emit: ({ item }) => ({ totals: [{ orderId: item.orderId, total: item.amount }] }),
 });
 // @filename: index.ts

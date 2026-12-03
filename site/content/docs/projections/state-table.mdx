@@ -11,13 +11,13 @@ A `StateTable` indexes any State stream regardless of who writes it, including p
 
 `StateTable.define(Workspace)` accepts a `Streamsy.state` class and returns a transactional projection declaration:
 
-| Field        | Value                                                    |
-| ------------ | -------------------------------------------------------- |
-| `id`         | `state-table/` followed by the stream class service name |
-| `generation` | `1`                                                      |
-| `params`     | Parameters of the State stream                           |
-| `inputs`     | One input named `state` (the State stream)               |
-| `commit`     | `Commit.transaction`                                     |
+| Field         | Value                                                    |
+| ------------- | -------------------------------------------------------- |
+| `id`          | `state-table/` followed by the stream class service name |
+| `generation`  | `1`                                                      |
+| `params`      | Parameters of the State stream                           |
+| `inputs`      | One input named `state` (the State stream)               |
+| `transaction` | `true`                                                   |
 
 Pass an optional `{ frontier: FrontierClass }` to publish frontier offsets without adding a collection ([Publish a frontier](/docs/projections/frontier)). Bind a parameterized table with `table.at(params)`, or use `table.singleton` for a [singleton](/docs/streams/declare#singleton-streams) State stream. The bound value works both as a bound projection for runners and as a handle for reads and `sync`.
 
@@ -82,7 +82,7 @@ const host = Projection.attach(WorkspaceTable, { durable: true }).pipe(
 );
 ```
 
-Because `StateTable` uses `Commit.transaction`, the storage Layer supplies everything required. On Cloudflare Durable Objects, run `StateTable.migrate` inside the object's `layer` and register `ProjectionWakeup.attach(WorkspaceTable)` in `wakeups` ([Projections on Cloudflare](/docs/servers/cloudflare/alarms#projections)).
+Because `StateTable` uses `transaction: true`, the storage Layer supplies everything required. On Cloudflare Durable Objects, run `StateTable.migrate` inside the object's `layer` and register `ProjectionWakeup.attach(WorkspaceTable)` in `wakeups` ([Projections on Cloudflare](/docs/servers/cloudflare/alarms#projections)).
 
 ## Read rows
 
@@ -152,7 +152,7 @@ Pages are not taken from a single snapshot, so resume live streaming from the fi
 
 ## Sync
 
-`table.sync()` advances the table head to the stream's current tail inside the caller's `StorageOwner` transaction. Call it inside a `Commit.transaction` handler or inside `owner.withTransaction(...)`. Calling `sync` without an open transaction on that owner (or on a forked fiber on a memory host) fails with `ProjectionFault` (phase `process`, reason `UnsupportedComposition`).
+`table.sync()` advances the table head to the stream's current tail inside the caller's `StorageOwner` transaction. Call it inside a `transaction: true` handler or inside `owner.withTransaction(...)`. Calling `sync` without an open transaction on that owner (or on a forked fiber on a memory host) fails with `ProjectionFault` (phase `process`, reason `UnsupportedComposition`).
 
 ```ts
 // @filename: streams.ts

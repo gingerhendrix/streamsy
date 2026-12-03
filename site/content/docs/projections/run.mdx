@@ -3,7 +3,7 @@ title: Run a projection
 description: Run units of a bound projection, follow its inputs for changes, and choose the right trigger for your host.
 ---
 
-A runner reads each input of a bound projection after its checkpoint offset, invokes the handler over one unit, and delegates persistence to the [Commit](/docs/projections/commits). Pick a runner for your workload, then pick how your host triggers it. For full signatures, read [Projection runners](/docs/reference/projection/runners).
+A runner reads each input of a bound projection after its checkpoint offset, invokes the handler over one unit, and writes the checkpoint through the binding's [write path](/docs/projections/commits). Pick a runner for your workload, then pick how your host triggers it. For full signatures, read [Projection runners](/docs/reference/projection/runners).
 
 ## Runners
 
@@ -20,14 +20,13 @@ Bind a declaration with `declaration.at(params)` (or `declaration.singleton` whe
 // @filename: streams.ts
 export * from "./shop-streams.ts";
 // @filename: order-totals.ts
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 import { Orders, OrderTotals } from "./streams.ts";
 
 export const orderTotals = Projection.emit({
   id: "order-totals",
   inputs: { input: Orders },
   outputs: { totals: OrderTotals },
-  commit: Commit.producer,
   emit: ({ item }) => ({ totals: [{ orderId: item.orderId, total: item.amount }] }),
 });
 export const orderTotalsProjection = orderTotals.singleton;
@@ -67,14 +66,13 @@ For bounded work before answering a request, pass a small `limit`:
 // @filename: streams.ts
 export * from "./shop-streams.ts";
 // @filename: order-totals.ts
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 import { Orders, OrderTotals } from "./streams.ts";
 
 export const orderTotals = Projection.emit({
   id: "order-totals",
   inputs: { input: Orders },
   outputs: { totals: OrderTotals },
-  commit: Commit.producer,
   emit: ({ item }) => ({ totals: [{ orderId: item.orderId, total: item.amount }] }),
 });
 export const orderTotalsProjection = orderTotals.singleton;
@@ -130,14 +128,13 @@ For automatic deadline-driven wakes, attach the projection with [`Projection.att
 // @filename: streams.ts
 export * from "./shop-streams.ts";
 // @filename: order-totals.ts
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 import { Orders, OrderTotals } from "./streams.ts";
 
 export const orderTotals = Projection.emit({
   id: "order-totals",
   inputs: { input: Orders },
   outputs: { totals: OrderTotals },
-  commit: Commit.producer,
   emit: ({ item }) => ({ totals: [{ orderId: item.orderId, total: item.amount }] }),
 });
 export const orderTotalsProjection = orderTotals.singleton;

@@ -419,6 +419,11 @@ export const movedSectionEntries: ReadonlyArray<readonly [string, string]> = [
   ["projections/run#one-writer", "projections/checkpoints#one-writer"],
   ["projections/define#next", "projections/define#next-steps"],
   ["projections/state#serve-a-value", "projections/state#read"],
+  ["projections#choose-a-commit", "projections#write-paths"],
+  [
+    "examples/issue-tracker/event-sourced#projecting-into-workspaces-with-committransaction",
+    "examples/issue-tracker/event-sourced#projecting-into-workspaces-with-transaction-true",
+  ],
   ["projections/commits#workflow-comparison", "projections/commits#guarantees"],
   ["projections/commits#what-a-commit-does", "projections/commits#guarantees"],
   ["projections/commits#fit-table", "projections/commits#guarantees"],

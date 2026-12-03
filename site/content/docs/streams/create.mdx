@@ -61,7 +61,7 @@ The protocol checks expiry lazily on every request to that ID and deletes an exp
 
 On Cloudflare Durable Objects, the object alarm sweeps expired streams at their deadline. Other hosts have no automatic sweeper, so expired streams remain on disk until accessed or until your server runs `Protocol.expireDue()` ([Run a process server](/docs/servers/process)).
 
-If a projection stops reading an expiring input, its TTL is no longer refreshed and the input can expire. When that happens, a checkpointed projection without an unfinished pinned unit processes one final `gone` unit and forgets the binding ([Closed and gone inputs](/docs/projections/run#closed-and-gone-inputs)). An uncheckpointed projection fails with `InputNotFound` (or `HistoryUnavailable` when active forks keep it soft-deleted), and a [pinned Commit](/docs/projections/commits#what-a-commit-does) whose saved input range expired fails with `RangeUnreproducible` ([Faults](/docs/projections/checkpoints#faults)).
+If a projection stops reading an expiring input, its TTL is no longer refreshed and the input can expire. When that happens, a checkpointed projection without an unfinished pinned unit processes one final `gone` unit and forgets the binding ([Closed and gone inputs](/docs/projections/run#closed-and-gone-inputs)). An uncheckpointed projection fails with `InputNotFound` (or `HistoryUnavailable` when active forks keep it soft-deleted), and a [pinned write path](/docs/projections/commits#guarantees) whose saved input range expired fails with `RangeUnreproducible` ([Faults](/docs/projections/checkpoints#faults)).
 
 ## Fork
 

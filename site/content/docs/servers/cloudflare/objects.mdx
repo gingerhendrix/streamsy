@@ -109,8 +109,8 @@ Each linked stream must come exclusively from its link. If the caller's `layer` 
 
 Because an object link is an internal protocol client, each write is a separate request to the owner rather than part of the caller's SQLite transaction:
 
-- **Single-owner transactions:** `StorageOwner.withTransaction` and `Commit.transaction` cover only the caller's local storage.
-- **Cross-object outputs:** Projections writing to a linked output must use [`Commit.producer`](/docs/projections/commits#producer), so retries return `Duplicate` instead of writing items twice. Create the remote output stream (including frontier streams) on its owner beforehand because producer auto-creation applies only to the checkpoint owner's local storage.
+- **Single-owner transactions:** `StorageOwner.withTransaction` and projections with `transaction: true` cover only the caller's local storage.
+- **Cross-object outputs:** Projections writing to a linked output omit `transaction` so they use [pinned producer positions](/docs/projections/commits#producer), ensuring retries return `Duplicate` instead of writing items twice. Create the remote output stream (including frontier streams) on its owner beforehand because producer auto-creation applies only to the checkpoint owner's local storage.
 - **Same-object forks:** A fork source and its child must reside on the same Durable Object.
 - **Local commit triggers only:** Commits on the owner do not schedule `ProjectionWakeup.attach` bindings on the caller ([Projections on Cloudflare](/docs/servers/cloudflare/alarms#projections)).
 
@@ -182,5 +182,5 @@ export const folderHandlers = (
 
 - [Run on Cloudflare](/docs/servers/cloudflare): Configure Worker routing, placement, and Durable Object lifecycle.
 - [Schedule work with alarms](/docs/servers/cloudflare/alarms): Attach projections and wakeups that push cross-object frontier updates.
-- [Commits](/docs/projections/commits#producer): Learn how `Commit.producer` makes cross-object appends idempotent on retry.
+- [Guarantees and transactions](/docs/projections/commits#producer): Learn how pinned producer positions make cross-object appends idempotent on retry.
 - [Folder sync example](/docs/examples/folder-sync): See multi-object links and frontier streams running end to end.

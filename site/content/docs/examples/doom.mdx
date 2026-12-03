@@ -229,7 +229,7 @@ export function makeReplayStats({ snapshotInterval = SNAPSHOT_INTERVAL } = {}) {
     params: { id: SessionId },
     inputs: { frames: Sessions },
     outputs: { game: Game },
-    commit: Commit.transaction,
+    transaction: true,
     state: { schema: ReplayState, initial: initialReplayState },
     mapAccumBatch: (state, batch, unit) =>
       Effect.gen(function* () {
@@ -249,7 +249,7 @@ export function makeReplayStats({ snapshotInterval = SNAPSHOT_INTERVAL } = {}) {
 }
 ```
 
-The projection uses `Commit.transaction` instead of `Commit.producer`, because its output stream (`Game`) lives in the same `DoomReplay` object as its checkpoint. On Cloudflare, `server_snapshots` lives in that same Durable Object SQLite database too. The snapshot write, the `Game` stats append, and the projection checkpoint commit inside one SQLite transaction, so a failure rolls all three back together.
+The projection sets `transaction: true` instead of using the default producer path, because its output stream (`Game`) lives in the same `DoomReplay` object as its checkpoint. On Cloudflare, `server_snapshots` lives in that same Durable Object SQLite database too. The snapshot write, the `Game` stats append, and the projection checkpoint commit inside one SQLite transaction, so a failure rolls all three back together.
 
 On Bun (`apps/host-bun/runtime.ts`), snapshot writes do not share that transaction. Bun stores snapshots in a separate sibling `.snapshots.sqlite` file keyed by `(id, tic)` to avoid write-lock contention on the stream database, and `INSERT OR IGNORE` keeps retries idempotent.
 
@@ -316,8 +316,8 @@ export class Leaderboard extends Streamsy.state<Leaderboard>()(
 
 Two projections connect per-game state to the lobby:
 
-1. **`lobbyEntry`** (`src/projection/lobby-entry.ts`) runs inside `DoomReplay` with `Commit.producer` and exponential backoff capped at 30 seconds. It folds `Game` events into one summary row and appends it to `Entries` over `entriesLink`. Session changes, presence changes, and the first score publish immediately. Routine score updates coalesce to five-second (175-tic) intervals so busy games do not flood `DoomLobby`. When `Game` expires, `lobbyEntry` removes the entry.
-2. **`leaderboard`** (`src/projection/leaderboard.ts`) runs inside `DoomLobby` with `Commit.transaction`. It syncs `EntriesTable` and `LeaderboardTable`, sorts candidates by server `createdAt` descending and then by `id`, and writes only the changes needed to keep the newest 50 rows in `Leaderboard`. Deleted entries are removed without scanning older games to backfill.
+1. **`lobbyEntry`** (`src/projection/lobby-entry.ts`) runs inside `DoomReplay` with the default producer path and exponential backoff capped at 30 seconds. It folds `Game` events into one summary row and appends it to `Entries` over `entriesLink`. Session changes, presence changes, and the first score publish immediately. Routine score updates coalesce to five-second (175-tic) intervals so busy games do not flood `DoomLobby`. When `Game` expires, `lobbyEntry` removes the entry.
+2. **`leaderboard`** (`src/projection/leaderboard.ts`) runs inside `DoomLobby` with `transaction: true`. It syncs `EntriesTable` and `LeaderboardTable`, sorts candidates by server `createdAt` descending and then by `id`, and writes only the changes needed to keep the newest 50 rows in `Leaderboard`. Deleted entries are removed without scanning older games to backfill.
 
 Browsers never fold a State stream from the beginning of time. Both `followLeaderboard` (`apps/web/lobby-screen.ts`) and `GameHud` (`apps/web/hud.ts`) call `followState` (`src/streams/live.ts`):
 

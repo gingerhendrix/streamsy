@@ -37,7 +37,7 @@ Pass a `Streamsy.frontierStream` class to `frontier` on any projection declarati
 // ---cut---
 import { Schema } from "effect";
 import { Streamsy } from "@streamsy/core";
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 
 export class Events extends Streamsy.json<Events>()("Frontier/Events", "events/:id", {
   params: { id: Schema.String },
@@ -55,13 +55,13 @@ export const totals = Projection.fold({
   params: { id: Schema.String },
   inputs: { events: Events },
   frontier: TotalsFrontier,
-  commit: Commit.transaction,
+  transaction: true,
   state: { schema: Schema.Finite, initial: 0 },
   fold: (sum, { item }) => sum + item,
 });
 ```
 
-- **Commits:** Frontier streams require `Commit.transaction` or `Commit.producer` (including compensation wrappers). Any other commit throws `RangeError` (`frontier requires Commit.transaction or Commit.producer`), so `fold` with `frontier` must set `commit` explicitly. With `Commit.transaction`, create the frontier stream first and it commits atomically with the checkpoint. With `Commit.producer`, a missing local frontier stream is created automatically, while a remote one must already exist.
+- **Write paths:** Frontier streams work with or without `transaction: true`. With `transaction: true`, create the frontier stream first and it commits atomically with the checkpoint. Without `transaction: true`, the binding uses pinned producer positions (including on `fold` and `process`), creates a missing local frontier stream automatically, and requires a remote frontier stream to already exist.
 - **Runners and tables:** Works across `run`, `follow`, `attach`, and `ProjectionWakeup.attach`. For `StateTable.define(State, { frontier })`, only projection units publish frontier rows (calling `table.sync()` directly publishes none).
 - **Addresses:** The frontier stream cannot match an input or another output, and its parameters must be a subset of the projection's parameters. Give each projection its own frontier stream, including any parameters needed to separate bindings that share a source so they do not overwrite each other's rows.
 
@@ -75,7 +75,7 @@ On `emit`, `mapAccum`, and `mapAccumBatch`, you can list a frontier stream as an
 // ---cut---
 import { Schema } from "effect";
 import { DurableState, Streamsy } from "@streamsy/core";
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 import { Events } from "./frontier.ts";
 
 class Doubled extends Streamsy.state<Doubled>()("Frontier/Doubled", "doubled/:id", {
@@ -97,7 +97,6 @@ export const doubled = Projection.emit({
   params: { id: Schema.String },
   inputs: { events: Events },
   outputs: { rows: Doubled, progress: DoubledFrontier },
-  commit: Commit.producer,
   frontier: true,
   emit: ({ item }) => ({
     rows: [DurableState.upsert("value", { key: "latest", value: item * 2 })],
@@ -109,7 +108,7 @@ You cannot set both `frontier: true` and `frontier: X` on the same declaration, 
 
 ## `Projection.frontier`
 
-`Projection.frontier({ id, params, input, output })` is a handler-free shorthand that uses `Commit.producer` to publish one source stream's progress into a frontier stream ([Write rows](/docs/streams/frontier#write-rows)). Unlike `frontier: X`, it appends a State delete when the source is removed or expires (so trigger streams can clear outputs) and does not forward upstream frontier rows from a State input.
+`Projection.frontier({ id, params, input, output })` is a handler-free shorthand that uses pinned producer positions to publish one source stream's progress into a frontier stream ([Write rows](/docs/streams/frontier#write-rows)). Unlike `frontier: X`, it appends a State delete when the source is removed or expires (so trigger streams can clear outputs) and does not forward upstream frontier rows from a State input.
 
 ## Wait across owners
 
@@ -143,15 +142,15 @@ Because `Projection.frontier` and `frontier: X` both key rows by source stream I
 
 ## Limits
 
-| Limit                      | Detail                                                                                                                                   |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Failing bindings           | Publish no new rows, so always wrap waits in `Effect.timeout`. Under `Commit.producer`, a row can append before a failed checkpoint save |
-| Stream growth              | Appends one row per moved input on each unit                                                                                             |
-| One writer                 | Give every frontier collection and every frontier stream a single writing projection                                                     |
-| Reused stream IDs          | Never reuse the ID of a removed or expired source, because a recreated stream restarts at a lower offset                                 |
-| Generations                | Use `Projection.perGeneration` on frontier streams (or emit a `reset`) so old-generation rows never satisfy waits on a new generation    |
-| Shared sources             | Bindings sharing a source need distinct frontier stream addresses because rows are keyed by source stream ID                             |
-| `View.circuit` with `true` | Re-emits the same closed-input frontier upsert on later units (idempotent for readers)                                                   |
+| Limit                      | Detail                                                                                                                                       |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Failing bindings           | Publish no new rows, so always wrap waits in `Effect.timeout`. Without `transaction: true`, a row can append before a failed checkpoint save |
+| Stream growth              | Appends one row per moved input on each unit                                                                                                 |
+| One writer                 | Give every frontier collection and every frontier stream a single writing projection                                                         |
+| Reused stream IDs          | Never reuse the ID of a removed or expired source, because a recreated stream restarts at a lower offset                                     |
+| Generations                | Use `Projection.perGeneration` on frontier streams (or emit a `reset`) so old-generation rows never satisfy waits on a new generation        |
+| Shared sources             | Bindings sharing a source need distinct frontier stream addresses because rows are keyed by source stream ID                                 |
+| `View.circuit` with `true` | Re-emits the same closed-input frontier upsert on later units (idempotent for readers)                                                       |
 
 ## Next steps
 

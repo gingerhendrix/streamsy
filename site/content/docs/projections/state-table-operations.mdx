@@ -56,9 +56,9 @@ Stop and drain the table runner and any jobs updating the table. After removing 
 
 ## Fix a fold
 
-A fold fix replays every source stream from zero into empty rows using `StateTable.reset` and a raised `generation`. Because a higher `generation` does not fence running `Commit.transaction` projections, follow these four steps in strict order:
+A fold fix replays every source stream from zero into empty rows using `StateTable.reset` and a raised `generation`. Because a higher `generation` does not fence running `transaction: true` projections, follow these four steps in strict order:
 
-1. **Stop old runners** for every projection writing the State stream (including remote `Commit.producer` writers, and any reader that does not handle `reset`).
+1. **Stop old runners** for every projection writing the State stream (including remote producer-path writers, and any reader that does not handle `reset`).
 2. **Append a reset** by calling `StateTable.reset(table)` so the next sync clears every row on the stream.
 3. **Deploy the updated projections** with a raised `generation` on every projection that writes the stream.
 4. **Trigger every source binding once** via `Projection.run` or `registry.schedule`, because sources without new writes or pending marks stay unfolded until scheduled.
