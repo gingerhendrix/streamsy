@@ -1,9 +1,10 @@
 import * as Cloudflare from "@alchemy.run/cloudflare";
-import { Effect, Layer } from "effect";
+import { Effect } from "effect";
 import { Http } from "@streamsy/http";
 import { Streamsy } from "@streamsy/core";
 import * as Host from "@streamsy/alchemy/cloudflare";
-import { AlarmSlot, Placement } from "@streamsy/cloudflare";
+// The portable entry, because Alchemy's plan and deploy import this module in Node.
+import { Placement } from "@streamsy/cloudflare/portable";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import {
   COMPATIBILITY_DATE,
@@ -23,13 +24,11 @@ export class StreamsObject extends Cloudflare.DurableObject<StreamsObject>()(
       Effect.suspend(() =>
         Host.objectHandlers({
           app: Http.routes(streams, { prefix: "/streams", access: "full" }),
-          layer: Layer.mergeAll(
-            DurableObjectStorage.layer(streams, {
-              client: { storage: state.raw.storage },
-              longPollTimeoutMs: CONFORMANCE_LONG_POLL_TIMEOUT_MS,
-            }),
-            AlarmSlot.native(state.raw.storage),
-          ),
+          // Shared mode: the host books its alarm through the streamsy/wakeups callback.
+          layer: DurableObjectStorage.layer(streams, {
+            client: { storage: state.raw.storage },
+            longPollTimeoutMs: CONFORMANCE_LONG_POLL_TIMEOUT_MS,
+          }),
         }),
       ),
     );
