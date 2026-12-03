@@ -148,6 +148,7 @@ const attachDeclaration = <
  * stops again. Stopped marks alone arm no alarm. Pass `durable: false` for private memory marks and timers that reset on eviction until the binding's next input.
  * A wake during backoff waits; a stopped timer fires late after retry or restart.
  * Return a time after unit.due to avoid repeatedly running a passed deadline.
+ * The requirements come from the declaration `D` and its binding, as for `Projection.attach`.
  */
 const attach: <
   D extends AnyAttachable,

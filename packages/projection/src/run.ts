@@ -433,6 +433,8 @@ const runBinding = Effect.fn("Projection.run")(function* <
  * pass once. Recorded wakes run when due; this call does not wait for a future wake.
  * At most one due unit without input runs per cycle. After a gone input, the result holds the state that the final unit
  * committed, although the kernel then deletes the record. Use one writer per key.
+ * The result types come from the binding `B`, so a helper over `B extends Projection.Bound`
+ * keeps them.
  */
 export const run: <B extends Runnable>(
   projection: B,
@@ -446,8 +448,9 @@ export const run: <B extends Runnable>(
   runBinding as never;
 
 /**
- * Restores and adapts one input unit. The write path owns every write. The result types come
- * from the binding.
+ * Restores and adapts one input unit. The write path owns every write.
+ * The result types come from the binding `B`, so a helper over `B extends Projection.Bound`
+ * keeps them.
  */
 export const pass: <B extends Runnable>(
   projection: B,

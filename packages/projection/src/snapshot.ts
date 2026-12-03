@@ -85,6 +85,8 @@ export const savedBinding = Effect.fn("Projection.saved")(function* <
  * Before the first run, the state is the declared initial value and every offset is the
  * start of its input. The result does not move until a runner commits a unit. Use
  * `Projection.current` to fold the inputs' tail now.
+ * The result types come from the binding `B`, so a helper over `B extends Projection.Bound`
+ * keeps them.
  */
 export const saved: <B extends Readable<InputMap, any, unknown>>(
   projection: B,

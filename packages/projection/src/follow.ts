@@ -174,6 +174,8 @@ const followBinding = <Inputs extends InputMap, E, R, Q, Result, S = never, OR =
  * Options are checked at the first pull. On HTTP backends a parked hint is cancelled
  * and replaced once per `repairIntervalMs` until an input changes. One
  * `Projection.follow` span covers the whole stream.
+ * The result types come from the binding `B`, so a helper over `B extends Projection.Bound`
+ * keeps them.
  */
 export const follow: <B extends Runnable>(
   projection: B,

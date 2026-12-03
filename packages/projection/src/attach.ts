@@ -272,6 +272,8 @@ export type ExhaustedServices<D> = D extends { readonly bindingRetry?: infer Ret
  *   Layer.provideMerge(BunStorage.layer(streams, { path })),
  * );
  * ```
+ *
+ * The layer's requirements come from the declaration `D` and its binding.
  */
 export const attach: <
   D extends AnyAttachable,

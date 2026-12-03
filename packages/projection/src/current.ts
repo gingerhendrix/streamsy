@@ -83,6 +83,7 @@ export const currentBinding = Effect.fn("Projection.current")(function* <
  * Folds the checkpoint and input tail in memory, without locks or writes.
  * Includes entries appended before the call. A growing input can delay completion.
  * Fold steps must be replayable. Pending ranges are read from committed offsets.
+ * It takes a `fold` binding. The result types come from the binding `B`.
  */
 export const current: <B extends Folding>(
   projection: B,
