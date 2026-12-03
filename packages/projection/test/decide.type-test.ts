@@ -80,8 +80,11 @@ export const noStateDecision = Projection.decide(stateless, {
   decide: () => Effect.succeed({ value: 0, items: [] }),
 });
 
-// @ts-expect-error current requires declared value state
-export const noStateCurrent = Projection.current(stateless);
+// oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- A rejected argument types the result from the constraint.
+export const noStateCurrent = Projection.current(
+  // @ts-expect-error current requires declared value state
+  stateless,
+);
 
 const accumulating = Projection.mapAccum({
   id: "current-output-types",
