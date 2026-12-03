@@ -27,7 +27,7 @@ The test suite runs against temporary SQLite files (to exercise real restarts) a
 
 Each game lives in one parameterized JSON stream (`games/:gameId/events`), and `board` (`Projection.fold`) folds that stream into `{ ordinal, board }`:
 
-- **No application tables.** With the default [compare-and-set](/docs/projections/commits#compare-and-set) write path, `CheckpointStore.layer` encodes `BoardState` alongside the input offsets in one row of `streamsy_owner_records`. A restarted process loads that record via `Projection.saved` and resumes from the saved offset without replaying earlier events.
+- **No application tables.** With the default [compare-and-set](/docs/projections/guarantees#compare-and-set) write path, `CheckpointStore.layer` encodes `BoardState` alongside the input offsets in one row of `streamsy_owner_records`. A restarted process loads that record via `Projection.saved` and resumes from the saved offset without replaying earlier events.
 - **Deterministic move IDs across restarts.** Every event in a projection unit shares the unit's end offset (`unit.ranges.input.nextOffset`), so offsets alone cannot distinguish individual moves within a batch. Storing `ordinal` inside `BoardState` gives each move a stable, monotonic ID across batch boundaries and restarts.
 - **Typed domain rollbacks.** The pure reducer returns `Result<BoardState, ProjectionIntegrityError>`. Lifting that into the Effect error channel with `Effect.fromResult` makes `Projection.run` fail with `ProjectionIntegrityError` on contradictory events—leaving both the saved board and checkpoint offset untouched.
 

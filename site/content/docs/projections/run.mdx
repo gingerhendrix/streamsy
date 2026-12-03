@@ -3,7 +3,7 @@ title: Run a projection
 description: Run units of a bound projection, follow its inputs for changes, and choose the right trigger for your host.
 ---
 
-A runner reads each input of a bound projection after its checkpoint offset, invokes the handler over one unit, and writes the checkpoint through the binding's [write path](/docs/projections/commits). Pick a runner for your workload, then pick how your host triggers it. For full signatures, read [Projection runners](/docs/reference/projection/runners).
+A runner reads each input of a bound projection after its checkpoint offset, invokes the handler over one unit, and writes the checkpoint through the binding's [write path](/docs/projections/guarantees). Pick a runner for your workload, then pick how your host triggers it. For full signatures, read [Projection runners](/docs/reference/projection/runners).
 
 ## Runners
 
@@ -162,6 +162,8 @@ const consumer = Effect.gen(function* () {
 - **Pre-existing inputs:** Create every input stream before starting `follow`. A missing input without a checkpoint fails the first cycle with `InputNotFound`, whose `stream` field names the stream to create.
 
 ## Closed and gone inputs
+
+A closed input stays readable at its final tail and accepts no further appends, whereas a gone input has been removed or expired so its history can no longer be read.
 
 A closed input without unread items still produces one final unit with `closed: true` on its slice. The checkpoint records the close so later runs do not repeat the empty unit. Batch handlers can react to the close, while entry handlers receive zero entries.
 

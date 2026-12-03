@@ -58,7 +58,7 @@ export const tripled = Projection.emit({
 
 `outputs` maps route names to `Streamsy.json` or `Streamsy.state` stream classes, fixed addresses, or classes wrapped with `Projection.perGeneration`. `emit(entry, unit)` returns a record of item arrays keyed by route name (directly or as an `Effect`). The runner collects items across all entries in unit order and appends them through the binding's write path.
 
-Without `transaction`, output projections pin producer positions ([Producer](/docs/projections/commits#producer)) so retries deduplicate appends across hosts. Set [`transaction: true`](/docs/projections/commits#transaction) to commit outputs atomically with the checkpoint on one storage owner.
+Without `transaction`, output projections pin producer positions ([Producer](/docs/projections/guarantees#producer)) so retries deduplicate appends across hosts. Each binding writes with a producer id derived from its projection id and params and a producer epoch equal to its `generation`, which lets streams deduplicate retries and fence older generations. Set [`transaction: true`](/docs/projections/guarantees#transaction) to commit outputs atomically with the checkpoint on one storage owner.
 
 ## Generation-addressed outputs
 
@@ -230,7 +230,7 @@ To serve output streams and checkpoint values over HTTP, read [Projection output
 
 ## Next steps
 
-- [Guarantees and transactions](/docs/projections/commits): Compare `transaction: true` and pinned producer positions step by step.
+- [Guarantees and transactions](/docs/projections/guarantees): Compare `transaction: true` and pinned producer positions step by step.
 - [Publish a frontier](/docs/projections/frontier): Publish frontier rows to State outputs or dedicated frontier streams and wait across owners.
 - [Rebuild a projection](/docs/projections/rebuild): Replay inputs into a fresh generation and retire old outputs safely.
 - [Keyed folds](/docs/projections/fold-by-key): Build large Durable State read models backed by a `StateTable`.

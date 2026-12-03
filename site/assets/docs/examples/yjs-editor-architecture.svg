@@ -91,7 +91,7 @@
 
   <rect class="node" x="624" y="400" width="260" height="150" rx="14"/>
   <text class="node-title" x="754" y="426" text-anchor="middle">compaction</text>
-  <text class="node-subtitle" x="754" y="445" text-anchor="middle">Projection.fold · Commit.transaction</text>
+  <text class="node-subtitle" x="754" y="445" text-anchor="middle">Projection.fold · transaction: true</text>
   <rect class="table" x="638" y="464" width="232" height="70" rx="10"/>
   <text class="inner-title" x="754" y="490" text-anchor="middle">Fold checkpoint</text>
   <text class="node-subtitle" x="754" y="509" text-anchor="middle">bytes · pending · snapshot</text>

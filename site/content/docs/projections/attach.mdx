@@ -5,6 +5,8 @@ description: Run a projection automatically on local commits, configure durable 
 
 `Projection.attach` builds a `Layer` that runs bindings automatically whenever a local commit writes an input stream, a recorded timer comes due, or a trigger stream requests work. Use it on a long-lived Bun or Node host alongside your API Layer over the same storage owner. On Cloudflare Durable Objects, use [`ProjectionWakeup.attach`](/docs/servers/cloudflare/alarms#projections) for the same runner behavior inside alarm turns.
 
+An attached runner retries a failed handler with exponential backoff from 1 s to 1 hour and no attempt limit by default. To stop a binding on an error that cannot succeed, give the error `isRetryable: false`, mark its class `NonRetryable`, or set `bindingRetry.maxAttempts`.
+
 ## Attach to local commits
 
 When the Layer builds, `Projection.attach` subscribes to `StorageOwner.committed`. For each stream ID written by a local commit, the declaration's `parse` extracts the binding parameters and queues `Projection.run(declaration.at(params), { limit })`.

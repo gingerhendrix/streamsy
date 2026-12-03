@@ -47,7 +47,7 @@ Each stream declaration in `inputs`, `outputs`, or `frontier` must declare a sub
 
 Every constructor accepts `transaction: true` to land each unit in the host's `StorageOwner` transaction, alongside the checkpoint. Only literal `true` is accepted, so a host cannot switch the write path at run time. Passing `false` or a widened `boolean` fails to compile, and unchecked JavaScript throws `RangeError`.
 
-Without `transaction`, the constructor chooses the default write path and the binding requires `CheckpointStore`. With `transaction: true`, the binding requires `StorageOwner` instead of `CheckpointStore`, and reads and writes its checkpoints through that owner under the same record keys as [`CheckpointStore.layer`](/docs/reference/projection/checkpoint-store#checkpointstore). See [Guarantees and transactions](/docs/projections/commits).
+Without `transaction`, the constructor chooses the default write path and the binding requires `CheckpointStore`. With `transaction: true`, the binding requires `StorageOwner` instead of `CheckpointStore`, and reads and writes its checkpoints through that owner under the same record keys as [`CheckpointStore.layer`](/docs/reference/projection/checkpoint-store#checkpointstore). See [Guarantees and transactions](/docs/projections/guarantees).
 
 - Every declared output must be on the transaction's `StorageOwner`. When one is not, `Projection.attach` dies at layer build and a direct `Projection.run` dies in the call. The defect names the projection, the output, and both owner ids.
 - A direct stream write in the handler to a stream on another owner fails with phase `handler` and reason `UnsupportedComposition`.

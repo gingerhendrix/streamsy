@@ -82,6 +82,8 @@ export const movedPageEntries: ReadonlyArray<readonly [string, string]> = [
   ["reference/core/remote-streams", "reference/http/remote-streams"],
   // Commit namespace removed in 0.18; transaction and cleanup moved to constructors.
   ["reference/projection/commit", "reference/projection/constructors"],
+  // projections/commits renamed to projections/guarantees in 0.18.
+  ["projections/commits", "projections/guarantees"],
 ];
 
 export const movedPages = uniqueMap("movedPages", movedPageEntries);
@@ -419,20 +421,32 @@ export const movedSectionEntries: ReadonlyArray<readonly [string, string]> = [
   ["projections/run#one-writer", "projections/checkpoints#one-writer"],
   ["projections/define#next", "projections/define#next-steps"],
   ["projections/state#serve-a-value", "projections/state#read"],
-  ["projections#choose-a-commit", "projections#write-paths"],
+  ["projections#choose-a-commit", "projections/overview#write-paths"],
+  [
+    "projections#choose-the-right-derivation-tool",
+    "projections/overview#choose-the-right-derivation-tool",
+  ],
+  ["projections#how-a-projection-runs", "projections/overview#how-a-projection-runs"],
+  ["projections#choose-a-constructor", "projections/overview#choose-a-constructor"],
+  ["projections#write-paths", "projections/overview#write-paths"],
+  ["projections#example", "projections/overview#example"],
+  [
+    "projections#fact-streams-and-state-streams",
+    "projections/overview#fact-streams-and-state-streams",
+  ],
   [
     "examples/issue-tracker/event-sourced#projecting-into-workspaces-with-committransaction",
     "examples/issue-tracker/event-sourced#projecting-into-workspaces-with-transaction-true",
   ],
-  ["projections/commits#workflow-comparison", "projections/commits#guarantees"],
-  ["projections/commits#what-a-commit-does", "projections/commits#guarantees"],
-  ["projections/commits#fit-table", "projections/commits#guarantees"],
-  ["projections/commits#checkpoint", "projections/commits#compare-and-set"],
-  ["projections/commits#atleastonce", "projections/commits#at-least-once-process"],
-  ["projections/commits#compensation", "projections/commits#at-least-once-process"],
-  ["projections/commits#custom-commits", "projections/commits#custom-checkpoint-storage"],
-  ["projections/outputs#producer-positions", "projections/commits#producer"],
-  ["projections/outputs#transaction-outputs", "projections/commits#transaction"],
+  ["projections/guarantees#workflow-comparison", "projections/guarantees#guarantees"],
+  ["projections/guarantees#what-a-commit-does", "projections/guarantees#guarantees"],
+  ["projections/guarantees#fit-table", "projections/guarantees#guarantees"],
+  ["projections/guarantees#checkpoint", "projections/guarantees#compare-and-set"],
+  ["projections/guarantees#atleastonce", "projections/guarantees#at-least-once-process"],
+  ["projections/guarantees#compensation", "projections/guarantees#at-least-once-process"],
+  ["projections/guarantees#custom-commits", "projections/guarantees#custom-checkpoint-storage"],
+  ["projections/outputs#producer-positions", "projections/guarantees#producer"],
+  ["projections/outputs#transaction-outputs", "projections/guarantees#transaction"],
   ["projections/outputs#serve-outputs", "projections/outputs#next-steps"],
   ["projections/checkpoints#generations", "projections/rebuild#generations"],
   ["projections/checkpoints#retire-a-generation", "projections/rebuild#retire-a-generation"],

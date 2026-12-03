@@ -204,4 +204,4 @@ The contract tests check the `StorageShape` members against the capabilities tha
 
 ## Projection storage
 
-A custom checkpoint Layer can implement `EncodedStore` and call `fromStore` from `@streamsy/projection/checkpoint`. The record holds the encoded state and offsets. Projections with `transaction: true` need no checkpoint Layer: they read and write their checkpoint through the records of the `StorageOwner`, in the owner's transaction. See [Custom checkpoint storage](/docs/projections/commits#custom-checkpoint-storage) and [`CheckpointStore`](/docs/reference/projection/checkpoint-store).
+A custom checkpoint Layer can implement `EncodedStore` and call `fromStore` from `@streamsy/projection/checkpoint`. The record holds the encoded state and offsets. Projections with `transaction: true` need no checkpoint Layer: they read and write their checkpoint through the records of the `StorageOwner`, in the owner's transaction. See [Custom checkpoint storage](/docs/projections/guarantees#custom-checkpoint-storage) and [`CheckpointStore`](/docs/reference/projection/checkpoint-store).

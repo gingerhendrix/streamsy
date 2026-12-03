@@ -120,7 +120,7 @@ Each unit runs in five steps (see [Producer retries](/docs/streams/write#produce
 4. Appends each output's items with its pinned producer position.
 5. Saves the new offsets, value, and incremented `producerSeq` values in one compare-and-set.
 
-If a pass stops after step 3, the retry replays the pinned ranges and sends the same producer positions. Any stream that already accepted that position replies `Duplicate` and writes nothing. Handlers must therefore be deterministic: emitting to a different set of outputs on retry fails with `OutputRejected`, while emitting different items to the same output is silently dropped.
+If a pass stops after step 3, the retry replays the pinned ranges and sends the same producer positions. A `Duplicate` append answer is a successful response (not an error) showing that the stream already accepted that producer position and wrote nothing, returning the current tail offset and highest accepted epoch and sequence. Handlers must therefore be deterministic: emitting to a different set of outputs on retry fails with `OutputRejected`, while emitting different items to the same output is silently dropped.
 
 Appends to multiple outputs do not commit atomically with each other or with the checkpoint. Closed or gone outputs fail with `OutputRejected`, and a higher epoch on an output fails with `SupersededGeneration`.
 
