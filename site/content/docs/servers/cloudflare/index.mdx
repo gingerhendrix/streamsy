@@ -167,7 +167,7 @@ import { Effect, Layer } from "effect";
 import { Http } from "@streamsy/http";
 import { Streamsy } from "@streamsy/core";
 import * as Host from "@streamsy/alchemy/cloudflare";
-import { alarmSlotLayer } from "@streamsy/cloudflare";
+import { AlarmSlot } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 
 const streams = Streamsy.group(Streamsy.Wildcard);
@@ -181,7 +181,7 @@ export class Streams extends Cloudflare.DurableObject<Streams>()(
         app: Http.routes(streams, { prefix: "/streams", access: "full" }),
         layer: Layer.mergeAll(
           DurableObjectStorage.layer(streams, { client: { storage: state.raw.storage } }),
-          alarmSlotLayer(state.raw.storage),
+          AlarmSlot.native(state.raw.storage),
         ),
       }),
     );
@@ -189,7 +189,7 @@ export class Streams extends Cloudflare.DurableObject<Streams>()(
 ) {}
 ```
 
-`Host.objectHandlers` shares one storage acquisition across `fetch` and `alarm` and releases it when the instance scope closes. Unlike `StreamsyObject.make`, you must include `alarmSlotLayer(state.raw.storage)` from `@streamsy/cloudflare` in `layer` explicitly.
+`Host.objectHandlers` shares one storage acquisition across `fetch` and `alarm` and releases it when the instance scope closes. Unlike `StreamsyObject.make`, you must include `AlarmSlot.native(state.raw.storage)` from `@streamsy/cloudflare` in `layer` explicitly.
 
 In your Worker, `Host.router({ objects, prefix: "/streams", placement })` returns an `HttpEffect` so authentication can run before it in the same Effect. Run locally with `alchemy dev` and deploy with `alchemy deploy` ([`@streamsy/alchemy/cloudflare` reference](/docs/reference/serve/alchemy)).
 

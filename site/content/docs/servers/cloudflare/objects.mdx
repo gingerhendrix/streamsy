@@ -157,7 +157,7 @@ import { Layer } from "effect";
 import { Streamsy } from "@streamsy/core";
 import { CheckpointStore, ProjectionWakeup } from "@streamsy/projection";
 import * as Host from "@streamsy/alchemy/cloudflare";
-import { alarmSlotLayer } from "@streamsy/cloudflare";
+import { AlarmSlot } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import { Files, filesFrontier, frontierLink } from "./links.ts";
 
@@ -167,7 +167,7 @@ export const folderHandlers = (
 ) =>
   Host.objectHandlers({
     app: Layer.empty,
-    layer: Layer.mergeAll(CheckpointStore.layer, alarmSlotLayer(storage)).pipe(
+    layer: Layer.mergeAll(CheckpointStore.layer, AlarmSlot.native(storage)).pipe(
       Layer.provideMerge(
         DurableObjectStorage.layer(Streamsy.group(Files), { client: { storage } }),
       ),

@@ -122,7 +122,7 @@ type ObjectApp<R = never> = Layer.Layer<
   | HttpRouter.Request.From<"Error", HttpServerRespondable.Respondable>
 >;
 
-// alarmSlotLayer provides this service. @streamsy/cloudflare/host exports it.
+// AlarmSlot.native provides this service. @streamsy/cloudflare/host exports it.
 interface AlarmSlot extends Context.ServiceClass.Shape<
   "@streamsy/cloudflare/AlarmSlot",
   {
@@ -137,12 +137,12 @@ same<typeof objectHandlers, typeof Alchemy.objectHandlers>(true);
 
 `Alchemy.objectHandlers` returns the fetch and alarm handlers of an Alchemy Durable Object. Both handlers share one acquisition of storage and services, which runs on first use. The scope of the instance owns the acquisition, and releases it when the scope closes.
 
-| Option    | Meaning                                                                                      |
-| --------- | -------------------------------------------------------------------------------------------- |
-| `app`     | The route Layer. It can use the local and the linked services                                |
-| `layer`   | The Layer of local services and storage. It must include `alarmSlotLayer(state.raw.storage)` |
-| `wakeups` | More wakeups. They run after stream expiry                                                   |
-| `links`   | The clients of streams on other objects, as an array                                         |
+| Option    | Meaning                                                                                        |
+| --------- | ---------------------------------------------------------------------------------------------- |
+| `app`     | The route Layer. It can use the local and the linked services                                  |
+| `layer`   | The Layer of local services and storage. It must include `AlarmSlot.native(state.raw.storage)` |
+| `wakeups` | More wakeups. They run after stream expiry                                                     |
+| `links`   | The clients of streams on other objects, as an array                                           |
 
 The rules for acquisition, reconciliation, and link clashes are those of [`StreamsyObject`](/docs/reference/serve/cloudflare#cloudflarestreamsyobject). When the acquisition fails, the host closes its scope, `fetch` answers 503 with `Retry-After: 1`, and the next call acquires again. When the acquisition fails during an alarm, `alarm` dies, so the platform retries the alarm.
 
@@ -181,4 +181,4 @@ same<ObjectHandlers, Alchemy.ObjectHandlers>(true);
 
 ## Cloudflare exports
 
-`@streamsy/alchemy/cloudflare` exports only the handlers above. Import `Placement`, `rule`, `Wakeup`, `Wakeups`, `alarmSlotLayer`, `ObjectStreams`, `ObjectLink` and their types from [`@streamsy/cloudflare`](/docs/reference/serve/cloudflare).
+`@streamsy/alchemy/cloudflare` exports only the handlers above. Import `Placement`, `rule`, `Wakeup`, `Wakeups`, `AlarmSlot`, `ObjectStreams`, `ObjectLink` and their types from [`@streamsy/cloudflare`](/docs/reference/serve/cloudflare).

@@ -457,7 +457,15 @@ class Wakeups extends Context.Service<
       never
     >;
   }
->()("@streamsy/cloudflare/Wakeups") {}
+>()("@streamsy/cloudflare/Wakeups") {
+  declare static readonly make: <R = never>(
+    wakeups: ReadonlyArray<Cloudflare.WakeupSource<R>>,
+  ) => Effect.Effect<
+    { readonly alarm: Effect.Effect<void, never, never>; readonly wakeups: Wakeups["Service"] },
+    never,
+    Cloudflare.AlarmSlot | R | Scope.Scope
+  >;
+}
 // ---cut-after---
 same<typeof Wakeups, typeof Cloudflare.Wakeups>(true);
 same<Wakeups, Cloudflare.Wakeups>(true);
@@ -471,11 +479,13 @@ same<Wakeups, Cloudflare.Wakeups>(true);
 | `reconcile` | Reads the due times and arms the alarm for the earliest one, or clears the alarm when no work remains |
 | `status`    | Reads the due time, the failure count, the retry time, and the deferred count of each wakeup          |
 
+`Wakeups.make` runs the given wakeups over the `AlarmSlot` in context, and returns the service and the `alarm` Effect of one alarm pass. It adds no built-in wakeup. `StreamsyObject.make` and `objectHandlers` call it with `streamsy/expiry` first. A hand-written Durable Object class provides `AlarmSlot.native(ctx.storage)` and a scope that lasts as long as the instance, and runs `alarm` from its own `alarm()` handler. The `alarm` Effect catches every failure.
+
 Call `touch` before the handler returns. When a streamed body queues work after the handler returns, call `reconcile` instead. Work outside a request also calls `reconcile`.
 
 `reconcile` does not run due work inside the request. It arms the alarm for `now + 1` instead. An alarm turn arms a recovery alarm 30 seconds ahead before it runs due work, and reconciles again after the work. In `status`, `retryAt` is the earliest time at which the backoff lets the wakeup run. `deferred` is the count that the `deferred` field of the wakeup reports, such as failed bindings, including stopped ones, in either durability mode of a [`ProjectionWakeup`](/docs/reference/projection/runners#projectionwakeup). When `next` or `deferred` fails inside `status`, `status` dies.
 
-### `Cloudflare.alarmSlotLayer`
+### `Cloudflare.AlarmSlot`
 
 ```ts
 // ---cut-start---
@@ -486,24 +496,31 @@ import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/
 import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare function alarmSlotLayer(
-  storage: Workers.DurableObjectStorage,
-): Layer.Layer<AlarmSlot, never, never>;
+interface AlarmStorage {
+  getAlarm(): Promise<number | null>;
+  setAlarm(scheduledTime: number): Promise<void>;
+  deleteAlarm(): Promise<void>;
+}
 
-// AlarmSlot has no exported name. It is the object's one platform alarm slot.
-interface AlarmSlot extends Context.ServiceClass.Shape<
-  "@streamsy/cloudflare/AlarmSlot",
+class AlarmSlot extends Context.Service<
+  AlarmSlot,
   {
     readonly current: Effect.Effect<Option.Option<number>, never, never>;
     readonly arm: (at: number) => Effect.Effect<void, never, never>;
     readonly clear: Effect.Effect<void, never, never>;
   }
-> {}
+>()("@streamsy/cloudflare/AlarmSlot") {
+  declare static readonly native: (storage: AlarmStorage) => Layer.Layer<AlarmSlot, never, never>;
+}
 // ---cut-after---
-same<typeof alarmSlotLayer, typeof Cloudflare.alarmSlotLayer>(true);
+same<AlarmStorage, Cloudflare.AlarmStorage>(true);
+same<typeof AlarmSlot, typeof Cloudflare.AlarmSlot>(true);
+same<AlarmSlot, Cloudflare.AlarmSlot>(true);
 ```
 
-`Cloudflare.alarmSlotLayer` provides the alarm service of the scheduler with `getAlarm`, `setAlarm`, and `deleteAlarm` on the storage of the object. When no alarm is set, the slot reads `None`. When a platform Promise rejects, the Effect dies.
+`Cloudflare.AlarmSlot` is the platform timer that `Wakeups` arms. In one object, exactly one component writes the alarm, and `Wakeups` is that component.
+
+`AlarmSlot.native` provides the slot with `getAlarm`, `setAlarm`, and `deleteAlarm` on the storage of the object. `AlarmStorage` names only those three methods, so `state.storage` satisfies it. When no alarm is set, the slot reads `None`. When a platform Promise rejects, the Effect dies.
 
 `StreamsyObject.make` provides this Layer itself. An Alchemy object must include it in the Layer that it passes to `objectHandlers`.
 
