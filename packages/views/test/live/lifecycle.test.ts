@@ -324,7 +324,7 @@ it.live("captures the startup tail once and catches up before a later write is r
               Effect.tap(() => Deferred.succeed(captured, undefined)),
             ),
           read: (id, options) =>
-            options?.offset === ZERO_OFFSET
+            options?.offset === "-1"
               ? shop.wire.read(id, options).pipe(
                   Effect.tap(() => Deferred.succeed(readFirst, undefined)),
                   Effect.tap(() => Deferred.await(release)),

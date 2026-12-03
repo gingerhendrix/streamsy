@@ -10,7 +10,7 @@ import {
   migrateViews,
   type Fixture,
 } from "../support/memory.ts";
-import { DurableState, Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import { DurableState, Streamsy } from "@streamsy/core";
 import { NonRetryable, Projection, StateTable } from "@streamsy/projection";
 import { PlanChanged, View } from "../../src/index.ts";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- Inject a failure after the real memory backend clears its state.
@@ -522,7 +522,7 @@ export function registerLifecycle(fixture: Fixture) {
 
         yield* Projection.forget(binding);
         yield* keepNeighbor;
-        expect((yield* Projection.saved(binding)).offsets).toEqual({ [Shop.key]: ZERO_OFFSET });
+        expect((yield* Projection.saved(binding)).offsets).toEqual({ [Shop.key]: "-1" });
         expect(yield* output.at(first).collect()).toEqual(before);
         expect(yield* Projection.run(binding).pipe(Effect.flip)).toMatchObject({
           phase: "handler",
@@ -530,7 +530,7 @@ export function registerLifecycle(fixture: Fixture) {
           isRetryable: false,
         });
         yield* keepNeighbor;
-        expect((yield* Projection.saved(binding)).offsets).toEqual({ [Shop.key]: ZERO_OFFSET });
+        expect((yield* Projection.saved(binding)).offsets).toEqual({ [Shop.key]: "-1" });
         yield* Projection.run(circuit(3).at(params));
         yield* checkRecompute({ ...params, generation: 3 }, [order], views);
       }).pipe(Effect.provide(host)),

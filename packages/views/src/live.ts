@@ -1,8 +1,8 @@
-import { type DurableState, MemoryStorage, Offset, StorageOwner, Streamsy } from "@streamsy/core";
+import { type DurableState, MemoryStorage, StorageOwner, Streamsy } from "@streamsy/core";
 import { memoryEnlist } from "./memory/enlist.ts";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import { bindDeclaration, type Bindable } from "@streamsy/core/internal";
-import { Projection, ProjectionRetry } from "@streamsy/projection";
+import { type InputOffset, Projection, ProjectionRetry } from "@streamsy/projection";
 import {
   Array,
   Cause,
@@ -19,7 +19,7 @@ import {
 import { namespaceOf, type CircuitError, type InputOf } from "./circuit.ts";
 import { circuitErrors, normalizeUnit } from "./circuit-engine.ts";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- Each scoped reader owns these private output relations.
-import { makeLiveOutputs } from "./live-output.ts";
+import { emptyInputs, makeLiveOutputs } from "./live-output.ts";
 import { compilePlan } from "./relation.ts";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- makeEngine compiles an inert plan.
 import { makeEngine } from "./sql/engine.ts";
@@ -76,8 +76,8 @@ export interface LiveSnapshot<V extends Views> {
   readonly rows: {
     readonly [K in keyof V]: ReadonlyArray<V[K] extends { readonly rowType?: infer A } ? A : never>;
   };
-  /** Committed offsets indexed by the declared State input's key. */
-  readonly offsets: Readonly<Record<string, Offset>>;
+  /** Committed offsets indexed by the declared State input's key. `"-1"` before the first read. */
+  readonly offsets: Readonly<Record<string, InputOffset>>;
   /** Whether the reader has reached the input tails captured at startup. */
   readonly caughtUp: boolean;
 }
@@ -177,7 +177,7 @@ export function live<C extends StreamRoute.ParamCodecs = {}, const V extends Vie
             );
 
             const updated = yield* engine.process(backend, namespace, changes, unit.params);
-            const offsets = Record.map(batch, (slice) => Offset.make(slice.nextOffset));
+            const offsets = Record.map(batch, (slice) => slice.nextOffset);
 
             yield* enlist({
               onCommit: outputs.stage(updated, offsets),
@@ -195,7 +195,11 @@ export function live<C extends StreamRoute.ParamCodecs = {}, const V extends Vie
 
         const captureTails = Projection.tails(binding).pipe(
           Effect.retry({ while: (fault) => fault.isRetryable, schedule }),
-          Effect.flatMap(outputs.captureTails),
+          Effect.flatMap((target) =>
+            emptyInputs(binding.inputs, target, outputs.offsets()).pipe(
+              Effect.flatMap((empty) => outputs.captureTails(target, empty)),
+            ),
+          ),
         );
 
         yield* Effect.all(
