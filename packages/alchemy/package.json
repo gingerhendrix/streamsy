@@ -43,6 +43,7 @@
     "@types/bun": "^1.4.3",
     "alchemy": "2.0.0-beta.87",
     "effect": "4.2.0",
+    "miniflare": "4.20260730.0",
     "typescript": "catalog:",
     "vitest": "catalog:"
   },
