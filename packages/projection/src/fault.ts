@@ -256,7 +256,7 @@ const reasonRetryable = (reason: ProjectionFaultReason): boolean =>
  * `reason` is a tagged error: narrow it with `Effect.catchReason("ProjectionFault", tag, ...)`.
  */
 export class ProjectionFault extends Schema.TaggedError<ProjectionFault>()("ProjectionFault", {
-  phase: Schema.Literals(["load", "read", "pin", "process", "checkpoint"]),
+  phase: Schema.Literals(["load", "read", "pin", "handler", "checkpoint"]),
   input: Schema.optionalKey(Schema.String),
   reason: ProjectionFaultReason,
 }) {

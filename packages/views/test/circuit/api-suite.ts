@@ -360,7 +360,7 @@ export function registerApi(fixture: Fixture) {
         yield* append([DurableState.upsert("item", { id: "new", value: { score: 5 } })]);
 
         expect(yield* Projection.run(binding).pipe(Effect.flip)).toMatchObject({
-          phase: "process",
+          phase: "handler",
           reason: { _tag: "OutputRejected" },
         });
         expect(yield* Projection.saved(binding)).toEqual(checkpoint);

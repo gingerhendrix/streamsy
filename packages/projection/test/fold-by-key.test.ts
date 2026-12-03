@@ -351,7 +351,7 @@ layer(host())((it) => {
 
       expect(yield* Projection.run(sums("bad-row").at(params)).pipe(Effect.result)).toMatchObject({
         _tag: "Failure",
-        failure: { _tag: "ProjectionFault", phase: "process", reason: { _tag: "InvalidRecord" } },
+        failure: { _tag: "ProjectionFault", phase: "handler", reason: { _tag: "InvalidRecord" } },
       });
     }),
   );
@@ -544,7 +544,7 @@ for (const step of [
           if (reason !== undefined && Exit.isFailure(exit))
             expect(Option.getOrThrow(Cause.findErrorOption(exit.cause))).toMatchObject({
               _tag: "ProjectionFault",
-              phase: "process",
+              phase: "handler",
               reason: { _tag: reason },
             });
           expect(yield* database(address.id, binding)).toEqual(before);

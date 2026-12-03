@@ -78,7 +78,7 @@ export const encodeState = <A>(
     Effect.mapError(
       (cause) =>
         new ProjectionFault({
-          phase: "process",
+          phase: "handler",
           reason: new EncodeFault({ message: `Cannot encode state for ${key.id}`, cause }),
         }),
     ),

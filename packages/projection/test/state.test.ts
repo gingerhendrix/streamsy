@@ -276,7 +276,7 @@ layer(FamilyFixture.withFamilies(memoryHost(), numbers))((it) => {
 
         if (failed._tag === "Failure")
           expect(failed.failure).toMatchObject({
-            phase: "process",
+            phase: "handler",
             reason: { _tag: "EncodeFault" },
           });
         expect(failed._tag).toBe("Failure");

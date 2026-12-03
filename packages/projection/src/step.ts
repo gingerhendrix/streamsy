@@ -18,7 +18,7 @@ const checkWakeAt = (request: WakeAt): Effect.Effect<WakeAt, ProjectionFault> =>
   isValidWakeTime(request.wakeAt)
     ? Effect.succeed(request)
     : Effect.fail(
-        new ProjectionFault({ phase: "process", reason: invalidWakeTime(request.wakeAt) }),
+        new ProjectionFault({ phase: "handler", reason: invalidWakeTime(request.wakeAt) }),
       );
 
 export type Step<X, E = never, R = never> = X | Effect.Effect<X, E, R>;

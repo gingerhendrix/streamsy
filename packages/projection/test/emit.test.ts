@@ -120,7 +120,7 @@ for (const [name, host] of hosts) {
 
         if (result._tag === "Failure")
           expect(result.failure).toMatchObject({
-            phase: "process",
+            phase: "handler",
             reason: { _tag: "OutputRejected" },
             message: "Cannot reproduce pinned unit: output b has items that were not pinned",
           });

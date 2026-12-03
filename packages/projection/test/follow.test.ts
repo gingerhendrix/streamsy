@@ -617,7 +617,7 @@ test("follow does not retry non-storage faults or handler failures", () =>
 
       for (const error of [
         new ProjectionFault({
-          phase: "process",
+          phase: "handler",
           reason: new OutputRejected({ message: "invalid" }),
         }),
         "handler-error",

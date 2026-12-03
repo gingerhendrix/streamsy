@@ -266,7 +266,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
               Effect.fail(
                 fault === "non-retryable"
                   ? new ProjectionFault({
-                      phase: "process",
+                      phase: "handler",
                       reason: new OutputRejected({ message: "bad" }),
                     })
                   : "offline",

@@ -206,7 +206,7 @@ export const applyTransaction = (pending: Pending<TransactionResult>) =>
 
             if (!generation.shared && (created.closed || created.offset !== ZERO_OFFSET))
               return yield* new ProjectionFault({
-                phase: "process",
+                phase: "handler",
                 reason: new OutputRejected({
                   message: `Generation-bound output ${address.id} must start empty and open`,
                 }),
@@ -215,7 +215,7 @@ export const applyTransaction = (pending: Pending<TransactionResult>) =>
         }
 
         const result = yield* pending.run.pipe(
-          withOwner(tx, "process"),
+          withOwner(tx, "handler"),
           Effect.provideService(TransactionGenerationOutputs, pending.generationOutputs),
           Effect.provideService(
             TransactionRoutedOutputs,
@@ -238,7 +238,7 @@ export const applyTransaction = (pending: Pending<TransactionResult>) =>
               Effect.mapError(
                 (cause) =>
                   new ProjectionFault({
-                    phase: "process",
+                    phase: "handler",
                     reason: outputReason(`Cannot append to ${output.address.id}`, cause),
                   }),
               ),

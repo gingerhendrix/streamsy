@@ -779,7 +779,7 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
             Effect.mapError(
               (cause) =>
                 new ProjectionFault({
-                  phase: "process",
+                  phase: "handler",
                   reason:
                     isStreamsFault(cause) || isPassThrough(cause)
                       ? cause

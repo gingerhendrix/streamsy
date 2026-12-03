@@ -155,7 +155,7 @@ export const applyProducer = (
     for (const name of Record.keys(seqs)) {
       if (streams[name] === undefined || (processed.items[name]?.length ?? 0) === 0)
         return yield* new ProjectionFault({
-          phase: "process",
+          phase: "handler",
           reason: new OutputRejected({ message: `Cannot reproduce pinned output ${name}` }),
         });
     }
@@ -164,7 +164,7 @@ export const applyProducer = (
       for (const name of Record.keys(streams)) {
         if ((processed.items[name]?.length ?? 0) > 0 && seqs[name] === undefined)
           return yield* new ProjectionFault({
-            phase: "process",
+            phase: "handler",
             reason: new OutputRejected({
               message: `Cannot reproduce pinned unit: output ${name} has items that were not pinned`,
             }),

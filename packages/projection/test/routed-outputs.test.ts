@@ -230,7 +230,7 @@ it.live("a route value that cannot form a stream id fails with InvalidStreamPara
     const fault = yield* Projection.run(binding).pipe(Effect.flip);
     expect(fault).toMatchObject({
       _tag: "ProjectionFault",
-      phase: "process",
+      phase: "handler",
       reason: { _tag: "InvalidStreamParams", parameter: "date" },
     });
   }).pipe(Effect.provide(host)),

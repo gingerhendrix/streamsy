@@ -172,7 +172,7 @@ export const createOutput = (
     Effect.mapError(
       (cause) =>
         new ProjectionFault({
-          phase: "process",
+          phase: "handler",
           reason: isStreamsFault(cause)
             ? cause
             : new OutputRejected({ message: `Cannot create output ${address.id}`, cause }),
@@ -266,7 +266,7 @@ export const appendPinned = Effect.fn("Projection.appendPinned")(function* <O>(
   return yield* Streams.append(output, items, { producer: position }).pipe(
     Effect.provideService(StreamsWriter, wire),
     Effect.catchTags({
-      EncodeFault: (cause) => new ProjectionFault({ phase: "process", reason: cause }),
+      EncodeFault: (cause) => new ProjectionFault({ phase: "handler", reason: cause }),
       StaleEpoch: (error) =>
         pin(
           new SupersededGeneration({

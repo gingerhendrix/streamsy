@@ -84,7 +84,7 @@ export const circuitErrors = <A, R>(
       MemoryEnlistFault: () => Effect.fail(memoryEnlistFault()),
       SqlError: (cause) =>
         new ProjectionFault({
-          phase: "process",
+          phase: "handler",
           reason: new StorageFault({
             operation: "views.circuit",
             message: "Cannot update circuit state",

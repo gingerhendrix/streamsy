@@ -107,7 +107,7 @@ for (const [storageName, local] of [
                     return broken && unit.params.id === "bad"
                       ? Effect.fail(
                           new ProjectionFault({
-                            phase: "process",
+                            phase: "handler",
                             reason: new OutputRejected({ message: "broken output" }),
                           }),
                         )

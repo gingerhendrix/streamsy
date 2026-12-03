@@ -525,7 +525,7 @@ export function registerLifecycle(fixture: Fixture) {
         expect((yield* Projection.saved(binding)).offsets).toEqual({ [Shop.key]: ZERO_OFFSET });
         expect(yield* output.at(first).collect()).toEqual(before);
         expect(yield* Projection.run(binding).pipe(Effect.flip)).toMatchObject({
-          phase: "process",
+          phase: "handler",
           reason: { _tag: "OutputRejected" },
           isRetryable: false,
         });

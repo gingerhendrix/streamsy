@@ -169,7 +169,7 @@ for (const transaction of [true, undefined] as const) {
         const bound = build("g1-occupied");
         const address = { ...params, rev: 1 };
         const target = yield* Numbers;
-        const phase = transaction === true ? "process" : "pin";
+        const phase = transaction === true ? "handler" : "pin";
 
         yield* target.at(address).create();
         yield* Projection.run(bound);
@@ -217,7 +217,7 @@ for (const transaction of [true, undefined] as const) {
         const appended = yield* facts.at(params).append([second]);
 
         expect(yield* Projection.run(bound).pipe(Effect.flip)).toMatchObject({
-          phase: transaction === true ? "process" : "pin",
+          phase: transaction === true ? "handler" : "pin",
           reason: { _tag: "OutputRejected" },
           isRetryable: false,
         });
@@ -336,7 +336,7 @@ layer(host)((it) => {
         yield* rows.at(next).remove();
         yield* facts.at(params).append([second]);
         expect(yield* Projection.run(two).pipe(Effect.flip)).toMatchObject({
-          phase: "process",
+          phase: "handler",
           reason: { _tag: "OutputRejected" },
         });
         expect(yield* rows.at(next).head().pipe(Effect.flip)).toMatchObject({
@@ -519,7 +519,7 @@ layer(withFamilies(layerSqlite(), Facts, Legacy, Numbers))((it) => {
 
       yield* Projection.createOutputs(one);
       expect(yield* Projection.run(two).pipe(Effect.flip)).toMatchObject({
-        phase: "process",
+        phase: "handler",
         reason: { _tag: "OutputRejected" },
       });
       expect(yield* (yield* Legacy).at(params).head().pipe(Effect.flip)).toMatchObject({

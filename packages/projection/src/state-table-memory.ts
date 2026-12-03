@@ -77,7 +77,7 @@ const upperBound = (keys: ReadonlyArray<string>, after: string) => {
 
 const unwritable = (id: string) =>
   new ProjectionFault({
-    phase: "process",
+    phase: "handler",
     reason: new UnsupportedComposition({
       message: `The rows of ${id} have no open memory owner transaction on this fiber. Write them inside the storage owner's transaction.`,
     }),

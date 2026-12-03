@@ -39,7 +39,7 @@ const invalidTimes = [-1, 0.5, NaN, Infinity, -Infinity, Number.MAX_SAFE_INTEGER
 /** The failure of a pass whose handler returned `wakeAt(time)`. */
 const invalidWake = (time: number) =>
   new ProjectionFault({
-    phase: "process",
+    phase: "handler",
     reason: new InvalidWakeTime({
       wakeAt: time,
       message: `wakeAt must be a non-negative safe integer in epoch milliseconds, got ${time}`,

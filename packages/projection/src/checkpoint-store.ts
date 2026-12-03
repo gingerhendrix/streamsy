@@ -369,7 +369,7 @@ const routeRecords = (store: EncodedStore): RouteRecords => {
           Effect.mapError(
             (cause) =>
               new ProjectionFault({
-                phase: "process",
+                phase: "handler",
                 reason: new InvalidRecord({
                   message: `Invalid routed output record for ${key.id}: ${output} at ${streamId}`,
                   cause,

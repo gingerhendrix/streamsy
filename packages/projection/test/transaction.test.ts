@@ -654,7 +654,7 @@ layer(sqlite, { buildPerTest: true })((it) => {
       }).singleton;
 
       expect(yield* Projection.run(projection).pipe(Effect.flip)).toMatchObject({
-        phase: "process",
+        phase: "handler",
         reason: { _tag: "UnsupportedComposition" },
       });
       expect((yield* store.load(projection)).token).toBe("0");
