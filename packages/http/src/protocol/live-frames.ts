@@ -1,5 +1,5 @@
 import { Clock, Effect, Random } from "effect";
-import { generateCursor } from "../policy/cursor-generator.ts";
+import { generateCursor } from "@streamsy/core/internal";
 import type { SseControlData } from "./sse-event-encoder.ts";
 
 /**

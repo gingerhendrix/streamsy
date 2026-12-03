@@ -1,11 +1,6 @@
 import { Array } from "effect";
 import { HttpClientRequest } from "effect/http";
-import type {
-  AppendOptions,
-  CreateOptions,
-  ReadOptions,
-  ReadNextOptions,
-} from "../protocol/options.ts";
+import type { AppendOptions, CreateOptions, ReadOptions, ReadNextOptions } from "@streamsy/core";
 
 export interface Options {
   readonly baseUrl: string;

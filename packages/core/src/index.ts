@@ -50,8 +50,6 @@ export * as DurableState from "./toolkit/durable-state.ts";
 
 export * as Producer from "./toolkit/producer.ts";
 
-export * as Http from "./http/index.ts";
-
 export { Batch } from "./toolkit/streams.ts";
 
 export type {

@@ -1,10 +1,10 @@
-import type { StreamsFault } from "../fault.ts";
+import type { StreamsFault } from "@streamsy/core";
 import { Array, Clock, Effect, Random, Record, Stream } from "effect";
 import { HttpServerResponse } from "effect/http";
-import type { Reader } from "../protocol/tags.ts";
-import type { StartOffset } from "../protocol/options.ts";
-import type { StreamId } from "../schema/index.ts";
-import { generateCursor } from "../policy/cursor-generator.ts";
+import type { Reader } from "@streamsy/core/protocol";
+import type { StartOffset } from "@streamsy/core";
+import type { StreamId } from "@streamsy/core";
+import { generateCursor } from "@streamsy/core/internal";
 import * as SseEvents from "./sse-event-encoder.ts";
 import type { SseControlData } from "./sse-event-encoder.ts";
 import { concatBytes } from "./message-body-codec.ts";

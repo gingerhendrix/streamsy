@@ -1,13 +1,13 @@
 import { Cause, Duration, Effect, Exit, Layer, Runtime } from "effect";
 import { HttpRouter } from "effect/http";
-import { ShutdownSignal, layerShutdownSignal } from "@streamsy/core/http";
+import { ShutdownSignal, layerShutdownSignal } from "./protocol/shutdown-signal.ts";
 
 type DefaultServeRequires<R> =
   | HttpRouter.Request.Only<"Requires", R>
   | HttpRouter.Request.Only<"GlobalRequires", R>;
 
 /** The options of `HttpRouter.serve`, plus the drain bound. */
-export type LayerOptions<R = never, HE = never, HR = DefaultServeRequires<R>> = NonNullable<
+export type ServeOptions<R = never, HE = never, HR = DefaultServeRequires<R>> = NonNullable<
   Parameters<typeof HttpRouter.serve<unknown, unknown, R, HE, HR>>[1]
 > & {
   /** Upper bound on the wait for live reads to finish; default 2 seconds. */
@@ -40,21 +40,21 @@ const drain =
  * The host provides storage, the listener and the Effect main:
  *
  * ```ts
- * const Server = Serve.layer(routes).pipe(
+ * const Server = Http.serve(routes).pipe(
  *   Layer.provide(MemoryStorage.layer(streams)),
  *   Layer.provide(listener()),
  * );
- * BunRuntime.runMain(Layer.launch(Server), { teardown: Serve.teardown });
+ * BunRuntime.runMain(Layer.launch(Server), { teardown: Http.teardown });
  * ```
  */
-export const layer = <A, E, R, HE = never, HR = DefaultServeRequires<R>>(
+export const serve = <A, E, R, HE = never, HR = DefaultServeRequires<R>>(
   routes: Layer.Layer<A, E, R>,
-  options?: LayerOptions<R, HE, HR>,
+  options?: ServeOptions<R, HE, HR>,
 ) => HttpRouter.serve(routes, options).pipe(drain(options?.drainTimeout));
 
 /**
- * Exit policy for a long-running Streamsy host after `Serve.layer` drains.
- * Pass it to the runtime's `runMain` as `{ teardown: Serve.teardown }`.
+ * Exit policy for a long-running Streamsy host after `Http.serve` drains.
+ * Pass it to the runtime's `runMain` as `{ teardown: Http.teardown }`.
  *
  * An exit that holds only interrupts maps to 0: after the drain, an interrupt
  * from `SIGINT` or `SIGTERM` is the normal way for the server to stop. Every

@@ -1,5 +1,5 @@
-import type { StartOffset } from "../protocol/options.ts";
-import type { StreamsyOffset } from "../schema/index.ts";
+import type { StartOffset } from "@streamsy/core";
+import type { StreamsyOffset } from "@streamsy/core";
 
 /** `websocket` is a Streamsy extension. Only a host that accepts the upgrade serves it. */
 export type HttpLiveMode = "long-poll" | "sse" | "websocket";

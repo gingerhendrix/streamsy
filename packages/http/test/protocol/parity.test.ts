@@ -1,16 +1,16 @@
-import { routes as protocolRoutes } from "../../src/protocol/index.ts";
+import { routes as protocolRoutes } from "../../src/adapter.ts";
 // oxlint-disable effecttsgo/async-function -- These tests exercise the named Web conversion boundary and consume actual response bytes.
 import { expect, it } from "vitest";
 import { Clock, Effect, Layer, ManagedRuntime, Record as EffectRecord } from "effect";
 import { ZERO_OFFSET } from "@streamsy/core";
-import { MemoryStorage } from "../../src/index.ts";
-import { StreamsReader, StreamsWriter } from "../../src/protocol/index.ts";
-import { StreamId } from "../../src/schema/index.ts";
-import { protocolErrorResponse } from "../../src/http/protocol-error-response.ts";
-import { InvalidCreateRequest, InvalidForkRequest } from "../../src/protocol/errors.ts";
-import { expiryValidationCases } from "../fixtures/create-validation.ts";
-import fixtures from "../../src/http/fixtures/wire.json";
-import * as Http from "../../src/http/index.ts";
+import { MemoryStorage } from "@streamsy/core";
+import { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
+import { StreamId } from "@streamsy/core";
+import { protocolErrorResponse } from "../../src/protocol/protocol-error-response.ts";
+import { InvalidCreateRequest, InvalidForkRequest } from "@streamsy/core";
+import { expiryValidationCases } from "../../../core/test/fixtures/create-validation.ts";
+import fixtures from "../../src/protocol/fixtures/wire.json";
+import * as Http from "../../src/adapter.ts";
 import { HttpRouter } from "effect/http";
 
 interface WireFixture {

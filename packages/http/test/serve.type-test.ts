@@ -3,7 +3,7 @@ import { Streamsy, MemoryStorage } from "@streamsy/core";
 import { Context, Effect, Layer, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { listener } from "../src/bun.ts";
-import { Serve } from "../src/index.ts";
+import { Http } from "../src/index.ts";
 
 class stream extends Streamsy.json<stream>()("serve/serve.type-test/stream", "events/:seat", {
   params: { seat: Schema.String },
@@ -15,33 +15,33 @@ class state extends Streamsy.state<state>()("serve/serve.type-test/state", "rows
   collections: { rows: { schema: Schema.Struct({ id: Schema.String }), key: "id" } },
 }) {}
 
-Serve.mount(stream, "/feed/:seat");
+Http.mount(stream, "/feed/:seat");
 
-Serve.mount(state, "/rows/:seat");
+Http.mount(state, "/rows/:seat");
 
 // @ts-expect-error wrong parameter
-Serve.mount(stream, "/feed/:wrong");
+Http.mount(stream, "/feed/:wrong");
 
 // @ts-expect-error missing parameter
-Serve.mount(stream, "/feed");
+Http.mount(stream, "/feed");
 
 // @ts-expect-error extra parameter
-Serve.mount(stream, "/feed/:seat/:extra");
+Http.mount(stream, "/feed/:seat/:extra");
 
 // @ts-expect-error optional parameters are not supported
-Serve.mount(stream, "/feed/:seat?");
+Http.mount(stream, "/feed/:seat?");
 
 // @ts-expect-error state requires collections
-void Serve.state(stream.at({ seat: "one" }));
+void Http.state(stream.at({ seat: "one" }));
 
 // @ts-expect-error NoInfer prevents params from widening the stream
-void Serve.stream(stream.at({ seat: 1 }));
+void Http.stream(stream.at({ seat: 1 }));
 
 class Seat extends Context.Service<Seat, { readonly seat: string }>()("Seat") {}
 
-const mine = Serve.route(
+const mine = Http.get(
   "/me",
-  Effect.flatMap(Seat, (p) => Serve.stream(stream.at(p))),
+  Effect.flatMap(Seat, (p) => Http.stream(stream.at(p))),
 );
 
 const protocol = MemoryStorage.layerProtocol();

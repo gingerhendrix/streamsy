@@ -1,6 +1,6 @@
 /* oxlint-disable anti-slop/no-unknown-parameters -- The drift test feeds intentionally invalid JSON to both decoders. */
 import { describe, expect, test } from "vitest";
-import { canonicalJson, contractFingerprint, valueEtag } from "@streamsy/serve/contract";
+import { canonicalJson, contractFingerprint, valueEtag } from "../src/contract.ts";
 
 describe("canonical encoding", () => {
   test("sorts object keys and preserves array order", () => {

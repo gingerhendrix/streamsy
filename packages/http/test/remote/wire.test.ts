@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { isStreamsFault } from "../../src/fault.ts";
+import { isStreamsFault } from "@streamsy/core";
 import { failure, unexpectedWith } from "../../src/remote/wire.ts";
 
 for (const status of [400, 429, 500, 503]) {

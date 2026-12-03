@@ -1,6 +1,6 @@
-import { AppendResult } from "../protocol/results.ts";
-import { isStreamsyOffset } from "../offset/index.ts";
-import type { StreamsyOffset } from "../schema/index.ts";
+import { AppendResult } from "@streamsy/core";
+import { isStreamsyOffset } from "@streamsy/core/internal";
+import type { StreamsyOffset } from "@streamsy/core";
 import * as ProducerHeaders from "./producer-header-parser.ts";
 import type { ProducerHeaderResult } from "./producer-header-parser.ts";
 

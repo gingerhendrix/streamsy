@@ -6,5 +6,3 @@ export * as Streams from "../toolkit/streams.ts";
 export * as Protocol from "./layer.ts";
 
 export * as StreamRoute from "../toolkit/route.ts";
-
-export { routes } from "./routes.ts";

@@ -1,9 +1,9 @@
 import { expect, it as baseIt } from "@effect/vitest";
 import { Array, Context, Effect, Layer, Option, Schema, Stream } from "effect";
 import { FetchHttpClient, HttpClient, HttpRouter } from "effect/http";
-import { DecodeFault, DurableState, Http, MemoryStorage, Streamsy } from "@streamsy/core";
-import { StreamsReader, StreamsWriter } from "../../src/protocol/index.ts";
-import { RemoteStreams } from "@streamsy/core/remote";
+import { DecodeFault, DurableState, MemoryStorage, Streamsy } from "@streamsy/core";
+import { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
+import { Http, RemoteStreams } from "../../src/index.ts";
 
 class Notes extends Streamsy.json<Notes>()("FetchFamilies/Notes", "notes/:user", {
   params: { user: Schema.String },

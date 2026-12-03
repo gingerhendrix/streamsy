@@ -2,8 +2,8 @@
 import { Effect } from "effect";
 import { HttpServerRequest } from "effect/http";
 import { describe, expect, it } from "vitest";
-import * as Etags from "../../src/http/etag-builder.ts";
-import { discardRequestBody } from "../../src/http/request-body-discard.ts";
+import * as Etags from "../../src/protocol/etag-builder.ts";
+import { discardRequestBody } from "../../src/protocol/request-body-discard.ts";
 
 describe("HTTP EtagBuilder", () => {
   it("varies the etag with start offset and closure flag", () => {

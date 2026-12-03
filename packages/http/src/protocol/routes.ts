@@ -1,8 +1,8 @@
 import { Array, Effect, type Layer, Option } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
-import { StreamsReader, StreamsWriter } from "../protocol/tags.ts";
-import { checkStreams, type Any, type Identifiers } from "../toolkit/streamsy.ts";
-import type * as Group from "../toolkit/streamsy.ts";
+import { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
+import type { Streamsy } from "@streamsy/core";
+import { checkStreams, type Identifiers } from "@streamsy/core/internal";
 import { app, type HttpOptions } from "./program.ts";
 import { requestUrl } from "./route.ts";
 import { streamPath } from "./stream-path-service.ts";
@@ -15,7 +15,7 @@ type RouteLayer<R> = Layer.Layer<
   HttpRouter.HttpRouter | HttpRouter.Request.From<"Requires", Exclude<R, HttpRouter.Provided>>
 >;
 
-export interface Access<S extends Any = Any> {
+export interface Access<S extends Streamsy.Any = Streamsy.Any> {
   readonly stream: S;
   /** append permits POST; full also permits PUT and DELETE. */
   readonly access: "read" | "append" | "full";
@@ -31,15 +31,15 @@ const allowedMethods: Readonly<Record<Access["access"], string>> = {
 export interface RoutesOptions extends Omit<HttpOptions, "pathPrefix"> {
   readonly prefix?: `/${string}`;
   /** The access of each stream on this mount. */
-  readonly access: Access["access"] | ((stream: Any) => Access["access"]);
+  readonly access: Access["access"] | ((stream: Streamsy.Any) => Access["access"]);
 }
 
 /** One prefix controls both route registration and protocol path stripping. */
-export function routes<const Keys extends ReadonlyArray<Any>>(
-  group: Group.Group<Keys>,
+export function routes<const Keys extends ReadonlyArray<Streamsy.Any>>(
+  group: Streamsy.Group<Keys>,
   options: RoutesOptions,
 ): RouteLayer<Identifiers<Keys>>;
-export function routes(group: Group.Group, options: RoutesOptions) {
+export function routes(group: Streamsy.Group, options: RoutesOptions) {
   const entries: ReadonlyArray<Access> = Array.map(group.streams, (stream) => ({
     stream,
     // oxlint-disable-next-line anti-slop/no-runtime-typeof -- The typed mount policy is a literal or callback.

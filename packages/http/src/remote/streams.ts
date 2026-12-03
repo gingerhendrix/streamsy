@@ -1,12 +1,12 @@
-import { bind, type Any, type Identifiers } from "../toolkit/streamsy.ts";
-import type * as Group from "../toolkit/streamsy.ts";
+import type { Streamsy } from "@streamsy/core";
+import { bind, type Identifiers } from "@streamsy/core/internal";
 import { Context, Effect, Fiber, Layer, Scope } from "effect";
 import { HttpClient, type HttpClientRequest } from "effect/http";
-import { StreamId } from "../schema/index.ts";
-import { NotSupported } from "../protocol/errors.ts";
-import { validateCreateOptions } from "../policy/create-validation.ts";
-import { TransportFault } from "../fault.ts";
-import { StreamsReader, StreamsWriter, type Reader, type Writer } from "../protocol/tags.ts";
+import { StreamId } from "@streamsy/core";
+import { NotSupported } from "@streamsy/core";
+import { validateCreateOptions } from "@streamsy/core/internal";
+import { TransportFault } from "@streamsy/core";
+import { StreamsReader, StreamsWriter, type Reader, type Writer } from "@streamsy/core/protocol";
 import { requests, type Options } from "./request.ts";
 import * as Response from "./response.ts";
 import { batches, sseContentType } from "./sse-response.ts";
@@ -15,7 +15,7 @@ import { contentType, failure, header, type HttpResponse } from "./wire.ts";
 
 export type { Options } from "./request.ts";
 
-export { TransportFault } from "../fault.ts";
+export { TransportFault } from "@streamsy/core";
 
 type Decoder<A, E> = (operation: Response.Operation, response: HttpResponse) => Effect.Effect<A, E>;
 
@@ -201,11 +201,11 @@ export const layerProtocol = (options: Options) =>
   );
 
 /** Remote streams have no local change feed. */
-export function layer<const Keys extends ReadonlyArray<Any>>(
-  group: Group.Group<Keys>,
+export function layer<const Keys extends ReadonlyArray<Streamsy.Any>>(
+  group: Streamsy.Group<Keys>,
   options: Options,
 ): Layer.Layer<Identifiers<Keys>, TransportFault, HttpClient.HttpClient>;
-export function layer(group: Group.Group, options: Options) {
+export function layer(group: Streamsy.Group, options: Options) {
   const protocol = layerProtocol(options);
 
   return bind(protocol, group);

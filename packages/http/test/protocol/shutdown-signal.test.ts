@@ -2,13 +2,13 @@
 import { expect, it } from "vitest";
 import { Effect, Fiber, Layer } from "effect";
 import { HttpRouter } from "effect/http";
-import { MemoryStorage } from "../../src/index.ts";
-import { routes as protocolRoutes } from "../../src/protocol/index.ts";
+import { MemoryStorage } from "@streamsy/core";
+import { routes as protocolRoutes } from "../../src/adapter.ts";
 import {
   ShutdownSignal,
   makeShutdownSignal,
   type ShutdownSignalService,
-} from "../../src/http/shutdown-signal.ts";
+} from "../../src/protocol/shutdown-signal.ts";
 
 const decoder = new TextDecoder();
 

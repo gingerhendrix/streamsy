@@ -1,8 +1,8 @@
 import { expect, it } from "@effect/vitest";
 import { Effect, Fiber, Layer, Schema } from "effect";
 import { FetchHttpClient, HttpRouter } from "effect/http";
-import { DurableState, Http, MemoryStorage, Offset, StreamId, Streamsy } from "@streamsy/core";
-import { RemoteStreams } from "@streamsy/core/remote";
+import { DurableState, MemoryStorage, Offset, StreamId, Streamsy } from "@streamsy/core";
+import { Http, RemoteStreams } from "../../src/index.ts";
 
 class Accepted extends Streamsy.frontierStream<Accepted>()("RemoteAwait/Accepted", "accepted/:id", {
   params: { id: Schema.String },

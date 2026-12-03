@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { toArrayBuffer } from "../../src/http/bytes.ts";
-import * as MessageBody from "../../src/http/message-body-codec.ts";
+import { toArrayBuffer } from "../../src/protocol/bytes.ts";
+import * as MessageBody from "../../src/protocol/message-body-codec.ts";
 
 describe("toArrayBuffer", () => {
   it("copies exactly the view's bytes when the view covers part of its buffer", () => {

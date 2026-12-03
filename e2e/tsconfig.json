@@ -7,7 +7,9 @@
       "@streamsy/cloudflare": ["../packages/cloudflare/dist/index.d.ts"],
       "@streamsy/cloudflare/host": ["../packages/cloudflare/dist/host.d.ts"],
       "@streamsy/storage/durable-object": ["../packages/storage/dist/durable-object.d.ts"],
-      "@streamsy/core": ["../packages/core/dist/index.d.ts"]
+      "@streamsy/core": ["../packages/core/dist/index.d.ts"],
+      "@streamsy/http": ["../packages/http/dist/index.d.ts"],
+      "@streamsy/http/adapter": ["../packages/http/dist/adapter.d.ts"]
     },
     "noEmit": true
   },

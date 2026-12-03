@@ -1,16 +1,12 @@
 # @streamsy/serve
 
-Effect `HttpRouter` routes for serving streams, Durable State, and canonical JSON values, plus host adapters for Bun, Node, and Deno, including graceful live-read draining.
+Deprecated. The routes, the server runner and the Bun, Node and Deno listeners moved to [`@streamsy/http`](https://www.npmjs.com/package/@streamsy/http). `Http.mount` is now `Http.mount`, `Http.get` is `Http.get`, `Http.serve` is `Http.serve` and `Http.teardown` is `Http.teardown`.
 
 ```sh
-bun add @streamsy/serve @streamsy/core effect
+bun add @streamsy/http @streamsy/core effect
 ```
 
-## Documentation
-
-- [Servers guide](https://streamsy.dev/docs/servers)
-- [API reference](https://streamsy.dev/docs/reference/serve/serve)
-- [Streamsy docs](https://streamsy.dev)
+This package keeps only the contract re-exports, `@streamsy/serve/contract` and `PublicErrorSchema`, until the contract is deleted.
 
 ## License
 

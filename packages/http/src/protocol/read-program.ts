@@ -1,7 +1,7 @@
 import { Effect, Record } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
-import { StreamsReader } from "../protocol/tags.ts";
-import type { StreamId } from "../schema/index.ts";
+import { StreamsReader } from "@streamsy/core/protocol";
+import type { StreamId } from "@streamsy/core";
 import { read as readProtocol } from "./read.ts";
 import { requestUrl } from "./route.ts";
 import { cacheControlForVisibility, fromWeb } from "./responses.ts";

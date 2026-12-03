@@ -1,5 +1,5 @@
 import { Array, DateTime, Option } from "effect";
-import { CreateResult } from "../protocol/results.ts";
+import { CreateResult } from "@streamsy/core";
 import { streamPath } from "./stream-path-service.ts";
 import * as Responses from "./responses.ts";
 

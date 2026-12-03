@@ -2,7 +2,6 @@ import { Array, Effect, Order, Record, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import {
   type DurableState,
-  Http,
   type StreamAddress,
   type Streamsy,
   StreamsyOffset,
@@ -10,6 +9,8 @@ import {
 import { bindDeclaration, type Bindable } from "@streamsy/core/internal";
 import { StreamsReader, type StreamRoute } from "@streamsy/core/protocol";
 import * as Contract from "./contract.ts";
+import { read as readStream, type ReadOptions } from "./protocol/read-program.ts";
+import { securityHeaders } from "./protocol/security-headers.ts";
 import {
   InvalidParams,
   ProtocolVersionUnsupported,
@@ -30,7 +31,13 @@ export {
   type ServeError,
 } from "./errors.ts";
 
-export { layer, teardown, type LayerOptions } from "./host.ts";
+export { serve, teardown, type ServeOptions } from "./host.ts";
+
+export { routes, type RoutesOptions, type Access } from "./protocol/routes.ts";
+
+export { read, type ReadOptions } from "./protocol/read-program.ts";
+
+export { securityHeaders } from "./protocol/security-headers.ts";
 
 type Names<S extends string> = S extends `${string}:${infer N}/${infer Tail}`
   ? N | Names<Tail>
@@ -44,12 +51,13 @@ type ExactPath<Path extends string, P> = `/${string}` extends Path
     ? unknown
     : never;
 
-export interface ReadOptions extends Http.ReadOptions {
+/** The options of `mount`, `stream` and `state`: a read plus the contract value. */
+export interface ContractReadOptions extends ReadOptions {
   readonly contract?: Contract.CanonicalValue;
 }
 
 /** Decode the matched route's parameters with the stream's codecs. */
-export const params = Effect.fn("Serve.params")(function* <P>(declaration: {
+export const params = Effect.fn("Http.params")(function* <P>(declaration: {
   readonly paramSchema: StreamRoute.PathSchema<P>;
 }) {
   const { route: matchedRoute } = yield* HttpRouter.RouteContext;
@@ -67,7 +75,7 @@ export const params = Effect.fn("Serve.params")(function* <P>(declaration: {
 });
 
 /** Own every method at this path, including beneath protocol wildcard routes. */
-export function route<E, R>(
+export function get<E, R>(
   path: HttpRouter.PathInput,
   handler: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
 ) {
@@ -80,7 +88,7 @@ export function route<E, R>(
         : Effect.succeed(
             HttpServerResponse.empty({
               status: 405,
-              headers: { ...Http.securityHeaders, allow: "GET, HEAD" },
+              headers: { ...securityHeaders, allow: "GET, HEAD" },
             }),
           ),
     ),
@@ -96,9 +104,9 @@ export function mount<P, A, K, RD, RE, const Path extends `/${string}`>(
     readonly paramSchema: StreamRoute.PathSchema<P>;
   } & Bindable<P, Streamsy.Address<A, K, RD, RE>>,
   path: Path & ExactPath<Path, NoInfer<P>>,
-  options?: ReadOptions,
+  options?: ContractReadOptions,
 ) {
-  return route(
+  return get(
     path,
     Effect.gen(function* () {
       const p = yield* params(declaration);
@@ -113,7 +121,7 @@ export function mount<P, A, K, RD, RE, const Path extends `/${string}`>(
           }),
       });
 
-      return yield* read(
+      return yield* readAddress(
         address,
         options ?? {},
         "collections" in address ? "state" : "stream",
@@ -126,18 +134,18 @@ export function mount<P, A, K, RD, RE, const Path extends `/${string}`>(
 /** Durable Streams response for one resolved address. */
 export function stream<A, K, RD, RE>(
   address: Streamsy.Address<A, K, RD, RE>,
-  options: ReadOptions = {},
+  options: ContractReadOptions = {},
 ) {
-  return read(address, options, "stream", Effect.succeed(null));
+  return readAddress(address, options, "stream", Effect.succeed(null));
 }
 
 /** Durable State response with replay-from-start recovery. Stored controls pass through. */
 export function state<C extends DurableState.Collections, K, RD, RE>(
   address: StreamAddress.StateAddress<C, RD, RE> &
     Streamsy.Address<DurableState.CollectionsEvent<C>, K, RD, RE>,
-  options: ReadOptions = {},
+  options: ContractReadOptions = {},
 ) {
-  return read(address, options, "state", collectionDescriptor(address.collections));
+  return readAddress(address, options, "state", collectionDescriptor(address.collections));
 }
 
 // oxlint-disable-next-line anti-slop/no-unknown-parameters -- Collection keys are decoded at this metadata boundary.
@@ -163,9 +171,9 @@ function collectionDescriptor(value: unknown) {
   });
 }
 
-const read = Effect.fn("Serve.read")(function* <A, K, RD, RE>(
+const readAddress = Effect.fn("Http.readAddress")(function* <A, K, RD, RE>(
   address: Streamsy.Address<A, K, RD, RE>,
-  options: ReadOptions,
+  options: ContractReadOptions,
   kind: "stream" | "state",
   descriptor: Effect.Effect<Contract.CanonicalValue, WireEncodeFailed, HttpRouter.RouteContext>,
 ) {
@@ -236,7 +244,7 @@ const read = Effect.fn("Serve.read")(function* <A, K, RD, RE>(
   if (kind === "state" && request.headers["x-streamsy-state-reset"] === "snapshot")
     return HttpServerResponse.text("Snapshot reset is unsupported; replay from -1", {
       status: 400,
-      headers: { ...headers, ...Http.securityHeaders },
+      headers: { ...headers, ...securityHeaders },
     });
   const offset = new URL(request.url, "http://streamsy.internal").searchParams.get("offset");
 
@@ -246,7 +254,7 @@ const read = Effect.fn("Serve.read")(function* <A, K, RD, RE>(
   if (resume && !Schema.is(StreamsyOffset)(offset)) return yield* reject("invalid-offset");
   const service = yield* address.stream;
 
-  return yield* Http.read(address.id, options).pipe(
+  return yield* readStream(address.id, options).pipe(
     Effect.provideService(StreamsReader, service.wire),
     Effect.map(HttpServerResponse.setHeaders(headers)),
     Effect.catchTags({
@@ -256,7 +264,7 @@ const read = Effect.fn("Serve.read")(function* <A, K, RD, RE>(
           : Effect.succeed(
               HttpServerResponse.empty({
                 status: 404,
-                headers: { ...headers, ...Http.securityHeaders },
+                headers: { ...headers, ...securityHeaders },
               }),
             ),
       StreamGone: () =>
@@ -265,7 +273,7 @@ const read = Effect.fn("Serve.read")(function* <A, K, RD, RE>(
           : Effect.succeed(
               HttpServerResponse.empty({
                 status: 410,
-                headers: { ...headers, ...Http.securityHeaders },
+                headers: { ...headers, ...securityHeaders },
               }),
             ),
       InvalidReadRequest: () => reject("invalid-offset"),
@@ -273,7 +281,7 @@ const read = Effect.fn("Serve.read")(function* <A, K, RD, RE>(
         Effect.succeed(
           HttpServerResponse.empty({
             status: 400,
-            headers: { ...headers, ...Http.securityHeaders },
+            headers: { ...headers, ...securityHeaders },
           }),
         ),
       StorageFault: () =>
@@ -304,7 +312,7 @@ export interface ValueOptions {
 }
 
 /** Canonical JSON response for any computation, including mapped projection state. */
-export const value = Effect.fn("Serve.value")(function* <
+export const value = Effect.fn("Http.value")(function* <
   A,
   I extends Contract.CanonicalValue,
   E,
@@ -328,7 +336,7 @@ export const value = Effect.fn("Serve.value")(function* <
     contract: options.contract ?? null,
   });
 
-  const headers = { ...Http.securityHeaders, [Contract.VALUE_CONTRACT_HEADER]: fingerprint };
+  const headers = { ...securityHeaders, [Contract.VALUE_CONTRACT_HEADER]: fingerprint };
 
   if (
     request.headers[Contract.VALUE_CONTRACT_HEADER] !== undefined &&

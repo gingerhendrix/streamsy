@@ -9,8 +9,8 @@
  */
 import { Effect } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
-import { StreamsReader, StreamsWriter } from "../../src/protocol/tags.ts";
-import { app } from "@streamsy/core/http";
+import { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
+import { app } from "../../src/adapter.ts";
 
 type Actual = ReturnType<typeof app>;
 

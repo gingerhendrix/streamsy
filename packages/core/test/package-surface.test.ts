@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import * as Root from "@streamsy/core";
 import * as Internal from "@streamsy/core/internal";
 import * as Protocol from "@streamsy/core/protocol";
+import manifest from "../package.json";
 
 test("public root exposes fault schemas, guards and result matchers", () => {
   for (const name of [
@@ -59,4 +60,11 @@ test("read offset helpers are internal exports only", () => {
     expect(Record.keys(Root)).not.toContain(name);
     expect(Record.keys(Protocol)).not.toContain(name);
   }
+});
+
+test("core has no HTTP entry: Http, ./http and ./remote moved to @streamsy/http", () => {
+  expect(Record.keys(Root)).not.toContain("Http");
+  expect(Record.keys(Protocol)).not.toContain("routes");
+  expect(Record.keys(manifest.exports)).not.toContain("./http");
+  expect(Record.keys(manifest.exports)).not.toContain("./remote");
 });

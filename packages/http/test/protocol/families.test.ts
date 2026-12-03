@@ -1,7 +1,8 @@
 import { expect, it as baseIt } from "@effect/vitest";
 import { Effect, Layer, Schema } from "effect";
 import { HttpRouter } from "effect/http";
-import { Http, Streamsy, MemoryStorage } from "../../src/index.ts";
+import { Streamsy, MemoryStorage } from "@streamsy/core";
+import { Http } from "../../src/index.ts";
 
 class Inputs extends Streamsy.bytes<Inputs>()("Inputs", "inputs/:id", {
   params: { id: Schema.String },

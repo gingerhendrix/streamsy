@@ -1,5 +1,5 @@
 import { Match } from "effect";
-import type { ProtocolError } from "../protocol/errors.ts";
+import type { ProtocolError } from "@streamsy/core";
 import * as Responses from "./responses.ts";
 
 const responses = Responses;

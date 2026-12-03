@@ -2,9 +2,9 @@ name: Release
 
 # Every push to main runs the full gate, then `tegami ci`. When .tegami/ holds
 # release notes, Tegami opens or updates the Version Packages pull request.
-# When that pull request merges, Tegami publishes the nine public packages
-# (@streamsy/core, storage, cloudflare, alchemy, projection, serve, views,
-# postgres-cdc and sync)
+# When that pull request merges, Tegami publishes the ten public packages
+# (@streamsy/core, http, storage, cloudflare, alchemy, projection, serve,
+# views, postgres-cdc and sync)
 # through npm trusted publishing, creates the shared v<version> tag and the
 # GitHub release. A manual run (workflow_dispatch) does the same on main.
 #

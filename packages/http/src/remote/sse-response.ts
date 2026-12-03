@@ -1,7 +1,7 @@
 import { Array, Effect, Pull, Schema, Stream } from "effect";
 import { Sse } from "effect/encoding";
-import { TransportFault } from "../fault.ts";
-import { Offset } from "../schema/index.ts";
+import { TransportFault } from "@streamsy/core";
+import { Offset } from "@streamsy/core";
 import * as Wire from "./wire.ts";
 
 const operation = "readNext";

@@ -3,8 +3,9 @@ import { Array, Effect, Layer, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { FetchHttpClient, HttpRouter } from "effect/http";
 import { DurableState, MemoryStorage, StreamId, Streamsy, ZERO_OFFSET } from "@streamsy/core";
-import { routes, StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
-import { RemoteStreams } from "@streamsy/core/remote";
+import { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
+import { routes } from "../../src/adapter.ts";
+import { RemoteStreams } from "../../src/index.ts";
 
 class Notes extends Streamsy.json<Notes>()("RemoteSse/Notes", "notes", {
   schema: Schema.String,

@@ -61,11 +61,7 @@ export { bindDeclaration, type Bindable } from "./bind-declaration.ts";
 export { isSingletonRoute } from "../toolkit/route-internal.ts";
 
 /** Live cursors shared by the HTTP read paths in `@streamsy/http`. */
-export {
-  generateCursor,
-  CURSOR_EPOCH_MS,
-  CURSOR_INTERVAL_MS,
-} from "../policy/cursor-generator.ts";
+export { generateCursor, CURSOR_EPOCH_MS, CURSOR_INTERVAL_MS } from "../policy/cursor-generator.ts";
 
 /** Create option checks shared by storage and the remote client in `@streamsy/http`. */
 export { validateCreateOptions } from "../policy/create-validation.ts";

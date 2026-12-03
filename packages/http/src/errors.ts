@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
 import { HttpServerRespondable, HttpServerResponse } from "effect/http";
-import { Http } from "@streamsy/core";
+import { securityHeaders } from "./protocol/security-headers.ts";
 import type { PublicError } from "./contract.ts";
 
 /** The public error body. `cases` gives one validating constructor per tag. */
@@ -120,6 +120,6 @@ function errorResponse(
 ) {
   return HttpServerResponse.jsonUnsafe(Schema.encodeSync(PublicErrorSchema)(error), {
     status,
-    headers: { ...Http.securityHeaders, ...headers, "cache-control": "no-store" },
+    headers: { ...securityHeaders, ...headers, "cache-control": "no-store" },
   });
 }

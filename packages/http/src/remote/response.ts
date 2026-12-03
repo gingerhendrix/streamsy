@@ -7,8 +7,8 @@ import {
   type ReadMessage,
   type ReadNextResult,
   type ReadResult,
-} from "../protocol/results.ts";
-import { type Offset, StreamId } from "../schema/index.ts";
+} from "@streamsy/core";
+import { type Offset, StreamId } from "@streamsy/core";
 import {
   InvalidReadRequest,
   StreamNotFound,
@@ -31,8 +31,8 @@ import {
   type CreateError,
   type AppendError,
   type RemoveError,
-} from "../protocol/errors.ts";
-import type { TransportFault } from "../fault.ts";
+} from "@streamsy/core";
+import type { TransportFault } from "@streamsy/core";
 import * as Wire from "./wire.ts";
 
 export type Operation = "head" | "read" | "readNext" | "create" | "append" | "remove";

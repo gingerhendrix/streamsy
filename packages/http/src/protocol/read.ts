@@ -1,18 +1,19 @@
 import { Clock, Effect, Match, Option, Random } from "effect";
 import { HttpServerResponse } from "effect/http";
-import type { Reader } from "../protocol/tags.ts";
-import type { StreamsFault } from "../fault.ts";
-import type { StreamId } from "../schema/index.ts";
-import { ZERO_OFFSET, isStreamsyOffset } from "../offset/index.ts";
-import type { StartOffset } from "../protocol/options.ts";
+import type { Reader } from "@streamsy/core/protocol";
+import type { StreamsFault } from "@streamsy/core";
+import type { StreamId } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core";
+import { isStreamsyOffset } from "@streamsy/core/internal";
+import type { StartOffset } from "@streamsy/core";
 import * as Etags from "./etag-builder.ts";
 import * as MessageBody from "./message-body-codec.ts";
 import { readQueryParser } from "./read-query-parser.ts";
 import * as Responses from "./responses.ts";
 import { sse } from "./sse.ts";
-import type { ReadNextError } from "../protocol/errors.ts";
-import type { ReadNextResult } from "../protocol/results.ts";
-import { generateCursor } from "../policy/cursor-generator.ts";
+import type { ReadNextError } from "@streamsy/core";
+import type { ReadNextResult } from "@streamsy/core";
+import { generateCursor } from "@streamsy/core/internal";
 import { ShutdownSignal, type ShutdownSignalService } from "./shutdown-signal.ts";
 import { upgradeRequired } from "./live-frames.ts";
 

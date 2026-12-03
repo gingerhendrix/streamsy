@@ -4,8 +4,8 @@ import { Effect, Layer, Schema } from "effect";
 import { HttpRouter, HttpServerRespondable, Etag } from "effect/http";
 import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import { BunServices, BunHttpPlatform } from "@effect/platform-bun";
-import { Streamsy, MemoryStorage, Http } from "@streamsy/core";
-import { Serve } from "../src/index.ts";
+import { Streamsy, MemoryStorage } from "@streamsy/core";
+import { Http } from "../src/index.ts";
 import * as Contract from "../src/contract.ts";
 
 class Events extends Streamsy.json<Events>()("serve/httpapi/Events", "events/:seat", {
@@ -18,10 +18,10 @@ class Api extends HttpApi.make("ServeApi").add(
     HttpApiEndpoint.get("declared", "/declared/:seat", {
       params: { seat: Schema.String },
       error: [
-        Serve.ProtocolVersionUnsupported,
-        Serve.ResumeRejected,
-        Serve.TransportUnavailable,
-        Serve.WireEncodeFailed,
+        Http.ProtocolVersionUnsupported,
+        Http.ResumeRejected,
+        Http.TransportUnavailable,
+        Http.WireEncodeFailed,
       ],
     }),
     HttpApiEndpoint.get("respondable", "/respondable/:seat", { params: { seat: Schema.String } }),
@@ -30,9 +30,9 @@ class Api extends HttpApi.make("ServeApi").add(
 
 const Feed = HttpApiBuilder.group(Api, "feed", (handlers) =>
   handlers
-    .handleRaw("declared", ({ params }) => Serve.stream(Events.at(params)))
+    .handleRaw("declared", ({ params }) => Http.stream(Events.at(params)))
     .handleRaw("respondable", ({ params }) =>
-      Serve.stream(Events.at(params)).pipe(Effect.catch(HttpServerRespondable.toResponse)),
+      Http.stream(Events.at(params)).pipe(Effect.catch(HttpServerRespondable.toResponse)),
     ),
 );
 

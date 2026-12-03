@@ -1,20 +1,28 @@
-export { app } from "./program.ts";
+/**
+ * For host authors. The raw Durable Streams protocol program and the parts a
+ * host needs to run it: the stream path service, the shutdown signal that
+ * drains live reads, and the live WebSocket frame helpers. Application code
+ * uses `Http` from `@streamsy/http` instead.
+ *
+ * @module
+ */
+export { app } from "./protocol/program.ts";
 
-export type { HttpOptions } from "./program.ts";
+export type { HttpOptions } from "./protocol/program.ts";
 
-export { streamPath } from "./stream-path-service.ts";
+export { routes } from "./protocol/protocol-routes.ts";
 
-export { routes, type RoutesOptions, type Access } from "./routes.ts";
+export { streamPath } from "./protocol/stream-path-service.ts";
 
-export { read, checkReadOptions, type ReadOptions } from "./read-program.ts";
+export { checkReadOptions } from "./protocol/read-program.ts";
 
-export { securityHeaders } from "./security-headers.ts";
+export { securityHeaders } from "./protocol/security-headers.ts";
 
 export {
   ShutdownSignal,
   layerShutdownSignal,
   type ShutdownSignalService,
-} from "./shutdown-signal.ts";
+} from "./protocol/shutdown-signal.ts";
 
 export {
   LIVE_SOCKET_PROTOCOL,
@@ -30,6 +38,6 @@ export {
   type LiveBatch,
   type LiveControlFrame,
   type LiveOpenFrame,
-} from "./live-frames.ts";
+} from "./protocol/live-frames.ts";
 
-export type { HttpLiveMode } from "./read-query-parser.ts";
+export type { HttpLiveMode } from "./protocol/read-query-parser.ts";

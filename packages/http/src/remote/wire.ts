@@ -8,10 +8,10 @@
  */
 import { Array, Effect, Schema, Stream } from "effect";
 import type { HttpClientResponse } from "effect/http";
-import { TransportFault } from "../fault.ts";
-import type { ReadMessage } from "../protocol/results.ts";
-import { isValid } from "../offset/index.ts";
-import type { Offset } from "../schema/index.ts";
+import { TransportFault } from "@streamsy/core";
+import type { ReadMessage } from "@streamsy/core";
+import { isValidOffset as isValid } from "@streamsy/core/internal";
+import type { Offset } from "@streamsy/core";
 
 export type HttpResponse = HttpClientResponse.HttpClientResponse;
 

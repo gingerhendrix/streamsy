@@ -11,13 +11,13 @@ import {
   nextCursor,
   openFrame,
   upgradeRequired,
-} from "../../src/http/live-frames.ts";
-import { read } from "../../src/http/read.ts";
-import { readQueryParser } from "../../src/http/read-query-parser.ts";
-import { StreamsReader, StreamsWriter } from "../../src/protocol/tags.ts";
-import { layerTest } from "../../src/testing/streams-test.ts";
-import { StreamId, type StreamsyOffset } from "../../src/schema/index.ts";
-import { CURSOR_EPOCH_MS, CURSOR_INTERVAL_MS } from "../../src/policy/cursor-generator.ts";
+} from "../../src/protocol/live-frames.ts";
+import { read } from "../../src/protocol/read.ts";
+import { readQueryParser } from "../../src/protocol/read-query-parser.ts";
+import { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
+import { layerTest } from "@streamsy/core/testing";
+import { StreamId, type StreamsyOffset } from "@streamsy/core";
+import { CURSOR_EPOCH_MS, CURSOR_INTERVAL_MS } from "@streamsy/core/internal";
 
 const parse = (query: string) =>
   readQueryParser((_offset): _offset is StreamsyOffset => true).parse(

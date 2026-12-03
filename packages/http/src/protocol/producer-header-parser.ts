@@ -1,5 +1,5 @@
 import { Array } from "effect";
-import type { ProducerOptions } from "../protocol/options.ts";
+import type { ProducerOptions } from "@streamsy/core";
 
 const MAX_SAFE_PRODUCER_INT = Number.MAX_SAFE_INTEGER;
 

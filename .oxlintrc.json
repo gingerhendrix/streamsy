@@ -80,7 +80,7 @@
     {
       // These executable examples are application entry points that compose
       // their complete host layer. The README shows readme.ts verbatim.
-      "files": ["packages/core/examples/readme.ts", "packages/core/examples/remote.ts"],
+      "files": ["packages/core/examples/readme.ts", "packages/http/examples/remote.ts"],
       "rules": {
         "effecttsgo/strict-effect-provide": "off"
       }
@@ -94,7 +94,7 @@
         "packages/core/src/storage/mutation.ts",
         "packages/projection/src/commit/model.ts",
         "packages/projection/src/fault.ts",
-        "packages/serve/src/errors.ts"
+        "packages/http/src/errors.ts"
       ],
       "rules": {
         "effecttsgo/schema-class-missing-brand": "off"

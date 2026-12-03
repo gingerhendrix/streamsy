@@ -1,11 +1,11 @@
 import { Protocol } from "@streamsy/core/protocol";
-import { routes as protocolRoutes } from "@streamsy/core/protocol";
+import { routes as protocolRoutes } from "../src/adapter.ts";
 import { Streamsy, MemoryStorage } from "@streamsy/core";
 /* oxlint-disable effecttsgo/async-function -- These request tests own web handler disposal at the Web boundary. */
 import { expect, test } from "vitest";
 import { Context, Effect, Layer, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
-import { Serve } from "../src/index.ts";
+import { Http } from "../src/index.ts";
 import * as Contract from "../src/contract.ts";
 
 class stream extends Streamsy.json<stream>()("serve/serve.test/stream", "events/:seat", {
@@ -41,11 +41,11 @@ function app() {
   return HttpRouter.toWebHandler(
     Layer.mergeAll(
       protocolRoutes(),
-      Serve.mount(stream, "/feed/:seat"),
-      Serve.mount(rows, "/state/:seat"),
-      Serve.route(
+      Http.mount(stream, "/feed/:seat"),
+      Http.mount(rows, "/state/:seat"),
+      Http.get(
         "/me",
-        Effect.flatMap(Seat, (p) => Serve.stream(stream.at(p))),
+        Effect.flatMap(Seat, (p) => Http.stream(stream.at(p))),
       ).pipe(Layer.provide(auth.layer)),
     ).pipe(HttpRouter.provideRequest(storage)),
     { disableLogger: true },
@@ -86,9 +86,9 @@ test("Serve owns every method beneath the root protocol wildcard", async () => {
 test("an address handler reads the middleware seat and unauthenticated requests get 401", async () => {
   const App = Layer.mergeAll(
     protocolRoutes({ prefix: "/_seed" }),
-    Serve.route(
+    Http.get(
       "/me",
-      Effect.flatMap(Seat, (p) => Serve.stream(stream.at(p))),
+      Effect.flatMap(Seat, (p) => Http.stream(stream.at(p))),
     ),
   ).pipe(Layer.provide(auth.layer), HttpRouter.provideRequest(storage));
 
@@ -189,9 +189,9 @@ test("state serves stored controls beside changes and still refuses a snapshot r
 
 test("value encodes canonical JSON and conditional HEAD", async () => {
   const web = HttpRouter.toWebHandler(
-    Serve.route(
+    Http.get(
       "/value",
-      Serve.value(
+      Http.value(
         Schema.Struct({ b: Schema.Finite, a: Schema.String }),
         Effect.succeed({ b: 2, a: "one" }),
       ),
@@ -227,7 +227,7 @@ test("path codecs transform strings and reject invalid requests", async () => {
   const path: `/${string}` = "/numbers/:n";
 
   const web = HttpRouter.toWebHandler(
-    Serve.mount(numbered, path).pipe(
+    Http.mount(numbered, path).pipe(
       HttpRouter.provideRequest(Protocol.bind(protocol, Streamsy.group(numbered))),
     ),
     { disableLogger: true },
@@ -243,7 +243,7 @@ test("path codecs transform strings and reject invalid requests", async () => {
 
 test("duplicate route shapes fail application construction", async () => {
   const web = HttpRouter.toWebHandler(
-    Layer.mergeAll(Serve.mount(stream, "/feed/:seat"), Serve.mount(stream, "/feed/:seat")).pipe(
+    Layer.mergeAll(Http.mount(stream, "/feed/:seat"), Http.mount(stream, "/feed/:seat")).pipe(
       HttpRouter.provideRequest(storage),
     ),
     { disableLogger: true },
@@ -294,7 +294,7 @@ test("decoded stream parameters differ from raw protocol ids for encoded segment
 test("CORS handles Serve preflight and exposes cursor and contract headers", async () => {
   const web = HttpRouter.toWebHandler(
     Layer.mergeAll(
-      Serve.mount(stream, "/feed/:seat"),
+      Http.mount(stream, "/feed/:seat"),
       HttpRouter.cors({
         allowedOrigins: ["https://app.example.com"],
         allowedMethods: ["GET", "HEAD", "OPTIONS"],
@@ -355,7 +355,7 @@ test("fingerprints bind addresses, collection keys, and explicit contract revisi
       never,
       | HttpRouter.HttpRouter
       | HttpRouter.Request.From<"Requires", rows | changed>
-      | HttpRouter.Request.From<"Error", Serve.ServeError>
+      | HttpRouter.Request.From<"Error", Http.ServeError>
     >,
     seat: string,
   ) => {
@@ -379,14 +379,12 @@ test("fingerprints bind addresses, collection keys, and explicit contract revisi
     }
   };
 
-  const first = await fingerprint(Serve.mount(rows, "/state/:seat"), "a");
+  const first = await fingerprint(Http.mount(rows, "/state/:seat"), "a");
   expect(first).toMatch(/^[0-9a-f]{8}$/);
-  expect(await fingerprint(Serve.mount(rows, "/state/:seat"), "a")).toBe(first);
-  expect(await fingerprint(Serve.mount(rows, "/state/:seat"), "b")).not.toBe(first);
-  expect(await fingerprint(Serve.mount(changed, "/state/:seat"), "a")).not.toBe(first);
-  expect(await fingerprint(Serve.mount(rows, "/state/:seat", { contract: 2 }), "a")).not.toBe(
-    first,
-  );
+  expect(await fingerprint(Http.mount(rows, "/state/:seat"), "a")).toBe(first);
+  expect(await fingerprint(Http.mount(rows, "/state/:seat"), "b")).not.toBe(first);
+  expect(await fingerprint(Http.mount(changed, "/state/:seat"), "a")).not.toBe(first);
+  expect(await fingerprint(Http.mount(rows, "/state/:seat", { contract: 2 }), "a")).not.toBe(first);
 });
 
 test("handlers compose with app routes and apps can catch Serve errors", async () => {
@@ -396,7 +394,7 @@ test("handlers compose with app routes and apps can catch Serve errors", async (
       HttpRouter.add(
         "GET",
         "/custom/:seat",
-        Effect.flatMap(Serve.params(stream), (p) => Serve.stream(stream.at(p))).pipe(
+        Effect.flatMap(Http.params(stream), (p) => Http.stream(stream.at(p))).pipe(
           Effect.catchTag("ProtocolVersionUnsupported", () =>
             Effect.succeed(HttpServerResponse.text("Upgrade required", { status: 426 })),
           ),
@@ -435,12 +433,12 @@ test("handlers compose with app routes and apps can catch Serve errors", async (
 test("value handlers retain compute errors and encode failures as typed errors", async () => {
   const web = HttpRouter.toWebHandler(
     Layer.mergeAll(
-      Serve.route(
+      Http.get(
         "/failed",
-        Serve.value(
+        Http.value(
           Schema.String,
           Effect.fail(
-            new Serve.TransportUnavailable({ route: "/failed", detail: "Custom compute failure" }),
+            new Http.TransportUnavailable({ route: "/failed", detail: "Custom compute failure" }),
           ),
         ).pipe(
           Effect.catchTag("TransportUnavailable", () =>
@@ -448,8 +446,8 @@ test("value handlers retain compute errors and encode failures as typed errors",
           ),
         ),
       ),
-      Serve.route("/invalid", Serve.value(Schema.Finite, Effect.succeed(NaN))),
-      Serve.route("/value", Serve.value(Schema.String, Effect.succeed("ok"))),
+      Http.get("/invalid", Http.value(Schema.Finite, Effect.succeed(NaN))),
+      Http.get("/value", Http.value(Schema.String, Effect.succeed("ok"))),
     ),
     { disableLogger: true },
   );

@@ -1,7 +1,7 @@
 {
   "name": "@streamsy/serve",
   "version": "0.17.0",
-  "description": "Effect HttpRouter routes and Bun, Node and Deno hosts with graceful live-read draining.",
+  "description": "Deprecated. The contract re-exports that remain until it is deleted. Use @streamsy/http.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -16,21 +16,6 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    "./bun": {
-      "types": "./dist/bun.d.ts",
-      "import": "./dist/bun.js",
-      "default": "./dist/bun.js"
-    },
-    "./node": {
-      "types": "./dist/node.d.ts",
-      "import": "./dist/node.js",
-      "default": "./dist/node.js"
-    },
-    "./deno": {
-      "types": "./dist/deno.d.ts",
-      "import": "./dist/deno.js",
-      "default": "./dist/deno.js"
-    },
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
@@ -46,39 +31,19 @@
     "access": "public"
   },
   "scripts": {
-    "build": "tsdown src/index.ts src/contract.ts src/bun.ts src/node.ts src/deno.ts --format esm --dts --out-dir dist --clean --deps.never-bundle effect --deps.never-bundle bun:sqlite",
-    "typecheck": "tsc --noEmit",
-    "test:unit": "bun --bun vitest run --dir test"
+    "build": "tsdown src/index.ts src/contract.ts --format esm --dts --out-dir dist --clean --deps.never-bundle effect --deps.never-bundle @streamsy/http",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@streamsy/core": "workspace:^"
+    "@streamsy/http": "workspace:^"
   },
   "devDependencies": {
-    "@effect/platform-bun": "4.2.0",
-    "@effect/platform-deno": "4.2.0",
-    "@effect/platform-node": "4.2.0",
-    "@effect/vitest": "catalog:",
     "@types/bun": "^1.4.3",
     "effect": "4.2.0",
-    "typescript": "catalog:",
-    "vitest": "catalog:"
+    "typescript": "catalog:"
   },
   "peerDependencies": {
-    "@effect/platform-bun": "^4.2.0",
-    "@effect/platform-deno": "^4.2.0",
-    "@effect/platform-node": "^4.2.0",
     "effect": "^4.2.0"
-  },
-  "peerDependenciesMeta": {
-    "@effect/platform-bun": {
-      "optional": true
-    },
-    "@effect/platform-deno": {
-      "optional": true
-    },
-    "@effect/platform-node": {
-      "optional": true
-    }
   },
   "tsdown": {
     "fixedExtension": false,

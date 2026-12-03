@@ -11,7 +11,7 @@ export const request = (input: string | URL, init?: RequestInit): Promise<Respon
           HttpClient.HttpClient,
         );
 
-        const web = new Request(input, init);
+        const web = new Request(input.toString(), init);
 
         // fromWeb normalizes an empty body by removing Content-Type. Fork parity
         // cases deliberately send that header without a body, so restore the wire headers.

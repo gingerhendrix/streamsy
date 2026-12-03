@@ -1,4 +1,4 @@
-import { routes as protocolRoutes } from "../../src/protocol/index.ts";
+import { routes as protocolRoutes } from "../../src/adapter.ts";
 // oxlint-disable effecttsgo/global-fetch, effecttsgo/global-timers -- Bun tests own the real local HTTP boundary and its teardown.
 import { expect, it as baseIt } from "@effect/vitest";
 import {
@@ -14,13 +14,16 @@ import {
   Stream,
 } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
-import { TransportFault } from "../../src/fault.ts";
+import { TransportFault } from "@streamsy/core";
 import { StreamAddress, StreamId, ZERO_OFFSET } from "@streamsy/core";
-import { MemoryStorage } from "../../src/index.ts";
-import { Streams, StreamsReader, StreamsWriter } from "../../src/protocol/index.ts";
+import { MemoryStorage } from "@streamsy/core";
+import { Streams, StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import { HttpRouter } from "effect/http";
-import { RemoteStreams } from "@streamsy/core/remote";
-import { expiryValidationCases, invalidJson } from "../fixtures/create-validation.ts";
+import { RemoteStreams } from "../../src/index.ts";
+import {
+  expiryValidationCases,
+  invalidJson,
+} from "../../../core/test/fixtures/create-validation.ts";
 
 const id = StreamId.make("orders/nested");
 
@@ -1001,7 +1004,12 @@ baseIt.live("reads the append conflict reason from stream-conflict-reason", () =
 
 baseIt.live("gives no append conflict reason without a known stream-conflict-reason", () =>
   Effect.gen(function* () {
-    for (const headers of [{}, { "stream-conflict-reason": "something-else" }]) {
+    const cases: ReadonlyArray<Record<string, string>> = [
+      {},
+      { "stream-conflict-reason": "something-else" },
+    ];
+
+    for (const headers of cases) {
       const failure = yield* appendFailure(
         () => new Response("Sequence conflict", { status: 409, headers }),
       );

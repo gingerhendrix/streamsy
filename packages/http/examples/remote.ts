@@ -1,7 +1,7 @@
 import { Effect, Layer, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Streamsy } from "@streamsy/core";
-import { RemoteStreams } from "@streamsy/core/remote";
+import { RemoteStreams } from "@streamsy/http";
 
 class Orders extends Streamsy.json<Orders>()("Remote/Orders", "orders", {
   schema: Schema.Struct({ id: Schema.String }),

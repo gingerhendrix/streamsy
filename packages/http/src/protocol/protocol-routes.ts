@@ -1,6 +1,6 @@
 import { HttpRouter } from "effect/http";
-import { app } from "../http/program.ts";
-import type { RoutesOptions } from "../http/routes.ts";
+import { app } from "./program.ts";
+import type { RoutesOptions } from "./routes.ts";
 
 /** Raw protocol route for adapters and wire conformance tests. */
 export const routes = (options: Omit<RoutesOptions, "access"> = {}) => {

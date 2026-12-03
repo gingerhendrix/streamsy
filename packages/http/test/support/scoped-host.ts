@@ -1,16 +1,16 @@
-import { routes as protocolRoutes } from "@streamsy/core/protocol";
+import * as HttpAdapter from "../../src/adapter.ts";
+import { routes as protocolRoutes } from "../../src/adapter.ts";
 import { Context, Deferred, Effect, Fiber, Layer } from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
 import { NetAddress } from "effect/net";
-import { Http } from "@streamsy/core";
 import { type StreamsReader, type StreamsWriter } from "@streamsy/core/protocol";
-import { Serve } from "../../src/index.ts";
+import { Http } from "../../src/index.ts";
 import { listener, type ListenerOptions } from "./runtime.ts";
 
-export interface TestHostOptions<E = never> extends ListenerOptions, Http.HttpOptions {
+export interface TestHostOptions<E = never> extends ListenerOptions, HttpAdapter.HttpOptions {
   readonly layer: Layer.Layer<StreamsReader | StreamsWriter, E>;
-  /** Serve through `Serve.layer`, which drains live reads. Unset keeps the abrupt shutdown. */
-  readonly drain?: Pick<Serve.LayerOptions, "drainTimeout">;
+  /** Serve through `Http.serve`, which drains live reads. Unset keeps the abrupt shutdown. */
+  readonly drain?: Pick<Http.ServeOptions, "drainTimeout">;
 }
 
 export interface TestHost {
@@ -41,7 +41,7 @@ export function testHost<E>(options: TestHostOptions<E>) {
           const serve =
             options.drain === undefined
               ? HttpRouter.serve(routes, serveOptions)
-              : Serve.layer(routes, { ...serveOptions, ...options.drain });
+              : Http.serve(routes, { ...serveOptions, ...options.drain });
 
           const context = yield* Layer.build(
             serve.pipe(Layer.provide(options.layer), Layer.provideMerge(listener(options))),

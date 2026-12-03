@@ -1,8 +1,8 @@
 import { Effect } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
-import { StreamsReader, StreamsWriter } from "../protocol/tags.ts";
-import { StreamId } from "../schema/index.ts";
-import type { StreamsFault } from "../fault.ts";
+import { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
+import { StreamId } from "@streamsy/core";
+import type { StreamsFault } from "@streamsy/core";
 import * as Responses from "./responses.ts";
 import { securityHeaders } from "./security-headers.ts";
 import { streamPath } from "./stream-path-service.ts";
@@ -13,7 +13,7 @@ import * as Append from "./append.ts";
 import { read, checkReadOptions } from "./read-program.ts";
 import { requestUrl } from "./route.ts";
 import { protocolErrorResponse } from "./protocol-error-response.ts";
-import { isProtocolError, type ProtocolError } from "../protocol/errors.ts";
+import { isProtocolError, type ProtocolError } from "@streamsy/core";
 
 export interface HttpOptions {
   readonly pathPrefix?: string;

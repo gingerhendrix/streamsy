@@ -1,10 +1,10 @@
 import { expect, it } from "vitest";
 import { Array, Effect, Exit, Fiber, Layer, Random, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import { jitterDeadline, sse } from "../../src/http/sse.ts";
-import { StreamsReader, StreamsWriter } from "../../src/protocol/tags.ts";
-import { StreamsTest, layerTest } from "../../src/testing/streams-test.ts";
-import { StreamId } from "../../src/schema/index.ts";
+import { jitterDeadline, sse } from "../../src/protocol/sse.ts";
+import { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
+import { StreamsTest, layerTest } from "@streamsy/core/testing";
+import { StreamId } from "@streamsy/core";
 
 const id = StreamId.make("sse");
 

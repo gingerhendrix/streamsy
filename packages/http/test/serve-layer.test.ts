@@ -21,14 +21,9 @@ import {
   HttpServer,
 } from "effect/http";
 import { Streamsy, MemoryStorage } from "@streamsy/core";
-import { ShutdownSignal } from "@streamsy/core/http";
-import {
-  Protocol,
-  routes as protocolRoutes,
-  StreamsReader,
-  StreamsWriter,
-} from "@streamsy/core/protocol";
-import { Serve } from "../src/index.ts";
+import { ShutdownSignal, routes as protocolRoutes } from "../src/adapter.ts";
+import { Protocol, StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
+import { Http } from "../src/index.ts";
 import { memoryLayer, parkableLayer } from "./support/parkable.ts";
 import { listener } from "./support/runtime.ts";
 import { testHost, type TestHostOptions } from "./support/scoped-host.ts";
@@ -132,7 +127,7 @@ it("without a drain a parked long poll does not get the drain 204", async () => 
   }
 });
 
-baseIt.live("a client abort of a long poll on a Serve.mount route interrupts the read", () =>
+baseIt.live("a client abort of a long poll on a Http.mount route interrupts the read", () =>
   Effect.gen(function* () {
     const started = yield* Deferred.make<void>();
     const finished = yield* Deferred.make<boolean>();
@@ -169,7 +164,7 @@ baseIt.live("a client abort of a long poll on a Serve.mount route interrupts the
     }) {}
 
     const context = yield* Layer.build(
-      Serve.layer(Layer.mergeAll(protocolRoutes(), Serve.mount(Events, "/feed/:seat")), {
+      Http.serve(Layer.mergeAll(protocolRoutes(), Http.mount(Events, "/feed/:seat")), {
         disableLogger: true,
         disableListenLog: true,
       }).pipe(
@@ -231,7 +226,7 @@ const stuckReadHost = (drainTimeout: Duration.Input | undefined) =>
     const scope = yield* Scope.make();
 
     const context = yield* Layer.buildWithScope(
-      Serve.layer(Stuck, { disableLogger: true, disableListenLog: true, drainTimeout }).pipe(
+      Http.serve(Stuck, { disableLogger: true, disableListenLog: true, drainTimeout }).pipe(
         Layer.provideMerge(listener({ port: 0 })),
       ),
       scope,
@@ -275,14 +270,14 @@ describe("the drain bound", () => {
 
 const exitCode = (exit: Exit.Exit<unknown, unknown>) => {
   let result: number | undefined;
-  Serve.teardown(exit, (value) => {
+  Http.teardown(exit, (value) => {
     result = value;
   });
 
   return result;
 };
 
-describe("Serve.teardown", () => {
+describe("Http.teardown", () => {
   it("maps an interrupt-only exit to 0", () => {
     expect(exitCode(Exit.interrupt(1))).toBe(0);
   });
@@ -319,7 +314,7 @@ const waitFor = async (check: () => Promise<boolean>, what: string) => {
   throw new Error(`Timed out waiting for ${what}`);
 };
 
-describe("a launched Serve.layer host", () => {
+describe("a launched Http.serve host", () => {
   const main = fileURLToPath(new URL("./support/serve-layer-main.ts", import.meta.url));
 
   const spawn = (port: number) =>

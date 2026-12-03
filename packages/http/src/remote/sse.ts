@@ -1,10 +1,10 @@
 import { Effect, Exit, Fiber, Scope, Semaphore } from "effect";
-import type { TransportFault } from "../fault.ts";
-import type { ReadNextError } from "../protocol/errors.ts";
-import type { ReadNextOptions } from "../protocol/options.ts";
-import type { ReadNextResult } from "../protocol/results.ts";
-import type { Reader } from "../protocol/tags.ts";
-import type { StreamId } from "../schema/index.ts";
+import type { TransportFault } from "@streamsy/core";
+import type { ReadNextError } from "@streamsy/core";
+import type { ReadNextOptions } from "@streamsy/core";
+import type { ReadNextResult } from "@streamsy/core";
+import type { Reader } from "@streamsy/core/protocol";
+import type { StreamId } from "@streamsy/core";
 
 type ReadBatch = Effect.Effect<ReadNextResult, ReadNextError | TransportFault>;
 
