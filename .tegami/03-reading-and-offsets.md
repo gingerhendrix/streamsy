@@ -1,4 +1,5 @@
 ---
+subject: Reading batches and offsets
 packages:
   "group:streamsy": minor
 ---

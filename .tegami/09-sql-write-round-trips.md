@@ -1,4 +1,5 @@
 ---
+subject: Fewer SQL round trips for writes
 packages:
   "@streamsy/storage": patch
 ---

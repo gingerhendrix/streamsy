@@ -1,4 +1,5 @@
 ---
+subject: Storage owner
 packages:
   "group:streamsy": minor
 ---

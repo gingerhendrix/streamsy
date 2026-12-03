@@ -1,4 +1,5 @@
 ---
+subject: Effect 4.2
 packages:
   "group:streamsy": minor
 ---

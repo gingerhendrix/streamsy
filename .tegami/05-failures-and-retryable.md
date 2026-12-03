@@ -1,4 +1,5 @@
 ---
+subject: Retry flags and stream parameter failures
 packages:
   "group:streamsy": minor
 ---

@@ -1,4 +1,5 @@
 ---
+subject: Durable State namespace
 packages:
   "group:streamsy": minor
 ---

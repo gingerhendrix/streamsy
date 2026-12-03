@@ -1,4 +1,5 @@
 ---
+subject: Postgres CDC in Cloudflare Durable Objects
 packages:
   "@streamsy/postgres-cdc": minor
 ---

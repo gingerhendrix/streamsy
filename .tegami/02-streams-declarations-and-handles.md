@@ -1,4 +1,5 @@
 ---
+subject: Stream declarations and handles
 packages:
   "group:streamsy": minor
 ---

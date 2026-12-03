@@ -1,4 +1,5 @@
 ---
+subject: Projection faults
 packages:
   "group:streamsy": minor
 ---
