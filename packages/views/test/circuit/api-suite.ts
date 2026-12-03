@@ -16,7 +16,7 @@ import { Projection, ProjectionWakeup, StateTable } from "@streamsy/projection";
 import { AlarmSlot } from "../../../cloudflare/src/alarm.ts";
 import { makeWakeups } from "../../../cloudflare/src/object-runtime.ts";
 import { eventually } from "../../../projection/test/support/eventually.ts";
-import { PlanChanged, PlanCheckFailed, View, type TypedExpression } from "../../src/index.ts";
+import { ViewPlanChanged, PlanCheckFailed, View, type TypedExpression } from "../../src/index.ts";
 import { parameterReference } from "../../src/expression.ts";
 
 const Item = Schema.Struct({ id: Schema.String, value: Schema.Struct({ score: Schema.Finite }) });
@@ -202,10 +202,22 @@ export function registerApi(fixture: Fixture) {
 
       for (const changed of [circuit("new-name"), circuit("label", 2)]) {
         const fault = yield* Projection.run(changed.at({ minimum: 3 })).pipe(Effect.flip);
-        expect(fault).toBeInstanceOf(PlanChanged);
-        expect(fault).toMatchObject({ stored: expect.any(String), requested: expect.any(String) });
+        expect(fault).toBeInstanceOf(ViewPlanChanged);
+        expect(fault).toMatchObject({
+          _tag: "ViewPlanChanged",
+          id: "api-circuit",
+          generation: 1,
+          params: { minimum: "3" },
+          stored: expect.any(String),
+          requested: expect.any(String),
+        });
 
-        if (Schema.is(PlanChanged)(fault)) expect(fault.stored).not.toBe(fault.requested);
+        if (Schema.is(ViewPlanChanged)(fault)) {
+          expect(fault.stored).not.toBe(fault.requested);
+          expect(fault.message).toBe(
+            `View circuit api-circuit generation 1 has a stored plan ${fault.stored}, and this deploy declares ${fault.requested}. Raise generation to rebuild.`,
+          );
+        }
       }
     }).pipe(Effect.provide(host)),
   );
@@ -276,7 +288,7 @@ export function registerApi(fixture: Fixture) {
       yield* append([DurableState.remove("details", "present")]);
       expect(
         yield* Projection.run(namedParameterCircuit("other").at(params)).pipe(Effect.flip),
-      ).toBeInstanceOf(PlanChanged);
+      ).toBeInstanceOf(ViewPlanChanged);
     }).pipe(Effect.provide(host)),
   );
 
@@ -580,7 +592,7 @@ export function registerApi(fixture: Fixture) {
               reason: Option.some("NonRetryableHandler"),
               message: expect.stringContaining(
                 {
-                  plan: "Circuit plan changed",
+                  plan: "has a stored plan",
                   data: "cannot unwrap an absent value",
                   "fan-out": "maxAffectedKeys (1) exceeded at key",
                 }[fault],

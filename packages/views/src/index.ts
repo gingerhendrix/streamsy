@@ -1,6 +1,6 @@
 export * as View from "./view.ts";
 
-export { PlanChanged, ViewFault } from "./circuit.ts";
+export { ViewPlanChanged, ViewFault } from "./circuit.ts";
 
 export { ViewDataFault } from "./sql/data-fault.ts";
 

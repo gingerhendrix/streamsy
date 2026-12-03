@@ -170,7 +170,7 @@ export type ValidInputs<C extends LocalParams, V extends Views> = {
     : never;
 };
 
-export type CircuitError = PlanChanged | ViewFault | ViewDataFault | ProjectionFault;
+export type CircuitError = ViewPlanChanged | ViewFault | ViewDataFault | ProjectionFault;
 
 export type ParameterExpressions<C extends StreamRoute.ParamCodecs> = {
   readonly [
@@ -260,18 +260,25 @@ type MultiDefinition<
   >;
 };
 
-export class PlanChanged extends Schema.TaggedError<
-  PlanChanged,
+/**
+ * The circuit binding has stored a plan hash that differs from the declared one. Only a new
+ * generation rebuilds it, so a retry fails the same way.
+ */
+export class ViewPlanChanged extends Schema.TaggedError<
+  ViewPlanChanged,
   { readonly brand: unique symbol }
 >()("ViewPlanChanged", {
-  namespace: Schema.String,
+  id: Schema.String,
+  generation: Schema.Finite,
+  /** The encoded binding params, as in the checkpoint. */
+  params: Schema.Record(Schema.String, Schema.String),
   stored: Schema.String,
   requested: Schema.String,
 }) {
   readonly [NonRetryable] = true;
 
-  override get message() {
-    return `Circuit plan changed for ${this.namespace} (stored ${this.stored}, requested ${this.requested})`;
+  override get message(): string {
+    return `View circuit ${this.id} generation ${this.generation} has a stored plan ${this.stored}, and this deploy declares ${this.requested}. Raise generation to rebuild.`;
   }
 }
 
@@ -394,7 +401,13 @@ const guard = Effect.fn("View.guard")(function* (
   if (previous === undefined)
     yield* state.save(hash).pipe(Effect.catchIf(isUniqueViolation, lostFirstUnit));
   else if (previous !== hash)
-    return yield* new PlanChanged({ namespace, stored: previous, requested: hash });
+    return yield* new ViewPlanChanged({
+      id: key.id,
+      generation: key.generation,
+      params: key.params,
+      stored: previous,
+      requested: hash,
+    });
 
   return namespace;
 });
