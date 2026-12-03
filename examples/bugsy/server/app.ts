@@ -16,7 +16,7 @@ export const workspaceSummary = Effect.gen(function* () {
 
   return yield* Http.value(
     WorkspaceSummary,
-    Projection.read(tracker.at(params)).pipe(
+    Projection.saved(tracker.at(params)).pipe(
       Effect.map(({ state }) => ({
         workspaceId: state.workspaceId,
         issueCount: state.issueCount,
@@ -111,9 +111,9 @@ const drafts = (workspaces: ReadonlyArray<string>) =>
 const status = (workspaces: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const workspaceId = yield* workspace(workspaces);
-    const { offsets } = yield* Projection.read(issueRows.at({ workspaceId }));
+    const { offsets } = yield* Projection.saved(issueRows.at({ workspaceId }));
 
-    const { offsets: outputOffsets } = yield* Projection.read(tracker.at({ workspaceId }));
+    const { offsets: outputOffsets } = yield* Projection.saved(tracker.at({ workspaceId }));
 
     return json({ workspaceId, offsets, outputOffsets });
   }).pipe(api);

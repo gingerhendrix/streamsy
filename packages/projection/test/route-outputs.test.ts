@@ -142,7 +142,7 @@ layer(Families.withFamilies(memoryHost(), Input, Board))((it) => {
       expect(Cause.pretty(Exit.isFailure(exit) ? exit.cause : Cause.empty)).toContain(
         "invalid row change for output board",
       );
-      expect((yield* Projection.read(projection)).offsets.input).toBe(ZERO_OFFSET);
+      expect((yield* Projection.saved(projection)).offsets.input).toBe(ZERO_OFFSET);
     }),
   );
 });

@@ -42,7 +42,7 @@ layer(host(":memory:"))((it) => {
       expect(yield* sql`SELECT text FROM search WHERE search MATCH ${"durable"}`).toEqual([
         { text: "durable filesystem" },
       ]);
-      expect((yield* Projection.read(search)).offsets.input).toBe(
+      expect((yield* Projection.saved(search)).offsets.input).toBe(
         (yield* files.at({ folderId: "a" }).head()).offset,
       );
       yield* Projection.run(search);

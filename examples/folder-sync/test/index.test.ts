@@ -73,11 +73,11 @@ layer(graph, { excludeTestServices: true })((it) => {
         "after",
       ]);
 
-      const before = (yield* Projection.read(search.at({ folderId: "stored-reset" }))).offsets
+      const before = (yield* Projection.saved(search.at({ folderId: "stored-reset" }))).offsets
         .input;
 
       yield* Projection.run(search.at({ folderId: "stored-reset" }));
-      expect((yield* Projection.read(search.at({ folderId: "stored-reset" }))).offsets.input).toBe(
+      expect((yield* Projection.saved(search.at({ folderId: "stored-reset" }))).offsets.input).toBe(
         before,
       );
     }),
@@ -252,7 +252,7 @@ layer(graph, { excludeTestServices: true })((it) => {
       );
       expect(yield* index.list({ folder: "lost-blob" })).toMatchObject([{ path: "lost" }]);
       expect(yield* index.search("lostneedle", "lost-blob")).toEqual([]);
-      const before = (yield* Projection.read(projection)).offsets.input;
+      const before = (yield* Projection.saved(projection)).offsets.input;
       expect(before).toBeDefined();
       expect(Array.some(warnings, (message) => String(message).includes(content.hash))).toBe(true);
       yield* store.commit("lost-blob", "next", {
@@ -272,7 +272,7 @@ layer(graph, { excludeTestServices: true })((it) => {
       );
       expect(yield* index.list({ folder: "lost-blob" })).toHaveLength(2);
       expect(yield* index.search("nextneedle", "lost-blob")).toHaveLength(1);
-      expect((yield* Projection.read(projection)).offsets.input).not.toBe(before);
+      expect((yield* Projection.saved(projection)).offsets.input).not.toBe(before);
     }),
   );
 
@@ -367,7 +367,7 @@ layer(graph, { excludeTestServices: true })((it) => {
       expect(yield* index.search("rollbackneedle")).toEqual([]);
       yield* Projection.run(projection);
       expect(yield* index.list({ folder: "rollback-index" })).toHaveLength(1);
-      expect((yield* Projection.read(projection)).offsets.input).not.toBeUndefined();
+      expect((yield* Projection.saved(projection)).offsets.input).not.toBeUndefined();
     }),
   );
 });

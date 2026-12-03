@@ -19,7 +19,7 @@ import {
   type MarkFailure,
   type ProjectionMarkSummary,
 } from "@streamsy/core/internal";
-import { read, type Readable } from "./snapshot.ts";
+import { saved, type Readable } from "./snapshot.ts";
 import type { InputMap } from "./batch.ts";
 import {
   GenerationMismatch,
@@ -260,7 +260,7 @@ const RegistrySlot = new OwnerSlot<Registration>(() => {
             });
 
           const pull = yield* Stream.toPull(observations);
-          const checkpoint = yield* read(binding);
+          const checkpoint = yield* saved(binding);
 
           if (reached(checkpoint.offsets[input])) return yield* Effect.void;
 
@@ -270,7 +270,7 @@ const RegistrySlot = new OwnerSlot<Registration>(() => {
               RunnerEvent.$match({
                 Ran: (event) => Effect.succeed(reached(event.offsets[input])),
                 Failed: () =>
-                  read(binding).pipe(Effect.map((value) => reached(value.offsets[input]))),
+                  saved(binding).pipe(Effect.map((value) => reached(value.offsets[input]))),
                 Dropped: () => Effect.succeed(false),
               }),
             ),

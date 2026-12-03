@@ -461,7 +461,7 @@ describe.skipIf(mysql.url === undefined)("MySQL Views concurrency", () => {
           { concurrency: 2 },
         );
 
-        const checkpoint = yield* Projection.read(routedView.at(forgotten!)).pipe(
+        const checkpoint = yield* Projection.saved(routedView.at(forgotten!)).pipe(
           Effect.provide(left),
         );
 

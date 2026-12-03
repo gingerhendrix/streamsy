@@ -108,7 +108,7 @@ export const proof = Effect.fn("ViewsTest.proof")(function* (measure: Measure = 
         throw new Error(`${name}: output changes are not coalesced`);
       units.push({ name, billing, outputChanges: changes.length, txids });
       yield* check;
-      const saved = yield* Projection.read(binding);
+      const saved = yield* Projection.saved(binding);
 
       if (saved.offsets[Shop.key] !== result.offsets[Shop.key])
         throw new Error("Checkpoint mismatch");

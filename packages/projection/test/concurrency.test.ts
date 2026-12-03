@@ -160,7 +160,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
       expect(failed[0]).toMatchObject({ params: { id: "e" }, attempts: 1, stopped: false });
 
       for (const id of keys.slice(1)) {
-        expect((yield* Projection.read(declaration.at({ id }))).offsets.source).not.toBe("");
+        expect((yield* Projection.saved(declaration.at({ id }))).offsets.source).not.toBe("");
         expect(attempts.get(id)).toBe(1);
       }
 

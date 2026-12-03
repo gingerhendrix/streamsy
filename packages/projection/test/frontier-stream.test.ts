@@ -77,7 +77,7 @@ layer(host)((it) => {
 
       expect(failed._tag).toBe("Failure");
       expect(yield* changes(params)).toEqual([]);
-      expect((yield* Projection.read(bound)).state).toBe(0);
+      expect((yield* Projection.saved(bound)).state).toBe(0);
       yield* Projection.run(bound);
       const rows = yield* changes(params);
       expect(rows).toHaveLength(2);
@@ -110,7 +110,7 @@ layer(host)((it) => {
       expect(yield* changes(params)).toHaveLength(1);
       yield* Projection.run(bound, { limit: 1 });
       expect(yield* changes(params)).toHaveLength(1);
-      expect((yield* Projection.read(bound)).state).toBe(1);
+      expect((yield* Projection.saved(bound)).state).toBe(1);
     }),
   );
   it.effect("follow publishes accepted offsets", () =>

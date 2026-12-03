@@ -74,7 +74,7 @@ const seed = (events: readonly GameEvent[] = fullGame, cut = split) =>
   });
 
 const snapshot = Effect.gen(function* () {
-  const { state, offsets } = yield* Projection.read(board);
+  const { state, offsets } = yield* Projection.saved(board);
   const checkpoint = yield* (yield* CheckpointStore).load(board);
 
   return {

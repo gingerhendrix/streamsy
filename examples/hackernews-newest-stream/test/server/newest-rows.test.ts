@@ -30,7 +30,7 @@ test("fold resumes across pages, accepts the tail, and writes no extra stream ev
 
     const progress = await h.runtime.runPromise(Projection.run({ ...newestRows }));
     expect(progress.offsets.input).toBe(ack.offset);
-    expect(await h.runtime.runPromise(Projection.read(newestRows))).toEqual({
+    expect(await h.runtime.runPromise(Projection.saved(newestRows))).toEqual({
       state: { "102": { ...second, title: "updated" } },
       offsets: { input: ack.offset },
     });
@@ -65,7 +65,7 @@ test("fold clears the rows at a stored reset and keeps the changes after it", as
     ]);
 
     await h.runtime.runPromise(Projection.run(newestRows));
-    expect(await h.runtime.runPromise(Projection.read(newestRows))).toEqual({
+    expect(await h.runtime.runPromise(Projection.saved(newestRows))).toEqual({
       state: { "102": second },
       offsets: { input: ack.offset },
     });

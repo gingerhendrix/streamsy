@@ -461,7 +461,7 @@ layer(withFamilies(layerSqlite(), Singleton))((it) => {
       yield* Layer.build(Projection.attach(sum));
 
       const snapshot = yield* eventually(
-        Projection.read(sum.singleton),
+        Projection.saved(sum.singleton),
         (value) => value.state === 8,
       );
 

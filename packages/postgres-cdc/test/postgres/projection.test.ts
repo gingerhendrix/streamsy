@@ -182,7 +182,7 @@ it.skipIf(!sourceUrl)(
       await check({ open: 1, closed: 1 });
       await write(`UPDATE ${name} SET id = 30, status = 'closed' WHERE id = 3`, 2);
       await check({ closed: 2 });
-      expect((await runtime.runPromise(Projection.read(projection))).state.rows).toEqual({
+      expect((await runtime.runPromise(Projection.saved(projection))).state.rows).toEqual({
         "1": { id: 1, status: "closed" },
         "30": { id: 30, status: "closed" },
       });

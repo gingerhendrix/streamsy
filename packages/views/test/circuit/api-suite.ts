@@ -321,12 +321,12 @@ export function registerApi(fixture: Fixture) {
         expect((yield* Projection.run(declaration.at(params))).units).toBe(0);
 
         const tail = (yield* mirror.at({ ...params, generation: 1 }).head()).offset;
-        const checkpoint = yield* Projection.read(declaration.at(params));
+        const checkpoint = yield* Projection.saved(declaration.at(params));
         yield* (yield* Results).at({ ...params, generation: 1 }).append([], { close: true });
         yield* append([DurableState.upsert("item", { id: "new", value: { score: 5 } })]);
         yield* Projection.run(declaration.at(params)).pipe(Effect.flip);
         expect((yield* mirror.at({ ...params, generation: 1 }).head()).offset).toBe(tail);
-        expect(yield* Projection.read(declaration.at(params))).toEqual(checkpoint);
+        expect(yield* Projection.saved(declaration.at(params))).toEqual(checkpoint);
       }).pipe(Effect.provide(host)),
   );
 
@@ -355,7 +355,7 @@ export function registerApi(fixture: Fixture) {
         const selected = yield* Results;
         const original = yield* Mirror;
         expect((yield* selected.at(outputParams).head()).offset).toBe(ZERO_OFFSET);
-        const checkpoint = yield* Projection.read(binding);
+        const checkpoint = yield* Projection.saved(binding);
         yield* original.at(outputParams).remove();
         yield* append([DurableState.upsert("item", { id: "new", value: { score: 5 } })]);
 
@@ -363,7 +363,7 @@ export function registerApi(fixture: Fixture) {
           phase: "process",
           reason: { _tag: "OutputRejected" },
         });
-        expect(yield* Projection.read(binding)).toEqual(checkpoint);
+        expect(yield* Projection.saved(binding)).toEqual(checkpoint);
         expect((yield* selected.at(outputParams).head()).offset).toBe(ZERO_OFFSET);
         expect(yield* original.at(outputParams).head().pipe(Effect.flip)).toMatchObject({
           _tag: "StreamNotFound",
@@ -550,7 +550,7 @@ export function registerApi(fixture: Fixture) {
             yield* append([DurableState.remove("details", "present")]);
           }
 
-          const before = yield* Projection.read(binding);
+          const before = yield* Projection.saved(binding);
           const registry = yield* Projection.Registry;
           const context = yield* Effect.context<Layer.Success<typeof host>>();
 
@@ -597,7 +597,7 @@ export function registerApi(fixture: Fixture) {
           if (scheduler) yield* scheduler.alarm;
           expect(steps).toBe(0);
           expect((yield* registry.failed(binding))[0]?.attempts).toBe(1);
-          expect(yield* Projection.read(binding)).toEqual(before);
+          expect(yield* Projection.saved(binding)).toEqual(before);
 
           if (fault === "fan-out") {
             const output = yield* Results;

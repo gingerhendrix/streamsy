@@ -71,7 +71,7 @@ transition routes. State readers start at `-1`, apply upserts/deletes, and follo
 `stream-next-offset` until `stream-up-to-date`. There is no snapshot; retained history
 and replay cost grow. Reads do not run projections: missing output streams return 404.
 A workspace with no saved `tracker` checkpoint, including one outside the runner list,
-has a summary with zero counts, because `Projection.read` returns the initial value.
+has a summary with zero counts, because `Projection.saved` returns the initial value.
 The raw protocol routes are open in this local demo; there is no authentication.
 
 The application owns `issues`, `issue_labels`, `projects`, `users`, `labels`,
@@ -90,7 +90,7 @@ label, including zero counts; deleting a catalog label emits
 `IssueTransition` uses the existing `IssueEvent` schema, excluding stale facts rejected
 by the sequence fold. The `workspace` value uses `WorkspaceState` to retain source rows
 and membership tombstones for deterministic replay. The full fold state stays private
-to the server. A handler maps `Projection.read` to `WorkspaceSummary`:
+to the server. A handler maps `Projection.saved` to `WorkspaceSummary`:
 `workspaceId`, `issueCount`, `doneCount`, `labelCount`, and `projectCount`. Counts of
 labels and projects are catalog row counts. Count-neutral changes preserve its ETag.
 The encoded state still grows with workspace size and is rewritten per unit and decoded

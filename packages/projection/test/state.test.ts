@@ -60,14 +60,14 @@ for (const [name, host] of hosts) {
         Effect.gen(function* () {
           yield* seed;
           expect((yield* Projection.run(total)).items).toBe(2);
-          expect((yield* Projection.read(total)).state).toBe(5);
+          expect((yield* Projection.saved(total)).state).toBe(5);
           expect(
             Option.flatMap(
               (yield* (yield* CheckpointStore).load({ ...total, generation: 1 })).record,
               (record) => Option.fromUndefinedOr(record.state),
             ),
           ).toEqual(Option.none());
-          expect((yield* Projection.read({ ...total, generation: 1 })).state).toBe(0);
+          expect((yield* Projection.saved({ ...total, generation: 1 })).state).toBe(0);
           const checkpoints = yield* CheckpointStore;
           const before = yield* checkpoints.load(total);
           yield* Streams.append(input, [7, 11]);
@@ -84,9 +84,9 @@ for (const [name, host] of hosts) {
           const failure = yield* Projection.run(failing).pipe(Effect.result);
           expect(failure._tag).toBe("Failure");
           expect(yield* checkpoints.load(total)).toEqual(before);
-          expect((yield* Projection.read(total)).state).toBe(5);
+          expect((yield* Projection.saved(total)).state).toBe(5);
           expect((yield* Projection.run(total)).items).toBe(2);
-          expect((yield* Projection.read(total)).state).toBe(23);
+          expect((yield* Projection.saved(total)).state).toBe(23);
         }),
     );
   });
@@ -116,7 +116,7 @@ for (const [name, host] of hosts) {
             reason: { _tag: "TokenConflict" },
           });
         expect(yield* owner.load(total)).toEqual(before);
-        expect((yield* Projection.read(total)).state).toBe(5);
+        expect((yield* Projection.saved(total)).state).toBe(5);
       }),
     );
   });
@@ -134,7 +134,7 @@ for (const [name, host] of hosts) {
             Option.fromUndefinedOr(record.state),
           ),
         ).toEqual(Option.none());
-        expect(yield* Projection.read(total)).toEqual({
+        expect(yield* Projection.saved(total)).toEqual({
           state: 0,
           offsets: { input: ZERO_OFFSET },
         });
@@ -163,7 +163,7 @@ for (const [name, host] of hosts) {
 
         expect(result._tag).toBe("Failure");
         expect(yield* checkpoints.load(total)).toEqual(before);
-        expect((yield* Projection.read(total)).state).toBe(5);
+        expect((yield* Projection.saved(total)).state).toBe(5);
         yield* forget(total);
       }),
     );
@@ -202,7 +202,7 @@ layer(sqlite())((it) => {
       const failed = yield* Projection.run(saveThenFail).pipe(Effect.result);
       expect(failed._tag).toBe("Failure");
       expect(yield* checkpoints.load(total)).toEqual(before);
-      expect((yield* Projection.read(total)).state).toBe(5);
+      expect((yield* Projection.saved(total)).state).toBe(5);
     }),
   );
 });
@@ -226,7 +226,7 @@ layer(BunServices.layer)((it) => {
           Effect.flatMap((services) =>
             Effect.gen(function* () {
               expect((yield* Projection.run(total)).items).toBe(0);
-              expect((yield* Projection.read(total)).state).toBe(5);
+              expect((yield* Projection.saved(total)).state).toBe(5);
             }).pipe(Effect.provideContext(services)),
           ),
         ),
@@ -251,7 +251,7 @@ layer(FamilyFixture.withFamilies(memoryHost(), numbers))((it) => {
             adapters: before.record.adapters,
             state: encoded,
           });
-          const failed = yield* Projection.read(total).pipe(Effect.result);
+          const failed = yield* Projection.saved(total).pipe(Effect.result);
           expect(failed._tag).toBe("Failure");
 
           if (failed._tag === "Failure")
@@ -314,7 +314,7 @@ layer(FamilyFixture.withFamilies(memoryHost(), numbers))((it) => {
           yield* Projection.run(bound);
           yield* Streams.append(bound.inputs.numbers, [2]);
           yield* Projection.run(bound);
-          expect((yield* Projection.read(bound)).state).toBe(name === "a" ? 13 : 23);
+          expect((yield* Projection.saved(bound)).state).toBe(name === "a" ? 13 : 23);
         }
 
         expect(calls).toEqual(["a", "b"]);
@@ -339,7 +339,7 @@ layer(FamilyFixture.withFamilies(memoryHost(), numbers))((it) => {
       yield* Streams.create(words);
       yield* Streams.append(words, ["a"]);
       yield* Projection.run(projection);
-      expect((yield* Projection.read(projection)).state).toBe("23A");
+      expect((yield* Projection.saved(projection)).state).toBe("23A");
     }),
   );
 });

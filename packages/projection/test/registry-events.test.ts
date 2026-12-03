@@ -390,7 +390,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
           const exit = yield* Effect.exit(wakeup.run);
           expect(Exit.isSuccess(exit)).toBe(true);
           yield* Fiber.join(waiting);
-          expect((yield* Projection.read(binding)).offsets.source).toBe(receipt.offset);
+          expect((yield* Projection.saved(binding)).offsets.source).toBe(receipt.offset);
         }),
     );
   }

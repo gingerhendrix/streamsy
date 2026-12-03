@@ -54,7 +54,7 @@ for (const fixture of serverFixtures) {
             views: { row: own ? row.select((r) => ({ id: r.target, target: r.target })) : row },
           }).singleton;
 
-          const before = yield* Projection.read(binding);
+          const before = yield* Projection.saved(binding);
           const entry = DurableState.upsert("row", { id: own ? "valid" : lone, target: lone });
 
           const events =
@@ -71,7 +71,7 @@ for (const fixture of serverFixtures) {
             reason: expect.stringContaining("lone surrogate"),
             [NonRetryable]: true,
           });
-          expect(yield* Projection.read(binding)).toEqual(before);
+          expect(yield* Projection.saved(binding)).toEqual(before);
           expect(yield* sql`SELECT plan_hash FROM streamsy_view_circuits`).toEqual([]);
           expect(yield* sql`SELECT row_key FROM streamsy_view_arrangements`).toEqual([]);
           expect(yield* sql`SELECT row_key FROM streamsy_view_integrals`).toEqual([]);
@@ -128,7 +128,7 @@ for (const fixture of serverFixtures) {
           views: { row: View.from(WideSource, "row") },
         }).singleton;
 
-        const before = yield* Projection.read(binding);
+        const before = yield* Projection.saved(binding);
         const fault = yield* Projection.run(binding).pipe(Effect.flip);
         expect(fault).toBeInstanceOf(ViewDataFault);
         expect(fault).toMatchObject({
@@ -136,7 +136,7 @@ for (const fixture of serverFixtures) {
           reason: expect.stringContaining("255 UTF-8 bytes"),
           [NonRetryable]: true,
         });
-        expect(yield* Projection.read(binding)).toEqual(before);
+        expect(yield* Projection.saved(binding)).toEqual(before);
         expect(yield* sql`SELECT plan_hash FROM streamsy_view_circuits`).toEqual([]);
       }).pipe(Effect.provide(host)),
     );

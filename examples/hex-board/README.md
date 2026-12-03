@@ -2,7 +2,7 @@
 
 A `Projection.fold` without a transaction keeps a complete Hex Domination board
 and the next move ordinal as a schema-encoded value in the checkpoint record.
-The SQLite Layer saves the value and offsets together. Read it with `Projection.read(board)`.
+The SQLite Layer saves the value and offsets together. Read it with `Projection.saved(board)`.
 
 ```sh
 bun run build

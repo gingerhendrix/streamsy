@@ -48,7 +48,7 @@ for (const [name, host] of hosts) {
           offsets: { input: appended.offset },
         });
         expect(yield* store.load(total)).toEqual(saved);
-        expect((yield* Projection.read(total)).state).toBe(5);
+        expect((yield* Projection.saved(total)).state).toBe(5);
       }),
     ),
   );

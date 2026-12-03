@@ -205,11 +205,11 @@ for (const [name, storage] of [
         const before = yield* store.read("rebuild", "a");
         const view = folderView.at({ folderId: "rebuild" });
         yield* Projection.run(view);
-        const saved = (yield* Projection.read(view)).state;
+        const saved = (yield* Projection.saved(view)).state;
         expect(saved.last).toBe(3);
 
         yield* checkpoints.remove(Projection.key(view));
-        expect((yield* Projection.read(view)).state).toEqual(emptyView());
+        expect((yield* Projection.saved(view)).state).toEqual(emptyView());
         expect(yield* store.read("rebuild", "a")).toEqual(before);
         expect(yield* Effect.flip(store.read("rebuild", "b"))).toEqual(
           new DeletedFile({ version: 3 }),
@@ -239,7 +239,7 @@ for (const [name, storage] of [
         // The saved checkpoint decodes every name as a map entry, not as an object member.
         const view = folderView.at({ folderId: "proto" });
         yield* Projection.run(view);
-        const saved = (yield* Projection.read(view)).state;
+        const saved = (yield* Projection.saved(view)).state;
         expect(Array.sort([...saved.files.keys()], Order.String)).toEqual(
           Array.sort(names, Order.String),
         );
@@ -263,7 +263,7 @@ for (const [name, storage] of [
 
         const view = folderView.at({ folderId: "meta" });
         yield* Projection.run(view);
-        const saved = (yield* Projection.read(view)).state.files.get("a");
+        const saved = (yield* Projection.saved(view)).state.files.get("a");
         expect(saved).toEqual({
           txid: "a2",
           version: 3,
@@ -360,7 +360,7 @@ for (const [name, storage] of [
 
         for (let index = 1; index <= writes; index++)
           yield* store.commit("lag", `f${index}`, yield* body(`text ${index}`, `t${index}`));
-        const saved = yield* Projection.read(view);
+        const saved = yield* Projection.saved(view);
         const tail = (yield* files.at({ folderId: "lag" }).head()).offset;
         expect(saved.offsets.files).not.toBe(tail);
         expect(saved.state.last).toBeLessThan(writes);

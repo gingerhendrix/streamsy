@@ -119,7 +119,7 @@ layer(Layer.merge(host, CheckpointStore.layerMemory))((it) => {
       expect(decided.value).toBe(15);
       expect((yield* numbers.collect()).items).toEqual([2, 3, 10, -15]);
       expect((yield* Projection.current(totals)).state.sum).toBe(0);
-      expect((yield* Projection.read(totals)).state.sum).toBe(0);
+      expect((yield* Projection.saved(totals)).state.sum).toBe(0);
     }),
   );
 });
