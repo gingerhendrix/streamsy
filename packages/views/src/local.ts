@@ -5,7 +5,7 @@ import type { JsonObject, RowKey } from "./ir/contracts.ts";
 import { withLocalDraft, type LocalHost } from "./local-host.ts";
 import { compileSeedFilter } from "./local-seed.ts";
 import { groupEdits, OutputRelation } from "./output-relation.ts";
-import { compilePlan, deepFreeze } from "./relation.ts";
+import { compilePlan, deepFreeze, expressionOf, inputsOf, type RowOf } from "./relation.ts";
 import { declarationMistake } from "./check.ts";
 import { encodeRowKey } from "./runtime/key.ts";
 import type { ViewDataFault } from "./sql/data-fault.ts";
@@ -39,7 +39,8 @@ export type LocalOutputChange = {
   | { readonly kind: "delete"; readonly value?: never }
 );
 
-type LocalFault = ViewClosed | ViewDataFault;
+/** The error of a local circuit call: `ViewClosed` after close, or a `ViewDataFault` of one row. */
+export type LocalError = ViewClosed | ViewDataFault;
 
 /** A current row of one State collection, as `open` takes it in its seed. Build one with `View.upsert`. */
 export type LocalSeedRow = Extract<LocalInputChange, { readonly kind: "upsert" }>;
@@ -112,7 +113,7 @@ export interface LocalDefinition<C extends LocalParams, V extends Views> {
   readonly open: (
     host: LocalHost,
     ...args: LocalOpenArgs<C>
-  ) => Effect.Effect<LocalCircuit<V>, LocalFault>;
+  ) => Effect.Effect<LocalCircuit<V>, LocalError>;
 }
 
 const paramsAndOptions = <P>(
@@ -120,7 +121,7 @@ const paramsAndOptions = <P>(
 ): readonly [P | undefined, LocalOpenOptions] => (args.length === 2 ? args : [undefined, args[0]]);
 
 type Rows<V extends Views> = {
-  readonly [K in keyof V]: ReadonlyArray<V[K] extends { readonly rowType?: infer A } ? A : never>;
+  readonly [K in keyof V]: ReadonlyArray<RowOf<V[K]>>;
 };
 
 /** An independent instance of a local definition on its host. */
@@ -129,10 +130,10 @@ export interface LocalCircuit<V extends Views> {
   readonly seeded: readonly LocalOutputChange[];
   readonly apply: (
     changes: readonly LocalInputChange[],
-  ) => Effect.Effect<readonly LocalOutputChange[], LocalFault>;
+  ) => Effect.Effect<readonly LocalOutputChange[], LocalError>;
   /** The latest committed rows of each view in row-key order. */
   readonly rows: () => Rows<V>;
-  readonly close: Effect.Effect<void, LocalFault>;
+  readonly close: Effect.Effect<void, LocalError>;
 }
 
 /**
@@ -170,7 +171,7 @@ export function makeLocal<C extends LocalParams, const V extends Views>(
           message: "View.routed requires a routed output",
         });
 
-      for (const [sourceId, { state, collection }] of relation.inputs) {
+      for (const [sourceId, { state, collection }] of inputsOf(relation)) {
         inputs.set(state.key, state);
         const collections = sources.get(state.key) ?? new Map<string, Set<string>>();
         sources.set(state.key, collections);
@@ -179,7 +180,7 @@ export function makeLocal<C extends LocalParams, const V extends Views>(
         sourceIds.add(sourceId);
       }
 
-      return [name, compilePlan(name, relation.expression, parameters)] as const;
+      return [name, compilePlan(name, expressionOf(relation), parameters)] as const;
     }),
   );
 

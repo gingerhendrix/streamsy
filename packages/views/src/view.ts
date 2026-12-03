@@ -3,7 +3,15 @@ import type { DurableState, StreamAddress, Streamsy } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import type { Bindable } from "@streamsy/core/internal";
 import type { InputCore } from "./bound-input.ts";
-import { deepFreeze, type RelationExpression } from "./relation.ts";
+import {
+  deepFreeze,
+  expressionOf,
+  inputsOf,
+  RelationInternals,
+  type HasRelationInternals,
+  type RelationExpression,
+  type RelationInputs,
+} from "./relation.ts";
 import { declarationMistake } from "./check.ts";
 import {
   aggregate,
@@ -14,9 +22,7 @@ import {
   selectors,
   type AggregateValue,
   type AnyExpression,
-  type BooleanExpression,
   type Selected,
-  type Reference,
   type TypedAggregateExpression,
   type TypedExpression,
   type ValueExpression,
@@ -54,28 +60,28 @@ export type JoinAlias<Row, Alias extends string> = Alias extends keyof Row
   : Alias;
 
 /** A non-empty predicate list. `where` conjoins it into the node that `a.and(b)` builds. */
-export type Predicates = readonly [BooleanExpression, ...BooleanExpression[]];
+export type Predicates = readonly [TypedExpression<boolean>, ...TypedExpression<boolean>[]];
 
-export interface Relation<Row, Inputs extends Input = Input> {
-  readonly rowType?: Row;
-  readonly expression: RelationExpression<Row>;
-  readonly inputs: ReadonlyMap<string, { readonly state: Inputs; readonly collection: string }>;
+export interface Relation<Row, Inputs extends Input = Input> extends HasRelationInternals<
+  Row,
+  Inputs
+> {
   /** Keep rows that match the predicate, or every predicate of a non-empty list. */
   readonly where: (
-    predicate: (row: Reference<Row>) => BooleanExpression | Predicates,
+    predicate: (row: TypedExpression<Row>) => TypedExpression<boolean> | Predicates,
   ) => Relation<Row, Inputs>;
   readonly select: <F extends Readonly<Record<string, AnyExpression>>>(
-    fields: (row: Reference<Row>) => F,
+    fields: (row: TypedExpression<Row>) => F,
   ) => Relation<Selected<F>, Inputs>;
   readonly selectRow: <Result extends JsonObject>(
-    expression: (row: Reference<Row>) => TypedExpression<Result>,
+    expression: (row: TypedExpression<Row>) => TypedExpression<Result>,
   ) => Relation<Result, Inputs>;
   readonly concat: <Other, OtherInputs extends Input>(
     other: Relation<Other, OtherInputs>,
   ) => Relation<Row | Other, Inputs | OtherInputs>;
   readonly closure: <Part extends JsonValue | undefined = undefined>(spec: {
-    readonly parent: (row: Reference<Row>) => ValueExpression<string | undefined>;
-    readonly part?: (row: Reference<Row>) => ValueExpression<Part>;
+    readonly parent: (row: TypedExpression<Row>) => ValueExpression<string | undefined>;
+    readonly part?: (row: TypedExpression<Row>) => ValueExpression<Part>;
     readonly maxDepth: number;
   }) => Relation<
     {
@@ -90,26 +96,32 @@ export interface Relation<Row, Inputs extends Input = Input> {
     other: Relation<Right, Other>,
     spec: {
       readonly as: JoinAlias<Row, Alias>;
-      readonly on: (left: Reference<Row>, right: Reference<Right>) => BooleanExpression;
+      readonly on: (
+        left: TypedExpression<Row>,
+        right: TypedExpression<Right>,
+      ) => TypedExpression<boolean>;
     },
   ) => Relation<Row & Record<Alias, Right>, Inputs | Other>;
   readonly leftJoin: <Right, Other extends Input, const Alias extends string>(
     other: Relation<Right, Other>,
     spec: {
       readonly as: JoinAlias<Row, Alias>;
-      readonly on: (left: Reference<Row>, right: Reference<Right>) => BooleanExpression;
+      readonly on: (
+        left: TypedExpression<Row>,
+        right: TypedExpression<Right>,
+      ) => TypedExpression<boolean>;
     },
   ) => Relation<Row & Partial<Record<Alias, Right>>, Inputs | Other>;
   readonly groupBy: <F extends Readonly<Record<string, AnyExpression>>>(
-    fields: (row: Reference<Row>) => F,
+    fields: (row: TypedExpression<Row>) => F,
   ) => {
     readonly aggregate: <A extends Readonly<Record<string, TypedAggregateExpression<unknown>>>>(
-      aggregates: (row: Reference<Row>) => A,
+      aggregates: (row: TypedExpression<Row>) => A,
     ) => Relation<Selected<F> & { readonly [K in keyof A]: AggregateValue<A[K]> }, Inputs>;
   };
   readonly top: (spec: {
-    readonly partitionBy?: (row: Reference<Row>) => AnyExpression | readonly AnyExpression[];
-    readonly by: (row: Reference<Row>) => readonly SortTerm[];
+    readonly partitionBy?: (row: TypedExpression<Row>) => AnyExpression | readonly AnyExpression[];
+    readonly by: (row: TypedExpression<Row>) => readonly SortTerm[];
     readonly limit: number;
   }) => Relation<Row, Inputs>;
 }
@@ -117,10 +129,11 @@ export interface Relation<Row, Inputs extends Input = Input> {
 type RouteFields = Readonly<Record<string, ValueExpression<RowKeyPart>>>;
 
 /** A circuit view that supplies explicit route expressions and an optional wire row. */
-export interface RoutedView<Row, Inputs extends Input, By extends RouteFields> extends Pick<
-  Relation<Row, Inputs>,
-  "rowType" | "expression" | "inputs"
-> {
+export interface RoutedView<
+  Row,
+  Inputs extends Input,
+  By extends RouteFields,
+> extends HasRelationInternals<Row, Inputs> {
   /** Phantom route expression types. `routing` holds their plain IR. */
   readonly routeType?: By;
   readonly routing: {
@@ -131,7 +144,7 @@ export interface RoutedView<Row, Inputs extends Input, By extends RouteFields> e
 
 export function routed<Row, Inputs extends Input, const By extends RouteFields>(
   source: Relation<Row, Inputs>,
-  spec: { readonly by: (row: Reference<Row>) => By; readonly row?: never },
+  spec: { readonly by: (row: TypedExpression<Row>) => By; readonly row?: never },
 ): RoutedView<Row, Inputs, By>;
 export function routed<
   Row,
@@ -141,22 +154,21 @@ export function routed<
 >(
   source: Relation<Row, Inputs>,
   spec: {
-    readonly by: (row: Reference<Row>) => By;
-    readonly row: (row: Reference<Row>) => TypedExpression<Result>;
+    readonly by: (row: TypedExpression<Row>) => By;
+    readonly row: (row: TypedExpression<Row>) => TypedExpression<Result>;
   },
 ): RoutedView<Result, Inputs, By>;
 export function routed<Row, Inputs extends Input, By extends RouteFields>(
   source: Relation<Row, Inputs>,
   spec: {
-    readonly by: (row: Reference<Row>) => By;
-    readonly row?: (row: Reference<Row>) => AnyExpression;
+    readonly by: (row: TypedExpression<Row>) => By;
+    readonly row?: (row: TypedExpression<Row>) => AnyExpression;
   },
 ): RoutedView<unknown, Inputs, By> {
   const { row } = selectors<Row>();
 
   return {
-    expression: source.expression,
-    inputs: source.inputs,
+    [RelationInternals]: source[RelationInternals],
     routing: deepFreeze({
       by: Record.map(spec.by(row), irOf),
       row: irOf(spec.row?.(row) ?? row),
@@ -164,16 +176,18 @@ export function routed<Row, Inputs extends Input, By extends RouteFields>(
   };
 }
 
-const predicateOf = (predicate: BooleanExpression | Predicates) =>
-  Array.isArray<BooleanExpression | Predicates>(predicate) ? conjoin(predicate) : irOf(predicate);
+const predicateOf = (predicate: TypedExpression<boolean> | Predicates) =>
+  Array.isArray<TypedExpression<boolean> | Predicates>(predicate)
+    ? conjoin(predicate)
+    : irOf(predicate);
 
 function relation<Row, Inputs extends Input>(
   expression: RelationExpression<Row>,
-  inputs: Relation<Row, Inputs>["inputs"],
+  inputs: RelationInputs<Inputs>,
 ): Relation<Row, Inputs> {
   const row = selectors<Row>().row;
 
-  const combineInputs = <Other extends Input>(other: Relation<unknown, Other>["inputs"]) =>
+  const combineInputs = <Other extends Input>(other: RelationInputs<Other>) =>
     new Map<string, { readonly state: Inputs | Other; readonly collection: string }>([
       ...inputs,
       ...other,
@@ -183,7 +197,10 @@ function relation<Row, Inputs extends Input>(
     other: Relation<Right, Other>,
     spec: {
       readonly as: string;
-      readonly on: (left: Reference<Row>, right: Reference<Right>) => BooleanExpression;
+      readonly on: (
+        left: TypedExpression<Row>,
+        right: TypedExpression<Right>,
+      ) => TypedExpression<boolean>;
     },
   ) => {
     const refs = joinSelectors<Row, Right>();
@@ -191,16 +208,15 @@ function relation<Row, Inputs extends Input>(
 
     return {
       left: expression,
-      right: other.expression,
+      right: expressionOf(other),
       rightAlias: spec.as,
       on,
-      combined: combineInputs(other.inputs),
+      combined: combineInputs(inputsOf(other)),
     };
   };
 
   return {
-    expression: deepFreeze(expression),
-    inputs,
+    [RelationInternals]: { expression: deepFreeze(expression), inputs },
     where: (predicate) =>
       relation(
         { kind: "filter", input: expression, predicate: predicateOf(predicate(row)) },
@@ -215,8 +231,8 @@ function relation<Row, Inputs extends Input>(
       relation({ kind: "project", input: expression, row: irOf(project(row)) }, inputs),
     concat: (other) =>
       relation(
-        { kind: "concat", left: expression, right: other.expression },
-        combineInputs(other.inputs),
+        { kind: "concat", left: expression, right: expressionOf(other) },
+        combineInputs(inputsOf(other)),
       ),
     closure: (spec) => {
       const node = {
@@ -302,9 +318,22 @@ export function from<
   );
 }
 
+/**
+ * Any relation or routed view, whatever its row and inputs. Use it to accept the views that
+ * `View.live`, `View.local` and `View.circuit` take.
+ */
+export type Any = HasRelationInternals<unknown, Input>;
+
+/** The input map of a relation or routed view: each source id with its State and collection. */
+export const inputs = <Inputs extends Input>(
+  view: HasRelationInternals<unknown, Inputs>,
+): RelationInputs<Inputs> => inputsOf(view);
+
 export const { count, sum, min, max, list } = aggregate;
 
 export { field, fn, literal } from "./expression.ts";
+
+export type { RowOf as Row } from "./relation.ts";
 
 const { key: compositeKey, keyRef } = selectors<never>();
 

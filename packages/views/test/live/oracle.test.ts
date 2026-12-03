@@ -3,7 +3,7 @@ import { expect, it } from "@effect/vitest";
 import { DurableState } from "@streamsy/core";
 import { Array, Effect, Record } from "effect";
 import { View } from "../../src/index.ts";
-import { compilePlan } from "../../src/relation.ts";
+import { compilePlan, expressionOf } from "../../src/relation.ts";
 import {
   customerTotals,
   customers as customerView,
@@ -19,15 +19,15 @@ import { append, awaitMatch, createShop, liveHost, params } from "./support.ts";
 
 const views = { join: goldOrders, aggregate: customerTotals, top: topOrders };
 
-const plans = Record.map(views, ({ expression }, name) => compilePlan(name, expression, []));
+const plans = Record.map(views, (relation, name) => compilePlan(name, expressionOf(relation), []));
 
 const id = "live-oracle";
 
 const declaration = View.live({ id, params: Shop.paramCodecs, views });
 
-const orderSource = [...orderView.inputs.keys()][0]!;
+const orderSource = [...View.inputs(orderView).keys()][0]!;
 
-const customerSource = [...customerView.inputs.keys()][0]!;
+const customerSource = [...View.inputs(customerView).keys()][0]!;
 
 it.live("matches full recomputation for join, aggregate and top over seeded updates", () =>
   Effect.gen(function* () {

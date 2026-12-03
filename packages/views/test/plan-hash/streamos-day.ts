@@ -6,7 +6,7 @@
 import { Streamsy } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
 import { Schema } from "effect";
-import { View, type Reference } from "../../src/index.ts";
+import { View, type TypedExpression } from "../../src/index.ts";
 
 const RowIdentity = {
   key: Schema.String,
@@ -169,9 +169,9 @@ const buildParticipant = View.fn(
   ) => ({ key: `${member.streamId}/${ref}`, streamId: member.streamId, date, depth }),
 );
 
-type DayScope = Pick<Reference<typeof StreamValue.Type>, "workspace" | "date">;
+type DayScope = Pick<TypedExpression<typeof StreamValue.Type>, "workspace" | "date">;
 
-type StreamScope = DayScope & Pick<Reference<typeof StreamValue.Type>, "streamId">;
+type StreamScope = DayScope & Pick<TypedExpression<typeof StreamValue.Type>, "streamId">;
 
 const byDay = ({ workspace, date }: DayScope) => ({ workspace, date });
 

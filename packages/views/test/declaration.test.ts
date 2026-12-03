@@ -106,6 +106,7 @@ describe("declaration mistakes throw PlanCheckFailed with a message", () => {
           id: "decl",
           params,
           output: Projection.perGeneration(Out, "generation"),
+          // @ts-expect-error views needs a view for each output collection
           views: {},
         }),
       ).message,
@@ -228,8 +229,36 @@ describe("declaration mistakes throw PlanCheckFailed with a message", () => {
       {
         code: "non-equality-join",
         view: "joined",
+        operator: "inner-join/0",
+        path: "on",
         message: "joins require an equality between left-only and right-only expressions",
       },
     ]);
+  });
+
+  it("locates a circuit issue by output, view and operator, as ViewDataFault does", () => {
+    const failed = thrown(() =>
+      View.circuit({
+        id: "decl",
+        params,
+        output: Projection.perGeneration(Out, "generation"),
+        views: { item: items.top({ by: (row) => [row.id.desc()], limit: 1 }) },
+      }),
+    );
+
+    expect(failed.issues).toEqual([
+      {
+        code: "unstable-top-order",
+        output: "output",
+        view: "item",
+        operator: "top/0",
+        path: "orderBy",
+        message:
+          "top needs a final term that orders by the row key ascending. Use View.key.asc(), or row.id.asc(): id is the source key, and only where calls sit between the source and top",
+      },
+    ]);
+    expect(failed.message).toBe(
+      `output.item top/0 orderBy: ${failed.issues[0]?.message} (unstable-top-order)`,
+    );
   });
 });

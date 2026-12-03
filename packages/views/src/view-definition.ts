@@ -1,18 +1,18 @@
 import { Array, Order, Predicate, Record } from "effect";
 import type { LocalParameterExpressions, LocalParams, ValidInputs } from "./circuit.ts";
 import { parameterReference, type AnyExpression } from "./expression.ts";
-import type { Input, Relation } from "./view.ts";
+import type { Any, Input } from "./view.ts";
 import { declarationMistake } from "./check.ts";
 
-type ReaderView = Pick<Relation<unknown>, "expression" | "inputs" | "rowType"> & {
+type ReaderView = Any & {
   readonly routing?: never;
 };
 
 export type Views = Readonly<Record<string, ReaderView>>;
 
 export type ViewDeclarations<C extends LocalParams, V extends Views> =
-  | (V & ValidInputs<NoInfer<C>, V>)
-  | ((params: LocalParameterExpressions<NoInfer<C>>) => V & ValidInputs<NoInfer<C>, V>);
+  | (ValidInputs<NoInfer<C>, V> & V)
+  | ((params: LocalParameterExpressions<NoInfer<C>>) => ValidInputs<NoInfer<C>, V> & V);
 
 export function resolveViews<C extends LocalParams, V extends Views>(
   views: ViewDeclarations<C, V>,

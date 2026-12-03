@@ -89,9 +89,9 @@ View.circuit(missingShop);
 View.circuit({
   id: "bad",
   params: { shop: Schema.NumberFromString },
-  // @ts-expect-error route parameter codecs must have the same decoded type
+  // A param that a view also reads is reported only at the view.
   output: Projection.perGeneration(Results, "generation"),
-  // @ts-expect-error input route parameter codecs must also agree
+  // @ts-expect-error view reads a State param that params lacks or types differently
   views: { topOrder: orders },
 });
 
@@ -211,3 +211,37 @@ View.circuitOutputs({
 
 // @ts-expect-error View.circuit has no outputs; use View.circuitOutputs
 View.circuit({ id: config.id, params: config.params, outputs: { result: config.output }, views });
+
+View.circuit({
+  ...config,
+  views: {
+    ...views,
+    // @ts-expect-error view row does not fit the output collection: wrongType total
+    goldOrder: orders.select((row) => ({
+      orderId: row.orderId,
+      customerName: row.customerId,
+      total: row.orderId,
+    })),
+  },
+});
+
+View.circuit({
+  id: "output-param",
+  params: {},
+  // @ts-expect-error output State reads a param that params lacks or types differently: shop
+  output: Projection.perGeneration(Results, "generation"),
+  views: { topOrder: unboundOrders },
+});
+
+View.circuit({
+  ...config,
+  // @ts-expect-error views needs a view for each output collection
+  views: {},
+});
+
+View.circuit({
+  ...config,
+  // @ts-expect-error an unwrapped output is reported at output only
+  output: Results,
+  views,
+});

@@ -4,6 +4,7 @@ import { Cause, Effect, Exit, Result, Schema } from "effect";
 import { View, ViewClosed, ViewDataFault, type LocalInputChange } from "../../src/index.ts";
 import { localHosts, withLocalDraft } from "../../src/local-host.ts";
 import { memoryStateOf } from "../../src/memory/backend.ts";
+import { expressionOf } from "../../src/relation.ts";
 import { canonicalJson } from "../../src/runtime/key.ts";
 
 const Item = Schema.Struct({
@@ -243,9 +244,9 @@ it.live("conjoins a list in where into the plan and rows of a.and(b)", () =>
       const listed = items.where((row) => [row.total.gte(2), row.group.eq("red")]);
       const chained = items.where((row) => row.total.gte(2).and(row.group.eq("red")));
       const single = items.where((row) => [row.total.gte(2)]);
-      expect(canonicalJson(listed.expression)).toBe(canonicalJson(chained.expression));
-      expect(canonicalJson(single.expression)).toBe(
-        canonicalJson(items.where((row) => row.total.gte(2)).expression),
+      expect(canonicalJson(expressionOf(listed))).toBe(canonicalJson(expressionOf(chained)));
+      expect(canonicalJson(expressionOf(single))).toBe(
+        canonicalJson(expressionOf(items.where((row) => row.total.gte(2)))),
       );
 
       const definition = View.local({ id: "local-where-list", views: { listed, chained } });

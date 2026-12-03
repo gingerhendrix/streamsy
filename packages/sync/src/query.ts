@@ -1,16 +1,16 @@
-import { View, type Input, type LocalParameterExpressions, type Relation } from "@streamsy/views";
+import { View, type Input, type LocalParameterExpressions } from "@streamsy/views";
 import { Effect, Predicate, Record, type Schema } from "effect";
 import type { LocalCircuit, LocalHost, ViewClosed, ViewDataFault } from "@streamsy/views";
 import type { SeedRow } from "./table.ts";
 
-export type ReaderView = Pick<Relation<unknown>, "expression" | "inputs" | "rowType"> & {
+export type ReaderView = View.Any & {
   readonly routing?: never;
 };
 
 export type Views = Readonly<Record<string, ReaderView>>;
 
 export type Rows<V extends Views> = {
-  readonly [K in keyof V]: ReadonlyArray<V[K] extends { readonly rowType?: infer A } ? A : never>;
+  readonly [K in keyof V]: ReadonlyArray<View.Row<V[K]>>;
 };
 
 export type ArgCodecs = Readonly<Record<string, Schema.Top>>;
@@ -90,7 +90,7 @@ export function query(
             : definition.views;
 
       for (const relation of Record.values(views))
-        for (const { state, collection } of relation.inputs.values()) {
+        for (const { state, collection } of View.inputs(relation).values()) {
           const collections = inputs.get(state) ?? new Set<string>();
           collections.add(collection);
           inputs.set(state, collections);

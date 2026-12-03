@@ -5,7 +5,7 @@ import { SqlClient, Statement } from "effect/sql";
 import { Streamsy } from "@streamsy/core";
 import { View, ViewDataFault } from "../../src/index.ts";
 import { collectPlanIssues } from "../../src/check.ts";
-import { compilePlan } from "../../src/relation.ts";
+import { compilePlan, expressionOf } from "../../src/relation.ts";
 import { keyExpression, irOf } from "../../src/expression.ts";
 import { circuitPlanHash } from "../../src/plan.ts";
 import { makeEngine, type StateChange } from "../../src/sql/engine.ts";
@@ -65,7 +65,7 @@ const removedPath = (node: string, ancestor: string) => ({
 it("checks closure depth, expression scopes and string keys and hashes the closure spec", () => {
   for (const maxDepth of [-1, 0, 0.5, Infinity, NaN]) {
     expect(collectPlanIssues(lineagePlan(closureNode(maxDepth)))).toMatchObject([
-      { code: "invalid-closure-depth", path: "nodes[1].maxDepth" },
+      { code: "invalid-closure-depth", view: "lineage", operator: "closure", path: "maxDepth" },
     ]);
   }
 
@@ -74,13 +74,13 @@ it("checks closure depth, expression scopes and string keys and hashes the closu
       lineagePlan({ ...closureNode(1), parent: ref("left", "p"), part: ref("right", "name") }),
     ),
   ).toMatchObject([
-    { code: "invalid-expression-scope", path: "nodes[1].parent" },
-    { code: "invalid-expression-scope", path: "nodes[1].part" },
+    { code: "invalid-expression-scope", path: "parent" },
+    { code: "invalid-expression-scope", path: "part" },
   ]);
 
   expect(
     collectPlanIssues(lineagePlan({ ...closureNode(1), parent: irOf(View.literal(42)) })),
-  ).toMatchObject([{ code: "invalid-closure-key", path: "nodes[1].parent" }]);
+  ).toMatchObject([{ code: "invalid-closure-key", path: "parent" }]);
   expect(
     collectPlanIssues(
       plan("lineage", [
@@ -89,7 +89,7 @@ it("checks closure depth, expression scopes and string keys and hashes the closu
         { ...closureNode(1), input: "composite" },
       ]),
     ),
-  ).toMatchObject([{ code: "invalid-closure-key", path: "nodes[2].input" }]);
+  ).toMatchObject([{ code: "invalid-closure-key", path: "input" }]);
 
   const node = closureNode(1);
   const hash = (closure: ClosureNode) => circuitPlanHash({ lineage: lineagePlan(closure) });
@@ -336,7 +336,7 @@ it.live("orders mixed View.list values the same way as the full recompute", () =
     .groupBy(() => ({ group: View.literal("all") }))
     .aggregate((row) => ({ values: View.list(row.value) }));
 
-  const list = compilePlan("list", grouped.expression);
+  const list = compilePlan("list", expressionOf(grouped));
   const sourceId = JSON.stringify([Items.key, "item"]);
   const values = ["2", 10, "\ue000", -3.5, 2, "😀", "10", -3.5];
 
@@ -410,7 +410,7 @@ it.live(
 
     const chosen = compilePlan("chosen", {
       kind: "key",
-      input: selected.expression,
+      input: expressionOf(selected),
       key: keyExpression("groupId"),
     });
 
@@ -973,7 +973,7 @@ it.live(
       );
 
       expect(conflict.message).toBe(
-        "b sourceId: conflicting declarations for source items (conflicting-source)",
+        "b source sourceId: conflicting declarations for source items (conflicting-source)",
       );
     }).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:" })));
   },

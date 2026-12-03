@@ -118,6 +118,50 @@ How joins and projections behave:
 - **Optional propagation on `leftJoin`:** When the right side has no match, the joined alias (such as `row.customer`) and every nested field under it stay optional. `select` omits absent fields from the output row; use `orElse`, `isPresent`, or `unwrap` to handle them explicitly ([Optional values](/docs/views/expressions#optional-values)).
 - **Whole-row projection (`selectRow`):** Use `selectRow((row) => expr)` when a single expression produces the entire JSON object row (such as a nested object field or the result of a `View.fn` call). Both `select` and `selectRow` preserve the relation's internal key.
 
+### Join on several fields with `View.key`
+
+The `on` of a join is one equality. To match on several fields, build a composite key on each side with `View.key(...)` and compare the two keys with `eq`. The parts pair up by position, so list them in the same order on both sides. Each part is a `string`, `number` or `boolean` expression, and it can be a `View.fn` call.
+
+```ts
+// ---cut-start---
+import { Schema } from "effect";
+import { Streamsy } from "@streamsy/core";
+// ---cut-end---
+import { View } from "@streamsy/views";
+
+const File = Schema.Struct({
+  id: Schema.String,
+  workspace: Schema.String,
+  streamId: Schema.String,
+  path: Schema.String,
+});
+
+const Mark = Schema.Struct({
+  id: Schema.String,
+  workspace: Schema.String,
+  streamId: Schema.String,
+  path: Schema.String,
+  status: Schema.String,
+});
+
+class Files extends Streamsy.state<Files>()("Docs/Files", "files", {
+  collections: {
+    file: { schema: File, key: "id" },
+    mark: { schema: Mark, key: "id" },
+  },
+}) {}
+
+const markedFiles = View.from(Files, "file").leftJoin(View.from(Files, "mark"), {
+  as: "mark",
+  on: (file, mark) =>
+    View.key(file.workspace, file.streamId, file.path).eq(
+      View.key(mark.workspace, mark.streamId, mark.path),
+    ),
+});
+```
+
+`View.key(a, b, c).eq(View.key(x, y, z))` lowers to the same key operator as a composite State key, so the join stays an equi-join. Do not write `a.eq(x).and(b.eq(y))` in `on`: a conjunction is not one equality, so `View.circuit`, `View.live` and `View.local` throw `PlanCheckFailed` (`code: "non-equality-join"`).
+
 ## Grouped aggregates
 
 Group rows with `groupBy(...)` and compute incremental summaries with `aggregate(...)` using `View.count`, `View.sum`, `View.min`, `View.max`, and `View.list`:
@@ -262,6 +306,45 @@ How `closure` behaves:
 - **Missing parents and cycles:** A parent key without a matching input row is still emitted as the final ancestor. Upward walks stop before repeating an ancestor or returning to `node`, so cycles and self-parents produce no reflexive rows.
 - **Optional `part`:** Supply `part` to emit a `path` array ordered from the child immediately below `ancestor` down to `node`. An absent `part` on any emitted edge fails the unit with `ViewDataFault`.
 - **Fan-out:** Reparenting deep subtrees can touch many closure rows—see [Bounding fan-out with `maxAffectedKeys`](/docs/views/ordering-and-limits#bounding-fan-out-with-maxaffectedkeys).
+
+## Row types and inputs
+
+`View.Row<typeof relation>` is the row type of a relation or a routed view. Use it to check a hand-written output schema against the view that fills it, with `satisfies`:
+
+```ts
+// ---cut-start---
+import { Schema } from "effect";
+import { Streamsy } from "@streamsy/core";
+import { View } from "@streamsy/views";
+
+class Orders extends Streamsy.state<Orders>()("Shop/Orders", "shop/:shopId/orders", {
+  params: { shopId: Schema.String },
+  collections: {
+    order: {
+      schema: Schema.Struct({
+        orderId: Schema.String,
+        customerId: Schema.String,
+        total: Schema.Finite,
+      }),
+      key: "orderId",
+    },
+  },
+}) {}
+// ---cut-end---
+const large = View.from(Orders, "order")
+  .where((row) => row.total.gte(100))
+  .select((row) => ({ orderId: row.orderId, total: row.total }));
+
+const LargeOrder = Schema.Struct({
+  orderId: Schema.String,
+  total: Schema.Finite,
+}) satisfies Schema.Schema<View.Row<typeof large>>;
+
+// The source id of each input with its State class and collection.
+const sources = View.inputs(large);
+```
+
+A schema that lacks a field of the row, or gives a field another type, fails to compile. `View.inputs(relation)` returns the input map, and `View.Any` is the type of any relation or routed view, for a function that takes views. The plan expression is internal.
 
 ## Next steps
 

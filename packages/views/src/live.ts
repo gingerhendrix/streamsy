@@ -26,7 +26,7 @@ import type { ViewDataFault } from "./sql/data-fault.ts";
 import { circuitErrors, normalizeUnit } from "./circuit-engine.ts";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- Each scoped reader owns these private output relations.
 import { emptyInputs, makeLiveOutputs } from "./live-output.ts";
-import { compilePlan } from "./relation.ts";
+import { compilePlan, expressionOf, inputsOf, type RowOf } from "./relation.ts";
 import { declarationMistake } from "./check.ts";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- makeEngine compiles an inert plan.
 import { makeEngine } from "./sql/engine.ts";
@@ -84,7 +84,7 @@ export interface LiveReaders<C extends StreamRoute.ParamCodecs, V extends Views>
 /** The rows of every view and the input offsets committed with them. */
 export interface LiveSnapshot<V extends Views> {
   readonly rows: {
-    readonly [K in keyof V]: ReadonlyArray<V[K] extends { readonly rowType?: infer A } ? A : never>;
+    readonly [K in keyof V]: ReadonlyArray<RowOf<V[K]>>;
   };
   /** Committed offsets indexed by the declared State input's key. `"-1"` before the first read. */
   readonly offsets: Readonly<Record<string, InputOffset>>;
@@ -138,9 +138,9 @@ export function live<C extends StreamRoute.ParamCodecs = {}, const V extends Vie
           message: "View.routed requires a routed output",
         });
 
-      for (const [sourceId, input] of relation.inputs) sources.set(sourceId, input);
+      for (const [sourceId, input] of inputsOf(relation)) sources.set(sourceId, input);
 
-      return [name, compilePlan(name, relation.expression, parameters)] as const;
+      return [name, compilePlan(name, expressionOf(relation), parameters)] as const;
     }),
   );
 

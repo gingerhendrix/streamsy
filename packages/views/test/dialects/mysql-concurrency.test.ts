@@ -18,7 +18,7 @@ import { SqlClient, Statement } from "effect/sql";
 import { forkWaiting, sqlDialects } from "../../../storage/test/dialects/support.ts";
 import { View } from "../../src/index.ts";
 import { keyExpression } from "../../src/expression.ts";
-import { compilePlan } from "../../src/relation.ts";
+import { compilePlan, expressionOf } from "../../src/relation.ts";
 import { canonicalJson } from "../../src/runtime/key.ts";
 import { circuit, group, Order, orders, Results, Shop, views } from "../circuit/support/shop.ts";
 import { fixtureDatabase, hostAt } from "../support/backends.ts";
@@ -78,7 +78,7 @@ const plans = Array.map(
       name,
       compilePlan(name, {
         kind: "key",
-        input: relation.expression,
+        input: expressionOf(relation),
         key: keyExpression(Results.collections[name].key),
       }),
     ] as const,

@@ -1,6 +1,5 @@
 import { Schema } from "effect";
-import { NonRetryable } from "@streamsy/projection";
-import { formatViewLocation, viewLocation } from "../plan-name.ts";
+import { formatViewLocation, operatorName, viewLocation } from "../plan-name.ts";
 import { DataReasonError, TypeMismatch, ViewDataReason } from "./data-reason.ts";
 
 export * from "./data-reason.ts";
@@ -34,10 +33,6 @@ export class ViewDataFault extends Schema.TaggedError<
   key: Schema.NullOr(rowKeySchema),
   reason: ViewDataReason,
 }) {
-  // `isRetryable` is the property to read. Projection stops an attached binding only through
-  // the symbol until it reads `isRetryable` as well.
-  readonly [NonRetryable] = true;
-
   /** The reason, as the JavaScript error cause. */
   override readonly cause = this.reason;
 
@@ -58,13 +53,9 @@ const locate = ({ view: planName, node, source }: Location) => {
   // The operator store reports some faults with no plan; it names its own node.
   if (planName === "*") return { view: planName, operator: node };
 
-  const prefix = `${planName}/`;
-
   return {
     ...viewLocation(planName),
-    // Node ids start with their plan name, as `["output","spend"]/project/0`.
-    operator:
-      source === true ? "source" : node.startsWith(prefix) ? node.slice(prefix.length) : node,
+    operator: source === true ? "source" : operatorName(planName, node),
   };
 };
 

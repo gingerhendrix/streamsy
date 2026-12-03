@@ -1,5 +1,5 @@
 import { Array as Arr, Effect, Record as Rec } from "effect";
-import { collectPlanIssues, PlanCheckFailed } from "../check.ts";
+import { collectPlanIssues, issueLocation, PlanCheckFailed } from "../check.ts";
 import { canonicalJson } from "../runtime/key.ts";
 import type { Location } from "./data-fault.ts";
 import type { Expression, SortTerm, RelationNode, RelationPlan } from "../ir/contracts.ts";
@@ -102,9 +102,8 @@ export const compile = Effect.fn("ViewsSql.compile")(function* (
       )
         issues.push({
           code: "non-equality-join",
-          view: plan.name,
-          nodeId: node.id,
-          path: "nodes",
+          ...issueLocation(plan.name, node),
+          path: "on",
           message: "joins require an equality between left-only and right-only expressions",
         });
 
@@ -116,8 +115,7 @@ export const compile = Effect.fn("ViewsSql.compile")(function* (
       if (previous !== undefined && previous !== signature)
         issues.push({
           code: "conflicting-source",
-          view: plan.name,
-          nodeId: node.id,
+          ...issueLocation(plan.name, node),
           path: "sourceId",
           message: `conflicting declarations for source ${node.sourceId}`,
         });

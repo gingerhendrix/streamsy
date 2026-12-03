@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { Record } from "effect";
 import { planHashOf } from "../src/circuit.ts";
 import { circuitPlanHash, orderPlanFields } from "../src/plan.ts";
-import { compilePlan } from "../src/relation.ts";
+import { compilePlan, expressionOf } from "../src/relation.ts";
 import { canonicalJson } from "../src/runtime/key.ts";
 import { circuit as shopCircuit } from "./circuit/support/shop.ts";
 import { layoutCircuit } from "./circuit/support/layout.ts";
@@ -22,7 +22,7 @@ const circuits = {
 };
 
 const relationPlans = Record.map(typeFixtureViews, (relation, name) =>
-  orderPlanFields(compilePlan(name, relation.expression)),
+  orderPlanFields(compilePlan(name, expressionOf(relation))),
 );
 
 describe("plan-hash golden", () => {
@@ -56,6 +56,6 @@ describe("plan-hash golden", () => {
       expect(canonicalJson(plan)).not.toContain("{}");
 
     for (const relation of Record.values(typeFixtureViews))
-      expect(canonicalJson(relation.expression)).not.toContain("{}");
+      expect(canonicalJson(expressionOf(relation))).not.toContain("{}");
   });
 });

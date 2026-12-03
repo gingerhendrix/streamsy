@@ -2,7 +2,7 @@ import { Array, Effect, Order as EffectOrder, Record, Stream } from "effect";
 import { DurableState, type Offset } from "@streamsy/core";
 import { Projection, StateTable } from "@streamsy/projection";
 import { View } from "../../../src/index.ts";
-import { compilePlan } from "../../../src/relation.ts";
+import { compilePlan, expressionOf } from "../../../src/relation.ts";
 import { keyExpression } from "../../../src/expression.ts";
 import { fullRecompute } from "../../support/full-recompute.ts";
 import type { JsonObject } from "../../../src/ir/contracts.ts";
@@ -51,7 +51,7 @@ export const proof = Effect.fn("ViewsTest.proof")(function* (measure: Measure = 
     for (const [name, relation] of Record.toEntries(views)) {
       const plan = compilePlan(name, {
         kind: "key",
-        input: relation.expression,
+        input: expressionOf(relation),
         key: keyExpression(Results.collections[name].key),
       });
 

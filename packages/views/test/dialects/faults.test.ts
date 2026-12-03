@@ -1,7 +1,7 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each case opens its own dialect host. */
 import { describe, expect, it } from "@effect/vitest";
 import { DurableState, Streamsy } from "@streamsy/core";
-import { NonRetryable, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { normalizeUnit } from "../../src/circuit-engine.ts";
@@ -69,7 +69,7 @@ for (const fixture of serverFixtures) {
           expect(fault).toMatchObject({
             key: kind === "snapshot mark" ? lone : encodeRowKey(lone),
             reason: { _tag: "InvalidKey", message: expect.stringContaining("lone surrogate") },
-            [NonRetryable]: true,
+            isRetryable: false,
           });
           expect(yield* Projection.saved(binding)).toEqual(before);
           expect(yield* sql`SELECT plan_hash FROM streamsy_view_circuits`).toEqual([]);
@@ -106,7 +106,7 @@ for (const fixture of serverFixtures) {
           key: id,
           reason: { _tag: "InvalidKey" },
           message: `* ${id} at key ${canonicalJson(id)}: Views identifier for ${canonicalJson(id)} exceeds 255 UTF-8 bytes`,
-          [NonRetryable]: true,
+          isRetryable: false,
         });
         expect(prepared).toBe(false);
         expect(yield* circuit.load).toBeUndefined();
@@ -135,7 +135,7 @@ for (const fixture of serverFixtures) {
         expect(fault).toMatchObject({
           key: canonicalJson([WideSource.key, "row"]),
           reason: { _tag: "InvalidKey", message: expect.stringContaining("255 UTF-8 bytes") },
-          [NonRetryable]: true,
+          isRetryable: false,
         });
         expect(yield* Projection.saved(binding)).toEqual(before);
         expect(yield* sql`SELECT plan_hash FROM streamsy_view_circuits`).toEqual([]);
