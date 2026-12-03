@@ -270,7 +270,7 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
     /** Serves the output routes from a new in-memory application runtime. */
 
     it.effect(
-      "served route fingerprints are stable across runtimes, differ per workspace, and reject incompatible contracts without creating data",
+      "served routes answer an absent workspace with 404, and the summary ETag is stable across runtimes, without creating data",
       () =>
         Effect.gen(function* () {
           const { runtime, web } = yield* serveOutputs();
@@ -289,32 +289,9 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
             ["stream", "issue-transitions"],
           ] as const) {
             const url = `http://host/${kind === "state" ? "state" : "feed"}/workspaces/live/${suffix}?offset=-1`;
-            const header = `x-streamsy-${kind}-contract`;
             const response = yield* Effect.promise(() => web.handler(new Request(url)));
             expect(response.status).toBe(404);
-            const fingerprint = response.headers.get(header);
-            expect(fingerprint).toEqual(expect.any(String));
-            expect(
-              (yield* Effect.promise(() => fresh.web.handler(new Request(url)))).headers.get(
-                header,
-              ),
-            ).toBe(fingerprint);
-
-            const other = yield* Effect.promise(() =>
-              web.handler(new Request(url.replace("/live/", "/acme/"))),
-            );
-
-            expect(other.headers.get(header)).toEqual(expect.any(String));
-            expect(other.headers.get(header)).not.toBe(fingerprint);
-
-            const rejected = yield* Effect.promise(() =>
-              web.handler(new Request(url, { headers: { [header]: "outdated" } })),
-            );
-
-            expect(rejected.status).toBe(409);
-            expect(yield* Effect.promise(() => rejected.json())).toMatchObject({
-              _tag: "ResumeRejected",
-            });
+            expect(response.headers.get(`x-streamsy-${kind}-contract`)).toBeNull();
           }
 
           const summaryUrl = "http://host/workspaces/live/summary";
@@ -327,24 +304,15 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
             labelCount: 0,
             projectCount: 0,
           });
-          const fingerprint = value.headers.get("x-streamsy-value-contract");
-          expect(fingerprint).toEqual(expect.any(String));
+          const etag = value.headers.get("etag");
+          expect(etag).toEqual(expect.any(String));
+          expect(value.headers.get("x-streamsy-value-contract")).toBeNull();
           expect(
             (yield* Effect.promise(() => fresh.web.handler(new Request(summaryUrl)))).headers.get(
-              "x-streamsy-value-contract",
+              "etag",
             ),
-          ).toBe(fingerprint);
+          ).toBe(etag);
 
-          const rejected = yield* Effect.promise(() =>
-            web.handler(
-              new Request(summaryUrl, { headers: { "x-streamsy-value-contract": "outdated" } }),
-            ),
-          );
-
-          expect(rejected.status).toBe(409);
-          expect(yield* Effect.promise(() => rejected.json())).toMatchObject({
-            _tag: "ContractChanged",
-          });
           yield* Effect.gen(function* () {
             const sql = yield* SqlClient.SqlClient;
             expect(yield* sql.unsafe("SELECT * FROM streamsy_owner_records")).toEqual([]);

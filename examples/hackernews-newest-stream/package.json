@@ -19,7 +19,6 @@
     "@streamsy/core": "workspace:*",
     "@streamsy/http": "workspace:*",
     "@streamsy/projection": "workspace:*",
-    "@streamsy/serve": "workspace:*",
     "@streamsy/storage": "workspace:*",
     "@tanstack/db": "0.15.1",
     "@tanstack/react-db": "^0.5.11",

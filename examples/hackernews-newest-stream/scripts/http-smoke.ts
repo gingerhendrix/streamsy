@@ -171,7 +171,10 @@ const smoke = Effect.gen(function* () {
   const readStoryEvents = Effect.gen(function* () {
     const response = yield* HttpClient.get(`${baseUrl}/state/newest?offset=-1`);
     yield* check(response.status === 200, `State stream read failed: ${response.status}`);
-    yield* check(response.headers["x-streamsy-state-version"] === "1", "served state version");
+    yield* check(
+      (response.headers["content-type"] ?? "").startsWith("application/json"),
+      "served state as JSON",
+    );
 
     const items = yield* HttpClientResponse.schemaBodyJson(StoryItems)(response);
 

@@ -25,7 +25,6 @@ export const workspaceSummary = Effect.gen(function* () {
         projectCount: state.projects.length,
       })),
     ),
-    { contract: "compact-summary-v1" },
   );
 });
 

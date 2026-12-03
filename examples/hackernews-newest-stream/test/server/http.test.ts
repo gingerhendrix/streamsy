@@ -25,8 +25,7 @@ test("State is empty at boot and serves rows in the State wire shape", async () 
     const row = story(101, 30, "First");
     await h.append([DurableState.upsert("hn-story", row)]);
     const initial = await read();
-    expect(initial.headers.get("x-streamsy-state-version")).toBe("1");
-    expect(initial.headers.get("x-streamsy-state-contract")).toBeTruthy();
+    expect(initial.headers.get("x-streamsy-state-contract")).toBeNull();
     expect(await initial.json()).toMatchObject([
       { type: "hn-story", key: "101", value: row, headers: { operation: "upsert" } },
     ]);

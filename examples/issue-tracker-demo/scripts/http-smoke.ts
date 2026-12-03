@@ -74,8 +74,8 @@ const readStream = (streamUrl: string) =>
       "stream read should be up to date",
     );
     yield* check(
-      response.headers["x-streamsy-state-version"] === "1",
-      "the stream route should serve the Durable State contract",
+      (response.headers["content-type"] ?? "").startsWith("application/json"),
+      "the stream route should serve JSON",
     );
     const head = response.headers["stream-next-offset"];
 

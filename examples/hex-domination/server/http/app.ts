@@ -175,9 +175,7 @@ export function buildApp(deps: AppDeps): App {
   // Capture the exact storage context used by commands and the projection.
   // Mounting no other declaration makes the raw canonical and action streams unreachable.
   const boardWeb = HttpRouter.toWebHandler(
-    Http.mount(BoardStream, "/streams/games/:gameId/projections/board/:generation", {
-      contract: BOARD_REDUCER_VERSION,
-    }).pipe(
+    Http.mount(BoardStream, "/streams/games/:gameId/projections/board/:generation").pipe(
       HttpRouter.provideRequest(
         Layer.unwrap(deps.streams.contextEffect.pipe(Effect.map(Layer.succeedContext))),
       ),
