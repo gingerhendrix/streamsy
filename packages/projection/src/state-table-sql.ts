@@ -157,7 +157,7 @@ export const sqlStore = (sql: SqlClient.SqlClient): Store => ({
         ? Effect.void
         : Effect.fail(
             new ProjectionFault({
-              phase: "process",
+              phase: "handler",
               reason: new UnsupportedComposition({
                 message: `The rows of ${id} have no open transaction on the storage owner's SQL client. Write them inside the storage owner's transaction.`,
               }),

@@ -153,7 +153,7 @@ A pass fails with either the handler's own error (unwrapped) or a `ProjectionFau
 
 Invalid options (`limit`, `repairIntervalMs`) and undeclared output route names are defects that die with `RangeError`, not `ProjectionFault`.
 
-`Projection.run` does not retry automatically. `Projection.follow` retries faults where `isRetryable` is `true` (`TokenConflict`, `StreamBusy`, and retryable `StorageFault` or `TransportFault`) under [`ProjectionRetry`](/docs/reference/projection/faults#projectionretry). Attached bindings retry retryable faults, handler errors, and defects under the declaration's binding retry policy and stop on non-retryable faults.
+`Projection.run` does not retry automatically. `Projection.follow` retries faults where `isRetryable` is `true` (`TokenConflict`, `StreamBusy`, and retryable `StorageFault` or `TransportFault`) under [`ProjectionRetry`](/docs/reference/projection/faults#projectionretry). Attached bindings retry retryable faults, handler errors, and defects under the declaration's `bindingRetry` policy, and stop on non-retryable faults or handler errors carrying `NonRetryable` or a boolean `isRetryable: false`.
 
 ## Upgrading from 0.13
 

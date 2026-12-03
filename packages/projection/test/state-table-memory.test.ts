@@ -133,7 +133,7 @@ layer(host, { buildPerTest: true })((it) => {
       yield* append([upsert("b", 2)]);
       expect(yield* table.sync().pipe(Effect.flip)).toMatchObject({
         _tag: "ProjectionFault",
-        phase: "process",
+        phase: "handler",
         reason: { _tag: "UnsupportedComposition" },
         isRetryable: false,
       });

@@ -44,7 +44,8 @@ export interface Unit<P = Record<string, string>> {
   readonly ranges: Record<string, Range>;
   /** Recorded wake time, rather than the clock time when this unit runs. */
   readonly due: Option.Option<number>;
-  readonly key: string;
+  /** Stable across retries of the same unit. Use it to make a handler's effects idempotent. */
+  readonly idempotencyKey: string;
 }
 
 /** Deterministic JSON: keys sorted, so equal maps always encode identically. */
@@ -101,7 +102,7 @@ export const unitOf = (
   params,
   ranges,
   due: Option.fromUndefinedOr(due),
-  key: encodeKey([
+  idempotencyKey: encodeKey([
     projectionId,
     String(generation),
     canonicalParams(params),

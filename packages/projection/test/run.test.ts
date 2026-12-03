@@ -64,7 +64,7 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
       yield* initialize;
       const full = yield* Projection.pass(positives);
       expect(full.items).toBe(3);
-      expect(full.status).toBe("progress");
+      expect(full.status).toBe("committed");
       const empty = yield* Projection.pass(positives);
       expect(empty.status).toBe("caught-up");
       expect(empty.units).toBe(0);
@@ -261,7 +261,7 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
       expect(ended.offsets).toEqual(before.offsets);
 
       // The kernel forgot the binding, so a checkpoint read gives the initial state.
-      const read = yield* Projection.read(sum);
+      const read = yield* Projection.saved(sum);
       expect(read.state).toBe(0);
       expect(read.offsets).toEqual({ input: ZERO_OFFSET });
     }),
@@ -314,7 +314,7 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
       const retried = yield* Projection.run(sum);
       expect(retried).toMatchObject({ status: "source-closed", units: 0, items: 0, state: 3 });
       expect(retried.offsets).toEqual(before.offsets);
-      expect((yield* Projection.read(sum)).state).toBe(0);
+      expect((yield* Projection.saved(sum)).state).toBe(0);
     }),
   );
 });
@@ -440,7 +440,7 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
       expect(stored.loaded.token).toBe("1");
       // The loser of a fold race leaves the winner's state.
       expect((yield* raced(Projection.pass(sum))).reason._tag).toBe("TokenConflict");
-      expect((yield* Projection.read(sum)).state).toBe(3);
+      expect((yield* Projection.saved(sum)).state).toBe(3);
       expect((yield* (yield* CheckpointStore).load(sum)).token).toBe("1");
     }),
   );

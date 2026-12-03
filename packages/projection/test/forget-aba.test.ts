@@ -85,14 +85,14 @@ for (const [name, host] of hosts) {
         yield* Fiber.join(forget);
         yield* Projection.run(projection);
         expect((yield* (yield* CheckpointStore).load(projection)).token).toBe("1");
-        expect((yield* Projection.read(projection)).state).toBe(12);
+        expect((yield* Projection.saved(projection)).state).toBe(12);
         yield* Deferred.succeed(release, undefined);
         yield* Fiber.join(a);
         // The stale pass still commits against a reused token. It now folds the state
         // loaded with its offsets, so this example overwrites with the same value.
         // Another process must still be drained separately before forget.
         expect((yield* (yield* CheckpointStore).load(projection)).token).toBe("2");
-        expect((yield* Projection.read(projection)).state).toBe(12);
+        expect((yield* Projection.saved(projection)).state).toBe(12);
       }).pipe(Effect.provide(FamilyFixture.withFamilies(host))),
     ));
 }

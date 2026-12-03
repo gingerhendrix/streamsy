@@ -23,7 +23,7 @@ const ada = (workspaceId: string) => ({
 });
 
 const trackedUsers = (workspaceId: string) =>
-  Projection.read(tracker.at({ workspaceId })).pipe(
+  Projection.saved(tracker.at({ workspaceId })).pipe(
     Effect.map(({ state }) => Array.map(state.users, (user) => user.userId)),
   );
 
@@ -104,12 +104,12 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
               { workspace_id: "acme" },
             ]);
             expect(
-              (yield* Projection.read(tracker.at({ workspaceId: "live" })).pipe(
+              (yield* Projection.saved(tracker.at({ workspaceId: "live" })).pipe(
                 Effect.map(({ state }) => state),
               )).users,
             ).toEqual([]);
             expect(
-              (yield* Projection.read(tracker.at({ workspaceId: "acme" })).pipe(
+              (yield* Projection.saved(tracker.at({ workspaceId: "acme" })).pipe(
                 Effect.map(({ state }) => state),
               )).users,
             ).toHaveLength(1);
@@ -256,7 +256,7 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
           const board = yield* Addresses.readOutput(Board, "live");
           expect(board).toHaveLength(2);
           expect(
-            yield* Projection.read(tracker.at({ workspaceId: "live" })).pipe(
+            yield* Projection.saved(tracker.at({ workspaceId: "live" })).pipe(
               Effect.map(({ state }) => state),
             ),
           ).toMatchObject({
@@ -372,7 +372,7 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
             ]);
             yield* Projection.run(tracker.at({ workspaceId: "live" }));
             expect(
-              (yield* Projection.read(tracker.at({ workspaceId: "live" })).pipe(
+              (yield* Projection.saved(tracker.at({ workspaceId: "live" })).pipe(
                 Effect.map(({ state }) => state),
               )).issues[0]?.assigneeId,
             ).toBe("ada");

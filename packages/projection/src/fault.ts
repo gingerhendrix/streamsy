@@ -9,7 +9,10 @@ import {
   isStreamsFault,
 } from "@streamsy/core";
 
-/** A typed handler failure bearing this marker stops its binding without retry. */
+/**
+ * A typed handler failure bearing this marker stops its binding without retry. A failure with
+ * a boolean `isRetryable` that is `false` stops its binding too, with or without the marker.
+ */
 export const NonRetryable = Symbol.for("@streamsy/projection/NonRetryable");
 
 /** No live runner for this declaration exists in the selected registry. */
@@ -256,7 +259,7 @@ const reasonRetryable = (reason: ProjectionFaultReason): boolean =>
  * `reason` is a tagged error: narrow it with `Effect.catchReason("ProjectionFault", tag, ...)`.
  */
 export class ProjectionFault extends Schema.TaggedError<ProjectionFault>()("ProjectionFault", {
-  phase: Schema.Literals(["load", "read", "pin", "process", "checkpoint"]),
+  phase: Schema.Literals(["load", "read", "pin", "handler", "checkpoint"]),
   input: Schema.optionalKey(Schema.String),
   reason: ProjectionFaultReason,
 }) {

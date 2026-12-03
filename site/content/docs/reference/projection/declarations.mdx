@@ -61,7 +61,7 @@ type DeclarationBindings<Codecs extends StreamRoute.ParamCodecs, Bound> = [keyof
     };
 
 interface DeclarationCore<Codecs extends StreamRoute.ParamCodecs, HE = never, HR = never> {
-  readonly retry?:
+  readonly bindingRetry?:
     | {
         readonly schedule?: import("effect").Schedule.Schedule<unknown>;
         readonly maxAttempts?: number;
@@ -89,17 +89,17 @@ same<Flat<Declaration<{}, string>>, Flat<Real.Declaration<{}, string>>>(true);
 
 A `Declaration` is the inert value that a constructor returns. It reads no stream and holds no resource. `Bound` is the bound projection, which the [runners](/docs/reference/projection/runners) take. A declaration without params, one whose constructor call omits `params` or passes `{}`, has it as `singleton`, one cached object. A declaration with params returns it from `at(params)`.
 
-| Field        | Meaning                                                                                                      |
-| ------------ | ------------------------------------------------------------------------------------------------------------ |
-| `id`         | The projection name                                                                                          |
-| `generation` | The declared generation, `1` when the definition leaves it out                                               |
-| `params`     | The param codecs, by name                                                                                    |
-| `retry`      | Optional [binding retry policy](/docs/reference/projection/runners#binding-retry), used by both attach hosts |
-| `inputs`     | The declared inputs, before binding                                                                          |
-| `singleton`  | Without params: the bound projection, one cached object                                                      |
-| `at`         | With params: the method that binds the params and returns the bound projection                               |
-| `resolve`    | With params: the same binding in an Effect that fails with `InvalidStreamParams` and never throws            |
-| `parse`      | The method that returns the params of a stream id that one of the inputs owns                                |
+| Field          | Meaning                                                                                                      |
+| -------------- | ------------------------------------------------------------------------------------------------------------ |
+| `id`           | The projection name                                                                                          |
+| `generation`   | The declared generation, `1` when the definition leaves it out                                               |
+| `params`       | The param codecs, by name                                                                                    |
+| `bindingRetry` | Optional [binding retry policy](/docs/reference/projection/runners#binding-retry), used by both attach hosts |
+| `inputs`       | The declared inputs, before binding                                                                          |
+| `singleton`    | Without params: the bound projection, one cached object                                                      |
+| `at`           | With params: the method that binds the params and returns the bound projection                               |
+| `resolve`      | With params: the same binding in an Effect that fails with `InvalidStreamParams` and never throws            |
+| `parse`        | The method that returns the params of a stream id that one of the inputs owns                                |
 
 `at` encodes each param with its codec, and throws a `RangeError` when a param does not encode or cannot form an input or output stream id. The `cause` of the `RangeError` is an [`InvalidStreamParams`](/docs/reference/core/faults#invalidstreamparams). For params from a request, use `resolve`, which fails with `InvalidStreamParams` instead. For a declaration with outputs, `at` also checks the outputs. See [`Projection.emit`](/docs/reference/projection/constructors#projectionemit).
 

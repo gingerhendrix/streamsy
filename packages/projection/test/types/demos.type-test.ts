@@ -97,7 +97,7 @@ const prepared = Projection.process({
   prepare: (_batch, unit) =>
     Effect.gen(function* () {
       yield* SqlClient.SqlClient;
-      yield* (yield* Catalog).check(unit.key);
+      yield* (yield* Catalog).check(unit.idempotencyKey);
 
       return "prepared";
     }),

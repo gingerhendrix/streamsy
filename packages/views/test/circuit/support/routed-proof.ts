@@ -179,7 +179,7 @@ export const routedProof = Effect.fn("ViewsTest.routedProof")(function* (wakeup:
   yield* check(2);
   compare(yield* histories(1), updated, "Rebuild touched an older generation");
 
-  const before = (yield* Projection.read(binding)).offsets;
+  const before = (yield* Projection.saved(binding)).offsets;
   const duplicate = { ...a, id: "duplicate" };
   yield* append([DurableState.upsert("fact", duplicate)]);
   const failed = yield* Projection.run(binding).pipe(Effect.result);
@@ -190,7 +190,7 @@ export const routedProof = Effect.fn("ViewsTest.routedProof")(function* (wakeup:
     failed.failure.reason !== "duplicate output key"
   )
     throw new Error("Duplicate key within one stream was accepted");
-  compare((yield* Projection.read(binding)).offsets, before, "Duplicate advanced the checkpoint");
+  compare((yield* Projection.saved(binding)).offsets, before, "Duplicate advanced the checkpoint");
   compare(yield* check(1), updated, "Duplicate changed the routed streams");
 
   const invalid = { id: "bad", workspace: "home", date: "bad/path", key: "invalid", total: 4 };
@@ -210,7 +210,7 @@ export const routedProof = Effect.fn("ViewsTest.routedProof")(function* (wakeup:
   )
     throw new Error(`Invalid route did not fail as row data: ${String(rejected)}`);
   compare(
-    (yield* Projection.read(binding)).offsets,
+    (yield* Projection.saved(binding)).offsets,
     before,
     "Invalid route advanced the checkpoint",
   );

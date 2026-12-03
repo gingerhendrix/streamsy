@@ -254,7 +254,7 @@ for (const [storage, local] of [
                       return yield* Effect.fail(
                         stop
                           ? new ProjectionFault({
-                              phase: "process",
+                              phase: "handler",
                               reason: new OutputRejected({ message: "bad" }),
                             })
                           : "offline",

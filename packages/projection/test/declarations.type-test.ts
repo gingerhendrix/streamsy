@@ -127,7 +127,7 @@ const folded = Projection.fold({
       : { ...totals, words: [...totals.words, entry.item] },
 });
 
-const foldedRead = Projection.read(folded.at({ id: "a" }));
+const foldedRead = Projection.saved(folded.at({ id: "a" }));
 
 const foldedRun = Projection.run(folded.at({ id: "a" }));
 
@@ -145,9 +145,9 @@ const statefulOutputs = Projection.mapAccumBatch({
 
 const statefulRun = Projection.run(statefulOutputs.at({ id: "a" }));
 
-const statefulRead = Projection.read(statefulOutputs.at({ id: "a" }));
+const statefulRead = Projection.saved(statefulOutputs.at({ id: "a" }));
 
-const statelessRead = Projection.read(named);
+const statelessRead = Projection.saved(named);
 
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 

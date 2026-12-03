@@ -293,13 +293,13 @@ export function registerLifecycle(fixture: Fixture) {
     return Effect.gen(function* () {
       yield* seed;
       const before = yield* state;
-      const checkpoint = yield* Projection.read(circuit().at(params));
+      const checkpoint = yield* Projection.saved(circuit().at(params));
       const head = yield* (yield* Results).at(first).head();
       yield* update;
       const fault = yield* Projection.run(circuit(1, true).at(params)).pipe(Effect.flip);
       expect(fault).toBeInstanceOf(PlanChanged);
       expect(yield* state).toEqual(before);
-      expect(yield* Projection.read(circuit().at(params))).toEqual(checkpoint);
+      expect(yield* Projection.saved(circuit().at(params))).toEqual(checkpoint);
       expect((yield* (yield* Results).at(first).head()).offset).toBe(head.offset);
       yield* Projection.run(circuit().at(params));
       expect((yield* resultRows(first, "customerTotals")).get("c1")?.revenue).toBe(20);
@@ -324,7 +324,7 @@ export function registerLifecycle(fixture: Fixture) {
         yield* Projection.run(circuit().at(params));
         const limited = circuit(1, false, 3).at(params);
         const before = yield* state;
-        const checkpoint = yield* Projection.read(limited);
+        const checkpoint = yield* Projection.saved(limited);
         const output = yield* Results;
         const head = yield* output.at(first).head();
         yield* input
@@ -343,7 +343,7 @@ export function registerLifecycle(fixture: Fixture) {
           [NonRetryable]: true,
         });
         expect(yield* state).toEqual(before);
-        expect(yield* Projection.read(limited)).toEqual(checkpoint);
+        expect(yield* Projection.saved(limited)).toEqual(checkpoint);
         expect((yield* output.at(first).head()).offset).toBe(head.offset);
 
         expect((yield* Projection.run(circuit(1, false, 100).at(params))).units).toBe(1);
@@ -387,16 +387,16 @@ export function registerLifecycle(fixture: Fixture) {
       const output = yield* Results;
       const old = circuit().at(params);
       const serving = circuit(2, true).at(params);
-      const checkpoint = yield* Projection.read(old);
+      const checkpoint = yield* Projection.saved(old);
 
       yield* Projection.run(serving);
       const current = yield* output.at(second).collect();
-      expect(yield* Projection.read(old)).toEqual(checkpoint);
+      expect(yield* Projection.saved(old)).toEqual(checkpoint);
       expect((yield* state).circuits).toHaveLength(2);
       yield* update;
 
       expect(yield* Projection.run(old)).toMatchObject({ units: 1, items: 1 });
-      expect((yield* Projection.read(old)).offsets[Shop.key]).toBe(
+      expect((yield* Projection.saved(old)).offsets[Shop.key]).toBe(
         (yield* (yield* Shop).at(params).head()).offset,
       );
       yield* checkRecompute(first, [{ ...order, total: 20 }], views);
@@ -409,7 +409,7 @@ export function registerLifecycle(fixture: Fixture) {
       yield* seed;
       const original = downstream(1, 1);
       yield* Projection.run(original);
-      const before = yield* Projection.read(original);
+      const before = yield* Projection.saved(original);
 
       yield* Projection.run(circuit(2, true).at(params));
       const repinned = downstream(2, 1);
@@ -418,7 +418,7 @@ export function registerLifecycle(fixture: Fixture) {
         phase: "load",
         reason: { _tag: "IdentityMismatch" },
       });
-      expect(yield* Projection.read(original)).toEqual(before);
+      expect(yield* Projection.saved(original)).toEqual(before);
 
       const rebuilt = downstream(2, 2);
       expect((yield* Projection.run(rebuilt)).units).toBeGreaterThan(0);
@@ -447,16 +447,16 @@ export function registerLifecycle(fixture: Fixture) {
       const before = yield* state;
       const output = yield* Results;
       const oldStream = yield* output.at(first).collect();
-      const oldCheckpoint = yield* Projection.read(old);
+      const oldCheckpoint = yield* Projection.saved(old);
       const currentStream = yield* output.at(second).collect();
-      const currentCheckpoint = yield* Projection.read(serving);
+      const currentCheckpoint = yield* Projection.saved(serving);
       const retire = Projection.retire(declaration, params, { generation: 1 });
       expect(yield* withCleanupFailure("fail_retire", retire.pipe(Effect.flip))).toMatchObject({
         phase: "checkpoint",
         reason: { _tag: "StorageFault" },
       });
       expect(yield* state).toEqual(before);
-      expect(yield* Projection.read(old)).toEqual(oldCheckpoint);
+      expect(yield* Projection.saved(old)).toEqual(oldCheckpoint);
       expect(yield* output.at(first).collect()).toEqual(oldStream);
 
       expect(yield* retire).toEqual({
@@ -486,7 +486,7 @@ export function registerLifecycle(fixture: Fixture) {
       });
       expect(yield* state).toEqual(after);
       expect(yield* output.at(second).collect()).toEqual(currentStream);
-      expect(yield* Projection.read(serving)).toEqual(currentCheckpoint);
+      expect(yield* Projection.saved(serving)).toEqual(currentCheckpoint);
     }).pipe(Effect.provide(host)),
   );
 
@@ -502,7 +502,7 @@ export function registerLifecycle(fixture: Fixture) {
         const forgotten = (yield* state).circuits[0]!.namespace_id;
         yield* Projection.run(neighbor);
 
-        const neighborOffset = yield* Projection.read(neighbor);
+        const neighborOffset = yield* Projection.saved(neighbor);
         const neighborOutput = yield* output.at(second).collect();
         const both = yield* state;
 
@@ -516,21 +516,21 @@ export function registerLifecycle(fixture: Fixture) {
             );
           }
 
-          expect(yield* Projection.read(neighbor)).toEqual(neighborOffset);
+          expect(yield* Projection.saved(neighbor)).toEqual(neighborOffset);
           expect(yield* output.at(second).collect()).toEqual(neighborOutput);
         });
 
         yield* Projection.forget(binding);
         yield* keepNeighbor;
-        expect((yield* Projection.read(binding)).offsets).toEqual({ [Shop.key]: ZERO_OFFSET });
+        expect((yield* Projection.saved(binding)).offsets).toEqual({ [Shop.key]: ZERO_OFFSET });
         expect(yield* output.at(first).collect()).toEqual(before);
         expect(yield* Projection.run(binding).pipe(Effect.flip)).toMatchObject({
-          phase: "process",
+          phase: "handler",
           reason: { _tag: "OutputRejected" },
           isRetryable: false,
         });
         yield* keepNeighbor;
-        expect((yield* Projection.read(binding)).offsets).toEqual({ [Shop.key]: ZERO_OFFSET });
+        expect((yield* Projection.saved(binding)).offsets).toEqual({ [Shop.key]: ZERO_OFFSET });
         yield* Projection.run(circuit(3).at(params));
         yield* checkRecompute({ ...params, generation: 3 }, [order], views);
       }).pipe(Effect.provide(host)),
@@ -540,14 +540,14 @@ export function registerLifecycle(fixture: Fixture) {
     return Effect.gen(function* () {
       yield* seed;
       const before = yield* state;
-      const checkpoint = yield* Projection.read(circuit().at(params));
+      const checkpoint = yield* Projection.saved(circuit().at(params));
       const forget = Projection.forget(circuit().at(params)).pipe(Effect.flip);
       expect(yield* withCleanupFailure("fail_cleanup", forget)).toMatchObject({
         phase: "checkpoint",
         reason: { _tag: "StorageFault" },
       });
       expect(yield* state).toEqual(before);
-      expect(yield* Projection.read(circuit().at(params))).toEqual(checkpoint);
+      expect(yield* Projection.saved(circuit().at(params))).toEqual(checkpoint);
     }).pipe(Effect.provide(host));
   });
 
@@ -555,12 +555,12 @@ export function registerLifecycle(fixture: Fixture) {
     return Effect.gen(function* () {
       yield* seed;
       const before = yield* state;
-      const checkpoint = yield* Projection.read(circuit().at(params));
+      const checkpoint = yield* Projection.saved(circuit().at(params));
       yield* (yield* Results).at(first).append([], { close: true });
       yield* update;
       yield* Projection.run(circuit().at(params)).pipe(Effect.flip);
       expect(yield* state).toEqual(before);
-      expect(yield* Projection.read(circuit().at(params))).toEqual(checkpoint);
+      expect(yield* Projection.saved(circuit().at(params))).toEqual(checkpoint);
     }).pipe(Effect.provide(host));
   });
 
@@ -751,7 +751,7 @@ export function registerLifecycle(fixture: Fixture) {
           DurableState.changes(WireInput, [DurableState.upsert("row", { id: "one", target: 1 })]),
         );
         yield* Projection.run(declaration);
-        const before = yield* Projection.read(declaration);
+        const before = yield* Projection.saved(declaration);
         const stream = yield* WireOutput;
         const head = yield* stream.at({ generation: 1 }).head();
         yield* input.append(
@@ -765,7 +765,7 @@ export function registerLifecycle(fixture: Fixture) {
           key: "1",
           reason: "duplicate output key",
         });
-        expect(yield* Projection.read(declaration)).toEqual(before);
+        expect(yield* Projection.saved(declaration)).toEqual(before);
         expect((yield* stream.at({ generation: 1 }).head()).offset).toBe(head.offset);
       }).pipe(Effect.provide(local));
     },

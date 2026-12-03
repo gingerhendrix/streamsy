@@ -39,7 +39,7 @@ layer(host)((it) => {
 
       yield* Projection.run(projection);
       expect(yield* readAll(output)).toEqual([0, 1, 1, 3, 3, 6]);
-      expect((yield* Projection.read(projection)).state).toBe(6);
+      expect((yield* Projection.saved(projection)).state).toBe(6);
     }),
   );
 });

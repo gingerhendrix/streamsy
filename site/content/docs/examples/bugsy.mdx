@@ -252,7 +252,7 @@ export const workspaceSummary = Effect.gen(function* () {
 
   return yield* Http.value(
     WorkspaceSummary,
-    Projection.read(tracker.at(params)).pipe(
+    Projection.saved(tracker.at(params)).pipe(
       Effect.map(({ state }) => ({
         workspaceId: state.workspaceId,
         issueCount: state.issueCount,

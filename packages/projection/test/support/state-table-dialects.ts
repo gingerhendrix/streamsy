@@ -490,7 +490,7 @@ export const registerStateTableDialects = () => {
               const failed = yield* Projection.run(table).pipe(Effect.flip);
               expect(failed).toBeInstanceOf(ProjectionFault);
               expect(failed).toMatchObject({
-                phase: "process",
+                phase: "handler",
                 reason: { _tag: "InvalidRecord" },
               });
               expect(Schema.is(ProjectionFault)(failed) && failed.isRetryable).toBe(false);
@@ -582,7 +582,7 @@ export const registerStateTableDialects = () => {
               yield* facts.at(params).append([{ id: bad.key, n: 1 }]);
               const failed = yield* Projection.run(sums).pipe(Effect.flip);
               expect(failed).toMatchObject({
-                phase: "process",
+                phase: "handler",
                 reason: { _tag: "OutputRejected" },
               });
               expect(failed.message).toContain(bad.message);

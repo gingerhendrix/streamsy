@@ -105,7 +105,7 @@ When `progress.status` is `limit-reached`, outputs do not yet reflect every inpu
 
 | Status          | Returned by        | Meaning                                             |
 | --------------- | ------------------ | --------------------------------------------------- |
-| `progress`      | `pass`             | The pass committed one unit                         |
+| `committed`     | `pass`             | The pass committed one unit                         |
 | `caught-up`     | All three          | The last pass found no new input                    |
 | `source-closed` | All three          | Every input is closed and read, or an input is gone |
 | `limit-reached` | `run` and `follow` | The cycle committed `limit` units                   |
@@ -165,7 +165,7 @@ const consumer = Effect.gen(function* () {
 
 A closed input without unread items still produces one final unit with `closed: true` on its slice. The checkpoint records the close so later runs do not repeat the empty unit. Batch handlers can react to the close, while entry handlers receive zero entries.
 
-When a previously checkpointed input is removed and a head read returns `StreamNotFound` or `StreamGone`, the runner runs one final unit with `gone: true` on that slice, then forgets the binding (deleting the checkpoint and marking route records forgotten). The last `Progress` carries the final committed state and offsets. Later `Projection.read` calls return `initial` because the record is gone.
+When a previously checkpointed input is removed and a head read returns `StreamNotFound` or `StreamGone`, the runner runs one final unit with `gone: true` on that slice, then forgets the binding (deleting the checkpoint and marking route records forgotten). The last `Progress` carries the final committed state and offsets. Later `Projection.saved` calls return `initial` because the record is gone.
 
 Three cases still fail with a `ProjectionFault`:
 

@@ -48,7 +48,7 @@ export interface OutputsContext<O extends RoutedMap> {
  *
  * Without `transaction`, `process` is at least once. The input range is pinned, the handler
  * runs, then the offsets are saved. A crash between the two repeats the handler on the same
- * range, so make its effects idempotent with `unit.key`. The binding requires `CheckpointStore`.
+ * range, so make its effects idempotent with `unit.idempotencyKey`. The binding requires `CheckpointStore`.
  *
  * With `transaction: true`, the handler's writes through the storage owner's client commit
  * with the checkpoint. That form also takes `outputs`, `prepare` and `cleanup`, and the binding

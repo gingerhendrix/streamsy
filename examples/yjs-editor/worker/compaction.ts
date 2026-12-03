@@ -102,7 +102,7 @@ export const compaction = Projection.fold({
   inputs: { updates: Updates },
   state: { schema: FoldState, initial: { bytes: 0, pending: 0 } },
   transaction: true,
-  retry: { maxAttempts: 5 },
+  bindingRetry: { maxAttempts: 5 },
   fold: (state, { item, offset }, unit) =>
     Effect.gen(function* () {
       const bytes = state.bytes + item.length;

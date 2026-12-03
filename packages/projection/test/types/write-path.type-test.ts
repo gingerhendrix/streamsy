@@ -40,7 +40,7 @@ const folded = Projection.fold({
 
 const foldRun = Projection.run(folded);
 
-const foldRead = Projection.read(folded);
+const foldRead = Projection.saved(folded);
 
 const foldForget = Projection.forget(folded);
 

@@ -19,8 +19,8 @@ When `fold` or `process` declares a `frontier` stream without `transaction: true
 
 The write paths differ in what a retry reads:
 
-- **Pinned paths** (`emit`, `mapAccum`, `mapAccumBatch`, `process`, and `fold` with a `frontier` stream, all without `transaction: true`) save the unit's input ranges (and any recorded due time or producer sequences) in the checkpoint before the first repeatable write. A retry reads the exact same ranges with the same `unit.key`. If a pinned range can no longer be read, the pass fails with `RangeUnreproducible`.
-- **Unpinned paths** (`fold` without `transaction: true` or a frontier stream, and every constructor with `transaction: true`) re-read inputs from the saved offsets on retry. If new items arrived in the meantime, the retry processes a longer range with a new `unit.key`.
+- **Pinned paths** (`emit`, `mapAccum`, `mapAccumBatch`, `process`, and `fold` with a `frontier` stream, all without `transaction: true`) save the unit's input ranges (and any recorded due time or producer sequences) in the checkpoint before the first repeatable write. A retry reads the exact same ranges with the same `unit.idempotencyKey`. If a pinned range can no longer be read, the pass fails with `RangeUnreproducible`.
+- **Unpinned paths** (`fold` without `transaction: true` or a frontier stream, and every constructor with `transaction: true`) re-read inputs from the saved offsets on retry. If new items arrived in the meantime, the retry processes a longer range with a new `unit.idempotencyKey`.
 
 If a stored checkpoint still holds a pending pinned unit and you switch the declaration to `transaction: true` or change its kind to `fold`, the next pass fails with `InvalidRecord`. Let the previous declaration finish its pending unit before adding `transaction: true`.
 
@@ -38,9 +38,9 @@ Every stream write inside the unit must target the same `StorageOwner`, covering
 
 | Failure                                                      | Phase        | Reason                                                                             |
 | ------------------------------------------------------------ | ------------ | ---------------------------------------------------------------------------------- |
-| Handler writes to a stream on another owner                  | `process`    | `UnsupportedComposition`                                                           |
+| Handler writes to a stream on another owner                  | `handler`    | `UnsupportedComposition`                                                           |
 | Forget or retire cleanup writes to a stream on another owner | `checkpoint` | `UnsupportedComposition`                                                           |
-| Declared output append fails                                 | `process`    | `StorageFault`, `TransportFault`, `StreamBusy`, `EncodeFault`, or `OutputRejected` |
+| Declared output append fails                                 | `handler`    | `StorageFault`, `TransportFault`, `StreamBusy`, `EncodeFault`, or `OutputRejected` |
 | Another writer saved the checkpoint after load               | `checkpoint` | `TokenConflict`                                                                    |
 | SQL transaction fails                                        | `checkpoint` | `StorageFault`                                                                     |
 
@@ -52,7 +52,7 @@ Create ordinary outputs before the first write. Generation-addressed outputs (`P
 
 `Projection.process` with `transaction: true` accepts `prepare(batch, unit, context)`. `prepare` runs before the transaction opens so slow reads from external systems never hold a database transaction open, and its return value reaches the handler as `context.prepared` ([Tables and effects](/docs/projections/process#prepare)).
 
-Because `prepare` runs outside the transaction, a retry invokes it again on a fresh read of the inputs. If new items arrived, `unit.key` changes, so do not use `unit.key` as a cross-retry idempotency key with `transaction: true`. Passing `prepare` without `transaction: true` fails to compile.
+Because `prepare` runs outside the transaction, a retry invokes it again on a fresh read of the inputs. If new items arrived, `unit.idempotencyKey` changes, so do not use `unit.idempotencyKey` as a cross-retry idempotency key with `transaction: true`. Passing `prepare` without `transaction: true` fails to compile.
 
 ### Cleanup
 
@@ -126,9 +126,9 @@ Appends to multiple outputs do not commit atomically with each other or with the
 
 ## At-least-once process
 
-Without `transaction: true`, `Projection.process` is at least once. It pins the unit's input ranges and any recorded due time in `CheckpointStore` before running the handler, then saves the new offsets and returned `wakeAt` afterward. If the handler or final save fails, the next pass replays the same ranges with the same `unit.key`.
+Without `transaction: true`, `Projection.process` is at least once. It pins the unit's input ranges and any recorded due time in `CheckpointStore` before running the handler, then saves the new offsets and returned `wakeAt` afterward. If the handler or final save fails, the next pass replays the same ranges with the same `unit.idempotencyKey`.
 
-Pass `unit.key` to external systems as an idempotency key so they can deduplicate retries. Pair `Projection.process` with the declaration's [binding retry policy](/docs/reference/projection/runners#binding-retry) and [`Projection.wakeAt`](/docs/projections/process#timers) as shown in [Effects](/docs/projections/effects).
+Pass `unit.idempotencyKey` to external systems as an idempotency key so they can deduplicate retries. Pair `Projection.process` with the declaration's [binding retry policy](/docs/reference/projection/runners#binding-retry) and [`Projection.wakeAt`](/docs/projections/process#timers) as shown in [Effects](/docs/projections/effects).
 
 ## Custom checkpoint storage
 

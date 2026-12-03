@@ -35,7 +35,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
             Match.orElse(
               () =>
                 new ProjectionFault({
-                  phase: "process",
+                  phase: "handler",
                   reason: new StorageFault({
                     operation: "test",
                     message: "offline",

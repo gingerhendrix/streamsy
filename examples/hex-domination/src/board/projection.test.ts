@@ -303,7 +303,7 @@ describe("Hex Domination board projection materializer", () => {
       expect((await materializeBoard(streams, params.gameId, "board2")).state).toEqual(after.state);
       const binding = boardProjection.at(params);
       expect((await streams.runPromise(Projection.run(binding))).items).toBe(0);
-      const checkpoint = await streams.runPromise(Projection.read(binding));
+      const checkpoint = await streams.runPromise(Projection.saved(binding));
       expect(checkpoint.state.ordinal).toBe(events.length);
       expect(checkpoint.offsets.events).toBe(head);
     },
@@ -353,7 +353,7 @@ describe("Hex Domination board projection materializer", () => {
       await materializeBoard(streams, params.gameId);
       const binding = boardProjection.at(params);
       const before = await readBoardRows(streams, params.gameId);
-      const checkpoint = await streams.runPromise(Projection.read(binding));
+      const checkpoint = await streams.runPromise(Projection.saved(binding));
       await streams.runPromise(
         Effect.gen(function* () {
           const store = yield* CheckpointStore;

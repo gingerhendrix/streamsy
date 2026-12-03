@@ -57,8 +57,8 @@ The `durable` flag controls whether pending work, timer wakes, backoff deadlines
 
 Failure isolation works the same way in both modes:
 
-- **Per-binding backoff:** A retryable failure, handler error, or handler defect puts only that binding into backoff while neighboring bindings keep running. By default, backoff doubles from 1 s to 1 hour under the declaration's [binding retry policy](/docs/reference/projection/runners#binding-retry).
-- **Non-retryable stops:** A non-retryable `ProjectionFault` or `StorageFault` stops only the failing binding, records the cause, and waits for `registry.retry`, `registry.schedule`, or a runner restart. New commits or trigger rows still mark work without shortening backoff or clearing a stop.
+- **Per-binding backoff:** A retryable failure, handler error, or handler defect puts only that binding into backoff while neighboring bindings keep running, unless the error carries `NonRetryable` or a boolean `isRetryable: false`. By default, backoff doubles from 1 s to 1 hour under the declaration's `bindingRetry` policy ([Binding retry](/docs/reference/projection/runners#binding-retry)).
+- **Non-retryable stops:** A non-retryable `ProjectionFault` or `StorageFault`, or a handler error carrying the `NonRetryable` marker or a boolean `isRetryable: false`, stops only the failing binding, records the cause, and waits for `registry.retry`, `registry.schedule`, or a runner restart. New commits or trigger rows still mark work without shortening backoff or clearing a stop.
 - **Pass-level retries:** `passRetry` paces retryable failures in the runner's own mark, cursor, or trigger operations, independent of per-binding retries. A retry schedule that dies is logged and treated as exhausted, though a registry request still permits another pass.
 - **Missing sources:** If a source stream was removed before a binding's first run, the runner drops the binding and logs a warning instead of retrying forever.
 

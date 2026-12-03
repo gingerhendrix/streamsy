@@ -163,7 +163,8 @@ export type DeclarationBindings<Codecs extends StreamRoute.ParamCodecs, Bound> =
 
 /** The members of a declaration other than its binding. */
 export interface DeclarationCore<Codecs extends StreamRoute.ParamCodecs, HE = never, HR = never> {
-  readonly retry?: BindingRetry<StreamRoute.Params<Codecs>, HE, HR> | undefined;
+  /** Retry timing and budget for a failed binding under `Projection.attach`. */
+  readonly bindingRetry?: BindingRetry<StreamRoute.Params<Codecs>, HE, HR> | undefined;
   readonly id: string;
   readonly generation: number;
   readonly params: Codecs;
@@ -246,7 +247,7 @@ export interface BindingRetry<Params, E = never, R = never> {
   /** Failed runs before stopping. Default: unlimited. */
   readonly maxAttempts?: number;
   /**
-   * Runs at least once before exhaustion stops the binding; dedupe with unit.key.
+   * Runs at least once before exhaustion stops the binding; dedupe with unit.idempotencyKey.
    * Skipped and logged when no unit formed. Hook failures are logged and the binding
    * stops anyway. Non-retryable faults stop without calling the hook.
    */
@@ -260,7 +261,8 @@ export interface Common<
   HE = never,
   HR = never,
 > {
-  readonly retry?: BindingRetry<StreamRoute.Params<NoInfer<C>>, HE, HR>;
+  /** Retry timing and budget for a failed binding under `Projection.attach`. */
+  readonly bindingRetry?: BindingRetry<StreamRoute.Params<NoInfer<C>>, HE, HR>;
   readonly id: string;
   readonly generation?: number;
   /** The param codecs. Omit them, or pass `{}`, for a declaration without params. */
@@ -353,7 +355,7 @@ export const declare = <C extends StreamRoute.ParamCodecs, Bound, HE = never, HR
     readonly generation?: number;
     readonly params?: C | undefined;
     readonly inputs: Inputs;
-    readonly retry?: BindingRetry<StreamRoute.Params<C>, HE, HR>;
+    readonly bindingRetry?: BindingRetry<StreamRoute.Params<C>, HE, HR>;
   },
   bind: (key: {
     readonly id: string;
@@ -363,6 +365,10 @@ export const declare = <C extends StreamRoute.ParamCodecs, Bound, HE = never, HR
   }) => Bound,
   declared?: Declared,
 ): Declaration<C, Bound, HE, HR> => {
+  // A JavaScript or unchecked caller can still pass the 0.17 field name.
+  if ("retry" in definition && definition.retry !== undefined)
+    throw new RangeError(`Projection ${definition.id}: retry was renamed to bindingRetry.`);
+
   const generation = definition.generation ?? 1;
   // An omitted record is the empty record: the declaration is a singleton.
   const codecs = definition.params ?? ({} as C);
@@ -376,7 +382,7 @@ export const declare = <C extends StreamRoute.ParamCodecs, Bound, HE = never, HR
     });
 
   const core: DeclarationCore<C, HE, HR> = {
-    retry: definition.retry,
+    bindingRetry: definition.bindingRetry,
     id: definition.id,
     generation,
     params: codecs,

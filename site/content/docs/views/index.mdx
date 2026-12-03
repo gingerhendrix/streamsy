@@ -33,7 +33,7 @@ A `View.circuit` compiles one or more relational views into a single transaction
 1. The projection runner reads the next page of changes from every input State stream discovered through `View.from`.
 2. The circuit checks that its declared plan hash matches the hash stored for the binding's namespace.
 3. The Views engine updates its internal indexes and accumulators for the affected keys only.
-4. Changed rows are coalesced into at most one upsert or delete per `(collection, key)` and appended to each generation-addressed output stream with `headers: { txid: unit.key }`.
+4. Changed rows are coalesced into at most one upsert or delete per `(collection, key)` and appended to each generation-addressed output stream with `headers: { txid: unit.idempotencyKey }`.
 5. Operator state, plan metadata, output appends, and the input checkpoint commit together in the storage owner's transaction.
 
 If a unit produces no net row changes, nothing is appended to the output stream and the checkpoint still advances (unless a `frontier` option is configured to publish [frontier rows](/docs/views/routing-and-frontiers#publish-frontier-rows)).

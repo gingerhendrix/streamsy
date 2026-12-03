@@ -171,13 +171,13 @@ for (const [name, host] of [
             conflicted,
           );
           expect((yield* store.load(projection)).token).toBe("0");
-          expect((yield* Projection.read(projection)).state).toBe(10);
+          expect((yield* Projection.saved(projection)).state).toBe(10);
           expect(yield* records.read("handler")).toEqual(Option.none());
           expect(yield* sink.at(outputParams).head().pipe(Effect.flip)).toMatchObject(missing);
 
           yield* Projection.run(projection);
           expect((yield* store.load(projection)).token).toBe("1");
-          expect((yield* Projection.read(projection)).state).toBe(11);
+          expect((yield* Projection.saved(projection)).state).toBe(11);
           expect(yield* records.read("handler")).toEqual(Option.some("11"));
           expect((yield* sink.at(outputParams).collect()).items).toEqual([1]);
         }),
@@ -654,7 +654,7 @@ layer(sqlite, { buildPerTest: true })((it) => {
       }).singleton;
 
       expect(yield* Projection.run(projection).pipe(Effect.flip)).toMatchObject({
-        phase: "process",
+        phase: "handler",
         reason: { _tag: "UnsupportedComposition" },
       });
       expect((yield* store.load(projection)).token).toBe("0");
@@ -908,7 +908,7 @@ layer(sqlite, { buildPerTest: true })((it) => {
           _tag: "Failure",
           failure: { reason: { _tag: "TokenConflict" } },
         });
-        expect((yield* Projection.read(projection)).state).toBe(0);
+        expect((yield* Projection.saved(projection)).state).toBe(0);
         expect(
           Array.flatMap(
             yield* Stream.runCollect(sink.at(outputParams).read()),
@@ -916,7 +916,7 @@ layer(sqlite, { buildPerTest: true })((it) => {
           ),
         ).toEqual([]);
         yield* Projection.run(projection);
-        expect((yield* Projection.read(projection)).state).toBe(1);
+        expect((yield* Projection.saved(projection)).state).toBe(1);
         expect(
           Array.flatMap(
             yield* Stream.runCollect(sink.at(outputParams).read()),
@@ -981,10 +981,10 @@ baseIt.effect("SQL from the host rolls back with the checkpoint", () =>
         _tag: "Failure",
         failure: { phase: "checkpoint", reason: { _tag: "StorageFault" } },
       });
-      expect((yield* Projection.read(folded)).state).toBe(10);
+      expect((yield* Projection.saved(folded)).state).toBe(10);
       expect(yield* sql.unsafe("SELECT * FROM effects")).toEqual([{ value: 1 }]);
       yield* Projection.run(folded);
-      expect((yield* Projection.read(folded)).state).toBe(11);
+      expect((yield* Projection.saved(folded)).state).toBe(11);
       expect(yield* sql.unsafe("SELECT * FROM effects")).toEqual([{ value: 1 }, { value: 11 }]);
     }).pipe(Effect.provideContext(context));
   }),

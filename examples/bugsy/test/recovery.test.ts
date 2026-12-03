@@ -82,7 +82,7 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
         board: yield* Addresses.readOutput(Board, "live"),
         counts: yield* Addresses.readOutput(LabelCounts, "live"),
         transitions: yield* Addresses.readOutput(Transitions, "live"),
-        summary: yield* Projection.read(tracker.at({ workspaceId: "live" })).pipe(
+        summary: yield* Projection.saved(tracker.at({ workspaceId: "live" })).pipe(
           Effect.map(({ state }) => state),
         ),
       };

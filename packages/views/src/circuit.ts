@@ -176,7 +176,7 @@ type Common<
   readonly generation?: number;
   /** The param codecs. Omit them, or pass `{}`, for a circuit without params. */
   readonly params?: C;
-  readonly retry?: CircuitDeclaration<C, V, O, HE, HR>["retry"];
+  readonly bindingRetry?: CircuitDeclaration<C, V, O, HE, HR>["bindingRetry"];
   /**
    * Publish reflected input offsets as frontier rows. `true` appends them to each fixed State
    * output with a frontier collection; a frontier stream gets them as part of the unit.
@@ -672,7 +672,7 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
             throw new Error(`Missing output for view ${change.view}`);
           const { collection, route, routeBy } = target;
           const output = outputs[route];
-          const options = { headers: { txid: unit.key } };
+          const options = { headers: { txid: unit.idempotencyKey } };
           let key = String(change.key);
           let value = change.kind === "upsert" ? change.value : undefined;
           let address: Address;
@@ -734,7 +734,7 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
           const rows = unitFrontiers(addresses, unit, batch);
 
           if (rows.length > 0) {
-            const options = { headers: { txid: unit.key } };
+            const options = { headers: { txid: unit.idempotencyKey } };
 
             for (const [route, collection] of frontiers) {
               const address = outputs[route];
@@ -779,7 +779,7 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
             Effect.mapError(
               (cause) =>
                 new ProjectionFault({
-                  phase: "process",
+                  phase: "handler",
                   reason:
                     isStreamsFault(cause) || isPassThrough(cause)
                       ? cause

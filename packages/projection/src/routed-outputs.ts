@@ -28,13 +28,13 @@ export interface RoutedOutputBindings<R> {
 }
 
 const processFault = (reason: ProjectionFaultReason) =>
-  new ProjectionFault({ phase: "process", reason });
+  new ProjectionFault({ phase: "handler", reason });
 
 const rejected = (message: string) => processFault(new OutputRejected({ message }));
 
 export const requireRouteRecords = (
   store: CheckpointStoreApi | undefined,
-  phase: "process" | "checkpoint",
+  phase: "handler" | "checkpoint",
 ) =>
   store?.routes === undefined
     ? Effect.fail(
@@ -147,7 +147,7 @@ export const routedHandle = <R>(
           if (opened !== undefined)
             return yield* rejected(`Routed outputs ${opened} and ${name} both name ${address.id}`);
 
-          const records = yield* requireRouteRecords(unit.store, "process");
+          const records = yield* requireRouteRecords(unit.store, "handler");
 
           if ((yield* records.state(key, name, address.id)) !== "live") {
             for (const [other, definition] of routed) {

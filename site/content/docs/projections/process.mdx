@@ -15,10 +15,10 @@ description: Update application SQL tables in the checkpoint transaction, schedu
 
 Destructure only what you use (or omit `context` completely). To process entries one by one in declaration and stream order, wrap an entry handler in `Projection.each`, which stops at the first failure.
 
-| Write path                                                           | Use case                                     | Guarantee                                        |
-| -------------------------------------------------------------------- | -------------------------------------------- | ------------------------------------------------ |
-| [`transaction: true`](/docs/projections/commits#transaction)         | SQL rows and streams on the checkpoint owner | Rows, outputs, and checkpoint commit together    |
-| [Omitted](/docs/projections/commits#at-least-once-process) (default) | Calls to external systems                    | Handler may repeat on crash with same `unit.key` |
+| Write path                                                           | Use case                                     | Guarantee                                                   |
+| -------------------------------------------------------------------- | -------------------------------------------- | ----------------------------------------------------------- |
+| [`transaction: true`](/docs/projections/commits#transaction)         | SQL rows and streams on the checkpoint owner | Rows, outputs, and checkpoint commit together               |
+| [Omitted](/docs/projections/commits#at-least-once-process) (default) | Calls to external systems                    | Handler may repeat on crash with same `unit.idempotencyKey` |
 
 ## SQL tables
 
@@ -117,13 +117,13 @@ Every declared output must live on the same `StorageOwner` (foreign outputs die 
 
 Declare `prepare(batch, unit, context)` alongside `transaction: true` when you need slow reads from another service before opening the SQL transaction. `prepare` receives `{ outputs }` as its third argument, and its result arrives in `process` as `context.prepared`.
 
-If `prepare` fails, the transaction never opens. Because `prepare` runs outside the transaction and retries may read a longer range with a new `unit.key`, keep `prepare` read-only and free of non-idempotent side effects ([Prepare semantics](/docs/projections/commits#prepare)).
+If `prepare` fails, the transaction never opens. Because `prepare` runs outside the transaction and retries may read a longer range with a new `unit.idempotencyKey`, keep `prepare` read-only and free of non-idempotent side effects ([Prepare semantics](/docs/projections/commits#prepare)).
 
 ## Timers
 
 Return `Projection.wakeAt(time)` from a `process` handler to replace the binding's single recorded timer, or return nothing to clear it. `time` accepts epoch milliseconds or an Effect `DateTime` and must convert to a non-negative safe integer.
 
-`wakeAt` never throws. If the handler returns a negative, fractional, unsafe, or non-finite time, the unit fails in phase `process` with a `ProjectionFault` whose reason is `InvalidWakeTime` (carrying `wakeAt`), before anything is written. Because `InvalidWakeTime` is not retryable, an attached runner stops the binding.
+`wakeAt` never throws. If the handler returns a negative, fractional, unsafe, or non-finite time, the unit fails in phase `handler` with a `ProjectionFault` whose reason is `InvalidWakeTime` (carrying `wakeAt`), before anything is written. Because `InvalidWakeTime` is not retryable, an attached runner stops the binding.
 
 In Streamsy, a wake always means a host running code at a deadline. On Cloudflare Durable Objects, the deadline arms the object's alarm through [`Wakeup`](/docs/servers/cloudflare/alarms). Timers work on `Projection.process` with or without `transaction: true`.
 
@@ -160,7 +160,7 @@ When a deadline arrives, the runner invokes `process` with `unit.due` set to `Op
 
 Omit `transaction` on `Projection.process` when calling external APIs ([At-least-once process](/docs/projections/commits#at-least-once-process)). Because the default write path requires only `CheckpointStore`, it works on any storage host, including memory.
 
-Pass `unit.key` to the destination as an idempotency key so retries after a crash do not repeat the effect. Combine it with a declaration `retry` budget and `Projection.wakeAt` for deferred retries as shown in the [Effects guide](/docs/projections/effects).
+Pass `unit.idempotencyKey` to the destination as an idempotency key so retries after a crash do not repeat the effect. Combine it with a declaration `bindingRetry` budget and `Projection.wakeAt` for deferred retries as shown in the [Effects guide](/docs/projections/effects).
 
 ## Next steps
 

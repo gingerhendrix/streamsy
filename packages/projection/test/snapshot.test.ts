@@ -59,7 +59,7 @@ for (const [name, host] of hosts) {
   layer(host)((it) => {
     it.effect(`${name}: read before the first unit gives the initial state and start offsets`, () =>
       Effect.gen(function* () {
-        expect(yield* Projection.read(totals)).toEqual({
+        expect(yield* Projection.saved(totals)).toEqual({
           state: { sum: 0, count: 0 },
           offsets: { input: ZERO_OFFSET, words: ZERO_OFFSET },
         });
@@ -83,7 +83,7 @@ for (const [name, host] of hosts) {
           const store = yield* CheckpointStore;
           let loads = 0;
 
-          const snapshot = yield* Projection.read(totals).pipe(
+          const snapshot = yield* Projection.saved(totals).pipe(
             Effect.provideService(CheckpointStore, {
               ...store,
               load: (key) =>
@@ -138,7 +138,7 @@ for (const [name, host] of hosts) {
           }),
         }).singleton;
 
-        expect((yield* counted(Projection.pass(manual))).status).toBe("progress");
+        expect((yield* counted(Projection.pass(manual))).status).toBe("committed");
         expect((yield* counted(Projection.pass(manual))).status).toBe("caught-up");
         const byPass = loads;
         loads = 0;
@@ -152,7 +152,7 @@ for (const [name, host] of hosts) {
         expect(loads).toBe(byPass);
         expect(progress.state).toEqual({ sum: 5, count: 3 });
         const { state, offsets } = progress;
-        expect({ state, offsets }).toEqual(yield* Projection.read(totals));
+        expect({ state, offsets }).toEqual(yield* Projection.saved(totals));
         // A run that finds no input gives the stored state of its only pass.
         loads = 0;
         const idle = yield* counted(Projection.run(totals));
@@ -188,11 +188,11 @@ for (const [name, host] of hosts) {
           }).at({ start: 10 });
 
           yield* seed;
-          expect((yield* Projection.read(counter)).state).toBe(10);
+          expect((yield* Projection.saved(counter)).state).toBe(10);
           const first = yield* Projection.run(counter);
           yield* Streams.append(input, [7]);
           yield* Projection.run(counter);
-          const snapshot = yield* Projection.read(counter);
+          const snapshot = yield* Projection.saved(counter);
           expect(seen).toEqual([10, 12]);
           expect(snapshot.state).toBe(13);
           expect(snapshot.offsets.input).not.toBe(first.offsets.input);
@@ -215,7 +215,7 @@ for (const [name, host] of hosts) {
           }).singleton;
 
           const progress = yield* Projection.run(stateless);
-          expect(yield* Projection.read(stateless)).toEqual({
+          expect(yield* Projection.saved(stateless)).toEqual({
             state: undefined,
             offsets: progress.offsets,
           });
@@ -234,12 +234,12 @@ layer(BunServices.layer)((it) => {
       const reader = yield* Layer.build(sqlite(filename));
       const writer = yield* Layer.build(sqlite(filename));
       yield* seed.pipe(Effect.andThen(Projection.run(totals)), Effect.provideContext(reader));
-      const first = yield* Projection.read(totals).pipe(Effect.provideContext(reader));
+      const first = yield* Projection.saved(totals).pipe(Effect.provideContext(reader));
       yield* Streams.append(words, ["b", "c"]).pipe(
         Effect.andThen(Projection.run(totals)),
         Effect.provideContext(writer),
       );
-      const second = yield* Projection.read(totals).pipe(Effect.provideContext(reader));
+      const second = yield* Projection.saved(totals).pipe(Effect.provideContext(reader));
       expect(first.state).toEqual({ sum: 5, count: 3 });
       expect(second.state).toEqual({ sum: 5, count: 5 });
       expect(second.offsets.input).toBe(first.offsets.input);

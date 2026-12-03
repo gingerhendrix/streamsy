@@ -86,7 +86,7 @@ test("unchanged polls append nothing; a fresh poller deletes a downtime departur
       lastDeletes: 1,
     });
     await h.runtime.runPromise(Projection.run(newestRows));
-    expect((await h.runtime.runPromise(Projection.read(newestRows))).state).toEqual({ "102": b });
+    expect((await h.runtime.runPromise(Projection.saved(newestRows))).state).toEqual({ "102": b });
   } finally {
     await h.close();
   }
@@ -177,7 +177,7 @@ for (const exhaust of [false, true]) {
           ]);
           expect(events[1]?.headers.offset).toBe(expectedOffsets[1]);
           await h.runtime.runPromise(Projection.run(newestRows));
-          expect((await h.runtime.runPromise(Projection.read(newestRows))).state).toEqual({
+          expect((await h.runtime.runPromise(Projection.saved(newestRows))).state).toEqual({
             "101": a,
           });
         }

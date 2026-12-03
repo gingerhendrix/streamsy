@@ -106,7 +106,7 @@ const isEffect = <A, E, R>(step: Step<A, E, R>): step is Effect.Effect<A, E, R> 
   Effect.isEffect(step);
 
 const processFault = (reason: ProjectionFaultReason) =>
-  new ProjectionFault({ phase: "process", reason });
+  new ProjectionFault({ phase: "handler", reason });
 
 const writeFault = (id: string) => (cause: StreamsFault | CreateError | AppendError) =>
   processFault(outputReason(`Cannot write output ${id}`, cause));

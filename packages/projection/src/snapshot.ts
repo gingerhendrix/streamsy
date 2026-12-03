@@ -27,7 +27,7 @@ export const offsetsOf = <Inputs extends InputMap>(record: {
 
 export type StateValue<S> = [S] extends [never] ? undefined : S;
 
-/** Internal: what `read` needs from a bound projection. */
+/** Internal: what `saved` needs from a bound projection. */
 export type Readable<Inputs extends InputMap, S, Q> = Identity & {
   readonly inputs: Inputs;
   readonly state?: BoundState<S>;
@@ -60,11 +60,14 @@ export const stateOf = Effect.fnUntraced(function* <S = never>(
 });
 
 /**
- * Reads the state and offsets from one checkpoint record, so the state
- * always matches the offsets. Before the first unit, the state is the declared initial
- * value and every offset is the start of its input.
+ * Returns the last saved checkpoint: the state and offsets from one checkpoint record,
+ * so the state always matches the offsets. It does not read the inputs.
+ *
+ * Before the first run, the state is the declared initial value and every offset is the
+ * start of its input. The result does not move until a runner commits a unit. Use
+ * `Projection.current` to fold the inputs' tail now.
  */
-export const read = Effect.fn("Projection.read")(function* <
+export const saved = Effect.fn("Projection.saved")(function* <
   Inputs extends InputMap,
   S = never,
   Q = never,

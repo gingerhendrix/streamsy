@@ -217,7 +217,7 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
               yield* phase;
               yield* Projection.run(tracker.at({ workspaceId: "live" }));
 
-              const next = yield* Projection.read(tracker.at({ workspaceId: "live" })).pipe(
+              const next = yield* Projection.saved(tracker.at({ workspaceId: "live" })).pipe(
                 Effect.map(({ state }) => state),
               );
 

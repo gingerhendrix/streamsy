@@ -42,7 +42,7 @@ const snapshotDiscovery = Effect.fn("Yjs.snapshotDiscovery")(function* (url: URL
   yield* requireDocument(id);
 
   // A pending snapshot is not in the fold state yet, so discovery returns the previous one.
-  const { state } = yield* Projection.read(compaction.at({ document: id }));
+  const { state } = yield* Projection.saved(compaction.at({ document: id }));
 
   url.searchParams.set("offset", state.snapshot ? `${state.snapshot}_snapshot` : "-1");
 
@@ -104,7 +104,7 @@ const appendUpdate = Effect.fn("Yjs.appendUpdate")(function* (
   id: string,
 ) {
   // The fold's byte count lags the log by the updates the alarm has not folded yet.
-  const { state } = yield* Projection.read(compaction.at({ document: id }));
+  const { state } = yield* Projection.saved(compaction.at({ document: id }));
 
   if (state.bytes > maxDocumentBytes) return yield* documentFull();
 
@@ -122,7 +122,7 @@ const removeDocument = Effect.fn("Yjs.removeDocument")(function* (document: stri
     .at({ document })
     .remove()
     .pipe(Effect.catchTag("StreamNotFound", () => Effect.fail(missingDocument())));
-  const { state } = yield* Projection.read(compaction.at({ document }));
+  const { state } = yield* Projection.saved(compaction.at({ document }));
 
   if (state.snapshot !== undefined)
     yield* snapshots

@@ -107,7 +107,7 @@ export type Attachable<B, HE = never, HR = never, Params = DecodedParams> = Matc
   RetryOptions<HE, HR>;
 
 interface RetryOptions<HE, HR> {
-  readonly retry?:
+  readonly bindingRetry?:
     | {
         readonly schedule?: Schedule.Schedule<unknown>;
         readonly maxAttempts?: number;
@@ -707,17 +707,17 @@ export const runnerOf = <I extends InputMap, E, R, Q, Result, OR, HE, HR, BE, BR
           const failed = runnerFailure(exit.cause, yield* Clock.currentTimeMillis);
 
           const budgetEnded =
-            attempts >= (declaration.retry?.maxAttempts ?? Number.POSITIVE_INFINITY);
+            attempts >= (declaration.bindingRetry?.maxAttempts ?? Number.POSITIVE_INFINITY);
 
           const delay =
             !failed.isRetryable || budgetEnded
               ? Option.none<number>()
-              : yield* bindingDelay(declaration.retry?.schedule, attempts);
+              : yield* bindingDelay(declaration.bindingRetry?.schedule, attempts);
 
           const exhausted = failed.isRetryable && Option.isNone(delay);
 
-          if (exhausted && declaration.retry?.onExhausted !== undefined) {
-            const hook = declaration.retry.onExhausted;
+          if (exhausted && declaration.bindingRetry?.onExhausted !== undefined) {
+            const hook = declaration.bindingRetry.onExhausted;
             const failedUnit = unit;
 
             if (failedUnit === undefined)
@@ -892,8 +892,11 @@ export const runnerOf = <I extends InputMap, E, R, Q, Result, OR, HE, HR, BE, BR
                     Option.flatMap(row.failure, (failed) => knownMarkReason(failed.reason)),
                     nonRetryableHandlerReason,
                   ) &&
-                  (row.attempts >= (declaration.retry?.maxAttempts ?? Number.POSITIVE_INFINITY) ||
-                    Option.isNone(yield* bindingDelay(declaration.retry?.schedule, row.attempts))),
+                  (row.attempts >=
+                    (declaration.bindingRetry?.maxAttempts ?? Number.POSITIVE_INFINITY) ||
+                    Option.isNone(
+                      yield* bindingDelay(declaration.bindingRetry?.schedule, row.attempts),
+                    )),
                 failure: Option.map(row.failure, (stored) => ({
                   ...stored,
                   reason: knownMarkReason(stored.reason),

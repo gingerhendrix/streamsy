@@ -30,7 +30,7 @@ export const entryOffsets = Effect.gen(function* () {
         slices.push(batch.input);
         skippedOffsets.push(batch.idle.offsets);
         entries.push(...Projection.items(batch));
-        keys.push(unit.key);
+        keys.push(unit.idempotencyKey);
 
         if (fail) return yield* Effect.fail("crash after pin");
 

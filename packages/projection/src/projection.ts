@@ -36,7 +36,7 @@ export const each =
 
 export { current } from "./current.ts";
 
-export { read } from "./snapshot.ts";
+export { saved } from "./snapshot.ts";
 
 export { bindings } from "./bindings.ts";
 

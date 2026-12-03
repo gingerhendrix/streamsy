@@ -322,7 +322,7 @@ layer(host())((it) => {
         yield* stream.at({ workspace, rev: 2 }).remove();
         yield* (yield* Ops).at({ workspace }).append([add("t3", "a", 1)]);
         expect(yield* Projection.run(counts(2)).pipe(Effect.flip)).toMatchObject({
-          phase: "process",
+          phase: "handler",
           reason: { _tag: "OutputRejected" },
         });
         expect(yield* stream.at({ workspace, rev: 2 }).head().pipe(Effect.flip)).toMatchObject({

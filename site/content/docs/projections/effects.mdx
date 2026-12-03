@@ -3,13 +3,13 @@ title: Effects
 description: Run durable external side effects with pinned at-least-once units, per-binding retry budgets, and checkpointed timers.
 ---
 
-In Streamsy, a durable external effect is a `Projection.process` without `transaction: true`, combined with a declaration `retry` budget and checkpointed timers via `Projection.wakeAt`.
+In Streamsy, a durable external effect is a `Projection.process` without `transaction: true`, combined with a declaration `bindingRetry` budget and checkpointed timers via `Projection.wakeAt`.
 
-Without `transaction: true`, `Projection.process` is at least once. It pins each unit's input ranges and recorded due time before invoking the handler. If the handler or checkpoint save fails, the next pass replays the same ranges with the same `unit.key`. Pass `unit.key` to the external destination as its idempotency key so the destination drops duplicate deliveries, because checkpoints alone cannot prevent a repeated external call after a crash.
+Without `transaction: true`, `Projection.process` is at least once. It pins each unit's input ranges and recorded due time before invoking the handler. If the handler or checkpoint save fails, the next pass replays the same ranges with the same `unit.idempotencyKey`. Pass `unit.idempotencyKey` to the external destination as its idempotency key so the destination drops duplicate deliveries, because checkpoints alone cannot prevent a repeated external call after a crash.
 
 ## Snooze and wake
 
-This projection tracks the latest snooze or cancellation per entity, schedules a wake when `until` is in the future, and calls an application `Delivery` service once due. Both `Delivery.wake` and `Delivery.failed` must deduplicate by `unit.key`. Provide `Delivery` alongside storage and checkpoint Layers when attaching the projection.
+This projection tracks the latest snooze or cancellation per entity, schedules a wake when `until` is in the future, and calls an application `Delivery` service once due. Both `Delivery.wake` and `Delivery.failed` must deduplicate by `unit.idempotencyKey`. Provide `Delivery` alongside storage and checkpoint Layers when attaching the projection.
 
 ```ts
 import { Clock, Context, Effect, Schedule, Schema } from "effect";
@@ -33,11 +33,11 @@ export const snoozeWake = Projection.process({
   id: "snooze-wake",
   params: { id: Schema.String },
   inputs: { snoozes: Snoozes },
-  retry: {
+  bindingRetry: {
     schedule: Schedule.exponential("1 second"),
     maxAttempts: 8,
     onExhausted: (unit, failure) =>
-      Effect.flatMap(Delivery, (delivery) => delivery.failed(unit.key, failure)),
+      Effect.flatMap(Delivery, (delivery) => delivery.failed(unit.idempotencyKey, failure)),
   },
   process: (_batch, unit) =>
     Effect.gen(function* () {
@@ -47,7 +47,7 @@ export const snoozeWake = Projection.process({
       if (current.until > (yield* Clock.currentTimeMillis)) {
         return Projection.wakeAt(current.until);
       }
-      yield* (yield* Delivery).wake(unit.key, current.token);
+      yield* (yield* Delivery).wake(unit.idempotencyKey, current.token);
       yield* snoozes.at(unit.params).append([{ token: current.token, until: null }]);
     }),
 });
@@ -59,13 +59,13 @@ A due unit supplies the recorded deadline in `unit.due`, even when the host wake
 
 ## Retry budget
 
-Attach a `retry` policy on the declaration so both `Projection.attach` and `ProjectionWakeup.attach` enforce it per binding ([Binding retry](/docs/reference/projection/runners#binding-retry)):
+Attach a `bindingRetry` policy on the declaration so both `Projection.attach` and `ProjectionWakeup.attach` enforce it per binding ([Binding retry](/docs/reference/projection/runners#binding-retry)):
 
-- **Defaults and schedules:** Without `retry`, failed bindings double backoff from 1 s to 1 hour without an attempt limit. Custom schedules must depend only on step count rather than input or wall-clock time. A finite schedule or `maxAttempts` exhausts and stops the binding. New input during backoff preserves the deadline and attempt count, while a successful run resets both.
-- **Exhaustion hook (`onExhausted`):** Runs at least once outside the handler transaction before the binding stops. Deduplicate its side effects with `unit.key`. Failures before a unit forms count toward the budget without invoking `onExhausted`, non-retryable faults stop without invoking it, and errors thrown by the hook are logged while the binding still stops.
+- **Defaults and schedules:** Without `bindingRetry`, failed bindings double backoff from 1 s to 1 hour without an attempt limit. Custom schedules must depend only on step count rather than input or wall-clock time. A finite schedule or `maxAttempts` exhausts and stops the binding. New input during backoff preserves the deadline and attempt count, while a successful run resets both.
+- **Exhaustion hook (`onExhausted`):** Runs at least once outside the handler transaction before the binding stops. Deduplicate its side effects with `unit.idempotencyKey`. Failures before a unit forms count toward the budget without invoking `onExhausted`. Non-retryable faults and handler errors stopped by `NonRetryable` or `isRetryable: false` stop without invoking it, and errors thrown by the hook are logged while the binding still stops.
 - **Recovery:** Exhaustion keeps the failed unit pending rather than skipping it. Inspect failures with `registry.failed` and resume with `registry.retry` ([Observe and control attached runners](/docs/projections/registry)).
 
-The attach option `passRetry` independently paces runner-level mark, cursor, or trigger failures. Inside `process`, `context.attempt` starts at `1` and increments across attached retries (direct `run` and `follow` always pass `1` and ignore the declaration's binding `retry`).
+The attach option `passRetry` independently paces runner-level mark, cursor, or trigger failures. Inside `process`, `context.attempt` starts at `1` and increments across attached retries (direct `run` and `follow` always pass `1` and ignore the declaration's `bindingRetry`).
 
 ## Appending to your own input
 

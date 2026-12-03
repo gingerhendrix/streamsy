@@ -222,7 +222,7 @@ export const OutputRoutes = Layer.mergeAll(
   Http.get(
     "/summary/:seat",
     Effect.flatMap(Http.params(Board), (p) =>
-      Http.value(Summary, Projection.read(tracker.at(p)).pipe(Effect.map(({ state }) => state))),
+      Http.value(Summary, Projection.saved(tracker.at(p)).pipe(Effect.map(({ state }) => state))),
     ),
   ),
 );

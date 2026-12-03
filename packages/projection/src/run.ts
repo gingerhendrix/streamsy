@@ -38,9 +38,9 @@ import { unitOf, type Unit } from "./unit.ts";
 import { boundOutputs } from "./outputs.ts";
 import { GenerationOutputs } from "./per-generation.ts";
 
-/** The result of one `pass`: one committed unit (`progress`), or no input or wake to commit. */
+/** The result of one `pass`: one committed unit (`committed`), or no input or wake to commit. */
 export interface PassResult<Inputs extends InputMap = InputMap> {
-  readonly status: "progress" | "caught-up" | "source-closed";
+  readonly status: "committed" | "caught-up" | "source-closed";
   readonly units: number;
   readonly items: number;
   readonly offsets: Offsets<Inputs>;
@@ -333,7 +333,7 @@ const step = Effect.fn("Projection.pass")(function* <
   if (gone) yield* forget(projection);
 
   return {
-    status: gone ? "source-closed" : "progress",
+    status: gone ? "source-closed" : "committed",
     units: 1,
     items: count,
     offsets: offsetsOf<Inputs>(next),
@@ -385,7 +385,7 @@ export const catchUp = Effect.fnUntraced(function* <
     encoded = result.encoded;
     wakeAt = result.wakeAt;
 
-    if (result.status !== "progress")
+    if (result.status !== "committed")
       return { status: result.status, units, items, offsets, encoded, wakeAt };
   } while (units < cap);
 

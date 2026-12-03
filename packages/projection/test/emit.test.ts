@@ -120,7 +120,7 @@ for (const [name, host] of hosts) {
 
         if (result._tag === "Failure")
           expect(result.failure).toMatchObject({
-            phase: "process",
+            phase: "handler",
             reason: { _tag: "OutputRejected" },
             message: "Cannot reproduce pinned unit: output b has items that were not pinned",
           });
@@ -135,7 +135,7 @@ for (const [name, host] of hosts) {
         yield* Streams.create(numbers);
         yield* Streams.append(numbers, [1, 2, 3]);
         yield* Projection.run(tracker);
-        expect((yield* Projection.read(tracker)).state).toBe(6);
+        expect((yield* Projection.saved(tracker)).state).toBe(6);
         expect(
           yield* readAll(FamilyFixture.json("transitions", { schema: Schema.Finite })),
         ).toEqual([6]);
@@ -259,7 +259,7 @@ for (const [name, host] of hosts) {
         expect(states).toEqual([0, 0, 1]);
         expect(yield* readAll(a)).toEqual([1, 3]);
         expect(yield* readAll(b)).toEqual([1, 3]);
-        expect((yield* Projection.read(projection)).state).toBe(3);
+        expect((yield* Projection.saved(projection)).state).toBe(3);
         // Fail another unit after state exists: its pin must retain that prior value.
         yield* Streams.append(input, [4]);
         yield* Projection.run(projection).pipe(
@@ -278,12 +278,12 @@ for (const [name, host] of hosts) {
           }),
           Effect.result,
         );
-        expect((yield* Projection.read(projection)).state).toBe(3);
+        expect((yield* Projection.saved(projection)).state).toBe(3);
         yield* Projection.run(projection);
         expect(states).toEqual([0, 0, 1, 3, 3]);
         expect(yield* readAll(a)).toEqual([1, 3, 7]);
         expect(yield* readAll(b)).toEqual([1, 3, 7]);
-        expect((yield* Projection.read(projection)).state).toBe(7);
+        expect((yield* Projection.saved(projection)).state).toBe(7);
       }).pipe(Effect.provide(FamilyFixture.withFamilies(host))),
     ));
 
@@ -335,7 +335,7 @@ for (const [name, host] of hosts) {
           ),
         ).toEqual(Option.none());
         yield* Projection.run(projection);
-        expect((yield* Projection.read(projection)).state).toBe(1);
+        expect((yield* Projection.saved(projection)).state).toBe(1);
       }).pipe(Effect.provide(FamilyFixture.withFamilies(host))),
     ));
 }

@@ -87,7 +87,7 @@ test("declared rows, stream and state share one memory app and their declared co
       Effect.flatMap(Http.params(board), (p) =>
         Http.value(
           Schema.Struct({ total: Schema.FiniteFromString }),
-          Projection.read(tracker.at(p)).pipe(Effect.map(({ state }) => state)),
+          Projection.saved(tracker.at(p)).pipe(Effect.map(({ state }) => state)),
         ),
       ),
     ),
@@ -183,7 +183,7 @@ test("declared rows, stream and state share one memory app and their declared co
     const initial = await web.handler(new Request("http://host/summary/99"));
     expect(initial.status).toBe(200);
     expect(await initial.json()).toEqual({ total: "0" });
-    expect((await runtime.runPromise(Projection.read(tracker.at({ seat: 99 })))).state).toEqual({
+    expect((await runtime.runPromise(Projection.saved(tracker.at({ seat: 99 })))).state).toEqual({
       total: 0,
     });
   } finally {
@@ -217,7 +217,7 @@ const typeChecks = () => {
   void Http.value(
     // @ts-expect-error Date is not a JSON encoded value; rejected before requests
     Schema.Struct({ date: Schema.Date }),
-    Projection.read(date.singleton).pipe(Effect.map(({ state }) => state)),
+    Projection.saved(date.singleton).pipe(Effect.map(({ state }) => state)),
   );
 
   const missingState = HttpRouter.toWebHandler(
@@ -226,7 +226,7 @@ const typeChecks = () => {
       Effect.flatMap(Http.params(board), (p) =>
         Http.value(
           Schema.Struct({ total: Schema.FiniteFromString }),
-          Projection.read(tracker.at(p)).pipe(Effect.map(({ state }) => state)),
+          Projection.saved(tracker.at(p)).pipe(Effect.map(({ state }) => state)),
         ),
       ),
     ),
@@ -272,7 +272,7 @@ const typeChecks = () => {
   void Http.read(transitions.at({ seat: 42 }));
   void Http.value(
     Schema.Struct({ total: Schema.FiniteFromString }),
-    Projection.read(fixed.singleton).pipe(Effect.map(({ state }) => state)),
+    Projection.saved(fixed.singleton).pipe(Effect.map(({ state }) => state)),
   );
 };
 

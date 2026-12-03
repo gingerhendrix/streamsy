@@ -264,7 +264,7 @@ const getTodo = Effect.gen(function* () {
 /** The saved checkpoint alone. `Projection.attach` moves it forward after each append. */
 const getCheckpoint = Effect.gen(function* () {
   const { listId } = yield* HttpRouter.schemaPathParams(ListParams);
-  const { state, offsets } = yield* Projection.read(todoList.at({ listId }));
+  const { state, offsets } = yield* Projection.saved(todoList.at({ listId }));
 
   return json({ offset: offsets.events, todos: state.todos.length });
 }).pipe(Effect.catchTags({ SchemaError: badRequest }));

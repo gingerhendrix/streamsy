@@ -57,7 +57,7 @@ const appliedOffset = (store: Store, id: string) =>
 
 const sqlFault = (id: string) => (cause: SqlError.SqlError) =>
   new ProjectionFault({
-    phase: "process",
+    phase: "handler",
     reason: storageFault(`stateTable.update ${id}`)(cause),
   });
 
@@ -110,7 +110,7 @@ const apply = Effect.fn("StateTable.apply")(
             onSome: (reason) =>
               Effect.fail(
                 new ProjectionFault({
-                  phase: "process",
+                  phase: "handler",
                   reason: new InvalidRecord({
                     message: `A stored message of ${id} has a row that the table cannot store. ${reason}`,
                   }),
@@ -133,7 +133,7 @@ const apply = Effect.fn("StateTable.apply")(
       "SchemaError",
       (cause) =>
         new ProjectionFault({
-          phase: "process",
+          phase: "handler",
           reason: new InvalidRecord({
             message: `A stored message of ${id} is not a State message`,
             cause,
@@ -617,7 +617,7 @@ interface Known {
 }
 
 const unitFault = (reason: ProjectionFaultReason) =>
-  new ProjectionFault({ phase: "process", reason });
+  new ProjectionFault({ phase: "handler", reason });
 
 /** The unit's map key for one row. */
 const rowId = (collection: string, key: string) => `${collection}\u0000${key}`;

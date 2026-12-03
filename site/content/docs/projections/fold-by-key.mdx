@@ -125,7 +125,7 @@ Any failure rolls back all writes so retries never double-count records. The uni
 | -------------------------------------------------------------------- | ------------------------------------------------- |
 | Folded row's key field differs from `key`                            | `FoldByKeyError` (handler error naming both keys) |
 | `fold` Effect fails                                                  | That error, unchanged                             |
-| `sync`, table reads, or output writes fail (including DB key limits) | `ProjectionFault` (phase `read` or `process`)     |
+| `sync`, table reads, or output writes fail (including DB key limits) | `ProjectionFault` (phase `read` or `handler`)     |
 | `records`, `key`, or `fold` throws, or `fold` dies                   | Defect                                            |
 
 Because `FoldByKeyError` is a handler error rather than a `ProjectionFault`, `Projection.run` and `Projection.follow` fail with it, while attached runners isolate only that binding into backoff until you fix the fold ([Durability and backoff](/docs/projections/attach#durability-and-backoff)). For exact `ProjectionFault` reasons, read [`FoldByKey.Handler`](/docs/reference/projection/state-table#foldbykeyhandler).
