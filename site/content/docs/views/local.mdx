@@ -90,8 +90,8 @@ export const openBoth = Effect.gen(function* () {
 Run the calls on the fiber that opened the transaction. A call from a forked fiber, or inside the transaction of another host, is a defect.
 
 - **Draft deltas vs committed `rows()`:** `open` returns initial changes on `circuit.seeded`, and `apply` returns the keyed changes produced by that call (an identical upsert produces no change). `circuit.rows()` returns the committed rows of every named view in encoded row-key order without re-sorting on read. Inside an open transaction draft, `rows()` continues to reflect the previously committed state. Views untouched by a commit return the exact same immutable array reference.
-- **Fault isolation:** Invalid row data fails with `ViewDataFault`; operator errors fail with `ViewFault`. If you catch an individual circuit call's failure inside `host.transaction`, that failed call's draft writes roll back while other circuit writes in the same transaction can still commit.
-- **Closing:** A committed `circuit.close` releases the circuit's operator state and rows (idempotent); subsequent `apply` calls fail with `ViewFault`. Closing the `View.localHost` scope releases all its circuits; calls against a closed host fail with `ViewFault`.
+- **Fault isolation:** A row that fails in a view, including a `View.fn` that throws, fails the call with `ViewDataFault`; its `reason` says why. A defect in a call stays a defect. If you catch an individual circuit call's failure inside `host.transaction`, that failed call's draft writes roll back while other circuit writes in the same transaction can still commit.
+- **Closing:** A committed `circuit.close` releases the circuit's operator state and rows (idempotent); subsequent `apply` calls fail with `ViewClosed`. Closing the `View.localHost` scope releases all its circuits; calls against a closed host fail with `ViewClosed`.
 
 ## Next steps
 

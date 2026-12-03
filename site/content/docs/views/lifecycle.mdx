@@ -13,7 +13,7 @@ Each binding's operator state lives in a namespace identified by its circuit `id
 
 On every subsequent unit in that namespace, the circuit verifies that the declared plan hash matches the stored hash:
 
-- **Mismatch stops safely:** If the hashes differ, the unit fails before committing with a non-retryable `PlanChanged` (`_tag: "ViewPlanChanged"`). Operator state, output streams, and checkpoints stay untouched, and attached runners stop only the affected binding.
+- **Mismatch stops safely:** If the hashes differ, the unit fails before committing with a non-retryable `ViewPlanChanged`, which names the circuit `id`, `generation` and `params`. Operator state, output streams, and checkpoints stay untouched, and attached runners stop only the affected binding.
 - **What keeps the hash stable:** Reordering view keys or object properties, or changing `maxAffectedKeys`, preserves the plan hash.
 - **What requires a new generation:** Any change to operators, expressions, `View.fn` version, or parameter names changes the hash. Collection codec changes are _not_ part of the plan hash—raise `generation` manually whenever a codec changes.
 

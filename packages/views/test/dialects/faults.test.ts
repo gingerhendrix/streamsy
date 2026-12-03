@@ -68,7 +68,7 @@ for (const fixture of serverFixtures) {
           expect(fault).toBeInstanceOf(ViewDataFault);
           expect(fault).toMatchObject({
             key: kind === "snapshot mark" ? lone : encodeRowKey(lone),
-            reason: expect.stringContaining("lone surrogate"),
+            reason: { _tag: "InvalidKey", message: expect.stringContaining("lone surrogate") },
             [NonRetryable]: true,
           });
           expect(yield* Projection.saved(binding)).toEqual(before);
@@ -102,9 +102,10 @@ for (const fixture of serverFixtures) {
         expect(failure).toMatchObject({
           _tag: "ViewDataFault",
           view: "*",
-          node: id,
+          operator: id,
           key: id,
-          message: `*/${id}: Views identifier for ${canonicalJson(id)} exceeds 255 UTF-8 bytes`,
+          reason: { _tag: "InvalidKey" },
+          message: `* ${id} at key ${canonicalJson(id)}: Views identifier for ${canonicalJson(id)} exceeds 255 UTF-8 bytes`,
           [NonRetryable]: true,
         });
         expect(prepared).toBe(false);
@@ -133,7 +134,7 @@ for (const fixture of serverFixtures) {
         expect(fault).toBeInstanceOf(ViewDataFault);
         expect(fault).toMatchObject({
           key: canonicalJson([WideSource.key, "row"]),
-          reason: expect.stringContaining("255 UTF-8 bytes"),
+          reason: { _tag: "InvalidKey", message: expect.stringContaining("255 UTF-8 bytes") },
           [NonRetryable]: true,
         });
         expect(yield* Projection.saved(binding)).toEqual(before);

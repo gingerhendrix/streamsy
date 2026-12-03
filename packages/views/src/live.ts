@@ -2,7 +2,12 @@ import { type DurableState, MemoryStorage, StorageOwner, Streamsy } from "@strea
 import { memoryEnlist } from "./memory/enlist.ts";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import { bindDeclaration, type Bindable } from "@streamsy/core/internal";
-import { type InputOffset, Projection, ProjectionRetry } from "@streamsy/projection";
+import {
+  type InputOffset,
+  Projection,
+  ProjectionRetry,
+  type ProjectionFault,
+} from "@streamsy/projection";
 import {
   Array,
   Cause,
@@ -16,11 +21,13 @@ import {
   type Scope,
   Stream,
 } from "effect";
-import { namespaceOf, type CircuitError, type InputOf } from "./circuit.ts";
+import { namespaceOf, type InputOf } from "./circuit.ts";
+import type { ViewDataFault } from "./sql/data-fault.ts";
 import { circuitErrors, normalizeUnit } from "./circuit-engine.ts";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- Each scoped reader owns these private output relations.
 import { emptyInputs, makeLiveOutputs } from "./live-output.ts";
 import { compilePlan } from "./relation.ts";
+import { declarationMistake } from "./check.ts";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- makeEngine compiles an inert plan.
 import { makeEngine } from "./sql/engine.ts";
 import { ownerMemoryBackend } from "./owner-backend.ts";
@@ -46,10 +53,13 @@ type LiveInput<V extends Views> = InputCore &
     Streamsy.Address<DurableState.CollectionsEvent<Input["collections"]>, InputServices<V>>
   >;
 
+/** A live view stores no plan hash, so it never fails with `ViewPlanChanged`. */
+export type LiveError = ViewDataFault | ProjectionFault;
+
 /** A scoped reader of the views for one set of params. */
 type Reader<V extends Views> = Effect.Effect<
   LiveReader<V>,
-  CircuitError,
+  LiveError,
   Scope.Scope | InputServices<V>
 >;
 
@@ -85,8 +95,8 @@ export interface LiveSnapshot<V extends Views> {
 /** A scoped reader's current snapshot and its stream of committed snapshots. */
 export interface LiveReader<V extends Views> {
   readonly snapshot: Effect.Effect<LiveSnapshot<V>>;
-  readonly snapshots: Stream.Stream<LiveSnapshot<V>, CircuitError>;
-  readonly caughtUp: Effect.Effect<void, CircuitError>;
+  readonly snapshots: Stream.Stream<LiveSnapshot<V>, LiveError>;
+  readonly caughtUp: Effect.Effect<void, LiveError>;
 }
 
 type LiveDefinition<C extends StreamRoute.ParamCodecs, V extends Views> = {
@@ -121,7 +131,12 @@ export function live<C extends StreamRoute.ParamCodecs = {}, const V extends Vie
       const relation = relations[name]!;
 
       if (relation.routing !== undefined)
-        throw new RangeError("View.routed requires a routed output");
+        declarationMistake({
+          code: "routed-view-mismatch",
+          view: name,
+          path: "routing",
+          message: "View.routed requires a routed output",
+        });
 
       for (const [sourceId, input] of relation.inputs) sources.set(sourceId, input);
 
@@ -160,7 +175,7 @@ export function live<C extends StreamRoute.ParamCodecs = {}, const V extends Vie
         StreamRoute.ParamCodecs,
         Record<string, LiveInput<V>>,
         {},
-        CircuitError
+        LiveError
       >({
         id,
         params,

@@ -16,13 +16,7 @@ import { Projection, ProjectionWakeup, StateTable } from "@streamsy/projection";
 import { AlarmSlot } from "../../../cloudflare/src/alarm.ts";
 import { makeWakeups } from "../../../cloudflare/src/object-runtime.ts";
 import { eventually } from "../../../projection/test/support/eventually.ts";
-import {
-  PlanChanged,
-  PlanCheckFailed,
-  View,
-  ViewFault,
-  type TypedExpression,
-} from "../../src/index.ts";
+import { ViewPlanChanged, PlanCheckFailed, View, type TypedExpression } from "../../src/index.ts";
 import { parameterReference } from "../../src/expression.ts";
 
 const Item = Schema.Struct({ id: Schema.String, value: Schema.Struct({ score: Schema.Finite }) });
@@ -111,6 +105,15 @@ const filter = View.fn(
   (score: number, minimum: number, active: boolean | undefined) =>
     score >= minimum && active !== false,
 );
+
+const throwingLabel = View.fn("api/throwing-label", 1, (_id: string): string => {
+  throw new Error("no label");
+});
+
+const absentLabel = joined.select((row) => ({
+  id: row.id,
+  label: row.details.unwrap().value.label.orElse("missing"),
+}));
 
 const buildResult = (name: string, version: number) => {
   const label = View.fn(
@@ -208,10 +211,22 @@ export function registerApi(fixture: Fixture) {
 
       for (const changed of [circuit("new-name"), circuit("label", 2)]) {
         const fault = yield* Projection.run(changed.at({ minimum: 3 })).pipe(Effect.flip);
-        expect(fault).toBeInstanceOf(PlanChanged);
-        expect(fault).toMatchObject({ stored: expect.any(String), requested: expect.any(String) });
+        expect(fault).toBeInstanceOf(ViewPlanChanged);
+        expect(fault).toMatchObject({
+          _tag: "ViewPlanChanged",
+          id: "api-circuit",
+          generation: 1,
+          params: { minimum: "3" },
+          stored: expect.any(String),
+          requested: expect.any(String),
+        });
 
-        if (Schema.is(PlanChanged)(fault)) expect(fault.stored).not.toBe(fault.requested);
+        if (Schema.is(ViewPlanChanged)(fault)) {
+          expect(fault.stored).not.toBe(fault.requested);
+          expect(fault.message).toBe(
+            `View circuit api-circuit generation 1 has a stored plan ${fault.stored}, and this deploy declares ${fault.requested}. Raise generation to rebuild.`,
+          );
+        }
       }
     }).pipe(Effect.provide(host)),
   );
@@ -220,7 +235,7 @@ export function registerApi(fixture: Fixture) {
     Effect.gen(function* () {
       yield* seed;
 
-      const multiple = View.circuit({
+      const multiple = View.circuitOutputs({
         id: definition.id,
         params: definition.params,
         outputs: { output: Projection.perGeneration(Results, "generation") },
@@ -282,7 +297,7 @@ export function registerApi(fixture: Fixture) {
       yield* append([DurableState.remove("details", "present")]);
       expect(
         yield* Projection.run(namedParameterCircuit("other").at(params)).pipe(Effect.flip),
-      ).toBeInstanceOf(PlanChanged);
+      ).toBeInstanceOf(ViewPlanChanged);
     }).pipe(Effect.provide(host)),
   );
 
@@ -293,7 +308,7 @@ export function registerApi(fixture: Fixture) {
         yield* TestClock.setTime(0);
         yield* seed;
 
-        const declaration = View.circuit({
+        const declaration = View.circuitOutputs({
           id: "api-multi",
           params: Source.paramCodecs,
           outputs: {
@@ -338,7 +353,7 @@ export function registerApi(fixture: Fixture) {
         const params = bindings[0]!;
         const outputParams = { ...params, generation: 1 };
 
-        const binding = View.circuit({
+        const binding = View.circuitOutputs({
           id: "api-empty-output",
           params: Source.paramCodecs,
           outputs: {
@@ -397,7 +412,7 @@ export function registerApi(fixture: Fixture) {
     const declare = (version: number | undefined) => {
       const legacy = { version };
 
-      return View.circuit({
+      return View.circuitOutputs({
         ...legacy,
         id: definition.id,
         params: definition.params,
@@ -450,7 +465,7 @@ export function registerApi(fixture: Fixture) {
     expect(Array.map(cause.issues, (issue) => issue.code)).toEqual(
       expect.arrayContaining([
         "join-alias-conflict",
-        "unsupported-sql-plan",
+        "non-equality-join",
         "undeclared-parameter",
         "invalid-top-limit",
         "unstable-top-order",
@@ -470,9 +485,11 @@ export function registerApi(fixture: Fixture) {
     };
 
     // @ts-expect-error an unwrapped output is invalid
-    expect(() => View.circuit(single)).toThrow(ViewFault);
+    expect(() => View.circuit(single)).toThrow(PlanCheckFailed);
     // @ts-expect-error each output must be wrapped
-    expect(() => View.circuit(multiple)).toThrow(ViewFault);
+    expect(() => View.circuitOutputs(multiple)).toThrow(
+      "outputs.original: Circuit output original requires Projection.perGeneration (unwrapped-output)",
+    );
   });
 
   it("rejects partial and duplicate output coverage at declaration time", () => {
@@ -484,7 +501,7 @@ export function registerApi(fixture: Fixture) {
       }),
     ).toThrow("Missing view for output collection");
     expect(() =>
-      View.circuit({
+      View.circuitOutputs({
         id: "partial",
         params: Source.paramCodecs,
         outputs: {
@@ -495,7 +512,7 @@ export function registerApi(fixture: Fixture) {
       }),
     ).toThrow("Missing view for output collection");
     expect(() =>
-      View.circuit({
+      View.circuitOutputs({
         id: "duplicate",
         params: Source.paramCodecs,
         outputs: {
@@ -508,7 +525,7 @@ export function registerApi(fixture: Fixture) {
   });
 
   for (const alarm of [false, true]) {
-    for (const fault of ["plan", "data", "fan-out"] as const) {
+    for (const fault of ["plan", "data", "fan-out", "function"] as const) {
       it.effect(`permanent circuit faults stop (alarm=${alarm}, fault=${fault})`, () =>
         Effect.gen(function* () {
           yield* TestClock.setTime(0);
@@ -533,13 +550,13 @@ export function registerApi(fixture: Fixture) {
             bindingRetry: retry,
             maxAffectedKeys: fault === "fan-out" ? 1 : undefined,
             views: (params) => ({
-              row:
-                fault === "plan"
-                  ? buildResult("changed", 1)(params.minimum)
-                  : joined.select((row) => ({
-                      id: row.id,
-                      label: row.details.unwrap().value.label.orElse("missing"),
-                    })),
+              row: {
+                plan: () => buildResult("changed", 1)(params.minimum),
+                function: () =>
+                  items.select((row) => ({ id: row.id, label: throwingLabel(row.id) })),
+                data: () => absentLabel,
+                "fan-out": () => absentLabel,
+              }[fault](),
             }),
           });
 
@@ -584,9 +601,10 @@ export function registerApi(fixture: Fixture) {
               reason: Option.some("NonRetryableHandler"),
               message: expect.stringContaining(
                 {
-                  plan: "Circuit plan changed",
+                  plan: "has a stored plan",
                   data: "cannot unwrap an absent value",
                   "fan-out": "maxAffectedKeys (1) exceeded at key",
+                  function: "View.fn api/throwing-label version 1 threw: no label",
                 }[fault],
               ),
             }),
@@ -598,6 +616,23 @@ export function registerApi(fixture: Fixture) {
           expect(steps).toBe(0);
           expect((yield* registry.failed(binding))[0]?.attempts).toBe(1);
           expect(yield* Projection.saved(binding)).toEqual(before);
+
+          if (fault === "function") {
+            const failure = yield* Projection.run(binding).pipe(Effect.flip);
+
+            expect(failure).toMatchObject({
+              _tag: "ViewDataFault",
+              output: "output",
+              view: "row",
+              key: expect.any(String),
+              reason: {
+                _tag: "FunctionFailed",
+                fn: "api/throwing-label",
+                version: 1,
+                cause: new Error("no label"),
+              },
+            });
+          }
 
           if (fault === "fan-out") {
             const output = yield* Results;

@@ -41,21 +41,19 @@ import { makeEngine } from "./sql/engine.ts";
 import type { Backend } from "./backend.ts";
 import type { MemoryEnlistFailure } from "./store.ts";
 import { migrateBackend } from "./sql/backend.ts";
-import { currentBackend, memoryEnlistFault } from "./owner-backend.ts";
-import { ViewFault } from "./view-fault.ts";
+import { currentBackend, memoryEnlistMessage } from "./owner-backend.ts";
 import type { AddressOf } from "./bound-input.ts";
 import type { Input, Relation } from "./view.ts";
-import { dataFault, ViewDataFault } from "./sql/data-fault.ts";
+import { dataFault, TypeMismatch, UnroutableRow, ViewDataFault } from "./sql/data-fault.ts";
 import { circuitErrors, normalizeUnit } from "./circuit-engine.ts";
 import { encodeRowKey } from "./runtime/key.ts";
+import { declarationMistake } from "./check.ts";
 import {
   isJsonObject,
   type Expression,
   type JsonValue,
   type RelationPlan,
 } from "./ir/contracts.ts";
-
-export { ViewFault } from "./view-fault.ts";
 
 interface CircuitView extends Pick<Relation<unknown>, "expression" | "inputs" | "rowType"> {
   readonly routing?: {
@@ -87,11 +85,16 @@ type OutputState<O extends Output> =
 
 type CollectionsOf<O extends Output> = OutputState<O>["collections"];
 
+/*
+ * A mistake in a circuit's views is a message type, not `never`: the compiler reports it at the
+ * view's field as a missing property whose name says what is wrong.
+ */
+
 type RouteFits<V extends CircuitView, O extends Output> =
   O extends Projection.PerGeneration<infer S extends Input, string, infer By>
     ? [By] extends [never]
       ? V extends { readonly routing: object }
-        ? never
+        ? { readonly "View.routed requires a routed output": true }
         : V
       : V extends { readonly routing: object; readonly routeType?: infer Fields }
         ? [keyof Fields, By] extends [By, keyof Fields]
@@ -101,11 +104,21 @@ type RouteFits<V extends CircuitView, O extends Output> =
                   ? never
                   : K
                 : K;
-            }[By] extends never
-            ? V
+            }[By] extends infer Mismatched
+            ? [Mismatched] extends [never]
+              ? V
+              : {
+                  readonly "route expression does not have the type of the route param": {
+                    readonly param: Mismatched;
+                  };
+                }
             : never
-          : never
-        : never
+          : {
+              readonly "View.routed by must name exactly the routeBy params": {
+                readonly routeBy: By;
+              };
+            }
+        : { readonly "a routed output needs View.routed": { readonly routeBy: By } }
     : never;
 
 type Fits<V extends Views, O extends Output> = {
@@ -113,9 +126,13 @@ type Fits<V extends Views, O extends Output> = {
     ? V[K] extends { readonly rowType?: infer Row }
       ? [Row] extends [CollectionsOf<O>[K]["schema"]["Type"]]
         ? RouteFits<V[K], O>
-        : never
+        : {
+            readonly "view row does not fit the output collection": {
+              readonly missing: Exclude<keyof CollectionsOf<O>[K]["schema"]["Type"], keyof Row>;
+            };
+          }
       : never
-    : never;
+    : { readonly "output State has no collection with this name": K };
 };
 
 type InvalidStateParams<C extends LocalParams, I extends Input, Exempt extends string = never> = {
@@ -142,11 +159,15 @@ export type ValidInputs<C extends LocalParams, V extends Views> = {
   >
     ? InvalidParams<C, I> extends never
       ? V[K]
-      : never
+      : {
+          readonly "view reads a State param that params lacks or types differently": {
+            readonly param: InvalidParams<C, I>;
+          };
+        }
     : never;
 };
 
-export type CircuitError = PlanChanged | ViewFault | ViewDataFault | ProjectionFault;
+export type CircuitError = ViewPlanChanged | ViewDataFault | ProjectionFault;
 
 export type ParameterExpressions<C extends StreamRoute.ParamCodecs> = {
   readonly [
@@ -236,24 +257,39 @@ type MultiDefinition<
   >;
 };
 
-export class PlanChanged extends Schema.TaggedError<
-  PlanChanged,
+/**
+ * The circuit binding has stored a plan hash that differs from the declared one. Only a new
+ * generation rebuilds it, so a retry fails the same way.
+ */
+export class ViewPlanChanged extends Schema.TaggedError<
+  ViewPlanChanged,
   { readonly brand: unique symbol }
 >()("ViewPlanChanged", {
-  namespace: Schema.String,
+  id: Schema.String,
+  generation: Schema.Finite,
+  /** The encoded binding params, as in the checkpoint. */
+  params: Schema.Record(Schema.String, Schema.String),
   stored: Schema.String,
   requested: Schema.String,
 }) {
+  // `isRetryable` is the property to read. Projection stops an attached binding only through
+  // the symbol until it reads `isRetryable` as well.
   readonly [NonRetryable] = true;
 
-  override get message() {
-    return `Circuit plan changed for ${this.namespace} (stored ${this.stored}, requested ${this.requested})`;
+  override get message(): string {
+    return `View circuit ${this.id} generation ${this.generation} has a stored plan ${this.stored}, and this deploy declares ${this.requested}. Raise generation to rebuild.`;
+  }
+
+  /** A retry fails the same way. */
+  get isRetryable(): boolean {
+    return false;
   }
 }
 
 const rowReference = (...path: string[]): Expression => ({ kind: "reference", scope: "row", path });
 
 const outputExpression = (
+  planName: string,
   view: CircuitView,
   collectionKey: string,
   routeBy: readonly string[] | undefined,
@@ -261,7 +297,13 @@ const outputExpression = (
   const { routing, expression } = view;
 
   if (routeBy === undefined) {
-    if (routing !== undefined) throw new RangeError("View.routed requires a routed output");
+    if (routing !== undefined)
+      declarationMistake({
+        code: "routed-view-mismatch",
+        view: planName,
+        path: "routing",
+        message: "View.routed requires a routed output",
+      });
 
     return { kind: "key", input: expression, key: keyExpression(collectionKey) };
   }
@@ -271,9 +313,12 @@ const outputExpression = (
     Record.keys(routing.by).length !== routeBy.length ||
     !Array.every(routeBy, (name) => Record.has(routing.by, name))
   )
-    throw new RangeError(
-      `Each routed view must supply route expressions for ${Array.join(routeBy, ", ")}`,
-    );
+    return declarationMistake({
+      code: "routed-view-mismatch",
+      view: planName,
+      path: "routing",
+      message: `Each routed view must supply route expressions for ${Array.join(routeBy, ", ")}`,
+    });
 
   const routedFields = Record.fromEntries(
     Array.map(Record.toEntries(routing.by), ([name, value]) => [`route:${name}`, value]),
@@ -323,13 +368,12 @@ export function namespaceOf(key: ProjectionKey) {
  * Create operator tables on a SQL storage owner at host startup, like StateTable.migrate.
  * A memory owner needs none, so it does nothing.
  */
-export const migrate: Effect.Effect<void, SqlError.SqlError | ViewFault, StorageOwner> = Effect.gen(
-  function* () {
+export const migrate: Effect.Effect<void, SqlError.SqlError | StorageFault, StorageOwner> =
+  Effect.gen(function* () {
     const { backend } = ownerParts(yield* StorageOwner);
 
     if (OwnerBackend.$is("Sql")(backend)) yield* migrateBackend(backend.client);
-  },
-).pipe(Effect.withSpan("View.migrate"));
+  }).pipe(Effect.withSpan("View.migrate"));
 
 const isUniqueViolation = (
   error: SqlError.SqlError | MemoryEnlistFailure,
@@ -360,7 +404,13 @@ const guard = Effect.fn("View.guard")(function* (
   if (previous === undefined)
     yield* state.save(hash).pipe(Effect.catchIf(isUniqueViolation, lostFirstUnit));
   else if (previous !== hash)
-    return yield* new PlanChanged({ namespace, stored: previous, requested: hash });
+    return yield* new ViewPlanChanged({
+      id: key.id,
+      generation: key.generation,
+      params: key.params,
+      stored: previous,
+      requested: hash,
+    });
 
   return namespace;
 });
@@ -372,21 +422,20 @@ const isPassThrough = Schema.is(Schema.Union([StreamBusy, EncodeFault]));
 const cleanup = (key: ProjectionKey) =>
   currentBackend.pipe(
     Effect.flatMap((backend) => backend.clear(namespaceOf(key))),
-    Effect.mapError((error) => {
-      const cause = Predicate.isTagged(error, "MemoryEnlistFault") ? memoryEnlistFault() : error;
-
-      return new ProjectionFault({
-        phase: "checkpoint",
-        reason: Predicate.isTagged(cause, "ViewFault")
-          ? new UnsupportedComposition({ message: cause.message, cause })
-          : new StorageFault({
-              operation: "views.clear",
-              message: "Cannot clear circuit state",
-              isRetryable: cause.isRetryable,
-              cause,
-            }),
-      });
-    }),
+    Effect.mapError(
+      (cause) =>
+        new ProjectionFault({
+          phase: "checkpoint",
+          reason: Predicate.isTagged(cause, "MemoryEnlistFault")
+            ? new UnsupportedComposition({ message: memoryEnlistMessage, cause })
+            : new StorageFault({
+                operation: "views.clear",
+                message: "Cannot clear circuit state",
+                isRetryable: cause.isRetryable,
+                cause,
+              }),
+        }),
+    ),
   );
 
 type CircuitStreams<V extends ViewMap, O extends OutputMap> = ReturnType<
@@ -442,7 +491,10 @@ export type CircuitDeclaration<
   FR = never,
 > = Declaration<C, CircuitBinding<V, O, FR>, HE, HR>;
 
-/** A group of views is one transactional Projection.process declaration. */
+/**
+ * A group of views is one transactional Projection.process declaration. Its views write the
+ * collections of one output State. `View.circuitOutputs` writes several.
+ */
 export function circuit<
   C extends StreamRoute.ParamCodecs = {},
   const V extends Views = Views,
@@ -452,9 +504,15 @@ export function circuit<
   W extends FrontierOption = undefined,
 >(
   definition: SingleDefinition<C, V, O, HE, HR, W>,
-): CircuitDeclaration<C, { output: V }, { output: O }, HE, HR, Projection.FrontierServices<W>>;
+): CircuitDeclaration<C, { output: V }, { output: O }, HE, HR, Projection.FrontierServices<W>> {
+  return declare(definition);
+}
 
-export function circuit<
+/**
+ * A circuit with several output States. `outputs` names each output, and `views` has one group of
+ * views for each name.
+ */
+export function circuitOutputs<
   C extends StreamRoute.ParamCodecs = {},
   const V extends ViewMap = ViewMap,
   const O extends OutputMap = OutputMap,
@@ -463,9 +521,34 @@ export function circuit<
   W extends FrontierOption = undefined,
 >(
   definition: MultiDefinition<C, V, O, HE, HR, W>,
+): CircuitDeclaration<C, V, O, HE, HR, Projection.FrontierServices<W>> {
+  return declare(definition);
+}
+
+// The public functions check the definition. These overloads restore their result types.
+function declare<
+  C extends StreamRoute.ParamCodecs,
+  V extends Views,
+  O extends Output,
+  HE,
+  HR,
+  W extends FrontierOption,
+>(
+  definition: SingleDefinition<C, V, O, HE, HR, W>,
+): CircuitDeclaration<C, { output: V }, { output: O }, HE, HR, Projection.FrontierServices<W>>;
+
+function declare<
+  C extends StreamRoute.ParamCodecs,
+  V extends ViewMap,
+  O extends OutputMap,
+  HE,
+  HR,
+  W extends FrontierOption,
+>(
+  definition: MultiDefinition<C, V, O, HE, HR, W>,
 ): CircuitDeclaration<C, V, O, HE, HR, Projection.FrontierServices<W>>;
 
-export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
+function declare<C extends StreamRoute.ParamCodecs, HE, HR>(
   definition: Common<C, ViewMap, OutputMap, HE, HR, FrontierOption> &
     (
       | {
@@ -531,43 +614,84 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
   const checkParams = (state: Input, generationParam?: string, routeBy?: readonly string[]) => {
     for (const name of Record.keys(state.paramCodecs))
       if (name !== generationParam && !routeBy?.includes(name) && !Record.has(codecs, name))
-        throw new RangeError(`Missing circuit parameter ${name}`);
+        declarationMistake({
+          code: "missing-parameter",
+          path: `params.${name}`,
+          message: `Missing circuit parameter ${name}, which State ${state.key} needs`,
+        });
   };
+
+  // Paths name the definition field the mistake is in.
+  const outputPath = (route: string) =>
+    singleOutput === undefined ? `outputs.${route}` : "output";
+
+  const viewsPath = (route: string) => (singleOutput === undefined ? `views.${route}` : "views");
 
   for (const route of Array.sort(Record.keys(routedOutputs), Order.String)) {
     const output = routedOutputs[route];
 
     if (output === undefined || !Projection.isPerGeneration(output))
-      throw new ViewFault({ message: `Circuit output ${route} requires Projection.perGeneration` });
+      return declarationMistake({
+        code: "unwrapped-output",
+        path: outputPath(route),
+        message: `Circuit output ${route} requires Projection.perGeneration`,
+      });
 
     const { route: state, param, routeBy } = Projection.generationBinding(output);
     checkParams(state, param, routeBy);
 
-    if (owned.has(state.key)) throw new RangeError(`Duplicate output State class ${state.key}`);
+    if (owned.has(state.key))
+      declarationMistake({
+        code: "duplicate-output-state",
+        path: outputPath(route),
+        message: `Duplicate output State class ${state.key}`,
+      });
     owned.add(state.key);
     const relations = views[route];
     const frontierCollection = frontiers?.get(route);
 
-    if (relations === undefined) throw new RangeError(`Missing views for output ${route}`);
+    if (relations === undefined)
+      return declarationMistake({
+        code: "missing-output-view",
+        path: viewsPath(route),
+        message: `Missing views for output ${route}`,
+      });
 
     for (const collection of Record.keys(state.collections))
       if (collection !== frontierCollection && !Record.has(relations, collection))
-        throw new RangeError(`Missing view for output collection ${state.key}/${collection}`);
+        declarationMistake({
+          code: "missing-output-view",
+          path: `${viewsPath(route)}.${collection}`,
+          message: `Missing view for output collection ${state.key}/${collection}`,
+        });
 
     for (const name of Array.sort(Record.keys(relations), Order.String)) {
       if (name === frontierCollection)
-        throw new RangeError(`A view cannot target frontier collection ${state.key}/${name}`);
+        declarationMistake({
+          code: "frontier-collection-target",
+          path: `${viewsPath(route)}.${name}`,
+          message: `A view cannot target frontier collection ${state.key}/${name}`,
+        });
 
       const relation = relations[name];
 
-      if (relation === undefined) throw new RangeError(`Missing view ${name}`);
+      if (relation === undefined)
+        return declarationMistake({
+          code: "missing-output-view",
+          path: `${viewsPath(route)}.${name}`,
+          message: `Missing view ${name}`,
+        });
       const collection = state.collections[name];
 
       if (!Record.has(state.collections, name) || collection === undefined)
-        throw new RangeError(`Unknown output collection ${state.key}/${name}`);
+        return declarationMistake({
+          code: "unknown-output-collection",
+          path: `${viewsPath(route)}.${name}`,
+          message: `Unknown output collection ${state.key}/${name}`,
+        });
 
       const planName = JSON.stringify([route, name]);
-      const expression = outputExpression(relation, collection.key, routeBy);
+      const expression = outputExpression(planName, relation, collection.key, routeBy);
       const plan = compilePlan(planName, expression, parameters);
       plans[planName] = orderPlanFields(
         routeBy === undefined ? plan : { ...plan, routeArity: routeBy.length },
@@ -578,10 +702,20 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
     }
   }
 
-  if (owned.size === 0) throw new RangeError("A circuit needs an output State class");
+  if (owned.size === 0)
+    declarationMistake({
+      code: "no-output",
+      path: "outputs",
+      message: "A circuit needs an output State class",
+    });
 
   for (const route of Record.keys(views))
-    if (!Record.has(routedOutputs, route)) throw new RangeError(`Unknown circuit output ${route}`);
+    if (!Record.has(routedOutputs, route))
+      declarationMistake({
+        code: "unknown-output",
+        path: `views.${route}`,
+        message: `Unknown circuit output ${route}`,
+      });
 
   const inputs: Record<string, Input> = {};
 
@@ -713,18 +847,18 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
 
             if (known === undefined) {
               const values = Record.fromEntries(Array.zip(routeBy, parts));
-              address = yield* output
-                .open(values)
-                .pipe(
-                  Effect.catchReason("ProjectionFault", "InvalidStreamParams", (reason) =>
-                    Effect.fail(
-                      dataFault({ view: change.view, node: plan.output })(
-                        key,
-                        `Cannot route row ${key}. ${reason.message}`,
-                      ),
+              address = yield* output.open(values).pipe(
+                Effect.catchReason("ProjectionFault", "InvalidStreamParams", (reason) =>
+                  Effect.fail(
+                    dataFault({ view: change.view, node: plan.output })(
+                      key,
+                      new UnroutableRow({
+                        message: `Cannot route row ${key}. ${reason.message}`,
+                      }),
                     ),
                   ),
-                );
+                ),
+              );
               opened.set(identity, address);
             } else address = known;
 
@@ -734,7 +868,7 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
               if (row === undefined || !isJsonObject(row))
                 return yield* dataFault({ view: change.view, node: plan.output })(
                   key,
-                  "row projection must produce a JSON object",
+                  new TypeMismatch({ message: "row projection must produce a JSON object" }),
                 );
               value = row;
             }

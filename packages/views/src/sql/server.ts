@@ -1,13 +1,13 @@
 /* oxlint-disable effecttsgo/prefer-schema-over-json -- Persist the same JSON text and property order as SQLite. */
+import { StorageFault } from "@streamsy/core";
 import { Array as Arr, Effect } from "effect";
 import type { SqlClient, SqlError } from "effect/sql";
 import type { Backend } from "../backend.ts";
 import type { RowKey } from "../ir/contracts.ts";
 import { compareRowKeys, encodeRowKey } from "../runtime/key.ts";
 import type { Entry, IndexEntry, Query, Store } from "../store.ts";
-import { nonRetryableViewFault, type ViewFault } from "../view-fault.ts";
 import { decodeAcc, decodeRow } from "./codecs.ts";
-import { dataFault } from "./data-fault.ts";
+import { dataFault, InvalidKey } from "./data-fault.ts";
 
 const layoutVersion = 1;
 
@@ -23,7 +23,7 @@ const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 type Bytes = Uint8Array<ArrayBuffer>;
 
-type Migration = Effect.Effect<void, SqlError.SqlError | ViewFault>;
+type Migration = Effect.Effect<void, SqlError.SqlError | StorageFault>;
 
 export interface ServerDialect {
   readonly ddl: readonly string[];
@@ -45,7 +45,9 @@ const idFault = (id: string) => {
 
   return dataFault({ view: "*", node: source })(
     source,
-    `Views identifier for ${JSON.stringify(source)} exceeds ${idLimit} UTF-8 bytes`,
+    new InvalidKey({
+      message: `Views identifier for ${JSON.stringify(source)} exceeds ${idLimit} UTF-8 bytes`,
+    }),
   );
 };
 
@@ -60,7 +62,7 @@ function keyBytes(node: string, key: string, original: RowKey = key) {
     return Effect.fail(
       dataFault({ view: "*", node })(
         original,
-        `Key ${JSON.stringify(original)} contains a lone surrogate`,
+        new InvalidKey({ message: `Key ${JSON.stringify(original)} contains a lone surrogate` }),
       ),
     );
 
@@ -100,9 +102,11 @@ const readLayoutVersion = (sql: SqlClient.SqlClient) =>
     }>`SELECT version FROM streamsy_view_layout WHERE id = 1`;
 
     if (stored !== undefined && stored.version > layoutVersion)
-      return yield* nonRetryableViewFault(
-        `Unsupported Views layout version ${stored.version}. Supported version is ${layoutVersion}`,
-      );
+      return yield* new StorageFault({
+        operation: "views.migrate",
+        message: `Unsupported Views layout version ${stored.version}. Supported version is ${layoutVersion}`,
+        isRetryable: false,
+      });
 
     return stored?.version;
   });

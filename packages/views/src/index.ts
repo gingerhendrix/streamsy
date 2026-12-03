@@ -1,8 +1,23 @@
 export * as View from "./view.ts";
 
-export { PlanChanged, ViewFault } from "./circuit.ts";
+export { ViewPlanChanged } from "./circuit.ts";
 
-export { ViewDataFault } from "./sql/data-fault.ts";
+export { ViewClosed } from "./view-closed.ts";
+
+export {
+  AbsentValue,
+  AffectedKeysExceeded,
+  AliasShadowsField,
+  DuplicateOutputKey,
+  FunctionFailed,
+  InvalidKey,
+  KeyMismatch,
+  NumericOverflow,
+  TypeMismatch,
+  UnroutableRow,
+  ViewDataFault,
+  ViewDataReason,
+} from "./sql/data-fault.ts";
 
 export { PlanCheckFailed } from "./check.ts";
 
@@ -26,7 +41,7 @@ export type {
   TypedExpression,
 } from "./expression.ts";
 
-export type { LiveReader, LiveReaders, LiveSnapshot } from "./live.ts";
+export type { LiveError, LiveReader, LiveReaders, LiveSnapshot } from "./live.ts";
 
 export type { LocalHost } from "./local-host.ts";
 

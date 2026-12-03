@@ -51,13 +51,13 @@ export class ShopViews extends Streamsy.state<ShopViews>()(
 `View.from(StateClass, "collection")` identifies inputs by the State class's Effect service key (`StateClass.key`) and collection name:
 
 - **Multiple collections on one stream:** Declare them on a single `Streamsy.state` class and call `View.from` for each collection name (for example `View.from(Workspace, "issue")` and `View.from(Workspace, "project")`).
-- **Multiple distinct streams:** Declare a separate `Streamsy.state` class with its own unique service key for each stream. Do not reuse the same service key across two different input classes in one circuit, and do not list the same output State class twice (duplicate outputs throw `RangeError`).
+- **Multiple distinct streams:** Declare a separate `Streamsy.state` class with its own unique service key for each stream. Do not reuse the same service key across two different input classes in one circuit, and do not list the same output State class twice (duplicate outputs throw `PlanCheckFailed`).
 
 `View.from` derives each row's type, schema, and key from the input State class, and `View.circuit` verifies every view's row type against its target output collection at compile time and validates rows when encoding at runtime.
 
 ## Declare a circuit
 
-Pass your views and generation-wrapped output (or `outputs` record) to `View.circuit`:
+Pass your views and generation-wrapped output to `View.circuit`, or an `outputs` record to `View.circuitOutputs`:
 
 ```ts title="examples/views-shop/src/streams.ts"
 export const shopCircuit = (generation: number, minimumTotal?: number) => {
@@ -87,8 +87,8 @@ export const shopCircuit = (generation: number, minimumTotal?: number) => {
 
 Key declaration options and rules:
 
-- **Single or multiple outputs:** Pass `output: Projection.perGeneration(StateClass, "generation")` for one output stream, or `outputs: { summary: ..., feed: ... }` with matching grouped `views: { summary: { ... }, feed: { ... } }` for several. Passing an unwrapped output throws `ViewFault` at declaration time.
-- **Exact collection coverage:** Supply one view for every collection on each output State class, except a reserved `Streamsy.frontier` collection when `frontier: true` is set. Missing collections, unknown collection names, or duplicate output State classes throw `RangeError`.
+- **Single or multiple outputs:** Pass `output: Projection.perGeneration(StateClass, "generation")` to `View.circuit` for one output stream. For several, pass `outputs: { summary: ..., feed: ... }` with matching grouped `views: { summary: { ... }, feed: { ... } }` to `View.circuitOutputs`. Each has one signature, so the compiler reports a view that does not fit at that view's field.
+- **Exact collection coverage:** Supply one view for every collection on each output State class, except a reserved `Streamsy.frontier` collection when `frontier: true` is set. An unwrapped output, missing collections, unknown collection names, or duplicate output State classes throw `PlanCheckFailed`, with one line for each issue in its message.
 - **Automatic input discovery:** `View.circuit` discovers every input stream referenced via `View.from`. Each input stream's route parameters (and any output parameters not supplied by `generation` or `routeBy`) must be a subset of the circuit's `params` with matching decoded types.
 - **Generation:** Defaults to `1`. Raise `generation` whenever the view plan or a collection codec changes—see [Lifecycle and rebuilds](/docs/views/lifecycle).
 - **Binding parameters in expressions:** Pass `views: (params) => ({ ... })` to reference decoded JSON-valued binding parameters inside expressions—see [Binding parameter expressions](/docs/views/expressions#binding-parameter-expressions).

@@ -1,6 +1,13 @@
 import { Invoke, isJsonObject, type Expression, type JsonValue } from "../ir/contracts.ts";
 import { Array as Arr, Predicate, Record as Rec, Schema } from "effect";
 import type { StreamRoute } from "@streamsy/core/protocol";
+import {
+  AbsentValue,
+  DataReasonError,
+  FunctionFailed,
+  NumericOverflow,
+  TypeMismatch,
+} from "../sql/data-reason.ts";
 
 /* oxlint-disable anti-slop/no-runtime-typeof, anti-slop/require-safety-comment-for-type-assertion, typescript/no-unsafe-type-assertion, typescript/consistent-return -- This module is the pure runtime parser for JSON expression results; its guards establish each operator's scalar contract, and assertions only recover array/object evidence erased by indexed JSON access. */
 
@@ -22,20 +29,38 @@ export interface ExpressionScopes {
 
 const isJson = Schema.is(Schema.Json);
 
-export class ExpressionFault extends TypeError {
-  constructor(
-    readonly expression: Expression,
-    detail: string,
-  ) {
-    super(detail);
-    this.name = "ExpressionFault";
+const absent = (message: string) => new DataReasonError(new AbsentValue({ message }));
+
+const mismatch = (message: string) => new DataReasonError(new TypeMismatch({ message }));
+
+const overflow = (message: string) => new DataReasonError(new NumericOverflow({ message }));
+
+/** Run a `View.fn` implementation. What it throws is the cause of a `FunctionFailed` reason. */
+function invoke(
+  expression: Extract<Expression, { readonly kind: "call" }>,
+  args: readonly (JsonValue | undefined)[],
+): JsonValue | undefined {
+  try {
+    return expression[Invoke](args);
+  } catch (cause) {
+    const { name, version } = expression;
+    const detail = cause instanceof Error ? cause.message : String(cause);
+
+    throw new DataReasonError(
+      new FunctionFailed({
+        message: `View.fn ${name} version ${version} threw: ${detail}`,
+        fn: name,
+        version,
+        cause,
+      }),
+    );
   }
 }
 
 export function evaluate(expression: Expression, scopes: ExpressionScopes): JsonValue {
   const value = evaluateOptional(expression, scopes);
 
-  if (value === Missing) throw new ExpressionFault(expression, "expression result is absent");
+  if (value === Missing) throw absent("expression result is absent");
 
   return value;
 }
@@ -64,12 +89,11 @@ export function evaluateOptional(expression: Expression, scopes: ExpressionScope
         return value === Missing ? undefined : value;
       });
 
-      const result = expression[Invoke](args);
+      const result = invoke(expression, args);
 
       if (result === undefined) return Missing;
 
-      if (!isJson(result))
-        throw new ExpressionFault(expression, "View.fn must return JSON or undefined");
+      if (!isJson(result)) throw mismatch("View.fn must return JSON or undefined");
 
       return result;
     }
@@ -80,14 +104,13 @@ export function evaluateOptional(expression: Expression, scopes: ExpressionScope
       if (expression.operator === "is-present") return operand !== Missing;
 
       if (expression.operator === "unwrap") {
-        if (operand === Missing)
-          throw new ExpressionFault(expression, "cannot unwrap an absent value");
+        if (operand === Missing) throw absent("cannot unwrap an absent value");
 
         return operand;
       }
 
       if (operand === Missing || typeof operand !== "boolean")
-        throw new ExpressionFault(expression, "not requires a present Boolean");
+        throw mismatch("not requires a present Boolean");
 
       return !operand;
     }
@@ -113,7 +136,7 @@ function reference(
   if (current === undefined) return Missing;
 
   if (expression.scope === "parameter" && !isJson(current))
-    throw new ExpressionFault(expression, "a referenced circuit parameter must be JSON");
+    throw mismatch("a referenced circuit parameter must be JSON");
 
   // Row scopes are already JSON. Parameter leaves were checked above.
   return current as JsonValue;
@@ -143,19 +166,18 @@ function binary(
     case "not-equal":
       return !equal(left, right);
     case "greater-than":
-      return compareScalar(left, right, expression) > 0;
+      return compareScalar(left, right) > 0;
     case "greater-than-or-equal":
-      return compareScalar(left, right, expression) >= 0;
+      return compareScalar(left, right) >= 0;
     case "less-than":
-      return compareScalar(left, right, expression) < 0;
+      return compareScalar(left, right) < 0;
     case "less-than-or-equal":
-      return compareScalar(left, right, expression) <= 0;
+      return compareScalar(left, right) <= 0;
     case "add":
       if (typeof left !== "number" || typeof right !== "number")
-        throw new ExpressionFault(expression, "add requires finite numbers");
+        throw mismatch("add requires finite numbers");
 
-      if (!Number.isFinite(left + right))
-        throw new ExpressionFault(expression, "add produced a non-finite number");
+      if (!Number.isFinite(left + right)) throw overflow("add produced a non-finite number");
 
       return left + right;
   }
@@ -184,7 +206,7 @@ function variadic(
   }
 
   if (Arr.some(operands, (value) => value === Missing || typeof value !== "boolean"))
-    throw new ExpressionFault(expression, `${expression.operator} requires present Booleans`);
+    throw mismatch(`${expression.operator} requires present Booleans`);
 
   return expression.operator === "and" ? Arr.every(operands, Boolean) : Arr.some(operands, Boolean);
 }
@@ -214,10 +236,10 @@ function equal(left: JsonValue, right: JsonValue): boolean {
   );
 }
 
-function compareScalar(left: JsonValue, right: JsonValue, expression: Expression): number {
+function compareScalar(left: JsonValue, right: JsonValue): number {
   if (typeof left === "number" && typeof right === "number") {
     if (!Number.isFinite(left) || !Number.isFinite(right))
-      throw new ExpressionFault(expression, "comparison requires finite numbers");
+      throw mismatch("comparison requires finite numbers");
 
     return left - right;
   }
@@ -226,5 +248,5 @@ function compareScalar(left: JsonValue, right: JsonValue, expression: Expression
     return left < right ? -1 : left > right ? 1 : 0;
 
   if (typeof left === "boolean" && typeof right === "boolean") return Number(left) - Number(right);
-  throw new ExpressionFault(expression, "values are not comparable scalars of one type");
+  throw mismatch("values are not comparable scalars of one type");
 }

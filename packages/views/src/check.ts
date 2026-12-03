@@ -1,5 +1,6 @@
 import { Schema, Record as Rec, Array as Arr, Option, Predicate } from "effect";
 import { canonicalJson } from "./runtime/key.ts";
+import { formatViewLocation, viewLocation } from "./plan-name.ts";
 import type {
   Expression,
   ReferenceScope,
@@ -19,14 +20,27 @@ export const PlanIssueCode = Schema.Literals([
   "invalid-closure-depth",
   "invalid-closure-key",
   "unstable-top-order",
-  "unsupported-sql-plan",
+  "non-equality-join",
+  "conflicting-source",
+  "missing-parameter",
+  "unwrapped-output",
+  "duplicate-output-state",
+  "missing-output-view",
+  "unknown-output",
+  "unknown-output-collection",
+  "frontier-collection-target",
+  "no-output",
+  "routed-view-mismatch",
+  "invalid-option",
+  "unknown-collection",
 ]);
 
 export type PlanIssueCode = typeof PlanIssueCode.Type;
 
+/** One declaration mistake. `view` is the plan name; a circuit-level issue has none. */
 export const PlanIssue = Schema.Struct({
   code: PlanIssueCode,
-  view: Schema.String,
+  view: Schema.optionalKey(Schema.String),
   nodeId: Schema.optionalKey(Schema.String),
   path: Schema.String,
   message: Schema.String,
@@ -34,12 +48,38 @@ export const PlanIssue = Schema.Struct({
 
 export type PlanIssue = typeof PlanIssue.Type;
 
+/** One line for an issue: `output.view path: message (code)`. */
+export const formatPlanIssue = (issue: PlanIssue): string => {
+  const at =
+    issue.view === undefined
+      ? issue.path
+      : `${formatViewLocation(viewLocation(issue.view))} ${issue.path}`;
+
+  return `${at}: ${issue.message} (${issue.code})`;
+};
+
+/** A declaration mistake. Thrown when the view, live view, local view or circuit is declared. */
 export class PlanCheckFailed extends Schema.TaggedError<
   PlanCheckFailed,
   { readonly brand: unique symbol }
 >()("PlanCheckFailed", {
   issues: Schema.Array(PlanIssue),
-}) {}
+}) {
+  /** One line for each issue. */
+  override get message(): string {
+    return Arr.join(Arr.map(this.issues, formatPlanIssue), "\n");
+  }
+
+  /** A declaration mistake needs a code change. */
+  get isRetryable(): boolean {
+    return false;
+  }
+}
+
+/** Throw one declaration mistake, at module load, as `PlanCheckFailed`. */
+export const declarationMistake = (issue: PlanIssue): never => {
+  throw new PlanCheckFailed({ issues: [issue] });
+};
 
 export function collectPlanIssues(plan: RelationPlan): readonly PlanIssue[] {
   const view = plan.name;

@@ -12,7 +12,7 @@ import {
 } from "../support/memory.ts";
 import { DurableState, Streamsy } from "@streamsy/core";
 import { NonRetryable, Projection, StateTable } from "@streamsy/projection";
-import { PlanChanged, View } from "../../src/index.ts";
+import { ViewPlanChanged, View } from "../../src/index.ts";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- Inject a failure after the real memory backend clears its state.
 import { currentBackend } from "../../src/owner-backend.ts";
 import { compilePlan } from "../../src/relation.ts";
@@ -297,7 +297,7 @@ export function registerLifecycle(fixture: Fixture) {
       const head = yield* (yield* Results).at(first).head();
       yield* update;
       const fault = yield* Projection.run(circuit(1, true).at(params)).pipe(Effect.flip);
-      expect(fault).toBeInstanceOf(PlanChanged);
+      expect(fault).toBeInstanceOf(ViewPlanChanged);
       expect(yield* state).toEqual(before);
       expect(yield* Projection.saved(circuit().at(params))).toEqual(checkpoint);
       expect((yield* (yield* Results).at(first).head()).offset).toBe(head.offset);
@@ -339,7 +339,11 @@ export function registerLifecycle(fixture: Fixture) {
         expect(fault).toMatchObject({
           _tag: "ViewDataFault",
           key: "c1",
-          reason: 'maxAffectedKeys (3) exceeded at key "c1"',
+          reason: {
+            _tag: "AffectedKeysExceeded",
+            limit: 3,
+            message: 'maxAffectedKeys (3) exceeded at key "c1"',
+          },
           [NonRetryable]: true,
         });
         expect(yield* state).toEqual(before);
@@ -760,10 +764,11 @@ export function registerLifecycle(fixture: Fixture) {
         const fault = yield* Projection.run(declaration).pipe(Effect.flip);
         expect(fault).toMatchObject({
           _tag: "ViewDataFault",
-          view: '["output","row"]',
-          node: '["output","row"]/key/0',
+          output: "output",
+          view: "row",
+          operator: "key/0",
           key: "1",
-          reason: "duplicate output key",
+          reason: { _tag: "DuplicateOutputKey", message: "duplicate output key" },
         });
         expect(yield* Projection.saved(declaration)).toEqual(before);
         expect((yield* stream.at({ generation: 1 }).head()).offset).toBe(head.offset);

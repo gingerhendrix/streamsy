@@ -81,7 +81,7 @@ Create the input stream for `shopId` before running the circuit. For the shared 
 | `streamsy_view_accumulators` | Group keys and aggregate state                  |
 | `streamsy_view_key_owners`   | Output keys and the relation keys that own them |
 
-The current Postgres Views layout version is `1`. A newer database layout version fails `View.migrate` with a non-retryable `ViewFault`. The database layout version is independent of a circuit's `generation`.
+The current Postgres Views layout version is `1`. A newer database layout version fails `View.migrate` with a non-retryable `StorageFault` (`operation: "views.migrate"`). The database layout version is independent of a circuit's `generation`.
 
 Equality lookups use SHA-256 digests of the UTF-8 namespace and keys while retaining full row, output, and owner keys as bytes. Values and group keys are stored as JSON text, and namespace text and full encoded sort keys are stored alongside their lookup columns.
 

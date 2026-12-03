@@ -6,7 +6,8 @@ import type { JsonObject, RowKey, RelationPlan } from "../ir/contracts.ts";
 import { compile, type Program } from "./planner.ts";
 import { accepts, aggregate, closure, concat, join, linear, top } from "./operators.ts";
 import { delta, runtime, type Delta, type Deltas } from "./runtime.ts";
-import { checkData, dataFault, ViewDataFault } from "./data-fault.ts";
+import { checkData, KeyMismatch, ViewDataFault } from "./data-fault.ts";
+import { PlanCheckFailed } from "../check.ts";
 import { rekey } from "./key-ownership.ts";
 import type { Store } from "../store.ts";
 
@@ -30,13 +31,6 @@ export type OutputChange =
     }
   | { readonly view: string; readonly kind: "delete"; readonly key: RowKey };
 
-export class SqlEngineFault extends Schema.TaggedError<
-  SqlEngineFault,
-  { readonly brand: unique symbol }
->()("SqlEngineFault", {
-  cause: Schema.Defect(),
-}) {}
-
 /** Compile once; each namespace has independent operator state and a fixed plan.
  * process uses the backend atomic boundary, composing with an enclosing host transaction.
  * Input keys must agree with their rows; all relation/output keys must be unique.
@@ -51,7 +45,15 @@ export const makeEngine = Effect.fn("ViewsSql.makeEngine")(function* (
     maxAffectedKeys !== undefined &&
     (!Number.isSafeInteger(maxAffectedKeys) || maxAffectedKeys <= 0)
   )
-    throw new RangeError("maxAffectedKeys must be a positive safe integer");
+    return yield* new PlanCheckFailed({
+      issues: [
+        {
+          code: "invalid-option",
+          path: "maxAffectedKeys",
+          message: `maxAffectedKeys must be a positive safe integer, got ${maxAffectedKeys}`,
+        },
+      ],
+    });
 
   const program: Program = yield* compile(views, stateOutputKeys);
 
@@ -74,8 +76,8 @@ export const makeEngine = Effect.fn("ViewsSql.makeEngine")(function* (
       for (const c of input) {
         const source = sources.get(c.sourceId);
 
-        if (!source)
-          return yield* dataFault({ view: "*", node: c.sourceId })(c.key, "unknown source");
+        // Callers pass only the program's own sources.
+        if (!source) return yield* Effect.die(new Error(`Unknown Views source ${c.sourceId}`));
 
         const fault = rt.fault(source.id);
 
@@ -86,7 +88,10 @@ export const makeEngine = Effect.fn("ViewsSql.makeEngine")(function* (
             const raw = asRowKey(evaluate(source.key, { row: c.value, key: c.key, parameter }));
 
             if (encodeRowKey(source.stateKey ? String(raw) : raw) !== encoded)
-              throw fault(c.key, "input key disagrees with source key expression");
+              throw fault(
+                c.key,
+                new KeyMismatch({ message: "input key disagrees with source key expression" }),
+              );
           }
 
           return encoded;
@@ -214,10 +219,11 @@ export const makeEngine = Effect.fn("ViewsSql.makeEngine")(function* (
       return output;
     });
 
+    // Operators throw a ViewDataFault at the row that failed. Any other throw is a defect.
     return yield* backend.atomic(run).pipe(
-      Effect.catchTag("MemoryEnlistFault", (cause) => Effect.fail(new SqlEngineFault({ cause }))),
+      Effect.catchTag("MemoryEnlistFault", Effect.die),
       Effect.catchDefect((cause) =>
-        Effect.fail(Schema.is(ViewDataFault)(cause) ? cause : new SqlEngineFault({ cause })),
+        Schema.is(ViewDataFault)(cause) ? Effect.fail(cause) : Effect.die(cause),
       ),
     );
   });

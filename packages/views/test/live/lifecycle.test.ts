@@ -112,7 +112,11 @@ it.live("keeps the last committed rows and offsets when an operator rejects a un
 
     expect(yield* live.snapshots.pipe(Stream.runDrain, Effect.flip)).toMatchObject({
       _tag: "ViewDataFault",
-      reason: expect.stringContaining("maxAffectedKeys (12) exceeded"),
+      reason: {
+        _tag: "AffectedKeysExceeded",
+        limit: 12,
+        message: expect.stringContaining("maxAffectedKeys (12) exceeded"),
+      },
     });
     expect(yield* live.snapshot).toBe(initial);
 

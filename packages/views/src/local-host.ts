@@ -4,9 +4,8 @@ import { memoryEnlist } from "./memory/enlist.ts";
 import { Context, Effect, Layer, type Scope } from "effect";
 import type { Backend } from "./backend.ts";
 import type { ViewDataFault } from "./sql/data-fault.ts";
-import type { SqlEngineFault } from "./sql/engine.ts";
 import { ownerMemoryBackend } from "./owner-backend.ts";
-import { ViewFault } from "./view-fault.ts";
+import { ViewClosed } from "./view-closed.ts";
 
 /** A scoped memory host shared by independent local circuits. */
 export interface LocalHost {
@@ -69,23 +68,22 @@ export const localHost: Effect.Effect<LocalHost, never, Scope.Scope> = Effect.ac
 );
 
 /**
- * Run one local call in the host's transaction. A call with no transaction open starts one and
- * commits it. A call inside `host.transaction` joins that draft.
+ * Run one local call of the local view `id` in the host's transaction. A call with no transaction
+ * open starts one and commits it. A call inside `host.transaction` joins that draft. A defect
+ * stays a defect.
  */
 export function withLocalDraft<A>(
   host: LocalHost,
+  id: string,
   run: (
     state: HostState,
     callbacks: DraftCallbacks,
-  ) => Effect.Effect<
-    A,
-    ViewFault | ViewDataFault | SqlEngineFault | Effect.Error<ReturnType<Backend["clear"]>>
-  >,
-): Effect.Effect<A, ViewFault | ViewDataFault> {
+  ) => Effect.Effect<A, ViewClosed | ViewDataFault | Effect.Error<ReturnType<Backend["clear"]>>>,
+): Effect.Effect<A, ViewClosed | ViewDataFault> {
   return Effect.gen(function* () {
     const state = localHosts.get(host);
 
-    if (state === undefined) return yield* new ViewFault({ message: "Local Views host is closed" });
+    if (state === undefined) return yield* new ViewClosed({ id });
 
     return yield* host.transaction(
       Effect.gen(function* () {
@@ -103,18 +101,10 @@ export function withLocalDraft<A>(
 
         // Keep the backend mark through output preparation, so a failed call can be
         // caught in the draft without committing any of the call's writes.
-        return yield* state.backend.atomic(Effect.suspend(() => run(state, callbacks))).pipe(
-          Effect.catchTags({
-            MemoryEnlistFault: Effect.die,
-            SqlEngineFault: ({ cause }) =>
-              new ViewFault({ message: "Circuit operator failed", cause }),
-            SqlError: (cause) =>
-              new ViewFault({ message: "Cannot update local circuit state", cause }),
-          }),
-          Effect.catchDefect(
-            (cause) => new ViewFault({ message: "Cannot update local circuit", cause }),
-          ),
-        );
+        // The draft is open on this fiber, and a memory host has no SQL: both are defects.
+        return yield* state.backend
+          .atomic(Effect.suspend(() => run(state, callbacks)))
+          .pipe(Effect.catchTags({ MemoryEnlistFault: Effect.die, SqlError: Effect.die }));
       }),
     );
   }).pipe(Effect.uninterruptible);

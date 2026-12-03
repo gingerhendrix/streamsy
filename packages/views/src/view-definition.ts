@@ -2,6 +2,7 @@ import { Array, Order, Predicate, Record } from "effect";
 import type { LocalParameterExpressions, LocalParams, ValidInputs } from "./circuit.ts";
 import { parameterReference, type AnyExpression } from "./expression.ts";
 import type { Input, Relation } from "./view.ts";
+import { declarationMistake } from "./check.ts";
 
 type ReaderView = Pick<Relation<unknown>, "expression" | "inputs" | "rowType"> & {
   readonly routing?: never;
@@ -28,10 +29,15 @@ export function resolveViews<C extends LocalParams, V extends Views>(
 }
 
 export function assertInputParameters(
-  inputs: Iterable<Pick<Input, "paramCodecs">>,
+  inputs: Iterable<Pick<Input, "paramCodecs" | "key">>,
   params: LocalParams,
 ) {
   for (const state of inputs)
     for (const name of Record.keys(state.paramCodecs))
-      if (!Record.has(params, name)) throw new RangeError(`Missing circuit parameter ${name}`);
+      if (!Record.has(params, name))
+        declarationMistake({
+          code: "missing-parameter",
+          path: `params.${name}`,
+          message: `Missing circuit parameter ${name}, which State ${state.key} needs`,
+        });
 }

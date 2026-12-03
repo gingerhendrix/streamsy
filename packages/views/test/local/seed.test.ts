@@ -143,7 +143,11 @@ it.live("keeps unevaluable or incorrectly keyed rows for the engine to report", 
       expect(evaluations).toBe(2);
       expect(Result.isFailure(result) && result.failure).toMatchObject({
         _tag: "ViewDataFault",
-        reason: "invalid customer",
+        reason: {
+          _tag: "FunctionFailed",
+          message: expect.stringContaining("threw: invalid customer"),
+          cause: new TypeError("invalid customer"),
+        },
       });
 
       const badKey = { ...put("expected", "c1"), key: "actual" };
@@ -154,7 +158,8 @@ it.live("keeps unevaluable or incorrectly keyed rows for the engine to report", 
 
       expect(Result.isFailure(mismatched) && mismatched.failure).toMatchObject({
         _tag: "ViewDataFault",
-        reason: "input key disagrees with source key expression",
+        operator: "source",
+        reason: { _tag: "KeyMismatch" },
       });
     }),
   ),

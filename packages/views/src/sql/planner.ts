@@ -1,6 +1,7 @@
 import { Array as Arr, Effect, Record as Rec } from "effect";
 import { collectPlanIssues, PlanCheckFailed } from "../check.ts";
 import { canonicalJson } from "../runtime/key.ts";
+import type { Location } from "./data-fault.ts";
 import type { Expression, SortTerm, RelationNode, RelationPlan } from "../ir/contracts.ts";
 
 export interface Arrangement {
@@ -18,7 +19,7 @@ export interface Program {
   readonly pushedFilters: ReadonlyMap<string, readonly Extract<RelationNode, { kind: "filter" }>[]>;
   readonly arrangements: ReadonlyMap<string, Arrangement>;
   readonly stored: ReadonlySet<string>;
-  readonly locations: ReadonlyMap<string, { readonly view: string; readonly node: string }>;
+  readonly locations: ReadonlyMap<string, Location>;
   readonly checkedKeys: ReadonlySet<string>;
   readonly stateKeys: ReadonlyMap<string, number>;
 }
@@ -100,11 +101,11 @@ export const compile = Effect.fn("ViewsSql.compile")(function* (
         joinKeys(node.on) === undefined
       )
         issues.push({
-          code: "unsupported-sql-plan",
+          code: "non-equality-join",
           view: plan.name,
           nodeId: node.id,
           path: "nodes",
-          message: "SQL joins require an equality between left-only and right-only expressions",
+          message: "joins require an equality between left-only and right-only expressions",
         });
 
       if (node.kind !== "source") continue;
@@ -114,7 +115,7 @@ export const compile = Effect.fn("ViewsSql.compile")(function* (
 
       if (previous !== undefined && previous !== signature)
         issues.push({
-          code: "unsupported-sql-plan",
+          code: "conflicting-source",
           view: plan.name,
           nodeId: node.id,
           path: "sourceId",
@@ -127,7 +128,7 @@ export const compile = Effect.fn("ViewsSql.compile")(function* (
   const nodes: RelationNode[] = [];
   const signatures = new Map<string, string>();
   const outputs = new Map<string, string>();
-  const locations = new Map<string, { view: string; node: string }>();
+  const locations = new Map<string, Location>();
   const stateKeys = new Map<string, number>();
 
   for (const [name, plan] of Rec.toEntries(views)) {
@@ -163,7 +164,12 @@ export const compile = Effect.fn("ViewsSql.compile")(function* (
         id = `r${nodes.length}`;
         signatures.set(signature, id);
         nodes.push({ ...mapped, id });
-        locations.set(id, { view: name, node: node.id });
+        locations.set(
+          id,
+          node.kind === "source"
+            ? { view: name, node: node.id, source: true }
+            : { view: name, node: node.id },
+        );
 
         if (stateKey) stateKeys.set(id, routeArity ?? 0);
       }

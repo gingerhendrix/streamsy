@@ -2,7 +2,13 @@ import { Array as Arr, Effect } from "effect";
 import { evaluateOptional, isMissing, type ExpressionScopes } from "../runtime/expression.ts";
 import { canonicalJson, compareRowKeys, encodeRowKey } from "../runtime/key.ts";
 import type { JsonObject, JsonValue, RowKey } from "../ir/contracts.ts";
-import { checkData, dataFault, type DataFault } from "./data-fault.ts";
+import {
+  AffectedKeysExceeded,
+  checkData,
+  type DataFault,
+  dataFault,
+  DuplicateOutputKey,
+} from "./data-fault.ts";
 import { orderKey } from "./encoding.ts";
 import type { Arrangement, Program } from "./planner.ts";
 import type { Entry, IndexEntry, Store } from "../store.ts";
@@ -55,7 +61,8 @@ function unique(entries: readonly Entry[], fault: DataFault): Map<string, Entry>
   for (const e of entries) {
     const key = encodeRowKey(e.key);
 
-    if (result.has(key)) throw fault(e.key, "duplicate output key");
+    if (result.has(key))
+      throw fault(e.key, new DuplicateOutputKey({ message: "duplicate output key" }));
     result.set(key, e);
   }
 
@@ -115,7 +122,10 @@ export function runtime(
           if (count > maxAffectedKeys)
             throw fault(relation)(
               key,
-              `maxAffectedKeys (${maxAffectedKeys}) exceeded at key ${canonicalJson(key)}`,
+              new AffectedKeysExceeded({
+                message: `maxAffectedKeys (${maxAffectedKeys}) exceeded at key ${canonicalJson(key)}`,
+                limit: maxAffectedKeys,
+              }),
             );
         };
 

@@ -50,7 +50,7 @@ View.circuit({ ...config, views });
 // @ts-expect-error version is no longer a circuit option
 View.circuit({ ...config, views, version: 3 });
 
-View.circuit({
+View.circuitOutputs({
   id: config.id,
   params: config.params,
   outputs: { result: config.output },
@@ -158,3 +158,56 @@ View.circuit({
     }),
   },
 });
+
+// Each mistake in the views is reported at the view's own field, with a message type.
+
+View.circuit({
+  ...config,
+  views: {
+    ...views,
+    // @ts-expect-error view row does not fit the output collection: missing customerName
+    goldOrder: orders,
+  },
+});
+
+View.circuit({
+  ...config,
+  views: {
+    ...views,
+    // @ts-expect-error output State has no collection with this name
+    missing: orders,
+  },
+});
+
+View.circuit({
+  ...config,
+  views: {
+    ...views,
+    // @ts-expect-error View.routed requires a routed output
+    topOrder: View.routed(orders, { by: () => ({ shop: View.literal("all") }) }),
+  },
+});
+
+View.circuit({
+  ...routed,
+  views: {
+    // @ts-expect-error view reads a State param that params lacks or types differently
+    topOrder: View.routed(orders, { by: () => ({ shop: View.literal("all") }) }),
+  },
+});
+
+View.circuitOutputs({
+  id: config.id,
+  params: config.params,
+  outputs: { result: config.output },
+  views: {
+    result: {
+      ...views,
+      // @ts-expect-error view row does not fit the output collection: missing customerName
+      goldOrder: orders,
+    },
+  },
+});
+
+// @ts-expect-error View.circuit has no outputs; use View.circuitOutputs
+View.circuit({ id: config.id, params: config.params, outputs: { result: config.output }, views });

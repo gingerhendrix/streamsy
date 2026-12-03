@@ -14,7 +14,7 @@ import { evaluate, evaluateOptional, isMissing } from "../../src/runtime/express
 import type { Evaluated, ExpressionScopes } from "../../src/runtime/expression.ts";
 import { asRowKey, canonicalJson, compareRowKeys, encodeRowKey } from "../../src/runtime/key.ts";
 
-import { dataFault } from "../../src/sql/data-fault.ts";
+import { dataFault, DuplicateOutputKey } from "../../src/sql/data-fault.ts";
 import type { Entry as StateRow } from "../../src/store.ts";
 import { Record as Rec, Array as Arr } from "effect";
 
@@ -205,7 +205,10 @@ function evaluateRelations(
       const key = encodeRowKey(row.key);
 
       if (seen.has(key))
-        throw dataFault(options.location(node.id))(row.key, "duplicate output key");
+        throw dataFault(options.location(node.id))(
+          row.key,
+          new DuplicateOutputKey({ message: "duplicate output key" }),
+        );
       seen.add(key);
     }
   }

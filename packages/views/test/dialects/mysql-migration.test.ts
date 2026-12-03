@@ -1,9 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Context, Deferred, Effect, Fiber, Layer, Result } from "effect";
 import { SqlClient, Statement } from "effect/sql";
-import { NonRetryable } from "@streamsy/projection";
 import { dialectClient, sqlDialects } from "../../../storage/test/dialects/support.ts";
-import { ViewFault } from "../../src/index.ts";
+import { StorageFault } from "@streamsy/core";
 import { mysql } from "../../src/sql/mysql.ts";
 import { fixtureDatabase } from "../support/backends.ts";
 import { migrateBackend } from "../../src/sql/backend.ts";
@@ -78,9 +77,10 @@ describe.skipIf(dialect.url === undefined)("MySQL Views migration", () => {
         Effect.flip,
       );
 
-      expect(fault).toBeInstanceOf(ViewFault);
+      expect(fault).toBeInstanceOf(StorageFault);
       expect(fault).toMatchObject({
-        [NonRetryable]: true,
+        operation: "views.migrate",
+        isRetryable: false,
         message: expect.stringContaining("version 2"),
       });
       expect(yield* first.unsafe(dialect.tables)).toEqual([{ name: "streamsy_view_layout" }]);

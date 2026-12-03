@@ -259,18 +259,24 @@ it.live("closure rolls back an absent path part and a subtree beyond maxAffected
 
     expect(absent).toBeInstanceOf(ViewDataFault);
     expect(absent).toMatchObject({
-      node: "closure",
+      view: "lineage",
+      operator: "closure",
       key: "child-0",
-      reason: "closure path part is absent",
+      reason: { _tag: "AbsentValue", message: "closure path part is absent" },
     });
     expect(yield* readState).toEqual(before);
 
     const overflow = yield* run([edge("root", "outside")]).pipe(Effect.flip);
     expect(overflow).toBeInstanceOf(ViewDataFault);
     expect(overflow).toMatchObject({
-      node: "closure",
+      view: "lineage",
+      operator: "closure",
       key: "root",
-      reason: expect.stringContaining("maxAffectedKeys (8)"),
+      reason: {
+        _tag: "AffectedKeysExceeded",
+        limit: 8,
+        message: expect.stringContaining("maxAffectedKeys (8)"),
+      },
     });
     expect(yield* readState).toEqual(before);
     expect(yield* run([edge("child-0", "other")])).toHaveLength(2);
@@ -962,11 +968,13 @@ it.live(
         value: { id: "a", group: "g" },
       });
 
-      const conflict = yield* Effect.exit(
+      const conflict = yield* Effect.flip(
         makeEngine({ a: plan("a", [items]), b: plan("b", [source("items", "anotherId")]) }),
       );
 
-      expect(Exit.isFailure(conflict)).toBe(true);
+      expect(conflict.message).toBe(
+        "b sourceId: conflicting declarations for source items (conflicting-source)",
+      );
     }).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:" })));
   },
 );
