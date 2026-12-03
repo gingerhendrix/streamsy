@@ -33,13 +33,7 @@ export type {
 
 export type { Input, Relation, RoutedView, State } from "./view.ts";
 
-export type {
-  AnyExpression,
-  BooleanExpression,
-  Reference,
-  TypedAggregateExpression,
-  TypedExpression,
-} from "./expression.ts";
+export type { AnyExpression, TypedAggregateExpression, TypedExpression } from "./expression.ts";
 
 export type { LiveError, LiveReader, LiveReaders, LiveSnapshot } from "./live.ts";
 
