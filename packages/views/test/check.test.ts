@@ -94,12 +94,29 @@ describe("top final term", () => {
     ).toEqual([]);
   });
 
-  it("names View.key.asc() in the message", () => {
-    const [issue] = collectPlanIssues(
+  it("names View.key.asc() in the message, and the source key when filters alone lead to it", () => {
+    const [onSource] = collectPlanIssues(
       compilePlan("top", expressionOf(orders.top({ by: (o) => [o.rank.asc()], limit: 1 }))),
     );
 
-    expect(issue?.message).toContain("View.key.asc()");
+    expect(onSource?.message).toBe(
+      "top needs a final term that orders by the row key ascending. Use View.key.asc(), or row.orderId.asc(): orderId is the source key, and only where calls sit between the source and top",
+    );
+
+    const [projected] = collectPlanIssues(
+      compilePlan(
+        "top",
+        expressionOf(
+          orders
+            .select((o) => ({ orderId: o.orderId, rank: o.rank }))
+            .top({ by: (o) => [o.rank.asc()], limit: 1 }),
+        ),
+      ),
+    );
+
+    expect(projected?.message).toBe(
+      "top needs a final term that orders by the row key ascending. Use View.key.asc()",
+    );
   });
 });
 
@@ -116,29 +133,38 @@ describe("PlanCheckFailed", () => {
         {
           code: "unstable-top-order",
           view: "topOrder",
-          path: "nodes[2].orderBy",
-          message: "top needs View.key.asc() as its final term",
+          operator: "top/0",
+          path: "orderBy",
+          message: "top needs View.key.asc()",
         },
         {
           code: "invalid-top-limit",
-          view: JSON.stringify(["output", "spend"]),
-          path: "nodes[1].limit",
+          output: "output",
+          view: "spend",
+          operator: "top/0",
+          path: "limit",
           message: "top limit must be a positive integer",
+        },
+        {
+          code: "unwrapped-output",
+          path: "output",
+          message: "Circuit output output requires Projection.perGeneration",
         },
       ],
     });
 
     expect(failed.message).toBe(
-      "topOrder nodes[2].orderBy: top needs View.key.asc() as its final term (unstable-top-order)\n" +
-        "output.spend nodes[1].limit: top limit must be a positive integer (invalid-top-limit)",
+      "topOrder top/0 orderBy: top needs View.key.asc() (unstable-top-order)\n" +
+        "output.spend top/0 limit: top limit must be a positive integer (invalid-top-limit)\n" +
+        "output: Circuit output output requires Projection.perGeneration (unwrapped-output)",
     );
-    expect(String(failed)).toMatch(/^PlanCheckFailed: topOrder nodes\[2\]\.orderBy: /);
+    expect(String(failed)).toMatch(/^PlanCheckFailed: topOrder top\/0 orderBy: /);
   });
 
   it("is the error a declaration throws, with the message", () => {
     expect(declareUnstableTop).toThrow(PlanCheckFailed);
     expect(declareUnstableTop).toThrow(
-      /^top nodes\[\d+\]\.orderBy: top needs View\.key\.asc\(\).*\(unstable-top-order\)$/,
+      /^top top\/0 orderBy: top needs a final term .*View\.key\.asc\(\).*\(unstable-top-order\)$/,
     );
   });
 });

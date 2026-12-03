@@ -1,6 +1,6 @@
 import { Schema, Record as Rec, Array as Arr, Option, Predicate } from "effect";
 import { canonicalJson } from "./runtime/key.ts";
-import { formatViewLocation, viewLocation } from "./plan-name.ts";
+import { formatViewLocation, operatorName, viewLocation, type ViewLocation } from "./plan-name.ts";
 import type {
   Expression,
   ReferenceScope,
@@ -37,26 +37,57 @@ export const PlanIssueCode = Schema.Literals([
 
 export type PlanIssueCode = typeof PlanIssueCode.Type;
 
-/** One declaration mistake. `view` is the plan name; a circuit-level issue has none. */
+/**
+ * One declaration mistake, located as `ViewDataFault` locates a row. `output` is the circuit
+ * output route, absent for live and local views. `view` is the view name, absent for an issue of
+ * the declaration as a whole. `operator` is the node of the view's plan, such as `top/0`. `path`
+ * is the field within the operator, or within the definition when there is no view.
+ */
 export const PlanIssue = Schema.Struct({
   code: PlanIssueCode,
+  output: Schema.optionalKey(Schema.String),
   view: Schema.optionalKey(Schema.String),
-  nodeId: Schema.optionalKey(Schema.String),
+  operator: Schema.optionalKey(Schema.String),
   path: Schema.String,
   message: Schema.String,
 });
 
 export type PlanIssue = typeof PlanIssue.Type;
 
-/** One line for an issue: `output.view path: message (code)`. */
+/** One line for an issue: `output.view operator path: message (code)`. */
 export const formatPlanIssue = (issue: PlanIssue): string => {
-  const at =
-    issue.view === undefined
-      ? issue.path
-      : `${formatViewLocation(viewLocation(issue.view))} ${issue.path}`;
+  const at = Arr.filter(
+    [
+      issue.view === undefined
+        ? undefined
+        : formatViewLocation(
+            issue.output === undefined
+              ? { view: issue.view }
+              : { output: issue.output, view: issue.view },
+          ),
+      issue.operator,
+      issue.path,
+    ],
+    Predicate.isNotUndefined,
+  );
 
-  return `${at}: ${issue.message} (${issue.code})`;
+  return `${Arr.join(at, " ")}: ${issue.message} (${issue.code})`;
 };
+
+/**
+ * The `output`, `view` and `operator` of an issue, from a plan name and node, named as
+ * `ViewDataFault` names them: a source node is `source`.
+ */
+export const issueLocation = (
+  planName: string,
+  node?: Pick<RelationNode, "id" | "kind">,
+): ViewLocation & { readonly operator?: string } =>
+  node === undefined
+    ? viewLocation(planName)
+    : {
+        ...viewLocation(planName),
+        operator: node.kind === "source" ? "source" : operatorName(planName, node.id),
+      };
 
 /** A declaration mistake. Thrown when the view, live view, local view or circuit is declared. */
 export class PlanCheckFailed extends Schema.TaggedError<
@@ -82,65 +113,44 @@ export const declarationMistake = (issue: PlanIssue): never => {
 };
 
 export function collectPlanIssues(plan: RelationPlan): readonly PlanIssue[] {
-  const view = plan.name;
   const issues: PlanIssue[] = [];
 
-  const add = (code: PlanIssueCode, path: string, message: string, nodeId?: string): void => {
-    const issue = { code, view, path, message };
-    issues.push(nodeId === undefined ? issue : { ...issue, nodeId });
+  const add = (code: PlanIssueCode, path: string, message: string, node: RelationNode): void => {
+    issues.push({ code, ...issueLocation(plan.name, node), path, message });
   };
 
   const aliases = new Set<string>();
   const nonStringKeys = new Set<string>();
 
-  for (const [nodeIndex, node] of plan.nodes.entries()) {
-    const path = `nodes[${nodeIndex}]`;
-
+  for (const node of plan.nodes) {
     if (hasNonStringKey(node, nonStringKeys)) nonStringKeys.add(node.id);
 
     for (const [expressionPath, expression] of expressionsOf(node)) {
-      checkExpression(
-        expression,
-        allowedScopes(node),
-        `${path}.${expressionPath}`,
-        plan,
-        add,
-        node.id,
-      );
+      checkExpression(expression, allowedScopes(node), expressionPath, plan, add, node);
     }
 
     if (node.kind === "filter" && !couldBeBoolean(node.predicate)) {
-      add(
-        "non-boolean-predicate",
-        `${path}.predicate`,
-        "filter predicates must be boolean",
-        node.id,
-      );
+      add("non-boolean-predicate", "predicate", "filter predicates must be boolean", node);
     }
 
     if (node.kind === "inner-join" || node.kind === "left-join") {
       if (node.rightAlias.length === 0 || aliases.has(node.rightAlias)) {
-        add(
-          "join-alias-conflict",
-          `${path}.rightAlias`,
-          "join aliases must be non-empty and unique",
-          node.id,
-        );
+        add("join-alias-conflict", "rightAlias", "join aliases must be non-empty and unique", node);
       }
 
       aliases.add(node.rightAlias);
 
       if (!couldBeBoolean(node.on))
-        add("join-condition-not-boolean", `${path}.on`, "join conditions must be boolean", node.id);
+        add("join-condition-not-boolean", "on", "join conditions must be boolean", node);
     }
 
     if (node.kind === "grouped-aggregate") {
       if (Rec.keys(node.groupBy).length === 0 || Rec.keys(node.aggregates).length === 0) {
         add(
           "aggregate-shape-mismatch",
-          path,
+          Rec.keys(node.groupBy).length === 0 ? "groupBy" : "aggregates",
           "grouped aggregates need group and aggregate fields",
-          node.id,
+          node,
         );
       }
 
@@ -153,41 +163,36 @@ export function collectPlanIssues(plan: RelationPlan): readonly PlanIssue[] {
         if (needsExpression !== (aggregate.expression !== undefined)) {
           add(
             "aggregate-shape-mismatch",
-            `${path}.aggregates.${name}`,
+            `aggregates.${name}`,
             `${aggregate.function} has an invalid operand shape`,
-            node.id,
+            node,
           );
         }
       }
     }
 
-    if (node.kind === "top-n") checkTop(node, plan, path, add);
+    if (node.kind === "top-n") checkTop(node, plan, add);
 
     if (node.kind === "closure") {
       if (!Number.isInteger(node.maxDepth) || node.maxDepth <= 0)
         add(
           "invalid-closure-depth",
-          `${path}.maxDepth`,
+          "maxDepth",
           "closure maxDepth must be a positive integer",
-          node.id,
+          node,
         );
 
       if (nonStringKeys.has(node.input))
-        add("invalid-closure-key", `${path}.input`, "closure requires string row keys", node.id);
+        add("invalid-closure-key", "input", "closure requires string row keys", node);
 
       if (!couldBeString(node.parent))
-        add(
-          "invalid-closure-key",
-          `${path}.parent`,
-          "closure requires string parent keys",
-          node.id,
-        );
+        add("invalid-closure-key", "parent", "closure requires string parent keys", node);
     }
   }
 
   issues.sort((left, right) =>
-    `${left.nodeId ?? ""}|${left.path}|${left.code}`.localeCompare(
-      `${right.nodeId ?? ""}|${right.path}|${right.code}`,
+    `${left.operator ?? ""}|${left.path}|${left.code}`.localeCompare(
+      `${right.operator ?? ""}|${right.path}|${right.code}`,
     ),
   );
 
@@ -290,44 +295,39 @@ function checkExpression(
   scopes: ReadonlySet<ReferenceScope>,
   path: string,
   plan: RelationPlan,
-  add: (code: PlanIssueCode, path: string, message: string, nodeId?: string) => void,
-  nodeId: string,
+  add: (code: PlanIssueCode, path: string, message: string, node: RelationNode) => void,
+  node: RelationNode,
 ): void {
   if (expression.kind === "reference") {
     if (!scopes.has(expression.scope))
-      add("invalid-expression-scope", path, `scope ${expression.scope} is invalid here`, nodeId);
+      add("invalid-expression-scope", path, `scope ${expression.scope} is invalid here`, node);
 
     if (expression.scope === "parameter") {
       const name = expression.path[0];
 
       if (name === undefined || !plan.parameters.includes(name))
-        add(
-          "undeclared-parameter",
-          path,
-          `parameter ${name ?? "<missing>"} is not declared`,
-          nodeId,
-        );
+        add("undeclared-parameter", path, `parameter ${name ?? "<missing>"} is not declared`, node);
     }
 
     return;
   }
 
   if (expression.kind === "unary")
-    return checkExpression(expression.operand, scopes, `${path}.operand`, plan, add, nodeId);
+    return checkExpression(expression.operand, scopes, `${path}.operand`, plan, add, node);
 
   if (expression.kind === "field")
-    return checkExpression(expression.object, scopes, `${path}.object`, plan, add, nodeId);
+    return checkExpression(expression.object, scopes, `${path}.object`, plan, add, node);
 
   if (expression.kind === "binary") {
-    checkExpression(expression.left, scopes, `${path}.left`, plan, add, nodeId);
-    checkExpression(expression.right, scopes, `${path}.right`, plan, add, nodeId);
+    checkExpression(expression.left, scopes, `${path}.left`, plan, add, node);
+    checkExpression(expression.right, scopes, `${path}.right`, plan, add, node);
 
     return;
   }
 
   if (expression.kind === "variadic" || expression.kind === "call") {
     Arr.forEach(expression.operands, (operand, index) =>
-      checkExpression(operand, scopes, `${path}.operands[${index}]`, plan, add, nodeId),
+      checkExpression(operand, scopes, `${path}.operands[${index}]`, plan, add, node),
     );
   }
 }
@@ -350,11 +350,10 @@ function couldBeBoolean(expression: Expression): boolean {
 function checkTop(
   node: TopNNode,
   plan: RelationPlan,
-  path: string,
-  add: (code: PlanIssueCode, path: string, message: string, nodeId?: string) => void,
+  add: (code: PlanIssueCode, path: string, message: string, node: RelationNode) => void,
 ): void {
   if (!Number.isInteger(node.limit) || node.limit <= 0)
-    add("invalid-top-limit", `${path}.limit`, "top limit must be a positive integer", node.id);
+    add("invalid-top-limit", "limit", "top limit must be a positive integer", node);
 
   const last = node.orderBy.at(-1);
 
@@ -363,11 +362,15 @@ function checkTop(
     last.direction !== "ascending" ||
     !(isRowKeyTerm(last.expression) || isSourceKey(last.expression, node.input, plan))
   ) {
+    const field = sourceKeyField(node.input, plan);
+
     add(
       "unstable-top-order",
-      `${path}.orderBy`,
-      "top needs View.key.asc() as its final term, or an ascending term on the key of a source that only filters lie between",
-      node.id,
+      "orderBy",
+      field === undefined
+        ? "top needs a final term that orders by the row key ascending. Use View.key.asc()"
+        : `top needs a final term that orders by the row key ascending. Use View.key.asc(), or row.${field}.asc(): ${field} is the source key, and only where calls sit between the source and top`,
+      node,
     );
   }
 }
@@ -380,21 +383,36 @@ function isRowKeyTerm(expression: Expression): boolean {
 }
 
 /**
- * Prove a term is the input's key: walk from the top input through filter nodes to a source and
- * compare the term with the source key expression. Any other node ends the proof.
+ * The key expression of the source that the top input reads through filter nodes only. Any other
+ * node between them ends the walk.
  */
-function isSourceKey(expression: Expression, input: string, plan: RelationPlan): boolean {
-  const term = canonicalJson(expression);
+function sourceKeyOf(input: string, plan: RelationPlan): Expression | undefined {
   let id = input;
 
   for (;;) {
     const node = Arr.findFirst(plan.nodes, (candidate) => candidate.id === id);
 
-    if (Option.isNone(node)) return false;
+    if (Option.isNone(node)) return undefined;
 
-    if (node.value.kind === "source") return canonicalJson(node.value.key) === term;
+    if (node.value.kind === "source") return node.value.key;
 
-    if (node.value.kind !== "filter") return false;
+    if (node.value.kind !== "filter") return undefined;
     id = node.value.input;
   }
+}
+
+/** Prove a term is the input's key: compare it with the source key expression. */
+function isSourceKey(expression: Expression, input: string, plan: RelationPlan): boolean {
+  const key = sourceKeyOf(input, plan);
+
+  return key !== undefined && canonicalJson(key) === canonicalJson(expression);
+}
+
+/** The source key as one row field, for the message, when there is one. */
+function sourceKeyField(input: string, plan: RelationPlan): string | undefined {
+  const key = sourceKeyOf(input, plan);
+
+  return key?.kind === "reference" && key.scope === "row" && key.path.length === 1
+    ? key.path[0]
+    : undefined;
 }

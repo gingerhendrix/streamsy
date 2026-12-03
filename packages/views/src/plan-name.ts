@@ -20,6 +20,10 @@ export const viewLocation = (planName: string): ViewLocation =>
     onSome: ([output, view]) => ({ output, view }),
   });
 
+/** A node id without its plan name prefix: `["output","spend"]/project/0` is `project/0`. */
+export const operatorName = (planName: string, nodeId: string): string =>
+  nodeId.startsWith(`${planName}/`) ? nodeId.slice(planName.length + 1) : nodeId;
+
 /** `output.view` for a circuit view, the view name otherwise. */
 export const formatViewLocation = ({ output, view }: ViewLocation): string =>
   output === undefined ? view : `${output}.${view}`;

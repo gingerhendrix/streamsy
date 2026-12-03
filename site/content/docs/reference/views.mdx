@@ -651,8 +651,9 @@ interface PlanCheckFailed {
       | "routed-view-mismatch"
       | "invalid-option"
       | "unknown-collection";
+    readonly output?: string;
     readonly view?: string;
-    readonly nodeId?: string;
+    readonly operator?: string;
     readonly path: string;
     readonly message: string;
   }>;
@@ -662,7 +663,7 @@ interface PlanCheckFailed {
 same<PlanCheckFailed, Flat<Omit<Fields<Real.PlanCheckFailed>, "brand">>>(true);
 ```
 
-`PlanCheckFailed` is the one error that a declaration throws: `View.from`, `View.fn`, `View.circuit`, `View.circuitOutputs`, `View.live` and `View.local` throw it for every mistake. It is never in the error channel of an Effect. Its `message` has one line for each issue, in the form `output.view path: message (code)`, for example `output.spend nodes[2].orderBy: top needs View.key.asc() as its final term, ... (unstable-top-order)`. An issue of the declaration as a whole, such as `missing-parameter`, has no `view`. The codes of circuit declarations are listed under [`View.circuit`](#viewcircuit-and-viewcircuitoutputs). `non-equality-join` is a join whose `on` is not an equality between a left-only and a right-only expression, and `conflicting-source` is one source id declared two ways.
+`PlanCheckFailed` is the one error that a declaration throws: `View.from`, `View.fn`, `View.circuit`, `View.circuitOutputs`, `View.live` and `View.local` throw it for every mistake. It is never in the error channel of an Effect. An issue is located as `ViewDataFault` locates a row: `output` is the circuit output route, absent for live and local views, `view` is the view name, and `operator` is the node of the view's plan, such as `top/0`, or `source`. `path` is the field within the operator, such as `orderBy`. An issue of the declaration as a whole, such as `missing-parameter`, has no `view` or `operator`, and its `path` is the field of the definition, such as `output` or `views.item`. The `message` has one line for each issue, in the form `output.view operator path: message (code)`, for example `output.top top/0 orderBy: top needs a final term that orders by the row key ascending. Use View.key.asc(), ... (unstable-top-order)`. The codes of circuit declarations are listed under [`View.circuit`](#viewcircuit-and-viewcircuitoutputs). `non-equality-join` is a join whose `on` is not an equality between a left-only and a right-only expression, and `conflicting-source` is one source id declared two ways.
 
 ## Types
 

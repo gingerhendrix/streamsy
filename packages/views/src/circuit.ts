@@ -55,7 +55,7 @@ import type { Any, Input } from "./view.ts";
 import { dataFault, TypeMismatch, UnroutableRow, ViewDataFault } from "./sql/data-fault.ts";
 import { circuitErrors, normalizeUnit } from "./circuit-engine.ts";
 import { encodeRowKey } from "./runtime/key.ts";
-import { declarationMistake } from "./check.ts";
+import { declarationMistake, issueLocation } from "./check.ts";
 import {
   isJsonObject,
   type Expression,
@@ -383,7 +383,7 @@ const outputExpression = (
     if (routing !== undefined)
       declarationMistake({
         code: "routed-view-mismatch",
-        view: planName,
+        ...issueLocation(planName),
         path: "routing",
         message: "View.routed requires a routed output",
       });
@@ -398,7 +398,7 @@ const outputExpression = (
   )
     return declarationMistake({
       code: "routed-view-mismatch",
-      view: planName,
+      ...issueLocation(planName),
       path: "routing",
       message: `Each routed view must supply route expressions for ${Array.join(routeBy, ", ")}`,
     });
