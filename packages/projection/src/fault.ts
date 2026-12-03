@@ -9,7 +9,10 @@ import {
   isStreamsFault,
 } from "@streamsy/core";
 
-/** A typed handler failure bearing this marker stops its binding without retry. */
+/**
+ * A typed handler failure bearing this marker stops its binding without retry. A failure with
+ * a boolean `isRetryable` that is `false` stops its binding too, with or without the marker.
+ */
 export const NonRetryable = Symbol.for("@streamsy/projection/NonRetryable");
 
 /** No live runner for this declaration exists in the selected registry. */

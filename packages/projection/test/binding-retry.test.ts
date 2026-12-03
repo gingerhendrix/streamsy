@@ -1,9 +1,21 @@
 import { StorageFault } from "@streamsy/core";
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
-import { Array, Effect, Exit, Layer, Option, Schedule, Schema, Scope, Stream } from "effect";
+import {
+  Array,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Record,
+  Schedule,
+  Schema,
+  Scope,
+  Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
 import {
+  NonRetryable,
   Projection,
   ProjectionWakeup,
   ProjectionFault,
@@ -15,6 +27,16 @@ import { bindingDelay } from "../src/binding-retry.ts";
 import { deferDelay } from "../src/runner.ts";
 import { currentMarks } from "./support/owner-parts.ts";
 import { tapLoad } from "./support/tap-load.ts";
+
+/** A handler error that says it cannot succeed, without the `NonRetryable` marker. */
+class FlaggedRejection extends Schema.TaggedError<
+  FlaggedRejection,
+  { readonly brand: unique symbol }
+>()("FlaggedRejection", {
+  message: Schema.String,
+}) {
+  readonly isRetryable = false;
+}
 
 interface AttemptLog {
   readonly [id: string]: number[];
@@ -61,6 +83,69 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
       );
     }),
   );
+
+  const handlerStops = {
+    flag: () => new FlaggedRejection({ message: "flagged" }),
+    marker: () => ({ _tag: "MarkedRejection", message: "marked", [NonRetryable]: true }),
+  };
+
+  for (const [form, error] of Record.toEntries(handlerStops)) {
+    for (const durable of [false, true]) {
+      it.effect(
+        `a handler error stopped by its ${form} stops the binding on the first attempt (durable=${durable})`,
+        () =>
+          Effect.gen(function* () {
+            yield* TestClock.setTime(0);
+            let calls = 0;
+
+            const declaration = Projection.process({
+              id: `handler-stop-${form}-${durable}`,
+              params: { id: Schema.String },
+              inputs: { source: Source },
+              bindingRetry: { onExhausted: () => Effect.die("a handler stop must not exhaust") },
+              process: () =>
+                Effect.suspend(() => {
+                  calls += 1;
+
+                  return Effect.fail(error());
+                }),
+            });
+
+            const source = yield* Source;
+            yield* source.at({ id: form }).create();
+            yield* source.at({ id: form }).append(["one"]);
+            yield* Layer.build(Projection.attach(declaration, { durable }));
+            const registry = yield* Projection.Registry;
+            const events = yield* Stream.toPull(registry.events);
+            yield* registry.schedule(declaration.at({ id: form }));
+
+            const [row] = yield* eventually(registry.failed(declaration), (rows) =>
+              Array.some(rows, (failed) => failed.stopped),
+            );
+
+            expect(row).toMatchObject({
+              attempts: 1,
+              stopped: true,
+              exhausted: false,
+              dueAt: Option.none(),
+              failure: Option.some({
+                isRetryable: false,
+                reason: Option.some("NonRetryableHandler"),
+              }),
+            });
+            expect((yield* events)[0]).toMatchObject({
+              _tag: "Failed",
+              stopped: true,
+              failure: { isRetryable: false },
+            });
+
+            yield* TestClock.adjust(3_600_000);
+            yield* Effect.yieldNow;
+            expect(calls).toBe(1);
+          }),
+      );
+    }
+  }
 
   for (const alarm of [false, true]) {
     for (const durable of [false, true]) {
@@ -413,7 +498,10 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         id: "direct-attempt",
         params: { id: Schema.String },
         inputs: { source: Source },
-        bindingRetry: { maxAttempts: 1, onExhausted: () => Effect.die("direct runs must not exhaust") },
+        bindingRetry: {
+          maxAttempts: 1,
+          onExhausted: () => Effect.die("direct runs must not exhaust"),
+        },
         process: (_, __, context) =>
           Effect.sync(() => {
             attempts.push(context.attempt);

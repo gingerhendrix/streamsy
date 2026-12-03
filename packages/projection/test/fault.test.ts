@@ -10,7 +10,7 @@ import {
 } from "@streamsy/core";
 import { Cause, Effect } from "effect";
 import { SqlError } from "effect/sql";
-import { retryable as canRetry } from "../src/failure.ts";
+import { hasNonRetryableHandler, retryable as canRetry } from "../src/failure.ts";
 import {
   GenerationMismatch,
   HistoryUnavailable,
@@ -115,9 +115,33 @@ test("catchReason narrows a ProjectionFault by its reason tag", () => {
   expect(Effect.runSync(handled(new TokenConflict({ message: "raced" })))).toBe("TokenConflict");
 });
 
-test("typed handler errors opt out with the marker and ordinary errors keep retrying", () => {
+test("typed handler errors opt out with the marker or isRetryable false, and others keep retrying", () => {
   const marked = { _tag: "Rejected", [NonRetryable]: true };
   expect(canRetry(Cause.fail(marked))).toBe(false);
   expect(canRetry(Cause.die(marked))).toBe(true);
-  expect(canRetry(Cause.fail({ _tag: "Existing", isRetryable: false }))).toBe(true);
+
+  const flagged = { _tag: "Existing", isRetryable: false };
+  expect(canRetry(Cause.fail(flagged))).toBe(false);
+  expect(canRetry(Cause.die(flagged))).toBe(true);
+  expect(hasNonRetryableHandler(Cause.fail(flagged))).toBe(true);
+  expect(hasNonRetryableHandler(Cause.fail(marked))).toBe(true);
+
+  // Only a boolean false stops, as core's isRetryableFault reads the flag.
+  expect(canRetry(Cause.fail({ _tag: "Retryable", isRetryable: true }))).toBe(true);
+  expect(canRetry(Cause.fail({ _tag: "Loose", isRetryable: "no" }))).toBe(true);
+  expect(canRetry(Cause.fail({ _tag: "Plain" }))).toBe(true);
+  expect(canRetry(Cause.fail("offline"))).toBe(true);
+
+  // A non-retryable ProjectionFault or StorageFault stops, but keeps its own stored reason.
+  const fault = new ProjectionFault({
+    phase: "handler",
+    reason: new OutputRejected({ message: "rejected" }),
+  });
+
+  const storage = new StorageFault({ operation: "load", message: "bad", isRetryable: false });
+
+  expect(canRetry(Cause.fail(fault))).toBe(false);
+  expect(canRetry(Cause.fail(storage))).toBe(false);
+  expect(hasNonRetryableHandler(Cause.fail(fault))).toBe(false);
+  expect(hasNonRetryableHandler(Cause.fail(storage))).toBe(false);
 });
