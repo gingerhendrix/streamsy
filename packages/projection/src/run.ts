@@ -25,6 +25,7 @@ import { apply, isPinned, loader } from "./write/path.ts";
 import { forget } from "./forget.ts";
 import { ProjectionFault, InvalidRecord } from "./fault.ts";
 import type { Executable } from "./executable.ts";
+import type { Runnable, BoundError, BoundInputs, BoundServices, BoundStateValue } from "./bound.ts";
 import { readInputs, reproduce, validateOptions, type RunOptions } from "./read.ts";
 import {
   offsetsOf,
@@ -349,8 +350,8 @@ const step = Effect.fn("Projection.pass")(function* <
   };
 });
 
-/** Restore and adapt one input unit; the write path owns every write. */
-export const pass = <Inputs extends InputMap, E, R, Q, Result, OR = never>(
+/** Internal: `pass`, typed by the binding's parameters. */
+const passBinding = <Inputs extends InputMap, E, R, Q, Result, OR = never>(
   projection: Executable<Inputs, E, R, Q, Result, unknown, OR>,
 ): Effect.Effect<PassResult<Inputs>, E | ProjectionFault, R | Q | OR | InputServices<Inputs>> =>
   Effect.map(
@@ -405,13 +406,8 @@ export const progressOf = <Inputs extends InputMap, S>(
 ): Effect.Effect<Progress<StateValue<S>, Inputs>, ProjectionFault> =>
   Effect.map(stateOf(projection, encoded), (state) => ({ ...cycle, state }));
 
-/**
- * Repeats pass until caught up, closed, or limited, then decodes the state of the last
- * pass once. Recorded wakes run when due; this call does not wait for a future wake.
- * At most one due unit without input runs per cycle. After a gone input, the result holds the state that the final unit
- * committed, although the kernel then deletes the record. Use one writer per key.
- */
-export const run = Effect.fn("Projection.run")(function* <
+/** Internal: `run`, typed by the binding's parameters. */
+const runBinding = Effect.fn("Projection.run")(function* <
   Inputs extends InputMap,
   E,
   R,
@@ -431,3 +427,33 @@ export const run = Effect.fn("Projection.run")(function* <
 
   return yield* progressOf(projection, yield* catchUp(projection, options));
 });
+
+/**
+ * Repeats pass until caught up, closed, or limited, then decodes the state of the last
+ * pass once. Recorded wakes run when due; this call does not wait for a future wake.
+ * At most one due unit without input runs per cycle. After a gone input, the result holds the state that the final unit
+ * committed, although the kernel then deletes the record. Use one writer per key.
+ * The result types come from the binding `B`, so a helper over `B extends Projection.Bound`
+ * keeps them.
+ */
+export const run: <B extends Runnable>(
+  projection: B,
+  options?: RunOptions,
+) => Effect.Effect<
+  Progress<BoundStateValue<B>, BoundInputs<B>>,
+  BoundError<B> | ProjectionFault,
+  BoundServices<B>
+> =
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: For a concrete B, the Bound* types read the same parameters that runBinding infers from B. TS cannot relate them for a generic B.
+  runBinding as never;
+
+/**
+ * Restores and adapts one input unit. The write path owns every write.
+ * The result types come from the binding `B`, so a helper over `B extends Projection.Bound`
+ * keeps them.
+ */
+export const pass: <B extends Runnable>(
+  projection: B,
+) => Effect.Effect<PassResult<BoundInputs<B>>, BoundError<B> | ProjectionFault, BoundServices<B>> =
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: For a concrete B, the Bound* types read the same parameters that passBinding infers from B. TS cannot relate them for a generic B.
+  passBinding as never;

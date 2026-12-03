@@ -8,6 +8,7 @@ import { decodeState } from "./state.ts";
 import type { WritePath } from "./write/model.ts";
 import { loader } from "./write/path.ts";
 import type { InputOffset } from "./stored-offset.ts";
+import type { BoundInputs, BoundStateValue, WriteServices } from "./bound.ts";
 
 /**
  * The accepted offset of each input, keyed by input name. The next pass reads after these.
@@ -63,15 +64,8 @@ export const stateOf = Effect.fnUntraced(function* <S = never>(
   ) as StateValue<S>;
 });
 
-/**
- * Returns the last saved checkpoint: the state and offsets from one checkpoint record,
- * so the state always matches the offsets. It does not read the inputs.
- *
- * Before the first run, the state is the declared initial value and every offset is the
- * start of its input. The result does not move until a runner commits a unit. Use
- * `Projection.current` to fold the inputs' tail now.
- */
-export const saved = Effect.fn("Projection.saved")(function* <
+/** Internal: `saved`, typed by the binding's parameters. Internal callers use it directly. */
+export const savedBinding = Effect.fn("Projection.saved")(function* <
   Inputs extends InputMap,
   S = never,
   Q = never,
@@ -83,3 +77,23 @@ export const saved = Effect.fn("Projection.saved")(function* <
 
   return { state, offsets: offsetsOf<Inputs>(restored.record) };
 });
+
+/**
+ * Returns the last saved checkpoint: the state and offsets from one checkpoint record,
+ * so the state always matches the offsets. It does not read the inputs.
+ *
+ * Before the first run, the state is the declared initial value and every offset is the
+ * start of its input. The result does not move until a runner commits a unit. Use
+ * `Projection.current` to fold the inputs' tail now.
+ * The result types come from the binding `B`, so a helper over `B extends Projection.Bound`
+ * keeps them.
+ */
+export const saved: <B extends Readable<InputMap, any, unknown>>(
+  projection: B,
+) => Effect.Effect<
+  Snapshot<BoundStateValue<B>, BoundInputs<B>>,
+  ProjectionFault,
+  WriteServices<B>
+> =
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: For a concrete B, the Bound* types read the same parameters that savedBinding infers from B. TS cannot relate them for a generic B.
+  savedBinding as never;

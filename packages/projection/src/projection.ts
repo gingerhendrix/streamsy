@@ -12,6 +12,8 @@ export { emit } from "./emit.ts";
 
 export { mapAccum, mapAccumBatch } from "./map-accum.ts";
 
+export type { Bound } from "./bound.ts";
+
 export { pass, run } from "./run.ts";
 
 export { follow } from "./follow.ts";

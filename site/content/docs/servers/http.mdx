@@ -228,7 +228,7 @@ export const OutputRoutes = Layer.mergeAll(
 );
 ```
 
-An output stream that the projection has not created yet returns 404. `Projection.read` returns the declared `initial` value before the first committed unit, so `/summary/1` responds with `{"total":0}` rather than 404. Provide the output stream services along with the storage owner (or `CheckpointStore` for non-transactional Commits) required by the projection ([Checkpoints and faults](/docs/projections/checkpoints#layers)).
+An output stream that the projection has not created yet returns 404. `Projection.saved` returns the last saved checkpoint, so before the first saved unit it returns the declared `initial` value and `/summary/1` responds with `{"total":0}` rather than 404. Use `Projection.current` when you need state that includes the unread tail. Provide the output stream services along with the storage owner (or `CheckpointStore` for projections without `transaction: true`) required by the projection ([Checkpoints and faults](/docs/projections/checkpoints#layers)).
 
 ## Protect the routes
 

@@ -20,7 +20,7 @@ import {
   type MarkFailure,
   type ProjectionMarkSummary,
 } from "@streamsy/core/internal";
-import { saved, type Readable } from "./snapshot.ts";
+import { savedBinding as saved, type Readable } from "./snapshot.ts";
 import type { InputMap } from "./batch.ts";
 import {
   GenerationMismatch,

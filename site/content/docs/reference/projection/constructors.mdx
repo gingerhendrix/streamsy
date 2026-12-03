@@ -2226,21 +2226,21 @@ same<
 >(true);
 ```
 
-| Type                                                          | Meaning                                                                                                     |
-| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `Kind`, `WritePath`                                           | The constructor kind and internal write path carried on every bound projection                              |
-| `Folded`, `Emitted`, `Accumulated`, `OutputBatch`             | Internal handler results carried by bound projection types                                                  |
-| `Input`, `Inputs`                                             | A stream declaration or a fixed address, and a record of them by name                                       |
-| `RoutedOutput`, `RoutedMap`, `StaticOutputMap`                | Output stream declarations, fixed addresses, or `Projection.PerGeneration` wrappers, by name                |
-| `AddressOf`, `Addresses`, `HandlerOutputs`                    | The bound addresses or routed handles of inputs or outputs after `at` binds the params                      |
-| `Common`, `TransactionOption`, `WriteRequirements`            | The shared declaration fields, the `transaction` and `cleanup` options, and their required services         |
-| `Within`, `OneWithin`                                         | Check that each input route param is a projection param of the same type                                    |
-| `OutputsWithin`, `OneOutputWithin`                            | Apply the param check to output routes, accounting for the parameter supplied by `Projection.perGeneration` |
-| `FrontierOutput`                                              | A frontier stream class or a frontier stream class wrapped with `Projection.perGeneration`                  |
-| `Item`, `Services`                                            | The item type of one output, and the stream services of all outputs                                         |
-| `RunningDeclaration`, `StatefulDeclaration`                   | The declarations that `fold` and `process` return                                                           |
-| `OutputDeclaration`, `AccumulatingDeclaration`                | The declarations with outputs. Their bound projection also has `streams`                                    |
-| `Executable`, `BoundState`                                    | The bound projection that the runners take, and its state with `initial` bound to the params                |
-| `FrontierStream`, `FrontierDefinition`, `FrontierDeclaration` | The output, definition, and result of `Projection.frontier`                                                 |
+| Type                                                          | Meaning                                                                                                                     |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `Kind`, `WritePath`                                           | The constructor kind and internal write path carried on every bound projection                                              |
+| `Folded`, `Emitted`, `Accumulated`, `OutputBatch`             | Internal handler results carried by bound projection types                                                                  |
+| `Input`, `Inputs`                                             | A stream declaration or a fixed address, and a record of them by name                                                       |
+| `RoutedOutput`, `RoutedMap`, `StaticOutputMap`                | Output stream declarations, fixed addresses, or `Projection.PerGeneration` wrappers, by name                                |
+| `AddressOf`, `Addresses`, `HandlerOutputs`                    | The bound addresses or routed handles of inputs or outputs after `at` binds the params                                      |
+| `Common`, `TransactionOption`, `WriteRequirements`            | The shared declaration fields, the `transaction` and `cleanup` options, and their required services                         |
+| `Within`, `OneWithin`                                         | Check that each input route param is a projection param of the same type                                                    |
+| `OutputsWithin`, `OneOutputWithin`                            | Apply the param check to output routes, accounting for the parameter supplied by `Projection.perGeneration`                 |
+| `FrontierOutput`                                              | A frontier stream class or a frontier stream class wrapped with `Projection.perGeneration`                                  |
+| `Item`, `Services`                                            | The item type of one output, and the stream services of all outputs                                                         |
+| `RunningDeclaration`, `StatefulDeclaration`                   | The declarations that `fold` and `process` return                                                                           |
+| `OutputDeclaration`, `AccumulatingDeclaration`                | The declarations with outputs. Their bound projection also has `streams`                                                    |
+| `Executable`, `BoundState`                                    | The bound projection shape (exported with defaults as `Projection.Bound`), and its state with `initial` bound to the params |
+| `FrontierStream`, `FrontierDefinition`, `FrontierDeclaration` | The output, definition, and result of `Projection.frontier`                                                                 |
 
 `FrontierStream<P>` is the exported type for a `Streamsy.frontierStream` class. Its type parameter is the decoded params. Omitting it accepts any frontier stream class. `FrontierStream<{}>` is the fixed-address variant used by `AttachOptions.triggers`.

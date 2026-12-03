@@ -1,5 +1,6 @@
 import { ProjectionRetry } from "./retry.ts";
 import type { Executable } from "./executable.ts";
+import type { Runnable, BoundError, BoundInputs, BoundServices, BoundStateValue } from "./bound.ts";
 import { Array, Schema, Schedule, Effect, Ref, Stream } from "effect";
 import type { StreamsFault, Streamsy } from "@streamsy/core";
 import { inputEntries, type InputServices, type InputMap } from "./batch.ts";
@@ -69,23 +70,8 @@ const hint = Effect.fn("Projection.hint")(function* <R>(
   );
 });
 
-/**
- * Follows a projection as a pull stream. Each element is one committed cycle: the
- * state and offsets that the last pass left, plus the units and items of the cycle.
- *
- * To run the stream is to be the writer, so run one `follow` stream per key. The next
- * cycle runs only when the consumer pulls, so a slow consumer gets one element that
- * covers all the input that arrived meanwhile. The stream emits after the first cycle,
- * after each cycle that commits a unit or reaches `limit`, and after the last cycle
- * when every input is closed or an input is gone; then it ends. After a gone input, the
- * last element holds the state that the final unit committed, and the kernel then
- * deletes the record. A cycle that finds no input or due timer emits nothing.
- * Recorded timers run on the next cycle; follow does not wait for their deadlines.
- * Options are checked at the first pull. On HTTP backends a parked hint is cancelled
- * and replaced once per `repairIntervalMs` until an input changes. One
- * `Projection.follow` span covers the whole stream.
- */
-export const follow = <Inputs extends InputMap, E, R, Q, Result, S = never, OR = never>(
+/** Internal: `follow`, typed by the binding's parameters. */
+const followBinding = <Inputs extends InputMap, E, R, Q, Result, S = never, OR = never>(
   projection: Executable<Inputs, E, R, Q, Result, S, OR>,
   options: FollowOptions = {},
 ): Stream.Stream<
@@ -172,3 +158,32 @@ export const follow = <Inputs extends InputMap, E, R, Q, Result, S = never, OR =
       );
     }),
   ).pipe(Stream.withSpan("Projection.follow"));
+
+/**
+ * Follows a projection as a pull stream. Each element is one committed cycle: the
+ * state and offsets that the last pass left, plus the units and items of the cycle.
+ *
+ * To run the stream is to be the writer, so run one `follow` stream per key. The next
+ * cycle runs only when the consumer pulls, so a slow consumer gets one element that
+ * covers all the input that arrived meanwhile. The stream emits after the first cycle,
+ * after each cycle that commits a unit or reaches `limit`, and after the last cycle
+ * when every input is closed or an input is gone; then it ends. After a gone input, the
+ * last element holds the state that the final unit committed, and the kernel then
+ * deletes the record. A cycle that finds no input or due timer emits nothing.
+ * Recorded timers run on the next cycle; follow does not wait for their deadlines.
+ * Options are checked at the first pull. On HTTP backends a parked hint is cancelled
+ * and replaced once per `repairIntervalMs` until an input changes. One
+ * `Projection.follow` span covers the whole stream.
+ * The result types come from the binding `B`, so a helper over `B extends Projection.Bound`
+ * keeps them.
+ */
+export const follow: <B extends Runnable>(
+  projection: B,
+  options?: FollowOptions,
+) => Stream.Stream<
+  Progress<BoundStateValue<B>, BoundInputs<B>>,
+  BoundError<B> | ProjectionFault,
+  BoundServices<B>
+> =
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: For a concrete B, the Bound* types read the same parameters that followBinding infers from B. TS cannot relate them for a generic B.
+  followBinding as never;
