@@ -5,7 +5,21 @@ import type { Executable } from "./executable.ts";
 import { runnerOf, type Attachable } from "./runner.ts";
 import { retryable } from "./failure.ts";
 import { ProjectionRetry } from "./retry.ts";
-import { requireTriggers, type AttachOptions } from "./attach.ts";
+import {
+  requireTriggers,
+  type AnyAttachable,
+  type AttachBinding,
+  type AttachOptions,
+  type AttachParams,
+  type ExhaustedServices,
+} from "./attach.ts";
+import type {
+  BoundError,
+  BoundInputs,
+  HandlerServices,
+  OutputServices,
+  WriteServices,
+} from "./bound.ts";
 import type { FrontierStream } from "./frontier-projection.ts";
 import { registerRunner, type RunnerStatus } from "./registry.ts";
 import { StorageOwner } from "@streamsy/core";
@@ -20,24 +34,8 @@ interface WakeupHost {
   }>;
 }
 
-/**
- * Local commits choose bindings; each alarm drains the same runner used by
- * Projection.attach. Acquire it in the object layer's scope, before any
- * request writes. Triggers must belong to this storage owner. A provided trigger
- * service on another owner dies at attach with a RangeError naming its stream;
- * remote trigger followers require the process host, Projection.attach.
- * On acquire, startup replays from the checkpoint inventory or `options.bindings`
- * are queued for the alarm on this object.
- *
- * Durable by default: each commit writes a pending mark for its bindings in
- * the same transaction, so an eviction or a deploy between the commit and the
- * alarm loses no work. The host's acquire reconcile reads the marks and arms
- * the alarm, including recorded process timer deadlines. A start makes stopped marks due once; a still-broken binding
- * stops again. Stopped marks alone arm no alarm. Pass `durable: false` for private memory marks and timers that reset on eviction until the binding's next input.
- * A wake during backoff waits; a stopped timer fires late after retry or restart.
- * Return a time after unit.due to avoid repeatedly running a passed deadline.
- */
-const attach = <
+/** Internal: `ProjectionWakeup.attach`, typed by the declaration's parameters. */
+const attachDeclaration = <
   I extends InputMap,
   E,
   R,
@@ -133,5 +131,49 @@ const attach = <
     };
   });
 };
+
+/**
+ * Local commits choose bindings; each alarm drains the same runner used by
+ * Projection.attach. Acquire it in the object layer's scope, before any
+ * request writes. Triggers must belong to this storage owner. A provided trigger
+ * service on another owner dies at attach with a RangeError naming its stream;
+ * remote trigger followers require the process host, Projection.attach.
+ * On acquire, startup replays from the checkpoint inventory or `options.bindings`
+ * are queued for the alarm on this object.
+ *
+ * Durable by default: each commit writes a pending mark for its bindings in
+ * the same transaction, so an eviction or a deploy between the commit and the
+ * alarm loses no work. The host's acquire reconcile reads the marks and arms
+ * the alarm, including recorded process timer deadlines. A start makes stopped marks due once; a still-broken binding
+ * stops again. Stopped marks alone arm no alarm. Pass `durable: false` for private memory marks and timers that reset on eviction until the binding's next input.
+ * A wake during backoff waits; a stopped timer fires late after retry or restart.
+ * Return a time after unit.due to avoid repeatedly running a passed deadline.
+ */
+const attach: <
+  D extends AnyAttachable,
+  BE = never,
+  BR = never,
+  const T extends ReadonlyArray<FrontierStream<{}>> = readonly [],
+>(
+  projection: D,
+  options?: AttachOptions<AttachParams<D>, BE, BR, T>,
+) => ReturnType<
+  typeof attachDeclaration<
+    BoundInputs<AttachBinding<D>>,
+    BoundError<AttachBinding<D>>,
+    HandlerServices<AttachBinding<D>>,
+    WriteServices<AttachBinding<D>>,
+    unknown,
+    OutputServices<AttachBinding<D>>,
+    unknown,
+    ExhaustedServices<D>,
+    Extract<AttachParams<D>, DecodedParams>,
+    BE,
+    BR,
+    T
+  >
+> =
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: For a concrete D, these type arguments are the ones that attachDeclaration infers from D. TS cannot relate them for a generic D.
+  attachDeclaration as never;
 
 export const ProjectionWakeup = { attach };

@@ -3,6 +3,7 @@ import { type StorageFault, StorageOwner } from "@streamsy/core";
 import type { InputMap, InputServices } from "./batch.ts";
 import type { DecodedParams } from "./declaration.ts";
 import type { Executable } from "./executable.ts";
+import type { BoundServices, Runnable } from "./bound.ts";
 import { runnerOf, type Attachable } from "./runner.ts";
 import { registerRunner, type RunnerStatus } from "./registry.ts";
 import { retryable } from "./failure.ts";
@@ -76,39 +77,8 @@ class PassDefect extends Schema.TaggedError<PassDefect, { readonly brand: unique
   },
 ) {}
 
-/**
- * Run a projection whenever a local commit writes one of its inputs. The layer
- * subscribes to `StorageOwner.committed` when it is built, so build it with the
- * storage layer and before the app writes. For each written id, the input's
- * `parse` gives the params, and the runner runs `projection.at(params)`, or
- * `projection.singleton` for a projection without params.
- * The background runner also queues startup replays from the checkpoint
- * inventory or `options.bindings`.
- *
- * Use it on long-lived hosts (Bun, Node). On a Cloudflare object, use
- * `ProjectionWakeup.attach(projection)`.
- *
- * By default the set of bindings with work lives in memory. A crash after a
- * commit and before the run leaves that binding late until its source gets its
- * next write. With `durable: true`, a pending mark in storage covers that
- * window, and the layer runs due marks when it starts. Recorded process timers
- * wake at their deadline; after host suspend, a capped wait rechecks within 30 s.
- * Return a time after unit.due to avoid repeatedly running a passed deadline.
- * Inputs on another owner can use local or remote frontier streams in `triggers`.
- * A provided trigger service on another owner is read one page per pass outside
- * the local transaction; durable marks and the page cursor then commit together.
- * A scoped live-read follower signals new remote rows. Remote read failures use
- * passRetry after local bindings drain; local commits during that backoff wait
- * for it to end (up to 30 s with the default policy). Do not run
- * an attached binding under `Projection.follow` too: use one writer per key.
- *
- * ```ts
- * const app = Layer.mergeAll(Api, Projection.attach(filesFrontier)).pipe(
- *   Layer.provideMerge(BunStorage.layer(streams, { path })),
- * );
- * ```
- */
-export const attach = <
+/** Internal: `attach`, typed by the declaration's parameters. */
+const attachDeclaration = <
   I extends InputMap,
   E,
   R,
@@ -246,3 +216,75 @@ export const attach = <
     }),
   );
 };
+
+/** Internal: the constraint of the attach runners. Any declaration of a bound projection. */
+export type AnyAttachable = Attachable<Runnable, unknown, unknown, never>;
+
+/** Internal: the binding that `singleton` or `at(params)` gives. */
+export type AttachBinding<D> = D extends { readonly singleton: infer B }
+  ? B
+  : D extends { readonly at: (...args: never) => infer B }
+    ? B
+    : never;
+
+/** Internal: the decoded params of `at(params)`, or `DecodedParams` without params. */
+export type AttachParams<D> = D extends { readonly at: (params: infer P) => Runnable }
+  ? P
+  : DecodedParams;
+
+/** Internal: the services of `bindingRetry.onExhausted`. */
+export type ExhaustedServices<D> = D extends { readonly bindingRetry?: infer Retry }
+  ? NonNullable<Retry> extends { readonly onExhausted?: infer F }
+    ? NonNullable<F> extends (...args: never) => Effect.Effect<unknown, unknown, infer HR>
+      ? HR
+      : never
+    : never
+  : never;
+
+/**
+ * Run a projection whenever a local commit writes one of its inputs. The layer
+ * subscribes to `StorageOwner.committed` when it is built, so build it with the
+ * storage layer and before the app writes. For each written id, the input's
+ * `parse` gives the params, and the runner runs `projection.at(params)`, or
+ * `projection.singleton` for a projection without params.
+ * The background runner also queues startup replays from the checkpoint
+ * inventory or `options.bindings`.
+ *
+ * Use it on long-lived hosts (Bun, Node). On a Cloudflare object, use
+ * `ProjectionWakeup.attach(projection)`.
+ *
+ * By default the set of bindings with work lives in memory. A crash after a
+ * commit and before the run leaves that binding late until its source gets its
+ * next write. With `durable: true`, a pending mark in storage covers that
+ * window, and the layer runs due marks when it starts. Recorded process timers
+ * wake at their deadline; after host suspend, a capped wait rechecks within 30 s.
+ * Return a time after unit.due to avoid repeatedly running a passed deadline.
+ * Inputs on another owner can use local or remote frontier streams in `triggers`.
+ * A provided trigger service on another owner is read one page per pass outside
+ * the local transaction; durable marks and the page cursor then commit together.
+ * A scoped live-read follower signals new remote rows. Remote read failures use
+ * passRetry after local bindings drain; local commits during that backoff wait
+ * for it to end (up to 30 s with the default policy). Do not run
+ * an attached binding under `Projection.follow` too: use one writer per key.
+ *
+ * ```ts
+ * const app = Layer.mergeAll(Api, Projection.attach(filesFrontier)).pipe(
+ *   Layer.provideMerge(BunStorage.layer(streams, { path })),
+ * );
+ * ```
+ */
+export const attach: <
+  D extends AnyAttachable,
+  BE = never,
+  BR = never,
+  const T extends ReadonlyArray<FrontierStream<{}>> = readonly [],
+>(
+  projection: D,
+  options?: AttachOptions<AttachParams<D>, BE, BR, T>,
+) => Layer.Layer<
+  never,
+  never,
+  StorageOwner | BoundServices<AttachBinding<D>> | ExhaustedServices<D> | BR | TriggerServices<T>
+> =
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: For a concrete D, these types read the same parameters that attachDeclaration infers from D. TS cannot relate them for a generic D.
+  attachDeclaration as never;

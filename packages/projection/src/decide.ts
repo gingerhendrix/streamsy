@@ -2,7 +2,7 @@ import { Array, Effect, Predicate, Result, Schedule } from "effect";
 import type { Decided, Decision, OffsetMismatch, Streamsy } from "@streamsy/core";
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
 import type { InputMap, ItemOf } from "./batch.ts";
-import { current, type CurrentProjection } from "./current.ts";
+import { currentBinding as current, type CurrentProjection } from "./current.ts";
 import type { Snapshot } from "./snapshot.ts";
 import { knownOffset } from "./stored-offset.ts";
 

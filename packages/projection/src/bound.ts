@@ -2,6 +2,9 @@
 import type { Effect } from "effect";
 import type { Streamsy } from "@streamsy/core";
 import type { InputMap, InputServices } from "./batch.ts";
+import type { Identity } from "./checkpoint-store.ts";
+import type { GenerationOutputBindings } from "./per-generation.ts";
+import type { BoundState as StateOfBinding } from "./state.ts";
 import type { Executable } from "./executable.ts";
 import type { StateValue } from "./snapshot.ts";
 import type { WritePath } from "./write/model.ts";
@@ -31,6 +34,21 @@ export type Bound<
   OR = unknown,
 > = Executable<I, E, R, Q, Result, S, OR>;
 
+/**
+ * Internal: the constraint of the runners. It reads like `Bound`, with the handler parameters
+ * typed `never`, so a binding with generic inputs (`Bound<I>` inside a generic helper) is
+ * accepted too. A declaration has no `writePath` or `process` and is rejected.
+ */
+export interface Runnable extends Identity, GenerationOutputBindings {
+  readonly inputs: InputMap;
+  readonly state?: StateOfBinding<any> | undefined;
+  readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, unknown>>>;
+  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, unknown>;
+  readonly writePath: WritePath<unknown>;
+  readonly prepare?: (...args: never) => Effect.Effect<unknown, unknown, unknown>;
+  readonly process: (...args: never) => Effect.Effect<unknown, unknown, unknown>;
+}
+
 /** Internal: the inputs of a binding. */
 export type BoundInputs<B> = B extends { readonly inputs: infer I extends InputMap } ? I : never;
 
@@ -44,47 +62,61 @@ export type BoundStateType<B> = B extends { readonly state?: infer D }
 /** Internal: the state value a runner returns, `undefined` without `state:`. */
 export type BoundStateValue<B> = StateValue<BoundStateType<B>>;
 
-/** Internal: the handler's error, including the faults the bound handler raises. */
-export type BoundError<B> =
-  | (B extends {
-      readonly process: (...args: any) => Effect.Effect<any, infer E, any>;
-    }
-      ? E
-      : never)
-  | (B extends {
-      readonly prepare?: infer P;
-    }
-      ? P extends (...args: any) => Effect.Effect<any, infer E, any>
-        ? E
-        : never
-      : never);
+type ProcessError<B> = B extends {
+  readonly process: (...args: any) => Effect.Effect<any, infer E, any>;
+}
+  ? E
+  : never;
 
-type HandlerServices<B> = B extends {
+type PrepareError<B> = B extends { readonly prepare?: infer P }
+  ? P extends (...args: any) => Effect.Effect<any, infer E, any>
+    ? E
+    : never
+  : never;
+
+/*
+ * The unions below sit in the true branch of `B extends unknown`. A union that a type alias
+ * returns directly keeps the alias name, so hovers and messages would show
+ * `BoundServices<...>` instead of the services.
+ */
+
+/** Internal: the handler's error, including the faults the bound handler raises. */
+export type BoundError<B> = B extends unknown ? ProcessError<B> | PrepareError<B> : never;
+
+/** Internal: the handler's services. */
+export type HandlerServices<B> = B extends {
   readonly process: (...args: any) => Effect.Effect<any, any, infer R>;
 }
   ? R
   : never;
 
-type WriteServices<B> = B extends { readonly writePath: WritePath<infer Q> } ? Q : never;
+/** Internal: the write path's services. */
+export type WriteServices<B> = B extends { readonly writePath: WritePath<infer Q> } ? Q : never;
 
-type OutputServices<B> =
-  | (B extends { readonly streams?: infer M }
-      ? M extends Readonly<Record<string, Streamsy.Address<unknown, infer OR>>>
-        ? OR
-        : never
-      : never)
-  | (B extends { readonly accepted?: infer A }
-      ? A extends Streamsy.Address<Streamsy.FrontierEvent, infer OR>
-        ? OR
-        : never
-      : never);
+/** Internal: the services of the output streams. */
+export type OutputServices<B> = B extends unknown ? StreamServices<B> | AcceptedServices<B> : never;
+
+type StreamServices<B> = B extends { readonly streams?: infer M }
+  ? M extends Readonly<Record<string, Streamsy.Address<unknown, infer OR>>>
+    ? OR
+    : never
+  : never;
+
+type AcceptedServices<B> = B extends { readonly accepted?: infer A }
+  ? A extends Streamsy.Address<Streamsy.FrontierEvent, infer OR>
+    ? OR
+    : never
+  : never;
 
 /**
  * Internal: every service a runner needs for a binding: the handler's, the write path's, the
  * output streams', and the input streams'.
  */
-export type BoundServices<B> =
-  | HandlerServices<B>
-  | WriteServices<B>
-  | OutputServices<B>
-  | InputServices<BoundInputs<B>>;
+export type BoundServices<B> = B extends unknown
+  ?
+      | HandlerServices<B>
+      | WriteServices<B>
+      | StreamServices<B>
+      | AcceptedServices<B>
+      | InputServices<BoundInputs<B>>
+  : never;
