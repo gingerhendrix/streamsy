@@ -22,9 +22,7 @@ import {
   selectors,
   type AggregateValue,
   type AnyExpression,
-  type BooleanExpression,
   type Selected,
-  type Reference,
   type TypedAggregateExpression,
   type TypedExpression,
   type ValueExpression,
@@ -62,7 +60,7 @@ export type JoinAlias<Row, Alias extends string> = Alias extends keyof Row
   : Alias;
 
 /** A non-empty predicate list. `where` conjoins it into the node that `a.and(b)` builds. */
-export type Predicates = readonly [BooleanExpression, ...BooleanExpression[]];
+export type Predicates = readonly [TypedExpression<boolean>, ...TypedExpression<boolean>[]];
 
 export interface Relation<Row, Inputs extends Input = Input> extends HasRelationInternals<
   Row,
@@ -70,20 +68,20 @@ export interface Relation<Row, Inputs extends Input = Input> extends HasRelation
 > {
   /** Keep rows that match the predicate, or every predicate of a non-empty list. */
   readonly where: (
-    predicate: (row: Reference<Row>) => BooleanExpression | Predicates,
+    predicate: (row: TypedExpression<Row>) => TypedExpression<boolean> | Predicates,
   ) => Relation<Row, Inputs>;
   readonly select: <F extends Readonly<Record<string, AnyExpression>>>(
-    fields: (row: Reference<Row>) => F,
+    fields: (row: TypedExpression<Row>) => F,
   ) => Relation<Selected<F>, Inputs>;
   readonly selectRow: <Result extends JsonObject>(
-    expression: (row: Reference<Row>) => TypedExpression<Result>,
+    expression: (row: TypedExpression<Row>) => TypedExpression<Result>,
   ) => Relation<Result, Inputs>;
   readonly concat: <Other, OtherInputs extends Input>(
     other: Relation<Other, OtherInputs>,
   ) => Relation<Row | Other, Inputs | OtherInputs>;
   readonly closure: <Part extends JsonValue | undefined = undefined>(spec: {
-    readonly parent: (row: Reference<Row>) => ValueExpression<string | undefined>;
-    readonly part?: (row: Reference<Row>) => ValueExpression<Part>;
+    readonly parent: (row: TypedExpression<Row>) => ValueExpression<string | undefined>;
+    readonly part?: (row: TypedExpression<Row>) => ValueExpression<Part>;
     readonly maxDepth: number;
   }) => Relation<
     {
@@ -98,26 +96,32 @@ export interface Relation<Row, Inputs extends Input = Input> extends HasRelation
     other: Relation<Right, Other>,
     spec: {
       readonly as: JoinAlias<Row, Alias>;
-      readonly on: (left: Reference<Row>, right: Reference<Right>) => BooleanExpression;
+      readonly on: (
+        left: TypedExpression<Row>,
+        right: TypedExpression<Right>,
+      ) => TypedExpression<boolean>;
     },
   ) => Relation<Row & Record<Alias, Right>, Inputs | Other>;
   readonly leftJoin: <Right, Other extends Input, const Alias extends string>(
     other: Relation<Right, Other>,
     spec: {
       readonly as: JoinAlias<Row, Alias>;
-      readonly on: (left: Reference<Row>, right: Reference<Right>) => BooleanExpression;
+      readonly on: (
+        left: TypedExpression<Row>,
+        right: TypedExpression<Right>,
+      ) => TypedExpression<boolean>;
     },
   ) => Relation<Row & Partial<Record<Alias, Right>>, Inputs | Other>;
   readonly groupBy: <F extends Readonly<Record<string, AnyExpression>>>(
-    fields: (row: Reference<Row>) => F,
+    fields: (row: TypedExpression<Row>) => F,
   ) => {
     readonly aggregate: <A extends Readonly<Record<string, TypedAggregateExpression<unknown>>>>(
-      aggregates: (row: Reference<Row>) => A,
+      aggregates: (row: TypedExpression<Row>) => A,
     ) => Relation<Selected<F> & { readonly [K in keyof A]: AggregateValue<A[K]> }, Inputs>;
   };
   readonly top: (spec: {
-    readonly partitionBy?: (row: Reference<Row>) => AnyExpression | readonly AnyExpression[];
-    readonly by: (row: Reference<Row>) => readonly SortTerm[];
+    readonly partitionBy?: (row: TypedExpression<Row>) => AnyExpression | readonly AnyExpression[];
+    readonly by: (row: TypedExpression<Row>) => readonly SortTerm[];
     readonly limit: number;
   }) => Relation<Row, Inputs>;
 }
@@ -140,7 +144,7 @@ export interface RoutedView<
 
 export function routed<Row, Inputs extends Input, const By extends RouteFields>(
   source: Relation<Row, Inputs>,
-  spec: { readonly by: (row: Reference<Row>) => By; readonly row?: never },
+  spec: { readonly by: (row: TypedExpression<Row>) => By; readonly row?: never },
 ): RoutedView<Row, Inputs, By>;
 export function routed<
   Row,
@@ -150,15 +154,15 @@ export function routed<
 >(
   source: Relation<Row, Inputs>,
   spec: {
-    readonly by: (row: Reference<Row>) => By;
-    readonly row: (row: Reference<Row>) => TypedExpression<Result>;
+    readonly by: (row: TypedExpression<Row>) => By;
+    readonly row: (row: TypedExpression<Row>) => TypedExpression<Result>;
   },
 ): RoutedView<Result, Inputs, By>;
 export function routed<Row, Inputs extends Input, By extends RouteFields>(
   source: Relation<Row, Inputs>,
   spec: {
-    readonly by: (row: Reference<Row>) => By;
-    readonly row?: (row: Reference<Row>) => AnyExpression;
+    readonly by: (row: TypedExpression<Row>) => By;
+    readonly row?: (row: TypedExpression<Row>) => AnyExpression;
   },
 ): RoutedView<unknown, Inputs, By> {
   const { row } = selectors<Row>();
@@ -172,8 +176,10 @@ export function routed<Row, Inputs extends Input, By extends RouteFields>(
   };
 }
 
-const predicateOf = (predicate: BooleanExpression | Predicates) =>
-  Array.isArray<BooleanExpression | Predicates>(predicate) ? conjoin(predicate) : irOf(predicate);
+const predicateOf = (predicate: TypedExpression<boolean> | Predicates) =>
+  Array.isArray<TypedExpression<boolean> | Predicates>(predicate)
+    ? conjoin(predicate)
+    : irOf(predicate);
 
 function relation<Row, Inputs extends Input>(
   expression: RelationExpression<Row>,
@@ -191,7 +197,10 @@ function relation<Row, Inputs extends Input>(
     other: Relation<Right, Other>,
     spec: {
       readonly as: string;
-      readonly on: (left: Reference<Row>, right: Reference<Right>) => BooleanExpression;
+      readonly on: (
+        left: TypedExpression<Row>,
+        right: TypedExpression<Right>,
+      ) => TypedExpression<boolean>;
     },
   ) => {
     const refs = joinSelectors<Row, Right>();

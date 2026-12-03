@@ -39,7 +39,8 @@ export type LocalOutputChange = {
   | { readonly kind: "delete"; readonly value?: never }
 );
 
-type LocalFault = ViewClosed | ViewDataFault;
+/** The error of a local circuit call: `ViewClosed` after close, or a `ViewDataFault` of one row. */
+export type LocalError = ViewClosed | ViewDataFault;
 
 /** A current row of one State collection, as `open` takes it in its seed. Build one with `View.upsert`. */
 export type LocalSeedRow = Extract<LocalInputChange, { readonly kind: "upsert" }>;
@@ -112,7 +113,7 @@ export interface LocalDefinition<C extends LocalParams, V extends Views> {
   readonly open: (
     host: LocalHost,
     ...args: LocalOpenArgs<C>
-  ) => Effect.Effect<LocalCircuit<V>, LocalFault>;
+  ) => Effect.Effect<LocalCircuit<V>, LocalError>;
 }
 
 const paramsAndOptions = <P>(
@@ -129,10 +130,10 @@ export interface LocalCircuit<V extends Views> {
   readonly seeded: readonly LocalOutputChange[];
   readonly apply: (
     changes: readonly LocalInputChange[],
-  ) => Effect.Effect<readonly LocalOutputChange[], LocalFault>;
+  ) => Effect.Effect<readonly LocalOutputChange[], LocalError>;
   /** The latest committed rows of each view in row-key order. */
   readonly rows: () => Rows<V>;
-  readonly close: Effect.Effect<void, LocalFault>;
+  readonly close: Effect.Effect<void, LocalError>;
 }
 
 /**

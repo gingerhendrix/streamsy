@@ -31,7 +31,9 @@ export type {
   ParameterExpressions,
 } from "./circuit.ts";
 
-export type { Input, Relation, RoutedView, State } from "./view.ts";
+export type { Input, Predicates, Relation, RoutedView, State } from "./view.ts";
+
+export type { RelationInputs } from "./relation.ts";
 
 export type { AnyExpression, TypedAggregateExpression, TypedExpression } from "./expression.ts";
 
@@ -42,6 +44,7 @@ export type { LocalHost } from "./local-host.ts";
 export type {
   LocalCircuit,
   LocalDefinition,
+  LocalError,
   LocalInputChange,
   LocalOpenArgs,
   LocalOpenOptions,

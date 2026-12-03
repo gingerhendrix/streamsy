@@ -44,3 +44,7 @@ See [Join on several fields](https://streamsy.dev/docs/views/relations#join-on-s
 - `outputs` passed to `View.circuit` is reported as `not assignable to type "View.circuit takes one output. Use View.circuitOutputs for several outputs"`.
 - An empty `views` is a compile error, `"views needs a view for each output collection"`. It compiled and threw `missing-output-view` at load.
 - The message comes first in the expected type, so the compiler no longer prints the headline "Two different types with this name exist, but they are unrelated". An unwrapped output is reported only at `output`.
+
+## Compiler errors name types you can import
+
+The `Relation` signatures write `TypedExpression<Row>` and `TypedExpression<boolean>`, so a compiler error such as `Property 'totl' does not exist on type 'TypedExpression<{ ... }>'` names an exported type. The package root now exports the types that public signatures name: `Predicates`, the non-empty list that `where` takes; `RelationInputs`, the result of `View.inputs`; and `LocalError`, `ViewClosed | ViewDataFault`, the error of `open`, `apply` and `close` of a local circuit.

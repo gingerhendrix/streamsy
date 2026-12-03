@@ -142,10 +142,6 @@ export type AggregateValue<E> = E extends { readonly [AggregateType]?: infer Val
   ? Value
   : never;
 
-export type Reference<T> = TypedExpression<T>;
-
-export type BooleanExpression = TypedExpression<boolean>;
-
 export type ValueExpression<T> = { readonly [ExpressionType]: T };
 
 const unary = <T>(operator: UnaryOperator, operand: Expression): TypedExpression<T> =>
@@ -362,10 +358,10 @@ export function fn<
 }
 
 export interface Selectors<Row, Right> {
-  readonly row: Reference<Row>;
-  readonly left: Reference<Row>;
-  readonly right: Reference<Right>;
-  readonly keyRef: Reference<unknown>;
+  readonly row: TypedExpression<Row>;
+  readonly left: TypedExpression<Row>;
+  readonly right: TypedExpression<Right>;
+  readonly keyRef: TypedExpression<unknown>;
   readonly key: (
     ...parts: readonly (
       | TypedExpression<boolean>
@@ -393,8 +389,8 @@ export const selectors = <Row, Right = Row>(): Selectors<Row, Right> =>
   });
 
 export const joinSelectors = <Left, Right>(): {
-  readonly left: Reference<Left>;
-  readonly right: Reference<Right>;
+  readonly left: TypedExpression<Left>;
+  readonly right: TypedExpression<Right>;
 } => {
   const roots = selectors<Left, Right>();
 

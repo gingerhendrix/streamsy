@@ -26,7 +26,7 @@ import type { JsonObject, RowKey } from "../../src/ir/contracts.ts";
 import { View } from "../../src/index.ts";
 import { collectPlanIssues } from "../../src/check.ts";
 import { compilePlan, expressionOf } from "../../src/relation.ts";
-import { keyExpression, type Reference } from "../../src/expression.ts";
+import { keyExpression, type TypedExpression } from "../../src/expression.ts";
 import { canonicalJson } from "../../src/runtime/key.ts";
 import { identity, materialize } from "./support.ts";
 import { circuitHost, migrateViews, type Fixture } from "../support/memory.ts";
@@ -130,7 +130,8 @@ function plansFor(
 
   const spec = {
     as: "account",
-    on: (left: Reference<Order>, right: Reference<Customer>) => left.customer.eq(right.id),
+    on: (left: TypedExpression<Order>, right: TypedExpression<Customer>) =>
+      left.customer.eq(right.id),
   } as const;
 
   const linked = outer
