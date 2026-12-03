@@ -16,7 +16,8 @@ import {
 } from "@streamsy/core";
 import { Streams, StreamsWriter, type StreamRoute } from "@streamsy/core/protocol";
 import type { Slice, Slices } from "./batch.ts";
-import * as Commit from "./commit.ts";
+import type { WritePath } from "./write/model.ts";
+import { writePath } from "./write/path.ts";
 import {
   declare,
   outputService,
@@ -276,7 +277,8 @@ export interface Bound<C extends DurableState.Collections, R> {
   readonly inputs: { readonly state: Streamsy.Address<string, R> };
   /** The frontier stream from `define`'s `frontier` option, if any. */
   readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, R>;
-  readonly commit: typeof Commit.transaction;
+  /** A `process` path in the storage owner's transaction. */
+  readonly writePath: WritePath<StorageOwner>;
   readonly process: (
     batch: Slices<{ readonly state: Streamsy.Address<string, R> }>,
   ) => Effect.Effect<void, ProjectionFault, StorageOwner | R>;
@@ -476,10 +478,11 @@ export function define<
   rejectAccepted(id, options);
 
   validateFrontier(options.frontier, {
-    commit: Commit.transaction,
     params: state.paramCodecs,
     inputTemplates: [state.template],
   });
+
+  const tablePath = writePath<StorageOwner>("process", true);
 
   // `declare` gives the identity and the param encoding. The input and `parse` are set
   // below, because `declare` types its inputs without their schema services.
@@ -507,7 +510,7 @@ export function define<
         ...key,
         accepted,
         inputs: { state: raw },
-        commit: Commit.transaction,
+        writePath: tablePath,
         process: (batch) => applySlice(raw, batch.state),
         ...reads(address.id, state.collections),
         sync: () => synchronize(raw),
@@ -520,7 +523,7 @@ export function define<
       });
     },
     {
-      commit: Commit.transaction,
+      writePath: tablePath,
       ownedOutputs:
         options.frontier === undefined
           ? []
@@ -626,7 +629,7 @@ const isBoundTable = <C extends DurableState.Collections, R>(
 
 /**
  * Create a missing unwrapped output, call `sync`, and open the unit's rows. Call it once
- * for each unit, inside a `Commit.transaction` handler, and return `changes()`.
+ * for each unit, inside a `transaction: true` handler, and return `changes()`.
  */
 export const unit = Effect.fn("StateTable.unit")(function* <C extends DurableState.Collections, R>(
   table: Bound<C, R>,

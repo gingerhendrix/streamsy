@@ -68,16 +68,6 @@ export {
   UnsupportedComposition,
 } from "./fault.ts";
 
-export * as Commit from "./commit.ts";
-
-export {
-  HandlerFailed,
-  type Folded,
-  type Emitted,
-  type Accumulated,
-  type OutputBatch,
-} from "./commit.ts";
-
 export { CheckpointRecord } from "./checkpoint-store.ts";
 
 export { ProjectionRetry } from "./retry.ts";

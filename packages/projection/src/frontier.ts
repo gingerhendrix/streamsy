@@ -10,9 +10,8 @@ import { Array, Option, Predicate, Record, Schema } from "effect";
 import { compare, Streamsy } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import type { InputMap, Slices } from "./batch.ts";
-import { Accumulated, Emitted, type Commit } from "./commit.ts";
-import type { Result } from "./commit/internal.ts";
-import { supportsFrontier } from "./commit/range.ts";
+import { Accumulated, Emitted } from "./write/model.ts";
+import type { Result } from "./write/internal.ts";
 import type { RoutedMap } from "./outputs.ts";
 import {
   generationBinding,
@@ -124,7 +123,6 @@ const validateStream = (
 };
 
 export interface FrontierContext {
-  readonly commit: Pick<Commit<never>, "name">;
   readonly params: StreamRoute.ParamCodecs;
   readonly outputs?: RoutedMap | undefined;
   readonly inputTemplates?: ReadonlyArray<string> | undefined;
@@ -141,10 +139,6 @@ export const validateFrontier = (
   context: FrontierContext,
 ): ReadonlyMap<string, string> | undefined => {
   if (frontier === undefined) return undefined;
-
-  // Both destinations use the Commit's output batches.
-  if (!supportsFrontier(context.commit))
-    throw new RangeError("frontier requires Commit.transaction or Commit.producer");
 
   const outputs = context.outputs ?? {};
 
@@ -257,7 +251,7 @@ export const unitFrontiers = (
   return Array.fromIterable(rows.values());
 };
 
-/** `frontier: true`: append the rows to the buffers before the Commit writes any output. */
+/** `frontier: true`: append the rows to the buffers before the write path writes any output. */
 export const frontierResult = (
   result: Result,
   collections: ReadonlyMap<string, string>,

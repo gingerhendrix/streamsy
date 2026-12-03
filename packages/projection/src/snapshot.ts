@@ -2,10 +2,11 @@ import { Effect, Option } from "effect";
 import type { InputMap } from "./batch.ts";
 import { restore } from "./checkpoint-store.ts";
 import type { ProjectionFault } from "./fault.ts";
-import type { Commit } from "./commit.ts";
 import type { Identity } from "./checkpoint-store.ts";
 import type { BoundState } from "./state.ts";
 import { decodeState } from "./state.ts";
+import type { WritePath } from "./write/model.ts";
+import { loader } from "./write/path.ts";
 
 /** The accepted offset of each input, keyed by input name. The next pass reads after these. */
 export type Offsets<Inputs extends InputMap> = { readonly [K in keyof Inputs]: string };
@@ -30,7 +31,7 @@ export type StateValue<S> = [S] extends [never] ? undefined : S;
 export type Readable<Inputs extends InputMap, S, Q> = Identity & {
   readonly inputs: Inputs;
   readonly state?: BoundState<S>;
-  readonly commit: Pick<Commit<never, never, Q>, "load">;
+  readonly writePath: WritePath<Q>;
 };
 
 /** Internal: what `stateOf` needs to decode a stored state. */
@@ -70,7 +71,7 @@ export const read = Effect.fn("Projection.read")(function* <
 >(
   projection: Readable<Inputs, S, Q>,
 ): Effect.fn.Return<Snapshot<StateValue<S>, Inputs>, ProjectionFault, Q> {
-  const restored = yield* restore(projection, projection.commit);
+  const restored = yield* restore(projection, loader(projection.writePath));
   const state = yield* stateOf(projection, restored.record.state);
 
   return { state, offsets: offsetsOf<Inputs>(restored.record) };

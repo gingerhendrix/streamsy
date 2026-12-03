@@ -15,14 +15,13 @@ import {
   type Slices,
 } from "./batch.ts";
 import { advance, rangesOf, restore } from "./checkpoint-store.ts";
-import { HandlerFailed, type Pending } from "./commit.ts";
+import { HandlerFailed, type Pending } from "./write/model.ts";
 import {
-  isPinned,
-  setDetails,
   withState as settled,
-  type Details,
+  type ResolvedOutput,
   type Result as Settled,
-} from "./commit/internal.ts";
+} from "./write/internal.ts";
+import { apply, isPinned, loader } from "./write/path.ts";
 import { forget } from "./forget.ts";
 import { ProjectionFault, InvalidRecord } from "./fault.ts";
 import type { Executable } from "./executable.ts";
@@ -89,19 +88,14 @@ const step = Effect.fn("Projection.pass")(function* <
   R,
   Q,
   Result,
-  P,
   OR = never,
 >(
-  projection: Executable<Inputs, E, R, Q, Result, P, unknown, OR>,
+  projection: Executable<Inputs, E, R, Q, Result, unknown, OR>,
   context?: RunContext,
   allowEmptyDue = true,
-): Effect.fn.Return<
-  Step<Inputs>,
-  E | ProjectionFault,
-  Exclude<R, P> | Q | OR | InputServices<Inputs>
-> {
+): Effect.fn.Return<Step<Inputs>, E | ProjectionFault, R | Q | OR | InputServices<Inputs>> {
   context?.unit(undefined);
-  const before = yield* restore(projection, projection.commit);
+  const before = yield* restore(projection, loader(projection.writePath));
 
   if (before.record.ended) {
     yield* forget(projection);
@@ -119,11 +113,11 @@ const step = Effect.fn("Projection.pass")(function* <
 
   const pending = before.record.pending;
 
-  if (pending !== undefined && !isPinned(projection.commit))
+  if (pending !== undefined && !isPinned(projection.writePath))
     return yield* new ProjectionFault({
       phase: "load",
       reason: new InvalidRecord({
-        message: `Commit ${projection.commit.name} cannot resume a pinned unit`,
+        message: `Projection ${projection.id} has a pinned unit that its declaration cannot resume. Only process without transaction: true and the emit kinds pin a unit. Let the declaration that pinned it finish the unit before you add transaction: true or change the kind.`,
       }),
     });
   let batch: Slices<Inputs>;
@@ -225,8 +219,8 @@ const step = Effect.fn("Projection.pass")(function* <
   };
 
   if (gone) Object.assign(next, { ended: true });
-  const outputs: Record<string, Details["outputs"][string]> = {};
-  let generationOutputs: Map<string, Details["outputs"][string]> | undefined;
+  const outputs: Record<string, ResolvedOutput> = {};
+  let generationOutputs: Map<string, ResolvedOutput> | undefined;
 
   for (const [name, address] of Record.toEntries(boundOutputs(projection))) {
     const service = yield* address.stream;
@@ -239,7 +233,7 @@ const step = Effect.fn("Projection.pass")(function* <
   }
 
   let prepared: unknown;
-  // The last result of `run`. The Commit stores the state of the run that it commits.
+  // The last result of `run`. The write path stores the state of the run that it lands.
   let result: Result | undefined;
 
   const processed = Effect.suspend(() =>
@@ -250,7 +244,7 @@ const step = Effect.fn("Projection.pass")(function* <
 
       if (projection.accepted === undefined && frontier === undefined) return value;
 
-      // SAFETY: build validates an output-writing Commit before installing kernel outputs.
+      // SAFETY: build validates an output-writing path before installing kernel outputs.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The kernel adds outputs while retaining the handler's encoded state.
       const handled = value as Settled;
 
@@ -265,7 +259,7 @@ const step = Effect.fn("Projection.pass")(function* <
           ? withFrontier
           : frontierStreamResult(withFrontier, projection.accepted, rows);
 
-      // SAFETY: only the two built-in output Commit strategies consume this enriched result.
+      // SAFETY: only the two output-writing paths consume this enriched result.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The encoded state and original output batches are retained by the adapter.
       return enriched as Result;
     }),
@@ -277,9 +271,9 @@ const step = Effect.fn("Projection.pass")(function* <
     Effect.mapError((error) => new HandlerFailed({ error })),
   );
 
-  // SAFETY: the runner requires Exclude<R, P> from its caller; apply supplies P in the same Effect context.
-  // oxlint-disable-next-line effecttsgo/unsafe-effect-type-assertion, typescript/no-unsafe-type-assertion -- TypeScript cannot prove that apply supplies P for Exclude<R, P>; see SAFETY.
-  const run = processed as Effect.Effect<Result, HandlerFailed, P>;
+  // SAFETY: the runner requires R from its caller; the path runs the handler in the same Effect context.
+  // oxlint-disable-next-line effecttsgo/unsafe-effect-type-assertion, typescript/no-unsafe-type-assertion -- The pending request erases R, which the runner's caller provides; see SAFETY.
+  const run = processed as Effect.Effect<Result, HandlerFailed>;
 
   const preparing =
     projection.prepare === undefined
@@ -298,37 +292,41 @@ const step = Effect.fn("Projection.pass")(function* <
   // oxlint-disable-next-line effecttsgo/unsafe-effect-type-assertion, typescript/no-unsafe-type-assertion -- The runner's caller supplies the prepare requirements in Q; see SAFETY.
   const prepare = preparing as Effect.Effect<void, HandlerFailed> | undefined;
 
-  const request: Pending<Result, P> = setDetails(
-    { key: projection, unit, loaded: before.loaded, next, run },
-    {
-      outputs,
-      prepare,
-      ranges: Record.fromEntries(
-        Array.map(Record.toEntries(ranges), ([name, range]) => [
-          name,
-          {
-            ...range,
-            count: counts[name] ?? 0,
-            closed: batch[name]?.closed ?? false,
-            upToDate: batch[name]?.upToDate ?? false,
-          },
-        ]),
-      ),
-    },
-  );
+  const request: Pending<Result> = {
+    key: projection,
+    unit,
+    loaded: before.loaded,
+    next,
+    run,
+    outputs,
+    prepare,
+    ranges: Record.fromEntries(
+      Array.map(Record.toEntries(ranges), ([name, range]) => [
+        name,
+        {
+          ...range,
+          count: counts[name] ?? 0,
+          closed: batch[name]?.closed ?? false,
+          upToDate: batch[name]?.upToDate ?? false,
+        },
+      ]),
+    ),
+  };
 
   if (generationOutputs !== undefined) Object.assign(request, { generationOutputs });
 
-  yield* projection.commit.apply(request).pipe(
+  // SAFETY: every declaration's handler returns a Result of the shared union.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: Declarations produce the Result union; the generic Result erases it.
+  yield* apply(projection.writePath, request as Pending<Settled>).pipe(
     Effect.catchTag("HandlerFailed", (failure) =>
       // SAFETY: this wrapper was made from this declaration's handler error immediately above.
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: HandlerFailed was built from this declaration's error E above; the shared Commit wrapper erases E.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: HandlerFailed was built from this declaration's error E above; the shared write path erases E.
       Effect.fail(failure.error as E),
     ),
   );
 
-  // SAFETY: every Commit settles a Result of the shared union; settled() reads the encoded state and wake request.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: Declarations produce the Commit Result union; the generic Result erases it.
+  // SAFETY: every write path settles a Result of the shared union; settled() reads the encoded state and wake request.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: Declarations produce the Result union; the generic Result erases it.
   const stored = settled(next, result as Settled);
 
   // After a gone input, report the state that the final unit committed, even though forget deletes the record.
@@ -345,14 +343,10 @@ const step = Effect.fn("Projection.pass")(function* <
   };
 });
 
-/** Restore and adapt one input unit; the Commit owns every write. */
-export const pass = <Inputs extends InputMap, E, R, Q, Result, P, OR = never>(
-  projection: Executable<Inputs, E, R, Q, Result, P, unknown, OR>,
-): Effect.Effect<
-  PassResult<Inputs>,
-  E | ProjectionFault,
-  Exclude<R, P> | Q | OR | InputServices<Inputs>
-> =>
+/** Restore and adapt one input unit; the write path owns every write. */
+export const pass = <Inputs extends InputMap, E, R, Q, Result, OR = never>(
+  projection: Executable<Inputs, E, R, Q, Result, unknown, OR>,
+): Effect.Effect<PassResult<Inputs>, E | ProjectionFault, R | Q | OR | InputServices<Inputs>> =>
   Effect.map(
     step(projection),
     ({ encoded: _encoded, wakeAt: _wakeAt, dueOnly: _dueOnly, ...result }) => result,
@@ -367,17 +361,12 @@ export const catchUp = Effect.fnUntraced(function* <
   R,
   Q,
   Result,
-  P,
   OR = never,
 >(
-  projection: Executable<Inputs, E, R, Q, Result, P, unknown, OR>,
+  projection: Executable<Inputs, E, R, Q, Result, unknown, OR>,
   options: RunOptions,
   context?: RunContext,
-): Effect.fn.Return<
-  Cycle<Inputs>,
-  E | ProjectionFault,
-  Exclude<R, P> | Q | OR | InputServices<Inputs>
-> {
+): Effect.fn.Return<Cycle<Inputs>, E | ProjectionFault, R | Q | OR | InputServices<Inputs>> {
   const cap = options.limit ?? Number.POSITIVE_INFINITY;
   let units = 0;
   let items = 0;
@@ -422,16 +411,15 @@ export const run = Effect.fn("Projection.run")(function* <
   R,
   Q,
   Result,
-  P,
   S = never,
   OR = never,
 >(
-  projection: Executable<Inputs, E, R, Q, Result, P, S, OR>,
+  projection: Executable<Inputs, E, R, Q, Result, S, OR>,
   options: RunOptions = {},
 ): Effect.fn.Return<
   Progress<StateValue<S>, Inputs>,
   E | ProjectionFault,
-  Exclude<R, P> | Q | OR | InputServices<Inputs>
+  R | Q | OR | InputServices<Inputs>
 > {
   yield* validateOptions(options);
 

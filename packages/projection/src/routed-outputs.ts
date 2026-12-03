@@ -47,7 +47,7 @@ export const requireRouteRecords = (
       )
     : Effect.succeed(store.routes);
 
-/** The checkpoint store of the commit whose retire runs the current cleanup. */
+/** The checkpoint store of the binding whose retire runs the current cleanup. */
 export const CleanupCheckpoints = Context.Reference<CheckpointStoreApi | undefined>(
   "@streamsy/projection/internal/CleanupCheckpoints",
   { defaultValue: () => undefined },
@@ -134,7 +134,7 @@ export const routedHandle = <R>(
       if (service.owner !== owner)
         return yield* Effect.die(
           new Error(
-            `Projection ${key.id}: routed output ${name} at ${address.id} is on storage owner ${service.owner}, but Commit.transaction runs on storage owner ${String(owner)}. Provide the output stream from the storage layer that provides the projection's StorageOwner.`,
+            `Projection ${key.id}: routed output ${name} at ${address.id} is on storage owner ${service.owner}, but the projection's transaction runs on storage owner ${String(owner)}. Provide the output stream from the storage layer that provides the projection's StorageOwner.`,
           ),
         );
 

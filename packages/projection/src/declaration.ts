@@ -17,11 +17,13 @@ import {
   type FrontierOutput,
 } from "./frontier.ts";
 import type { WakeAt } from "./wake-at.ts";
-import { supportsPrepare } from "./commit/range.ts";
-import * as Commit from "./commit.ts";
+import type { Accumulated, Emitted, Folded, Kind, WritePath } from "./write/model.ts";
+import { writePath } from "./write/path.ts";
 import type { Executable } from "./executable.ts";
 import type { RunnerFailure } from "./registry.ts";
 import type { ProjectionFault } from "./fault.ts";
+import type { CheckpointStore, ProjectionKey } from "./checkpoint-store.ts";
+import type { StorageOwner } from "@streamsy/core";
 import type { InputMap, Slices } from "./batch.ts";
 import { bindState, type StateDefinition, type BoundState } from "./state.ts";
 import { adapt } from "./step.ts";
@@ -191,15 +193,15 @@ export interface DeclaredOutput {
 
 /** What `Projection.attach` reads from a declaration at layer build, before any binding. */
 export interface Declared {
-  /** The commit of every binding. */
-  readonly commit: Commit.Commit<any, never, any>;
-  /** Outputs that must share the transaction's storage owner, for a transactional commit. */
+  /** The write path of every binding. */
+  readonly writePath: WritePath<any>;
+  /** Outputs that must share the transaction's storage owner, with `transaction: true`. */
   readonly ownedOutputs: ReadonlyArray<DeclaredOutput>;
 }
 
 const DeclaredKey = Symbol.for("@streamsy/projection/internal/Declared");
 
-/** The commit and owned outputs that `declare` recorded, if it built this declaration. */
+/** The write path and owned outputs that `declare` recorded, if it built this declaration. */
 export const declaredOf = (declaration: { readonly id: string }): Declared | undefined =>
   DeclaredKey in declaration ? (declaration[DeclaredKey] as Declared) : undefined;
 
@@ -224,13 +226,13 @@ export const bindAtGeneration = <C extends StreamRoute.ParamCodecs, Bound>(
 /** The services of a frontier stream. `frontier: true` and no frontier need none. */
 export type FrontierServices<W> = W extends FrontierOutput ? Services<{ frontier: W }> : never;
 
-/** A frontier stream adds an output batch, so the Commit sees an output-writing result. */
+/** A frontier stream adds an output batch, so the write path sees an output-writing result. */
 export type FrontierResult<Result, W> = W extends FrontierOutput
-  ? Result extends Commit.Folded<infer A>
-    ? Commit.Accumulated<A, {}>
+  ? Result extends Folded<infer A>
+    ? Accumulated<A, {}>
     : Result extends WakeAt
-      ? Commit.Emitted<{}> & Pick<WakeAt, "wakeAt">
-      : Commit.Emitted<{}>
+      ? Emitted<{}> & Pick<WakeAt, "wakeAt">
+      : Emitted<{}>
   : Result;
 
 /** Binding retry timing and budget, shared by both attach hosts. */
@@ -408,13 +410,41 @@ export const declare = <C extends StreamRoute.ParamCodecs, Bound, HE = never, HR
   return Object.defineProperty(declaration, BindGeneration, { value: atGeneration });
 };
 
-export interface Committing<Result, P, Q> {
-  readonly commit: Commit.Commit<Result, P, Q>;
+/** The `transaction` option of every constructor. */
+export interface TransactionOption<T, CR = never> {
+  /**
+   * Land each unit in the storage owner's transaction, with the checkpoint. Only `true` is
+   * accepted, so a host cannot switch the write path. The binding then requires `StorageOwner`.
+   * Without it, it requires `CheckpointStore` and the constructor decides how a unit lands.
+   *
+   * A handler's SQL statements join the transaction when they use the storage owner's
+   * SqlClient. On the same client the unit joins an outer transaction without a savepoint.
+   * With two boundaries over one client, only the outer boundary's hooks and `committed`
+   * subscribers see the commit. On another SQL client the unit opens its own transaction: it
+   * commits first and survives an outer rollback. Use one client per database for nested work.
+   * With two clients on one database, SQLite can wait until it reports a busy lock, and Postgres
+   * or MySQL can wait for a row lock that the outer transaction holds. Durable Object clients
+   * share the driver's transaction, so a second client joins the first. Using a second
+   * object's storage on one fiber is unsupported.
+   */
+  readonly transaction?: T;
+  /**
+   * Clean up binding state in the owner's transaction on `forget` and `retire`. Only with
+   * `transaction: true`. Its services join the binding's requirements.
+   */
+  readonly cleanup?: [T] extends [true]
+    ? (key: ProjectionKey) => Effect.Effect<void, ProjectionFault, CR>
+    : undefined;
 }
 
+/** The services of a write path: the storage owner in a transaction, a checkpoint store otherwise. */
+export type WriteRequirements<T, CR = never> = [T] extends [true]
+  ? StorageOwner | CR
+  : CheckpointStore;
+
 /** The bound value of a running declaration. */
-export type RunningBound<I extends Inputs, E, R, Result, P, Q, S = never, OR = never> = Omit<
-  Executable<Addresses<I>, E | ProjectionFault, R, Q, Result, P, S, OR>,
+export type RunningBound<I extends Inputs, E, R, Result, Q, S = never, OR = never> = Omit<
+  Executable<Addresses<I>, E | ProjectionFault, R, Q, Result, S, OR>,
   "process" | "prepare" | "state"
 > & {
   readonly state: [S] extends [never] ? undefined : BoundState<S>;
@@ -431,13 +461,12 @@ export type RunningDeclaration<
   E,
   R,
   Result,
-  P,
   Q,
   S = never,
   OR = never,
   HE = never,
   HR = never,
-> = Declaration<C, RunningBound<I, E, R, Result, P, Q, S, OR>, HE, HR>;
+> = Declaration<C, RunningBound<I, E, R, Result, Q, S, OR>, HE, HR>;
 
 export type StatefulDeclaration<
   C extends StreamRoute.ParamCodecs,
@@ -446,12 +475,11 @@ export type StatefulDeclaration<
   E,
   R,
   Result,
-  P,
   Q,
   OR = never,
   HE = never,
   HR = never,
-> = RunningDeclaration<C, I, E, R, Result, P, Q, A, OR, HE, HR>;
+> = RunningDeclaration<C, I, E, R, Result, Q, A, OR, HE, HR>;
 
 export type OutputDeclaration<
   C extends StreamRoute.ParamCodecs,
@@ -460,13 +488,12 @@ export type OutputDeclaration<
   E,
   R,
   Result,
-  P,
   Q,
   A = never,
   OR = never,
   HE = never,
   HR = never,
-> = Declaration<C, OutputBound<I, O, E, R, Result, P, Q, A, OR>, HE, HR>;
+> = Declaration<C, OutputBound<I, O, E, R, Result, Q, A, OR>, HE, HR>;
 
 /** The bound value of a declaration with outputs: a running binding plus its output streams. */
 export type OutputBound<
@@ -475,11 +502,10 @@ export type OutputBound<
   E,
   R,
   Result,
-  P,
   Q,
   A = never,
   OR = never,
-> = RunningBound<I, E, R, Result, P, Q, A, Services<O> | OR> & {
+> = RunningBound<I, E, R, Result, Q, A, Services<O> | OR> & {
   readonly streams: Readonly<Record<string, Streamsy.Address<unknown, Services<O> | OR>>>;
 };
 
@@ -490,14 +516,11 @@ export type AccumulatingDeclaration<
   A,
   E,
   R,
-  P,
   Q,
   OR = never,
   HE = never,
   HR = never,
-> = OutputDeclaration<C, I, O, E, R, Commit.Accumulated<A, O>, P, Q, A, OR, HE, HR>;
-
-type Kind = "fold" | "process" | "emit" | "mapAccum" | "mapAccumBatch";
+> = OutputDeclaration<C, I, O, E, R, Accumulated<A, O>, Q, A, OR, HE, HR>;
 
 /** @internal Reject legacy definitions passed from JavaScript or unchecked TypeScript. */
 // oxlint-disable-next-line anti-slop/no-object-parameters -- The guard inspects an extra property on differently typed constructor arguments.
@@ -512,13 +535,46 @@ export const rejectProjectionVersion = (id: string, definition: object): void =>
   throw new RangeError(`Projection ${id}: version was removed. ${advice}`);
 };
 
+/**
+ * @internal Check the write path options of a definition passed from JavaScript or unchecked
+ * TypeScript, and answer whether it lands in the storage owner's transaction.
+ */
+// oxlint-disable-next-line anti-slop/no-object-parameters -- The guard inspects removed and typed properties on differently typed constructor arguments.
+const rejectWritePathOptions = (definition: BuildDefinition): boolean => {
+  const id = definition.id;
+
+  if ("commit" in definition && definition.commit !== undefined)
+    throw new RangeError(
+      `Projection ${id}: commit was removed. Use transaction: true, or delete the field.`,
+    );
+
+  // Typed `true`, but a JavaScript caller can pass any value.
+  const requested: unknown = definition.transaction;
+
+  if (requested !== undefined && requested !== true)
+    throw new RangeError(`Projection ${id}: transaction accepts only true.`);
+
+  const transaction = definition.transaction === true;
+
+  if (definition.cleanup !== undefined && !transaction)
+    throw new RangeError(`Projection ${id}: cleanup requires transaction: true.`);
+
+  if (definition.prepare !== undefined && !transaction)
+    throw new RangeError(`Projection ${id}: prepare requires transaction: true.`);
+
+  return transaction;
+};
+
 /** Public constructors check all mapped types before this shared binding boundary. */
 export interface BuildDefinition extends Omit<
   Common<StreamRoute.ParamCodecs, Inputs, FrontierOutput | true | undefined, any, any>,
   "frontier"
 > {
   readonly frontier?: true | FrontierOutput | undefined;
-  readonly commit?: Commit.Commit<any, never, any>;
+  readonly transaction?: true | undefined;
+  readonly cleanup?:
+    | ((key: ProjectionKey) => Effect.Effect<void, ProjectionFault, any>)
+    | undefined;
   readonly state?: StateDefinition<any, any, any>;
   readonly outputs?: RoutedMap;
   readonly fold?: (...args: any[]) => any;
@@ -537,7 +593,7 @@ interface Built extends GenerationOutputBindings, RoutedOutputBindings<Streamsy.
   readonly state: BoundState<any> | undefined;
   readonly streams: Addresses<Inputs>;
   readonly accepted: Streamsy.Address<any, any> | undefined;
-  readonly commit: Commit.Commit<any, never, any> | typeof Commit.checkpoint;
+  readonly writePath: WritePath<any>;
   readonly prepare:
     | ((batch: Slices<InputMap>, unit: Unit) => Effect.Effect<any, any, any>)
     | undefined;
@@ -556,13 +612,18 @@ export const build = (
 ): Declaration<StreamRoute.ParamCodecs, Built, any, any> => {
   rejectProjectionVersion(definition.id, definition);
   rejectAccepted(definition.id, definition);
-  const commit = definition.commit ?? Commit.checkpoint;
+  const transaction = rejectWritePathOptions(definition);
+
+  const path = writePath(kind, transaction, {
+    cleanup: definition.cleanup,
+    frontierStream: definition.frontier !== undefined && definition.frontier !== true,
+  });
+
   const outputs = definition.outputs ?? {};
   const stream = definition.frontier === true ? undefined : definition.frontier;
   const params = definition.params ?? {};
 
   const frontier = validateFrontier(definition.frontier, {
-    commit,
     params,
     outputs,
     inputTemplates: Array.map(
@@ -582,13 +643,15 @@ export const build = (
     if (isPerGeneration(output) && generationBinding(output).routeBy !== undefined) {
       if (kind !== "process") throw new RangeError("Routed outputs require Projection.process");
 
-      if (!supportsPrepare(commit))
-        throw new RangeError("Routed outputs require Commit.transaction");
+      if (!transaction)
+        throw new RangeError(
+          `Projection ${definition.id}: routed outputs require transaction: true.`,
+        );
     }
   }
 
-  if (definition.prepare !== undefined && !supportsPrepare(commit))
-    throw new RangeError("prepare requires Commit.transaction");
+  if (kind === "process" && !transaction && !Record.isEmptyRecord(outputs))
+    throw new RangeError(`Projection ${definition.id}: process outputs require transaction: true.`);
 
   const declaration = declare(
     definition,
@@ -612,7 +675,7 @@ export const build = (
         state,
         streams,
         accepted,
-        commit,
+        writePath: path,
         prepare:
           definition.prepare === undefined
             ? undefined
@@ -650,8 +713,8 @@ export const build = (
       return bound;
     },
     {
-      commit,
-      ownedOutputs: supportsPrepare(commit)
+      writePath: path,
+      ownedOutputs: transaction
         ? [
             ...Array.map(Record.toEntries(outputs), ([name, output]) => ({
               name,

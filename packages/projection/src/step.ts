@@ -2,7 +2,7 @@
 /* oxlint-disable typescript/no-explicit-any, typescript/no-unsafe-type-assertion, anti-slop/no-unsafe-dictionary-type, anti-slop/require-safety-comment-for-type-assertion -- The constructor signatures check each adapter before this internal runtime boundary erases its mapped types. */
 import { isWakeAt, type WakeAt } from "./wake-at.ts";
 import { invalidWakeTime, isValidWakeTime, ProjectionFault } from "./fault.ts";
-import { Folded } from "./commit.ts";
+import { Folded } from "./write/model.ts";
 import { Array, Effect, Record } from "effect";
 import type { InputMap, Slices } from "./batch.ts";
 import type { ProjectionKey } from "./checkpoint-store.ts";
@@ -11,8 +11,8 @@ import { encodeState, currentState, type BoundState } from "./state.ts";
 import type { Unit } from "./unit.ts";
 
 /**
- * Every process result passes here before any Commit writes, so an invalid wake time fails the
- * unit on every commit path.
+ * Every process result passes here before any write, so an invalid wake time fails the
+ * unit on every write path.
  */
 const checkWakeAt = (request: WakeAt): Effect.Effect<WakeAt, ProjectionFault> =>
   isValidWakeTime(request.wakeAt)
@@ -32,7 +32,7 @@ import type { Streamsy } from "@streamsy/core";
 import { collect } from "./outputs.ts";
 import type { RoutedHandle } from "./routed-outputs.ts";
 import type { DecodedParams } from "./declaration.ts";
-import { Emitted, Accumulated } from "./commit.ts";
+import { Emitted, Accumulated } from "./write/model.ts";
 
 /** One adapter invocation is one unit. Per-entry variants thread state and preserve order. */
 export const adapt = (

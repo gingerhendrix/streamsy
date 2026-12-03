@@ -91,13 +91,13 @@ const hint = Effect.fn("Projection.hint")(function* <R>(
  * and replaced once per `repairIntervalMs` until an input changes. One
  * `Projection.follow` span covers the whole stream.
  */
-export const follow = <Inputs extends InputMap, E, R, Q, Result, P, S = never, OR = never>(
-  projection: Executable<Inputs, E, R, Q, Result, P, S, OR>,
+export const follow = <Inputs extends InputMap, E, R, Q, Result, S = never, OR = never>(
+  projection: Executable<Inputs, E, R, Q, Result, S, OR>,
   options: FollowOptions = {},
 ): Stream.Stream<
   Progress<StateValue<S>, Inputs>,
   E | ProjectionFault,
-  Exclude<R, P> | Q | OR | InputServices<Inputs>
+  R | Q | OR | InputServices<Inputs>
 > =>
   Stream.unwrap(
     Effect.gen(function* () {
@@ -167,7 +167,7 @@ export const follow = <Inputs extends InputMap, E, R, Q, Result, P, S = never, O
         Cycle<Inputs> | undefined,
         Progress<StateValue<S>, Inputs>,
         E | ProjectionFault,
-        Exclude<R, P> | Q | OR | InputServices<Inputs>
+        R | Q | OR | InputServices<Inputs>
       >(undefined, (previous) =>
         Effect.gen(function* () {
           if (previous?.status === "source-closed") return undefined;

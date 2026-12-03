@@ -16,7 +16,7 @@ import {
 } from "./declaration.ts";
 import { bindDeclaration } from "@streamsy/core/internal";
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
-import type { ResolvedOutput } from "./commit/internal.ts";
+import type { ResolvedOutput } from "./write/internal.ts";
 import type { InputMap } from "./batch.ts";
 import {
   InvalidRecord,

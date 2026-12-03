@@ -8,8 +8,9 @@ import {
 import { CurrentOwner } from "@streamsy/core/internal";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import type { ProjectionKey, RetirementStatus } from "./checkpoint-store.ts";
-import type { Commit } from "./commit.ts";
-import { foreignOutput, type ResolvedOutput } from "./commit/internal.ts";
+import { foreignOutput, type ResolvedOutput } from "./write/internal.ts";
+import type { WritePath } from "./write/model.ts";
+import { retire as retireBinding } from "./write/path.ts";
 import { bindAtGeneration, type Declaration, type IsSingletonParams } from "./declaration.ts";
 import { ProjectionFault, InvalidRecord, UnsupportedComposition, outputReason } from "./fault.ts";
 import { boundOutputs, type BoundOutputs } from "./outputs.ts";
@@ -36,7 +37,7 @@ const streamOrder = Order.make<Pick<RetiredStream, "output" | "id">>(
 );
 
 interface Retirable<R, Q> extends ProjectionKey, BoundOutputs<R> {
-  readonly commit: Pick<Commit<never, never, Q>, "retire">;
+  readonly writePath: WritePath<Q>;
 }
 
 const cleanStream = (
@@ -107,11 +108,11 @@ export const retire = <C extends StreamRoute.ParamCodecs, R, Q, HE, HR>(
   const mode = options.streams ?? "remove";
 
   return Effect.gen(function* () {
-    if (bound?.commit.retire === undefined)
+    if (bound === undefined)
       return yield* new ProjectionFault({
         phase: "checkpoint",
         reason: new UnsupportedComposition({
-          message: "Retirement requires a projection declaration with a Commit that supports it",
+          message: "Retirement requires a projection declaration",
         }),
       });
 
@@ -135,7 +136,7 @@ export const retire = <C extends StreamRoute.ParamCodecs, R, Q, HE, HR>(
 
     let streams: ReadonlyArray<RetiredStream> = shared;
 
-    const record = yield* bound.commit.retire({
+    const record = yield* retireBinding(bound.writePath, {
       key: {
         id: bound.id,
         generation: bound.generation,

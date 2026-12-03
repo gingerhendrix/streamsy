@@ -43,7 +43,6 @@ const attach = <
   R,
   Q,
   Result,
-  P,
   OR = never,
   HE = never,
   HR = never,
@@ -52,7 +51,7 @@ const attach = <
   BR = never,
   const T extends ReadonlyArray<FrontierStream<{}>> = readonly [],
 >(
-  projection: Attachable<Executable<I, E, R, Q, Result, P, unknown, OR>, HE, HR, Params>,
+  projection: Attachable<Executable<I, E, R, Q, Result, unknown, OR>, HE, HR, Params>,
   options: AttachOptions<NoInfer<Params>, BE, BR, T> = {},
 ) => {
   const runner = runnerOf(projection, options, true, "wakeup");
