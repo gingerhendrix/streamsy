@@ -486,14 +486,19 @@ import { CdcHost } from "@streamsy/postgres-cdc/cloudflare";
 
 A host for the connector in a Cloudflare Durable Object. See [Run in a Durable Object](/docs/postgres-cdc/durable-object).
 
-| Export                | Kind     | Purpose                                               |
-| --------------------- | -------- | ----------------------------------------------------- |
-| `CdcHost.make`        | Function | Make the host of one connector in one object          |
-| `CdcHost.Host`        | Type     | `resume`, `start`, `stop`, `alarm` and `status`       |
-| `CdcHost.Options`     | Type     | The options of `make`                                 |
-| `CdcHost.HostStorage` | Type     | The part of `DurableObjectStorage` that the host uses |
-| `CdcHost.Report`      | Type     | The JSON value that `status` returns                  |
-| `CdcHost.Stopped`     | Type     | The result of `stop`                                  |
+| Export                 | Kind             | Purpose                                                                 |
+| ---------------------- | ---------------- | ----------------------------------------------------------------------- |
+| `CdcHost.make`         | Function         | Make the host of one connector in one object                            |
+| `CdcHost.layer`        | Function         | The host as a service, for a `StreamsyObject`'s `layer`                 |
+| `CdcHost.wakeup`       | Effect           | The watchdog of the host in context, for `wakeups: [CdcHost.wakeup]`    |
+| `CdcHost.Host`         | Type and service | `resume`, `start`, `stop`, `wakeup` and `status`                        |
+| `CdcHost.Options`      | Type             | The options of `make`                                                   |
+| `CdcHost.LayerOptions` | Type             | The options of `layer`: those of `make` without `storageLayer`          |
+| `CdcHost.HostStorage`  | Type             | The part of `DurableObjectStorage` that the host uses                   |
+| `CdcHost.Wakeup`       | Type             | The watchdog, a structural copy of `Wakeup` from `@streamsy/cloudflare` |
+| `CdcHost.WakeupHost`   | Type             | What the scheduler passes to `Wakeup.bind`                              |
+| `CdcHost.Report`       | Type             | The JSON value that `status` returns                                    |
+| `CdcHost.Stopped`      | Type             | The result of `stop`                                                    |
 
 ### `CdcHost.make`
 
@@ -527,7 +532,7 @@ same<Options<AppDb, AppCollections, never>, CdcHost.Options<AppDb, AppCollection
 same<typeof make, typeof CdcHost.make>(true);
 ```
 
-`storage` is the object's `state.storage`, where the host keeps its start flag and alarm. `connector` is the connector's [options](#postgrescdcoptions). `storageLayer` provides the output declaration and `PostgresCdc.Slots`, for example `DurableObjectStorage.layer(streams, { client: { storage: state.storage } })`. The host builds `PostgresCdc.layer(connector)` over `storageLayer` at each start and closes both at `stop`, which drops `connector.slot` on `connector.url` when asked. `alarmEvery` is 1 minute by default, and `key` is `postgres-cdc/host`.
+`storage` is the object's `state.storage`, where the host keeps its start flag. It needs only `get` and `put`. The host never writes the alarm. `connector` is the connector's [options](#postgrescdcoptions). `storageLayer` provides the output declaration and `PostgresCdc.Slots`, for example `DurableObjectStorage.layer(streams, { client: { storage: state.storage } })`. The host builds `PostgresCdc.layer(connector)` over `storageLayer` at each start and closes both at `stop`, which drops `connector.slot` on `connector.url` when asked. `alarmEvery` is the watchdog period, 1 minute by default, and `key` is `postgres-cdc/host`.
 
 ### `CdcHost.Host`
 
@@ -544,11 +549,11 @@ interface Host {
   readonly stop: (options?: {
     readonly dropSlot?: boolean;
   }) => Effect.Effect<CdcHost.Stopped, PostgresFault>;
-  readonly alarm: Effect.Effect<void>;
+  readonly wakeup: CdcHost.Wakeup;
   readonly status: Effect.Effect<CdcHost.Report>;
 }
 // ---cut-after---
 same<Host, CdcHost.Host>(true);
 ```
 
-[What the host does](/docs/postgres-cdc/durable-object#what-the-host-does) describes each member. `Stopped` is `{ slot: "kept" | "dropped" | "absent" }`. [Read the status](/docs/postgres-cdc/durable-object#read-the-status) describes `Report`.
+[What the host does](/docs/postgres-cdc/durable-object#what-the-host-does) describes each member. `wakeup` is named `streamsy/postgres-cdc/<key>`. Register it with one `Wakeups` scheduler in the object: `Wakeups.make([host.wakeup])` in a hand-written class, or `wakeups: [CdcHost.wakeup]` with `CdcHost.layer` in a `StreamsyObject`. Without a scheduler, nothing arms the alarm. `Stopped` is `{ slot: "kept" | "dropped" | "absent" }`. [Read the status](/docs/postgres-cdc/durable-object#read-the-status) describes `Report`.

@@ -3,7 +3,7 @@ title: Run in a Durable Object
 description: Host @streamsy/postgres-cdc in a Cloudflare Durable Object with CdcHost, with the measured behaviour for idle time, deploys, alarms, throughput, cost and WAL retention.
 ---
 
-One Cloudflare Durable Object can run the connector over [`DurableObjectStorage`](/docs/reference/storage/durable-object-storage). The object holds the replication connection, and the open socket keeps the object in memory. `CdcHost` from `@streamsy/postgres-cdc/cloudflare` adds what the object needs around the connector: a stored start flag, a watchdog alarm, a stop that can drop the replication slot, and a status report.
+One Cloudflare Durable Object can run the connector over [`DurableObjectStorage`](/docs/reference/storage/durable-object-storage). The object holds the replication connection, and the open socket keeps the object in memory. `CdcHost` from `@streamsy/postgres-cdc/cloudflare` adds what the object needs around the connector: a stored start flag, a watchdog, a stop that can drop the replication slot, and a status report. The watchdog is a [`Wakeup`](/docs/servers/cloudflare/alarms), so the object's one alarm stays with the `Wakeups` scheduler from `@streamsy/cloudflare`.
 
 Unit tests cover each member, a Postgres test covers the slot drop, and a CI test runs the host's lifecycle in local workerd against Postgres. The lifecycle and CPU-limit numbers on this page come from a run of `CdcHost` on Cloudflare on 2026-12-02, and the throughput table from a test of `CdcHost` on Cloudflare on 2026-11-29, as [Measured lifecycle](#measured-lifecycle) and [Throughput and CPU limit](#throughput-and-cpu-limit) say for each number.
 
@@ -29,18 +29,19 @@ Store the connection string as a secret, for example `wrangler secret put CDC_UR
 
 ## Host the connector
 
-Make one `CdcHost` in the object's constructor, call `resume` there, and call `alarm` from the object's `alarm()`:
+Make one `CdcHost` in the object's constructor, and run its `wakeup` with `Wakeups.make` over the object's alarm. Call `resume` in the constructor, and the scheduler's `alarm` from the object's `alarm()`:
 
 ```ts
 // ---cut-start---
 import { Schema } from "effect";
 // ---cut-end---
 import type { DurableObjectState } from "@cloudflare/workers-types";
+import { AlarmSlot, Wakeups } from "@streamsy/cloudflare";
 import { Streamsy } from "@streamsy/core";
 import { PostgresCdc } from "@streamsy/postgres-cdc";
 import { CdcHost } from "@streamsy/postgres-cdc/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
-import { Effect, Redacted } from "effect";
+import { Effect, Redacted, Scope } from "effect";
 
 // ---cut-start---
 class AppDb extends Streamsy.state<AppDb>()("App/Db", "pg/app", {
@@ -57,6 +58,7 @@ interface Env {
 
 export class CdcObject {
   readonly #host: CdcHost.Host;
+  readonly #scheduler: Promise<{ readonly alarm: Effect.Effect<void> }>;
 
   constructor(state: DurableObjectState, env: Env) {
     this.#host = Effect.runSync(
@@ -73,12 +75,22 @@ export class CdcObject {
         }),
       }),
     );
+    // The one alarm writer in this object. Its scope lives as long as the instance.
+    this.#scheduler = Effect.runPromise(
+      Wakeups.make([this.#host.wakeup]).pipe(
+        Effect.provide(AlarmSlot.native(state.storage)),
+        Effect.provideService(Scope.Scope, Scope.makeUnsafe()),
+      ),
+    );
     // A new instance starts the connector again when `start` set the flag.
-    void state.blockConcurrencyWhile(() => Effect.runPromise(this.#host.resume));
+    void state.blockConcurrencyWhile(async () => {
+      await this.#scheduler;
+      await Effect.runPromise(this.#host.resume);
+    });
   }
 
-  alarm() {
-    return Effect.runPromise(this.#host.alarm);
+  async alarm() {
+    await Effect.runPromise((await this.#scheduler).alarm);
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -98,7 +110,7 @@ export class CdcObject {
 }
 ```
 
-`connector` takes the [connector options](/docs/reference/postgres-cdc#postgrescdcoptions), and `storageLayer` stores the output and the slot record. The host builds `PostgresCdc.layer` from the two at each start, and `stop` drops the slot named in `connector`, on the database in `connector.url`. Pass `version` to label the deployed code, `alarmEvery` to change the alarm period, and `key` to change the storage key of the start flag. See [`CdcHost.make`](/docs/reference/postgres-cdc#cdchostmake).
+`connector` takes the [connector options](/docs/reference/postgres-cdc#postgrescdcoptions), and `storageLayer` stores the output and the slot record. The host builds `PostgresCdc.layer` from the two at each start, and `stop` drops the slot named in `connector`, on the database in `connector.url`. Pass `version` to label the deployed code, `alarmEvery` to change the watchdog period, and `key` to change the storage key of the start flag. See [`CdcHost.make`](/docs/reference/postgres-cdc#cdchostmake).
 
 Route requests to one named object, for example `env.CDC.get(env.CDC.idFromName("cdc"))`. Two objects with the same slot name would compete for the slot. Check the caller before you forward a request: these routes start and stop replication, and `stop` can drop the slot.
 
@@ -106,25 +118,25 @@ Route requests to one named object, for example `env.CDC.get(env.CDC.idFromName(
 
 ## What the host does
 
-| Member   | When to call it                | What it does                                                                                                                                                   |
-| -------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `start`  | Once, from an operator request | Sets the start flag in the object's storage, arms the alarm, and builds the connector layer. It also restarts a connector in state `failed`                    |
-| `resume` | In the constructor             | Builds the connector when the flag is set. A new instance then resumes from the [slot record](/docs/postgres-cdc/run#wire-checkpoint-storage-postgrescdcslots) |
-| `alarm`  | In the object's `alarm()`      | While the flag is set, builds the connector if this instance has none, then arms the next alarm. After `stop` it does nothing                                  |
-| `stop`   | From an operator request       | Clears the flag and the alarm, and closes the connector. With `dropSlot: true` it also drops the replication slot                                              |
-| `status` | As often as you like           | Returns a `CdcHost.Report`                                                                                                                                     |
+| Member   | When to call it                | What it does                                                                                                                                                                   |
+| -------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `start`  | Once, from an operator request | Sets the start flag in the object's storage, reconciles the scheduler so the watchdog is armed, and builds the connector layer. It also restarts a connector in state `failed` |
+| `resume` | In the constructor             | Builds the connector when the flag is set. A new instance then resumes from the [slot record](/docs/postgres-cdc/run#wire-checkpoint-storage-postgrescdcslots)                 |
+| `wakeup` | Pass it to `Wakeups.make`      | The watchdog. While the flag is set, it is due one `alarmEvery` after the last check, and its run builds the connector if this instance has none                               |
+| `stop`   | From an operator request       | Clears the flag, reconciles the scheduler, and closes the connector. With `dropSlot: true` it also drops the replication slot                                                  |
+| `status` | As often as you like           | Returns a `CdcHost.Report`                                                                                                                                                     |
 
-The flag and the last start live under one storage key, `postgres-cdc/host` by default. The `key` option changes it. `alarmEvery` sets the time between alarms, 1 minute by default.
+The flag and the last start live under one storage key, `postgres-cdc/host` by default. The `key` option changes it. `alarmEvery` sets the time between watchdog runs, 1 minute by default.
 
-A Durable Object has one alarm. Do not give this object another use for its alarm.
+A Durable Object has one alarm, and `Wakeups` writes it. The host never calls `setAlarm` or `deleteAlarm`, so `stop` leaves the alarm armed for any other wakeup in the same scheduler. Put other deadline work in the object into a `Wakeup` in the same `Wakeups.make` call. Inside a `StreamsyObject`, provide `CdcHost.layer` from the object's `layer` and pass `wakeups: [CdcHost.wakeup]`.
 
-`resume`, `start`, `stop`, `alarm` and `status` each run in a span named `CdcHost.resume`, `CdcHost.start` and so on. The span includes the wait for the host's lock, because one member runs at a time. The slot drop in `stop` runs in the span `PostgresCdc.dropSlot`.
+`resume`, `start`, `stop`, the watchdog run and `status` each run in a span named `CdcHost.resume`, `CdcHost.start`, `CdcHost.stop`, `CdcHost.wakeup` and `CdcHost.status`. The span includes the wait for the host's lock, because one member runs at a time. The slot drop in `stop` runs in the span `PostgresCdc.dropSlot`.
 
-When the connector layer fails to build, `start`, `resume` and `alarm` log the failure and leave the flag set. The next alarm tries again. The alarm does not restart a connector in state `failed`, including one whose fiber died with a defect, because a [failure that stops the connector](/docs/postgres-cdc/recovery#failures-that-stop-the-connector) needs a change first. Call `start` after you make that change. A new instance of the object also starts a failed connector again, because the flag is still set.
+When the connector layer fails to build, `start`, `resume` and the watchdog log the failure and leave the flag set. The next watchdog run tries again. The watchdog does not restart a connector in state `failed`, including one whose fiber died with a defect, because a [failure that stops the connector](/docs/postgres-cdc/recovery#failures-that-stop-the-connector) needs a change first. Call `start` after you make that change. A new instance of the object also starts a failed connector again, because the flag is still set.
 
 ## Read the status
 
-`status` reads the connector's in-memory status, one storage key and the alarm time. It does not read the output stream, so its cost does not grow with the stream.
+`status` reads the connector's in-memory status, one storage key and the watchdog's next deadline. It does not read the output stream, so its cost does not grow with the stream.
 
 ```json
 {
@@ -145,7 +157,8 @@ When the connector layer fails to build, `start`, `resume` and `alarm` log the f
 - `failure` is a [`PostgresCdc.Failure`](/docs/reference/postgres-cdc#postgrescdcstatus-and-postgrescdcfailure). For a `PostgresFault`, its `sqlState` holds the Postgres SQLSTATE when the server reported one.
 - When the connector's fiber dies with a defect, for example a `RangeError` from a bad option, `state` is `failed` and `failure` has `tag: "Defect"` with the defect's message. The connector's own status does not record a defect, so the host watches the fiber. `start` rebuilds the connector.
 - `instance` describes this instance of the object. `startedAt` changes when Cloudflare creates a new instance. `version` is the `version` option, a label that you set for the deployed code.
-- `lastStart` is the last time an instance built the connector, and why: `start`, `resume` or `alarm`.
+- `lastStart` is the last time an instance built the connector, and why: `start`, `resume` or `alarm`, which is the watchdog.
+- `alarmAt` is the watchdog's next deadline. It is `null` when the flag is clear, or when no scheduler runs `wakeup`. The object's alarm can be earlier, for another wakeup.
 
 ## Measured lifecycle
 
