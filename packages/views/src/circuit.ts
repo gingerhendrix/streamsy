@@ -41,8 +41,7 @@ import { makeEngine } from "./sql/engine.ts";
 import type { Backend } from "./backend.ts";
 import type { MemoryEnlistFailure } from "./store.ts";
 import { migrateBackend } from "./sql/backend.ts";
-import { currentBackend, memoryEnlistFault } from "./owner-backend.ts";
-import { ViewFault } from "./view-fault.ts";
+import { currentBackend, memoryEnlistMessage } from "./owner-backend.ts";
 import type { AddressOf } from "./bound-input.ts";
 import type { Input, Relation } from "./view.ts";
 import { dataFault, TypeMismatch, UnroutableRow, ViewDataFault } from "./sql/data-fault.ts";
@@ -55,8 +54,6 @@ import {
   type JsonValue,
   type RelationPlan,
 } from "./ir/contracts.ts";
-
-export { ViewFault } from "./view-fault.ts";
 
 interface CircuitView extends Pick<Relation<unknown>, "expression" | "inputs" | "rowType"> {
   readonly routing?: {
@@ -170,7 +167,7 @@ export type ValidInputs<C extends LocalParams, V extends Views> = {
     : never;
 };
 
-export type CircuitError = ViewPlanChanged | ViewFault | ViewDataFault | ProjectionFault;
+export type CircuitError = ViewPlanChanged | ViewDataFault | ProjectionFault;
 
 export type ParameterExpressions<C extends StreamRoute.ParamCodecs> = {
   readonly [
@@ -364,13 +361,12 @@ export function namespaceOf(key: ProjectionKey) {
  * Create operator tables on a SQL storage owner at host startup, like StateTable.migrate.
  * A memory owner needs none, so it does nothing.
  */
-export const migrate: Effect.Effect<void, SqlError.SqlError | ViewFault, StorageOwner> = Effect.gen(
-  function* () {
+export const migrate: Effect.Effect<void, SqlError.SqlError | StorageFault, StorageOwner> =
+  Effect.gen(function* () {
     const { backend } = ownerParts(yield* StorageOwner);
 
     if (OwnerBackend.$is("Sql")(backend)) yield* migrateBackend(backend.client);
-  },
-).pipe(Effect.withSpan("View.migrate"));
+  }).pipe(Effect.withSpan("View.migrate"));
 
 const isUniqueViolation = (
   error: SqlError.SqlError | MemoryEnlistFailure,
@@ -419,21 +415,20 @@ const isPassThrough = Schema.is(Schema.Union([StreamBusy, EncodeFault]));
 const cleanup = (key: ProjectionKey) =>
   currentBackend.pipe(
     Effect.flatMap((backend) => backend.clear(namespaceOf(key))),
-    Effect.mapError((error) => {
-      const cause = Predicate.isTagged(error, "MemoryEnlistFault") ? memoryEnlistFault() : error;
-
-      return new ProjectionFault({
-        phase: "checkpoint",
-        reason: Predicate.isTagged(cause, "ViewFault")
-          ? new UnsupportedComposition({ message: cause.message, cause })
-          : new StorageFault({
-              operation: "views.clear",
-              message: "Cannot clear circuit state",
-              isRetryable: cause.isRetryable,
-              cause,
-            }),
-      });
-    }),
+    Effect.mapError(
+      (cause) =>
+        new ProjectionFault({
+          phase: "checkpoint",
+          reason: Predicate.isTagged(cause, "MemoryEnlistFault")
+            ? new UnsupportedComposition({ message: memoryEnlistMessage, cause })
+            : new StorageFault({
+                operation: "views.clear",
+                message: "Cannot clear circuit state",
+                isRetryable: cause.isRetryable,
+                cause,
+              }),
+        }),
+    ),
   );
 
 type CircuitStreams<V extends ViewMap, O extends OutputMap> = ReturnType<

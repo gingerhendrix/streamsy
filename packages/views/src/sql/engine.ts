@@ -31,13 +31,6 @@ export type OutputChange =
     }
   | { readonly view: string; readonly kind: "delete"; readonly key: RowKey };
 
-export class SqlEngineFault extends Schema.TaggedError<
-  SqlEngineFault,
-  { readonly brand: unique symbol }
->()("SqlEngineFault", {
-  cause: Schema.Defect(),
-}) {}
-
 /** Compile once; each namespace has independent operator state and a fixed plan.
  * process uses the backend atomic boundary, composing with an enclosing host transaction.
  * Input keys must agree with their rows; all relation/output keys must be unique.
@@ -226,10 +219,11 @@ export const makeEngine = Effect.fn("ViewsSql.makeEngine")(function* (
       return output;
     });
 
+    // Operators throw a ViewDataFault at the row that failed. Any other throw is a defect.
     return yield* backend.atomic(run).pipe(
-      Effect.catchTag("MemoryEnlistFault", (cause) => Effect.fail(new SqlEngineFault({ cause }))),
+      Effect.catchTag("MemoryEnlistFault", Effect.die),
       Effect.catchDefect((cause) =>
-        Effect.fail(Schema.is(ViewDataFault)(cause) ? cause : new SqlEngineFault({ cause })),
+        Schema.is(ViewDataFault)(cause) ? Effect.fail(cause) : Effect.die(cause),
       ),
     );
   });

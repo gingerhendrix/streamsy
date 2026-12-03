@@ -1,12 +1,11 @@
 import { expect, it } from "@effect/vitest";
 import { backendFor } from "../support/backends.ts";
-import { Effect } from "effect";
+import { Cause, Effect, Exit } from "effect";
 import { Reactivity } from "effect/reactivity";
 import { SqlClient, Statement } from "effect/sql";
-import { ViewFault } from "../../src/index.ts";
 import { migrateBackend } from "../../src/sql/backend.ts";
 
-it.live("rejects unsupported SQL dialects in backend selection and migration", () =>
+it.live("an unsupported SQL dialect is a defect in backend selection and migration", () =>
   Effect.gen(function* () {
     for (const dialect of ["mssql", "clickhouse"] as const) {
       const sql = yield* SqlClient.make({
@@ -16,13 +15,16 @@ it.live("rejects unsupported SQL dialects in backend selection and migration", (
         spanAttributes: [],
       });
 
-      for (const fault of [
-        yield* backendFor(sql).pipe(Effect.flip),
-        yield* migrateBackend(sql).pipe(Effect.flip),
-      ]) {
-        expect(fault).toBeInstanceOf(ViewFault);
-        expect(fault.message).toContain(dialect);
-        expect(fault.message).toContain("sqlite, pg and mysql");
+      const exits: readonly Exit.Exit<unknown, unknown>[] = [
+        yield* Effect.exit(backendFor(sql)),
+        yield* Effect.exit(migrateBackend(sql)),
+      ];
+
+      for (const exit of exits) {
+        expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true);
+        expect(Exit.isFailure(exit) && Cause.pretty(exit.cause)).toContain(
+          `Unsupported Views SQL dialect ${dialect}; Views supports sqlite, pg and mysql`,
+        );
       }
     }
   }).pipe(Effect.provide(Reactivity.layer)),

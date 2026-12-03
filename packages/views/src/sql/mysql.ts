@@ -1,5 +1,5 @@
 import { Array, Effect } from "effect";
-import { ViewFault } from "../view-fault.ts";
+import { StorageFault } from "@streamsy/core";
 import type { ServerDialect } from "./server.ts";
 
 const text = "LONGTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin";
@@ -54,8 +54,10 @@ export const mysql: ServerDialect = {
               ${migrationLock}, 30) AS acquired`;
 
             if (Number(row?.acquired) !== 1)
-              return yield* new ViewFault({
-                message: `Could not acquire MySQL migration lock ${migrationLock}`,
+              return yield* new StorageFault({
+                operation: "views.migrate",
+                message: `Could not acquire MySQL migration lock ${migrationLock} in 30 seconds`,
+                isRetryable: true,
               });
 
             return undefined;

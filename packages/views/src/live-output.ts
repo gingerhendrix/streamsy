@@ -1,8 +1,7 @@
 import { compare, type Offset, type Streamsy } from "@streamsy/core";
 import type { InputOffset } from "@streamsy/projection";
 import { Array, Effect, PubSub, Record, Stream, type Exit, type Take } from "effect";
-import type { CircuitError } from "./circuit.ts";
-import type { LiveSnapshot, Views } from "./live.ts";
+import type { LiveError, LiveSnapshot, Views } from "./live.ts";
 import { deepFreeze } from "./relation.ts";
 import { groupEdits, OutputRelation } from "./output-relation.ts";
 import { encodeRowKey } from "./runtime/key.ts";
@@ -45,7 +44,7 @@ export const makeLiveOutputs = <V extends Views>(
 ) =>
   Effect.gen(function* () {
     // Reserve room for a wake and the terminal exit, including for late subscribers.
-    const signals = yield* PubSub.sliding<Take.Take<void, CircuitError>>({
+    const signals = yield* PubSub.sliding<Take.Take<void, LiveError>>({
       capacity: 2,
       replay: 2,
     });
@@ -124,7 +123,7 @@ export const makeLiveOutputs = <V extends Views>(
             signal();
           }
         }),
-      end: (exit: Exit.Exit<void, CircuitError>) => PubSub.publish(signals, exit),
+      end: (exit: Exit.Exit<void, LiveError>) => PubSub.publish(signals, exit),
       snapshot: Effect.sync(read),
       snapshots: Stream.fromPubSubTake(signals).pipe(
         Stream.map(read),

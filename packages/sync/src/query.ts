@@ -1,6 +1,6 @@
 import { View, type Input, type LocalParameterExpressions, type Relation } from "@streamsy/views";
 import { Effect, Predicate, Record, type Schema } from "effect";
-import type { LocalCircuit, LocalHost, ViewFault, ViewDataFault } from "@streamsy/views";
+import type { LocalCircuit, LocalHost, ViewClosed, ViewDataFault } from "@streamsy/views";
 import type { SeedRow } from "./table.ts";
 
 export type ReaderView = Pick<Relation<unknown>, "expression" | "inputs" | "rowType"> & {
@@ -37,7 +37,7 @@ export interface QueryInternals<A, B> {
     host: LocalHost,
     args: A,
     seed: Iterable<SeedRow>,
-  ) => Effect.Effect<QueryCircuit<B>, ViewFault | ViewDataFault>;
+  ) => Effect.Effect<QueryCircuit<B>, ViewClosed | ViewDataFault>;
 }
 
 /** A query built by `Sync.query`. Pass it to `Sync.Engine` to read its views. */

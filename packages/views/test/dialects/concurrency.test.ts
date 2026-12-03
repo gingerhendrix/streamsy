@@ -4,7 +4,7 @@ import { SqlClient, Statement } from "effect/sql";
 import { DurableState } from "@streamsy/core";
 import { NonRetryable, Projection } from "@streamsy/projection";
 import { dialectClient, sqlDialects } from "../../../storage/test/dialects/support.ts";
-import { ViewFault } from "../../src/index.ts";
+import { StorageFault } from "@streamsy/core";
 import { postgres } from "../../src/sql/postgres.ts";
 import { circuit, group, Results, Shop } from "../circuit/support/shop.ts";
 import { fixtureDatabase, hostAt } from "../support/backends.ts";
@@ -120,10 +120,11 @@ describe.skipIf(pg.url === undefined)("Postgres Views concurrency", () => {
         expect.arrayContaining([expect.stringContaining("SELECT version")]),
       );
       expect(Array.every(statements, (query) => /^SELECT\b/u.test(query))).toBe(true);
-      expect(fault).toBeInstanceOf(ViewFault);
+      expect(fault).toBeInstanceOf(StorageFault);
       expect(fault).toMatchObject({
+        operation: "views.migrate",
         message: "Unsupported Views layout version 2. Supported version is 1",
-        [NonRetryable]: true,
+        isRetryable: false,
       });
       expect(yield* sql.unsafe(pg.tables)).toEqual([{ name: "streamsy_view_layout" }]);
       expect(yield* sql`SELECT id, version FROM streamsy_view_layout`).toEqual([

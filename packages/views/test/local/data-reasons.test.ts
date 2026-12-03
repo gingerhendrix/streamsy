@@ -89,7 +89,7 @@ it.effect("a caller recovers one reason with catchReason", () =>
           .open(host, { seed: [put({ id: "big", total: Number.MAX_VALUE, note: "n" })] })
           .pipe(
             Effect.as("opened"),
-            Effect.catchTag("ViewFault", Effect.die),
+            Effect.catchTag("ViewClosed", Effect.die),
             Effect.catchReason("ViewDataFault", "NumericOverflow", (reason) =>
               Effect.succeed(reason.message),
             ),

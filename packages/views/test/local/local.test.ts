@@ -1,8 +1,8 @@
 import { Streamsy } from "@streamsy/core";
 import { expect, it } from "@effect/vitest";
-import { Effect, Exit, Result, Schema } from "effect";
-import { View, ViewDataFault, ViewFault, type LocalInputChange } from "../../src/index.ts";
-import { localHosts } from "../../src/local-host.ts";
+import { Cause, Effect, Exit, Result, Schema } from "effect";
+import { View, ViewClosed, ViewDataFault, type LocalInputChange } from "../../src/index.ts";
+import { localHosts, withLocalDraft } from "../../src/local-host.ts";
 import { memoryStateOf } from "../../src/memory/backend.ts";
 import { canonicalJson } from "../../src/runtime/key.ts";
 
@@ -383,7 +383,11 @@ it.live("rolls back close and clears the backend namespace on commit", () =>
           Effect.gen(function* () {
             yield* circuit.close;
             const result = yield* Effect.result(circuit.apply([]));
-            expect(Result.isFailure(result) && result.failure).toBeInstanceOf(ViewFault);
+            expect(Result.isFailure(result) && result.failure).toMatchObject({
+              _tag: "ViewClosed",
+              id: "local-catalog",
+              message: "Local Views circuit local-catalog is closed",
+            });
             expect(circuit.rows().items).toEqual([a.value]);
 
             return yield* Effect.fail("rollback close");
@@ -399,7 +403,7 @@ it.live("rolls back close and clears the backend namespace on commit", () =>
       expect(memory?.size).toBe(0);
       expect(circuit.rows().items).toEqual([]);
       const result = yield* Effect.result(host.transaction(circuit.apply([])));
-      expect(Result.isFailure(result) && result.failure).toBeInstanceOf(ViewFault);
+      expect(Result.isFailure(result) && result.failure).toBeInstanceOf(ViewClosed);
     }),
   ),
 );
@@ -421,11 +425,11 @@ it.live("invalidates circuits when open rolls back or the host scope closes", ()
           ),
         );
 
-        if (Schema.is(ViewFault)(rolledBack) || Schema.is(ViewDataFault)(rolledBack))
+        if (Schema.is(ViewClosed)(rolledBack) || Schema.is(ViewDataFault)(rolledBack))
           return yield* rolledBack;
         expect(rolledBack.rows().items).toEqual([]);
         const result = yield* Effect.result(host.transaction(rolledBack.apply([a])));
-        expect(Result.isFailure(result) && result.failure).toBeInstanceOf(ViewFault);
+        expect(Result.isFailure(result) && result.failure).toBeInstanceOf(ViewClosed);
 
         const circuit = yield* host.transaction(all.open(host, { seed: [a] }));
         expect(circuit.rows().items).toEqual([a.value]);
@@ -436,7 +440,7 @@ it.live("invalidates circuits when open rolls back or the host scope closes", ()
 
     expect(escaped.circuit.rows().items).toEqual([]);
     const result = yield* Effect.result(escaped.host.transaction(escaped.circuit.apply([])));
-    expect(Result.isFailure(result) && result.failure).toBeInstanceOf(ViewFault);
+    expect(Result.isFailure(result) && result.failure).toBeInstanceOf(ViewClosed);
   }),
 );
 
@@ -500,6 +504,21 @@ it.live("takes params typed by any schema and never decodes them", () =>
 
       const circuit = yield* above.open(host, { minimum: 1 }, { seed: [put("a", 1), put("b", 2)] });
       expect(circuit.rows()).toEqual({ items: [put("b", 2).value] });
+    }),
+  ),
+);
+
+it.live("keeps a defect in a local call a defect", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const host = yield* View.localHost;
+
+      const exit = yield* Effect.exit(
+        withLocalDraft(host, "local-defect", () => Effect.die(new Error("operator bug"))),
+      );
+
+      expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true);
+      expect(Exit.isFailure(exit) && Cause.hasFails(exit.cause)).toBe(false);
     }),
   ),
 );

@@ -1,5 +1,12 @@
 import { Effect, Schema, type Scope, type Stream } from "effect";
-import { View, type CircuitError, type LiveReader, type LiveSnapshot } from "../../src/index.ts";
+import { type ProjectionFault } from "@streamsy/projection";
+import {
+  View,
+  type LiveError,
+  type LiveReader,
+  type LiveSnapshot,
+  type ViewDataFault,
+} from "../../src/index.ts";
 import { customerTotals, orders, Shop, type Order } from "../circuit/support/shop.ts";
 
 const declaration = View.live({
@@ -23,11 +30,12 @@ type Snapshot = LiveSnapshot<Views>;
 
 export type LiveTypeChecks = [
   Assert<Same<Effect.Services<typeof open>, Scope.Scope | Shop>>,
-  Assert<Same<Effect.Error<typeof open>, CircuitError>>,
+  Assert<Same<Effect.Error<typeof open>, LiveError>>,
+  Assert<Same<LiveError, ViewDataFault | ProjectionFault>>,
   Assert<Same<Effect.Success<typeof open>, LiveReader<Views>>>,
   Assert<Same<LiveReader<Views>["snapshot"], Effect.Effect<Snapshot>>>,
-  Assert<Same<LiveReader<Views>["snapshots"], Stream.Stream<Snapshot, CircuitError>>>,
-  Assert<Same<LiveReader<Views>["caughtUp"], Effect.Effect<void, CircuitError>>>,
+  Assert<Same<LiveReader<Views>["snapshots"], Stream.Stream<Snapshot, LiveError>>>,
+  Assert<Same<LiveReader<Views>["caughtUp"], Effect.Effect<void, LiveError>>>,
   Assert<Same<Snapshot["rows"]["orders"], ReadonlyArray<typeof Order.Type>>>,
   Assert<
     Same<

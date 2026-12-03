@@ -10,8 +10,8 @@ import {
   type LocalParameterExpressions,
   type LocalParamValues,
   type LocalSeedRow,
+  type ViewClosed,
   type ViewDataFault,
-  type ViewFault,
 } from "../../src/index.ts";
 import { customerTotals, orders, Shop, type Order } from "../circuit/support/shop.ts";
 
@@ -37,7 +37,7 @@ type Views = { orders: typeof orders; totals: typeof customerTotals };
 
 type Circuit = LocalCircuit<Views>;
 
-type Fault = ViewFault | ViewDataFault;
+type Fault = ViewClosed | ViewDataFault;
 
 export type LocalTypeChecks = [
   Assert<Same<typeof View.localHost, Effect.Effect<LocalHost, never, Scope.Scope>>>,

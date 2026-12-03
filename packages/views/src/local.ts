@@ -17,7 +17,7 @@ import {
   type ViewDeclarations,
   type Views,
 } from "./view-definition.ts";
-import { ViewFault } from "./view-fault.ts";
+import { ViewClosed } from "./view-closed.ts";
 import type { Input } from "./view.ts";
 
 /** A keyed change to the current rows of one State collection. */
@@ -39,7 +39,7 @@ export type LocalOutputChange = {
   | { readonly kind: "delete"; readonly value?: never }
 );
 
-type LocalFault = ViewFault | ViewDataFault;
+type LocalFault = ViewClosed | ViewDataFault;
 
 /** A current row of one State collection, as `open` takes it in its seed. Build one with `View.upsert`. */
 export type LocalSeedRow = Extract<LocalInputChange, { readonly kind: "upsert" }>;
@@ -240,9 +240,9 @@ export function makeLocal<C extends LocalParams, const V extends Views>(
     };
 
     const apply: LocalCircuit<V>["apply"] = (changes) =>
-      withLocalDraft(host, ({ backend }, callbacks) =>
+      withLocalDraft(host, id, ({ backend }, callbacks) =>
         Effect.gen(function* () {
-          if (closed) return yield* new ViewFault({ message: "Local Views circuit is closed" });
+          if (closed) return yield* new ViewClosed({ id });
 
           const input = toStateChanges(changes);
 
@@ -255,7 +255,7 @@ export function makeLocal<C extends LocalParams, const V extends Views>(
         }),
       );
 
-    const close = withLocalDraft(host, ({ backend, disposeCircuits }, callbacks) =>
+    const close = withLocalDraft(host, id, ({ backend, disposeCircuits }, callbacks) =>
       Effect.gen(function* () {
         if (closed) return;
         yield* backend.clear(namespace);
@@ -280,7 +280,7 @@ export function makeLocal<C extends LocalParams, const V extends Views>(
   };
 
   const open: LocalDefinition<C, V>["open"] = (host, ...args) =>
-    withLocalDraft(host, (state, callbacks) =>
+    withLocalDraft(host, id, (state, callbacks) =>
       Effect.gen(function* () {
         const [values, { seed }] = paramsAndOptions<LocalParamValues<C>>(args);
         const namespace = `${id}#${++state.nextNamespace}`;

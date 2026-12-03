@@ -1,4 +1,4 @@
-import { Array, Effect, Option, type Schema } from "effect";
+import { Array, Effect, Option, Predicate, type Schema } from "effect";
 import { StorageFault } from "@streamsy/core";
 import { ProjectionFault, type Slices } from "@streamsy/projection";
 import type { SqlError } from "effect/sql";
@@ -6,11 +6,10 @@ import type { CircuitError } from "./circuit.ts";
 import type { Backend } from "./backend.ts";
 import { encodeRowKey } from "./runtime/key.ts";
 import { dataFault } from "./sql/data-fault.ts";
-import { type SqlEngine, type SqlEngineFault, type StateChange } from "./sql/engine.ts";
+import { type SqlEngine, type StateChange } from "./sql/engine.ts";
 import { normalize } from "./sql/normalize.ts";
 import type { MemoryEnlistFailure } from "./store.ts";
-import { memoryEnlistFault } from "./owner-backend.ts";
-import { ViewFault } from "./view-fault.ts";
+import { memoryEnlistMessage } from "./owner-backend.ts";
 import type { AddressOf } from "./bound-input.ts";
 import type { Input } from "./view.ts";
 
@@ -72,17 +71,30 @@ export const normalizeUnit = <E>(
     return { namespace, changes };
   });
 
-export const circuitErrors = <A, R>(
-  body: Effect.Effect<
-    A,
-    CircuitError | SqlError.SqlError | Schema.SchemaError | SqlEngineFault | MemoryEnlistFailure,
-    R
-  >,
-): Effect.Effect<A, CircuitError, R> =>
+type Wiring = Schema.SchemaError | MemoryEnlistFailure;
+
+// Decoded params that do not re-encode, or no owner transaction: a codec or wiring bug.
+const isWiring = (error: unknown): error is Wiring =>
+  Predicate.isTagged(error, "SchemaError") || Predicate.isTagged(error, "MemoryEnlistFault");
+
+const isSqlError = (error: unknown): error is SqlError.SqlError =>
+  Predicate.isTagged(error, "SqlError");
+
+/**
+ * Map a unit's errors to `CircuitError`. A SQL error is a storage fault of the unit. A missing
+ * owner transaction, or decoded params that do not re-encode, is a defect.
+ */
+export const circuitErrors = <A, E extends CircuitError, R>(
+  body: Effect.Effect<A, E | SqlError.SqlError | Wiring, R>,
+): Effect.Effect<A, E | ProjectionFault, R> =>
   body.pipe(
-    Effect.catchTags({
-      MemoryEnlistFault: () => Effect.fail(memoryEnlistFault()),
-      SqlError: (cause) =>
+    Effect.catchIf(isWiring, (error) =>
+      Effect.die(
+        Predicate.isTagged(error, "MemoryEnlistFault") ? new Error(memoryEnlistMessage) : error,
+      ),
+    ),
+    Effect.catchIf(isSqlError, (cause) =>
+      Effect.fail(
         new ProjectionFault({
           phase: "handler",
           reason: new StorageFault({
@@ -92,7 +104,6 @@ export const circuitErrors = <A, R>(
             cause,
           }),
         }),
-      SchemaError: (cause) => new ViewFault({ message: cause.message }),
-      SqlEngineFault: (cause) => new ViewFault({ message: "Circuit operator failed", cause }),
-    }),
+      ),
+    ),
   );

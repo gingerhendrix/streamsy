@@ -1,6 +1,8 @@
 export * as View from "./view.ts";
 
-export { ViewPlanChanged, ViewFault } from "./circuit.ts";
+export { ViewPlanChanged } from "./circuit.ts";
+
+export { ViewClosed } from "./view-closed.ts";
 
 export {
   AbsentValue,
@@ -39,7 +41,7 @@ export type {
   TypedExpression,
 } from "./expression.ts";
 
-export type { LiveReader, LiveReaders, LiveSnapshot } from "./live.ts";
+export type { LiveError, LiveReader, LiveReaders, LiveSnapshot } from "./live.ts";
 
 export type { LocalHost } from "./local-host.ts";
 
