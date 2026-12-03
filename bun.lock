@@ -759,6 +759,7 @@
         "@effect/sql-pg": "4.2.0",
         "@effect/sql-sqlite-bun": "4.2.0",
         "@effect/vitest": "catalog:",
+        "@streamsy/cloudflare": "workspace:*",
         "@streamsy/http": "workspace:*",
         "@streamsy/projection": "workspace:*",
         "@streamsy/storage": "workspace:*",
