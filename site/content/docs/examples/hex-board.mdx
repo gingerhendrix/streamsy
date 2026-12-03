@@ -23,11 +23,11 @@ The test suite runs against temporary SQLite files (to exercise real restarts) a
 
 ## One board, one checkpoint record
 
-![Architecture diagram. A test runtime appends game events to the GameEvents stream. The board projection folds each event with stepBoard. The SQLite file holds state and offsets in one checkpoint record. Projection.read returns the board to the test. A restarted runtime on the same file finds no new items and resumes.](/docs/examples/hex-board-architecture.svg)
+![Architecture diagram. A test runtime appends game events to the GameEvents stream. The board projection folds each event with stepBoard. The SQLite file holds state and offsets in one checkpoint record. Projection.saved returns the board to the test. A restarted runtime on the same file finds no new items and resumes.](/docs/examples/hex-board-architecture.svg)
 
 Each game lives in one parameterized JSON stream (`games/:gameId/events`), and `board` (`Projection.fold`) folds that stream into `{ ordinal, board }`:
 
-- **No application tables.** With the default [compare-and-set](/docs/projections/commits#compare-and-set) write path, `CheckpointStore.layer` encodes `BoardState` alongside the input offsets in one row of `streamsy_owner_records`. A restarted process loads that record via `Projection.read` and resumes from the saved offset without replaying earlier events.
+- **No application tables.** With the default [compare-and-set](/docs/projections/commits#compare-and-set) write path, `CheckpointStore.layer` encodes `BoardState` alongside the input offsets in one row of `streamsy_owner_records`. A restarted process loads that record via `Projection.saved` and resumes from the saved offset without replaying earlier events.
 - **Deterministic move IDs across restarts.** Every event in a projection unit shares the unit's end offset (`unit.ranges.input.nextOffset`), so offsets alone cannot distinguish individual moves within a batch. Storing `ordinal` inside `BoardState` gives each move a stable, monotonic ID across batch boundaries and restarts.
 - **Typed domain rollbacks.** The pure reducer returns `Result<BoardState, ProjectionIntegrityError>`. Lifting that into the Effect error channel with `Effect.fromResult` makes `Projection.run` fail with `ProjectionIntegrityError` on contradictory events—leaving both the saved board and checkpoint offset untouched.
 
@@ -83,7 +83,7 @@ Because `board` has a single input and empty reads never invoke the handler, `un
 
 ### SQLite storage and reading the checkpoint
 
-The test host puts `GameEvents` and `CheckpointStore` in the same Bun SQLite file. `seed` appends the first slice of a game and runs the projection to the tail; `snapshot` reads the materialized state with `Projection.read` and inspects the raw checkpoint record:
+The test host puts `GameEvents` and `CheckpointStore` in the same Bun SQLite file. `seed` appends the first slice of a game and runs the projection to the tail. `snapshot` reads the materialized state with `Projection.saved` and inspects the raw checkpoint record:
 
 ```ts title="test/restart.test.ts"
 const sqlite = (filename: string) =>
@@ -99,7 +99,7 @@ const seed = (events: readonly GameEvent[] = fullGame, cut = split) =>
   });
 
 const snapshot = Effect.gen(function* () {
-  const { state, offsets } = yield* Projection.read(board);
+  const { state, offsets } = yield* Projection.saved(board);
   const checkpoint = yield* (yield* CheckpointStore).load(board);
 
   return {

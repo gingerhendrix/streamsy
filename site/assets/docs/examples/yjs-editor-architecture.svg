@@ -71,7 +71,7 @@
   <text class="node-subtitle" x="166" y="445" text-anchor="middle">HttpRouter · /v1/yjs/*</text>
   <rect class="host" x="50" y="464" width="232" height="70" rx="10"/>
   <text class="inner-title" x="166" y="490" text-anchor="middle">Discovery and budget</text>
-  <text class="node-subtitle" x="166" y="509" text-anchor="middle">Projection.read(compaction)</text>
+  <text class="node-subtitle" x="166" y="509" text-anchor="middle">Projection.saved(compaction)</text>
 
   <rect class="node" x="36" y="572" width="260" height="64" rx="14"/>
   <text class="node-title" x="166" y="599" text-anchor="middle">Http.routes</text>
