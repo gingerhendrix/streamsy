@@ -10,6 +10,9 @@ export type {
   CircuitBinding,
   CircuitDeclaration,
   CircuitError,
+  LocalParameterExpressions,
+  LocalParams,
+  LocalParamValues,
   ParameterExpressions,
 } from "./circuit.ts";
 
@@ -34,4 +37,5 @@ export type {
   LocalOpenArgs,
   LocalOpenOptions,
   LocalOutputChange,
+  LocalSeedRow,
 } from "./local.ts";

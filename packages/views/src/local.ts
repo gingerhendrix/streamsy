@@ -1,5 +1,6 @@
-import type { StreamRoute } from "@streamsy/core/protocol";
+import type { DurableState } from "@streamsy/core";
 import { Array, Effect, Record } from "effect";
+import type { LocalParams, LocalParamValues } from "./circuit.ts";
 import type { JsonObject, RowKey } from "./ir/contracts.ts";
 import { withLocalDraft, type LocalHost } from "./local-host.ts";
 import { compileSeedFilter } from "./local-seed.ts";
@@ -39,29 +40,72 @@ export type LocalOutputChange = {
 
 type LocalFault = ViewFault | ViewDataFault;
 
-type SeedRow = Extract<LocalInputChange, { readonly kind: "upsert" }>;
+/** A current row of one State collection, as `open` takes it in its seed. Build one with `View.upsert`. */
+export type LocalSeedRow = Extract<LocalInputChange, { readonly kind: "upsert" }>;
 
-type LocalOptions<C extends StreamRoute.ParamCodecs, V extends Views> = {
+type LocalState = {
+  readonly key: string;
+  readonly collections: DurableState.Collections;
+};
+
+type EncodedRow<
+  S extends LocalState,
+  K extends keyof S["collections"],
+> = S["collections"][K]["schema"]["Encoded"];
+
+/**
+ * An upsert of one row of a State collection. The value is the collection schema's encoded form,
+ * as the engine evaluates JSON rows. Nothing encodes or validates it. The key is the value's key
+ * field as a string.
+ */
+export function upsert<S extends LocalState, const K extends keyof S["collections"] & string>(
+  state: S,
+  collection: K,
+  value: EncodedRow<S, K>,
+): LocalSeedRow {
+  const field: string = state.collections[collection]!.key;
+  // SAFETY: An encoded Durable State row is a JSON object, and its key field is a string or number.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The schema's Encoded type is JSON.
+  const row = value as JsonObject & { readonly [name: string]: string | number };
+
+  return { state: state.key, collection, kind: "upsert", key: String(row[field]), value: row };
+}
+
+/** A delete of one row of a State collection by its key. */
+export function remove<S extends LocalState>(
+  state: S,
+  collection: keyof S["collections"] & string,
+  key: string | number,
+): LocalInputChange {
+  return { state: state.key, collection, kind: "delete", key: String(key) };
+}
+
+type LocalOptions<C extends LocalParams, V extends Views> = {
   readonly id: string;
+  /**
+   * A schema for each param, used only for its `Type`. It types the parameter expressions and the
+   * values passed to `open`. Nothing decodes or encodes the params: `open` takes the values as
+   * they are.
+   */
   readonly params?: C;
   readonly views: ViewDeclarations<C, V>;
 };
 
 export interface LocalOpenOptions {
   /** The current rows of the inputs. */
-  readonly seed: Iterable<SeedRow>;
+  readonly seed: Iterable<LocalSeedRow>;
 }
 
 /**
  * The arguments of `open` after the host: `options` alone for a definition without params, and
  * `params, options` otherwise.
  */
-export type LocalOpenArgs<C extends StreamRoute.ParamCodecs> = [keyof C] extends [never]
+export type LocalOpenArgs<C extends LocalParams> = [keyof C] extends [never]
   ? [options: LocalOpenOptions]
-  : [params: StreamRoute.Params<C>, options: LocalOpenOptions];
+  : [params: LocalParamValues<C>, options: LocalOpenOptions];
 
 /** A compiled set of views. Open an independent circuit for each set of current rows. */
-export interface LocalDefinition<C extends StreamRoute.ParamCodecs, V extends Views> {
+export interface LocalDefinition<C extends LocalParams, V extends Views> {
   readonly id: string;
   /** A definition without params takes no params argument: `open(host, { seed })`. */
   readonly open: (
@@ -90,17 +134,20 @@ export interface LocalCircuit<V extends Views> {
   readonly close: Effect.Effect<void, LocalFault>;
 }
 
-/** Compile named views for direct, transactional updates in memory. */
+/**
+ * Compile named views for direct, transactional updates in memory. `params` takes any schema
+ * record and nothing decodes it: `open` takes param values of each schema's `Type` as they are.
+ */
 export function local<
-  // oxlint-disable-next-line typescript/no-generated-empty-object-type -- Definitions can omit the parameter codecs.
-  C extends StreamRoute.ParamCodecs = Record<never, never>,
+  // oxlint-disable-next-line typescript/no-generated-empty-object-type -- Definitions can omit the params.
+  C extends LocalParams = Record<never, never>,
   const V extends Views = Views,
 >(definition: LocalOptions<C, V>): LocalDefinition<C, V> {
   return makeLocal(definition, "filtered");
 }
 
 /** Benchmarks and tests can run the same local circuit with seed filtering bypassed. */
-export function makeLocal<C extends StreamRoute.ParamCodecs, const V extends Views>(
+export function makeLocal<C extends LocalParams, const V extends Views>(
   definition: LocalOptions<C, V>,
   seedMode: "filtered" | "unfiltered",
 ): LocalDefinition<C, V> {
@@ -158,7 +205,7 @@ export function makeLocal<C extends StreamRoute.ParamCodecs, const V extends Vie
   const makeCircuit = (
     host: LocalHost,
     namespace: string,
-    parameter: StreamRoute.Params<C> | undefined,
+    parameter: LocalParamValues<C> | undefined,
   ) => {
     const outputs = Record.fromEntries(
       Array.map(names, (name) => [name, new OutputRelation()] as const),
@@ -229,7 +276,7 @@ export function makeLocal<C extends StreamRoute.ParamCodecs, const V extends Vie
   const open: LocalDefinition<C, V>["open"] = (host, ...args) =>
     withLocalDraft(host, (state, callbacks) =>
       Effect.gen(function* () {
-        const [values, { seed }] = paramsAndOptions<StreamRoute.Params<C>>(args);
+        const [values, { seed }] = paramsAndOptions<LocalParamValues<C>>(args);
         const namespace = `${id}#${++state.nextNamespace}`;
 
         const parameter =

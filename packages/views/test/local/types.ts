@@ -7,6 +7,9 @@ import {
   type LocalHost,
   type LocalInputChange,
   type LocalOutputChange,
+  type LocalParameterExpressions,
+  type LocalParamValues,
+  type LocalSeedRow,
   type ViewDataFault,
   type ViewFault,
 } from "../../src/index.ts";
@@ -58,7 +61,7 @@ export type LocalTypeChecks = [
 ];
 
 export function check(host: LocalHost, circuit: Circuit) {
-  // @ts-expect-error decoded numeric parameter required
+  // @ts-expect-error the parameter takes the schema Type, a number
   void declaration.open(host, { shop: "typed", minimum: "2" }, { seed: [] });
 
   // @ts-expect-error only declared views appear in rows
@@ -111,3 +114,71 @@ export function checkSingleton(host: LocalHost) {
   // @ts-expect-error a definition with params requires them
   void declaration.open(host, { seed: [] });
 }
+
+export function checkChanges(host: LocalHost) {
+  const order = View.upsert(Shop, "order", { orderId: "o", customerId: "c", total: 1 });
+  const item = View.upsert(Catalog, "item", { id: "i" });
+  const gone = View.remove(Shop, "order", "o");
+
+  // A seed can mix rows of two State classes.
+  const seed = [order, item];
+  void declaration.open(host, { shop: "typed", minimum: 2 }, { seed });
+
+  // @ts-expect-error a seed contains current rows
+  void declaration.open(host, { shop: "typed", minimum: 2 }, { seed: [gone] });
+
+  // @ts-expect-error unknown collection
+  void View.upsert(Shop, "orders", { orderId: "o", customerId: "c", total: 1 });
+
+  // @ts-expect-error wrong field type
+  void View.upsert(Shop, "order", { orderId: "o", customerId: "c", total: "1" });
+
+  // @ts-expect-error unknown collection
+  void View.remove(Catalog, "items", "i");
+
+  return [seed satisfies readonly LocalSeedRow[], gone satisfies LocalInputChange] as const;
+}
+
+export type LocalChangeChecks = [
+  Assert<Same<LocalSeedRow, Extract<LocalInputChange, { readonly kind: "upsert" }>>>,
+  Assert<Same<ReturnType<typeof View.remove>, LocalInputChange>>,
+];
+
+// Local params accept any schema record, including schemas whose encoded form is not a string.
+const schemaParams = {
+  shop: Schema.String,
+  minimum: Schema.Finite,
+  window: Schema.Struct({ from: Schema.Finite, to: Schema.Finite }),
+};
+
+const schemaDeclaration = View.local({
+  id: "local-types-schema-params",
+  params: schemaParams,
+  views: ({ minimum }) => ({ orders: orders.where((row) => row.total.gt(minimum)) }),
+});
+
+export function checkSchemaParams(host: LocalHost) {
+  void schemaDeclaration.open(
+    host,
+    { shop: "s", minimum: 1, window: { from: 0, to: 1 } },
+    { seed: [] },
+  );
+
+  const window = { from: 0, to: 1 };
+  // @ts-expect-error the parameter takes the schema Type
+  void schemaDeclaration.open(host, { shop: "s", minimum: "1", window }, { seed: [] });
+}
+
+export type LocalParamChecks = [
+  Assert<
+    Same<
+      LocalParamValues<typeof schemaParams>,
+      {
+        readonly shop: string;
+        readonly minimum: number;
+        readonly window: { readonly from: number; readonly to: number };
+      }
+    >
+  >,
+  Assert<Same<keyof LocalParameterExpressions<typeof schemaParams>, "shop" | "minimum" | "window">>,
+];

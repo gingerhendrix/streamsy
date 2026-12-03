@@ -3,13 +3,13 @@ title: Maintain local views
 description: Feed keyed Durable State changes directly into transactional in-memory Views over rows your application already holds.
 ---
 
-Use `View.local` when your application already holds the current rows of its input State collections in memory and wants incremental relational queries without setting up streams, projections, or checkpoints. You seed a local circuit with initial rows, feed keyed upserts and deletes inside a transaction, and read back exact row deltas and committed snapshots.
+Use `View.local` when your application already holds the current rows of its input State collections in memory and wants incremental relational queries without setting up streams, projections, or checkpoints. You seed a local circuit with initial rows, feed keyed upserts and deletes, and read back exact row deltas and committed snapshots.
 
 If you want to follow live Durable State streams in memory (for example in a browser app), use [`View.live`](/docs/sync/live) instead.
 
 ## Open a circuit and apply changes
 
-Define views with `View.local`, acquire a scoped `View.localHost`, and run `open`, `apply`, and `close` inside `host.transaction`. This example reuses the `Orders` State class from [Declare and run a circuit](/docs/views/declare-and-run#declare-input-and-output-state-classes):
+Define views with `View.local`, acquire a scoped `View.localHost`, and call `open`, `apply`, and `close`. Build input changes with `View.upsert` and `View.remove`. This example reuses the `Orders` State class from [Declare and run a circuit](/docs/views/declare-and-run#declare-input-and-output-state-classes):
 
 ```ts
 // @filename: streams.ts
@@ -17,58 +17,84 @@ export * from "./views-shop-streams.ts";
 // @filename: index.ts
 // ---cut---
 import { Effect, Schema } from "effect";
-import { View, type LocalInputChange } from "@streamsy/views";
+import { View } from "@streamsy/views";
 import { Orders } from "./streams.ts";
 
 const orders = View.from(Orders, "order");
 const shop = View.local({
   id: "local-orders",
-  params: { ...Orders.paramCodecs, minimumTotal: Schema.FiniteFromString },
+  params: { ...Orders.paramCodecs, minimumTotal: Schema.Finite },
   views: ({ minimumTotal }) => ({
     orders: orders.where((row) => row.total.gte(minimumTotal)),
   }),
 });
 
-const order = {
-  state: Orders.key,
-  collection: "order",
-  kind: "upsert",
-  key: "o1",
-  value: { orderId: "o1", customerId: "c1", total: 12 },
-} satisfies LocalInputChange;
+const order = View.upsert(Orders, "order", { orderId: "o1", customerId: "c1", total: 12 });
 
 export const updateOrder = Effect.gen(function* () {
   const host = yield* View.localHost;
-  const circuit = yield* host.transaction(
-    shop.open(host, { shopId: "main", minimumTotal: 10 }, { seed: [order] }),
-  );
+  const circuit = yield* shop.open(host, { shopId: "main", minimumTotal: 10 }, { seed: [order] });
 
-  const delta = yield* host.transaction(
-    circuit.apply([{ ...order, value: { ...order.value, total: 20 } }]),
-  );
+  const delta = yield* circuit.apply([
+    View.upsert(Orders, "order", { orderId: "o1", customerId: "c1", total: 20 }),
+  ]);
   const rows = circuit.rows();
-  yield* host.transaction(circuit.close);
+  yield* circuit.close;
 
   return { seeded: circuit.seeded, delta, rows };
 }).pipe(Effect.scoped);
 ```
 
+Each call that runs outside `host.transaction` starts its own transaction and commits it, so its rows show in `rows()` when the call returns.
+
 ### Seeding and input changes
 
-- **Input shape:** Identify each change with the State class's `key` (`Orders.key`) and collection name from `View.from`. Upserts pass `kind: "upsert"` with the full JSON `value`; deletes pass `kind: "delete"` with `state`, `collection`, and `key` (omitting `value`).
+- **Input shape:** `View.upsert(state, collection, value)` returns a `LocalSeedRow`, the upsert form of `LocalInputChange`. The value is the collection schema's encoded form, the JSON row. `View.upsert` does not encode or check it, and it takes the key from the collection's key field. `View.remove(state, collection, key)` returns a delete. A seed can mix rows of several State classes. The changes are plain objects with `state` (the State class's `key`), `collection`, `kind`, `key`, and `value` for an upsert, so code that already holds JSON rows can build them directly.
+- **Params:** `params` takes any schema record. Views reads only each schema's `Type`, to type the parameter expressions and the values `open` takes. Nothing decodes the values passed to `open`.
 - **Fan-out and filtering:** Changes for collections a circuit never reads are ignored. A single change feeds every branch that reads that collection, including both sides of a self-join.
-- **Seed pushdown:** Pass current rows for every input collection in `seed`. Views uses the decoded binding parameters to skip seeded rows that fail all pushed-down `where` predicates for their source (unless another branch reads that source unfiltered). Predicates that fail to evaluate are left to the engine so normal fault handling runs.
+- **Seed pushdown:** Pass current rows for every input collection in `seed`. Views uses the param values passed to `open` to skip seeded rows that fail all pushed-down `where` predicates for their source (unless another branch reads that source unfiltered). Predicates that fail to evaluate are left to the engine so normal fault handling runs.
 - **No `maxAffectedKeys`:** `View.local` does not expose a `maxAffectedKeys` option.
 
 ## Transactions, reads, and lifecycle
 
-- **Shared host transactions:** Run `open`, `apply`, and `close` on the calling fiber inside `host.transaction`. One `LocalHost` can hold multiple circuits—updating several circuits in one transaction commits or rolls them back atomically. Nested `host.transaction` calls join the outer transaction.
+`open`, `apply`, and `close` each run in a host transaction. A call with none open starts one and commits it. A call inside `host.transaction` joins that transaction instead, and its writes commit or roll back with it. One `LocalHost` can hold multiple circuits, so wrap the calls in one `host.transaction` to update several circuits atomically:
+
+```ts
+// @filename: streams.ts
+export * from "./views-shop-streams.ts";
+// @filename: index.ts
+// ---cut---
+import { Effect } from "effect";
+import { View } from "@streamsy/views";
+import { Orders } from "./streams.ts";
+
+const shop = View.local({
+  id: "local-shop-orders",
+  params: Orders.paramCodecs,
+  views: { orders: View.from(Orders, "order") },
+});
+const main = { shopId: "main" };
+const a = View.upsert(Orders, "order", { orderId: "a", customerId: "c", total: 1 });
+const b = View.upsert(Orders, "order", { orderId: "b", customerId: "c", total: 2 });
+
+export const openBoth = Effect.gen(function* () {
+  const host = yield* View.localHost;
+
+  // Both circuits commit together, or neither does. Effect.all runs them in turn on this fiber.
+  return yield* host.transaction(
+    Effect.all([shop.open(host, main, { seed: [a] }), shop.open(host, main, { seed: [b] })]),
+  );
+}).pipe(Effect.scoped);
+```
+
+Run the calls on the fiber that opened the transaction. A call from a forked fiber, or inside the transaction of another host, is a defect.
+
 - **Draft deltas vs committed `rows()`:** `open` returns initial changes on `circuit.seeded`, and `apply` returns the keyed changes produced by that call (an identical upsert produces no change). `circuit.rows()` returns the committed rows of every named view in encoded row-key order without re-sorting on read. Inside an open transaction draft, `rows()` continues to reflect the previously committed state. Views untouched by a commit return the exact same immutable array reference.
-- **Fault isolation:** Invalid row data fails with `ViewDataFault`; operator errors or calls outside an owning transaction fail with `ViewFault`. If you catch an individual circuit call's failure inside `host.transaction`, that failed call's draft writes roll back while other circuit writes in the same transaction can still commit.
+- **Fault isolation:** Invalid row data fails with `ViewDataFault`; operator errors fail with `ViewFault`. If you catch an individual circuit call's failure inside `host.transaction`, that failed call's draft writes roll back while other circuit writes in the same transaction can still commit.
 - **Closing:** A committed `circuit.close` releases the circuit's operator state and rows (idempotent); subsequent `apply` calls fail with `ViewFault`. Closing the `View.localHost` scope releases all its circuits; calls against a closed host fail with `ViewFault`.
 
 ## Next steps
 
-- [`View.local` reference](/docs/reference/views#viewlocal) — full types for `LocalHost`, `LocalDefinition`, `LocalCircuit`, and `LocalInputChange`
+- [`View.local` reference](/docs/reference/views#viewlocal) — full types for `LocalHost`, `LocalDefinition`, `LocalCircuit`, `LocalInputChange`, and `LocalSeedRow`
 - [Live Views snapshots](/docs/sync/live) — follow live Durable State streams in memory with `View.live`
 - [Build relations](/docs/views/relations) and [Expressions and `View.fn`](/docs/views/expressions) — operators and expressions supported by `View.local`

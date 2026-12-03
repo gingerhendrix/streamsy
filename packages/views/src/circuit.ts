@@ -118,28 +118,24 @@ type Fits<V extends Views, O extends Output> = {
     : never;
 };
 
-type InvalidStateParams<
-  C extends StreamRoute.ParamCodecs,
-  I extends Input,
-  Exempt extends string = never,
-> = {
+type InvalidStateParams<C extends LocalParams, I extends Input, Exempt extends string = never> = {
   [K in Exclude<keyof I["paramCodecs"], Exempt>]: K extends keyof C
-    ? [StreamRoute.Params<I["paramCodecs"]>[K]] extends [StreamRoute.Params<C>[K]]
-      ? [StreamRoute.Params<C>[K]] extends [StreamRoute.Params<I["paramCodecs"]>[K]]
+    ? [StreamRoute.Params<I["paramCodecs"]>[K]] extends [C[K]["Type"]]
+      ? [C[K]["Type"]] extends [StreamRoute.Params<I["paramCodecs"]>[K]]
         ? never
         : K
       : K
     : K;
 }[Exclude<keyof I["paramCodecs"], Exempt>];
 
-type InvalidParams<C extends StreamRoute.ParamCodecs, I extends Input | Output> =
+type InvalidParams<C extends LocalParams, I extends Input | Output> =
   I extends Projection.PerGeneration<infer S extends Input, infer N, infer By>
     ? Extract<N | By, keyof C> | InvalidStateParams<C, S, N | By>
     : I extends Input
       ? InvalidStateParams<C, I>
       : never;
 
-export type ValidInputs<C extends StreamRoute.ParamCodecs, V extends Views> = {
+export type ValidInputs<C extends LocalParams, V extends Views> = {
   readonly [K in keyof V]: V[K]["inputs"] extends ReadonlyMap<
     string,
     { readonly state: infer I extends Input }
@@ -153,6 +149,22 @@ export type ValidInputs<C extends StreamRoute.ParamCodecs, V extends Views> = {
 export type CircuitError = PlanChanged | ViewFault | ViewDataFault | ProjectionFault;
 
 export type ParameterExpressions<C extends StreamRoute.ParamCodecs> = {
+  readonly [
+    K in keyof C as C[K]["Type"] extends JsonValue | undefined ? K : never
+  ]: TypedExpression<C[K]["Type"]>;
+};
+
+/**
+ * The params of `View.local`: any schema record. Only each schema's `Type` is read, to type the
+ * parameter expressions and the values passed to `open`. Nothing decodes or encodes them.
+ */
+export type LocalParams = Readonly<Record<string, Schema.Top>>;
+
+/** The values of local params, typed by each schema's `Type`. */
+export type LocalParamValues<C extends LocalParams> = { readonly [K in keyof C]: C[K]["Type"] };
+
+/** `ParameterExpressions` over any schema record, for `View.local`. */
+export type LocalParameterExpressions<C extends LocalParams> = {
   readonly [
     K in keyof C as C[K]["Type"] extends JsonValue | undefined ? K : never
   ]: TypedExpression<C[K]["Type"]>;
