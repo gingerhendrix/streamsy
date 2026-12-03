@@ -25,7 +25,7 @@ import { fullRecompute } from "../support/full-recompute.ts";
 import type { JsonObject, RowKey } from "../../src/ir/contracts.ts";
 import { View } from "../../src/index.ts";
 import { collectPlanIssues } from "../../src/check.ts";
-import { compilePlan } from "../../src/relation.ts";
+import { compilePlan, expressionOf } from "../../src/relation.ts";
 import { keyExpression, type Reference } from "../../src/expression.ts";
 import { canonicalJson } from "../../src/runtime/key.ts";
 import { identity, materialize } from "./support.ts";
@@ -152,12 +152,12 @@ function plansFor(
   return {
     selected: compilePlan("selected", {
       kind: "key",
-      input: project.expression,
+      input: expressionOf(project),
       key: keyExpression(["region", "id"]),
     }),
-    linked: compilePlan("linked", linked.selectRow(linkOrder).expression),
-    totals: compilePlan("totals", totals.expression),
-    top: compilePlan("top", top.expression),
+    linked: compilePlan("linked", expressionOf(linked.selectRow(linkOrder))),
+    totals: compilePlan("totals", expressionOf(totals)),
+    top: compilePlan("top", expressionOf(top)),
   };
 }
 
@@ -319,14 +319,16 @@ function closurePlans(maxDepth: number) {
     }));
 
   return {
-    lineage: compilePlan("lineage", lineage.expression),
+    lineage: compilePlan("lineage", expressionOf(lineage)),
     nearest: compilePlan(
       "nearest",
-      direct.concat(inherited).top({
-        partitionBy: (row) => [row.group, row.ref],
-        by: (row) => [row.depth.asc(), View.key.asc()],
-        limit: 1,
-      }).expression,
+      expressionOf(
+        direct.concat(inherited).top({
+          partitionBy: (row) => [row.group, row.ref],
+          by: (row) => [row.depth.asc(), View.key.asc()],
+          limit: 1,
+        }),
+      ),
     ),
   };
 }
@@ -429,7 +431,7 @@ export function registerViewConformance(fixture: Fixture) {
             return {
               plan: compilePlan("top", {
                 kind: "key",
-                input: top.expression,
+                input: expressionOf(top),
                 key: keyExpression(TopOrders.collections.row.key),
               }),
               binding: View.circuit({
@@ -694,7 +696,7 @@ export function registerViewConformance(fixture: Fixture) {
     });
 
     const selected = joined.select((row) => ({ ref: row.ref }));
-    const plan = compilePlan("shared", joined.concat(selected).expression);
+    const plan = compilePlan("shared", expressionOf(joined.concat(selected)));
 
     expect(Arr.filter(plan.nodes, (node) => node.kind === "left-join")).toHaveLength(1);
     expect(collectPlanIssues(plan)).toEqual([]);

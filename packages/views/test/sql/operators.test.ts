@@ -5,7 +5,7 @@ import { SqlClient, Statement } from "effect/sql";
 import { Streamsy } from "@streamsy/core";
 import { View, ViewDataFault } from "../../src/index.ts";
 import { collectPlanIssues } from "../../src/check.ts";
-import { compilePlan } from "../../src/relation.ts";
+import { compilePlan, expressionOf } from "../../src/relation.ts";
 import { keyExpression, irOf } from "../../src/expression.ts";
 import { circuitPlanHash } from "../../src/plan.ts";
 import { makeEngine, type StateChange } from "../../src/sql/engine.ts";
@@ -336,7 +336,7 @@ it.live("orders mixed View.list values the same way as the full recompute", () =
     .groupBy(() => ({ group: View.literal("all") }))
     .aggregate((row) => ({ values: View.list(row.value) }));
 
-  const list = compilePlan("list", grouped.expression);
+  const list = compilePlan("list", expressionOf(grouped));
   const sourceId = JSON.stringify([Items.key, "item"]);
   const values = ["2", 10, "\ue000", -3.5, 2, "😀", "10", -3.5];
 
@@ -410,7 +410,7 @@ it.live(
 
     const chosen = compilePlan("chosen", {
       kind: "key",
-      input: selected.expression,
+      input: expressionOf(selected),
       key: keyExpression("groupId"),
     });
 

@@ -3,7 +3,7 @@ import { Streamsy } from "@streamsy/core";
 import { Array as Arr, Schema } from "effect";
 import { View, type Relation } from "../src/index.ts";
 import { collectPlanIssues, PlanCheckFailed } from "../src/check.ts";
-import { compilePlan } from "../src/relation.ts";
+import { compilePlan, expressionOf } from "../src/relation.ts";
 
 const Order = Schema.Struct({
   orderId: Schema.String,
@@ -31,7 +31,7 @@ const orders = View.from(Shop, "order");
 const topIssues = <Row>(relation: Relation<Row>) =>
   Arr.map(
     Arr.filter(
-      collectPlanIssues(compilePlan("top", relation.expression)),
+      collectPlanIssues(compilePlan("top", expressionOf(relation))),
       (issue) => issue.code === "unstable-top-order",
     ),
     ({ code }) => code,
@@ -96,7 +96,7 @@ describe("top final term", () => {
 
   it("names View.key.asc() in the message", () => {
     const [issue] = collectPlanIssues(
-      compilePlan("top", orders.top({ by: (o) => [o.rank.asc()], limit: 1 }).expression),
+      compilePlan("top", expressionOf(orders.top({ by: (o) => [o.rank.asc()], limit: 1 }))),
     );
 
     expect(issue?.message).toContain("View.key.asc()");

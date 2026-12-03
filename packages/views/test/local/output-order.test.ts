@@ -4,6 +4,7 @@ import { Array, Effect, Order, Random, Record, Schema } from "effect";
 import { View, type LocalInputChange, type LocalOutputChange } from "../../src/index.ts";
 import type { JsonObject } from "../../src/ir/contracts.ts";
 import { OutputRelation } from "../../src/output-relation.ts";
+import { expressionOf, RelationInternals } from "../../src/relation.ts";
 import { compareRowKeys, encodeRowKey } from "../../src/runtime/key.ts";
 
 const Item = Schema.Struct({
@@ -22,10 +23,13 @@ const items = View.from(Catalog, "item");
 // State input keys are strings, so rekey two outputs to exercise the scalar codecs.
 const keyed = (relation: typeof items, field: keyof typeof Item.Type): typeof items => ({
   ...relation,
-  expression: {
-    kind: "key",
-    input: relation.expression,
-    key: { kind: "reference", scope: "row", path: [field] },
+  [RelationInternals]: {
+    ...relation[RelationInternals],
+    expression: {
+      kind: "key",
+      input: expressionOf(relation),
+      key: { kind: "reference", scope: "row", path: [field] },
+    },
   },
 });
 

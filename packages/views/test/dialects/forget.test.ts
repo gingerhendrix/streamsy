@@ -21,7 +21,7 @@ import {
 } from "../../../storage/test/dialects/support.ts";
 import { View } from "../../src/index.ts";
 import { keyExpression } from "../../src/expression.ts";
-import { compilePlan } from "../../src/relation.ts";
+import { compilePlan, expressionOf } from "../../src/relation.ts";
 import { canonicalJson } from "../../src/runtime/key.ts";
 import {
   circuit,
@@ -145,7 +145,7 @@ const recompute = (
         {
           plan: compilePlan(name, {
             kind: "key",
-            input: relation.expression,
+            input: expressionOf(relation),
             key: keyExpression(key),
           }),
           sources: {

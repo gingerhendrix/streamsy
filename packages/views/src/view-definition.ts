@@ -1,10 +1,10 @@
 import { Array, Order, Predicate, Record } from "effect";
 import type { LocalParameterExpressions, LocalParams, ValidInputs } from "./circuit.ts";
 import { parameterReference, type AnyExpression } from "./expression.ts";
-import type { Input, Relation } from "./view.ts";
+import type { Any, Input } from "./view.ts";
 import { declarationMistake } from "./check.ts";
 
-type ReaderView = Pick<Relation<unknown>, "expression" | "inputs" | "rowType"> & {
+type ReaderView = Any & {
   readonly routing?: never;
 };
 

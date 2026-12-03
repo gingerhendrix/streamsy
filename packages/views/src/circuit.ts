@@ -27,7 +27,15 @@ import {
 } from "@streamsy/projection";
 import type { SqlError } from "effect/sql";
 import { bindDeclaration, OwnerBackend, ownerParts } from "@streamsy/core/internal";
-import { compilePlan, type RelationExpression } from "./relation.ts";
+import {
+  compilePlan,
+  expressionOf,
+  inputsOf,
+  type HasRelationInternals,
+  type RelationExpression,
+  type RelationInputs,
+  type RelationInternals,
+} from "./relation.ts";
 import {
   keyExpression,
   parameterReference,
@@ -43,7 +51,7 @@ import type { MemoryEnlistFailure } from "./store.ts";
 import { migrateBackend } from "./sql/backend.ts";
 import { currentBackend, memoryEnlistMessage } from "./owner-backend.ts";
 import type { AddressOf } from "./bound-input.ts";
-import type { Input, Relation } from "./view.ts";
+import type { Any, Input } from "./view.ts";
 import { dataFault, TypeMismatch, UnroutableRow, ViewDataFault } from "./sql/data-fault.ts";
 import { circuitErrors, normalizeUnit } from "./circuit-engine.ts";
 import { encodeRowKey } from "./runtime/key.ts";
@@ -55,7 +63,7 @@ import {
   type RelationPlan,
 } from "./ir/contracts.ts";
 
-interface CircuitView extends Pick<Relation<unknown>, "expression" | "inputs" | "rowType"> {
+interface CircuitView extends Any {
   readonly routing?: {
     readonly by: Readonly<Record<string, Expression>>;
     readonly row: Expression;
@@ -70,11 +78,7 @@ type OutputMap = Readonly<Record<string, Output>>;
 
 type ViewMap = Readonly<Record<string, Views>>;
 
-export type InputOf<R> = R extends {
-  readonly inputs: ReadonlyMap<string, { readonly state: infer I extends Input }>;
-}
-  ? I
-  : never;
+export type InputOf<R> = R extends HasRelationInternals<unknown, infer I extends Input> ? I : never;
 
 type ViewInputs<V> = V extends Views ? InputOf<V[keyof V]> : never;
 
@@ -123,7 +127,7 @@ type RouteFits<V extends CircuitView, O extends Output> =
 
 type Fits<V extends Views, O extends Output> = {
   readonly [K in keyof V]: K extends keyof CollectionsOf<O>
-    ? V[K] extends { readonly rowType?: infer Row }
+    ? V[K][typeof RelationInternals] extends { readonly rowType?: infer Row }
       ? [Row] extends [CollectionsOf<O>[K]["schema"]["Type"]]
         ? RouteFits<V[K], O>
         : {
@@ -153,9 +157,8 @@ type InvalidParams<C extends LocalParams, I extends Input | Output> =
       : never;
 
 export type ValidInputs<C extends LocalParams, V extends Views> = {
-  readonly [K in keyof V]: V[K]["inputs"] extends ReadonlyMap<
-    string,
-    { readonly state: infer I extends Input }
+  readonly [K in keyof V]: V[K][typeof RelationInternals]["inputs"] extends RelationInputs<
+    infer I extends Input
   >
     ? InvalidParams<C, I> extends never
       ? V[K]
@@ -294,7 +297,8 @@ const outputExpression = (
   collectionKey: string,
   routeBy: readonly string[] | undefined,
 ): RelationExpression => {
-  const { routing, expression } = view;
+  const { routing } = view;
+  const expression = expressionOf(view);
 
   if (routeBy === undefined) {
     if (routing !== undefined)
@@ -698,7 +702,7 @@ function declare<C extends StreamRoute.ParamCodecs, HE, HR>(
       );
       targets.set(planName, { route, collection: name, routeBy });
 
-      for (const [id, input] of relation.inputs) sources.set(id, input);
+      for (const [id, input] of inputsOf(relation)) sources.set(id, input);
     }
   }
 

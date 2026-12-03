@@ -5,7 +5,7 @@ import type { JsonObject, RowKey } from "./ir/contracts.ts";
 import { withLocalDraft, type LocalHost } from "./local-host.ts";
 import { compileSeedFilter } from "./local-seed.ts";
 import { groupEdits, OutputRelation } from "./output-relation.ts";
-import { compilePlan, deepFreeze } from "./relation.ts";
+import { compilePlan, deepFreeze, expressionOf, inputsOf, type RowOf } from "./relation.ts";
 import { declarationMistake } from "./check.ts";
 import { encodeRowKey } from "./runtime/key.ts";
 import type { ViewDataFault } from "./sql/data-fault.ts";
@@ -120,7 +120,7 @@ const paramsAndOptions = <P>(
 ): readonly [P | undefined, LocalOpenOptions] => (args.length === 2 ? args : [undefined, args[0]]);
 
 type Rows<V extends Views> = {
-  readonly [K in keyof V]: ReadonlyArray<V[K] extends { readonly rowType?: infer A } ? A : never>;
+  readonly [K in keyof V]: ReadonlyArray<RowOf<V[K]>>;
 };
 
 /** An independent instance of a local definition on its host. */
@@ -170,7 +170,7 @@ export function makeLocal<C extends LocalParams, const V extends Views>(
           message: "View.routed requires a routed output",
         });
 
-      for (const [sourceId, { state, collection }] of relation.inputs) {
+      for (const [sourceId, { state, collection }] of inputsOf(relation)) {
         inputs.set(state.key, state);
         const collections = sources.get(state.key) ?? new Map<string, Set<string>>();
         sources.set(state.key, collections);
@@ -179,7 +179,7 @@ export function makeLocal<C extends LocalParams, const V extends Views>(
         sourceIds.add(sourceId);
       }
 
-      return [name, compilePlan(name, relation.expression, parameters)] as const;
+      return [name, compilePlan(name, expressionOf(relation), parameters)] as const;
     }),
   );
 

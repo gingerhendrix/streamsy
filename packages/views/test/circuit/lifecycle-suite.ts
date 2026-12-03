@@ -15,7 +15,7 @@ import { NonRetryable, Projection, StateTable } from "@streamsy/projection";
 import { ViewPlanChanged, View } from "../../src/index.ts";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- Inject a failure after the real memory backend clears its state.
 import { currentBackend } from "../../src/owner-backend.ts";
-import { compilePlan } from "../../src/relation.ts";
+import { compilePlan, expressionOf } from "../../src/relation.ts";
 import { keyExpression } from "../../src/expression.ts";
 import { asRowKey, canonicalJson, encodeRowKey } from "../../src/runtime/key.ts";
 import { fullRecompute } from "../support/full-recompute.ts";
@@ -214,7 +214,7 @@ const checkRecompute = (
     for (const [name, relation] of Record.toEntries(selected)) {
       const plan = compilePlan(name, {
         kind: "key",
-        input: relation.expression,
+        input: expressionOf(relation),
         key: keyExpression(Results.collections[name].key),
       });
 
