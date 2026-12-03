@@ -1,4 +1,5 @@
-import { Schema, Record as Rec, Array as Arr, Predicate } from "effect";
+import { Schema, Record as Rec, Array as Arr, Option, Predicate } from "effect";
+import { canonicalJson } from "./runtime/key.ts";
 import type {
   Expression,
   ReferenceScope,
@@ -120,7 +121,7 @@ export function collectPlanIssues(plan: RelationPlan): readonly PlanIssue[] {
       }
     }
 
-    if (node.kind === "top-n") checkTop(node, path, add);
+    if (node.kind === "top-n") checkTop(node, plan, path, add);
 
     if (node.kind === "closure") {
       if (!Number.isInteger(node.maxDepth) || node.maxDepth <= 0)
@@ -308,6 +309,7 @@ function couldBeBoolean(expression: Expression): boolean {
 
 function checkTop(
   node: TopNNode,
+  plan: RelationPlan,
   path: string,
   add: (code: PlanIssueCode, path: string, message: string, nodeId?: string) => void,
 ): void {
@@ -315,19 +317,44 @@ function checkTop(
     add("invalid-top-limit", `${path}.limit`, "top limit must be a positive integer", node.id);
 
   const last = node.orderBy.at(-1);
-  const lastName = last?.expression.kind === "reference" ? last.expression.path.at(-1) : undefined;
 
   if (
     last === undefined ||
     last.direction !== "ascending" ||
-    last.expression.kind !== "reference" ||
-    (last.expression.scope !== "key" && !lastName?.toLowerCase().endsWith("id"))
+    !(isRowKeyTerm(last.expression) || isSourceKey(last.expression, node.input, plan))
   ) {
     add(
       "unstable-top-order",
       `${path}.orderBy`,
-      "top needs a final ascending stable key term",
+      "top needs View.key.asc() as its final term, or an ascending term on the key of a source that only filters lie between",
       node.id,
     );
+  }
+}
+
+/** `View.key.asc()`: the row key of the top input. */
+function isRowKeyTerm(expression: Expression): boolean {
+  return (
+    expression.kind === "reference" && expression.scope === "key" && expression.path.length === 0
+  );
+}
+
+/**
+ * Prove a term is the input's key: walk from the top input through filter nodes to a source and
+ * compare the term with the source key expression. Any other node ends the proof.
+ */
+function isSourceKey(expression: Expression, input: string, plan: RelationPlan): boolean {
+  const term = canonicalJson(expression);
+  let id = input;
+
+  for (;;) {
+    const node = Arr.findFirst(plan.nodes, (candidate) => candidate.id === id);
+
+    if (Option.isNone(node)) return false;
+
+    if (node.value.kind === "source") return canonicalJson(node.value.key) === term;
+
+    if (node.value.kind !== "filter") return false;
+    id = node.value.input;
   }
 }

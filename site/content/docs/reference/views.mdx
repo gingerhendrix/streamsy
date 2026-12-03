@@ -6,6 +6,7 @@ description: Reference for every public export of @streamsy/views, including Vie
 ```ts
 import { PlanChanged, PlanCheckFailed, View, ViewDataFault, ViewFault } from "@streamsy/views";
 import type {
+  AnyExpression,
   BooleanExpression,
   CircuitBinding,
   CircuitDeclaration,
@@ -61,6 +62,7 @@ Install with `bun add @streamsy/views @streamsy/projection @streamsy/core effect
 | `Relation`                 | Type                         | Typed relation handle returned by `View.from` and relation operators                                 |
 | `RoutedView`               | Type                         | Routed circuit view returned by `View.routed`                                                        |
 | `TypedExpression`          | Type                         | Typed expression node with fluent comparison, boolean, numeric, sort, optional, and field operations |
+| `AnyExpression`            | Type                         | Any `TypedExpression`, whatever its value type. `select`, `groupBy` and `top` accept it              |
 | `Reference`                | Type                         | Alias for `TypedExpression<T>` passed to operator callbacks                                          |
 | `BooleanExpression`        | Type                         | Alias for `TypedExpression<boolean>`                                                                 |
 | `TypedAggregateExpression` | Type                         | Expression returned by the `View` aggregate functions                                                |
@@ -83,7 +85,7 @@ Install with `bun add @streamsy/views @streamsy/projection @streamsy/core effect
 | `View.min`                | Function | Minimum ordered (`number \| string`) expression in a `groupBy` group                 |
 | `View.max`                | Function | Maximum ordered (`number \| string`) expression in a `groupBy` group                 |
 | `View.list`               | Function | All values of an ordered expression in a `groupBy` group, with duplicates            |
-| `View.field`              | Function | Select a field whose name overlaps an expression method or member                    |
+| `View.field`              | Function | Select a field whose name is one of the 16 expression operation names                |
 | `View.fn`                 | Function | Declare a named, versioned, pure synchronous expression function                     |
 | `View.literal`            | Function | Wrap a JSON value as a `TypedExpression`                                             |
 | `View.key`                | Function | Build a composite key expression or use `View.key.asc()` to sort by the relation key |
@@ -331,8 +333,12 @@ interface Relation<Row, Inputs extends Input = Input> {
   readonly rowType?: Row;
   readonly expression: RelationExpression<Row>;
   readonly inputs: ReadonlyMap<string, { readonly state: Inputs; readonly collection: string }>;
-  readonly where: (predicate: (row: Reference<Row>) => BooleanExpression) => Relation<Row, Inputs>;
-  readonly select: <F extends Readonly<Record<string, Expression>>>(
+  readonly where: (
+    predicate: (
+      row: Reference<Row>,
+    ) => BooleanExpression | readonly [BooleanExpression, ...BooleanExpression[]],
+  ) => Relation<Row, Inputs>;
+  readonly select: <F extends Readonly<Record<string, AnyExpression>>>(
     fields: (row: Reference<Row>) => F,
   ) => Relation<Selected<F>, Inputs>;
   readonly selectRow: <Result extends JsonObject>(
@@ -354,21 +360,21 @@ interface Relation<Row, Inputs extends Input = Input> {
     },
     Inputs
   >;
-  readonly join: <Right, Other extends Input, Alias extends string>(
+  readonly join: <Right, Other extends Input, const Alias extends string>(
     other: Relation<Right, Other>,
     spec: {
-      readonly as: Alias;
+      readonly as: JoinAlias<Row, Alias>;
       readonly on: (left: Reference<Row>, right: Reference<Right>) => BooleanExpression;
     },
   ) => Relation<Row & Record<Alias, Right>, Inputs | Other>;
-  readonly leftJoin: <Right, Other extends Input, Alias extends string>(
+  readonly leftJoin: <Right, Other extends Input, const Alias extends string>(
     other: Relation<Right, Other>,
     spec: {
-      readonly as: Alias;
+      readonly as: JoinAlias<Row, Alias>;
       readonly on: (left: Reference<Row>, right: Reference<Right>) => BooleanExpression;
     },
   ) => Relation<Row & Partial<Record<Alias, Right>>, Inputs | Other>;
-  readonly groupBy: <F extends Readonly<Record<string, Expression>>>(
+  readonly groupBy: <F extends Readonly<Record<string, AnyExpression>>>(
     fields: (row: Reference<Row>) => F,
   ) => {
     readonly aggregate: <A extends Readonly<Record<string, TypedAggregateExpression<unknown>>>>(
@@ -376,16 +382,24 @@ interface Relation<Row, Inputs extends Input = Input> {
     ) => Relation<Selected<F> & { readonly [K in keyof A]: AggregateValue<A[K]> }, Inputs>;
   };
   readonly top: (spec: {
-    readonly partitionBy?: (row: Reference<Row>) => Expression | readonly Expression[];
+    readonly partitionBy?: (row: Reference<Row>) => AnyExpression | readonly AnyExpression[];
     readonly by: (row: Reference<Row>) => readonly SortTerm[];
     readonly limit: number;
   }) => Relation<Row, Inputs>;
 }
+
+type JoinAlias<Row, Alias extends string> = Alias extends keyof Row
+  ? `join alias "${Alias}" is a field of the left row`
+  : Alias;
 ```
+
+- `where` takes one predicate or a non-empty list. A list conjoins into the same plan node as `a.and(b)`. Do not join predicates with `&&`: it returns its right operand, so the left predicate is lost.
+- The `as` of `join` and `leftJoin` must not name a field of the left row, because the joined value would replace that field. The type rejects it. A left row that has the alias as a field at run time, through a union row type or a cast, fails the unit with `ViewDataFault`.
+- The final `top` term must be `View.key.asc()`, or an ascending term on the key of a source that only `where` filters lie between. Any other final term fails with `PlanCheckFailed` (`code: "unstable-top-order"`).
 
 - `selectRow` projects the whole row from one expression that returns a JSON object. It keeps the input relation key, as `select` does. A circuit uses its output State collection's declared key when writing the row.
 - `concat` preserves all input values and prefixes each encoded relation key with its side as `["l", encodedKey]` or `["r", encodedKey]`.
-- `closure` follows one parent per string relation key for at most `maxDepth` edges. A missing parent row is a final ancestor. Cycles stop before an ancestor repeats or the walk returns to its starting node. Each output key contains the encoded node and ancestor keys. Pass `part` to include the path values from the row below the ancestor down to the node. If any part on an emitted path is absent, the unit fails with `ViewDataFault`. Use `View.field(row, "path")` to read the path. The selectors accept typed expressions, including optional parent values.
+- `closure` follows one parent per string relation key for at most `maxDepth` edges. A missing parent row is a final ancestor. Cycles stop before an ancestor repeats or the walk returns to its starting node. Each output key contains the encoded node and ancestor keys. Pass `part` to include the path values from the row below the ancestor down to the node. If any part on an emitted path is absent, the unit fails with `ViewDataFault`. Read the path as `row.path`. The selectors accept typed expressions, including optional parent values.
 
 See [Build relations](/docs/views/relations) for worked examples of every operator.
 
@@ -393,15 +407,15 @@ See [Build relations](/docs/views/relations) for worked examples of every operat
 
 Methods available on `TypedExpression<T>` depend on `T`:
 
-| Group         | Condition on `T`                              | Methods                                                                                                             |
-| ------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Common        | All types                                     | `eq(right)`, `ne(right)`, `in(...values)`                                                                           |
-| Ordered       | `Exclude<T, undefined>` is `number \| string` | `gt(right)`, `gte(right)`, `lt(right)`, `lte(right)`                                                                |
-| Sort          | Non-optional `number \| string`               | `asc()`, `desc()`                                                                                                   |
-| Boolean       | `Exclude<T, undefined>` is `boolean`          | `and(...right)`, `or(...right)`, `not()`                                                                            |
-| Number        | `Exclude<T, undefined>` is `number`           | `add(right)`                                                                                                        |
-| Optional      | `undefined` is assignable to `T`              | `isPresent()`, `unwrap()`, `orElse(fallback)`                                                                       |
-| Object fields | `Exclude<T, undefined>` is an object          | Property access `expr.prop` for each field, propagating optionality; use `View.field` when a name overlaps a method |
+| Group         | Condition on `T`                              | Methods                                                                                                               |
+| ------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Common        | All types                                     | `eq(right)`, `ne(right)`, `in(...values)`                                                                             |
+| Ordered       | `Exclude<T, undefined>` is `number \| string` | `gt(right)`, `gte(right)`, `lt(right)`, `lte(right)`                                                                  |
+| Sort          | Non-optional `number \| string`               | `asc()`, `desc()`                                                                                                     |
+| Boolean       | `Exclude<T, undefined>` is `boolean`          | `and(...right)`, `or(...right)`, `not()`                                                                              |
+| Number        | `Exclude<T, undefined>` is `number`           | `add(right)`                                                                                                          |
+| Optional      | `undefined` is assignable to `T`              | `isPresent()`, `unwrap()`, `orElse(fallback)`                                                                         |
+| Object fields | `Exclude<T, undefined>` is an object          | Property access `expr.prop` for each field, propagating optionality; use `View.field` for a field named like a method |
 
 ## Operator storage
 

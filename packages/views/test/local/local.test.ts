@@ -4,6 +4,7 @@ import { Effect, Result, Schema } from "effect";
 import { View, ViewDataFault, ViewFault, type LocalInputChange } from "../../src/index.ts";
 import { localHosts } from "../../src/local-host.ts";
 import { memoryStateOf } from "../../src/memory/backend.ts";
+import { canonicalJson } from "../../src/runtime/key.ts";
 
 const Item = Schema.Struct({
   id: Schema.String,
@@ -174,6 +175,61 @@ it.live("routes a change to both branches of a self-join and applies parameters"
       const edited = put("p", 5, "parent");
       yield* host.transaction(circuit.apply([edited]));
       expect(circuit.rows().joined).toEqual([{ ...child.value, parent: edited.value }]);
+    }),
+  ),
+);
+
+it.live("conjoins a list in where into the plan and rows of a.and(b)", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const host = yield* View.localHost;
+      const listed = items.where((row) => [row.total.gte(2), row.group.eq("red")]);
+      const chained = items.where((row) => row.total.gte(2).and(row.group.eq("red")));
+      const single = items.where((row) => [row.total.gte(2)]);
+      expect(canonicalJson(listed.expression)).toBe(canonicalJson(chained.expression));
+      expect(canonicalJson(single.expression)).toBe(
+        canonicalJson(items.where((row) => row.total.gte(2)).expression),
+      );
+
+      const definition = View.local({ id: "local-where-list", views: { listed, chained } });
+      const seed = [put("a", 1), put("b", 2), put("c", 3, "blue"), put("d", 4)];
+      const circuit = yield* host.transaction(definition.open(host, { seed }));
+      expect(circuit.rows().listed).toEqual([put("b", 2).value, put("d", 4).value]);
+      expect(circuit.rows().listed).toEqual(circuit.rows().chained);
+    }),
+  ),
+);
+
+it.live("fails a join whose alias names a field of a left row", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const host = yield* View.localHost;
+
+      // The left row type is a union, so `as` sees only the shared fields and accepts "note".
+      const noted = items.select((row) => ({
+        id: row.id,
+        group: row.group,
+        total: row.total,
+        parentId: row.parentId,
+        note: row.group,
+      }));
+
+      const definition = View.local({
+        id: "local-join-alias",
+        views: {
+          joined: items.concat(noted).join(items, {
+            as: "note",
+            on: (row, parent) => row.parentId.eq(parent.id),
+          }),
+        },
+      });
+
+      const seed = [put("a", 1, "red", "p"), put("p", 2, "parent")];
+      const result = yield* Effect.result(host.transaction(definition.open(host, { seed })));
+      expect(Result.isFailure(result) && result.failure).toBeInstanceOf(ViewDataFault);
+      expect(Result.isFailure(result) && result.failure).toMatchObject({
+        reason: 'join alias "note" is a field of the left row',
+      });
     }),
   ),
 );

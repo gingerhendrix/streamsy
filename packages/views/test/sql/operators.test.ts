@@ -6,7 +6,7 @@ import { Streamsy } from "@streamsy/core";
 import { View, ViewDataFault } from "../../src/index.ts";
 import { collectPlanIssues } from "../../src/check.ts";
 import { compilePlan } from "../../src/relation.ts";
-import { keyExpression } from "../../src/expression.ts";
+import { keyExpression, irOf } from "../../src/expression.ts";
 import { circuitPlanHash } from "../../src/plan.ts";
 import { makeEngine, type StateChange } from "../../src/sql/engine.ts";
 import type { ClosureNode, JsonObject, RelationNode } from "../../src/ir/contracts.ts";
@@ -79,7 +79,7 @@ it("checks closure depth, expression scopes and string keys and hashes the closu
   ]);
 
   expect(
-    collectPlanIssues(lineagePlan({ ...closureNode(1), parent: View.literal(42) })),
+    collectPlanIssues(lineagePlan({ ...closureNode(1), parent: irOf(View.literal(42)) })),
   ).toMatchObject([{ code: "invalid-closure-key", path: "nodes[1].parent" }]);
   expect(
     collectPlanIssues(
@@ -94,8 +94,8 @@ it("checks closure depth, expression scopes and string keys and hashes the closu
   const node = closureNode(1);
   const hash = (closure: ClosureNode) => circuitPlanHash({ lineage: lineagePlan(closure) });
   expect(hash(node)).not.toBe(hash(closureNode(2)));
-  expect(hash(node)).not.toBe(hash({ ...node, part: View.literal("part") }));
-  expect(hash(node)).not.toBe(hash({ ...node, parent: View.literal("root") }));
+  expect(hash(node)).not.toBe(hash({ ...node, part: irOf(View.literal("part")) }));
+  expect(hash(node)).not.toBe(hash({ ...node, parent: irOf(View.literal("root")) }));
 });
 
 it.live(
@@ -777,7 +777,7 @@ it.live(
       input: "g",
       orderBy: [
         { expression: ref("row", "sum"), direction: "descending" },
-        { expression: ref("row", "tierId"), direction: "ascending" },
+        { expression: ref("key"), direction: "ascending" },
       ],
 
       limit: 2,

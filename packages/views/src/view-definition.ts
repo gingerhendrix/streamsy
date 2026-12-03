@@ -1,7 +1,7 @@
 import type { StreamRoute } from "@streamsy/core/protocol";
 import { Array, Order, Predicate, Record } from "effect";
 import type { ParameterExpressions, ValidInputs } from "./circuit.ts";
-import { parameterReference } from "./expression.ts";
+import { parameterReference, type AnyExpression } from "./expression.ts";
 import type { Input, Relation } from "./view.ts";
 
 type ReaderView = Pick<Relation<unknown>, "expression" | "inputs" | "rowType"> & {
@@ -18,7 +18,7 @@ export function resolveViews<C extends StreamRoute.ParamCodecs, V extends Views>
   views: ViewDeclarations<C, V>,
   params: C | undefined,
 ) {
-  const refs = Record.map(params ?? {}, (_codec, name) => parameterReference(name));
+  const refs = Record.map(params ?? {}, (_codec, name): AnyExpression => parameterReference(name));
   const parameterized = Predicate.isFunction(views);
   // SAFETY: Each selector's phantom type follows the decoded codec for its name.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Record.map keeps the names.

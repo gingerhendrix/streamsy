@@ -113,6 +113,8 @@ How joins and projections behave:
 
 - **Same-stream or cross-stream:** Join collections from different `Streamsy.state` streams or different collections on the same stream (including self-joins).
 - **Equi-joins only:** The `on` callback must test equality (`eq`) between a left-only expression and a right-only expression.
+- **Alias:** `as` must not name a field of the left row, since the joined row would replace that field. TypeScript rejects `as: "total"` when the left row has `total`.
+- **Several predicates:** `where` also takes a non-empty list, such as `where((row) => [row.total.gte(10), row.customer.tier.eq("gold")])`. Every predicate must hold. Do not join predicates with `&&`, which drops the left one.
 - **Optional propagation on `leftJoin`:** When the right side has no match, the joined alias (such as `row.customer`) and every nested field under it stay optional. `select` omits absent fields from the output row; use `orElse`, `isPresent`, or `unwrap` to handle them explicitly ([Optional values](/docs/views/expressions#optional-values)).
 - **Whole-row projection (`selectRow`):** Use `selectRow((row) => expr)` when a single expression produces the entire JSON object row (such as a nested object field or the result of a `View.fn` call). Both `select` and `selectRow` preserve the relation's internal key.
 
@@ -172,7 +174,7 @@ const topOverall = orders.top({
 });
 ```
 
-- **Stable tie-breaker required:** End `by` with an ascending stable key term—either `View.key.asc()` (the encoded relation key, which works for any key field or composite key from joins/`concat`) or an ascending field whose name ends in `id` (case-insensitive).
+- **Stable tie-breaker required:** End `by` with `View.key.asc()`, the relation key. It works after any operator, including joins, `concat` and `groupBy`. On a source, or a source with only `where` filters, the ascending key field (such as `row.orderId.asc()`) also works, whatever its name.
 - **Partitioning:** `partitionBy` accepts one expression or an array of expressions. Omit it for a single global top-N.
 - **Keyed output:** `top` maintains a keyed Durable State collection, not a pre-sorted array; readers sort the returned rows if they need display order. See [String, extrema, and top ordering](/docs/views/ordering-and-limits#string-extrema-and-top-ordering).
 
@@ -249,7 +251,7 @@ const lineage = agents
     node: row.node,
     ancestor: row.ancestor,
     depth: row.depth,
-    path: View.field(row, "path"),
+    path: row.path,
   }));
 ```
 
@@ -258,7 +260,7 @@ How `closure` behaves:
 - **String keys:** Input rows must have string relation keys, and `parent` must evaluate to a string (or `undefined` for a root). Convert numeric State keys to their string wire form first.
 - **Emitted rows:** Each row has `{ node, ancestor, depth }` where `depth` is the hop count (`1` for a direct parent, up to `maxDepth`), keyed internally by `(node, ancestor)`.
 - **Missing parents and cycles:** A parent key without a matching input row is still emitted as the final ancestor. Upward walks stop before repeating an ancestor or returning to `node`, so cycles and self-parents produce no reflexive rows.
-- **Optional `part`:** Supply `part` to emit a `path` array ordered from the child immediately below `ancestor` down to `node`. An absent `part` on any emitted edge fails the unit with `ViewDataFault`. Read `path` with `View.field(row, "path")` because `path` overlaps an internal expression property.
+- **Optional `part`:** Supply `part` to emit a `path` array ordered from the child immediately below `ancestor` down to `node`. An absent `part` on any emitted edge fails the unit with `ViewDataFault`.
 - **Fan-out:** Reparenting deep subtrees can touch many closure rows—see [Bounding fan-out with `maxAffectedKeys`](/docs/views/ordering-and-limits#bounding-fan-out-with-maxaffectedkeys).
 
 ## Next steps

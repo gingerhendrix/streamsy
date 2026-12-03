@@ -1,5 +1,6 @@
 import { key, list, type Relation } from "./view.ts";
 import {
+  field,
   fn,
   selectors,
   type TypedAggregateExpression,
@@ -39,6 +40,14 @@ declare const fixtureRelation: Relation<FixtureRow>;
 
 // @ts-expect-error filters require boolean expressions
 fixtureRelation.where((row) => row.count);
+
+fixtureRelation.where((row) => [row.enabled.eq(true), row.count.gte(1)]);
+
+// @ts-expect-error a predicate list must not be empty
+fixtureRelation.where(() => []);
+
+// @ts-expect-error every listed predicate must be boolean
+fixtureRelation.where((row) => [row.enabled.eq(true), row.count]);
 
 const counts: TypedAggregateExpression<readonly number[]> = list(x.row.count);
 
@@ -106,3 +115,47 @@ requiredLabel(optionalField);
 
 // @ts-expect-error promises are outside the synchronous expression contract
 fn("async-label", 1, (label: string) => Promise.resolve(label));
+
+interface IrNamedRow {
+  readonly id: string;
+  readonly kind: string;
+  readonly path: string;
+  readonly scope: number;
+  readonly in: number;
+}
+
+declare const irNamedRelation: Relation<IrNamedRow>;
+
+// Row fields named like IR properties read the field and keep their row type.
+const irNamedSelect: Relation<{
+  readonly id: string;
+  readonly kind: string;
+  readonly path: string;
+}> = irNamedRelation.select((row) => ({ id: row.id, kind: row.kind, path: row.path }));
+
+void irNamedSelect;
+
+irNamedRelation.where((row) => row.kind.eq("web").and(row.scope.gte(2)));
+
+irNamedRelation.where((row) => field(row, "in").gte(1));
+
+// @ts-expect-error `in` is the operation, so a row field named `in` needs View.field
+irNamedRelation.where((row) => row.in.gte(1));
+
+// @ts-expect-error a JSON value is not an expression
+irNamedRelation.select(() => ({ kind: "web" }));
+
+interface FixtureOwner {
+  readonly id: string;
+  readonly name: string;
+}
+
+declare const owners: Relation<FixtureOwner>;
+
+fixtureRelation.join(owners, { as: "owner", on: (row, owner) => row.id.eq(owner.id) });
+
+// @ts-expect-error a join alias that names a left field would replace the field
+fixtureRelation.join(owners, { as: "count", on: (row, owner) => row.id.eq(owner.id) });
+
+// @ts-expect-error a left join alias that names a left field would replace the field
+fixtureRelation.leftJoin(owners, { as: "assigneeId", on: (row, owner) => row.id.eq(owner.id) });

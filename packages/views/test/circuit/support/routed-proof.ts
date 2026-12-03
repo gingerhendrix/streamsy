@@ -41,7 +41,7 @@ const view = View.from(RoutedFacts, "fact").select((row) => ({
   value: wireRow(row.key, row.total),
 }));
 
-const declaration = (generation = 1) =>
+export const routedDeclaration = (generation = 1) =>
   View.circuit({
     id: "routed-proof",
     generation,
@@ -64,7 +64,7 @@ export const routedProof = Effect.fn("ViewsTest.routedProof")(function* (wakeup:
   yield* View.migrate;
   const input = yield* RoutedFacts;
   const output = yield* RoutedRows;
-  const spec = declaration();
+  const spec = routedDeclaration();
   const binding = spec.singleton;
 
   const runner = wakeup
@@ -175,7 +175,7 @@ export const routedProof = Effect.fn("ViewsTest.routedProof")(function* (wakeup:
   )
     throw new Error("A route move did not delete and upsert under one transaction id");
 
-  yield* Projection.run(declaration(2).singleton);
+  yield* Projection.run(routedDeclaration(2).singleton);
   yield* check(2);
   compare(yield* histories(1), updated, "Rebuild touched an older generation");
 
@@ -240,7 +240,7 @@ export const routedProof = Effect.fn("ViewsTest.routedProof")(function* (wakeup:
   compare(yield* histories(1), [[], [], []], "Retired streams still have data");
   yield* check(2);
 
-  const expectedNamespace = namespaceOf(declaration(2).singleton);
+  const expectedNamespace = namespaceOf(routedDeclaration(2).singleton);
 
   if (Option.isSome(sql)) {
     const client = sql.value;
@@ -262,7 +262,7 @@ export const routedProof = Effect.fn("ViewsTest.routedProof")(function* (wakeup:
   }
 
   const retained = yield* histories(2);
-  yield* Projection.forget(declaration(2).singleton);
+  yield* Projection.forget(routedDeclaration(2).singleton);
   compare(yield* histories(2), retained, "Forget changed the routed streams");
   compare(yield* Projection.bindings(spec, { generation: 2 }), [], "Forgotten binding still lists");
 

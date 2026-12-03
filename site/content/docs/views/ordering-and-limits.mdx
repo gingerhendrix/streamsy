@@ -23,7 +23,7 @@ String comparisons (`eq`, `ne`, `in`, `gt`, `gte`, `lt`, `lte`), `View.min`, `Vi
 Rules for `top`:
 
 - `limit` must be a finite positive integer.
-- `by` must end with an ascending stable key term: either `View.key.asc()` (the encoded relation key) or an ascending field whose name ends in `id` (case-insensitive, like `row.orderId.asc()`). If your key field is named something else (such as `slug` or `code`), use `View.key.asc()` or declaration throws `PlanCheckFailed` (`code: "unstable-top-order"`).
+- `by` must end with `View.key.asc()`, the relation key. On a source, or a source with only `where` filters between it and `top`, the ascending source key field also works, such as `row.orderId.asc()` or `row.slug.asc()`. After `select`, a join, `concat`, `closure` or `groupBy`, use `View.key.asc()`. Any other final term throws `PlanCheckFailed` (`code: "unstable-top-order"`) at declaration.
 - `top` emits a keyed State collection, not a ranked array—`StateTable.list` returns rows in wire-key order rather than `top` sort order.
 
 ## Bounding fan-out with `maxAffectedKeys`
