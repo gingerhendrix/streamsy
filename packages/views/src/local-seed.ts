@@ -1,10 +1,8 @@
 import { Array } from "effect";
-import type { LocalInputChange } from "./local.ts";
+import type { LocalSeedRow as SeedRow } from "./local.ts";
 import { evaluate, type ExpressionScopes } from "./runtime/expression.ts";
 import { asRowKey, encodeRowKey } from "./runtime/key.ts";
 import type { Program } from "./sql/planner.ts";
-
-type SeedRow = Extract<LocalInputChange, { readonly kind: "upsert" }>;
 
 type Sources = ReadonlyMap<string, ReadonlyMap<string, ReadonlySet<string>>>;
 

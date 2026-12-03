@@ -7,6 +7,7 @@ import {
   type LocalHost,
   type LocalInputChange,
   type LocalOutputChange,
+  type LocalSeedRow,
   type ViewDataFault,
   type ViewFault,
 } from "../../src/index.ts";
@@ -111,3 +112,32 @@ export function checkSingleton(host: LocalHost) {
   // @ts-expect-error a definition with params requires them
   void declaration.open(host, { seed: [] });
 }
+
+export function checkChanges(host: LocalHost) {
+  const order = View.upsert(Shop, "order", { orderId: "o", customerId: "c", total: 1 });
+  const item = View.upsert(Catalog, "item", { id: "i" });
+  const gone = View.remove(Shop, "order", "o");
+
+  // A seed can mix rows of two State classes.
+  const seed = [order, item];
+  void declaration.open(host, { shop: "typed", minimum: 2 }, { seed });
+
+  // @ts-expect-error a seed contains current rows
+  void declaration.open(host, { shop: "typed", minimum: 2 }, { seed: [gone] });
+
+  // @ts-expect-error unknown collection
+  void View.upsert(Shop, "orders", { orderId: "o", customerId: "c", total: 1 });
+
+  // @ts-expect-error wrong field type
+  void View.upsert(Shop, "order", { orderId: "o", customerId: "c", total: "1" });
+
+  // @ts-expect-error unknown collection
+  void View.remove(Catalog, "items", "i");
+
+  return [seed satisfies readonly LocalSeedRow[], gone satisfies LocalInputChange] as const;
+}
+
+export type LocalChangeChecks = [
+  Assert<Same<LocalSeedRow, Extract<LocalInputChange, { readonly kind: "upsert" }>>>,
+  Assert<Same<ReturnType<typeof View.remove>, LocalInputChange>>,
+];

@@ -1,3 +1,4 @@
+import type { DurableState } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import { Array, Effect, Record } from "effect";
 import type { JsonObject, RowKey } from "./ir/contracts.ts";
@@ -39,7 +40,45 @@ export type LocalOutputChange = {
 
 type LocalFault = ViewFault | ViewDataFault;
 
-type SeedRow = Extract<LocalInputChange, { readonly kind: "upsert" }>;
+/** A current row of one State collection, as `open` takes it in its seed. Build one with `View.upsert`. */
+export type LocalSeedRow = Extract<LocalInputChange, { readonly kind: "upsert" }>;
+
+type LocalState = {
+  readonly key: string;
+  readonly collections: DurableState.Collections;
+};
+
+type EncodedRow<
+  S extends LocalState,
+  K extends keyof S["collections"],
+> = S["collections"][K]["schema"]["Encoded"];
+
+/**
+ * An upsert of one row of a State collection. The value is the collection schema's encoded form,
+ * as the engine evaluates JSON rows. Nothing encodes or validates it. The key is the value's key
+ * field as a string.
+ */
+export function upsert<S extends LocalState, const K extends keyof S["collections"] & string>(
+  state: S,
+  collection: K,
+  value: EncodedRow<S, K>,
+): LocalSeedRow {
+  const field: string = state.collections[collection]!.key;
+  // SAFETY: An encoded Durable State row is a JSON object, and its key field is a string or number.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The schema's Encoded type is JSON.
+  const row = value as JsonObject & { readonly [name: string]: string | number };
+
+  return { state: state.key, collection, kind: "upsert", key: String(row[field]), value: row };
+}
+
+/** A delete of one row of a State collection by its key. */
+export function remove<S extends LocalState>(
+  state: S,
+  collection: keyof S["collections"] & string,
+  key: string | number,
+): LocalInputChange {
+  return { state: state.key, collection, kind: "delete", key: String(key) };
+}
 
 type LocalOptions<C extends StreamRoute.ParamCodecs, V extends Views> = {
   readonly id: string;
@@ -49,7 +88,7 @@ type LocalOptions<C extends StreamRoute.ParamCodecs, V extends Views> = {
 
 export interface LocalOpenOptions {
   /** The current rows of the inputs. */
-  readonly seed: Iterable<SeedRow>;
+  readonly seed: Iterable<LocalSeedRow>;
 }
 
 /**

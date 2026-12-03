@@ -34,4 +34,5 @@ export type {
   LocalOpenArgs,
   LocalOpenOptions,
   LocalOutputChange,
+  LocalSeedRow,
 } from "./local.ts";

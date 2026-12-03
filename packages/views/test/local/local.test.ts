@@ -365,3 +365,49 @@ it.live("invalidates circuits when open rolls back or the host scope closes", ()
     expect(Result.isFailure(result) && result.failure).toBeInstanceOf(ViewFault);
   }),
 );
+
+class Counters extends Streamsy.state<Counters>()("ViewsTest/LocalCounters", "local-counters", {
+  collections: {
+    counter: {
+      schema: Schema.Struct({ slot: Schema.Finite, at: Schema.DateTimeUtcFromString }),
+      key: "slot",
+    },
+  },
+}) {}
+
+it("builds keyed changes from encoded rows without encoding them", () => {
+  const row = { slot: 7, at: "2026-12-02T00:00:00.000Z" };
+  const change = View.upsert(Counters, "counter", row);
+
+  expect(change).toEqual({
+    state: Counters.key,
+    collection: "counter",
+    kind: "upsert",
+    key: "7",
+    value: row,
+  });
+  expect(change.value).toBe(row);
+  expect(View.remove(Counters, "counter", 7)).toEqual({
+    state: Counters.key,
+    collection: "counter",
+    kind: "delete",
+    key: "7",
+  });
+  expect(View.upsert(Catalog, "item", { id: "a", group: "red", total: 1, parentId: "" })).toEqual(
+    put("a", 1),
+  );
+});
+
+it.live("applies changes built with View.upsert and View.remove", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const host = yield* View.localHost;
+      const a = View.upsert(Catalog, "item", { id: "a", group: "red", total: 1, parentId: "" });
+      const b = View.upsert(Catalog, "item", { id: "b", group: "red", total: 2, parentId: "" });
+      const circuit = yield* host.transaction(all.open(host, { seed: [a, b] }));
+
+      yield* host.transaction(circuit.apply([View.remove(Catalog, "item", "a")]));
+      expect(circuit.rows()).toEqual({ items: [b.value] });
+    }),
+  ),
+);
