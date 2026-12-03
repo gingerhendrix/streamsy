@@ -95,7 +95,7 @@ For multi-host projection wiring, read [Trigger streams](/docs/projections/attac
 
 Browser apps have two ways to talk to protocol routes depending on whether they bundle Effect:
 
-- **Lightweight wire clients:** Use the Durable Streams [TypeScript client](https://durablestreams.com/typescript-client) and `@durable-streams/state` with [TanStack DB](/docs/sync/tanstack-db), or `@streamsy/serve/contract` for [Serve routes](/docs/servers/serve), to decode the wire format without bundling Effect.
+- **Lightweight wire clients:** Use the Durable Streams [TypeScript client](https://durablestreams.com/typescript-client) and `@durable-streams/state` with [TanStack DB](/docs/sync/tanstack-db) to decode the wire format without bundling Effect. The same clients read [application read routes](/docs/servers/serve).
 - **Effect browser clients:** Provide `RemoteStreams.layer` with `FetchHttpClient.layer` to reuse the server's stream classes and schemas directly in the browser, such as for [`View.live`](/docs/sync/live).
 
 Both options use the server's [CORS configuration](/docs/servers/protocol#browsers-and-cors). Read [Browser sync](/docs/sync) for a full comparison.

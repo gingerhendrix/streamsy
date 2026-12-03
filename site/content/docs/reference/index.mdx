@@ -62,16 +62,16 @@ The guides show how to use Streamsy. The reference describes each public export 
 
 ## `@streamsy/http`
 
-| Page                                                  | Entry point                                     | Exports                                                                                                                    |
-| ----------------------------------------------------- | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| [Http](/docs/reference/core/http)                     | `@streamsy/http`, `@streamsy/http/adapter`      | `Http.routes`, `Http.read`, and the host exports: `app`, the raw `routes`, the live socket frames, and the shutdown signal |
-| [Http routes and server](/docs/reference/serve/serve) | `@streamsy/http`                                | `Http.mount`, `get`, `params`, `stream`, `state`, `value`, `serve`, `teardown`, and their options                          |
-| [Http errors](/docs/reference/serve/serve-errors)     | `@streamsy/http`                                | The error classes on `Http`, `ServeError`, and `PublicErrorSchema`                                                         |
-| [RemoteStreams](/docs/reference/core/remote-streams)  | `@streamsy/http`                                | `RemoteStreams.layer`, `layerProtocol`, `Options`, and `TransportFault`                                                    |
-| [Contract](/docs/reference/serve/contract)            | `@streamsy/serve/contract`                      | Canonical JSON, fingerprints and ETags, header names, and public error bodies                                              |
-| [Bun](/docs/reference/serve/bun)                      | `@streamsy/http/bun`                            | The Bun listener, its options, and its defaults                                                                            |
-| [Node](/docs/reference/serve/node)                    | `@streamsy/http/node`                           | The Node listener, its options, and its defaults                                                                           |
-| [Deno](/docs/reference/serve/deno)                    | `@streamsy/http/deno`, `@streamsy/storage/deno` | The Deno listener, its options and defaults, and `nodeSqliteCompat`                                                        |
+| Page                                                  | Entry point                                     | Exports                                                                                                      |
+| ----------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| [Http](/docs/reference/core/http)                     | `@streamsy/http`, `@streamsy/http/adapter`      | `Http.routes` and the host exports: `app`, the raw `routes`, the live socket frames, and the shutdown signal |
+| [Http routes and server](/docs/reference/serve/serve) | `@streamsy/http`                                | `Http.mount`, `get`, `params`, `read`, `value`, `serve`, `teardown`, and their options                       |
+| [Http errors](/docs/reference/serve/serve-errors)     | `@streamsy/http`                                | `Http.InvalidParams`                                                                                         |
+| [RemoteStreams](/docs/reference/core/remote-streams)  | `@streamsy/http`                                | `RemoteStreams.layer`, `layerProtocol`, `Options`, and `TransportFault`                                      |
+| [Contract](/docs/reference/serve/contract)            | None. Deleted in 0.18                           | The contract protocol is deleted                                                                             |
+| [Bun](/docs/reference/serve/bun)                      | `@streamsy/http/bun`                            | The Bun listener, its options, and its defaults                                                              |
+| [Node](/docs/reference/serve/node)                    | `@streamsy/http/node`                           | The Node listener, its options, and its defaults                                                             |
+| [Deno](/docs/reference/serve/deno)                    | `@streamsy/http/deno`, `@streamsy/storage/deno` | The Deno listener, its options and defaults, and `nodeSqliteCompat`                                          |
 
 ## `@streamsy/cloudflare`
 

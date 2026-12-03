@@ -18,10 +18,10 @@ Runtime -> listener or Worker entry point + service lifetime + background work
 
 Most applications expose read-only endpoints with `Http.mount` and keep writes behind their own authenticated API routes. Add `Http.routes` when remote Effect services or protocol clients need direct Durable Streams HTTP access.
 
-| Interface                                                           | Package          | Serves                                                                                                       | Guide                                                |
-| ------------------------------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
-| `Http.mount`, `Http.get`, `Http.stream`, `Http.state`, `Http.value` | `@streamsy/http` | Read-only endpoints at application URLs for one stream, one Durable State change feed, or one computed value | [Serve application reads](/docs/servers/serve)       |
-| `Http.routes(group, options)`                                       | `@streamsy/core` | The Durable Streams protocol for every stream in a group, covering create, append, read, fork, and remove    | [Expose the stream protocol](/docs/servers/protocol) |
+| Interface                                           | Package          | Serves                                                                                                       | Guide                                                |
+| --------------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
+| `Http.mount`, `Http.get`, `Http.read`, `Http.value` | `@streamsy/http` | Read-only endpoints at application URLs for one stream, one Durable State change feed, or one computed value | [Serve application reads](/docs/servers/serve)       |
+| `Http.routes(group, options)`                       | `@streamsy/core` | The Durable Streams protocol for every stream in a group, covering create, append, read, fork, and remove    | [Expose the stream protocol](/docs/servers/protocol) |
 
 Both interfaces return Effect `HttpRouter` route Layers that you can combine with `Layer.mergeAll`. Each route Layer requires the stream services it serves, and neither interface creates streams, runs projections, or authenticates callers on its own.
 
@@ -33,7 +33,7 @@ Both interfaces return Effect `HttpRouter` route Layers that you can combine wit
 | An Effect program (server, CLI, or browser)   | The protocol routes | [Connect to a remote server](/docs/servers/remote)                       |
 | A browser app with the Durable Streams client | The protocol routes | [Browsers](/docs/servers/remote#browsers)                                |
 
-An Effect client uses `RemoteStreams.layer` with the same stream classes and schemas as the server, including in browsers running [`View.live`](/docs/sync/live). A browser app that does not bundle Effect reads the wire format through `@durable-streams/client`, `@durable-streams/state`, or `@streamsy/serve/contract`. For a full comparison of browser clients, read [Browser sync](/docs/sync).
+An Effect client uses `RemoteStreams.layer` with the same stream classes and schemas as the server, including in browsers running [`View.live`](/docs/sync/live). A browser app that does not bundle Effect reads the wire format through `@durable-streams/client` or `@durable-streams/state`. For a full comparison of browser clients, read [Browser sync](/docs/sync).
 
 ## Runtimes
 

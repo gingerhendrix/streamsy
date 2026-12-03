@@ -190,50 +190,6 @@ same<HttpOptions, HttpAdapter.HttpOptions>(true);
 | `maxMessageSize`  | The largest request body, in bytes. The default is 1 MiB                                |
 | `cacheVisibility` | `private` or `public` in the `cache-control` header of a read. The default is `private` |
 
-### `Http.read`
-
-```ts
-// ---cut-start---
-import type { Effect } from "effect";
-import type { HttpServerRequest, HttpServerResponse } from "effect/http";
-import { Http } from "@streamsy/http";
-import type { ReadNextError, StreamId, StreamsFault } from "@streamsy/core";
-import type { StreamsReader } from "@streamsy/core/protocol";
-import { same } from "./reference-check.ts";
-// ---cut-end---
-declare function read(
-  id: StreamId,
-  options?: Http.ReadOptions,
-): Effect.Effect<
-  HttpServerResponse.HttpServerResponse,
-  ReadNextError | StreamsFault,
-  HttpServerRequest.HttpServerRequest | StreamsReader
->;
-// ---cut-after---
-same<typeof read, typeof Http.read>(true);
-```
-
-`read` answers a GET or HEAD request for the stream `id`, which the caller has already resolved. It handles catch-up reads, long polls, and SSE, as `app` does. For a HEAD request, `read` answers with the metadata of the stream in headers.
-
-Unlike `app`, `read` does not map errors to responses. It fails with the protocol error or the fault, and the caller builds the response. `read` throws a `RangeError` when `sseDeadlineMs` is not a positive finite number.
-
-### `Http.ReadOptions`
-
-```ts
-// ---cut-start---
-import { Http } from "@streamsy/http";
-import { same } from "./reference-check.ts";
-// ---cut-end---
-interface ReadOptions {
-  readonly sseDeadlineMs?: number;
-  readonly cacheVisibility?: "private" | "public";
-}
-// ---cut-after---
-same<ReadOptions, Http.ReadOptions>(true);
-```
-
-`ReadOptions` holds the options of `read`. They mean the same as in [`HttpOptions`](#httpadapterhttpoptions). This type is not the root [`ReadOptions`](/docs/reference/core/options-and-results#readoptions), which holds the options of a protocol read.
-
 ### `HttpAdapter.checkReadOptions`
 
 ```ts
@@ -247,7 +203,7 @@ declare function checkReadOptions(options: Http.ReadOptions): void;
 same<typeof checkReadOptions, typeof HttpAdapter.checkReadOptions>(true);
 ```
 
-`checkReadOptions` throws a `RangeError` when `options.sseDeadlineMs` is set and is not a positive finite number. `app`, `routes`, and `read` call it when they are built. A host that builds its own read route can call it to fail at the same point.
+`checkReadOptions` throws a `RangeError` when `options.sseDeadlineMs` is set and is not a positive finite number. `app` and `routes` call it when they are built, and [`Http.read`](/docs/reference/serve/serve#httpread) calls it when its handler runs. [`Http.ReadOptions`](/docs/reference/serve/serve#httpreadoptions) is on the Http routes page. A host that builds its own read route can call it to fail at the same point.
 
 ### `HttpAdapter.streamPath`
 

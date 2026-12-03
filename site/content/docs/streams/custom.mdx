@@ -39,7 +39,7 @@ Because `Http.routes` dispatches each request to the first matching stream in th
 
 ## Serving
 
-Because custom streams have no `paramSchema`, `Http.mount` cannot bind them automatically. Serve individual custom streams with `Http.stream(address)` or `Http.state(address)` instead ([Serve application reads](/docs/servers/serve)).
+Because custom streams have no `paramSchema`, `Http.mount` cannot bind them automatically. Serve individual custom streams with `Http.get` and `Http.read(address)` instead ([Serve application reads](/docs/servers/serve)).
 
 ## Next steps
 

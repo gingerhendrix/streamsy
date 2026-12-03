@@ -10,12 +10,11 @@ import type { Duration, Effect, Layer, Runtime, Schema } from "effect";
 import type { HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http";
 import type { Streamsy } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
-import type { CanonicalValue } from "@streamsy/serve/contract";
 ```
 
 `Http.mount`, `Http.get` and the functions on this page build the HTTP read routes for streams and Durable State, and the responses for computed JSON values. `Http.serve` serves the routes and drains live reads when the host stops. See [Serve application reads](/docs/servers/serve) and [Clean shutdown](/docs/servers/process#clean-shutdown).
 
-The error classes and `ServeError` are on the [Http errors](/docs/reference/serve/serve-errors) page. `Http.routes` and `Http.read` are on the [Http](/docs/reference/core/http) page.
+`Http.InvalidParams` is on the [Http errors](/docs/reference/serve/serve-errors) page. `Http.routes` is on the [Http](/docs/reference/core/http) page.
 
 ## `Http.mount`
 
@@ -36,16 +35,12 @@ declare function mount<P, A, K, RD, RE, const Path extends `/${string}`>(
     | { readonly at: (params: P) => Streamsy.Address<A, K, RD, RE> }
   ),
   path: Path & ExactPath<Path, NoInfer<P>>,
-  options?: Http.ContractReadOptions,
+  options?: Http.ReadOptions,
 ): Layer.Layer<
   never,
   never,
   | HttpRouter.HttpRouter
   | HttpRouter.Request<"Error", Http.InvalidParams>
-  | HttpRouter.Request<"Error", Http.ProtocolVersionUnsupported>
-  | HttpRouter.Request<"Error", Http.ResumeRejected>
-  | HttpRouter.Request<"Error", Http.TransportUnavailable>
-  | HttpRouter.Request<"Error", Http.WireEncodeFailed>
   | HttpRouter.Request.From<"Requires", Exclude<K, HttpRouter.Provided>>
 >;
 
@@ -208,7 +203,7 @@ same<
 >(true);
 ```
 
-`mount` adds a [`get`](#httpget) route at `path`. For each request, the route decodes the path params with `declaration.paramSchema` and calls `declaration.at` with them to get the address. It serves an address that has `collections` with [`state`](#httpstate), and any other address with [`stream`](#httpstream). `mount` does not create a stream.
+`mount` adds a [`get`](#httpget) route at `path`. For each request, the route decodes the path params with `declaration.paramSchema` and calls `declaration.at` with them to get the address. It serves the address with [`read`](#httpread). `mount` does not create a stream.
 
 When `path` is a literal, its param names must be exactly the keys of `P`. The compiler rejects a missing name, an extra name, or an optional param such as `:seat?`. It skips this check for a path typed as `` `/${string}` ``.
 
@@ -262,70 +257,33 @@ same<typeof params, typeof Http.params>(true);
 
 `params` decodes the path params of the matched route with `declaration.paramSchema`. When they do not decode, `params` fails with `Http.InvalidParams`, with `parameter: "params"` and `detail: "Invalid path parameters"`.
 
-## `Http.stream`
+## `Http.read`
 
 ```ts
 // ---cut-start---
 import { Http } from "@streamsy/http";
 import type { Effect } from "effect";
-import type { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import type { HttpServerRequest, HttpServerResponse } from "effect/http";
 import type { Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare function stream<A, K, RD, RE>(
+declare const read: <A, K, RD, RE>(
   address: Streamsy.Address<A, K, RD, RE>,
-  options?: Http.ContractReadOptions,
-): Effect.Effect<
+  options?: Http.ReadOptions,
+) => Effect.Effect<
   HttpServerResponse.HttpServerResponse,
-  | Http.ProtocolVersionUnsupported
-  | Http.ResumeRejected
-  | Http.TransportUnavailable
-  | Http.WireEncodeFailed,
-  K | HttpServerRequest.HttpServerRequest | HttpRouter.RouteContext
+  never,
+  K | HttpServerRequest.HttpServerRequest
 >;
 // ---cut-after---
-same<typeof stream, typeof Http.stream>(true);
+same<typeof read, typeof Http.read>(true);
 ```
 
-`stream` answers the request with [`Http.read`](/docs/reference/core/http#httpread) on `address`, and adds the Durable Streams version and contract headers. It serves catch-up reads, long polls, SSE, and HEAD requests.
+`read` answers the request with the stream at `address`, as [`Http.routes`](/docs/reference/core/http#httproutes) answers a read of its id. It serves catch-up reads, long polls, SSE, and HEAD requests, for any stream and for the change feed of a Durable State stream.
 
-`stream` accepts protocol version `1`, and treats a request with no version header as version `1`. Any other version fails with `Http.ProtocolVersionUnsupported`. When the request sends a contract header that differs from the current fingerprint, `stream` fails with `Http.ResumeRejected` and reason `"contract-changed"`.
+`read` answers every failure itself, so its error type is `never`. An absent stream answers 404, a removed stream 410, an invalid offset or read request 400, and a `StorageFault` or `TransportFault` 500. Every response carries [`Http.securityHeaders`](/docs/reference/core/http#httpsecurityheaders).
 
-A request other than HEAD resumes when its `offset` is present and is neither `-1` nor `now`. An invalid offset fails with `Http.ResumeRejected` and reason `"invalid-offset"`. A resume fails with reason `"history-unavailable"` when the stream does not exist or was deleted. A request that does not resume answers 404 when the stream does not exist, and 410 when it was deleted.
-
-A `StorageFault` or `TransportFault` from the read fails with `Http.TransportUnavailable`. When the read fails with `NotSupported`, `stream` answers 400. The error type lists `Http.WireEncodeFailed` because `stream` shares its read path with `state`, but only `state` fails with it.
-
-## `Http.state`
-
-```ts
-// ---cut-start---
-import { Http } from "@streamsy/http";
-import type { Effect } from "effect";
-import type { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
-import type { DurableState, StreamAddress, Streamsy } from "@streamsy/core";
-import { same } from "./reference-check.ts";
-// ---cut-end---
-declare function state<C extends DurableState.Collections, K, RD, RE>(
-  address: StreamAddress.StateAddress<C, RD, RE> &
-    Streamsy.Address<DurableState.CollectionsEvent<C>, K, RD, RE>,
-  options?: Http.ContractReadOptions,
-): Effect.Effect<
-  HttpServerResponse.HttpServerResponse,
-  | Http.ProtocolVersionUnsupported
-  | Http.ResumeRejected
-  | Http.TransportUnavailable
-  | Http.WireEncodeFailed,
-  K | HttpServerRequest.HttpServerRequest | HttpRouter.RouteContext
->;
-// ---cut-after---
-same<typeof state, typeof Http.state>(true);
-```
-
-`state` serves the change stream of a Durable State address with the state version and contract headers. It follows the version, resume, and fault rules of [`stream`](#httpstream).
-
-`state` sends stored control messages in order with the changes. It does not create snapshots, and it answers a request with `x-streamsy-state-reset: snapshot` with 400. See [State routes](/docs/servers/serve#state-routes).
-
-The contract fingerprint of `state` includes the collection names and their key fields. When the collection metadata of the address does not decode, `state` fails with `Http.WireEncodeFailed`.
+On a Durable State stream, `read` sends stored control messages in order with the changes. It does not create snapshots. See [State routes](/docs/servers/serve#state-routes).
 
 ## `Http.value`
 
@@ -334,25 +292,31 @@ The contract fingerprint of `state` includes the collection names and their key 
 import { Http } from "@streamsy/http";
 import type { Effect, Schema } from "effect";
 import type { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
-import type { CanonicalValue } from "@streamsy/serve/contract";
 import { same } from "./reference-check.ts";
 // ---cut-end---
+// JSON that `value` can encode. The type has no exported name.
+type CanonicalValue =
+  | string
+  | number
+  | boolean
+  | null
+  | readonly CanonicalValue[]
+  | { readonly [key: string]: CanonicalValue };
+
 declare const value: <A, I extends CanonicalValue, E, R, RE>(
   schema: Schema.Codec<A, I, never, RE>,
   compute: Effect.Effect<A, E, R>,
   options?: Http.ValueOptions | undefined,
 ) => Effect.Effect<
   HttpServerResponse.HttpServerResponse,
-  E | Http.ContractChanged | Http.WireEncodeFailed,
-  R | RE | HttpServerRequest.HttpServerRequest | HttpRouter.RouteContext
+  E,
+  R | RE | HttpServerRequest.HttpServerRequest
 >;
 // ---cut-after---
 same<typeof value, typeof Http.value>(true);
 ```
 
-`value` runs `compute`, encodes the result with `schema`, and answers with the result as canonical JSON and an ETag. When `compute` fails, `value` fails with the same error. When `schema` cannot encode the result, or the encoded value holds a non-finite number, `value` fails with `Http.WireEncodeFailed`.
-
-When the request sends a value contract header that differs from the fingerprint, `value` fails with `Http.ContractChanged` before it runs `compute`. The fingerprint covers the route, the cache policy, and `options.contract`.
+`value` runs `compute`, encodes the result with `schema`, and answers with the result as canonical JSON and an ETag. When `compute` fails, `value` fails with the same error. When `schema` cannot encode the result, or the encoded value holds a non-finite number, `value` answers 500 with `cache-control: no-store`.
 
 When `if-none-match` holds `*` or the current ETag, `value` answers 304. The header can list several tags separated by commas, and a weak tag matches its strong form. `value` runs `compute` and encodes the result before it compares the tags. A HEAD request also runs `compute`, and gets the headers with an empty body.
 
@@ -409,37 +373,35 @@ same<typeof teardown, typeof Http.teardown>(true);
 
 When the main Effect ends with interrupts only, `teardown` exits with code 0, whether or not an OS signal caused the interrupt. It passes every other exit to `Runtime.defaultTeardown`, so a startup failure still exits with a non-zero code. A `Layer.launch` main ends only on a failure or an interrupt.
 
-## `Http.ContractReadOptions`
+## `Http.ReadOptions`
 
 ```ts
 // ---cut-start---
 import { Http } from "@streamsy/http";
-import type { CanonicalValue } from "@streamsy/serve/contract";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-interface ContractReadOptions extends Http.ReadOptions {
-  readonly contract?: CanonicalValue;
+interface ReadOptions {
+  readonly sseDeadlineMs?: number;
+  readonly cacheVisibility?: "private" | "public";
 }
 // ---cut-after---
-same<ContractReadOptions, Http.ContractReadOptions>(true);
+same<ReadOptions, Http.ReadOptions>(true);
 ```
 
-`ContractReadOptions` holds the read settings of `mount`, `stream`, and `state`, and an optional contract revision.
+`ReadOptions` holds the read settings of `mount` and `read`.
 
 | Field             | Meaning                                                                              |
 | ----------------- | ------------------------------------------------------------------------------------ |
 | `sseDeadlineMs`   | The lifetime of an SSE response. The default is 60 s                                 |
 | `cacheVisibility` | `private` or `public` in the read's `cache-control` header. The default is `private` |
-| `contract`        | Extra metadata in the contract fingerprint. The default is `null`                    |
 
-`sseDeadlineMs` must be finite and positive. When it is not, [`Http.read`](/docs/reference/core/http#httpread) dies with a `RangeError` when the handler runs. Change `contract` when a schema changes but the stream address and the collection metadata do not.
+`sseDeadlineMs` must be finite and positive. When it is not, `read` dies with a `RangeError` when the handler runs.
 
 ## `Http.ValueOptions`
 
 ```ts
 // ---cut-start---
 import { Http } from "@streamsy/http";
-import type { CanonicalValue } from "@streamsy/serve/contract";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface ValueOptions {
@@ -448,22 +410,20 @@ interface ValueOptions {
     readonly maxAgeSeconds: number;
     readonly mustRevalidate: boolean;
   };
-  readonly contract?: CanonicalValue;
 }
 // ---cut-after---
 same<ValueOptions, Http.ValueOptions>(true);
 ```
 
-`ValueOptions` holds the cache policy of `value` and an optional contract revision.
+`ValueOptions` holds the cache policy of `value`.
 
-| Field                  | Meaning                                                                 |
-| ---------------------- | ----------------------------------------------------------------------- |
-| `cache.visibility`     | `private` or `public` in `cache-control`                                |
-| `cache.maxAgeSeconds`  | The `max-age` value in seconds                                          |
-| `cache.mustRevalidate` | `true` to add `must-revalidate` to `cache-control`                      |
-| `contract`             | Extra metadata in the value contract fingerprint. The default is `null` |
+| Field                  | Meaning                                            |
+| ---------------------- | -------------------------------------------------- |
+| `cache.visibility`     | `private` or `public` in `cache-control`           |
+| `cache.maxAgeSeconds`  | The `max-age` value in seconds                     |
+| `cache.mustRevalidate` | `true` to add `must-revalidate` to `cache-control` |
 
-When `cache` is absent, the policy is `private, max-age=0, must-revalidate`. When `cache` is present, all three cache fields are required. Change `contract` when the schema or the computation changes but the route and the cache policy do not.
+When `cache` is absent, the policy is `private, max-age=0, must-revalidate`. When `cache` is present, all three cache fields are required.
 
 ## `Http.ServeOptions`
 
