@@ -1,3 +1,4 @@
+import type { Offset, StartOffset } from "@streamsy/core";
 import { Clock, Effect, Random } from "effect";
 import { generateCursor } from "@streamsy/core/internal";
 import type { SseControlData } from "./sse-event-encoder.ts";
@@ -37,22 +38,28 @@ export interface LiveOpenFrame {
   readonly type: "open";
   readonly protocol: typeof LIVE_SOCKET_PROTOCOL;
   readonly contentType: string;
-  readonly streamNextOffset: string;
+  readonly streamNextOffset: Offset;
 }
 
-export interface LiveControlFrame extends SseControlData {
+export interface LiveControlFrame extends Omit<SseControlData, "streamNextOffset"> {
   readonly type: "control";
+  /** As in `LiveBatch.nextOffset`. */
+  readonly streamNextOffset: StartOffset;
 }
 
 export interface LiveBatch {
-  readonly nextOffset: string;
+  /**
+   * The offset after the batch. A socket whose first catch-up page is over its byte cap
+   * sends the requested start, which can be `-1` or `now`, so the client resumes there.
+   */
+  readonly nextOffset: StartOffset;
   readonly cursor: string;
   readonly upToDate: boolean;
   readonly closed: boolean;
 }
 
 /** The browser socket API hides response headers, so `open` carries the content type. */
-export function openFrame(contentType: string, streamNextOffset: string): string {
+export function openFrame(contentType: string, streamNextOffset: Offset): string {
   const frame: LiveOpenFrame = {
     type: "open",
     protocol: LIVE_SOCKET_PROTOCOL,

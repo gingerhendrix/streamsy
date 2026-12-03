@@ -1,3 +1,4 @@
+import type { Offset } from "@streamsy/core";
 import { Array } from "effect";
 import * as MessageBody from "./message-body-codec.ts";
 import type { MessageWithData } from "./message-body-codec.ts";
@@ -9,7 +10,7 @@ export interface SseEncodingOptions {
 }
 
 export interface SseControlData {
-  streamNextOffset: string;
+  streamNextOffset: Offset;
   streamCursor?: string;
   streamClosed?: true;
   upToDate?: true;

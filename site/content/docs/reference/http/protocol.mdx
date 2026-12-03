@@ -278,16 +278,17 @@ same<LiveCloseCode, HttpAdapter.LiveCloseCode>(true);
 
 ```ts
 // ---cut-start---
+import type { Offset, StartOffset } from "@streamsy/core";
 import * as HttpAdapter from "@streamsy/http/adapter";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare const LIVE_SOCKET_PROTOCOL: "streamsy-live.v1";
-declare function openFrame(contentType: string, streamNextOffset: string): string;
+declare function openFrame(contentType: string, streamNextOffset: Offset): string;
 declare function controlFrame(batch: HttpAdapter.LiveBatch): string;
 declare function closeCodeForStatus(status: number): HttpAdapter.LiveCloseCode;
 
 interface LiveBatch {
-  readonly nextOffset: string;
+  readonly nextOffset: StartOffset;
   readonly cursor: string;
   readonly upToDate: boolean;
   readonly closed: boolean;
@@ -300,7 +301,7 @@ same<typeof closeCodeForStatus, typeof HttpAdapter.closeCodeForStatus>(true);
 same<LiveBatch, HttpAdapter.LiveBatch>(true);
 ```
 
-`openFrame` returns the JSON text of the first frame, `{ type: "open", protocol, contentType, streamNextOffset }`. `controlFrame` returns the JSON text of a `control` frame. It follows the SSE control rules: a closed batch has `streamClosed` and no `streamCursor` or `upToDate`. `HttpAdapter.nextCursor(previous)` is an Effect that returns the cursor a long-poll response would carry after `previous`.
+`openFrame` returns the JSON text of the first frame, `{ type: "open", protocol, contentType, streamNextOffset }`. `controlFrame` returns the JSON text of a `control` frame. A batch's `nextOffset` is a `StartOffset`: a socket whose first catch-up page is over its byte cap sends the requested start, which can be `-1`. It follows the SSE control rules: a closed batch has `streamClosed` and no `streamCursor` or `upToDate`. `HttpAdapter.nextCursor(previous)` is an Effect that returns the cursor a long-poll response would carry after `previous`.
 
 ### `HttpAdapter.isLiveUpgrade` and `HttpAdapter.upgradeRequired`
 

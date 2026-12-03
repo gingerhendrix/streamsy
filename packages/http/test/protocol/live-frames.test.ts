@@ -16,7 +16,7 @@ import { read } from "../../src/protocol/read.ts";
 import { readQueryParser } from "../../src/protocol/read-query-parser.ts";
 import { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import { layerTest } from "@streamsy/core/testing";
-import { StreamId, type StreamsyOffset } from "@streamsy/core";
+import { Offset, StreamId, type StreamsyOffset } from "@streamsy/core";
 import { CURSOR_EPOCH_MS, CURSOR_INTERVAL_MS } from "@streamsy/core/internal";
 
 const parse = (query: string) =>
@@ -41,7 +41,7 @@ describe("live=websocket query", () => {
 
 describe("live frames", () => {
   it("open carries the protocol, content type and offset", () => {
-    expect(JSON.parse(openFrame("text/plain", "1_0"))).toEqual({
+    expect(JSON.parse(openFrame("text/plain", Offset.make("1_0")))).toEqual({
       type: "open",
       protocol: LIVE_SOCKET_PROTOCOL,
       contentType: "text/plain",
@@ -51,16 +51,32 @@ describe("live frames", () => {
 
   it("control follows the SSE control rules", () => {
     expect(
-      JSON.parse(controlFrame({ nextOffset: "2_0", cursor: "9", upToDate: true, closed: false })),
+      JSON.parse(
+        controlFrame({
+          nextOffset: Offset.make("2_0"),
+          cursor: "9",
+          upToDate: true,
+          closed: false,
+        }),
+      ),
     ).toEqual({ type: "control", streamNextOffset: "2_0", streamCursor: "9", upToDate: true });
 
     expect(
-      JSON.parse(controlFrame({ nextOffset: "2_0", cursor: "9", upToDate: false, closed: false })),
+      JSON.parse(
+        controlFrame({
+          nextOffset: Offset.make("2_0"),
+          cursor: "9",
+          upToDate: false,
+          closed: false,
+        }),
+      ),
     ).toEqual({ type: "control", streamNextOffset: "2_0", streamCursor: "9" });
 
     // A closed stream has no cursor and no upToDate, as in SSE.
     expect(
-      JSON.parse(controlFrame({ nextOffset: "3_0", cursor: "9", upToDate: true, closed: true })),
+      JSON.parse(
+        controlFrame({ nextOffset: Offset.make("3_0"), cursor: "9", upToDate: true, closed: true }),
+      ),
     ).toEqual({ type: "control", streamNextOffset: "3_0", streamClosed: true });
   });
 
