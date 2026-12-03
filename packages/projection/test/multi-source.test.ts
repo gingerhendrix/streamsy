@@ -59,7 +59,9 @@ layer(FamilyFixture.withFamilies(memoryHost({ readLimit: 1000 })))((it) => {
       yield* Projection.run(ba.projection);
       expect(tags(ba.seen)).toEqual(["b:x#0", "a:1#1", "a:2#2", "a:3#3"]);
       expect(Record.keys(ab.seen[0]?.unit.ranges ?? {})).toEqual(["a", "b"]);
-      expect(ab.seen[0]?.unit.key).toBe(ba.seen[0]?.unit.key.replace('"ba"', '"ab"'));
+      expect(ab.seen[0]?.unit.idempotencyKey).toBe(
+        ba.seen[0]?.unit.idempotencyKey.replace('"ba"', '"ab"'),
+      );
     }),
   );
 });

@@ -253,7 +253,7 @@ layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
           [1, 2, 3],
           [1, 2, 3],
         ]);
-        expect(s.seen[1]?.unit.key).toBe(s.seen[0]?.unit.key ?? "");
+        expect(s.seen[1]?.unit.idempotencyKey).toBe(s.seen[0]?.unit.idempotencyKey ?? "");
         expect(Array.map(s.seen, (entry) => entry.unit.generation)).toEqual([7, 7]);
       }),
   );
@@ -739,7 +739,7 @@ layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
       expect(settled.items).toBe(3);
       expect(seen[1]?.a).toEqual([1, 2]);
       expect(seen[1]?.b).toEqual([10]);
-      expect(seen[1]?.unit.key).toBe(seen[0]?.unit.key ?? "");
+      expect(seen[1]?.unit.idempotencyKey).toBe(seen[0]?.unit.idempotencyKey ?? "");
       expect(Record.keys(seen[1]?.unit.ranges ?? {})).toEqual(["a", "b"]);
       expect(yield* readAll(output)).toEqual(["a:1", "a:2", "b:10"]);
       const after = yield* stored(pair);

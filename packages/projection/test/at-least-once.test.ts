@@ -38,7 +38,7 @@ for (const failHandler of [true, false]) {
             inputs: { input: Input },
             process: (batch, unit) =>
               Effect.gen(function* () {
-                keys.push(unit.key);
+                keys.push(unit.idempotencyKey);
                 batches.push([...batch.input.items]);
 
                 if (failHandler && !failed) {

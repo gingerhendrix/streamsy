@@ -246,7 +246,7 @@ export interface BindingRetry<Params, E = never, R = never> {
   /** Failed runs before stopping. Default: unlimited. */
   readonly maxAttempts?: number;
   /**
-   * Runs at least once before exhaustion stops the binding; dedupe with unit.key.
+   * Runs at least once before exhaustion stops the binding; dedupe with unit.idempotencyKey.
    * Skipped and logged when no unit formed. Hook failures are logged and the binding
    * stops anyway. Non-retryable faults stop without calling the hook.
    */

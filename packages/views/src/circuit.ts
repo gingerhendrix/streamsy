@@ -672,7 +672,7 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
             throw new Error(`Missing output for view ${change.view}`);
           const { collection, route, routeBy } = target;
           const output = outputs[route];
-          const options = { headers: { txid: unit.key } };
+          const options = { headers: { txid: unit.idempotencyKey } };
           let key = String(change.key);
           let value = change.kind === "upsert" ? change.value : undefined;
           let address: Address;
@@ -734,7 +734,7 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
           const rows = unitFrontiers(addresses, unit, batch);
 
           if (rows.length > 0) {
-            const options = { headers: { txid: unit.key } };
+            const options = { headers: { txid: unit.idempotencyKey } };
 
             for (const [route, collection] of frontiers) {
               const address = outputs[route];

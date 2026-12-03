@@ -191,7 +191,7 @@ baseIt.effect("the handler unit carries decoded params and the unit key stays en
       params: { id: Schema.FiniteFromString },
       inputs: { numbered },
       process: (_batch, unit) =>
-        Effect.sync(() => seen.push({ id: unit.params.id, key: unit.key })),
+        Effect.sync(() => seen.push({ id: unit.params.id, key: unit.idempotencyKey })),
     });
 
     const bound = declared.at({ id: 7 });

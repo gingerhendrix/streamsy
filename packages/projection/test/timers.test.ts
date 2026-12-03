@@ -93,7 +93,7 @@ layer(Protocol.bind(memory, Streamsy.group(Input)).pipe(Layer.provideMerge(memor
         const last = yield* Projection.run(timer);
         expect(last.wakeAt).toEqual(Option.none());
         expect(seen[2]?.unit.due).toEqual(Option.some(200));
-        expect(seen[2]?.unit.key).not.toBe(seen[1]?.unit.key);
+        expect(seen[2]?.unit.idempotencyKey).not.toBe(seen[1]?.unit.idempotencyKey);
         const record = Option.getOrThrow((yield* (yield* CheckpointStore).load(timer)).record);
         expect(record).not.toHaveProperty("wakeAt");
         expect(record).not.toHaveProperty("pending");
@@ -175,7 +175,7 @@ layer(Protocol.bind(memory, Streamsy.group(Input)).pipe(Layer.provideMerge(memor
       fail = false;
       const replay = yield* Projection.run(timer, { limit: 1 });
       expect(replay).toMatchObject({ units: 1, items: 0 });
-      expect(seen[1]?.key).toBe(seen[0]?.key);
+      expect(seen[1]?.idempotencyKey).toBe(seen[0]?.idempotencyKey);
       expect(seen[1]?.due).toEqual(Option.some(100));
       expect(replay.wakeAt).toEqual(Option.none());
       expect((yield* Projection.run(timer, { limit: 1 })).items).toBe(1);
@@ -439,7 +439,7 @@ test("wakeAt converts DateTime and keeps an invalid time without throwing", () =
 
 test("non-timer unit keys retain their stored encoding", () => {
   const unit = unitOf("timer", 0, {}, {});
-  expect(unit.key).toBe(JSON.stringify(["timer", "0", "{}", "{}"]));
+  expect(unit.idempotencyKey).toBe(JSON.stringify(["timer", "0", "{}", "{}"]));
   expect(unit.due).toEqual(Option.none());
-  expect(unitOf("timer", 0, {}, {}, 100).key).not.toBe(unit.key);
+  expect(unitOf("timer", 0, {}, {}, 100).idempotencyKey).not.toBe(unit.idempotencyKey);
 });

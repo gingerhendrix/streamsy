@@ -101,14 +101,14 @@ test("prepare runs outside the transaction and passes its result into process", 
         prepare: (batch, unit) =>
           Effect.sync(() => {
             expect(inside).toBe(false);
-            preparedKey = unit.key;
+            preparedKey = unit.idempotencyKey;
 
             return Array.reduce(batch.input.items, 0, (sum, n) => sum + n);
           }),
         process: (_batch, unit, { prepared }) =>
           Effect.sync(() => {
             expect(inside).toBe(true);
-            expect(unit.key).toBe(preparedKey);
+            expect(unit.idempotencyKey).toBe(preparedKey);
             expect(prepared).toBe(5);
             calls += 1;
           }),
@@ -218,7 +218,7 @@ for (const extended of [false, true]) {
           transaction: true,
           prepare: (batch, unit) =>
             Effect.sync(() => {
-              keys.push(unit.key);
+              keys.push(unit.idempotencyKey);
               batches.push([...batch.input.items]);
 
               return batch.input.items.length;
