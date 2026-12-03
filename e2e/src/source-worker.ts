@@ -3,7 +3,7 @@ import { Effect, Layer } from "effect";
 import { Http } from "@streamsy/http";
 import { Streamsy } from "@streamsy/core";
 import * as Host from "@streamsy/alchemy/cloudflare";
-import { Placement, alarmSlotLayer } from "@streamsy/cloudflare";
+import { AlarmSlot, Placement } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import {
   COMPATIBILITY_DATE,
@@ -28,7 +28,7 @@ export class StreamsObject extends Cloudflare.DurableObject<StreamsObject>()(
               client: { storage: state.raw.storage },
               longPollTimeoutMs: CONFORMANCE_LONG_POLL_TIMEOUT_MS,
             }),
-            alarmSlotLayer(state.raw.storage),
+            AlarmSlot.native(state.raw.storage),
           ),
         }),
       ),

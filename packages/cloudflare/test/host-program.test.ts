@@ -4,7 +4,7 @@ import { StorageFault, StorageOwner } from "@streamsy/core";
 import { storageLayer, storageOf } from "./support/storage-owner.ts";
 import { AlarmSlot } from "../src/alarm.ts";
 import { withMutationReconciliation } from "../src/host-program.ts";
-import { makeWakeups } from "../src/wakeup.ts";
+import { makeWakeups } from "../src/object-runtime.ts";
 
 let failDeadline = false;
 

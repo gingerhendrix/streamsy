@@ -6,7 +6,7 @@
 bun add @streamsy/alchemy @streamsy/cloudflare @streamsy/core effect alchemy@2.0.0-beta.87 @alchemy.run/cloudflare@2.0.0-beta.87
 ```
 
-Import `Placement`, `ObjectLink`, `ObjectStreams`, `Wakeup` and `alarmSlotLayer` from `@streamsy/cloudflare`.
+Import `Placement`, `ObjectLink`, `ObjectStreams`, `Wakeup` and `AlarmSlot` from `@streamsy/cloudflare`.
 
 ## Documentation
 

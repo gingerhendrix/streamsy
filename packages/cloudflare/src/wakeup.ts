@@ -14,9 +14,7 @@ import {
   type Scope,
   Semaphore,
 } from "effect";
-import { type StorageFault, StorageOwner } from "@streamsy/core";
-import { ownerParts } from "@streamsy/core/internal";
-import { Protocol } from "@streamsy/core/protocol";
+import type { StorageFault } from "@streamsy/core";
 import { AlarmSlot } from "./alarm.ts";
 
 /**
@@ -85,6 +83,12 @@ const reportsMore = (value: void | WakeupProgress) =>
   Predicate.hasProperty(value, "more") && value.more;
 
 export const Wakeup = {
+  /**
+   * Guard a wakeup's `run` with its name's permit. Names must be unique in
+   * one object. The `streamsy/` prefix is reserved for Streamsy's own
+   * wakeups, such as `streamsy/expiry`. Pick another prefix for app work,
+   * for example `app/lease-timeout`.
+   */
   make: <R>(wakeup: Wakeup<R>): Wakeup<R> => {
     if (Predicate.hasProperty(wakeup.run, Guarded) && wakeup.run[Guarded] === wakeup.name)
       return wakeup;
@@ -123,7 +127,27 @@ export class Wakeups extends Context.Service<
       }>
     >;
   }
->()("@streamsy/cloudflare/Wakeups") {}
+>()("@streamsy/cloudflare/Wakeups") {
+  /**
+   * Run these wakeups over the `AlarmSlot` in context. Call `alarm` from the
+   * object's `alarm()` handler. It catches every failure. `StreamsyObject.make`
+   * adds the built-in `streamsy/expiry` wakeup itself. This function adds none.
+   *
+   * A hand-written Durable Object class provides `AlarmSlot.native(ctx.storage)`
+   * and the services its wakeups need, and keeps the scope open for the
+   * instance's lifetime.
+   */
+  static readonly make = <R = never>(
+    wakeups: ReadonlyArray<WakeupSource<R>>,
+  ): Effect.Effect<
+    { readonly alarm: Effect.Effect<void>; readonly wakeups: Wakeups["Service"] },
+    never,
+    AlarmSlot | R | Scope.Scope
+  > =>
+    Effect.flatMap(Effect.context<AlarmSlot | R>(), (context) => runWakeups(context, wakeups)).pipe(
+      Effect.map(({ alarm, service }) => ({ alarm, wakeups: service })),
+    );
+}
 
 /** Request-local marker: simultaneous requests cannot consume each other's touch. */
 export const RequestTouch = Context.Reference<{ touched: boolean } | undefined>(
@@ -131,21 +155,16 @@ export const RequestTouch = Context.Reference<{ touched: boolean } | undefined>(
   { defaultValue: () => undefined },
 );
 
-export const expiry: Wakeup<StorageOwner> = Wakeup.make({
-  name: "streamsy/expiry",
-  next: StorageOwner.use((owner) => ownerParts(owner).storage.nextExpiry).pipe(
-    Effect.map(Option.map((deadline) => deadline.at)),
-  ),
-  run: Protocol.expireDue().pipe(Effect.asVoid),
-});
-
 const deadlineRetryable = (cause: Cause.Cause<StorageFault>) =>
   !Array.some(cause.reasons, (reason) => Cause.isFailReason(reason) && !reason.error.isRetryable);
 
-/** Internal object owner. Its context closes over the same services as fetch. */
-export const makeWakeups = <R>(
-  context: Context.Context<StorageOwner | AlarmSlot | R>,
-  definitions: ReadonlyArray<WakeupSource<StorageOwner | R>> = [],
+/**
+ * The scheduler over one context. Hosts use the returned context, which adds
+ * `Wakeups` and the run permits, for every request of the same object.
+ */
+export const runWakeups = <R>(
+  context: Context.Context<AlarmSlot | R>,
+  definitions: ReadonlyArray<WakeupSource<R>>,
 ) =>
   Effect.gen(function* () {
     const acquired = yield* Effect.forEach(definitions, (definition) =>
@@ -154,7 +173,7 @@ export const makeWakeups = <R>(
         : Effect.succeed(definition),
     );
 
-    const wakeups = Array.map([expiry, ...acquired], (wakeup) => Wakeup.make(wakeup));
+    const wakeups = Array.map(acquired, (wakeup) => Wakeup.make(wakeup));
     const names = new Set<string>();
 
     for (const wakeup of wakeups) {
@@ -412,5 +431,5 @@ export const makeWakeups = <R>(
       ),
     );
 
-    return { context: complete, alarm: alarm.pipe(Effect.provide(complete)) };
+    return { context: complete, service, alarm: alarm.pipe(Effect.provide(complete)) };
   });

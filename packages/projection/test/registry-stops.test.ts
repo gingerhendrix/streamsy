@@ -14,7 +14,7 @@ import {
   OutputRejected,
 } from "@streamsy/projection";
 import { AlarmSlot } from "../../cloudflare/src/alarm.ts";
-import { makeWakeups } from "../../cloudflare/src/wakeup.ts";
+import { makeWakeups } from "../../cloudflare/src/object-runtime.ts";
 import { memoryHost } from "./support/memory-host.ts";
 import { eventually } from "./support/eventually.ts";
 import type { Executable } from "../src/executable.ts";

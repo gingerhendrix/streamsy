@@ -18,7 +18,7 @@ export {
   type WakeupSource,
 } from "./wakeup.ts";
 
-export { alarmSlotLayer } from "./alarm.ts";
+export { AlarmSlot, type AlarmStorage } from "./alarm.ts";
 
 export { ObjectStreams, type ObjectFetch, type ObjectStreamsOptions } from "./object-streams.ts";
 

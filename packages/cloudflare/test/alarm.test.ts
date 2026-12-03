@@ -5,7 +5,8 @@ import { StorageFault, StorageOwner, StreamId } from "@streamsy/core";
 import { storageLayer, storageOf } from "./support/storage-owner.ts";
 import { AlarmSlot } from "../src/alarm.ts";
 
-import { makeWakeups, Wakeups, type WakeupHost } from "../src/wakeup.ts";
+import { Wakeups, type WakeupHost } from "../src/wakeup.ts";
+import { makeWakeups } from "../src/object-runtime.ts";
 
 const fakeStorage = (next: Option.Option<{ readonly at: number; readonly streamId: string }>) =>
   storageOf({

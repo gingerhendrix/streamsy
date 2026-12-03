@@ -4,7 +4,7 @@ import { Context, Effect, Layer, ManagedRuntime, Option } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import type { StorageFault, StorageOwner } from "@streamsy/core";
 import { LIVE_PING, LIVE_PONG, LiveCloseCode } from "@streamsy/http/adapter";
-import { alarmSlotLayer } from "./alarm.ts";
+import { AlarmSlot } from "./alarm.ts";
 import type { WakeupSource } from "./wakeup.ts";
 import { withLinks } from "./links.ts";
 import type { LinkClient } from "./object-link.ts";
@@ -76,7 +76,7 @@ class ObjectHost<Env, R, L> extends DurableObject<Env> {
             Layer.suspend(() =>
               Layer.merge(
                 withLinks(configuration.layer(state, env), configuration.links?.(env)),
-                alarmSlotLayer(state.storage),
+                AlarmSlot.native(state.storage),
               ),
             ),
             (context, alarm) =>

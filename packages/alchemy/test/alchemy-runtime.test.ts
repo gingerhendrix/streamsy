@@ -25,7 +25,8 @@ import { TestClock } from "effect/testing";
 // load, so these tests take its values from the source modules.
 import { ObjectLink } from "../../cloudflare/src/object-link.ts";
 import { Placement } from "../../cloudflare/src/placement.ts";
-import { Wakeup, Wakeups, makeWakeups } from "../../cloudflare/src/wakeup.ts";
+import { Wakeup, Wakeups } from "../../cloudflare/src/wakeup.ts";
+import { makeWakeups } from "../../cloudflare/src/object-runtime.ts";
 import { objectFetch, objectHandlers } from "../src/cloudflare.ts";
 
 const caller = Context.Reference("AlchemyTest/Caller", { defaultValue: () => "missing" });

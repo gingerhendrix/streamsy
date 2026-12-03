@@ -1,4 +1,4 @@
-import { Context, Effect, Exit, Layer, Scope } from "effect";
+import { Context, Effect, Exit, Layer, Option, Scope } from "effect";
 import {
   HttpRouter,
   HttpServerRequest,
@@ -6,11 +6,28 @@ import {
   type HttpServerRespondable,
 } from "effect/http";
 import { Http } from "@streamsy/http";
-import type { StorageFault, StorageOwner } from "@streamsy/core";
+import { type StorageFault, StorageOwner } from "@streamsy/core";
+import { ownerParts } from "@streamsy/core/internal";
+import { Protocol } from "@streamsy/core/protocol";
 import { AlarmSlot } from "./alarm.ts";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- This private composition root acquires the scheduler with the object context before compiling either host.
-import { Wakeups, RequestTouch, makeWakeups, type WakeupSource } from "./wakeup.ts";
+import { Wakeup, Wakeups, RequestTouch, runWakeups, type WakeupSource } from "./wakeup.ts";
 import { withMutationReconciliation } from "./host-program.ts";
+
+/** The built-in wakeup of every object host: delete streams whose expiry has passed. */
+export const expiry: Wakeup<StorageOwner> = Wakeup.make({
+  name: "streamsy/expiry",
+  next: StorageOwner.use((owner) => ownerParts(owner).storage.nextExpiry).pipe(
+    Effect.map(Option.map((deadline) => deadline.at)),
+  ),
+  run: Protocol.expireDue().pipe(Effect.asVoid),
+});
+
+/** The object host's scheduler: `expiry` first, then the app's wakeups. */
+export const makeWakeups = <R>(
+  context: Context.Context<StorageOwner | AlarmSlot | R>,
+  definitions: ReadonlyArray<WakeupSource<StorageOwner | R>> = [],
+) => runWakeups(context, [expiry, ...definitions]);
 
 export type ObjectServices<R = never> = StorageOwner | Wakeups | R;
 
