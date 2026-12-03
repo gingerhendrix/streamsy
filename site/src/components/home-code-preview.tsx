@@ -301,7 +301,7 @@ export const watchGoldOrders = (shopId: string) =>
 import { Layer } from "effect";
 import { Http, Streamsy } from "@streamsy/core";
 import { CheckpointStore, ProjectionWakeup } from "@streamsy/projection";
-import { Placement, StreamsyObject, router, rule } from "@streamsy/serve/cloudflare";
+import { Placement, StreamsyObject, router, rule } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import { View } from "@streamsy/views";
 import { ordersProjection } from "./projection.ts";

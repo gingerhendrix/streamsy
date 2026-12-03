@@ -3,14 +3,14 @@ title: Run on Cloudflare
 description: Host Streamsy on Cloudflare Workers and Durable Objects, where each object owns its SQLite storage, HTTP routes, and alarm scheduler.
 ---
 
-On Cloudflare, a Worker receives each incoming request and forwards it to the Durable Object that owns the target stream. Each Durable Object owns its embedded SQLite storage, its `HttpRouter` app, and its alarm scheduler. `@streamsy/serve/cloudflare` provides both the Worker router and the `StreamsyObject` base class.
+On Cloudflare, a Worker receives each incoming request and forwards it to the Durable Object that owns the target stream. Each Durable Object owns its embedded SQLite storage, its `HttpRouter` app, and its alarm scheduler. `@streamsy/cloudflare` provides both the Worker router and the `StreamsyObject` base class.
 
 ## Install
 
-Install `@streamsy/serve`, `@streamsy/storage`, `@streamsy/core`, the Cloudflare Durable Object SQLite driver, and Effect:
+Install `@streamsy/cloudflare`, `@streamsy/serve`, `@streamsy/storage`, `@streamsy/core`, the Cloudflare Durable Object SQLite driver, and Effect:
 
 ```sh
-bun add @streamsy/serve @streamsy/storage @streamsy/core @effect/sql-sqlite-do effect
+bun add @streamsy/cloudflare @streamsy/serve @streamsy/storage @streamsy/core @effect/sql-sqlite-do effect
 ```
 
 If you deploy with Alchemy, also install `alchemy` and `@alchemy.run/cloudflare` (minimum `2.0.0-beta.87`).
@@ -28,7 +28,7 @@ import type { DurableObjectNamespace } from "@cloudflare/workers-types";
 import { Layer } from "effect";
 import { Http, Streamsy } from "@streamsy/core";
 import { Serve } from "@streamsy/serve";
-import { Placement, StreamsyObject, router } from "@streamsy/serve/cloudflare";
+import { Placement, StreamsyObject, router } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import { Events } from "./streams.ts";
 
@@ -80,7 +80,7 @@ The router rejects requests with 400 when no path follows `prefix`, when a rule 
 export * from "./shop-streams.ts";
 // @filename: index.ts
 // ---cut---
-import { Placement, rule } from "@streamsy/serve/cloudflare";
+import { Placement, rule } from "@streamsy/cloudflare";
 import { Drafts, OrderEvents } from "./streams.ts";
 
 const placement = Placement.byRoute([
@@ -153,13 +153,20 @@ Choose how to run projections on a Durable Object based on whether work must sur
 
 ## Alchemy
 
-`@streamsy/serve/alchemy` builds the same Durable Object host for an [Alchemy](https://alchemy.run) stack. Routes, storage, placement, wakeups, and links stay the same, while hibernatable `live=websocket` sockets are currently supported only on `StreamsyObject.make` from `@streamsy/serve/cloudflare`.
+`@streamsy/alchemy/cloudflare` builds the same Durable Object host for an [Alchemy](https://alchemy.run) stack. Routes, storage, placement, wakeups, and links stay the same, while hibernatable `live=websocket` sockets are currently supported only on `StreamsyObject.make` from `@streamsy/cloudflare`.
+
+Install `@streamsy/alchemy` beside `@streamsy/cloudflare`. It needs `alchemy` and `@alchemy.run/cloudflare` at exactly `2.0.0-beta.87`:
+
+```sh
+bun add @streamsy/alchemy alchemy@2.0.0-beta.87 @alchemy.run/cloudflare@2.0.0-beta.87
+```
 
 ```ts
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import { Effect, Layer } from "effect";
 import { Streamsy, Http } from "@streamsy/core";
-import * as Host from "@streamsy/serve/alchemy";
+import * as Host from "@streamsy/alchemy/cloudflare";
+import { alarmSlotLayer } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 
 const streams = Streamsy.group(Streamsy.Wildcard);
@@ -173,7 +180,7 @@ export class Streams extends Cloudflare.DurableObject<Streams>()(
         app: Http.routes(streams, { prefix: "/streams", access: "full" }),
         layer: Layer.mergeAll(
           DurableObjectStorage.layer(streams, { client: { storage: state.raw.storage } }),
-          Host.alarmSlotLayer(state.raw.storage),
+          alarmSlotLayer(state.raw.storage),
         ),
       }),
     );
@@ -181,9 +188,9 @@ export class Streams extends Cloudflare.DurableObject<Streams>()(
 ) {}
 ```
 
-`Host.objectHandlers` shares one storage acquisition across `fetch` and `alarm` and releases it when the instance scope closes. Unlike `StreamsyObject.make`, you must include `Host.alarmSlotLayer(state.raw.storage)` in `layer` explicitly.
+`Host.objectHandlers` shares one storage acquisition across `fetch` and `alarm` and releases it when the instance scope closes. Unlike `StreamsyObject.make`, you must include `alarmSlotLayer(state.raw.storage)` from `@streamsy/cloudflare` in `layer` explicitly.
 
-In your Worker, `Host.router({ objects, prefix: "/streams", placement })` returns an `HttpEffect` so authentication can run before it in the same Effect. Run locally with `alchemy dev` and deploy with `alchemy deploy` ([`@streamsy/serve/alchemy` reference](/docs/reference/serve/alchemy)).
+In your Worker, `Host.router({ objects, prefix: "/streams", placement })` returns an `HttpEffect` so authentication can run before it in the same Effect. Run locally with `alchemy dev` and deploy with `alchemy deploy` ([`@streamsy/alchemy/cloudflare` reference](/docs/reference/serve/alchemy)).
 
 ## Remote clients
 

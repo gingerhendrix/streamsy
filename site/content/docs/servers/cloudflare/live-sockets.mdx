@@ -14,7 +14,7 @@ Enable `live.websocket` in `StreamsyObject.make`:
 ```ts
 import type { DurableObjectNamespace } from "@cloudflare/workers-types";
 import { Http, Streamsy } from "@streamsy/core";
-import { StreamsyObject, router } from "@streamsy/serve/cloudflare";
+import { StreamsyObject, router } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 
 const streams = Streamsy.group(Streamsy.Wildcard);
@@ -129,7 +129,7 @@ A Durable Object hibernates only when nothing is in progress. Live sockets never
 
 ## Other hosts
 
-Only `StreamsyObject.make` from `@streamsy/serve/cloudflare` supports `live=websocket`. Bun, Node, Deno, Alchemy's `objectHandlers`, and `StreamsyObject` classes without `live` enabled return `426 Upgrade Required` so clients fall back to long polling.
+Only `StreamsyObject.make` from `@streamsy/cloudflare` supports `live=websocket`. Bun, Node, Deno, Alchemy's `objectHandlers`, and `StreamsyObject` classes without `live` enabled return `426 Upgrade Required` so clients fall back to long polling.
 
 ## Next steps
 

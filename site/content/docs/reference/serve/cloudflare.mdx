@@ -1,10 +1,10 @@
 ---
 title: Cloudflare
-description: Reference for the host exports in @streamsy/serve/cloudflare. They route protocol requests to Durable Objects and schedule work over each object's storage.
+description: Reference for the host exports in @streamsy/cloudflare. They route protocol requests to Durable Objects and schedule work over each object's storage.
 ---
 
 ```ts
-import * as Cloudflare from "@streamsy/serve/cloudflare";
+import * as Cloudflare from "@streamsy/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
@@ -19,7 +19,7 @@ The Cloudflare host sends each protocol request to the Durable Object that owns 
 
 ```ts
 // ---cut-start---
-import * as Cloudflare from "@streamsy/serve/cloudflare";
+import * as Cloudflare from "@streamsy/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
@@ -55,7 +55,7 @@ The host reconciles the wakeup due times after the acquisition, and after every 
 
 ```ts
 // ---cut-start---
-import * as Cloudflare from "@streamsy/serve/cloudflare";
+import * as Cloudflare from "@streamsy/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
@@ -113,7 +113,7 @@ The host provides the alarm slot from `state.storage`. It builds the linked serv
 
 ```ts
 // ---cut-start---
-import * as Cloudflare from "@streamsy/serve/cloudflare";
+import * as Cloudflare from "@streamsy/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
@@ -148,7 +148,7 @@ The socket handlers serve [live sockets](#live-sockets). The runtime answers the
 
 ```ts
 // ---cut-start---
-import * as Cloudflare from "@streamsy/serve/cloudflare";
+import * as Cloudflare from "@streamsy/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
@@ -182,7 +182,7 @@ At the end of each fetch and alarm turn, the object pushes the stream ids that t
 
 ```ts
 // ---cut-start---
-import * as Cloudflare from "@streamsy/serve/cloudflare";
+import * as Cloudflare from "@streamsy/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
@@ -212,7 +212,7 @@ same<LiveSocketOptions, Cloudflare.LiveSocketOptions>(true);
 
 ```ts
 // ---cut-start---
-import * as Cloudflare from "@streamsy/serve/cloudflare";
+import * as Cloudflare from "@streamsy/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
@@ -241,7 +241,7 @@ A fork source and its child must live on the same object. Do not change the plac
 
 ```ts
 // ---cut-start---
-import * as Cloudflare from "@streamsy/serve/cloudflare";
+import * as Cloudflare from "@streamsy/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
@@ -271,7 +271,7 @@ same<typeof rule, typeof Cloudflare.rule>(true);
 
 ```ts
 // ---cut-start---
-import * as Cloudflare from "@streamsy/serve/cloudflare";
+import * as Cloudflare from "@streamsy/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
@@ -312,7 +312,7 @@ When the stream of a rule cannot decode a segment, `byRoute` tries the next rule
 
 ```ts
 // ---cut-start---
-import * as Cloudflare from "@streamsy/serve/cloudflare";
+import * as Cloudflare from "@streamsy/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
@@ -347,7 +347,7 @@ The router adds a trailing slash to the prefix when it has none, and then strips
 
 ```ts
 // ---cut-start---
-import * as Cloudflare from "@streamsy/serve/cloudflare";
+import * as Cloudflare from "@streamsy/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import {
   Context,
@@ -405,7 +405,7 @@ Without `retry`, the backoff after each failure doubles from 1 second, up to 1 h
 
 ```ts
 // ---cut-start---
-import type * as Cloudflare from "@streamsy/serve/cloudflare";
+import type * as Cloudflare from "@streamsy/cloudflare";
 import type { Effect, Option } from "effect";
 import { same } from "./reference-check.ts";
 // ---cut-end---
@@ -433,7 +433,7 @@ same<WakeupHost, Cloudflare.WakeupHost>(true);
 
 ```ts
 // ---cut-start---
-import * as Cloudflare from "@streamsy/serve/cloudflare";
+import * as Cloudflare from "@streamsy/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
@@ -457,7 +457,7 @@ class Wakeups extends Context.Service<
       never
     >;
   }
->()("@streamsy/serve/cloudflare/Wakeups") {}
+>()("@streamsy/cloudflare/Wakeups") {}
 // ---cut-after---
 same<typeof Wakeups, typeof Cloudflare.Wakeups>(true);
 same<Wakeups, Cloudflare.Wakeups>(true);
@@ -479,7 +479,7 @@ Call `touch` before the handler returns. When a streamed body queues work after 
 
 ```ts
 // ---cut-start---
-import * as Cloudflare from "@streamsy/serve/cloudflare";
+import * as Cloudflare from "@streamsy/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
@@ -492,7 +492,7 @@ declare function alarmSlotLayer(
 
 // AlarmSlot has no exported name. It is the object's one platform alarm slot.
 interface AlarmSlot extends Context.ServiceClass.Shape<
-  "@streamsy/serve/cloudflare/AlarmSlot",
+  "@streamsy/cloudflare/AlarmSlot",
   {
     readonly current: Effect.Effect<Option.Option<number>, never, never>;
     readonly arm: (at: number) => Effect.Effect<void, never, never>;
@@ -511,7 +511,7 @@ same<typeof alarmSlotLayer, typeof Cloudflare.alarmSlotLayer>(true);
 
 ```ts
 // ---cut-start---
-import * as Cloudflare from "@streamsy/serve/cloudflare";
+import * as Cloudflare from "@streamsy/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
@@ -531,7 +531,7 @@ same<WakeupProgress, Cloudflare.WakeupProgress>(true);
 
 ```ts
 // ---cut-start---
-import * as Cloudflare from "@streamsy/serve/cloudflare";
+import * as Cloudflare from "@streamsy/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
@@ -557,7 +557,7 @@ same<
 
 ```ts
 // ---cut-start---
-import * as Cloudflare from "@streamsy/serve/cloudflare";
+import * as Cloudflare from "@streamsy/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
@@ -582,7 +582,7 @@ The client answers 404 without calling an object when a request is outside the p
 
 ```ts
 // ---cut-start---
-import * as Cloudflare from "@streamsy/serve/cloudflare";
+import * as Cloudflare from "@streamsy/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
@@ -621,7 +621,7 @@ same<typeof ObjectLink, typeof Cloudflare.ObjectLink>(true);
 
 ```ts
 // ---cut-start---
-import * as Cloudflare from "@streamsy/serve/cloudflare";
+import * as Cloudflare from "@streamsy/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
@@ -642,7 +642,7 @@ same<ObjectFetch, Cloudflare.ObjectFetch>(true);
 
 ```ts
 // ---cut-start---
-import * as Cloudflare from "@streamsy/serve/cloudflare";
+import * as Cloudflare from "@streamsy/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
@@ -672,7 +672,7 @@ same<ObjectStreamsOptions, Cloudflare.ObjectStreamsOptions>(true);
 
 ```ts
 // ---cut-start---
-import * as Cloudflare from "@streamsy/serve/cloudflare";
+import * as Cloudflare from "@streamsy/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
@@ -705,7 +705,7 @@ same<
 
 ```ts
 // ---cut-start---
-import * as Cloudflare from "@streamsy/serve/cloudflare";
+import * as Cloudflare from "@streamsy/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
@@ -723,7 +723,7 @@ same<LinkAccess, Cloudflare.LinkAccess>(true);
 
 ```ts
 // ---cut-start---
-import * as Cloudflare from "@streamsy/serve/cloudflare";
+import * as Cloudflare from "@streamsy/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
@@ -746,7 +746,7 @@ same<LinkClient<{ readonly linked: string }>, Cloudflare.LinkClient<{ readonly l
 
 ```ts
 // ---cut-start---
-import * as Cloudflare from "@streamsy/serve/cloudflare";
+import * as Cloudflare from "@streamsy/cloudflare";
 import type * as Workers from "@cloudflare/workers-types";
 import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
 import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";

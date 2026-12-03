@@ -13,7 +13,7 @@ import type { StorageFault } from "@streamsy/core";
 declare const nextDeadline: Effect.Effect<Option.Option<number>, StorageFault>;
 declare const runDueWork: Effect.Effect<void>;
 // ---cut---
-import { Wakeup } from "@streamsy/serve/cloudflare";
+import { Wakeup } from "@streamsy/cloudflare";
 
 const catchUp = Wakeup.make({
   name: "app/catch-up",
@@ -44,7 +44,7 @@ The host reconciles automatically at acquisition, after every `PUT`, `POST`, or 
 ```ts
 import { Effect } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
-import { Wakeups } from "@streamsy/serve/cloudflare";
+import { Wakeups } from "@streamsy/cloudflare";
 
 declare const enqueueWork: Effect.Effect<void>;
 
@@ -95,7 +95,7 @@ An armed alarm survives Durable Object eviction. If the object crashes after com
 import { Layer, Schema } from "effect";
 import { Streamsy } from "@streamsy/core";
 import { CheckpointStore, Projection, ProjectionWakeup } from "@streamsy/projection";
-import { StreamsyObject } from "@streamsy/serve/cloudflare";
+import { StreamsyObject } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 
 class Files extends Streamsy.json<Files>()("Docs/Files", "users/:user/folders/:folderId/files", {

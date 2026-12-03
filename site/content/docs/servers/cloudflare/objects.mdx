@@ -15,7 +15,7 @@ import { Layer, Schema } from "effect";
 import { Streamsy } from "@streamsy/core";
 import { CheckpointStore, Projection, ProjectionWakeup } from "@streamsy/projection";
 import { Serve } from "@streamsy/serve";
-import { ObjectLink, Placement, rule, StreamsyObject } from "@streamsy/serve/cloudflare";
+import { ObjectLink, Placement, rule, StreamsyObject } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 
 export class Files extends Streamsy.json<Files>()(
@@ -124,7 +124,7 @@ To read or write streams that another object already exposes on a public protoco
 // ---cut---
 import type { DurableObjectNamespace } from "@cloudflare/workers-types";
 import { Streamsy } from "@streamsy/core";
-import { ObjectStreams, Placement, rule } from "@streamsy/serve/cloudflare";
+import { ObjectStreams, Placement, rule } from "@streamsy/cloudflare";
 import { Files } from "./links.ts";
 
 interface Env {
@@ -145,7 +145,7 @@ Match the `placement` and `prefix` used by your public router. `ObjectStreams.la
 
 ## Alchemy transport
 
-On Alchemy, Durable Object bindings return Effects instead of Promises. Wrap the binding with `Host.objectFetch(objects)` from `@streamsy/serve/alchemy` before passing it to `link.client` or `ObjectStreams.layer`, and pass `links` as a plain array to `Host.objectHandlers`:
+On Alchemy, Durable Object bindings return Effects instead of Promises. Wrap the binding with `Host.objectFetch(objects)` from `@streamsy/alchemy/cloudflare` before passing it to `link.client` or `ObjectStreams.layer`, and pass `links` as a plain array to `Host.objectHandlers`:
 
 ```ts
 // @include: cf-objects-link
@@ -156,7 +156,8 @@ import type { DurableObjectStorage as WorkersStorage } from "@cloudflare/workers
 import { Layer } from "effect";
 import { Streamsy } from "@streamsy/core";
 import { CheckpointStore, ProjectionWakeup } from "@streamsy/projection";
-import * as Host from "@streamsy/serve/alchemy";
+import * as Host from "@streamsy/alchemy/cloudflare";
+import { alarmSlotLayer } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import { Files, filesFrontier, frontierLink } from "./links.ts";
 
@@ -166,7 +167,7 @@ export const folderHandlers = (
 ) =>
   Host.objectHandlers({
     app: Layer.empty,
-    layer: Layer.mergeAll(CheckpointStore.layer, Host.alarmSlotLayer(storage)).pipe(
+    layer: Layer.mergeAll(CheckpointStore.layer, alarmSlotLayer(storage)).pipe(
       Layer.provideMerge(
         DurableObjectStorage.layer(Streamsy.group(Files), { client: { storage } }),
       ),
