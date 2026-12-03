@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
 import { Streamsy } from "@streamsy/core";
-import { Commit, Projection } from "../index.ts";
+import { Projection } from "../index.ts";
 
 export class Numbers extends Streamsy.json<Numbers>()("Minimal/Numbers", "numbers", {
   schema: Schema.Finite,
@@ -23,7 +23,7 @@ export const minimal = Effect.gen(function* () {
       id: "doubled",
       inputs: { input: Numbers },
       outputs: { output: Doubled },
-      commit: Commit.transaction,
+      transaction: true,
       emit: ({ item }) => ({ output: [item * 2] }),
     }).singleton,
     { limit: 10 },

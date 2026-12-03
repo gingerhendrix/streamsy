@@ -17,9 +17,9 @@ import type { StorageOwner, Streamsy } from "@streamsy/core";
 import type { Effect, Layer, Option } from "effect";
 ```
 
-`CheckpointStore` keeps one record for each projection key: the input offsets, the encoded state, and a pinned unit. `Commit.checkpoint`, `Commit.producer`, and `Commit.atLeastOnce` need it. See [Checkpoints and generations](/docs/projections/checkpoints) and [Projection storage](/docs/storage/adapter#projection-storage).
+`CheckpointStore` keeps one record for each projection key: the input offsets, the encoded state, and a pinned unit. Projections without `transaction: true` need it. See [Checkpoints and generations](/docs/projections/checkpoints) and [Projection storage](/docs/storage/adapter#projection-storage).
 
-`@streamsy/projection/checkpoint` is the entry point for the author of a checkpoint Layer or a custom Commit. Each export has one section on this page:
+`@streamsy/projection/checkpoint` is the entry point for the author of a custom checkpoint Layer. Each export has one section on this page:
 
 | Export               | `@streamsy/projection` | `@streamsy/projection/checkpoint` |
 | -------------------- | ---------------------- | --------------------------------- |
@@ -67,9 +67,9 @@ same<typeof Real.CheckpointStore, typeof Checkpoint.CheckpointStore>(true);
 | `CheckpointStore.layer`       | The `StorageOwner` of a storage host | On the storage owner, in its transaction |
 | `CheckpointStore.layerMemory` | Nothing                              | In the process, apart from any stream    |
 
-Every storage host provides `StorageOwner`, including `MemoryStorage.layer`. With `CheckpointStore.layer`, the checkpoints and the streams on that owner commit in one transaction, and `Commit.producer` can create a missing output on that owner. A SQL host keeps the records in its `streamsy_owner_records` table.
+Every storage host provides `StorageOwner`, including `MemoryStorage.layer`. With `CheckpointStore.layer`, the checkpoints and the streams on that owner commit in one transaction, and the producer write path can create a missing output on that owner. A SQL host keeps the records in its `streamsy_owner_records` table.
 
-`Commit.transaction` does not use this service. It reads and writes its checkpoints through the `StorageOwner`, under the same record keys as `CheckpointStore.layer`. A `Commit.checkpoint` projection with `CheckpointStore.layer` and a `Commit.transaction` projection on one host keep their checkpoints in one place. Add `CheckpointStore.layer` only for `Commit.checkpoint`, `Commit.producer`, `Commit.atLeastOnce`, or code that reads `CheckpointStore`.
+Projections with `transaction: true` do not use this service. They read and write their checkpoints through the `StorageOwner`, under the same record keys as `CheckpointStore.layer`. Non-transactional projections with `CheckpointStore.layer` and `transaction: true` projections on one host keep their checkpoints in one place. Add `CheckpointStore.layer` only for projections without `transaction: true`, or code that reads `CheckpointStore`.
 
 `CheckpointStore.layerMemory` shares no owner with the streams, so a projection over it processes each unit at least once. Use it for rebuilt values, tests, and a remote host. Each build of the Layer starts with no records.
 
@@ -123,7 +123,7 @@ same<CheckpointStoreApi, Checkpoint.CheckpointStoreApi>(true);
 - `compareAndSet` writes `record` when the stored token is `ifToken`, and returns the new token. When the stored token differs, it fails with phase `checkpoint` and reason `TokenConflict`. The likely cause is a second writer on the same key. A retirement tombstone fails with phase `load` and reason `RetiredGeneration`.
 - `remove` deletes a live or undecodable record of `key`. It ignores absent records and retirement tombstones.
 - `retire` is optional. It writes a tombstone for a live, absent, or undecodable record and returns `"retired"`. If the tombstone already exists, it returns `"already-retired"`.
-- `owner` is the id of the storage owner whose records hold the checkpoints. `CheckpointStore.layer` sets it, and `CheckpointStore.layerMemory` leaves it out. `Commit.producer` creates a missing output only when the output's `owner` equals it. Keep it when you wrap a store, for example by spreading the store into the wrapper.
+- `owner` is the id of the storage owner whose records hold the checkpoints. `CheckpointStore.layer` sets it, and `CheckpointStore.layerMemory` leaves it out. The producer write path creates a missing output only when the output's `owner` equals it. Keep it when you wrap a store, for example by spreading the store into the wrapper.
 
 A storage failure fails each call with the `StorageFault` as the reason. A SQL failure becomes a `StorageFault` that keeps the retry flag of the SQL error.
 
@@ -328,15 +328,15 @@ same<Flat<typeof Real.CheckpointRecord.Encoded>, Flat<CheckpointRecord>>(true);
 
 A `CheckpointRecord` is the stored progress of a projection key. `CheckpointRecord` is also the `Schema.Struct` of the record. Its encoded form is the same object, so `Schema.fromJsonString(CheckpointRecord)` gives its JSON codec.
 
-| Field      | Meaning                                                                                                                                        |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `identity` | The stream id and content type of each input. A change stops the projection with reason `IdentityMismatch`                                     |
-| `inputs`   | The accepted offset of each input. The next pass reads after it                                                                                |
-| `pending`  | A pinned unit: its optional recorded `due` time, the range and item count of each input, and the sequence of each output for `Commit.producer` |
-| `wakeAt`   | Next process deadline in epoch milliseconds; absent when no timer is recorded                                                                  |
-| `closed`   | The inputs whose close the projection has handled                                                                                              |
-| `ended`    | `true` when the final unit of a removed input committed. The next pass deletes the record                                                      |
-| `state`    | The state as JSON                                                                                                                              |
-| `adapters` | The producer epoch and the next sequence of each output of `Commit.producer`                                                                   |
+| Field      | Meaning                                                                                                                                       |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `identity` | The stream id and content type of each input. A change stops the projection with reason `IdentityMismatch`                                    |
+| `inputs`   | The accepted offset of each input. The next pass reads after it                                                                               |
+| `pending`  | A pinned unit: its optional recorded `due` time, the range and item count of each input, and the sequence of each output on the producer path |
+| `wakeAt`   | Next process deadline in epoch milliseconds; absent when no timer is recorded                                                                 |
+| `closed`   | The inputs whose close the projection has handled                                                                                             |
+| `ended`    | `true` when the final unit of a removed input committed. The next pass deletes the record                                                     |
+| `state`    | The state as JSON                                                                                                                             |
+| `adapters` | The producer epoch and the next sequence of each output on the producer path                                                                  |
 
 A change to an input name, stream id, or content type fails the next load with phase `load` and reason `IdentityMismatch`. A codec change with the same content type is not detected. Declare a new `generation` to start again.

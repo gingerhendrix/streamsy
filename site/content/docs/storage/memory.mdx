@@ -53,7 +53,7 @@ For protocol-level and custom adapter tests, `@streamsy/core/testing` exports `l
 
 `MemoryStorage.layer` alone supports the full transactional projection stack in memory—no extra Layers, SQL client, or migrations required. Its `StorageOwner` carries everything:
 
-- `Commit.transaction` keeps projection checkpoints on the `MemoryStorage` owner, in the owner's transaction.
+- Projections with `transaction: true` keep checkpoints on the `MemoryStorage` owner, in the owner's transaction.
 - `StateTable` keeps rows in the heap, committing and rolling back with the owner's transaction.
 - `Views` keeps operator state in the heap using an undo journal, committing and rolling back with the owner's transaction.
 
@@ -68,7 +68,7 @@ import { Orders, ShopViews } from "./streams.ts";
 export const host = MemoryStorage.layer(Streamsy.group(Orders, ShopViews));
 ```
 
-`StateTable.migrate` and `View.migrate` do nothing on a memory owner, so host code that runs them works unchanged on memory and SQL. Add `CheckpointStore.layer` over the host only when a projection uses `Commit.checkpoint`, `Commit.producer`, or `Commit.atLeastOnce`.
+`StateTable.migrate` and `View.migrate` do nothing on a memory owner, so host code that runs them works unchanged on memory and SQL. Add `CheckpointStore.layer` over the host only when a projection omits `transaction: true`.
 
 ### Transaction and fiber rules
 

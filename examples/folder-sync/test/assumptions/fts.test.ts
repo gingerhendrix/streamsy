@@ -1,7 +1,7 @@
 import { StorageOwner } from "@streamsy/core";
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
-import { CheckpointStore, Commit, Projection } from "@streamsy/projection";
+import { CheckpointStore, Projection } from "@streamsy/projection";
 import { Effect, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { Files, host } from "./fixtures.ts";
@@ -11,7 +11,7 @@ const search = Projection.process({
   id: "assumption-fts",
   params: { folderId: Schema.String },
   inputs: { input: Files },
-  commit: Commit.transaction,
+  transaction: true,
   process: Projection.each(({ item }) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;

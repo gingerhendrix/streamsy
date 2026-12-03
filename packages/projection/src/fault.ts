@@ -142,7 +142,7 @@ export class OutputRejected extends Schema.TaggedError<OutputRejected>()(
   }
 }
 
-/** The layers, stores or commit do not compose for this operation. */
+/** The layers, stores or write path do not compose for this operation. */
 export class UnsupportedComposition extends Schema.TaggedError<UnsupportedComposition>()(
   "UnsupportedComposition",
   reasonFields,

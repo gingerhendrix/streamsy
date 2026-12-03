@@ -1,5 +1,4 @@
 import { DurableState, StorageFault } from "@streamsy/core";
-import { Commit } from "@streamsy/projection";
 import * as FamilyFixture from "./support/families.ts";
 /* oxlint-disable effecttsgo/strict-effect-provide -- Tests own the runtime boundary and complete host graph. */
 import { expect, test } from "vitest";
@@ -49,7 +48,6 @@ const numbers = FamilyFixture.json("numbers", { schema: Schema.Finite });
 const Card = Schema.Struct({ issueId: Schema.String, total: Schema.Finite });
 
 const tracker = Projection.mapAccumBatch({
-  commit: Commit.producer,
   id: "tracker",
   inputs: { numbers },
   outputs: {
@@ -85,7 +83,6 @@ for (const [name, host] of hosts) {
         let replay = false;
 
         const projection = Projection.emit({
-          commit: Commit.producer,
           id: "changed-replay",
           inputs: { input },
           outputs: declarations,
@@ -159,7 +156,6 @@ for (const [name, host] of hosts) {
         yield* seed;
 
         const projection = Projection.emit({
-          commit: Commit.producer,
           id: "named",
           inputs: { input },
           outputs: declarations,
@@ -202,7 +198,6 @@ for (const [name, host] of hosts) {
         const states: number[] = [];
 
         const projection = Projection.mapAccumBatch({
-          commit: Commit.producer,
           id: "recover",
           inputs: { input },
           outputs: declarations,
@@ -298,7 +293,6 @@ for (const [name, host] of hosts) {
         yield* seed;
 
         const projection = Projection.mapAccumBatch({
-          commit: Commit.producer,
           id: "transactional-state",
           inputs: { input },
           outputs: {},
@@ -350,7 +344,6 @@ test("state is an ordinary output name; duplicate streams fail at at", () => {
   expect(
     () =>
       Projection.emit({
-        commit: Commit.producer,
         id: "bad",
         inputs: { input },
         outputs: { a: declarations.a, b: declarations.a },
@@ -359,7 +352,6 @@ test("state is an ordinary output name; duplicate streams fail at at", () => {
   ).toThrow("same stream");
   expect(() =>
     Projection.emit({
-      commit: Commit.producer,
       id: "bad",
       inputs: { input },
       outputs: { state: declarations.a },
@@ -371,14 +363,12 @@ test("state is an ordinary output name; duplicate streams fail at at", () => {
 // Compile-only public result constraints. Each invalid handler must be rejected.
 const checkTypes = () => {
   void Projection.emit({
-    commit: Commit.producer,
     id: "type",
     inputs: { input },
     outputs: declarations,
     emit: () => Effect.succeed({ a: [1] }),
   }).singleton;
   void Projection.emit({
-    commit: Commit.producer,
     id: "type",
     inputs: { input },
     outputs: declarations,
@@ -386,7 +376,6 @@ const checkTypes = () => {
     emit: () => Effect.succeed({ a: [1], b: [], c: [] }),
   }).singleton;
   void Projection.emit({
-    commit: Commit.producer,
     id: "type",
     inputs: { input },
     outputs: declarations,
@@ -394,7 +383,6 @@ const checkTypes = () => {
     emit: () => Effect.succeed({ a: ["bad"], b: [] }),
   }).singleton;
   void Projection.emit({
-    commit: Commit.producer,
     id: "type",
     inputs: { input },
     outputs: declarations,
@@ -402,7 +390,6 @@ const checkTypes = () => {
     emit: () => Effect.succeed({ a: [1], b: [], wrong: [] }),
   }).singleton;
   void Projection.mapAccumBatch({
-    commit: Commit.producer,
     id: "type",
     inputs: { input },
     outputs: declarations,
@@ -411,7 +398,6 @@ const checkTypes = () => {
     mapAccumBatch: (state) => Effect.succeed([state, { a: [], b: [], wrong: [] }] as const),
   }).singleton;
   void Projection.mapAccumBatch({
-    commit: Commit.producer,
     id: "type",
     inputs: { input },
     outputs: {},
@@ -420,7 +406,6 @@ const checkTypes = () => {
     mapAccumBatch: () => Effect.succeed(["bad", {}] as const),
   }).singleton;
   void Projection.emit({
-    commit: Commit.producer,
     id: "type",
     inputs: { input },
     outputs: declarations,
@@ -439,7 +424,6 @@ test("named outputs reject an output that names one of their inputs", () => {
     expect(
       () =>
         Projection.emit({
-          commit: Commit.producer,
           id: "feedback",
           inputs: { input },
           outputs: { feedback: declaration },

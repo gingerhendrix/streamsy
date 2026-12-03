@@ -26,7 +26,7 @@ import type { StreamRoute } from "@streamsy/core/protocol";
 import type { Schedule } from "effect";
 ```
 
-A runner reads one page of each input after its checkpoint offset. The pages make one unit: the handler sees them as `Slices`, and the Commit saves the unit with its `Range` values. See [Handler](/docs/projections/define#handler) and [Running](/docs/projections/run).
+A runner reads one page of each input after its checkpoint offset. The pages make one unit: the handler sees them as `Slices`, and the write path saves the unit with its `Range` values. See [Handler](/docs/projections/define#handler) and [Running](/docs/projections/run).
 
 ## Batches
 
@@ -184,7 +184,7 @@ A `Unit` identifies the unit that a handler runs. A handler gets the decoded par
 
 A due unit without new input has empty slices and ranges. `due` is the recorded deadline, not the clock time at execution. Its key includes that time; units without a due time keep their existing key encoding.
 
-A Commit that pins the unit, such as `Commit.producer` or `Commit.atLeastOnce`, reads the same ranges on a retry, so `key` stays the same. A `Commit.transaction` retry reads the inputs again, and a longer tail changes `key`. In an entry handler, `ranges` describes the whole unit, not the entry.
+A pinned write path (the emit kinds and `process` without `transaction: true`) reads the same ranges on a retry, so `key` stays the same. A `transaction: true` retry reads the inputs again, and a longer tail changes `key`. In an entry handler, `ranges` describes the whole unit, not the entry.
 
 ### `Range`
 

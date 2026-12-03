@@ -2,7 +2,7 @@ import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Array, Cause, Effect, Exit, Layer, Option, Schema } from "effect";
 import { DurableState, MemoryStorage, Streamsy } from "@streamsy/core";
-import { CheckpointStore, Commit, Projection, StateTable } from "@streamsy/projection";
+import { CheckpointStore, Projection, StateTable } from "@streamsy/projection";
 import {
   Injected,
   Notes,
@@ -193,7 +193,7 @@ layer(host, { buildPerTest: true })((it) => {
     }),
   );
 
-  it.effect("under Commit.producer the unit fails with unsupported-composition", () =>
+  it.effect("without a transaction the unit fails with unsupported-composition", () =>
     Effect.gen(function* () {
       const workspace = "producer";
       yield* append(workspace, [set("t1", "a", 1)]);
@@ -203,7 +203,6 @@ layer(host, { buildPerTest: true })((it) => {
         params: { workspace: Schema.String },
         inputs: { ops: Ops },
         outputs: { notes: Notes },
-        commit: Commit.producer,
         frontier: true,
         state: { schema: Schema.Null, initial: null },
         mapAccumBatch: (state, _batch, unit) =>

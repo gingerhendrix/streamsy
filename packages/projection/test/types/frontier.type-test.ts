@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
 import { DurableState, Streamsy } from "@streamsy/core";
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 
 class Source extends Streamsy.json<Source>()("FrontierTypes/Source", "source", {
   schema: Schema.String,
@@ -18,7 +18,6 @@ const options = {
   params: {},
   inputs: { source: Source },
   outputs: { rows: Rows },
-  commit: Commit.producer,
   frontier: true,
 } as const;
 
@@ -57,7 +56,7 @@ Projection.fold({
   id: "frontier-fold",
   inputs: { source: Source },
   state,
-  commit: Commit.transaction,
+  transaction: true,
   // @ts-expect-error frontier: true needs output batches, so fold takes only a frontier stream.
   frontier: true,
   fold: (count) => count + 1,
@@ -66,7 +65,7 @@ Projection.fold({
 Projection.process({
   id: "frontier-process",
   inputs: { source: Source },
-  commit: Commit.transaction,
+  transaction: true,
   // @ts-expect-error frontier: true needs output batches, so process takes only a frontier stream.
   frontier: true,
   process: () => Effect.void,

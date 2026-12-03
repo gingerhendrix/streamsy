@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
 import { StorageFault, Streamsy } from "@streamsy/core";
-import { Commit, InvalidBinding, NotAttached, Projection } from "@streamsy/projection";
+import { InvalidBinding, NotAttached, Projection } from "@streamsy/projection";
 
 class Source extends Streamsy.json<Source>()("FamilyTypes/Source", "family-types/:id", {
   params: { id: Schema.String },
@@ -16,7 +16,6 @@ const declaration = Projection.process({
   id: "family-types",
   params: { id: Schema.String },
   inputs: { source: Source },
-  commit: Commit.atLeastOnce,
   process: () => Effect.void,
 });
 

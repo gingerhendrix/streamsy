@@ -114,7 +114,6 @@ export const attach = <
   R,
   Q,
   Result,
-  P,
   OR = never,
   HE = never,
   HR = never,
@@ -123,12 +122,12 @@ export const attach = <
   BR = never,
   const T extends ReadonlyArray<FrontierStream<{}>> = readonly [],
 >(
-  projection: Attachable<Executable<I, E, R, Q, Result, P, unknown, OR>, HE, HR, Params>,
+  projection: Attachable<Executable<I, E, R, Q, Result, unknown, OR>, HE, HR, Params>,
   options: AttachOptions<NoInfer<Params>, BE, BR, T> = {},
 ): Layer.Layer<
   never,
   never,
-  StorageOwner | Exclude<R, P> | Q | OR | HR | InputServices<I> | BR | TriggerServices<T>
+  StorageOwner | R | Q | OR | HR | InputServices<I> | BR | TriggerServices<T>
 > => {
   const runner = runnerOf(projection, options);
 

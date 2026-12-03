@@ -4,7 +4,7 @@ import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { Streamsy } from "@streamsy/core";
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 import { recordKey } from "@streamsy/projection/checkpoint";
 import { withFamilies } from "./support/families.ts";
 import { layerSqlite } from "./support/sqlite.ts";
@@ -45,7 +45,7 @@ const routed = Projection.process({
   generation: 7,
   inputs: { source: Source },
   outputs: { out: Projection.perGeneration(Routed, "generation", { routeBy: ["bucket"] }) },
-  commit: Commit.transaction,
+  transaction: true,
   process: (batch, _unit, { outputs: { out } }) =>
     Effect.gen(function* () {
       const target = yield* out.open({ bucket: "day" });
@@ -63,7 +63,6 @@ const producer = {
   generation: 4,
   inputs: { source: Source },
   outputs: { out: Produced },
-  commit: Commit.producer,
   emit: () => Effect.succeed({ out: [1] }),
 };
 

@@ -4,7 +4,7 @@ import { Array, Cause, Effect, Exit, Schema } from "effect";
 import { Protocol, Streams, StreamsWriter } from "@streamsy/core/protocol";
 import { Streamsy, MemoryStorage, StorageOwner } from "@streamsy/core";
 import { Layer } from "effect";
-import { CheckpointStore, Commit, Projection } from "@streamsy/projection";
+import { CheckpointStore, Projection } from "@streamsy/projection";
 import { layerSqlite } from "./support/sqlite.ts";
 import { defectMessage, withBoundary } from "./support/owner-parts.ts";
 import * as Family from "./support/families.ts";
@@ -31,7 +31,7 @@ test("process and prepare receive bound outputs; only the handler appends", () =
         id: "process-outputs",
         inputs: { input },
         outputs: { sink: address },
-        commit: Commit.transaction,
+        transaction: true,
         prepare: (_batch, _unit, { outputs }) => Effect.succeed(outputs.sink.id),
         process: (batch, _unit, { prepared, outputs }) => {
           expect(prepared).toBe(address.id);
@@ -65,7 +65,7 @@ test("process checks a declared output on another owner before invoking the hand
         id: "process-foreign-output",
         inputs: { input },
         outputs: { sink: Sink.at({ id: "foreign" }) },
-        commit: Commit.transaction,
+        transaction: true,
         process: () =>
           Effect.sync(() => {
             called = true;
@@ -97,7 +97,7 @@ test("prepare runs outside the transaction and passes its result into process", 
       const projection = Projection.process({
         id: "prepared",
         inputs: { input },
-        commit: Commit.transaction,
+        transaction: true,
         prepare: (batch, unit) =>
           Effect.sync(() => {
             expect(inside).toBe(false);
@@ -135,27 +135,32 @@ test("prepare runs outside the transaction and passes its result into process", 
     }).pipe(Effect.provide(host)),
   ));
 
-test("prepare requires the transaction capability, including through compensation", () => {
+test("prepare, cleanup and outputs of process require transaction: true at run time", () => {
   const definition = {
     id: "prepare-check",
     params: {},
     inputs: { input },
-    prepare: () => Effect.void,
     process: () => Effect.void,
   };
 
-  expect(() => Projection.process({ ...definition, commit: Commit.atLeastOnce })).toThrow(
-    "prepare requires Commit.transaction",
+  // @ts-expect-error JavaScript callers still get the runtime check
+  expect(() => Projection.process({ ...definition, prepare: () => Effect.void })).toThrow(
+    "Projection prepare-check: prepare requires transaction: true.",
   );
-  const forged = Commit.make({ ...Commit.atLeastOnce, name: "transaction" });
-  expect(() => Projection.process({ ...definition, commit: forged })).toThrow(
-    "prepare requires Commit.transaction",
+  // @ts-expect-error JavaScript callers still get the runtime check
+  expect(() => Projection.process({ ...definition, cleanup: () => Effect.void })).toThrow(
+    "Projection prepare-check: cleanup requires transaction: true.",
+  );
+  // @ts-expect-error JavaScript callers still get the runtime check
+  expect(() => Projection.process({ ...definition, transaction: false })).toThrow(
+    "Projection prepare-check: transaction accepts only true.",
+  );
+  // @ts-expect-error commit was removed
+  expect(() => Projection.process({ ...definition, commit: {} })).toThrow(
+    "Projection prepare-check: commit was removed. Use transaction: true, or delete the field.",
   );
   expect(() =>
-    Projection.process({
-      ...definition,
-      commit: Commit.transaction.pipe(Commit.withCompensation(() => Effect.void)),
-    }),
+    Projection.process({ ...definition, transaction: true, prepare: () => Effect.void }),
   ).not.toThrow();
 });
 
@@ -171,7 +176,7 @@ test("a prepare failure preserves the handler error and never enters the transac
       const projection = Projection.process({
         id: "prepare-failed",
         inputs: { input },
-        commit: Commit.transaction,
+        transaction: true,
         prepare: () => Effect.fail("prepare failed"),
         process: () =>
           Effect.sync(() => {
@@ -210,7 +215,7 @@ for (const extended of [false, true]) {
         const declaration = Projection.process({
           id: "prepare-crash",
           inputs: { input },
-          commit: Commit.transaction,
+          transaction: true,
           prepare: (batch, unit) =>
             Effect.sync(() => {
               keys.push(unit.key);

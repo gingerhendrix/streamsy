@@ -7,7 +7,7 @@ import type {
 } from "@cloudflare/workers-types";
 import { Layer, Schema } from "effect";
 import { Http } from "@streamsy/http";
-import { CheckpointStore, Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
+import { CheckpointStore, Projection, ProjectionWakeup } from "@streamsy/projection";
 import { StreamsyObject } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import { Accepted, Source, group } from "./frontier-stream-fixtures.ts";
@@ -17,7 +17,7 @@ const projection = Projection.fold({
   params: { id: Schema.String },
   inputs: { source: Source },
   frontier: Accepted,
-  commit: Commit.transaction,
+  transaction: true,
   state: { schema: Schema.Finite, initial: 0 },
   fold: (sum, entry) => sum + entry.item,
 });

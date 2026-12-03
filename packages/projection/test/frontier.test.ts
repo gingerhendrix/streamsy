@@ -2,7 +2,7 @@ import { expect, layer, it as test } from "@effect/vitest";
 import { Array, Effect, Layer, Match, Schema } from "effect";
 import { DurableState, MemoryStorage, Streamsy, type StorageOwner } from "@streamsy/core";
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
-import { CheckpointStore, Commit, Projection, type ProjectionFault } from "@streamsy/projection";
+import { CheckpointStore, Projection, type ProjectionFault } from "@streamsy/projection";
 import * as Family from "./support/families.ts";
 
 const row = { schema: Schema.Struct({ id: Schema.String }), key: "id" } as const;
@@ -25,7 +25,7 @@ const common = {
   params: {},
   inputs: { input },
   frontier: true,
-  commit: Commit.transaction,
+  transaction: true,
 } as const;
 
 const state = { schema: Schema.Finite, initial: 0 };
@@ -142,7 +142,6 @@ layer(host)((it) => {
         id: "frontier-no-rows",
         params: { id: Schema.String },
         outputs: { output: Output },
-        commit: Commit.producer,
         emit: () => ({}),
       }).at(params);
 
@@ -165,7 +164,7 @@ layer(host)((it) => {
         id: "manual-frontier",
         inputs: { input: manualInput },
         outputs: { output },
-        commit: Commit.transaction,
+        transaction: true,
         emit: () => ({ output: [entry] }),
       }).singleton;
 
@@ -212,19 +211,6 @@ test("frontier rejects more than one frontier collection on an output", () => {
       emit: () => ({}),
     }),
   ).toThrow(new RangeError("frontier output ambiguous declares more than one frontier collection"));
-});
-
-test("frontier rejects a Commit that does not write outputs", () => {
-  expect(() =>
-    Projection.emit({
-      ...common,
-      id: "unsupported-commit",
-      outputs: { output: Output.at({ id: "unsupported" }) },
-      // @ts-expect-error A checkpoint Commit cannot publish output batches.
-      commit: Commit.checkpoint,
-      emit: () => ({}),
-    }),
-  ).toThrow(new RangeError("frontier requires Commit.transaction or Commit.producer"));
 });
 
 test("frontier rejects routed outputs at build", () => {

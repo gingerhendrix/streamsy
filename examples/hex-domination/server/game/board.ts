@@ -1,5 +1,5 @@
 import { DurableState, ZERO_OFFSET } from "@streamsy/core";
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 import { Effect, Schema } from "effect";
 import { BOARD_META_KEY, BOARD_REDUCER_VERSION } from "../../src/board/board-projection.ts";
 import {
@@ -56,7 +56,6 @@ export const boardProjection = Projection.mapAccum({
   // before starting the upgraded server to switch existing games to a fresh board.
   // Materializing an active legacy board1 would append the replay to its existing rows.
   generation: 2,
-  commit: Commit.producer,
   // Keep the archived text generation ids (including explicit rebuild names).
   // The output route and checkpoint key both bind the generation parameter.
   params: BoardStream.paramCodecs,

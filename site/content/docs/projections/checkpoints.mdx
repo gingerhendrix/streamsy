@@ -3,7 +3,7 @@ title: Checkpoints and faults
 description: Understand where projections store progress, configure checkpoint Layers, enforce one writer per key, forget checkpoints, and recover from faults.
 ---
 
-A checkpoint records a projection binding's progress: the input offsets it has committed, any encoded fold state, output producer positions, and any pinned unit in progress. Your declaration's [Commit](/docs/projections/commits) reads and writes these records through either `StorageOwner` or `CheckpointStore`. For full types, read [`CheckpointStore`](/docs/reference/projection/checkpoint-store#checkpointstore) and [`CheckpointRecord`](/docs/reference/projection/checkpoint-store#checkpointrecord).
+A checkpoint records a projection binding's progress: the input offsets it has committed, any encoded fold state, output producer positions, and any pinned unit in progress. Your declaration's [write path](/docs/projections/commits) reads and writes these records through either `StorageOwner` or `CheckpointStore`. For full types, read [`CheckpointStore`](/docs/reference/projection/checkpoint-store#checkpointstore) and [`CheckpointRecord`](/docs/reference/projection/checkpoint-store#checkpointrecord).
 
 To start over from zero offsets and replay into fresh output streams, raise `generation` as described in [Rebuild a projection](/docs/projections/rebuild#generations).
 
@@ -15,26 +15,26 @@ Every record also stores each input's name, stream ID, and content type. If you 
 
 ## Layers
 
-`Commit.transaction` stores checkpoints directly on the host's `StorageOwner`. `Commit.checkpoint`, `Commit.producer`, and `Commit.atLeastOnce` require `CheckpointStore`, provided by one of two Layers:
+Projections with `transaction: true` store checkpoints directly on the host's `StorageOwner`. Projections without `transaction: true` require `CheckpointStore`, provided by one of two Layers:
 
 | Layer                         | Provides          | Requires                                   |
 | ----------------------------- | ----------------- | ------------------------------------------ |
 | `CheckpointStore.layer`       | `CheckpointStore` | The `StorageOwner` of a local storage host |
 | `CheckpointStore.layerMemory` | `CheckpointStore` | Nothing                                    |
 
-Every local storage host (`MemoryStorage.layer`, `BunStorage.layer`, `DurableObjectStorage.layer`, and `SqlStorage.layer`) provides a `StorageOwner`. `CheckpointStore.layer` stores records in the same owner beside the streams (`streamsy_owner_records` on SQL hosts) and lets `Commit.producer` auto-create missing outputs on that owner. `Commit.transaction` uses the same record keys on `StorageOwner`, so no separate `CheckpointStore` Layer is needed for transactional projections.
+Every local storage host (`MemoryStorage.layer`, `BunStorage.layer`, `DurableObjectStorage.layer`, and `SqlStorage.layer`) provides a `StorageOwner`. `CheckpointStore.layer` stores records in the same owner beside the streams (`streamsy_owner_records` on SQL hosts) and lets non-transactional output projections auto-create missing outputs on that owner. `transaction: true` uses the same record keys on `StorageOwner`, so no separate `CheckpointStore` Layer is needed for transactional projections.
 
 ```ts
 // @filename: streams.ts
 export * from "./shop-streams.ts";
 // @filename: order-totals.ts
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 import { Orders, OrderTotals } from "./streams.ts";
 export const orderTotalsProjection = Projection.emit({
   id: "order-totals",
   inputs: { input: Orders },
   outputs: { totals: OrderTotals },
-  commit: Commit.transaction,
+  transaction: true,
   emit: ({ item }) => ({ totals: [{ orderId: item.orderId, total: item.amount }] }),
 }).singleton;
 // @filename: run.ts
@@ -53,19 +53,18 @@ const host = BunStorage.layer(shop, { client: { filename: "./streams.sqlite" } }
 await Effect.runPromise(program.pipe(Effect.provide(host)));
 ```
 
-On a memory host, `MemoryStorage.layer` alone runs `Commit.transaction`, while `Commit.producer`, `Commit.checkpoint`, and `Commit.atLeastOnce` add `CheckpointStore.layer`:
+On a memory host, `MemoryStorage.layer` alone runs projections with `transaction: true`, while projections without `transaction: true` add `CheckpointStore.layer`:
 
 ```ts
 // @filename: streams.ts
 export * from "./shop-streams.ts";
 // @filename: order-totals.ts
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 import { Orders, OrderTotals } from "./streams.ts";
 export const orderTotalsProjection = Projection.emit({
   id: "order-totals",
   inputs: { input: Orders },
   outputs: { totals: OrderTotals },
-  commit: Commit.producer,
   emit: ({ item }) => ({ totals: [{ orderId: item.orderId, total: item.amount }] }),
 }).singleton;
 // @filename: run.ts
@@ -85,7 +84,7 @@ const host = CheckpointStore.layer.pipe(Layer.provideMerge(MemoryStorage.layer(s
 await Effect.runPromise(program.pipe(Effect.provide(host)));
 ```
 
-`CheckpointStore.layerMemory` keeps checkpoints in an in-process `Map` without sharing a storage owner, so restarts reset offsets to zero and `Commit.producer` never creates outputs automatically. Use it for tests, rebuild-on-start values, or over `RemoteStreams.layer`. Build your host Layer once per process lifetime.
+`CheckpointStore.layerMemory` keeps checkpoints in an in-process `Map` without sharing a storage owner, so restarts reset offsets to zero and non-transactional output projections never create outputs automatically. Use it for tests, rebuild-on-start values, or over `RemoteStreams.layer`. Build your host Layer once per process lifetime.
 
 ## One writer
 
@@ -100,29 +99,29 @@ If a second writer commits first, the slower writer usually fails with retryable
 `Projection.forget(bound)` deletes a binding's live checkpoint (preserving any retirement tombstone and leaving output streams untouched). Always stop and drain all runners for that binding first, including direct `Projection.pass` calls.
 
 - **Routed outputs:** Pass the bound declaration (`declaration.at(params)` or `declaration.singleton`) with its routed outputs intact so `forget` marks route records forgotten and a later `Projection.retire` can still locate those streams. Routed forget requires owner-record listing (supported on SQLite, Postgres, Memory, and MySQL unless a legacy hashed key blocks listing, see [MySQL owner record listing](/docs/reference/storage/sql-storage#mysql-owner-record-listing)).
-- **Transaction safety:** With `Commit.transaction` or `Commit.transactionWithCleanup`, `forget` re-checks the checkpoint after cleanup and rolls back with retryable `TokenConflict` if another host committed or retired the binding concurrently (or a retryable `StorageFault` deadlock on MySQL `REPEATABLE READ`). Never swallow errors from a nested `forget` or cleanup callback inside your own owner transaction, because nested forgets do not create savepoints.
-- **Unreadable checkpoints:** `forget` treats an undecodable record as live, so forgetting a corrupted tombstone allows the generation to run again. A Commit without `remove` fails with `UnsupportedComposition`.
+- **Transaction safety:** With `transaction: true` (with or without `cleanup`), `forget` re-checks the checkpoint after cleanup and rolls back with retryable `TokenConflict` if another host committed or retired the binding concurrently (or a retryable `StorageFault` deadlock on MySQL `REPEATABLE READ`). Never swallow errors from a nested `forget` or cleanup callback inside your own owner transaction, because nested forgets do not create savepoints.
+- **Unreadable checkpoints:** `forget` treats an undecodable record as live, so forgetting a corrupted tombstone allows the generation to run again.
 
 After forgetting a live checkpoint, the next run starts at zero offsets (and re-runs handler side effects):
 
-| Projection kind                            | Next run at the same generation                                                                                  |
-| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| Fold without outputs                       | Rebuilds from `initial` state                                                                                    |
-| `FoldByKey` into an existing State stream  | Folds history over existing rows, doubling counters unless you also run `StateTable.reset`                       |
-| Unwrapped output with `Commit.producer`    | Restarts at `producerSeq: 0` in the same epoch, so streams with retained producer state drop duplicate sequences |
-| Unwrapped output with `Commit.transaction` | Appends replayed items after existing items                                                                      |
-| Exclusive fixed `perGeneration` output     | Fails first-write check with non-retryable `OutputRejected` if populated or closed                               |
-| Routed output                              | Checks each forgotten stream again on first open and fails with `OutputRejected` if populated or closed          |
-| Views circuit                              | Starts with an empty operator namespace, rolling back if outputs fail checks                                     |
+| Projection kind                              | Next run at the same generation                                                                                  |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Fold without outputs                         | Rebuilds from `initial` state                                                                                    |
+| `FoldByKey` into an existing State stream    | Folds history over existing rows, doubling counters unless you also run `StateTable.reset`                       |
+| Unwrapped output without `transaction: true` | Restarts at `producerSeq: 0` in the same epoch, so streams with retained producer state drop duplicate sequences |
+| Unwrapped output with `transaction: true`    | Appends replayed items after existing items                                                                      |
+| Exclusive fixed `perGeneration` output       | Fails first-write check with non-retryable `OutputRejected` if populated or closed                               |
+| Routed output                                | Checks each forgotten stream again on first open and fails with `OutputRejected` if populated or closed          |
+| Views circuit                                | Starts with an empty operator namespace, rolling back if outputs fail checks                                     |
 
 To replay cleanly into fresh output streams after forgetting or after a gone input ([Closed and gone inputs](/docs/projections/run#closed-and-gone-inputs)), raise `generation` instead.
 
 ## Several backends
 
-A projection can read inputs from any storage host, including `RemoteStreams.layer`. Output placement depends on the Commit:
+A projection can read inputs from any storage host, including `RemoteStreams.layer`. Output placement depends on `transaction`:
 
-- `Commit.transaction` requires every declared output on the transaction's `StorageOwner`. A foreign output dies as a wiring defect at `Projection.attach` Layer build or on `Projection.run`.
-- `Commit.producer` accepts outputs on another owner as long as those streams already exist before the first append.
+- With `transaction: true`, every declared output must live on the transaction's `StorageOwner`. A foreign output dies as a wiring defect at `Projection.attach` Layer build or on `Projection.run`.
+- Without `transaction: true`, the producer path accepts outputs on another owner as long as those streams already exist before the first append.
 
 To write to sinks with different owners or guarantees, chain separate projections through a stream.
 
@@ -130,27 +129,27 @@ To write to sinks with different owners or guarantees, chain separate projection
 
 A pass fails with either the handler's own error (unwrapped) or a `ProjectionFault` carrying `phase`, `reason`, and optional `input`. A fault in phase `checkpoint` means the handler already ran. Narrow reasons with `Effect.catchReason("ProjectionFault", "TokenConflict", ...)`. For full phase and reason classes, read [`ProjectionFault`](/docs/reference/projection/faults#projectionfault).
 
-| Reason                   | Cause                                                                                                                          | What to do                                                                                                    |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| `StreamBusy`             | An output stream is temporarily busy                                                                                           | Retry later                                                                                                   |
-| `StorageFault`           | Storage or SQL query failed                                                                                                    | Retry when `isRetryable` is `true` (SQL failures preserve the driver's retry flag)                            |
-| `TransportFault`         | Remote HTTP or RPC transport failed                                                                                            | Retry when `isRetryable` is `true`                                                                            |
-| `TokenConflict`          | Another writer saved the checkpoint first                                                                                      | Stop the competing writer ([One writer](#one-writer))                                                         |
-| `IdentityMismatch`       | An input changed its name, stream ID, or content type                                                                          | Declare a new generation ([Generations](/docs/projections/rebuild#generations))                               |
-| `GenerationMismatch`     | `registry.awaitOffset` named a generation other than the attached one                                                          | Wait on the attached generation                                                                               |
-| `InputNotFound`          | An input stream does not exist: it was never created, or was removed before the first checkpoint                               | Create the input ([Closed and gone inputs](/docs/projections/run#closed-and-gone-inputs))                     |
-| `HistoryUnavailable`     | An input was deleted, or its history after the checkpoint offset is missing                                                    | Declare a new generation ([Closed and gone inputs](/docs/projections/run#closed-and-gone-inputs))             |
-| `RangeUnreproducible`    | A pinned input range can no longer be read                                                                                     | Call `Projection.forget` and replay in a new generation                                                       |
-| `SupersededGeneration`   | A newer generation already wrote to the output                                                                                 | Stop the older runner                                                                                         |
-| `RetiredGeneration`      | The checkpoint holds a retirement tombstone                                                                                    | Use a newer generation                                                                                        |
-| `InvalidRecord`          | Stored checkpoint, state, route, or table data fails decoding, a pinned unit mismatches the Commit, or a key exceeds DB limits | Inspect the stored record or schema change, fix oversized keys before writing, or replay in a new generation  |
-| `InvalidSource`          | An input or trigger rejected the read request, returned an invalid offset, or failed to advance                                | Inspect the source stream or remote server, fix the source, and resume stopped triggers with `registry.retry` |
-| `DecodeFault`            | An input item, trigger message, or tails vector failed schema decoding                                                         | Widen the input schema for historical shapes, or fix the bad row and resume with `registry.retry`             |
-| `EncodeFault`            | A state value, output item, or State row failed schema encoding                                                                | Fix the handler or codec so emitted values match the schema, then call `registry.retry`                       |
-| `OutputRejected`         | An output is missing on another owner, closed, already populated, changed on pinned retry, or rejected a write                 | Create the output, stop competing writers, fix non-deterministic routing, or raise `generation`               |
-| `InvalidStreamParams`    | A routed output parameter value cannot encode into a valid stream ID                                                           | Validate the value before routing or treat the source row as bad data                                         |
-| `InvalidWakeTime`        | A `process` handler returned `Projection.wakeAt` with a negative, fractional, unsafe, or non-finite time                       | Fix the handler or the data that the time comes from, then call `registry.retry`                              |
-| `UnsupportedComposition` | The Commit, storage owner, or host cannot support the operation                                                                | Check [`Commit.transaction`](/docs/projections/commits#transaction) and [Several backends](#several-backends) |
+| Reason                   | Cause                                                                                                                      | What to do                                                                                                    |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `StreamBusy`             | An output stream is temporarily busy                                                                                       | Retry later                                                                                                   |
+| `StorageFault`           | Storage or SQL query failed                                                                                                | Retry when `isRetryable` is `true` (SQL failures preserve the driver's retry flag)                            |
+| `TransportFault`         | Remote HTTP or RPC transport failed                                                                                        | Retry when `isRetryable` is `true`                                                                            |
+| `TokenConflict`          | Another writer saved the checkpoint first                                                                                  | Stop the competing writer ([One writer](#one-writer))                                                         |
+| `IdentityMismatch`       | An input changed its name, stream ID, or content type                                                                      | Declare a new generation ([Generations](/docs/projections/rebuild#generations))                               |
+| `GenerationMismatch`     | `registry.awaitOffset` named a generation other than the attached one                                                      | Wait on the attached generation                                                                               |
+| `InputNotFound`          | An input stream does not exist: it was never created, or was removed before the first checkpoint                           | Create the input ([Closed and gone inputs](/docs/projections/run#closed-and-gone-inputs))                     |
+| `HistoryUnavailable`     | An input was deleted, or its history after the checkpoint offset is missing                                                | Declare a new generation ([Closed and gone inputs](/docs/projections/run#closed-and-gone-inputs))             |
+| `RangeUnreproducible`    | A pinned input range can no longer be read                                                                                 | Call `Projection.forget` and replay in a new generation                                                       |
+| `SupersededGeneration`   | A newer generation already wrote to the output                                                                             | Stop the older runner                                                                                         |
+| `RetiredGeneration`      | The checkpoint holds a retirement tombstone                                                                                | Use a newer generation                                                                                        |
+| `InvalidRecord`          | Stored checkpoint, state, route, or table data fails decoding, a pinned unit cannot be resumed, or a key exceeds DB limits | Inspect the stored record or schema change, fix oversized keys before writing, or replay in a new generation  |
+| `InvalidSource`          | An input or trigger rejected the read request, returned an invalid offset, or failed to advance                            | Inspect the source stream or remote server, fix the source, and resume stopped triggers with `registry.retry` |
+| `DecodeFault`            | An input item, trigger message, or tails vector failed schema decoding                                                     | Widen the input schema for historical shapes, or fix the bad row and resume with `registry.retry`             |
+| `EncodeFault`            | A state value, output item, or State row failed schema encoding                                                            | Fix the handler or codec so emitted values match the schema, then call `registry.retry`                       |
+| `OutputRejected`         | An output is missing on another owner, closed, already populated, changed on pinned retry, or rejected a write             | Create the output, stop competing writers, fix non-deterministic routing, or raise `generation`               |
+| `InvalidStreamParams`    | A routed output parameter value cannot encode into a valid stream ID                                                       | Validate the value before routing or treat the source row as bad data                                         |
+| `InvalidWakeTime`        | A `process` handler returned `Projection.wakeAt` with a negative, fractional, unsafe, or non-finite time                   | Fix the handler or the data that the time comes from, then call `registry.retry`                              |
+| `UnsupportedComposition` | The write path, storage owner, or host cannot support the operation                                                        | Check [Transaction](/docs/projections/commits#transaction) and [Several backends](#several-backends)          |
 
 Invalid options (`limit`, `repairIntervalMs`) and undeclared output route names are defects that die with `RangeError`, not `ProjectionFault`.
 
@@ -167,6 +166,6 @@ Explicit `version` fields on declarations now throw `RangeError` at declaration 
 ## Next steps
 
 - [Rebuild a projection](/docs/projections/rebuild): Upgrade handlers with generations, run side-by-side cutovers, and retire old generations.
-- [Commits](/docs/projections/commits): Review how each Commit loads, pins, and saves checkpoints.
+- [Guarantees and transactions](/docs/projections/commits): Review how each write path loads, pins, and saves checkpoints.
 - [Observe and control attached runners](/docs/projections/registry): Inspect failed bindings and trigger retries with `Projection.Registry`.
 - [Projection faults reference](/docs/reference/projection/faults): Browse exact error schemas and `ProjectionRetry` defaults.

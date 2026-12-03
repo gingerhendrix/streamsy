@@ -7,7 +7,6 @@ import { Streamsy, StorageFault } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import {
   CheckpointStore,
-  Commit,
   Projection,
   InvalidWakeTime,
   ProjectionFault,
@@ -64,7 +63,6 @@ layer(Protocol.bind(memory, Streamsy.group(Input)).pipe(Layer.provideMerge(memor
 
         const timer = Projection.process({
           ...definition,
-          commit: Commit.atLeastOnce,
           process: (batch, unit) =>
             Effect.sync(() => {
               seen.push({ unit, items: batch.input.items, offsets: batch.input.offsets });
@@ -112,7 +110,6 @@ layer(Protocol.bind(memory, Streamsy.group(Input)).pipe(Layer.provideMerge(memor
 
       const timer = Projection.process({
         ...definition,
-        commit: Commit.atLeastOnce,
         process: (batch, unit) =>
           Effect.sync(() => {
             seen.push({ due: unit.due, items: batch.input.items });
@@ -155,7 +152,6 @@ layer(Protocol.bind(memory, Streamsy.group(Input)).pipe(Layer.provideMerge(memor
 
       const timer = Projection.process({
         ...definition,
-        commit: Commit.atLeastOnce,
         process: (_batch, unit) =>
           Effect.gen(function* () {
             if (Option.isNone(unit.due)) return Projection.wakeAt(100);
@@ -196,7 +192,6 @@ layer(Protocol.bind(memory, Streamsy.group(Input)).pipe(Layer.provideMerge(memor
 
         const timer = Projection.process({
           ...definition,
-          commit: Commit.atLeastOnce,
           process: (_batch, unit) =>
             Effect.succeed(Projection.wakeAt(Option.getOrElse(unit.due, () => 0))),
         }).singleton;
@@ -222,7 +217,6 @@ layer(Protocol.bind(memory, Streamsy.group(Input)).pipe(Layer.provideMerge(memor
 
       const timer = Projection.process({
         ...definition,
-        commit: Commit.atLeastOnce,
         process: (batch) =>
           Effect.gen(function* () {
             seen.push(batch.input.items);
@@ -249,7 +243,6 @@ layer(Protocol.bind(memory, Streamsy.group(Input)).pipe(Layer.provideMerge(memor
 
       const timer = Projection.process({
         ...definition,
-        commit: Commit.atLeastOnce,
         process: (_batch, unit) =>
           Effect.sync(() => {
             seen.push(unit);
@@ -279,7 +272,6 @@ layer(Protocol.bind(memory, Streamsy.group(Input)).pipe(Layer.provideMerge(memor
 
       const timer = Projection.process({
         ...definition,
-        commit: Commit.atLeastOnce,
         process: () => Effect.succeed(42),
       }).singleton;
 
@@ -297,7 +289,6 @@ layer(Protocol.bind(memory, Streamsy.group(Input)).pipe(Layer.provideMerge(memor
       const timer = Projection.process({
         ...definition,
         id: "invalid-wake",
-        commit: Commit.atLeastOnce,
         process: () => Effect.sync(() => Projection.wakeAt(time)),
       }).singleton;
 
@@ -332,7 +323,7 @@ layer(Protocol.bind(sqlite, Streamsy.group(Input, Accepted)).pipe(Layer.provideM
 
         const timer = Projection.process({
           ...definition,
-          commit: Commit.transaction,
+          transaction: true,
           process: (_batch, unit) =>
             Effect.gen(function* () {
               if (Option.isNone(unit.due)) return Projection.wakeAt(100);
@@ -383,7 +374,7 @@ layer(Protocol.bind(sqlite, Streamsy.group(Input, Accepted)).pipe(Layer.provideM
         const timer = Projection.process({
           ...definition,
           id: "invalid-wake-transaction",
-          commit: Commit.transaction,
+          transaction: true,
           frontier: Accepted,
           process: () =>
             Effect.gen(function* () {
@@ -421,7 +412,7 @@ layer(Protocol.bind(sqlite, Streamsy.group(Input, Accepted)).pipe(Layer.provideM
 
           const timer = Projection.process({
             ...definition,
-            commit: Commit.transaction,
+            transaction: true,
             frontier: Accepted,
             process: (_batch, unit) =>
               Effect.succeed(Projection.wakeAt(Option.isNone(unit.due) ? 100 : 200)),

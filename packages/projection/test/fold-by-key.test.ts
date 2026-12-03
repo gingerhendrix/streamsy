@@ -7,7 +7,6 @@ import { DurableState, StorageFault, Streamsy, StorageOwner } from "@streamsy/co
 import { Protocol } from "@streamsy/core/protocol";
 import {
   CheckpointStore,
-  Commit,
   FoldByKey,
   FoldByKeyError,
   Projection,
@@ -41,7 +40,7 @@ const keyedFoldWithVersion = (version: number | undefined) => {
     params: { workspace: Schema.String, source: Schema.String },
     inputs: { facts: Facts },
     outputs: { state: Workspace },
-    commit: Commit.transaction,
+    transaction: true,
     process: FoldByKey.process(Table, {
       output: "state",
       collection: "sum",
@@ -119,7 +118,7 @@ layer(host())((it) => {
           params: { workspace: Schema.String, source: Schema.String },
           inputs: { facts: Facts },
           outputs: { state: Workspace },
-          commit: Commit.transaction,
+          transaction: true,
           process: FoldByKey.process(Table, {
             output: "state",
             collection: "sum",
@@ -193,7 +192,7 @@ layer(host())((it) => {
           params: { workspace: Schema.String, source: Schema.String },
           inputs: { facts: Facts },
           outputs: { state: Workspace },
-          commit: Commit.transaction,
+          transaction: true,
           process: FoldByKey.process(Table, {
             output: "state",
             collection: "sum",
@@ -234,7 +233,7 @@ layer(host())((it) => {
           params: { workspace: Schema.String, source: Schema.String },
           inputs: { facts: Facts },
           outputs: { state: Workspace },
-          commit: Commit.transaction,
+          transaction: true,
           process: FoldByKey.process(Table, {
             output: "state",
             collection: "sum",
@@ -277,7 +276,7 @@ layer(host())((it) => {
         params: { workspace: Schema.String, source: Schema.String },
         inputs: { facts: Facts },
         outputs: { state: Workspace },
-        commit: Commit.transaction,
+        transaction: true,
         process: FoldByKey.process(Table, {
           output: "state",
           collection: "sum",
@@ -297,7 +296,7 @@ layer(host())((it) => {
         params: { workspace: Schema.String, source: Schema.String },
         inputs: { facts: Facts },
         outputs: { state: Workspace },
-        commit: Commit.transaction,
+        transaction: true,
         process: FoldByKey.process(Table, {
           output: "state",
           collection: "sum",
@@ -321,7 +320,7 @@ layer(host())((it) => {
         params: { workspace: Schema.String, source: Schema.String },
         inputs: { facts: Facts },
         outputs: { state: Workspace },
-        commit: Commit.transaction,
+        transaction: true,
         process: FoldByKey.process(Table, {
           output: "state",
           collection: "sum",
@@ -368,7 +367,7 @@ layer(host())((it) => {
           params: { workspace: Schema.String, source: Schema.String },
           inputs: { facts: Facts },
           outputs: { state: Workspace },
-          commit: Commit.transaction,
+          transaction: true,
           process: FoldByKey.process(Table, {
             output: "state",
             collection: "status",
@@ -453,7 +452,7 @@ for (const step of [
             params: { workspace: Schema.String, source: Schema.String },
             inputs: { facts: Facts },
             outputs: { state: Workspace },
-            commit: Commit.transaction,
+            transaction: true,
             process: FoldByKey.process(Table, {
               output: "state",
               collection: "sum",
@@ -634,7 +633,7 @@ for (const durable of [true, false]) {
             params: { workspace: Schema.String, source: Schema.String },
             inputs: { facts: Facts },
             outputs: { state: Workspace },
-            commit: Commit.transaction,
+            transaction: true,
             process: FoldByKey.process(Table, {
               output: "state",
               collection: "sum",

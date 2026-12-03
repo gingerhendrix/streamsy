@@ -3,7 +3,7 @@ import { Array, Clock, Cron, Effect, Layer, Option, Schedule } from "effect";
 import { SqlClient } from "effect/sql";
 import { DurableState, Streamsy } from "@streamsy/core";
 import { Protocol, Streams } from "@streamsy/core/protocol";
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 import { TimerFrontier, Fired, Timers } from "./streams.ts";
 import { Storage } from "./host.ts";
 
@@ -12,7 +12,7 @@ export const fire = Projection.process({
   inputs: { timers: Timers },
   outputs: { fired: Fired },
   frontier: TimerFrontier,
-  commit: Commit.transaction,
+  transaction: true,
   process: (batch, unit, { outputs }) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;

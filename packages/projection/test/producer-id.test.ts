@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { MAX_PRODUCER_ID_LENGTH } from "@streamsy/core/internal";
-import { producerId } from "../src/commit/producer.ts";
+import { producerId } from "../src/write/producer.ts";
 
 // oxlint-disable-next-line typescript/no-misused-spread -- storage counts code points
 const length = (value: string) => [...value].length;

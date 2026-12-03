@@ -4,13 +4,7 @@ import { Array, Cause, Effect, Exit, Layer, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { DurableState, Streamsy } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
-import {
-  CheckpointStore,
-  Commit,
-  Projection,
-  StateTable,
-  type ProjectionKey,
-} from "@streamsy/projection";
+import { CheckpointStore, Projection, StateTable, type ProjectionKey } from "@streamsy/projection";
 import { layerSqlite } from "./support/sqlite.ts";
 import {
   Injected,
@@ -295,7 +289,7 @@ layer(host())((it) => {
             params: { workspace: Schema.String },
             inputs: { ops: Ops },
             outputs: { notes: Projection.perGeneration(Generated, "rev") },
-            commit: Commit.transaction,
+            transaction: true,
             state: { schema: Schema.Null, initial: null },
             mapAccumBatch: (state, batch, unit) =>
               Effect.gen(function* () {
@@ -337,7 +331,7 @@ layer(host())((it) => {
       }),
   );
 
-  it.effect("under Commit.producer the unit fails with unsupported-composition", () =>
+  it.effect("without a transaction the unit fails with unsupported-composition", () =>
     Effect.gen(function* () {
       const workspace = "producer";
       yield* append(workspace, [set("t1", "a", 1)]);
@@ -347,7 +341,6 @@ layer(host())((it) => {
         params: { workspace: Schema.String },
         inputs: { ops: Ops },
         outputs: { notes: Notes },
-        commit: Commit.producer,
         frontier: true,
         state: { schema: Schema.Null, initial: null },
         mapAccumBatch: (state, _batch, unit) =>

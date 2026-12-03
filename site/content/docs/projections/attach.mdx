@@ -13,14 +13,13 @@ When the Layer builds, `Projection.attach` subscribes to `StorageOwner.committed
 // @filename: streams.ts
 export * from "./shop-streams.ts";
 // @filename: order-totals.ts
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 import { Orders, OrderTotals } from "./streams.ts";
 
 export const orderTotals = Projection.emit({
   id: "order-totals",
   inputs: { input: Orders },
   outputs: { totals: OrderTotals },
-  commit: Commit.producer,
   emit: ({ item }) => ({ totals: [{ orderId: item.orderId, total: item.amount }] }),
 });
 // @filename: index.ts
@@ -83,7 +82,7 @@ Pass `triggers: [FolderFrontier]` when a projection's inputs live on another sto
 ```ts
 import { Schema } from "effect";
 import { Streamsy } from "@streamsy/core";
-import { Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
+import { Projection, ProjectionWakeup } from "@streamsy/projection";
 
 class Files extends Streamsy.json<Files>()("TriggerDemo/Files", "folders/:folderId/files", {
   params: { folderId: Schema.String },
@@ -99,7 +98,6 @@ const index = Projection.fold({
   id: "trigger-demo-index",
   params: { folderId: Schema.String },
   inputs: { files: Files },
-  commit: Commit.checkpoint,
   state: { schema: Schema.Number, initial: 0 },
   fold: (count) => count + 1,
 });

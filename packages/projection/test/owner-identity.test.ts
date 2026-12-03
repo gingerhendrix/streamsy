@@ -1,7 +1,7 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each binding runs with the context of its own SQLite host. */
 import { it } from "@effect/vitest";
 import { StorageFault, StorageOwner } from "@streamsy/core";
-import { CheckpointStore, Commit, Projection, ProjectionFault } from "@streamsy/projection";
+import { CheckpointStore, Projection, ProjectionFault } from "@streamsy/projection";
 import { Context, Effect, Exit, Layer, Match, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { expect } from "vitest";
@@ -56,14 +56,13 @@ for (const operation of ["run", "retire", "forget"] as const) {
       const foreign = Projection.process({
         ...declaration,
         id: "foreign-owner",
-        commit:
+        transaction: true,
+        cleanup: () =>
           operation === "run"
-            ? Commit.transaction
-            : Commit.transactionWithCleanup(() =>
-                SqlClient.SqlClient.use((sql) => sql`INSERT INTO app_rows VALUES (2)`).pipe(
-                  Effect.orDie,
-                  Effect.andThen(() => (failCleanup ? Effect.fail(cleanupFailure) : Effect.void)),
-                ),
+            ? Effect.void
+            : SqlClient.SqlClient.use((sql) => sql`INSERT INTO app_rows VALUES (2)`).pipe(
+                Effect.orDie,
+                Effect.andThen(() => (failCleanup ? Effect.fail(cleanupFailure) : Effect.void)),
               ),
         process: () =>
           operation === "run"
@@ -90,7 +89,7 @@ for (const operation of ["run", "retire", "forget"] as const) {
       const outer = Projection.process({
         ...declaration,
         id: "outer-owner",
-        commit: Commit.transaction,
+        transaction: true,
         process: () =>
           leftSql`INSERT INTO app_rows VALUES (1)`.pipe(
             Effect.andThen(foreignOperation),
@@ -146,7 +145,6 @@ it.effect(
       const projection = Projection.process({
         ...declaration,
         id: "non-transactional-owner",
-        commit: Commit.atLeastOnce,
         process: () =>
           Effect.gen(function* () {
             if (!append) return yield* Effect.fail("before append");
@@ -180,7 +178,7 @@ it.effect(
 );
 
 it.effect(
-  "Commit.transaction keeps its checkpoint on its owner, not a CheckpointStore in context",
+  "transaction: true keeps its checkpoint on its owner, not a CheckpointStore in context",
   () =>
     Effect.gen(function* () {
       const left = yield* buildHost();
@@ -192,7 +190,7 @@ it.effect(
       const projection = Projection.process({
         ...declaration,
         id: "separate-checkpoint-client",
-        commit: Commit.transaction,
+        transaction: true,
         process: () =>
           SqlClient.SqlClient.use((sql) =>
             sql`INSERT INTO app_rows VALUES (1)`.pipe(Effect.asVoid),

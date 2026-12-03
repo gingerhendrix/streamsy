@@ -6,7 +6,7 @@ import { expect, test } from "vitest";
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Streamsy } from "@streamsy/core";
-import { CheckpointStore, Commit, Projection } from "@streamsy/projection";
+import { CheckpointStore, Projection } from "@streamsy/projection";
 import { readSlice } from "../src/read.ts";
 import { RemoteStreams } from "@streamsy/http";
 import { Miniflare } from "miniflare";
@@ -62,7 +62,6 @@ test("ProjectionWakeup commits accepted rows which a remote writer can await", a
         const projection = Projection.process({
           id: "http-entry-offsets",
           inputs: { input },
-          commit: Commit.atLeastOnce,
           process: (batch) =>
             Effect.sync(() => {
               expect(batch.input.items).toEqual([5]);

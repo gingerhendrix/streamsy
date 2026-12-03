@@ -1,7 +1,7 @@
 import { BunStorage } from "@streamsy/storage/bun";
 import { StorageFault } from "@streamsy/core";
 import { Streams, StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
-import { CheckpointStore, Commit, Projection } from "@streamsy/projection";
+import { CheckpointStore, Projection } from "@streamsy/projection";
 import { expect, layer } from "@effect/vitest";
 import { Array, Deferred, Effect, Fiber, Layer, Option, Schema, Stream } from "effect";
 import * as Families from "./support/families.ts";
@@ -64,7 +64,6 @@ for (const [name, host] of hosts) {
           id: "current-accum",
           inputs: { input },
           outputs: { output },
-          commit: Commit.producer,
           state: { schema: Schema.Finite, initial: 0 },
           mapAccum: (sum, { item }) => [sum + item, { output: [item] }] as const,
         }).singleton;
@@ -98,7 +97,6 @@ for (const [name, host] of hosts) {
           id: "current-batch",
           inputs: { input },
           outputs: { output },
-          commit: Commit.producer,
           state: { schema: Schema.Finite, initial: 0 },
           mapAccumBatch: (sum, slices) =>
             [sum + Array.reduce(slices.input.items, 0, (a, b) => a + b), { output: [99] }] as const,

@@ -75,9 +75,9 @@ has a summary with zero counts, because `Projection.read` returns the initial va
 The raw protocol routes are open in this local demo; there is no authentication.
 
 The application owns `issues`, `issue_labels`, `projects`, `users`, `labels`,
-`issue_changes`, and `notification_drafts`. `issueRows` uses `Projection.process` with `Commit.transaction` to write
+`issue_changes`, and `notification_drafts`. `issueRows` uses `Projection.process` with `transaction: true` to write
 those tables and its checkpoint through the same SQL transaction. The separate
-`tracker` uses `Projection.mapAccumBatch` with `Commit.producer`: `Board` and
+`tracker` uses `Projection.mapAccumBatch` without a transaction: `Board` and
 `LabelCounts` are `Streamsy.state` routes, `Transitions` is a `Streamsy.json` route,
 and the workspace value is the declared `state:`. Each stream has its own workspace-specific identity and sequence.
 Projection checkpoints, with offsets and the persisted value, sit in the storage

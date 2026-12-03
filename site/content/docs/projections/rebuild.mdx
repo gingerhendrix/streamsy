@@ -12,7 +12,7 @@ Choose an **in-place rebuild** if readers can tolerate a partial stream during r
 Every declaration defaults to `generation: 1`. Raising `generation` selects a new checkpoint key starting from zero offsets so the runner replays every input from the beginning.
 
 - **Generation-addressed outputs:** Wrap each derived output and `frontier` stream with [`Projection.perGeneration(route, param)`](/docs/projections/outputs#generation-addressed-outputs) so each generation writes to empty, isolated stream addresses. Raise `generation` in the same deploy that adds the wrapper or changes output addresses, because checkpoints track input identities rather than output addresses.
-- **Unwrapped outputs:** An unwrapped output keeps the same address when `generation` increases. Both `Commit.producer` and `Commit.transaction` append the replay after existing items. For `Commit.producer`, the higher `generation` raises the producer epoch so older runners fail with `SupersededGeneration`. For `Commit.transaction`, stop old runners and move or delete unwrapped streams before starting replay.
+- **Unwrapped outputs:** An unwrapped output keeps the same address when `generation` increases. Both the default producer path and `transaction: true` append the replay after existing items. Without `transaction: true`, the higher `generation` raises the producer epoch so older runners fail with `SupersededGeneration`. With `transaction: true`, stop old runners and move or delete unwrapped streams before starting replay.
 
 ## Prepare the inputs and outputs
 
@@ -26,7 +26,7 @@ The examples below rebuild a `totals` projection whose new handler clamps negati
 // @filename: totals.ts
 import { Schema } from "effect";
 import { Streamsy } from "@streamsy/core";
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 
 export class Events extends Streamsy.json<Events>()("Rebuild/Events", "events/:user", {
   params: { user: Schema.String },
@@ -46,7 +46,6 @@ const totals = (id: string, generation: number, amount: (item: number) => number
     inputs: { events: Events },
     outputs: { totals: Projection.perGeneration(Totals, "rev") },
     state: { schema: Schema.Finite, initial: 0 },
-    commit: Commit.producer,
     mapAccum: (sum, { item }) => {
       const next = sum + amount(item);
       return [next, { totals: [next] }] as const;
@@ -137,7 +136,7 @@ Verify that output streams exist before directing readers to them, because an em
 
 ## Choose the binding inventory
 
-On startup, `Projection.attach` and `ProjectionWakeup.attach` list live checkpoints for the projection `id` through the Commit's [`list`](/docs/reference/projection/commit#commitcommit) hook (or use `Projection.bindings(declaration, { generation })` to list a single generation). Any binding with a live checkpoint at an older generation and none at the declared generation (plus `{}` for singleton projections) is queued for replay, and its fixed wrapped outputs are provisioned before queuing (routed outputs open on demand).
+On startup, `Projection.attach` and `ProjectionWakeup.attach` list live checkpoints for the projection `id` through the binding's checkpoint store (`StorageOwner` with `transaction: true`, or [`CheckpointStoreApi.list`](/docs/reference/projection/checkpoint-store#checkpointstoreapi) otherwise; or use `Projection.bindings(declaration, { generation })` to list a single generation). Any binding with a live checkpoint at an older generation and none at the declared generation (plus `{}` for singleton projections) is queued for replay, and its fixed wrapped outputs are provisioned before queuing (routed outputs open on demand).
 
 - **When to pass explicit `bindings`:** Checkpoint inventory omits bindings that never committed a unit, or were forgotten, ended, or retired. Supply a `bindings` Effect returning decoded params (for example `Effect.succeed([{ user: "u1" }])`) when those bindings matter, when running a side-by-side cutover under a new `id`, or when using a storage adapter without listing support.
 - **Missing inputs and decode errors:** Startup skips bindings whose fixed-output input head fails with `InputNotFound` or `HistoryUnavailable` (such as a missing or deleted source). If a checkpoint record fails to decode, or `bindings` fails, attach logs the error and skips startup replay while live commits and triggers continue running normally.
@@ -163,7 +162,7 @@ export const closeOldTotals = (users: ReadonlyArray<{ readonly user: string }>) 
 
 - **Tombstones and stream modes:** `retire` writes a checkpoint tombstone (even if the checkpoint is missing or undecodable), causing any future run of that generation to fail at `load` with `RetiredGeneration`. Pass `streams: "close"` to close exclusive wrapped outputs cleanly so open browser tabs can reach the end and prompt to reload, or `streams: "remove"` (the default) to delete them. Calling `retire` again is idempotent (`record: "already-retired"`) and can remove previously closed streams.
 - **Return shape:** Returns `{ record, streams }`, where `streams` lists `{ output, id, result }` (`"removed"`, `"closed"`, `"absent"`, or `"shared"`) sorted by output name and stream ID (including wrapped frontier streams under `"@streamsy/accepted"`). Shared and unwrapped streams stay intact, and removed streams with dependent forks remain reserved by storage.
-- **Routed outputs and atomicity:** Pass the declaration with the original routed output names and templates so retirement finds live and forgotten route records (renamed outputs fail with `InvalidRecord`, and stores without listing fail with `UnsupportedComposition`). With `Commit.transaction`, the tombstone and cleanup commit atomically. With `Commit.producer`, the tombstone commits first, so retry `retire` if a cleanup step fails (or if a concurrent unpinned unit left an empty stream).
+- **Routed outputs and atomicity:** Pass the declaration with the original routed output names and templates so retirement finds live and forgotten route records (renamed outputs fail with `InvalidRecord`, and stores without listing fail with `UnsupportedComposition`). With `transaction: true`, the tombstone and cleanup commit atomically. Without `transaction: true`, the tombstone commits first, so retry `retire` if a cleanup step fails (or if a concurrent unpinned unit left an empty stream).
 - **Registry stops and State tables:** Because registry marks are keyed by `(id, params)`, a stale runner can stop the serving generation's mark. Stop the stale runner and call `registry.retry` on the serving binding. If a `StateTable` indexed a retired stream, clear its cached rows separately with [`StateTable.clear`](/docs/projections/state-table-operations#clear-a-retired-streams-rows).
 
 ## Next steps

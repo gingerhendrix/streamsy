@@ -18,7 +18,7 @@ import { Protocol, Streams, StreamsWriter } from "@streamsy/core/protocol";
 import { CheckpointStore, Projection, ProjectionFault } from "@streamsy/projection";
 import { layerSqlite } from "./support/sqlite.ts";
 import { memoryHost } from "./support/memory-host.ts";
-import { producerId } from "../src/commit/producer.ts";
+import { producerId } from "../src/write/producer.ts";
 
 class Files extends Streamsy.json<Files>()("FrontierProjection/Files", "folders/:folderId/files", {
   params: { folderId: Schema.String },
@@ -360,7 +360,7 @@ for (const appended of [false, true]) {
 }
 
 layer(crossOwner())((it) => {
-  it.effect("a crashed empty close unit replays once through Commit.producer", () =>
+  it.effect("a crashed empty close unit replays once through the producer path", () =>
     Effect.gen(function* () {
       const files = yield* Files;
       yield* files.at(folder).create();

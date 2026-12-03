@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { DurableState, Streamsy } from "@streamsy/core";
-import { Commit, Projection, type Emits } from "@streamsy/projection";
+import { Projection, type Emits } from "@streamsy/projection";
 
 class Numbers extends Streamsy.json<Numbers>()("routes/Numbers", "numbers/:id", {
   params: { id: Schema.String },
@@ -82,7 +82,6 @@ export const fixed = Projection.emit({
   id: "fixed",
   inputs: {},
   outputs: { board: Board.at({ id: "a" }) },
-  commit: Commit.producer,
   emit: () => ({ board: [DurableState.upsert("card", { id: "a", title: "A" })] }),
 });
 
@@ -91,7 +90,6 @@ Projection.emit({
   inputs: {},
   // @ts-expect-error route params must be present in projection params
   outputs: { board: Board },
-  commit: Commit.producer,
   emit: () => ({}),
 });
 
@@ -101,7 +99,6 @@ Projection.emit({
   inputs: {},
   // @ts-expect-error decoded route params must match projection params
   outputs: { board: Board },
-  commit: Commit.producer,
   emit: () => ({}),
 });
 

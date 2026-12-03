@@ -5,7 +5,7 @@ import { TestClock } from "effect/testing";
 import { Streamsy } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import { StreamBusy } from "../../core/src/protocol/errors.ts";
-import { Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
+import { Projection, ProjectionWakeup } from "@streamsy/projection";
 import { AlarmSlot } from "../../cloudflare/src/alarm.ts";
 import { makeWakeups } from "../../cloudflare/src/object-runtime.ts";
 import { memoryHost } from "./support/memory-host.ts";
@@ -44,7 +44,6 @@ layer(host)((it) => {
             id: `busy-${alarm}-${durable}`,
             inputs: { input: Input },
             outputs: { output: Output },
-            commit: Commit.producer,
             emit: ({ item }) => ({ output: [item] }),
           });
 

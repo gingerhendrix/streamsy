@@ -7,8 +7,8 @@ Real applications rarely need just one view of their events. An issue tracker of
 
 Bugsy is a headless issue-tracker server built on five workspace input streams and **two independent projections** running side by side:
 
-- **`issueRows` (`Projection.process` + `Commit.transaction`)** writes relational SQL tables (`issues`, `issue_labels`, `issue_changes`, `notification_drafts`, and catalog tables) atomically in the same transaction as its checkpoint.
-- **`tracker` (`Projection.mapAccumBatch` + `Commit.producer`)** folds the same five inputs into private workspace state and emits three read-only output streams (`Board`, `LabelCounts`, and `Transitions`) plus an ETag-cached summary route.
+- **`issueRows` (`Projection.process` with `transaction: true`)** writes relational SQL tables (`issues`, `issue_labels`, `issue_changes`, `notification_drafts`, and catalog tables) atomically in the same transaction as its checkpoint.
+- **`tracker` (`Projection.mapAccumBatch`)** folds the same five inputs into private workspace state and emits three read-only output streams (`Board`, `LabelCounts`, and `Transitions`) with pinned producer positions, plus an ETag-cached summary route.
 
 Commands are validated optimistically with [`Projection.decide`](/docs/projections/state#read-decide-append) over a lightweight in-memory fold (`commandView`). Storage runs on Bun SQLite by default and also supports Postgres and MySQL via `@streamsy/storage`.
 
@@ -46,14 +46,14 @@ Every workspace (`:workspaceId`) owns five input streams, three derived output s
 
 ### Streams and projections
 
-| Piece                         | Kind                                           | Role                                                                                          |
-| ----------------------------- | ---------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `Events`                      | `Streamsy.json` input                          | Canonical issue facts (`IssueCreated`, `IssueStatusChanged`, `IssueAssigned`).                |
-| `LabelEvents`                 | `Streamsy.json` input                          | Issue label attach/detach facts.                                                              |
-| `Projects`, `Users`, `Labels` | `Streamsy.state` inputs                        | Workspace catalog tables stored as Durable State streams.                                     |
-| `commandView`                 | `Projection.fold` (on demand)                  | Validates commands and assigns `nextSequence` inside `Projection.decide`.                     |
-| `issueRows`                   | `Projection.process` (`Commit.transaction`)    | Writes the relational SQL tables in the checkpoint transaction.                               |
-| `tracker`                     | `Projection.mapAccumBatch` (`Commit.producer`) | Emits `Board`, `LabelCounts` (`Streamsy.state`), and `Transitions` (`Streamsy.json`) outputs. |
+| Piece                         | Kind                                       | Role                                                                                          |
+| ----------------------------- | ------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| `Events`                      | `Streamsy.json` input                      | Canonical issue facts (`IssueCreated`, `IssueStatusChanged`, `IssueAssigned`).                |
+| `LabelEvents`                 | `Streamsy.json` input                      | Issue label attach/detach facts.                                                              |
+| `Projects`, `Users`, `Labels` | `Streamsy.state` inputs                    | Workspace catalog tables stored as Durable State streams.                                     |
+| `commandView`                 | `Projection.fold` (on demand)              | Validates commands and assigns `nextSequence` inside `Projection.decide`.                     |
+| `issueRows`                   | `Projection.process` (`transaction: true`) | Writes the relational SQL tables in the checkpoint transaction.                               |
+| `tracker`                     | `Projection.mapAccumBatch` (producer path) | Emits `Board`, `LabelCounts` (`Streamsy.state`), and `Transitions` (`Streamsy.json`) outputs. |
 
 The two background projections are **completely decoupled**: `tracker` computes board cards, label counts, and transitions purely from the five input streams and its own checkpoint state—it never queries `issueRows`'s SQL tables.
 
@@ -168,11 +168,11 @@ export const transact = (workspaceId: string, command: CommandRequest) =>
 
 ### Transactional SQL tables (`issueRows`)
 
-`issueRows` consumes all five inputs with `Projection.process`, `Commit.transaction`, and `Projection.each`. Switching on `entry.input` dispatches each item to its SQL helper on the transaction's `SqlClient`, committing `issues`, `issue_labels`, `issue_changes`, `notification_drafts`, catalog tables, and input offsets together:
+`issueRows` consumes all five inputs with `Projection.process`, `transaction: true`, and `Projection.each`. Switching on `entry.input` dispatches each item to its SQL helper on the transaction's `SqlClient`, committing `issues`, `issue_labels`, `issue_changes`, `notification_drafts`, catalog tables, and input offsets together:
 
 ```ts title="server/projection.ts"
 export const issueRows = Projection.process({
-  commit: Commit.transaction,
+  transaction: true,
   id: "issue-rows",
   params: { workspaceId: Identifier },
   inputs: {
@@ -197,15 +197,14 @@ export const issueRows = Projection.process({
 });
 ```
 
-Because the SQL helpers use `sql.onDialectOrElse`, the same projection runs unchanged on SQLite, Postgres, and MySQL. See [Commits](/docs/projections/commits#transaction) and [Commit with your own tables](/docs/storage/sqlite#commit-with-your-own-tables).
+Because the SQL helpers use `sql.onDialectOrElse`, the same projection runs unchanged on SQLite, Postgres, and MySQL. See [Guarantees and transactions](/docs/projections/commits#transaction) and [Commit with your own tables](/docs/storage/sqlite#commit-with-your-own-tables).
 
 ### Derived output streams (`tracker`)
 
-`tracker` uses [`Projection.mapAccumBatch`](/docs/projections/outputs#mapaccumbatch) with `Commit.producer` over the same five inputs. Keeping `WorkspaceState` in checkpoint state lets each batch join issues with project/user names and label memberships, then emit `DurableState.upsert` / `DurableState.remove` only for board cards and label counts that actually changed:
+`tracker` uses [`Projection.mapAccumBatch`](/docs/projections/outputs#mapaccumbatch) (default pinned producer positions) over the same five inputs. Keeping `WorkspaceState` in checkpoint state lets each batch join issues with project/user names and label memberships, then emit `DurableState.upsert` / `DurableState.remove` only for board cards and label counts that actually changed:
 
 ```ts title="server/outputs.ts"
 export const tracker = Projection.mapAccumBatch({
-  commit: Commit.producer,
   id: "bugsy",
   params: { workspaceId: Identifier },
   inputs: routes,

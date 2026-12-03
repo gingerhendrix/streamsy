@@ -1,19 +1,13 @@
 import { layer } from "@effect/vitest";
 import { expect, test } from "vitest";
 import { Effect, Fiber, Option, Schema, Stream } from "effect";
-import {
-  DurableState,
-  Streamsy,
-  ZERO_OFFSET,
-  StorageFault,
-  type StorageOwner,
-} from "@streamsy/core";
+import { DurableState, Streamsy, ZERO_OFFSET, StorageFault } from "@streamsy/core";
 import {
   CheckpointStore,
-  Commit,
   Projection,
   ProjectionFault,
   StateTable,
+  type ProjectionKey,
 } from "@streamsy/projection";
 import { bindAtGeneration } from "../src/declaration.ts";
 import { withFamilies } from "./support/families.ts";
@@ -47,21 +41,20 @@ const seed = (workspace: string) =>
     return yield* facts.at({ workspace }).append([first, second]);
   });
 
-// Widen both commits to the services of either.
-const commits: ReadonlyArray<
-  typeof Commit.producer extends Commit.Commit<infer A, never, infer Q>
-    ? Commit.Commit<A, never, Q | StorageOwner>
-    : never
-> = [Commit.transaction, Commit.producer];
+/** The checkpoint record of a binding. Both write paths keep it on the owner's records here. */
+const loadRecord = (key: ProjectionKey) => CheckpointStore.use((store) => store.load(key));
 
-for (const commit of commits) {
+// `true` lands in the storage owner's transaction, `undefined` pins producer positions.
+for (const transaction of [true, undefined] as const) {
+  const name = transaction ? "transaction" : "producer";
+
   layer(host)((it) => {
-    it.effect(`${commit.name}: JSON generations replay into separate streams`, () =>
+    it.effect(`${name}: JSON generations replay into separate streams`, () =>
       Effect.gen(function* () {
         const params = { workspace: "json" };
         yield* seed(params.workspace);
-        const draft = numbers(commit, 2);
-        const one = numbers(commit, 1).at(params);
+        const draft = numbers(transaction, 2);
+        const one = numbers(transaction, 1).at(params);
         const two = draft.at(params);
         const wire = (yield* Numbers).wire;
 
@@ -81,7 +74,7 @@ for (const commit of commits) {
       }),
     );
 
-    it.effect(`${commit.name}: a State rebuild drops a key from the new stream only`, () =>
+    it.effect(`${name}: a State rebuild drops a key from the new stream only`, () =>
       Effect.gen(function* () {
         const params = { workspace: "state" };
         yield* seed(params.workspace);
@@ -93,7 +86,7 @@ for (const commit of commits) {
             id: "g1-state",
             generation,
             outputs: { rows: Projection.perGeneration(Rows, "rev") },
-            commit,
+            transaction,
             emit: ({ item }) => ({
               rows:
                 generation === 2 && item.id === "a"
@@ -123,14 +116,14 @@ for (const commit of commits) {
       }),
     );
 
-    it.effect(`${commit.name}: frontier stream rows and waits are generation-specific`, () =>
+    it.effect(`${name}: frontier stream rows and waits are generation-specific`, () =>
       Effect.gen(function* () {
         const params = { workspace: "accepted" };
         const facts = yield* Facts;
         yield* facts.at(params).create();
         const firstWrite = yield* facts.at(params).append([first]);
-        const one = numbers(commit, 1).at(params);
-        const two = numbers(commit, 2).at(params);
+        const one = numbers(transaction, 1).at(params);
+        const two = numbers(transaction, 2).at(params);
         const old = { ...params, epoch: 1 };
         const next = { ...params, epoch: 2 };
         const stream = Facts.at(params).id;
@@ -159,7 +152,7 @@ for (const commit of commits) {
       }),
     );
 
-    it.effect(`${commit.name}: rejects a replay into an occupied output unless shared`, () =>
+    it.effect(`${name}: rejects a replay into an occupied output unless shared`, () =>
       Effect.gen(function* () {
         const params = { workspace: "occupied" };
         yield* seed(params.workspace);
@@ -169,14 +162,14 @@ for (const commit of commits) {
             ...declaration,
             id,
             outputs: { numbers: Projection.perGeneration(Numbers, "rev", { shared }) },
-            commit,
+            transaction,
             emit: ({ item }) => ({ numbers: [item.n] }),
           }).at(params);
 
         const bound = build("g1-occupied");
         const address = { ...params, rev: 1 };
         const target = yield* Numbers;
-        const phase = commit === Commit.transaction ? "process" : "pin";
+        const phase = transaction === true ? "process" : "pin";
 
         yield* target.at(address).create();
         yield* Projection.run(bound);
@@ -186,20 +179,20 @@ for (const commit of commits) {
           reason: { _tag: "OutputRejected" },
           isRetryable: false,
         });
-        expect((yield* commit.load(bound)).record).toEqual(Option.none());
+        expect((yield* loadRecord(bound)).record).toEqual(Option.none());
         expect((yield* target.at(address).collect()).items).toEqual([3, 5]);
         yield* Projection.run(build("g1-shared", true));
         expect((yield* target.at(address).collect()).items).toEqual([3, 5, 3, 5]);
       }),
     );
 
-    it.effect(`${commit.name}: replay after a gone input needs a new generation`, () =>
+    it.effect(`${name}: replay after a gone input needs a new generation`, () =>
       Effect.gen(function* () {
         const params = { workspace: "recreated" };
         const facts = yield* Facts;
         const target = yield* Numbers;
         const wake = yield* Accepted;
-        const bound = numbers(commit, 1).at(params);
+        const bound = numbers(transaction, 1).at(params);
         const oldOutput = { ...params, rev: 1 };
         const oldAccepted = { ...params, epoch: 1 };
 
@@ -210,7 +203,7 @@ for (const commit of commits) {
         const acceptedBefore = (yield* wake.at(oldAccepted).collect()).items;
         expect(acceptedBefore).toHaveLength(1);
         expect((yield* target.at(oldOutput).collect()).items).toEqual([3]);
-        expect(Option.isSome((yield* commit.load(bound)).record)).toBe(true);
+        expect(Option.isSome((yield* loadRecord(bound)).record)).toBe(true);
 
         yield* facts.at(params).remove();
         expect(yield* Projection.run(bound)).toMatchObject({
@@ -218,19 +211,19 @@ for (const commit of commits) {
           units: 1,
           items: 0,
         });
-        expect((yield* commit.load(bound)).record).toEqual(Option.none());
+        expect((yield* loadRecord(bound)).record).toEqual(Option.none());
 
         yield* facts.at(params).create();
         const appended = yield* facts.at(params).append([second]);
 
         expect(yield* Projection.run(bound).pipe(Effect.flip)).toMatchObject({
-          phase: commit === Commit.transaction ? "process" : "pin",
+          phase: transaction === true ? "process" : "pin",
           reason: { _tag: "OutputRejected" },
           isRetryable: false,
         });
-        expect((yield* commit.load(bound)).record).toEqual(Option.none());
+        expect((yield* loadRecord(bound)).record).toEqual(Option.none());
 
-        expect((yield* Projection.run(numbers(commit, 2).at(params))).items).toBe(1);
+        expect((yield* Projection.run(numbers(transaction, 2).at(params))).items).toBe(1);
         expect((yield* target.at({ ...params, rev: 2 }).collect()).items).toEqual([5]);
         expect((yield* wake.at({ ...params, epoch: 2 }).collect()).items).toMatchObject([
           { value: { stream: Facts.at(params).id, offset: appended.offset } },
@@ -240,7 +233,7 @@ for (const commit of commits) {
       }),
     );
 
-    it.effect(`${commit.name}: empty input and first unit without output items`, () =>
+    it.effect(`${name}: empty input and first unit without output items`, () =>
       Effect.gen(function* () {
         const params = { workspace: "empty" };
         const facts = yield* Facts;
@@ -252,7 +245,7 @@ for (const commit of commits) {
           id: "g1-empty",
           outputs: { numbers: output, legacy: Numbers.at({ ...params, rev: 9 }) },
           frontier: accepted,
-          commit,
+          transaction,
           emit: () => ({}),
         }).at(params);
 
@@ -260,7 +253,7 @@ for (const commit of commits) {
         const frontierParams = { ...params, epoch: 1 };
         yield* facts.at(params).create();
         expect((yield* Projection.run(bound)).units).toBe(0);
-        expect((yield* commit.load(bound)).record).toEqual(Option.none());
+        expect((yield* loadRecord(bound)).record).toEqual(Option.none());
         expect(yield* target.at(address).head().pipe(Effect.flip)).toMatchObject({
           _tag: "StreamNotFound",
         });
@@ -271,7 +264,7 @@ for (const commit of commits) {
         yield* facts.at(params).append([first]);
         yield* Projection.run(bound);
 
-        if (commit === Commit.producer)
+        if (transaction === undefined)
           expect(yield* target.at(address).head().pipe(Effect.flip)).toMatchObject({
             _tag: "StreamNotFound",
           });
@@ -292,17 +285,17 @@ for (const commit of commits) {
       }),
     );
 
-    it.effect(`${commit.name}: explicitly provision an empty binding`, () =>
+    it.effect(`${name}: explicitly provision an empty binding`, () =>
       Effect.gen(function* () {
         const params = { workspace: "provisioned" };
-        const bound = numbers(commit, 2).at(params);
+        const bound = numbers(transaction, 2).at(params);
         yield* Projection.createOutputs(bound);
         yield* Projection.createOutputs(bound);
         expect((yield* (yield* Numbers).at({ ...params, rev: 2 }).head()).offset).toBe(ZERO_OFFSET);
         expect((yield* (yield* Accepted).at({ ...params, epoch: 2 }).head()).offset).toBe(
           ZERO_OFFSET,
         );
-        expect((yield* commit.load(bound)).record).toEqual(Option.none());
+        expect((yield* loadRecord(bound)).record).toEqual(Option.none());
 
         yield* seed(params.workspace);
         yield* Projection.run(bound);
@@ -356,8 +349,7 @@ layer(host)((it) => {
     Effect.gen(function* () {
       const params = { workspace: "rollback" };
       yield* seed(params.workspace);
-      const transaction = Commit.transaction;
-      const bound = numbers(transaction, 2, true).at(params);
+      const bound = numbers(true, 2, true).at(params);
       const address = { ...params, rev: 2 };
       const frontierParams = { ...params, epoch: 2 };
       const target = yield* Numbers;
@@ -368,7 +360,7 @@ layer(host)((it) => {
         ...declaration,
         id: bound.id,
         generation: bound.generation,
-        commit: transaction,
+        transaction: true,
         outputs: { numbers: output },
         frontier: accepted,
         process: () =>
@@ -389,8 +381,8 @@ layer(host)((it) => {
       expect(yield* wake.at(frontierParams).head().pipe(Effect.flip)).toMatchObject({
         _tag: "StreamNotFound",
       });
-      expect((yield* transaction.load(bound)).record).toEqual(Option.none());
-      yield* Projection.run(numbers(transaction, 2).at(params));
+      expect((yield* loadRecord(bound)).record).toEqual(Option.none());
+      yield* Projection.run(numbers(true, 2).at(params));
       expect((yield* target.at(address).collect()).items).toEqual([3, 5]);
     }),
   );
@@ -399,7 +391,7 @@ layer(host)((it) => {
     Effect.gen(function* () {
       const params = { workspace: "pinned" };
       yield* seed(params.workspace);
-      const bound = numbers(Commit.producer, 2).at(params);
+      const bound = numbers(undefined, 2).at(params);
       const store = yield* CheckpointStore;
       const target = yield* Numbers;
       const wake = yield* Accepted;
@@ -437,7 +429,7 @@ layer(host)((it) => {
     Effect.gen(function* () {
       const params = { workspace: "pin-failed" };
       yield* seed(params.workspace);
-      const bound = numbers(Commit.producer, 2).at(params);
+      const bound = numbers(undefined, 2).at(params);
       const store = yield* CheckpointStore;
       const target = yield* Numbers;
       const address = { ...params, rev: 2 };
@@ -474,14 +466,13 @@ layer(host)((it) => {
         ...declaration,
         id: "g1-later-output",
         outputs: { numbers: output },
-        commit: Commit.producer,
         emit: ({ item }) => ({ numbers: item.id === "a" ? [] : [item.n] }),
       }).at(params);
 
       yield* facts.at(params).create();
       yield* facts.at(params).append([first]);
       yield* Projection.run(bound);
-      expect(Option.isSome((yield* Commit.producer.load(bound)).record)).toBe(true);
+      expect(Option.isSome((yield* loadRecord(bound)).record)).toBe(true);
 
       yield* target.at(address).create();
       yield* target.at(address).append([100]);
@@ -514,7 +505,7 @@ layer(withFamilies(layerSqlite(), Facts, Legacy, Numbers))((it) => {
           generation,
           params: { ...declaration.params, generation: Schema.FiniteFromString },
           outputs: { legacy: Legacy, fixed: Numbers.at({ workspace: "static", rev: 7 }) },
-          commit: Commit.transaction,
+          transaction: true,
           emit: ({ item }) => ({ legacy: [item.n] }),
         }).at(params);
 
@@ -545,7 +536,7 @@ test("generation bindings preserve output collision checks and propagate codec f
     ...declaration,
     id: "g1-collisions",
     generation: 2,
-    commit: Commit.transaction,
+    transaction: true as const,
     emit: () => ({}),
   };
 
@@ -572,7 +563,7 @@ test("generation bindings preserve output collision checks and propagate codec f
     }).at(params),
   ).toThrow("An output may not name an input stream");
 
-  expect(() => numbers(Commit.transaction, Infinity).at(params)).toThrow(RangeError);
+  expect(() => numbers(true, Infinity).at(params)).toThrow(RangeError);
 });
 
 test("runtime callers cannot bind a parameter from two sources", () => {
@@ -580,7 +571,7 @@ test("runtime callers cannot bind a parameter from two sources", () => {
     ...declaration,
     id: "g1-overlap",
     params: { ...declaration.params, rev: Schema.FiniteFromString, epoch: Schema.FiniteFromString },
-    commit: Commit.transaction,
+    transaction: true as const,
     emit: () => ({}),
   };
 

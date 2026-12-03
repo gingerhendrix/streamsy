@@ -2,7 +2,7 @@ import { expect, layer } from "@effect/vitest";
 import { Array, Effect, Layer, Schema } from "effect";
 import { DurableState, MemoryStorage, Streamsy } from "@streamsy/core";
 import { Streams } from "@streamsy/core/protocol";
-import { CheckpointStore, Commit, Projection, StateTable } from "@streamsy/projection";
+import { CheckpointStore, Projection, StateTable } from "@streamsy/projection";
 import * as Family from "./support/families.ts";
 
 const row = { schema: Schema.Struct({ id: Schema.String }), key: "id" } as const;
@@ -54,7 +54,6 @@ layer(host)((it) => {
         id: "option-outputs",
         inputs: { input },
         outputs: { rows: Rows, progress: Progress },
-        commit: Commit.producer,
         frontier: true,
         emit: ({ item }) => ({ rows: [upsert(item)] }),
       }).singleton;
@@ -91,7 +90,6 @@ layer(host)((it) => {
           id: "option-closed",
           inputs: { a, b },
           outputs: { output },
-          commit: Commit.producer,
           frontier: true,
           emit: () => ({}),
         }).singleton;
@@ -132,7 +130,6 @@ for (const form of ["collection", "stream"] as const) {
           params: {},
           inputs: { a, b },
           outputs: { output },
-          commit: Commit.producer,
           emit: () => ({}),
         } as const;
 
@@ -173,7 +170,6 @@ layer(host)((it) => {
         id: "option-forward",
         inputs: { table: Table },
         outputs: {},
-        commit: Commit.producer,
         frontier: Progress,
         emit: () => ({}),
       }).singleton;

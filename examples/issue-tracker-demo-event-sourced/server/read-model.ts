@@ -1,6 +1,6 @@
 import { DurableState } from "@streamsy/core";
 import type { Issue } from "@streamsy/issue-tracker-demo-contract/state-schema";
-import { Commit, Projection, StateTable } from "@streamsy/projection";
+import { Projection, StateTable } from "@streamsy/projection";
 import { Array, Effect, Match, Record, Schema } from "effect";
 import { WorkspaceEvent, commentRow, issueAfter, projectRow, type IssueEvent } from "./events.ts";
 import { WorkspaceEvents, Workspaces } from "./streams.ts";
@@ -85,14 +85,14 @@ export const WorkspaceTable = StateTable.define(Workspaces);
  * The rows it reads live in SQL, not in checkpoint state, so the checkpoint
  * holds offsets and `null` however many issues there are. Each unit first
  * applies `Workspaces` from the table's head to its tail (the rows of earlier
- * units), then reads the issues that the batch names. `Commit.transaction`
+ * units), then reads the issues that the batch names. `transaction: true`
  * runs the unit in the storage owner's transaction, so the appended rows, the
  * table and the checkpoint commit together. A retry after a crash starts from
  * the last committed checkpoint and does not write a row twice.
  */
 export const readModel = Projection.mapAccumBatch({
   id: "issue-tracker-rows",
-  commit: Commit.transaction,
+  transaction: true,
   params: { workspaceId: Schema.String },
   inputs: { events: WorkspaceEvents },
   outputs: { workspace: Workspaces },

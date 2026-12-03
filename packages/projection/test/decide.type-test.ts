@@ -10,7 +10,6 @@ import {
 } from "@streamsy/core";
 import {
   CheckpointStore,
-  Commit,
   Projection,
   type ProjectionFault,
   type Snapshot,
@@ -72,7 +71,6 @@ export const wrong = [
 const stateless = Projection.process({
   id: "stateless-decide",
   inputs: { numbers: Numbers },
-  commit: Commit.atLeastOnce,
   process: () => Effect.void,
 }).singleton;
 
@@ -90,7 +88,6 @@ const accumulating = Projection.mapAccum({
   inputs: { numbers: Numbers },
   outputs: { words: Words },
   state: { schema: Schema.Finite, initial: 0 },
-  commit: Commit.producer,
   mapAccum: (sum, { item }) => [sum + item, { words: [String(item)] }] as const,
 }).singleton;
 

@@ -1,40 +1,38 @@
 ---
-title: Commits
-description: Choose how a projection commits each unit, understand what retries can repeat, and build a custom Commit.
+title: Guarantees and transactions
+description: Delivery guarantees for each projection constructor, how transactional writes work, and what a retry can repeat.
 ---
 
-Every projection declaration chooses a `Commit` that controls which writes commit atomically and what a retry can repeat. Built-in Commits cover checkpointed values, same-owner transactions, deduplicated stream outputs, and at-least-once external effects. For complete type signatures, read [`Commit`](/docs/reference/projection/commit).
+Each projection constructor chooses a default write path when you omit `transaction`, or lands each unit in the storage owner's transaction when you set `transaction: true`. `Projection.process` is at least once unless `transaction: true`. Without `transaction`, a binding requires `CheckpointStore`. With `transaction: true`, it requires `StorageOwner`. For full constructor signatures and transaction nesting rules, read [Projection constructors](/docs/reference/projection/constructors#transaction).
 
-## What a Commit does
+## Guarantees
 
-On each unit, the runner calls `commit.load` to fetch the checkpoint record and its compare-and-set token, reads the next items from each input after the saved offsets, and passes a `Pending` unit to `commit.apply`. When `apply` fails, offsets stay unchanged and the next pass retries the unit.
+Every constructor supports the default write path and `transaction: true`. Only literal `true` is accepted for `transaction`, so a host cannot switch the write path at run time.
 
-Built-in Commits differ in what a retry reads:
+| Constructor                         | Without `transaction`                                                                                                                               | With `transaction: true`                                                                     |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `fold`                              | State and offsets are saved in one compare-and-set                                                                                                  | State and offsets are saved in the owner's transaction                                       |
+| `emit`, `mapAccum`, `mapAccumBatch` | The input range and the output producer positions are pinned before the append. A retry appends no item twice                                       | Output appends and the checkpoint commit together. Every output must be on the storage owner |
+| `process`                           | **At least once.** The range is pinned, the handler runs, then the offsets are saved. A crash between the two repeats the handler on the same range | Handler writes through the owner's client commit with the checkpoint                         |
 
-- **Pinned Commits (`Commit.producer`, `Commit.atLeastOnce`):** Save the unit's input ranges (and any recorded due time or producer sequences) in the checkpoint before the first repeatable write. A retry reads the exact same ranges with the same `unit.key`. If a pinned range can no longer be read, the pass fails with `RangeUnreproducible`.
-- **Unpinned Commits (`Commit.checkpoint`, `Commit.transaction`, and `Commit.make`):** Re-read inputs from the saved offsets on retry. If new items arrived in the meantime, the retry processes a longer range with a new `unit.key`.
+When `fold` or `process` declares a `frontier` stream without `transaction: true`, it uses the producer path so the frontier stream appends are deduplicated on retry. `Projection.frontier` always uses the producer path.
 
-## Fit table
+The write paths differ in what a retry reads:
 
-The handler's result type determines which Commits are valid for each constructor:
+- **Pinned paths** (`emit`, `mapAccum`, `mapAccumBatch`, `process`, and `fold` with a `frontier` stream, all without `transaction: true`) save the unit's input ranges (and any recorded due time or producer sequences) in the checkpoint before the first repeatable write. A retry reads the exact same ranges with the same `unit.key`. If a pinned range can no longer be read, the pass fails with `RangeUnreproducible`.
+- **Unpinned paths** (`fold` without `transaction: true` or a frontier stream, and every constructor with `transaction: true`) re-read inputs from the saved offsets on retry. If new items arrived in the meantime, the retry processes a longer range with a new `unit.key`.
 
-| Commit               | Constructors                                           | Guarantee                             | Required host service            |
-| -------------------- | ------------------------------------------------------ | ------------------------------------- | -------------------------------- |
-| `Commit.checkpoint`  | `fold` (default)                                       | Exactly once for the saved value      | `CheckpointStore`                |
-| `Commit.transaction` | `fold`, `process`, `emit`, `mapAccum`, `mapAccumBatch` | Exactly once in the owner transaction | `StorageOwner`                   |
-| `Commit.producer`    | `emit`, `mapAccum`, `mapAccumBatch`                    | Effectively once per output stream    | `CheckpointStore`                |
-| `Commit.atLeastOnce` | `process`                                              | At least once                         | `CheckpointStore`                |
-| `Commit.make`        | Determined by `apply` result type                      | Declared `guarantee`                  | Whatever `load` and `apply` need |
+If a stored checkpoint still holds a pending pinned unit and you switch the declaration to `transaction: true` or change its kind to `fold`, the next pass fails with `InvalidRecord`. Let the previous declaration finish its pending unit before adding `transaction: true`.
 
-`fold` defaults to `Commit.checkpoint`, and `frontier` always uses `Commit.producer`. Every other constructor requires an explicit `commit`, and incompatible pairs fail to compile. Timer handlers (`Projection.wakeAt`) work with `Commit.atLeastOnce` and `Commit.transaction` (including compensation wrappers), not with custom Commits.
+## Compare-and-set
 
-## `checkpoint`
+Without `transaction: true` (and without a `frontier` stream), `Projection.fold` runs the fold step and writes the encoded state alongside the new input offsets in one compare-and-set on `CheckpointStore`. If the save fails, the next pass re-runs the step, so keep fold handlers free of external side effects.
 
-`Commit.checkpoint` runs the fold step and writes the encoded value alongside the new offsets in one compare-and-set. If the save fails, the next pass re-runs the step, so keep fold handlers free of external side effects.
+## Transaction
 
-## `transaction`
+Setting `transaction: true` on any constructor opens a transaction on the host's memory or SQL `StorageOwner`. Inside that transaction, the runner re-checks the checkpoint token, runs the handler, appends declared outputs, and saves the checkpoint (including any returned `wakeAt`). Because it reads and writes checkpoints directly through `StorageOwner`, the storage Layer alone is the full host Layer ([Layers](/docs/projections/checkpoints#layers)).
 
-`Commit.transaction` opens a transaction on the host's memory or SQL `StorageOwner`. Inside that transaction, it re-checks the checkpoint token, runs the handler, appends declared outputs, and saves the checkpoint (including any returned `wakeAt`). Because it reads and writes checkpoints directly through `StorageOwner`, the storage Layer alone is the full host Layer ([Layers](/docs/projections/checkpoints#layers)). SQL handlers read the owner's `SqlClient` from context so their queries join the same transaction ([SQL tables](/docs/projections/process#sql-tables)).
+On a SQL host, handlers yield the storage owner's `SqlClient` from context so their queries join the same transaction ([SQL tables](/docs/projections/process#sql-tables)). See [Nesting](/docs/reference/projection/constructors#nesting) for multi-client and nested transaction rules.
 
 Every stream write inside the unit must target the same `StorageOwner`, covering declared outputs as well as direct `append`, `create`, `fork`, and `remove` calls:
 
@@ -46,19 +44,67 @@ Every stream write inside the unit must target the same `StorageOwner`, covering
 | Another writer saved the checkpoint after load               | `checkpoint` | `TokenConflict`                                                                    |
 | SQL transaction fails                                        | `checkpoint` | `StorageFault`                                                                     |
 
-Every failure rolls back the transaction and its earlier writes. External calls such as HTTP requests sit outside the transaction and run at least once. Declaring an output on a different owner is a wiring defect that dies before the handler runs (`Projection.attach` dies at Layer build, `Projection.run` dies when called), naming the projection, output, and both owner IDs.
+Every failure rolls back the transaction and its earlier writes. External calls such as HTTP requests sit outside the transaction and run at least once. Declaring an output on a different owner is a wiring defect that dies before the handler runs (`Projection.attach` dies at Layer build, and `Projection.run` dies when called), naming the projection, output, and both owner IDs.
 
 Create ordinary outputs before the first write. Generation-addressed outputs (`Projection.perGeneration`) are created automatically inside the first unit's transaction ([Generation-addressed outputs](/docs/projections/outputs#generation-addressed-outputs)).
 
 ### Prepare
 
-`Projection.process` with `Commit.transaction` (including compensation wrappers) accepts `prepare(batch, unit)`. `prepare` runs before the transaction opens so slow reads from external systems never hold a database transaction open, and its return value reaches the handler as `context.prepared` ([Tables and effects](/docs/projections/process#prepare)).
+`Projection.process` with `transaction: true` accepts `prepare(batch, unit, context)`. `prepare` runs before the transaction opens so slow reads from external systems never hold a database transaction open, and its return value reaches the handler as `context.prepared` ([Tables and effects](/docs/projections/process#prepare)).
 
-Because `prepare` runs outside the transaction, a retry invokes it again on a fresh read of the inputs. If new items arrived, `unit.key` changes, so do not use `unit.key` as a cross-retry idempotency key under `Commit.transaction`. Pairing `prepare` with an unsupported Commit throws `RangeError` (`prepare requires Commit.transaction`).
+Because `prepare` runs outside the transaction, a retry invokes it again on a fresh read of the inputs. If new items arrived, `unit.key` changes, so do not use `unit.key` as a cross-retry idempotency key with `transaction: true`. Passing `prepare` without `transaction: true` fails to compile.
 
-## `producer`
+### Cleanup
 
-`Commit.producer` appends each output with a deterministic producer position so retried units never append duplicate items across any host or remote storage:
+Any constructor with `transaction: true` accepts an optional `cleanup(key)` callback that runs inside the storage owner's transaction during `Projection.forget` and `Projection.retire`. Its services join the binding's requirements, and SQL statements on the owner's `SqlClient` join the same transaction.
+
+```ts
+// @filename: streams.ts
+export * from "./shop-streams.ts";
+// @filename: index.ts
+// ---cut---
+import { Effect } from "effect";
+import { SqlClient } from "effect/sql";
+import { StorageFault } from "@streamsy/core";
+import { Projection, ProjectionFault } from "@streamsy/projection";
+import { Orders } from "./streams.ts";
+
+export const orderRows = Projection.process({
+  id: "order-rows",
+  inputs: { orders: Orders },
+  transaction: true,
+  cleanup: (key) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`DELETE FROM order_rows WHERE generation = ${key.generation}`;
+    }).pipe(
+      Effect.mapError(
+        (cause) =>
+          new ProjectionFault({
+            phase: "checkpoint",
+            reason: new StorageFault({
+              operation: "transaction",
+              message: "Failed to clean up order rows",
+              isRetryable: false,
+              cause,
+            }),
+          }),
+      ),
+    ),
+  process: Projection.each(({ item }) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO order_rows (order_id, amount) VALUES (${item.orderId}, ${item.amount})`;
+    }),
+  ),
+});
+```
+
+If `cleanup` fails, the transaction rolls back the checkpoint deletion or retirement tombstone, any owned output changes, and any SQL run on the owner's client. Passing `cleanup` without `transaction: true` fails to compile. See [Cleanup](/docs/reference/projection/constructors#cleanup) for the exact forget and retire ordering.
+
+## Producer
+
+Without `transaction: true`, `emit`, `mapAccum`, `mapAccumBatch`, `Projection.frontier`, and any `fold` or `process` with a `frontier` stream append each output with a deterministic producer position so retried units never append duplicate items across any host or remote storage:
 
 | Producer field  | Value                                                                                            |
 | --------------- | ------------------------------------------------------------------------------------------------ |
@@ -78,124 +124,21 @@ If a pass stops after step 3, the retry replays the pinned ranges and sends the 
 
 Appends to multiple outputs do not commit atomically with each other or with the checkpoint. Closed or gone outputs fail with `OutputRejected`, and a higher epoch on an output fails with `SupersededGeneration`.
 
-## `atLeastOnce`
+## At-least-once process
 
-`Commit.atLeastOnce` fits `Projection.process`. It pins the unit's input ranges and any recorded due time before running the handler, then saves the new offsets and returned `wakeAt` afterward. If the handler or final save fails, the next pass replays the same ranges with the same `unit.key`.
+Without `transaction: true`, `Projection.process` is at least once. It pins the unit's input ranges and any recorded due time in `CheckpointStore` before running the handler, then saves the new offsets and returned `wakeAt` afterward. If the handler or final save fails, the next pass replays the same ranges with the same `unit.key`.
 
-Pass `unit.key` to external systems as an idempotency key so they can deduplicate retries. Pair `Commit.atLeastOnce` with the declaration's [binding retry policy](/docs/reference/projection/runners#binding-retry) and [`Projection.wakeAt`](/docs/projections/process#timers) as shown in [Effects](/docs/projections/effects).
+Pass `unit.key` to external systems as an idempotency key so they can deduplicate retries. Pair `Projection.process` with the declaration's [binding retry policy](/docs/reference/projection/runners#binding-retry) and [`Projection.wakeAt`](/docs/projections/process#timers) as shown in [Effects](/docs/projections/effects).
 
-## Compensation
+## Custom checkpoint storage
 
-`Commit.withCompensation(commit, f)` (or `commit.pipe(Commit.withCompensation(f))`) wraps a Commit to run `f(result, cause, unit)` whenever the handler succeeded but committing failed. When the handler itself fails, `f` does not run. Its error type is `never`, so `f` must handle its own failures.
+To store checkpoints for non-transactional projections in another backend, implement [`EncodedStore`](/docs/reference/projection/checkpoint-store#encodedstore) and pass it to [`fromStore`](/docs/reference/projection/checkpoint-store#fromstore) from `@streamsy/projection/checkpoint` to build a `CheckpointStore` Layer.
 
-```ts
-// @filename: streams.ts
-export * from "./shop-streams.ts";
-// @filename: index.ts
-// ---cut---
-import { Effect } from "effect";
-import { Commit, Projection } from "@streamsy/projection";
-import { Orders } from "./streams.ts";
-
-const commit = Commit.withCompensation(Commit.atLeastOnce, (_result, cause, unit) =>
-  Effect.logWarning(`Unit ${unit.key} ran but its offsets were not saved`, cause),
-);
-
-export const notify = Projection.process({
-  id: "notify-orders",
-  inputs: { orders: Orders },
-  commit,
-  process: Projection.each(({ item }) => Effect.log(`Order ${item.orderId}`)),
-});
-```
-
-A wrapped Commit preserves its name, guarantee, pinning, and `prepare` support. Pairing a compensated transaction commit with `outputs` is a compile error. Compensation cannot make an external effect atomic with the checkpoint, so use it to log or reverse effects after a failed save.
-
-## Custom Commits
-
-Use `Commit.make({ name, guarantee, load, apply, remove?, list? })` to store checkpoints in another backend. The result type of `apply` selects compatible constructors: `Folded<S>` for `fold`, `void` for timer-free `process`, `Emitted<O>` for `emit`, and `Accumulated<S, O>` for `mapAccum` and `mapAccumBatch`.
-
-Custom Commits must follow five rules:
-
-1. Never save `pending.next` when `pending.run` fails, and let `HandlerFailed` propagate unwrapped.
-2. Make saves conditional on `pending.loaded.token`, failing with `ProjectionFault` (phase `checkpoint`, reason `TokenConflict`) on mismatch.
-3. Return token `"0"` from `load` when no record exists.
-4. Return stored `state` from `load` so `Projection.read` works.
-5. Declare the true `guarantee` (`"at-least-once"` whenever `run` and the save are not atomic).
-
-Custom Commits re-read from saved offsets on retry and do not support pinning, `prepare`, or timers. Implement `list(id)` to support automatic startup inventory during [rebuilds](/docs/projections/rebuild#choose-the-binding-inventory). This example stores a pure fold checkpoint in a conditional object store:
-
-```ts
-import { Context, Effect, Option, Schema } from "effect";
-import { Streamsy } from "@streamsy/core";
-import {
-  CheckpointRecord,
-  Commit,
-  InvalidRecord,
-  Projection,
-  ProjectionFault,
-  type Folded,
-} from "@streamsy/projection";
-import { recordKey } from "@streamsy/projection/checkpoint";
-
-class Input extends Streamsy.json<Input>()("bucket/Input", "bucket/input", {
-  schema: Schema.Number,
-}) {}
-class Bucket extends Context.Service<
-  Bucket,
-  {
-    readonly get: (
-      key: string,
-    ) => Effect.Effect<{ readonly body: string; readonly etag: string } | undefined>;
-    readonly put: (
-      key: string,
-      body: string,
-      ifMatch: string,
-    ) => Effect.Effect<void, ProjectionFault>;
-  }
->()("bucket/Bucket") {}
-
-const json = Schema.fromJsonString(CheckpointRecord);
-const badRecord = (phase: "load" | "checkpoint", message: string) => (cause: unknown) =>
-  new ProjectionFault({ phase, reason: new InvalidRecord({ message, cause }) });
-
-const bucket = Commit.make({
-  name: "bucketSnapshot",
-  guarantee: "exactly-once",
-  load: (key) =>
-    Effect.gen(function* () {
-      const found = yield* (yield* Bucket).get(recordKey(key));
-      if (found === undefined) return { record: Option.none<CheckpointRecord>(), token: "0" };
-      const record = yield* Schema.decodeEffect(json)(found.body).pipe(
-        Effect.mapError(badRecord("load", "Bad bucket snapshot")),
-      );
-      return { record: Option.some(record), token: found.etag };
-    }),
-  apply: (pending: Commit.Pending<Folded<unknown>>) =>
-    Effect.gen(function* () {
-      const result = yield* pending.run;
-      const body = yield* Schema.encodeEffect(json)({
-        ...pending.next,
-        state: result.encoded,
-      }).pipe(Effect.mapError(badRecord("checkpoint", "Bad snapshot encoding")));
-      yield* (yield* Bucket).put(recordKey(pending.key), body, pending.loaded.token);
-    }),
-});
-
-const declaration = Projection.fold({
-  id: "bucket",
-  commit: bucket,
-  inputs: { input: Input },
-  state: { schema: Schema.Number, initial: 0 },
-  fold: (sum, { item }) => sum + item,
-});
-```
-
-`Commit.make` infers required services (`Bucket` here) directly from `load` and `apply`. To build a `CheckpointStore` Layer for a custom store instead, implement [`EncodedStore`](/docs/reference/projection/checkpoint-store#encodedstore) and pass it to [`fromStore`](/docs/reference/projection/checkpoint-store#fromstore) from `@streamsy/projection/checkpoint`.
+Transactional projections (`transaction: true`) always store checkpoints through the host's `StorageOwner`. Implement a custom [storage adapter](/docs/storage/adapter) with `ownerRecords` and `withTransaction` when you need transactional projections on custom storage.
 
 ## Next steps
 
-- [Output streams](/docs/projections/outputs): Emit JSON and State outputs with `Commit.producer` or `Commit.transaction`.
-- [Tables and effects](/docs/projections/process): Write custom SQL tables or run external effects with `Projection.process`.
+- [Output streams](/docs/projections/outputs): Emit JSON and State outputs with pinned producer positions or `transaction: true`.
+- [Tables and effects](/docs/projections/process): Write custom SQL tables with `transaction: true` or run at-least-once external effects with `Projection.process`.
 - [Checkpoints and generations](/docs/projections/checkpoints): Configure `CheckpointStore` Layers and inspect fault recovery.
-- [Commit API reference](/docs/reference/projection/commit): Review full signatures for built-in and custom Commits.
+- [Projection constructors reference](/docs/reference/projection/constructors#transaction): Review full signatures, transaction nesting rules, and `cleanup`.

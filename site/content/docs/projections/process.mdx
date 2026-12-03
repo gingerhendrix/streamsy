@@ -3,7 +3,7 @@ title: Tables and effects
 description: Update application SQL tables in the checkpoint transaction, schedule checkpointed timers, or run at-least-once external effects with Projection.process.
 ---
 
-`Projection.process` runs an `Effect` once per unit. Use it to write rows to your own SQL tables inside the checkpoint transaction, schedule deadline-driven timers, or invoke external systems at least once. For the full signature, read [`Projection.process`](/docs/reference/projection/constructors#projectionprocess).
+`Projection.process` runs an `Effect` once per unit. Without `transaction: true`, `process` is at least once: the runner pins the input range, runs the handler, and then saves the offsets, so a crash between the two repeats the handler on the same range. Set `transaction: true` to run SQL writes and same-owner stream appends atomically with the checkpoint. For the full signature, read [`Projection.process`](/docs/reference/projection/constructors#projectionprocess).
 
 ## Process
 
@@ -15,18 +15,14 @@ description: Update application SQL tables in the checkpoint transaction, schedu
 
 Destructure only what you use (or omit `context` completely). To process entries one by one in declaration and stream order, wrap an entry handler in `Projection.each`, which stops at the first failure.
 
-`process` has no default Commit:
-
-| Commit                                                        | Use case                                     | Guarantee                                        |
-| ------------------------------------------------------------- | -------------------------------------------- | ------------------------------------------------ |
-| [`Commit.transaction`](/docs/projections/commits#transaction) | SQL rows and streams on the checkpoint owner | Rows, outputs, and checkpoint commit together    |
-| [`Commit.atLeastOnce`](/docs/projections/commits#atleastonce) | Calls to external systems                    | Handler may repeat on crash with same `unit.key` |
-
-`Commit.checkpoint` and `Commit.producer` do not fit `process` and are rejected by the compiler.
+| Write path                                                           | Use case                                     | Guarantee                                        |
+| -------------------------------------------------------------------- | -------------------------------------------- | ------------------------------------------------ |
+| [`transaction: true`](/docs/projections/commits#transaction)         | SQL rows and streams on the checkpoint owner | Rows, outputs, and checkpoint commit together    |
+| [Omitted](/docs/projections/commits#at-least-once-process) (default) | Calls to external systems                    | Handler may repeat on crash with same `unit.key` |
 
 ## SQL tables
 
-With `Commit.transaction`, `process` executes inside the storage owner's SQL transaction alongside the checkpoint write. Yield `SqlClient.SqlClient` from context so your statements commit or roll back atomically with the new input offsets.
+With `transaction: true`, `process` executes inside the storage owner's SQL transaction alongside the checkpoint write. Yield `SqlClient.SqlClient` from context so your statements commit or roll back atomically with the new input offsets.
 
 ```ts
 // @filename: streams.ts
@@ -35,13 +31,13 @@ export * from "./shop-streams.ts";
 // ---cut---
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 import { Orders } from "./streams.ts";
 
 const rows = Projection.process({
   id: "order-rows",
   inputs: { orders: Orders },
-  commit: Commit.transaction,
+  transaction: true,
   process: Projection.each(({ item }) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -53,21 +49,21 @@ const rows = Projection.process({
 
 Your application creates and migrates its own SQL tables before starting runners. The storage Layer provides both `StorageOwner` and `SqlClient`, so no extra `CheckpointStore` Layer is required ([Layers](/docs/projections/checkpoints#layers)).
 
-To maintain both SQL rows and a small checkpointed value, pair `Projection.fold` with `Commit.transaction`:
+To maintain both SQL rows and a small checkpointed value, set `transaction: true` on `Projection.fold`:
 
 ```ts
 // @filename: streams.ts
 export * from "./shop-streams.ts";
 // @filename: index.ts
 import { Effect, Schema } from "effect";
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 import { Orders } from "./streams.ts";
 // ---cut---
 import { SqlClient } from "effect/sql";
 
 const orderTotals = Projection.fold({
   id: "order-totals",
-  commit: Commit.transaction,
+  transaction: true,
   inputs: { input: Orders },
   state: { schema: Schema.Finite, initial: 0 },
   fold: (sum, { item }) =>
@@ -81,11 +77,11 @@ const orderTotals = Projection.fold({
 });
 ```
 
-Any handler failure rolls back all SQL statements and same-owner stream appends in the unit. Writing to a stream on a different storage owner fails with `UnsupportedComposition` ([`Commit.transaction`](/docs/projections/commits#transaction)).
+Any handler failure rolls back all SQL statements and same-owner stream appends in the unit. Writing to a stream on a different storage owner fails with `UnsupportedComposition` ([Transaction](/docs/projections/commits#transaction)).
 
 ## Declared outputs
 
-A `Projection.process` with `Commit.transaction` can declare `outputs` (stream classes, fixed addresses, or `Projection.perGeneration` wrappers) and write to them through `context.outputs` inside the transaction:
+A `Projection.process` with `transaction: true` can declare `outputs` (stream classes, fixed addresses, or `Projection.perGeneration` wrappers) and write to them through `context.outputs` inside the transaction:
 
 ```ts
 // @filename: streams.ts
@@ -94,14 +90,14 @@ export * from "./shop-streams.ts";
 // ---cut---
 import { Array, Effect } from "effect";
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 import { Orders, OrderTotals } from "./streams.ts";
 
 const copyTotals = Projection.process({
   id: "copy-totals",
   inputs: { orders: Orders },
   outputs: { totals: OrderTotals },
-  commit: Commit.transaction,
+  transaction: true,
   process: (batch, _unit, { outputs }) =>
     Effect.gen(function* () {
       const rows = Array.map(batch.orders.items, (order) => ({
@@ -115,11 +111,11 @@ const copyTotals = Projection.process({
 });
 ```
 
-Every declared output must live on the same `StorageOwner` (foreign outputs die as a wiring defect before `prepare` or `process` runs). Create ordinary outputs beforehand or inside the handler, because `Commit.transaction` creates only `Projection.perGeneration` outputs automatically. `prepare` receives the same `context.outputs`. Pairing `outputs` with `Commit.atLeastOnce` or a compensated transaction commit is a compile error. [`FoldByKey.process`](/docs/projections/fold-by-key) builds a transactional `process` handler of this exact shape.
+Every declared output must live on the same `StorageOwner` (foreign outputs die as a wiring defect before `prepare` or `process` runs). Create ordinary outputs beforehand or inside the handler, because `transaction: true` creates only `Projection.perGeneration` outputs automatically. `prepare` receives the same `context.outputs`. Passing `outputs` without `transaction: true` is a compile error. [`FoldByKey.process`](/docs/projections/fold-by-key) builds a transactional `process` handler of this exact shape.
 
 ## Prepare
 
-Declare `prepare(batch, unit)` alongside `Commit.transaction` when you need slow reads from another service before opening the SQL transaction. When `outputs` are declared, `prepare` also receives `{ outputs }` as its third argument, and its result arrives in `process` as `context.prepared`.
+Declare `prepare(batch, unit, context)` alongside `transaction: true` when you need slow reads from another service before opening the SQL transaction. `prepare` receives `{ outputs }` as its third argument, and its result arrives in `process` as `context.prepared`.
 
 If `prepare` fails, the transaction never opens. Because `prepare` runs outside the transaction and retries may read a longer range with a new `unit.key`, keep `prepare` read-only and free of non-idempotent side effects ([Prepare semantics](/docs/projections/commits#prepare)).
 
@@ -127,14 +123,14 @@ If `prepare` fails, the transaction never opens. Because `prepare` runs outside 
 
 Return `Projection.wakeAt(time)` from a `process` handler to replace the binding's single recorded timer, or return nothing to clear it. `time` accepts epoch milliseconds or an Effect `DateTime` and must convert to a non-negative safe integer.
 
-`wakeAt` never throws. If the handler returns a negative, fractional, unsafe, or non-finite time, the unit fails in phase `process` with a `ProjectionFault` whose reason is `InvalidWakeTime` (carrying `wakeAt`), before the Commit writes anything. Because `InvalidWakeTime` is not retryable, an attached runner stops the binding.
+`wakeAt` never throws. If the handler returns a negative, fractional, unsafe, or non-finite time, the unit fails in phase `process` with a `ProjectionFault` whose reason is `InvalidWakeTime` (carrying `wakeAt`), before anything is written. Because `InvalidWakeTime` is not retryable, an attached runner stops the binding.
 
-In Streamsy, a wake always means a host running code at a deadline. On Cloudflare Durable Objects, the deadline arms the object's alarm through [`Wakeup`](/docs/servers/cloudflare/alarms). Timers work with `Commit.atLeastOnce` and `Commit.transaction` (including compensation wrappers). Custom Commits do not support timer handlers, and the compiler rejects returning `WakeAt` with a custom `Commit<void>`.
+In Streamsy, a wake always means a host running code at a deadline. On Cloudflare Durable Objects, the deadline arms the object's alarm through [`Wakeup`](/docs/servers/cloudflare/alarms). Timers work on `Projection.process` with or without `transaction: true`.
 
 ```ts
 import { Effect, Option, Schema } from "effect";
 import { Streamsy } from "@streamsy/core";
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 
 class Deadlines extends Streamsy.json<Deadlines>()("Timers/Deadlines", "deadlines", {
   schema: Schema.Finite,
@@ -143,7 +139,6 @@ class Deadlines extends Streamsy.json<Deadlines>()("Timers/Deadlines", "deadline
 const deadlines = Projection.process({
   id: "deadlines",
   inputs: { deadlines: Deadlines },
-  commit: Commit.atLeastOnce,
   process: (batch, unit) =>
     Effect.gen(function* () {
       if (Option.isSome(unit.due)) {
@@ -158,18 +153,18 @@ const deadlines = Projection.process({
 When a deadline arrives, the runner invokes `process` with `unit.due` set to `Option.some(recordedTime)`:
 
 - **Timer-only vs combined units:** Without new input, every slice is empty and `unit.ranges` is `{}`. If input arrives after the deadline, one unit delivers both the items and `unit.due`. Input arriving before the deadline runs with `unit.due: Option.none()` and its return value replaces or clears the timer. Timers still fire after all inputs close, and due units emit no frontier rows.
-- **Deterministic retries:** Decide what is due from `unit.due` rather than `Clock`, so pinned `Commit.atLeastOnce` retries repeat the exact same work (use `Clock` only for late-policy checks). Under `Commit.transaction`, the next timer commits or rolls back atomically with your SQL writes and checkpoint.
+- **Deterministic retries:** Decide what is due from `unit.due` rather than `Clock`, so pinned retries without `transaction: true` repeat the exact same work (use `Clock` only for late-policy checks). With `transaction: true`, the next timer commits or rolls back atomically with your SQL writes and checkpoint.
 - **Runner behavior:** Direct `pass`, `run`, and `follow` fire due timers only when invoked at or after the deadline ([Recorded wakes](/docs/projections/run#recorded-wakes)). For automatic deadline wakes, host suspend recovery, and backoff rules, attach the projection as described in [Timer wakes](/docs/projections/attach#timer-wakes). Always return a timestamp strictly after `unit.due` for the next wake.
 
 ## External effects
 
-Pair `Projection.process` with [`Commit.atLeastOnce`](/docs/projections/commits#atleastonce) when calling external APIs. Because `Commit.atLeastOnce` requires only `CheckpointStore`, it works on any storage host, including memory.
+Omit `transaction` on `Projection.process` when calling external APIs ([At-least-once process](/docs/projections/commits#at-least-once-process)). Because the default write path requires only `CheckpointStore`, it works on any storage host, including memory.
 
 Pass `unit.key` to the destination as an idempotency key so retries after a crash do not repeat the effect. Combine it with a declaration `retry` budget and `Projection.wakeAt` for deferred retries as shown in the [Effects guide](/docs/projections/effects).
 
 ## Next steps
 
-- [Effects](/docs/projections/effects): Combine `Commit.atLeastOnce`, retry budgets, `onExhausted`, and `Projection.wakeAt` for durable external calls.
+- [Effects](/docs/projections/effects): Combine at-least-once `Projection.process`, retry budgets, `onExhausted`, and `Projection.wakeAt` for durable external calls.
 - [Attach a projection](/docs/projections/attach#timer-wakes): Configure automatic deadline wakes, durability, and backoff.
-- [Commits](/docs/projections/commits): Review transaction rollback rules, `prepare` retries, and `Commit.withCompensation`.
+- [Guarantees and transactions](/docs/projections/commits): Review delivery guarantees, transaction rollback rules, `prepare` retries, and `cleanup`.
 - [Timer stream example](/docs/examples/timer-stream): Manage many one-shot and cron deadlines in a single SQLite binding.

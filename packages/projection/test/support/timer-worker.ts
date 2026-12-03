@@ -8,7 +8,7 @@ import type {
 import { Clock, Context, Effect, Layer, Option, Schema } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { Streamsy } from "@streamsy/core";
-import { CheckpointStore, Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
+import { CheckpointStore, Projection, ProjectionWakeup } from "@streamsy/projection";
 import { StreamsyObject } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 
@@ -28,7 +28,6 @@ class Control extends Context.Service<
 const timer = Projection.process({
   id: "workerd-timer",
   inputs: { input: Input },
-  commit: Commit.atLeastOnce,
   process: (batch, unit) =>
     Effect.gen(function* () {
       const control = yield* Control;

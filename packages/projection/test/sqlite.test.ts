@@ -1,4 +1,3 @@
-import { Commit } from "@streamsy/projection";
 import { Database } from "bun:sqlite";
 import { recordKey } from "@streamsy/projection/checkpoint";
 import * as FamilyFixture from "./support/families.ts";
@@ -60,7 +59,7 @@ layer(BunServices.layer, { excludeTestServices: true })((it) => {
             yield* Streams.append(input, [1, -1, 3]);
 
             const projection = Projection.process({
-              commit: Commit.transaction,
+              transaction: true,
               id: "seen",
               inputs: { input },
               process: Projection.each(({ item }) =>
@@ -110,7 +109,7 @@ layer(BunServices.layer, { excludeTestServices: true })((it) => {
             const release = yield* Deferred.make<void>();
 
             const blocking = Projection.process({
-              commit: Commit.transaction,
+              transaction: true,
               id: positives.id,
               inputs: { input },
               process: (batch, unit) =>

@@ -18,7 +18,7 @@ import { Streamsy, StorageFault } from "@streamsy/core";
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
 import { recordKey } from "@streamsy/projection/checkpoint";
 import { SqlStorage } from "@streamsy/storage";
-import { CheckpointStore, Commit, Projection, ProjectionFault } from "@streamsy/projection";
+import { CheckpointStore, Projection, ProjectionFault } from "@streamsy/projection";
 import {
   freshDatabase,
   holdStatements,
@@ -52,7 +52,7 @@ const hostLayer = (dialect: (typeof sqlDialects)["pg" | "mysql"], url: string) =
   );
 
 /** The unit writes one app row, and the cleanup deletes it with the checkpoint. */
-const commit = Commit.transactionWithCleanup(() =>
+const cleanup = () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* sql`DELETE FROM unit_rows WHERE id = 1`;
@@ -69,15 +69,15 @@ const commit = Commit.transactionWithCleanup(() =>
           }),
         }),
     ),
-  ),
-);
+  );
 
 const routed = Projection.process({
   id: "first-unit-routed",
   params: { tenant: Schema.String },
   inputs: { source: Source },
   outputs: { out: Projection.perGeneration(Output, "generation", { routeBy: ["route"] }) },
-  commit,
+  transaction: true,
+  cleanup,
   process: (batch, _unit, { outputs: { out } }) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -95,7 +95,8 @@ const plain = Projection.process({
   id: "first-unit-plain",
   params: { tenant: Schema.String },
   inputs: { source: Source },
-  commit,
+  transaction: true,
+  cleanup,
   process: (batch) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -181,13 +182,18 @@ const fixture = (level: (typeof levels)[number], baseUrl: string) =>
     };
   });
 
-const swallowing = Commit.transactionWithCleanup(() =>
+/** Swap the cleanup of a transactional binding. */
+const withCleanup = <B extends { readonly writePath: object }>(
+  binding: B,
+  replacement: () => Effect.Effect<void, never, SqlClient.SqlClient>,
+): B => ({ ...binding, writePath: { ...binding.writePath, cleanup: replacement } });
+
+const swallowing = () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* sql`DELETE FROM unit_rows`;
     yield* sql`DELETE FROM missing_table`;
-  }).pipe(Effect.ignore),
-);
+  }).pipe(Effect.ignore);
 
 /** A swallowed statement error aborts a Postgres transaction, and its COMMIT then rolls back. */
 export const registerSwallowedCleanup = () => {
@@ -205,7 +211,7 @@ export const registerSwallowedCleanup = () => {
               Effect.scoped(
                 Effect.gen(function* () {
                   const f = yield* fixture(levels[0], url);
-                  const binding = { ...kinds[kind].at(tenant), commit: swallowing };
+                  const binding = withCleanup(kinds[kind].at(tenant), swallowing);
 
                   if (state === "retired")
                     yield* Projection.retire(kinds[kind], tenant, { generation: 1 }).pipe(
@@ -260,20 +266,17 @@ export const registerSwallowedDeadlock = () => {
                 const theirs = yield* Deferred.make<void>();
                 const right = Context.get(f.right, SqlClient.SqlClient);
 
-                const binding = {
-                  ...kinds[kind].at(tenant),
-                  commit: Commit.transactionWithCleanup(() =>
-                    Effect.gen(function* () {
-                      const sql = yield* SqlClient.SqlClient;
-                      yield* sql`UPDATE unit_locks SET n = 1 WHERE id = 1`;
-                      yield* Deferred.succeed(ours, undefined);
-                      yield* Deferred.await(theirs);
-                      // The other transaction now waits for row 1, and it changed more rows.
-                      yield* Effect.sleep("300 millis");
-                      yield* sql`UPDATE unit_locks SET n = 1 WHERE id = 2`;
-                    }).pipe(Effect.ignore),
-                  ),
-                };
+                const binding = withCleanup(kinds[kind].at(tenant), () =>
+                  Effect.gen(function* () {
+                    const sql = yield* SqlClient.SqlClient;
+                    yield* sql`UPDATE unit_locks SET n = 1 WHERE id = 1`;
+                    yield* Deferred.succeed(ours, undefined);
+                    yield* Deferred.await(theirs);
+                    // The other transaction now waits for row 1, and it changed more rows.
+                    yield* Effect.sleep("300 millis");
+                    yield* sql`UPDATE unit_locks SET n = 1 WHERE id = 2`;
+                  }).pipe(Effect.ignore),
+                );
 
                 yield* f.sql`CREATE TABLE unit_locks (id INTEGER NOT NULL PRIMARY KEY, n INTEGER)`;
 
@@ -556,9 +559,10 @@ export const registerFirstUnitRaces = () => {
               const binding = routed.at(tenant);
               yield* Projection.run(binding).pipe(f.on(f.left));
               // A bare key deletes the checkpoint and leaves the route live.
-              yield* Projection.forget({ ...Projection.key(binding), commit: binding.commit }).pipe(
-                f.on(f.left),
-              );
+              yield* Projection.forget({
+                ...Projection.key(binding),
+                writePath: binding.writePath,
+              }).pipe(f.on(f.left));
               expect((yield* f.store.load(binding)).token).toBe("0");
               expect(yield* f.routeState).toBe("live");
 
@@ -583,7 +587,7 @@ export const registerFirstUnitRaces = () => {
                   yield* Projection.run(binding).pipe(f.on(f.left));
                   yield* Projection.forget({
                     ...Projection.key(binding),
-                    commit: binding.commit,
+                    writePath: binding.writePath,
                   }).pipe(f.on(f.left));
                   const prefix = '["streamsy.projection.routed.v1",%';
                   yield* f.sql`UPDATE streamsy_owner_records SET full_key = NULL WHERE owner_key LIKE ${prefix}`;

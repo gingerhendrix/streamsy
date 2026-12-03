@@ -3,7 +3,7 @@ import { Array, Effect, Layer, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { Streamsy } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 import { CommandFrontier, CommandChanges, Commands, type Request } from "./streams.ts";
 import { Storage } from "./host.ts";
 
@@ -25,7 +25,7 @@ export const perform = Projection.process({
   id: "perform-commands",
   inputs: { commands: Commands },
   frontier: CommandFrontier,
-  commit: Commit.transaction,
+  transaction: true,
   process: (batch) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;

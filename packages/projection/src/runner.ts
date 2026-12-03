@@ -33,7 +33,9 @@ import {
 } from "./declaration.ts";
 import type { Executable } from "./executable.ts";
 import { InvalidBinding, ProjectionFault, isInputLoss } from "./fault.ts";
-import { foreignOutput } from "./commit/internal.ts";
+import { foreignOutput } from "./write/internal.ts";
+import type { WritePath } from "./write/model.ts";
+import { list as listBindings, load } from "./write/path.ts";
 import { canonicalParams, withParams, type Unit } from "./unit.ts";
 import { catchUp, progressOf, type RunContext } from "./run.ts";
 import { bindingDelay } from "./binding-retry.ts";
@@ -211,11 +213,13 @@ const startupInventory = Effect.fn("Projection.startupInventory")(function* <
     readonly params: Readonly<Record<string, string>>;
   },
 >(declaration: Matchable & AttachableBinding<B>) {
-  // SAFETY: the declared commit's requirements are the binding's Q, which the runner's caller provides.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion, effecttsgo/unsafe-effect-type-assertion -- The declared commit is erased; see SAFETY.
-  const list = declaredOf(declaration)?.commit.list as
+  // SAFETY: the declared path's requirements are the binding's Q, which the runner's caller provides.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The declared path is erased; see SAFETY.
+  const path = declaredOf(declaration)?.writePath as WritePath<never> | undefined;
+
+  const list:
     | ((id: string) => Effect.Effect<ReadonlyArray<ListedBinding>, ProjectionFault>)
-    | undefined;
+    | undefined = path === undefined ? undefined : (id: string) => listBindings(path, id);
 
   const id = declaration.id;
 
@@ -345,8 +349,8 @@ const checkOwnedOutputs = (projection: string, owner: OwnerId, outputs: Declared
  * binding backs off or stops its own mark, and its neighbours run. A start
  * makes stopped marks due once before answering next, wait or drain.
  */
-export const runnerOf = <I extends InputMap, E, R, Q, Result, P, OR, HE, HR, BE, BR>(
-  declaration: Attachable<Executable<I, E, R, Q, Result, P, unknown, OR>, HE, HR>,
+export const runnerOf = <I extends InputMap, E, R, Q, Result, OR, HE, HR, BE, BR>(
+  declaration: Attachable<Executable<I, E, R, Q, Result, unknown, OR>, HE, HR>,
   options: RunnerOptions<BE, BR> = {},
   defaultDurable = false,
   host: "process" | "wakeup" = "process",
@@ -368,7 +372,7 @@ export const runnerOf = <I extends InputMap, E, R, Q, Result, P, OR, HE, HR, BE,
     throw new RangeError("Projection.attach concurrency must be a positive safe integer");
   const match = matcher(declaration);
 
-  type Binding = Executable<I, E, R, Q, Result, P, unknown, OR>;
+  type Binding = Executable<I, E, R, Q, Result, unknown, OR>;
 
   return Effect.gen(function* () {
     const storage = yield* StorageOwner;
@@ -444,7 +448,7 @@ export const runnerOf = <I extends InputMap, E, R, Q, Result, P, OR, HE, HR, BE,
     const startPermit = yield* Semaphore.make(1);
 
     const prepare = Effect.fnUntraced(function* (binding: Binding) {
-      const loaded = yield* binding.commit.load(binding);
+      const loaded = yield* load(binding.writePath, binding);
 
       if (Option.isSome(loaded.record)) return false;
 
@@ -795,7 +799,7 @@ export const runnerOf = <I extends InputMap, E, R, Q, Result, P, OR, HE, HR, BE,
         requested.pipe(Effect.timeoutOrElse({ duration, orElse: () => Effect.succeed(false) })),
       schedule: (bindings: ReadonlyArray<{ readonly params: Readonly<Record<string, string>> }>) =>
         Effect.gen(function* () {
-          const validated = new Map<string, Executable<I, E, R, Q, Result, P, unknown, OR>>();
+          const validated = new Map<string, Executable<I, E, R, Q, Result, unknown, OR>>();
 
           for (const binding of bindings) {
             const key = canonicalParams(binding.params);

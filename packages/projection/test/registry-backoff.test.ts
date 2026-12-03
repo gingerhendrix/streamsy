@@ -2,7 +2,7 @@ import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Effect, Exit, Layer, Option, Schedule, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
-import { CheckpointStore, Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
+import { CheckpointStore, Projection, ProjectionWakeup } from "@streamsy/projection";
 import { Source, host, only } from "./support/registry.ts";
 import { eventually } from "./support/eventually.ts";
 import { currentMarks } from "./support/owner-parts.ts";
@@ -18,7 +18,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
           id: "commit-backoff",
           params: { id: Schema.String },
           inputs: { source: Source },
-          commit: Commit.atLeastOnce,
           process: () =>
             Effect.suspend(() => {
               runs += 1;
@@ -82,7 +81,8 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         params: { id: Schema.String },
         inputs: { source: Source },
         // The first cleanup leaves a checkpoint, as another host's unit can.
-        commit: Commit.transactionWithCleanup(() =>
+        transaction: true,
+        cleanup: () =>
           Effect.suspend(() =>
             ++cleanups === 1
               ? store.compareAndSet(key, "0", {
@@ -92,7 +92,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
                 })
               : Effect.void,
           ).pipe(Effect.asVoid),
-        ),
         process: () => Effect.void,
       });
 
@@ -132,7 +131,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         id: "bun-commit-backoff",
         params: { id: Schema.String },
         inputs: { source: Source },
-        commit: Commit.atLeastOnce,
         process: () =>
           Effect.suspend(() => {
             runs += 1;
@@ -191,7 +189,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
               id: `isolated-${durable}-${alarm}`,
               params: { id: Schema.String },
               inputs: { source: Source },
-              commit: Commit.atLeastOnce,
               process: (_batch, unit) =>
                 Effect.suspend(() => {
                   seen.push(unit.params.id === bad ? "bad" : "good");
@@ -274,7 +271,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
           id: `restart-${durable}`,
           params: { id: Schema.String },
           inputs: { source: Source },
-          commit: Commit.atLeastOnce,
           process: () => Effect.fail("offline"),
         });
 

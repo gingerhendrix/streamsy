@@ -1,5 +1,5 @@
 import { compare, Offset } from "@streamsy/core";
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 import { Config, Context, Effect, Layer, Schema } from "effect";
 import * as decoding from "lib0/decoding";
 import * as Y from "yjs";
@@ -101,7 +101,7 @@ export const compaction = Projection.fold({
   params: { document: Schema.String },
   inputs: { updates: Updates },
   state: { schema: FoldState, initial: { bytes: 0, pending: 0 } },
-  commit: Commit.transaction,
+  transaction: true,
   retry: { maxAttempts: 5 },
   fold: (state, { item, offset }, unit) =>
     Effect.gen(function* () {

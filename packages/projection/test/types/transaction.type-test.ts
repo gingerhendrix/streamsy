@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { Streamsy, type StorageOwner } from "@streamsy/core";
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 
 class Input extends Streamsy.json<Input>()("transaction-types/Input", "transaction-types/input", {
   schema: Schema.Finite,
@@ -28,7 +28,7 @@ const sql = () => Effect.asVoid(SqlClient.SqlClient);
 
 const transactionCommit = Projection.process({
   ...definition,
-  commit: Commit.transaction,
+  transaction: true,
   process: (_batch, _unit, { outputs }) => {
     const id: ReturnType<typeof Output.at>["id"] = outputs.output.id;
     void id;
@@ -37,14 +37,14 @@ const transactionCommit = Projection.process({
   },
 });
 
-const atLeastOnce = { ...definition, commit: Commit.atLeastOnce, process: () => Effect.void };
+const atLeastOnce = { ...definition, process: () => Effect.void };
 
 // @ts-expect-error At-least-once commits cannot declare outputs.
 Projection.process(atLeastOnce);
 
 const transactionCommitWithSql = Projection.process({
   ...definition,
-  commit: Commit.transaction,
+  transaction: true,
   process: sql,
 });
 

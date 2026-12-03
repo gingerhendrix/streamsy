@@ -19,7 +19,7 @@ import {
 } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { StorageFault, Streamsy } from "@streamsy/core";
-import { CheckpointStore, Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
+import { CheckpointStore, Projection, ProjectionWakeup } from "@streamsy/projection";
 import { StreamsyObject, Wakeups } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import { currentMarks } from "./owner-parts.ts";
@@ -44,7 +44,6 @@ const declaration = Projection.process({
   id: "workerd-registry",
   params: { id: Schema.String },
   inputs: { source: Source },
-  commit: Commit.atLeastOnce,
   process: (_batch, unit) =>
     Effect.gen(function* () {
       const control = yield* Control;

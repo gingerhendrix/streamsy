@@ -1,6 +1,6 @@
 import { layer } from "@effect/vitest";
 import { Streamsy, ZERO_OFFSET } from "@streamsy/core";
-import { Commit, OutputRejected, TokenConflict } from "@streamsy/projection";
+import { OutputRejected, TokenConflict } from "@streamsy/projection";
 import * as FamilyFixture from "./support/families.ts";
 import { ProjectionRetry } from "@streamsy/projection";
 /* oxlint-disable effecttsgo/strict-effect-provide -- Bun owns the runtime boundary; each test assembles the complete host graph with a test clock. */
@@ -43,7 +43,15 @@ type Services =
   | StreamsWriter
   | Scope.Scope;
 
-const positives = { ...transactionalPositives, commit: Commit.atLeastOnce };
+/** The same handler on the default `process` path, with its range pinned in the CheckpointStore. */
+const positives = {
+  ...transactionalPositives,
+  writePath: Projection.process({
+    id: transactionalPositives.id,
+    inputs: {},
+    process: () => Effect.void,
+  }).singleton.writePath,
+};
 
 const run = <A, E>(body: Effect.Effect<A, E, Services>) =>
   Effect.runPromise(
@@ -179,7 +187,7 @@ test("a write to the second input wakes a two-input follower", () =>
       yield* Streams.append(a, [1]);
 
       const projection = Projection.process({
-        commit: Commit.transaction,
+        transaction: true,
         id: "wake",
         inputs: { a, b },
         process: (batch) =>
@@ -244,7 +252,6 @@ test("a closed and drained input beside an open one does not wake every cycle", 
       yield* Streams.append(b, [2]);
 
       const projection = Projection.process({
-        commit: Commit.atLeastOnce,
         id: "closed-open",
         inputs: { a, b },
         process: (batch) =>
@@ -471,7 +478,6 @@ test("a slow consumer gets one cycle for the input that arrived while it worked"
       let calls = 0;
 
       const counted = Projection.process({
-        commit: Commit.atLeastOnce,
         id: "follow-slow-consumer",
         inputs: { input },
         process: () =>
@@ -566,7 +572,6 @@ for (const point of ["read", "append"] as const) {
         });
 
         const projection = Projection.emit({
-          commit: Commit.producer,
           id: `retry-${point}`,
           inputs: { input },
           outputs: { output: output },
@@ -620,7 +625,6 @@ test("follow does not retry non-storage faults or handler failures", () =>
         let calls = 0;
 
         const projection = Projection.process({
-          commit: Commit.atLeastOnce,
           id: "terminal",
           inputs: { input },
           process: () =>
@@ -707,7 +711,6 @@ test("follow resets a finite retry budget after a successful cycle between outag
       let reads = 0;
 
       const projection = Projection.emit({
-        commit: Commit.producer,
         id: "separate-outages",
         inputs: { input },
         outputs: { output: output },
@@ -855,7 +858,6 @@ layer(FamilyFixture.withFamilies(memoryHost(), FollowRoute1, FollowRoute2))((it)
       let calls = 0;
 
       const projection = Projection.mapAccumBatch({
-        commit: Commit.producer,
         id: "change-coalesce",
         inputs: { input: source },
         outputs: { output: target },
@@ -906,7 +908,6 @@ layer(FamilyFixture.withFamilies(memoryHost({ readLimit: 1 })))((it) => {
       const drained = yield* Deferred.make<void>();
 
       const projection = Projection.process({
-        commit: Commit.atLeastOnce,
         id: "change-limit",
         inputs: { input: source },
         process: (batch) =>
@@ -944,7 +945,6 @@ layer(FamilyFixture.withFamilies(memoryHost(), FollowRoute1, FollowRoute2))((it)
       const b = yield* Deferred.make<void>();
 
       const declared = Projection.process({
-        commit: Commit.atLeastOnce,
         id: "change-stream",
         params: { workspaceId: Schema.String },
         inputs: { facts: FollowRoute1 },
@@ -980,7 +980,6 @@ layer(FamilyFixture.withFamilies(memoryHost(), FollowRoute1, FollowRoute2))((it)
   it.effect("closing the caller scope interrupts every stream address fiber", () =>
     Effect.gen(function* () {
       const declared = Projection.process({
-        commit: Commit.atLeastOnce,
         id: "change-stream-scope",
         params: { workspaceId: Schema.String },
         inputs: { facts: FollowRoute2 },
@@ -1040,7 +1039,6 @@ for (const reason of ["TokenConflict", "StreamBusy"] as const) {
           id: `follow-${reason}`,
           inputs: { input },
           outputs: { output },
-          commit: Commit.producer,
           emit: ({ item }) => ({ output: [item] }),
         });
 

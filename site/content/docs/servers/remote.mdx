@@ -81,13 +81,13 @@ Disallowed methods return 405 and fail the Effect call. Catch-up page sizes and 
 
 A projection can read inputs over `RemoteStreams.layer`, though remote hosts do not provide a local [`StorageOwner`](/docs/reference/core/storage#storageowner) (the service that owns local transactions and commit notifications):
 
-| Feature             | Behavior over `RemoteStreams.layer`                                                                                         |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `Projection.run`    | Works normally by reading catch-up pages                                                                                    |
-| `Projection.follow` | Works using the configured `live` mode and restarts parked reads every `repairIntervalMs` (default 30 s)                    |
-| `Projection.attach` | Requires a local `StorageOwner`. Process hosts can follow a remote frontier stream in `triggers` when its class is provided |
-| Outputs             | Existing remote outputs work with `Commit.producer`. `Commit.transaction` requires outputs on the transaction's owner       |
-| Checkpoints         | Provide a checkpoint store such as `CheckpointStore.layerMemory` or a local SQL host's `CheckpointStore.layer`              |
+| Feature             | Behavior over `RemoteStreams.layer`                                                                                                       |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `Projection.run`    | Works normally by reading catch-up pages                                                                                                  |
+| `Projection.follow` | Works using the configured `live` mode and restarts parked reads every `repairIntervalMs` (default 30 s)                                  |
+| `Projection.attach` | Requires a local `StorageOwner`. Process hosts can follow a remote frontier stream in `triggers` when its class is provided               |
+| Outputs             | Existing remote outputs work without `transaction: true` (producer path). `transaction: true` requires outputs on the transaction's owner |
+| Checkpoints         | Provide a checkpoint store such as `CheckpointStore.layerMemory` or a local SQL host's `CheckpointStore.layer`                            |
 
 For multi-host projection wiring, read [Trigger streams](/docs/projections/attach#trigger-streams) and [Checkpoints and faults](/docs/projections/checkpoints#layers).
 

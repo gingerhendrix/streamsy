@@ -15,7 +15,7 @@ import { Events, type IssueStatus, type WorkspaceEvent, Workspaces } from "./sup
 import { issue } from "./support/fixtures.ts";
 
 // The fixture's wip index has the lifecycle of the checkpoint: it is keyed by the generation
-// and the workspace, and Commit.transactionWithCleanup deletes a key's rows on forget and
+// and the workspace, and the projection's `cleanup` deletes a key's rows on forget and
 // retire. These tests fold, fold again from zero, and check the WIP count and the WIP limit.
 // They run the fixture projection (frontier: true, StateTable.unit) with Projection.run on a
 // private in-memory SQLite host, so no runner is left over between the steps.

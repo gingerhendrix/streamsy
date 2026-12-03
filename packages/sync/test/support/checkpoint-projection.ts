@@ -1,5 +1,5 @@
 import { DurableState } from "@streamsy/core";
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 import { Array, Predicate, Record, Schema } from "effect";
 import { projectionStats, WIP_LIMIT } from "./projection.ts";
 import { Events, Workspaces } from "./schema.ts";
@@ -33,7 +33,7 @@ export const checkpointProjection = Projection.mapAccumBatch({
   params: Workspaces.paramCodecs,
   inputs: { events: Events },
   outputs: { rows: Workspaces },
-  commit: Commit.transaction,
+  transaction: true,
   frontier: true,
   state: {
     schema: Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.Json)),

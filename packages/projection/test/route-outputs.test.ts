@@ -1,8 +1,8 @@
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Array, Cause, Effect, Exit, Schema, Stream } from "effect";
-import { DurableState, Offset, type StorageOwner, Streamsy, ZERO_OFFSET } from "@streamsy/core";
-import { Commit, Projection } from "@streamsy/projection";
+import { DurableState, Offset, Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import { Projection } from "@streamsy/projection";
 import { layerSqlite } from "./support/sqlite.ts";
 import { memoryHost } from "./support/memory-host.ts";
 import * as Families from "./support/families.ts";
@@ -23,16 +23,12 @@ class Board extends Streamsy.state<Board>()("multi/Board", "multi/board/:id", {
   },
 }) {}
 
-// Widen both commits to the services of either.
-const commits: ReadonlyArray<
-  typeof Commit.producer extends Commit.Commit<infer A, never, infer Q>
-    ? Commit.Commit<A, never, Q | StorageOwner>
-    : never
-> = [Commit.transaction, Commit.producer];
+// `true` lands in the storage owner's transaction, `undefined` pins producer positions.
+for (const transaction of [true, undefined] as const) {
+  const name = transaction ? "transaction" : "producer";
 
-for (const commit of commits) {
   layer(Families.withFamilies(layerSqlite(), Input, Board))((it) => {
-    it.effect(`${commit.name}: one output routes ordered changes to two collections`, () =>
+    it.effect(`${name}: one output routes ordered changes to two collections`, () =>
       Effect.gen(function* () {
         const params = { id: "one" };
         const input = yield* Input;
@@ -46,7 +42,7 @@ for (const commit of commits) {
           params: { id: Schema.String },
           inputs: { input: Input },
           outputs: { renamed: Board },
-          commit,
+          transaction,
           emit: ({ item }) => ({
             renamed: [
               DurableState.upsert("card", { id: "a", title: "A" }),
@@ -81,7 +77,7 @@ for (const commit of commits) {
       }),
     );
 
-    it.effect(`${commit.name}: a State output writes controls between its changes`, () =>
+    it.effect(`${name}: a State output writes controls between its changes`, () =>
       Effect.gen(function* () {
         const params = { id: "controls" };
         const input = yield* Input;
@@ -95,7 +91,7 @@ for (const commit of commits) {
           params: { id: Schema.String },
           inputs: { input: Input },
           outputs: { board: Board },
-          commit,
+          transaction,
           emit: ({ item }) => ({
             board: [
               DurableState.reset(),
@@ -136,7 +132,6 @@ layer(Families.withFamilies(memoryHost(), Input, Board))((it) => {
         id: "invalid-collection",
         inputs: { input: Input.at(params) },
         outputs: { board: Board.at(params) },
-        commit: Commit.producer,
         // @ts-expect-error runtime callers can bypass the declared collection names
         emit: () => ({ board: [DurableState.remove("missing", "a")] }),
       }).singleton;

@@ -1,5 +1,4 @@
 import { layer } from "@effect/vitest";
-import { Commit } from "@streamsy/projection";
 import * as FamilyFixture from "./support/families.ts";
 import { expect } from "vitest";
 import { Array, Cause, Deferred, Effect, Exit, Fiber, Option, Schema, Stream } from "effect";
@@ -158,7 +157,7 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
       yield* Streams.create(other);
 
       const changed = Projection.process({
-        commit: Commit.transaction,
+        transaction: true,
         id: positives.id,
         inputs: { input: other },
         process: () => Effect.void,
@@ -198,7 +197,7 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
       const bound = Projection.process({
         id: "observe-close",
         inputs: { input },
-        commit: Commit.transaction,
+        transaction: true,
         process: (batch) =>
           Effect.sync(() => {
             seen.push(batch.input);
@@ -230,7 +229,7 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
       const bound = Projection.process({
         id: positives.id,
         inputs: { input },
-        commit: Commit.transaction,
+        transaction: true,
         process: (batch) =>
           Effect.sync(() => {
             seen.push(batch.input.gone === true);
@@ -459,7 +458,7 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
         const firstDone = yield* Deferred.make<void>();
 
         const gated = Projection.process({
-          commit: Commit.transaction,
+          transaction: true,
           id: positives.id,
           inputs: { input },
           // Both runners load the old token before either SQL transaction starts.
@@ -483,7 +482,7 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
         const second = yield* Effect.forkChild(
           Projection.pass(
             Projection.process({
-              commit: Commit.transaction,
+              transaction: true,
               id: positives.id,
               inputs: { input },
               prepare: () => Deferred.await(firstDone),
@@ -517,7 +516,7 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
       ) {}
 
       const failing = Projection.process({
-        commit: Commit.transaction,
+        transaction: true,
         id: positives.id,
         inputs: { input },
         process: (batch, unit) => positives.process(batch, unit).pipe(Effect.andThen(new Boom())),
@@ -542,7 +541,7 @@ layer(FamilyFixture.withFamilies(layerSqlite(1), Numbers, Doubled))((it) => {
       );
 
       const projection = Projection.process({
-        commit: Commit.transaction,
+        transaction: true,
         id: "uncapped",
         inputs: { input },
         process: () => Effect.void,
@@ -598,7 +597,7 @@ layer(FamilyFixture.withFamilies(layerSqlite(1000), Numbers, Doubled))((it) => {
       const bound = Projection.process({
         id: "gone-forget",
         inputs: { input },
-        commit: Commit.transaction,
+        transaction: true,
         process: () =>
           Effect.sync(() => {
             calls += 1;

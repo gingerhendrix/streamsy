@@ -17,7 +17,6 @@ import {
 import { Streamsy, StorageFault } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import {
-  Commit,
   NotAttached,
   Projection,
   ProjectionFault,
@@ -27,6 +26,7 @@ import {
 import { TestClock } from "effect/testing";
 import { memoryHost } from "./support/memory-host.ts";
 import { currentMarks } from "./support/owner-parts.ts";
+import { tapLoad } from "./support/tap-load.ts";
 
 class Source extends Streamsy.json<Source>()("RegistryEvents/Source", "source/:id", {
   params: { id: Schema.String },
@@ -42,7 +42,6 @@ const projection = (id: string, process: Effect.Effect<void, string> = Effect.vo
     id,
     params: { id: Schema.String },
     inputs: { source: Source },
-    commit: Commit.atLeastOnce,
     process: () => process,
   });
 
@@ -178,7 +177,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         id: "immediate-failure",
         params: { id: Schema.String },
         inputs: { source: Source },
-        commit: Commit.atLeastOnce,
         process: (_batch, unit) =>
           unit.params.id === "early-failure"
             ? Effect.fail("offline")
@@ -326,28 +324,21 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
 
         const readDone = yield* Deferred.make<void>();
 
-        const readable = {
-          ...binding,
-          commit: {
-            ...binding.commit,
-            load: (key: Parameters<typeof binding.commit.load>[0]) =>
-              binding.commit
-                .load(key)
-                .pipe(
-                  Effect.tap(() =>
-                    race === "during-read"
-                      ? run
-                      : Deferred.succeed(readDone, undefined).pipe(Effect.asVoid),
-                  ),
-                ),
-          },
-        };
+        const observed = tapLoad((loaded) =>
+          loaded.pipe(
+            Effect.tap(() =>
+              race === "during-read"
+                ? run
+                : Deferred.succeed(readDone, undefined).pipe(Effect.asVoid),
+            ),
+          ),
+        );
 
         if (race === "before-subscribe") yield* run;
 
         const waiting = yield* registry
-          .awaitOffset(readable, "source", receipt.offset)
-          .pipe(Effect.forkScoped);
+          .awaitOffset(binding, "source", receipt.offset)
+          .pipe(observed, Effect.forkScoped);
 
         if (race === "after-read") {
           yield* Deferred.await(readDone);
@@ -371,7 +362,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
             id: "partial-progress",
             params: { id: Schema.String },
             inputs: { source: Source },
-            commit: Commit.atLeastOnce,
             process: (batch) =>
               batch.source.items[0] === "two" ? Effect.fail("offline") : Effect.void,
           });
@@ -386,20 +376,13 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
           const binding = declaration.at(params);
           const readDone = yield* Deferred.make<void>();
 
-          const readable = {
-            ...binding,
-            commit: {
-              ...binding.commit,
-              load: (key: Parameters<typeof binding.commit.load>[0]) =>
-                binding.commit
-                  .load(key)
-                  .pipe(Effect.tap(() => Deferred.succeed(readDone, undefined))),
-            },
-          };
+          const observed = tapLoad((loaded) =>
+            loaded.pipe(Effect.tap(() => Deferred.succeed(readDone, undefined))),
+          );
 
           const waiting = yield* registry
-            .awaitOffset(readable, "source", receipt.offset)
-            .pipe(Effect.forkScoped);
+            .awaitOffset(binding, "source", receipt.offset)
+            .pipe(observed, Effect.forkScoped);
 
           yield* Deferred.await(readDone);
           expect(waiting.pollUnsafe()).toBeUndefined();
@@ -423,7 +406,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
           generation,
           params: { id: Schema.String },
           inputs: { source: Source },
-          commit: Commit.atLeastOnce,
           process: () => Effect.void,
         });
 
@@ -438,22 +420,21 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
             const binding = declare(requested).at({ id: "a" });
             let read = false;
 
-            const readable = {
-              ...binding,
-              commit: {
-                ...binding.commit,
-                load: (key: Parameters<typeof binding.commit.load>[0]) =>
-                  Effect.suspend(() => {
-                    read = true;
+            const observed = tapLoad((loaded) =>
+              Effect.suspend(() => {
+                read = true;
 
-                    return binding.commit.load(key);
-                  }),
-              },
-            };
+                return loaded;
+              }),
+            );
 
             const registry = yield* Projection.Registry;
+
             // Even an already-reached offset cannot hide a declaration mismatch.
-            const fault = yield* Effect.flip(registry.awaitOffset(readable, "source", "-1"));
+            const fault = yield* Effect.flip(
+              registry.awaitOffset(binding, "source", "-1").pipe(observed),
+            );
+
             expect(fault).toMatchObject({
               _tag: "ProjectionFault",
               phase: "load",
@@ -481,8 +462,10 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         reason: new StorageFault({ operation: "test", message: "offline", isRetryable: true }),
       });
 
-      const broken = { ...binding, commit: { ...binding.commit, load: () => Effect.fail(fault) } };
-      expect(yield* Effect.flip(registry.awaitOffset(broken, "source", "-1"))).toBe(fault);
+      const broken = tapLoad(() => Effect.fail(fault));
+      expect(yield* Effect.flip(registry.awaitOffset(binding, "source", "-1").pipe(broken))).toBe(
+        fault,
+      );
     }),
   );
 
@@ -496,7 +479,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         id: "wait-filter",
         params: { id: Schema.String },
         inputs: { source: Source },
-        commit: Commit.atLeastOnce,
         process: (batch) =>
           batch.source.items[0] === "two"
             ? Deferred.succeed(secondUnit, undefined).pipe(Effect.andThen(Deferred.await(release)))
@@ -515,18 +497,13 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
       const readDone = yield* Deferred.make<void>();
       const binding = declaration.at({ id: "a" });
 
-      const readable = {
-        ...binding,
-        commit: {
-          ...binding.commit,
-          load: (key: Parameters<typeof binding.commit.load>[0]) =>
-            binding.commit.load(key).pipe(Effect.tap(() => Deferred.succeed(readDone, undefined))),
-        },
-      };
+      const observed = tapLoad((loaded) =>
+        loaded.pipe(Effect.tap(() => Deferred.succeed(readDone, undefined))),
+      );
 
       const waiting = yield* registry
-        .awaitOffset(readable, "source", receipt.offset)
-        .pipe(Effect.forkScoped);
+        .awaitOffset(binding, "source", receipt.offset)
+        .pipe(observed, Effect.forkScoped);
 
       yield* Deferred.await(readDone);
       yield* registry.schedule(declaration.at({ id: "b" }));

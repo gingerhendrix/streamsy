@@ -1,5 +1,4 @@
 import { DurableState } from "@streamsy/core";
-import { Commit } from "@streamsy/projection";
 import { Projection } from "@streamsy/projection";
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
@@ -171,7 +170,7 @@ const upsertCatalog = (
 };
 
 export const issueRows = Projection.process({
-  commit: Commit.transaction,
+  transaction: true,
   id: "issue-rows",
   params: { workspaceId: Identifier },
   inputs: {

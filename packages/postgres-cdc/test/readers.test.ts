@@ -2,7 +2,7 @@
 import { expect, it } from "@effect/vitest";
 import { DecodeFault, DurableState, MemoryStorage, StreamAddress, Streamsy } from "@streamsy/core";
 import { Protocol, Streams, StreamsReader } from "@streamsy/core/protocol";
-import { CheckpointStore, Commit, Projection } from "@streamsy/projection";
+import { CheckpointStore, Projection } from "@streamsy/projection";
 import { Array, Effect, Fiber, Layer, Queue, Schema } from "effect";
 import { resolve } from "../src/options.ts";
 import { outputLayer, Slots } from "../src/output.ts";
@@ -130,7 +130,6 @@ it.effect("a projection with frontier: true forwards the connector's frontier ro
       id: "postgres-cdc-mirror",
       inputs: { db: SourceDb },
       outputs: { mirror: Mirror },
-      commit: Commit.producer,
       frontier: true,
       emit: ({ item }) =>
         DurableState.isUpsert(item) && item.type === "projects"

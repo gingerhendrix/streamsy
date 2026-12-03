@@ -2,7 +2,7 @@ import { expect, layer } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { DurableState } from "@streamsy/core";
 import { Streams } from "@streamsy/core/protocol";
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 import { memoryHost } from "./support/memory-host.ts";
 import * as Family from "./support/families.ts";
 
@@ -40,7 +40,6 @@ layer(Family.withFamilies(memoryHost({ readLimit: 3 })))((it) => {
       const projection = Projection.process({
         id: "state-subset-replay",
         inputs: { input },
-        commit: Commit.atLeastOnce,
         process: ({ input: slice }) => {
           seen.push(slice);
 

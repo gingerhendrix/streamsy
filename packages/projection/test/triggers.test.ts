@@ -12,7 +12,7 @@ import {
 } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import { BunStorage } from "@streamsy/storage/bun";
-import { CheckpointStore, Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
+import { CheckpointStore, Projection, ProjectionWakeup } from "@streamsy/projection";
 import { memoryHost } from "./support/memory-host.ts";
 import { eventually } from "./support/eventually.ts";
 import { triggersOf } from "../src/triggers.ts";
@@ -76,7 +76,6 @@ const counting = (
     id,
     params: { folderId: Schema.String },
     inputs: { files: Files },
-    commit: Commit.atLeastOnce,
     process: (_batch, unit) =>
       Effect.sync(() => {
         runs.push(unit.params.folderId);
@@ -125,7 +124,6 @@ for (const [name, host] of [
               generation: 2,
               params: { folderId: Schema.String },
               inputs: { files: Files },
-              commit: Commit.atLeastOnce,
               process: (_batch, unit) =>
                 Effect.sync(() => {
                   runs.push(unit.params.folderId);
@@ -465,7 +463,6 @@ for (const [name, host] of [
           id: "trigger-registry",
           params: { folderId: Schema.String },
           inputs: { files: Files },
-          commit: Commit.atLeastOnce,
           process: (_batch, unit) =>
             Effect.gen(function* () {
               const status = (yield* registry.status)[0]!;

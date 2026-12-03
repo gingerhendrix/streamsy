@@ -2,7 +2,7 @@
 import { Effect, Schema } from "effect";
 import type { SqlError } from "effect/sql";
 import { Streamsy, type StorageOwner } from "@streamsy/core";
-import { Commit, Projection, StateTable, type ProjectionFault } from "../src/index.ts";
+import { Projection, StateTable, type ProjectionFault } from "../src/index.ts";
 
 class Numbers extends Streamsy.json<Numbers>()("SingletonProjection/Numbers", "numbers", {
   schema: Schema.Finite,
@@ -37,7 +37,7 @@ const doubled = Projection.emit({
   id: "singleton-doubled",
   inputs: { input: Numbers },
   outputs: { output: Doubled },
-  commit: Commit.transaction,
+  transaction: true,
   emit: ({ item }) => ({ output: [item * 2] }),
 });
 
@@ -53,7 +53,6 @@ const counted = Projection.fold({
 const logged = Projection.process({
   id: "singleton-logged",
   inputs: { input: Numbers },
-  commit: Commit.atLeastOnce,
   process: () => Effect.void,
 });
 
@@ -61,7 +60,7 @@ const routed = Projection.process({
   id: "singleton-routed",
   inputs: { input: Numbers },
   outputs: { output: Doubled },
-  commit: Commit.transaction,
+  transaction: true,
   process: () => Effect.void,
 });
 
@@ -69,7 +68,7 @@ const accumulated = Projection.mapAccum({
   id: "singleton-accumulated",
   inputs: { input: Numbers },
   outputs: { output: Doubled },
-  commit: Commit.transaction,
+  transaction: true,
   state: { schema: Schema.Finite, initial: 0 },
   mapAccum: (total, { item }) => [total + item, { output: [total + item] }] as const,
 });
@@ -78,7 +77,6 @@ const accumulated = Projection.mapAccum({
 const each = Projection.process({
   id: "singleton-each",
   inputs: { input: Numbers },
-  commit: Commit.atLeastOnce,
   process: Projection.each(() => Effect.void),
 });
 

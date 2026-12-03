@@ -4,7 +4,6 @@ import { DurableState, StreamId, Streamsy } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import { bindDeclaration } from "@streamsy/core/internal";
 import { CheckpointStore } from "./checkpoint-store.ts";
-import * as Commit from "./commit.ts";
 import {
   build,
   isDeclaration,
@@ -46,7 +45,6 @@ export type FrontierDeclaration<
   null,
   never,
   never,
-  never,
   CheckpointStore
 >;
 
@@ -55,7 +53,7 @@ type Change = DurableState.Change<Streamsy.FrontierStreamCollections>;
 /**
  * A frontier projection: one source stream gives one keyed row in one frontier stream.
  * Each unit appends one upsert `{ stream, offset, closed? }` with
- * `Commit.producer`, so several source writes in one unit fold into one row,
+ * the producer positions of `mapAccumBatch`, so several source writes in one unit fold into one row,
  * and a retry answers `Duplicate`. The producer creates a missing frontier stream
  * on its own owner. A frontier stream on another owner must exist before the first
  * append: its owner creates it at start. When the source is removed or
@@ -87,7 +85,6 @@ export function frontier<
     id: definition.id,
     generation: definition.generation,
     params: definition.params,
-    commit: Commit.producer as Commit.Commit<any, any, any>,
     inputs: { source: input },
     // The output name stays `wake`: checkpoints keep producer positions by output name.
     outputs: { wake: definition.output },

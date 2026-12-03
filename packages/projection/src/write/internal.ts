@@ -1,4 +1,3 @@
-/* oxlint-disable anti-slop/no-object-parameters -- Private symbol metadata accepts opaque Commit and Pending identities, without erasing their generic types. */
 /* oxlint-disable typescript/no-misused-spread -- CheckpointRecord is a Schema.Struct plain data record. */
 import { Array, Effect, Option, Record } from "effect";
 import type { OwnerId, StreamAddress, StreamsFault } from "@streamsy/core";
@@ -8,20 +7,12 @@ import {
   unsupportedBindingList,
   type CheckpointRecord,
   type CheckpointStoreApi,
+  type ProjectionKey,
 } from "../checkpoint-store.ts";
 import { ProjectionFault, UnsupportedComposition } from "../fault.ts";
-import type {
-  Commit,
-  RetireRequest,
-  Pending,
-  Folded,
-  Emitted,
-  Accumulated,
-  OutputNames,
-} from "./model.ts";
+import type { RetireRequest, Pending, Folded, Emitted, Accumulated, OutputNames } from "./model.ts";
 import type { WakeAt } from "../wake-at.ts";
 import { CleanupCheckpoints } from "../routed-outputs.ts";
-import type { PinnedRange } from "../unit.ts";
 
 export type Result =
   | void
@@ -39,47 +30,24 @@ export interface ResolvedOutput {
   };
 }
 
-export interface Details {
-  readonly prepare?: Effect.Effect<void, import("./model.ts").HandlerFailed>;
-  readonly ranges: Record<string, PinnedRange>;
-  readonly outputs: Readonly<Record<string, ResolvedOutput>>;
-}
-
-const DetailsKey = Symbol.for("@streamsy/projection/internal/Pending");
-
-export const setDetails = <A extends object>(pending: A, value: Details): A =>
-  Object.defineProperty(pending, DetailsKey, { value });
-
-export const detailsOf = (pending: object): Details => {
-  // SAFETY: only the kernel and compensation wrapper install this internal metadata.
-  const value = pending as { readonly [DetailsKey]?: Details };
-
-  return value[DetailsKey] ?? { ranges: {}, outputs: {} };
-};
-
 /**
  * A transactional output on another owner is a wiring defect. `Projection.attach` checks
  * it once at layer build; a direct run finds it here.
  */
 export const foreignOutput = (projection: string, output: string, owner: OwnerId, found: OwnerId) =>
   new Error(
-    `Projection ${projection}: output ${output} is on storage owner ${found}, but Commit.transaction runs on storage owner ${owner}. Provide the output stream from the storage layer that provides the projection's StorageOwner.`,
+    `Projection ${projection}: output ${output} is on storage owner ${found}, but the projection's transaction runs on storage owner ${owner}. Provide the output stream from the storage layer that provides the projection's StorageOwner.`,
   );
 
-export { pin, isPinned, inherit } from "./range.ts";
+export const load = (key: ProjectionKey) => CheckpointStore.use((store) => store.load(key));
 
-export const load: Commit<never, never, CheckpointStore>["load"] = (key) =>
-  CheckpointStore.use((store) => store.load(key));
-
-export const remove: NonNullable<Commit<never, never, CheckpointStore>["remove"]> = (key) =>
-  CheckpointStore.use((store) => store.remove(key));
+export const remove = (key: ProjectionKey) => CheckpointStore.use((store) => store.remove(key));
 
 /** The startup inventory of an id in `store`, or `UnsupportedComposition` without `list`. */
 export const listIn = (store: CheckpointStoreApi, id: string) =>
   store.list === undefined ? Effect.fail(unsupportedBindingList()) : store.list(id);
 
-export const list: NonNullable<Commit<never, never, CheckpointStore>["list"]> = (id) =>
-  CheckpointStore.use((store) => listIn(store, id));
+export const list = (id: string) => CheckpointStore.use((store) => listIn(store, id));
 
 export const retireIn = <R>(store: CheckpointStoreApi, { key, cleanup }: RetireRequest<R>) =>
   store.retire === undefined
@@ -106,7 +74,7 @@ export const withState = (next: CheckpointRecord, result: Result): CheckpointRec
   return result !== undefined && "wakeAt" in result ? { ...stored, wakeAt: result.wakeAt } : stored;
 };
 
-export const beforeRecord = (pending: Pending<unknown, unknown>): CheckpointRecord =>
+export const beforeRecord = (pending: Pending<unknown>): CheckpointRecord =>
   Option.getOrElse(pending.loaded.record, () => ({
     ...pending.next,
     inputs: Record.fromEntries(
@@ -117,14 +85,10 @@ export const beforeRecord = (pending: Pending<unknown, unknown>): CheckpointReco
     ),
   }));
 
-export const settleIn = (
-  store: CheckpointStoreApi,
-  pending: Pending<Result, unknown>,
-  result: Result,
-) =>
+export const settleIn = (store: CheckpointStoreApi, pending: Pending<Result>, result: Result) =>
   store
     .compareAndSet(pending.key, pending.loaded.token, withState(pending.next, result))
     .pipe(Effect.asVoid);
 
-export const settle = (pending: Pending<Result, unknown>, result: Result) =>
+export const settle = (pending: Pending<Result>, result: Result) =>
   CheckpointStore.use((store) => settleIn(store, pending, result));

@@ -4,7 +4,6 @@ import { expect } from "vitest";
 import { Array, Effect, Exit, Layer, Option, Schedule, Schema, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import {
-  Commit,
   Projection,
   ProjectionWakeup,
   ProjectionFault,
@@ -15,6 +14,7 @@ import { eventually } from "./support/eventually.ts";
 import { bindingDelay } from "../src/binding-retry.ts";
 import { deferDelay } from "../src/runner.ts";
 import { currentMarks } from "./support/owner-parts.ts";
+import { tapLoad } from "./support/tap-load.ts";
 
 interface AttemptLog {
   readonly [id: string]: number[];
@@ -34,7 +34,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         id: "legacy-retry",
         params: { id: Schema.String },
         inputs: { source: Source },
-        commit: Commit.atLeastOnce,
         process: () => Effect.void,
       });
 
@@ -63,7 +62,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
               id,
               params: { id: Schema.String },
               inputs: { source: Source },
-              commit: Commit.atLeastOnce,
               retry: {
                 schedule: Schedule.exponential("5 seconds"),
                 maxAttempts: 3,
@@ -177,7 +175,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
             id: `restart-binding-policy-${alarm}`,
             params: { id: Schema.String },
             inputs: { source: Source },
-            commit: Commit.atLeastOnce,
             retry: {
               schedule: Schedule.spaced("7 seconds").pipe(
                 Schedule.modifyDelay(({ duration }) =>
@@ -239,7 +236,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
             id: `hook-${fault}-${alarm}`,
             params: { id: Schema.FiniteFromString },
             inputs: { source: NumericSource },
-            commit: Commit.atLeastOnce,
             retry: {
               maxAttempts: 1,
               onExhausted: (unit) =>
@@ -268,37 +264,33 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
           // A checkpoint load failure happens before unitOf.
           const base = declaration.at({ id: 42 });
 
-          const broken =
-            fault === "before-unit"
-              ? {
-                  ...declaration,
-                  at: () => ({
-                    ...base,
-                    commit: {
-                      ...base.commit,
-                      load: () =>
-                        Effect.fail(
-                          new ProjectionFault({
-                            phase: "load",
-                            reason: new StorageFault({
-                              operation: "test",
-                              message: "offline",
-                              isRetryable: true,
-                            }),
-                          }),
-                        ),
-                    },
+          const offline = tapLoad((loaded, key) =>
+            key.id === base.id
+              ? Effect.fail(
+                  new ProjectionFault({
+                    phase: "load",
+                    reason: new StorageFault({
+                      operation: "test",
+                      message: "offline",
+                      isRetryable: true,
+                    }),
                   }),
-                }
-              : declaration;
+                )
+              : loaded,
+          );
 
-          const wakeup = alarm ? yield* ProjectionWakeup.attach(broken) : undefined;
+          const failing = <A, E, R>(self: Effect.Effect<A, E, R>) =>
+            fault === "before-unit" ? offline(self) : self;
 
-          if (!alarm) yield* Layer.build(Projection.attach(broken, { durable: true }));
+          const broken = declaration;
+          const wakeup = alarm ? yield* ProjectionWakeup.attach(broken).pipe(failing) : undefined;
+
+          if (!alarm)
+            yield* Layer.build(Projection.attach(broken, { durable: true })).pipe(failing);
           const registry = yield* Projection.Registry;
           yield* registry.schedule(base);
 
-          if (wakeup) yield* wakeup.run;
+          if (wakeup) yield* wakeup.run.pipe(failing);
           expect(
             (yield* eventually(registry.failed(broken), (rows) => rows[0]?.stopped === true))[0],
           ).toMatchObject({ stopped: true, attempts: 1, dueAt: Option.none() });
@@ -317,7 +309,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
           id: `invalid-wake-${alarm}`,
           params: { id: Schema.FiniteFromString },
           inputs: { source: NumericSource },
-          commit: Commit.atLeastOnce,
           process: () =>
             Effect.sync(() => {
               calls += 1;
@@ -363,7 +354,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
           id: `finite-binding-policy-${alarm}`,
           params: { id: Schema.String },
           inputs: { source: Source },
-          commit: Commit.atLeastOnce,
           retry: {
             schedule: Schedule.recurs(1).pipe(Schedule.addDelay(() => Effect.succeed("2 seconds"))),
             onExhausted: () =>
@@ -407,7 +397,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         id: "direct-attempt",
         params: { id: Schema.String },
         inputs: { source: Source },
-        commit: Commit.atLeastOnce,
         retry: { maxAttempts: 1, onExhausted: () => Effect.die("direct runs must not exhaust") },
         process: (_, __, context) =>
           Effect.sync(() => {

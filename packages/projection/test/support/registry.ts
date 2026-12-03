@@ -2,7 +2,7 @@ import { expect } from "vitest";
 import { Effect, Layer, Schema } from "effect";
 import { Streamsy } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
-import { Commit, Projection, type RunnerStatus } from "@streamsy/projection";
+import { Projection, type RunnerStatus } from "@streamsy/projection";
 import { memoryHost } from "./memory-host.ts";
 
 export class Source extends Streamsy.json<Source>()("Registry/Source", "source/:id", {
@@ -35,7 +35,6 @@ export const projection = (id: string, process: Effect.Effect<void> = Effect.voi
     id,
     params: { id: Schema.String },
     inputs: { source: Source },
-    commit: Commit.atLeastOnce,
     process: () => process,
   });
 

@@ -3,7 +3,7 @@ title: Projections
 description: Read input streams in checkpointed units to maintain derived streams, values, SQL tables, or side effects.
 ---
 
-`@streamsy/projection` reads one or more input streams in checkpointed units and maintains derived data or runs side effects from them. Each unit processes the new items since the last checkpoint, invokes your handler, and saves the updated input offsets through a [Commit](/docs/projections/commits) so restarts resume where they left off.
+`@streamsy/projection` reads one or more input streams in checkpointed units and maintains derived data or runs side effects from them. Each unit processes the new items since the last checkpoint, invokes your handler, and saves the updated input offsets through the binding's [write path](/docs/projections/commits) so restarts resume where they left off.
 
 ## Install
 
@@ -28,10 +28,10 @@ Streamsy offers four ways to derive or index data from streams. Pick the simples
 
 A pass of a projection commits at most one unit:
 
-1. The Commit loads the binding's checkpoint record and compare-and-set token.
+1. The runner loads the binding's checkpoint record and compare-and-set token.
 2. The runner reads one page from each input after its saved offset in declaration order (or replays saved ranges if a prior unit was pinned and unfinished).
 3. If no input has new items, no input newly closed or went missing, and no process timer is due, the pass ends without running the handler.
-4. Otherwise the Commit invokes the handler over the unit and saves the new offsets together with the handler result.
+4. Otherwise the runner invokes the handler over the unit and saves the new offsets together with the handler result.
 
 ## Choose a constructor
 
@@ -47,18 +47,17 @@ Each constructor determines what the projection writes and the shape of its hand
 
 For higher-level patterns built on these constructors, read [Effects](/docs/projections/effects), [Command streams](/docs/projections/command-streams), and the [timer stream example](/docs/examples/timer-stream).
 
-## Choose a Commit
+## Write paths
 
-The `commit` field controls which writes commit atomically and what a retry can repeat:
+Each constructor chooses a default write path when you omit `transaction`, or lands each unit in the storage owner's transaction when you set `transaction: true`:
 
-| Commit               | Delivery guarantee                                                                                                          |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `Commit.checkpoint`  | Saves the encoded value and new offsets in one compare-and-set                                                              |
-| `Commit.transaction` | Commits same-owner handler writes, output appends, and the checkpoint in one transaction on a memory or SQL `StorageOwner`  |
-| `Commit.producer`    | Pins input ranges and output producer positions before appending, so retries answer `Duplicate` without writing items twice |
-| `Commit.atLeastOnce` | Pins input ranges before running the handler and saves new offsets afterward, replaying the same ranges after a crash       |
+| Constructor                         | Without `transaction`                                                                                                                               | With `transaction: true`                                                                     |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `fold`                              | State and offsets are saved in one compare-and-set                                                                                                  | State and offsets are saved in the owner's transaction                                       |
+| `emit`, `mapAccum`, `mapAccumBatch` | The input range and the output producer positions are pinned before the append. A retry appends no item twice                                       | Output appends and the checkpoint commit together. Every output must be on the storage owner |
+| `process`                           | **At least once.** The range is pinned, the handler runs, then the offsets are saved. A crash between the two repeats the handler on the same range | Handler writes through the owner's client commit with the checkpoint                         |
 
-`fold` defaults to `Commit.checkpoint`, and `frontier` always uses `Commit.producer`. Every other constructor requires an explicit `commit`, and the TypeScript compiler rejects incompatible pairs. Read [Commits](/docs/projections/commits) for details and custom Commits.
+Without `transaction: true`, bindings require `CheckpointStore`. With `transaction: true`, they require `StorageOwner`. Read [Guarantees and transactions](/docs/projections/commits) for retry behavior, `prepare`, `cleanup`, and custom checkpoint storage.
 
 ## Example
 
@@ -69,7 +68,7 @@ This projection reads `Numbers`, doubles each item, and appends the results to `
 // ---cut---
 import { Effect, Schema } from "effect";
 import { Streamsy } from "@streamsy/core";
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 
 export class Numbers extends Streamsy.json<Numbers>()("Minimal/Numbers", "numbers", {
   schema: Schema.Finite,
@@ -89,7 +88,7 @@ export const minimal = Effect.gen(function* () {
       id: "doubled",
       inputs: { input: Numbers },
       outputs: { output: Doubled },
-      commit: Commit.transaction,
+      transaction: true,
       emit: ({ item }) => ({ output: [item * 2] }),
     }).singleton,
     { limit: 10 },
@@ -97,7 +96,7 @@ export const minimal = Effect.gen(function* () {
 });
 ```
 
-`Projection.emit` returns an inert declaration, `.singleton` binds it for a parameterless projection, and `Projection.run` drives passes up to `limit: 10`. One unit reads `[1, 2, 3]`, appends `[2, 4, 6]`, and returns `status: "caught-up"`, `units: 1`, and `items: 3`. Because `Commit.transaction` stores checkpoints directly on the `StorageOwner`, `MemoryStorage.layer` or `BunStorage.layer` is the only host Layer required ([Layers](/docs/projections/checkpoints#layers)).
+`Projection.emit` returns an inert declaration, `.singleton` binds it for a parameterless projection, and `Projection.run` drives passes up to `limit: 10`. One unit reads `[1, 2, 3]`, appends `[2, 4, 6]`, and returns `status: "caught-up"`, `units: 1`, and `items: 3`. Because `transaction: true` stores checkpoints directly on the `StorageOwner`, `MemoryStorage.layer` or `BunStorage.layer` is the only host Layer required ([Layers](/docs/projections/checkpoints#layers)).
 
 ## Fact streams and state streams
 
@@ -108,4 +107,4 @@ A fact stream (`Streamsy.json`) records domain events. A state stream (`Streamsy
 - [Define a projection](/docs/projections/define): Declare inputs, parameters, outputs, and handlers.
 - [Run a projection](/docs/projections/run): Execute units with `pass`, `run`, and `follow`, and choose a host trigger.
 - [Attach a projection](/docs/projections/attach): Run bindings automatically on local commits, timer wakes, and trigger streams.
-- [Commits](/docs/projections/commits): Pick the right delivery guarantee and transaction boundary for your handler.
+- [Guarantees and transactions](/docs/projections/commits): Compare default write paths and `transaction: true` guarantees.

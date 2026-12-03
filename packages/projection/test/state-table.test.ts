@@ -6,7 +6,7 @@ import { Batch, DurableState, Offset, Streamsy, ZERO_OFFSET, StorageOwner } from
 import { Protocol } from "@streamsy/core/protocol";
 import { bindingOf } from "../src/runner.ts";
 import { Change, message } from "../src/state-table-message.ts";
-import { CheckpointStore, Commit, Projection, StateTable } from "@streamsy/projection";
+import { CheckpointStore, Projection, StateTable } from "@streamsy/projection";
 import { layerSqlite } from "./support/sqlite.ts";
 import { eventually } from "./support/eventually.ts";
 import { failCheckpointWrites } from "./support/owner-parts.ts";
@@ -316,7 +316,7 @@ layer(host())((it) => {
       const table = WorkspaceTable.at({ id: "empty" });
       expect(WorkspaceTable.inputs.state).toBe(Workspace);
       expect(table.id).toBe(`state-table/${Workspace.key}`);
-      expect(table.commit).toBe(Commit.transaction);
+      expect(table.writePath).toEqual({ kind: "process", transaction: true });
       expect(table.params).toEqual({ id: "empty" });
       expect(WorkspaceTable.parse(table.inputs.state.id)).toEqual(Option.some({ id: "empty" }));
       expect(yield* table.offset()).toBe(ZERO_OFFSET);
@@ -675,7 +675,6 @@ layer(host())((it) => {
         id: "state-table-producer",
         inputs: { facts: Facts },
         outputs: { workspace: output },
-        commit: Commit.producer,
         emit: ({ item }) => ({ workspace: [DurableState.upsert("issue", item)] }),
       }).singleton;
 

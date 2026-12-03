@@ -13,7 +13,7 @@ import { Streams, StreamsWriter } from "@streamsy/core/protocol";
 import { BunStorage } from "@streamsy/storage/bun";
 import { SqlStorage } from "@streamsy/storage";
 import type { CheckpointRecord } from "@streamsy/projection/checkpoint";
-import { CheckpointStore, Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
+import { CheckpointStore, Projection, ProjectionWakeup } from "@streamsy/projection";
 import * as FamilyFixture from "./support/families.ts";
 import {
   registerFirstUnitRaces,
@@ -106,7 +106,7 @@ const routed = (id: string) =>
     outputs: {
       result: Projection.perGeneration(RoutedResult, "generation", { routeBy: ["shard"] }),
     },
-    commit: Commit.transaction,
+    transaction: true,
     process: ({ input: batch }, _unit, { outputs: { result } }) =>
       Effect.gen(function* () {
         if (!Array.isReadonlyArrayNonEmpty(batch.items)) return;
@@ -392,7 +392,7 @@ for (const dialect of dialects) {
               yield* initialize;
 
               const projection = Projection.process({
-                commit: Commit.transaction,
+                transaction: true,
                 id: "fused",
                 inputs: { input },
                 process: (batch) =>
@@ -467,7 +467,7 @@ for (const dialect of dialects) {
               let interleaved = false;
 
               const projection = Projection.process({
-                commit: Commit.transaction,
+                transaction: true,
                 id: "fused-race",
                 inputs: { input },
                 process: (batch) =>
@@ -558,7 +558,7 @@ test.skipIf(sqlDialects.pg.url === undefined)(
           const records = yield* currentRecords;
           let interleaved = false;
 
-          // Commit.transaction lists the routes through the owner's records; commit the
+          // transaction: true lists the routes through the owner's records; commit the
           // binding from the other pool once that listing returns.
           const afterRouteListing = withRecords({
             ...records,
@@ -622,7 +622,7 @@ const concurrentUnits = (overlap: boolean) =>
       id: "concurrent-units",
       params: { id: Schema.String },
       inputs: { source: ConcurrentSource },
-      commit: Commit.transaction,
+      transaction: true,
       process: (_batch, unit) =>
         Effect.gen(function* () {
           const txSql = yield* SqlClient.SqlClient;
@@ -717,7 +717,7 @@ for (const dialect of dialects) {
               id: "deadlock-units",
               params: { id: Schema.String },
               inputs: { source: ConcurrentSource },
-              commit: Commit.transaction,
+              transaction: true,
               process: (_batch, unit) =>
                 Effect.gen(function* () {
                   const attempt = (attempts.get(unit.params.id) ?? 0) + 1;

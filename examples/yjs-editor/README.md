@@ -126,7 +126,7 @@ Compaction runs **off the request path**. `DocumentObject` passes
 1. A write commits to `.updates`. In the same transaction, a commit hook writes a
    pending mark for that document's fold binding.
 2. The request returns its status. The host arms the object's alarm.
-3. The alarm runs the fold under `Commit.transaction`. When `pending` reaches
+3. The alarm runs the fold with `transaction: true`. When `pending` reaches
    `COMPACTION_THRESHOLD`, the step loads the previous snapshot into a `Y.Doc`,
    applies every update after it up to the log's tail, and writes the result as
    a new snapshot at the tail offset.

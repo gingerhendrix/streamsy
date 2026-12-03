@@ -1,6 +1,6 @@
 # Hex board
 
-A `Projection.fold` with the default `Commit.checkpoint` keeps a complete Hex Domination board
+A `Projection.fold` without a transaction keeps a complete Hex Domination board
 and the next move ordinal as a schema-encoded value in the checkpoint record.
 The SQLite Layer saves the value and offsets together. Read it with `Projection.read(board)`.
 

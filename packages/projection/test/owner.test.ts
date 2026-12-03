@@ -1,5 +1,4 @@
 import { layer } from "@effect/vitest";
-import { Commit } from "@streamsy/projection";
 import { Protocol } from "@streamsy/core/protocol";
 import { expect } from "vitest";
 import { Array, Context, Effect, Layer, Option, Schema, Stream } from "effect";
@@ -55,7 +54,6 @@ for (const sameOwner of [true, false]) {
           let processed = false;
 
           const projection = Projection.emit({
-            commit: Commit.producer,
             id: `declared-${sameOwner}`,
             inputs: { input: Input.singleton },
             outputs: {
@@ -132,7 +130,7 @@ for (const method of [
           };
 
           const projection = Projection.process({
-            commit: Commit.transaction,
+            transaction: true,
             id: method,
             inputs: { input: Input.singleton },
             process: () =>
@@ -174,7 +172,6 @@ layer(host)((it) => {
       yield* seed;
 
       const projection = Projection.emit({
-        commit: Commit.producer,
         id: "foreign-pinned",
         inputs: { input: Input.singleton },
         outputs: { output: Foreign.at(params) },
@@ -201,7 +198,6 @@ layer(host)((it) => {
         yield* foreignOutput.at(params).create();
 
         const projection = Projection.emit({
-          commit: Commit.producer,
           id: "foreign-retry",
           inputs: { input: Input },
           outputs: { output: Foreign.at(params) },

@@ -1,5 +1,5 @@
 import { DurableState } from "@streamsy/core";
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 import { Array, Effect, Option, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 import { BlobStore } from "./blob-store.ts";
@@ -110,7 +110,7 @@ export const search = Projection.process({
   id: "folder-index",
   params: { folderId: FolderKey },
   inputs: { input: Files },
-  commit: Commit.transaction,
+  transaction: true,
   prepare: (batch, unit) => prepareIndexChanges(unit.params.folderId, batch.input.items),
   process: (batch, unit, { prepared }) =>
     batch.input.gone

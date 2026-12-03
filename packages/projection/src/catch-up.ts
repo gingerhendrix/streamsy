@@ -19,6 +19,7 @@ import {
   InvalidSource,
 } from "./fault.ts";
 import type { Readable } from "./snapshot.ts";
+import { loader } from "./write/path.ts";
 
 const Tail = Schema.Struct({ stream: StreamId, offset: Offset, closed: Schema.Boolean });
 
@@ -142,7 +143,7 @@ const measure = Effect.fnUntraced(function* <Inputs extends InputMap, Q>(
   targets: Tails,
   verifyHeads: boolean,
 ): Effect.fn.Return<Lag<Inputs>, ProjectionFault, Q | InputServices<Inputs>> {
-  const { record } = yield* restore(projection, projection.commit);
+  const { record } = yield* restore(projection, loader(projection.writePath));
 
   if (record.ended)
     return yield* new ProjectionFault({

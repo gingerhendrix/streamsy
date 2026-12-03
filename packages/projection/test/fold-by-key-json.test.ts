@@ -4,7 +4,7 @@ import { Effect, Layer, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { Streamsy, StorageOwner } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
-import { Commit, FoldByKey, Projection, StateTable } from "@streamsy/projection";
+import { FoldByKey, Projection, StateTable } from "@streamsy/projection";
 import { layerSqlite } from "./support/sqlite.ts";
 
 class Facts extends Streamsy.json<Facts>()("FoldJson/Facts", "fold-json-facts", {
@@ -57,7 +57,7 @@ layer(host)((it) => {
           id: "json-comparison",
           inputs: { facts: Facts },
           outputs: { output: Output.at(values) },
-          commit: Commit.transaction,
+          transaction: true,
           process: FoldByKey.process(Table, {
             output: "output",
             collection: "count",

@@ -1,4 +1,3 @@
-import { Commit } from "@streamsy/projection";
 import * as FamilyFixture from "./families.ts";
 import { Array, Effect, Schema, Stream } from "effect";
 import { Batch, StreamAddress, type StorageOwner } from "@streamsy/core";
@@ -12,7 +11,7 @@ export const output = FamilyFixture.json("projection-output", { schema: Schema.F
 
 /** Stateless transactional filter: positive items are copied to `output` inside the transaction. */
 export const positives = Projection.process({
-  commit: Commit.transaction,
+  transaction: true,
   id: "positives",
   inputs: { input },
   process: (batch) =>

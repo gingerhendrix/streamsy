@@ -2,7 +2,7 @@
 import { expect, it } from "@effect/vitest";
 import { Array, Effect, Option, Schema } from "effect";
 import { DurableState, Streamsy, ZERO_OFFSET } from "@streamsy/core";
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 import { View } from "../../src/index.ts";
 import { memoryDump, memoryHost } from "../support/memory.ts";
 
@@ -73,7 +73,6 @@ const first = Projection.emit({
   id: "circuit-frontier-upstream",
   inputs: { events: Events },
   outputs: { rows: Rows },
-  commit: Commit.producer,
   frontier: true,
   emit: ({ item }) => {
     const { action, id, score } = item;

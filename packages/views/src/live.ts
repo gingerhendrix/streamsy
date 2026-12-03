@@ -2,7 +2,7 @@ import { type DurableState, MemoryStorage, Offset, StorageOwner, Streamsy } from
 import { memoryEnlist } from "./memory/enlist.ts";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import { bindDeclaration, type Bindable } from "@streamsy/core/internal";
-import { Commit, Projection, ProjectionRetry } from "@streamsy/projection";
+import { Projection, ProjectionRetry } from "@streamsy/projection";
 import {
   Array,
   Cause,
@@ -159,15 +159,13 @@ export function live<C extends StreamRoute.ParamCodecs = {}, const V extends Vie
       const declaration = Projection.process<
         StreamRoute.ParamCodecs,
         Record<string, LiveInput<V>>,
-        CircuitError,
-        never,
-        never,
-        StorageOwner
+        {},
+        CircuitError
       >({
         id,
         params,
         inputs: checkedInputs,
-        commit: Commit.transaction,
+        transaction: true,
         process: (batch, unit) =>
           Effect.gen(function* () {
             const { changes } = yield* normalizeUnit(

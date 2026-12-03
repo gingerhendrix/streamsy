@@ -8,7 +8,7 @@ import { Effect, Layer, Option } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { Http } from "@streamsy/http";
 import { StreamBusy, Streamsy } from "@streamsy/core";
-import { CheckpointStore, Commit, Projection, StateTable } from "@streamsy/projection";
+import { CheckpointStore, Projection, StateTable } from "@streamsy/projection";
 import { Placement, router, rule, StreamsyObject } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import {
@@ -58,7 +58,7 @@ const run = HttpRouter.add(
     if (path.mode === "retire" || path.mode === "retire-busy") {
       const accepted = yield* Accepted;
 
-      const retire = Projection.retire(numbers(Commit.transaction, generation), params, {
+      const retire = Projection.retire(numbers(true, generation), params, {
         generation: 1,
       });
 
@@ -79,8 +79,8 @@ const run = HttpRouter.add(
     }
 
     if (path.mode === "inspect-old") {
-      const old = numbers(Commit.transaction, 1).at(params);
-      const result = yield* Commit.transaction.load(old).pipe(Effect.result);
+      const old = numbers(true, 1).at(params);
+      const result = yield* CheckpointStore.use((store) => store.load(old)).pipe(Effect.result);
 
       return HttpServerResponse.jsonUnsafe(
         result._tag === "Success"
@@ -89,7 +89,7 @@ const run = HttpRouter.add(
       );
     }
 
-    const bound = numbers(Commit.transaction, generation, path.mode === "fail").at(params);
+    const bound = numbers(true, generation, path.mode === "fail").at(params);
     const result = yield* Projection.run(bound).pipe(Effect.result);
     const store = yield* CheckpointStore;
     const record = yield* store.load(bound);

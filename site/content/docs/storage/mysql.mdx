@@ -47,7 +47,7 @@ See [MySQL transactions](/docs/reference/storage/sql-storage#mysql-transactions)
 
 ## Projections, State tables, and Views
 
-`SqlStorage.layer` alone gives projections, `StateTable`, and `Views` its `StorageOwner`. Add `CheckpointStore.layer` over it only when a projection uses `Commit.checkpoint`, `Commit.producer`, or `Commit.atLeastOnce`.
+`SqlStorage.layer` alone gives projections, `StateTable`, and `Views` its `StorageOwner`. Add `CheckpointStore.layer` over it only when a projection omits `transaction: true`.
 
 This example wires a MySQL host for the `shopCircuit` from [Declare and run a circuit](/docs/views/declare-and-run#declare-input-and-output-state-classes):
 

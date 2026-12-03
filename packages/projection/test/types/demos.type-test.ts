@@ -1,7 +1,7 @@
 import { Array, Context, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { DurableState, Streamsy, type StorageOwner } from "@streamsy/core";
-import { Commit, Projection, ProjectionFault } from "@streamsy/projection";
+import { Projection, ProjectionFault } from "@streamsy/projection";
 
 // The issue tracker and minimal declarations from the design spike, using the actual package API.
 const params = { workspaceId: Schema.String };
@@ -44,7 +44,6 @@ const tracker = Projection.mapAccumBatch({
     schema: Schema.Struct({ workspaceId: Schema.String, count: Schema.Int }),
     initial: ({ workspaceId }) => ({ workspaceId, count: 0 }),
   },
-  commit: Commit.producer,
   mapAccumBatch: (previous, batch) =>
     Effect.gen(function* () {
       yield* (yield* Catalog).check(previous.workspaceId);
@@ -73,7 +72,7 @@ const minimal = Projection.emit({
   id: "doubled",
   inputs: { input: Numbers },
   outputs,
-  commit: Commit.transaction,
+  transaction: true,
   emit: ({ item }) => ({ output: [item * 2] }),
 });
 
@@ -90,55 +89,11 @@ export type Checks = [
   Assert<Same<Effect.Error<typeof trackerRun>, CatalogMismatch | ProjectionFault>>,
 ];
 
-const invalid = () => {
-  Projection.process({
-    id: "wrong-process",
-    inputs: { input: Numbers },
-    // @ts-expect-error checkpoint lands Folded, not void
-    commit: Commit.checkpoint,
-    process: () => Effect.void,
-  });
-  Projection.emit({
-    id: "wrong-emit",
-    inputs: { input: Numbers },
-    outputs,
-    // @ts-expect-error checkpoint cannot discard outputs
-    commit: Commit.checkpoint,
-    emit: ({ item }) => ({ output: [item] }),
-  });
-  // @ts-expect-error emit must name its guarantee
-  Projection.emit({
-    id: "missing-commit",
-    inputs: { input: Numbers },
-    outputs,
-    emit: () => ({ output: [1] }),
-  });
-  Projection.mapAccum({
-    id: "wrong-accum",
-    inputs: { input: Numbers },
-    outputs,
-    state: { schema: Schema.Finite, initial: 0 },
-    // @ts-expect-error Accumulated has its own tag, so a value-only Commit cannot drop outputs
-    commit: Commit.checkpoint,
-    mapAccum: (state, { item }) => [state + item, { output: [item] }],
-  });
-  Projection.emit({
-    id: "wrong-at-least-once",
-    inputs: { input: Numbers },
-    outputs,
-    // @ts-expect-error atLeastOnce lands void only
-    commit: Commit.atLeastOnce,
-    emit: () => ({}),
-  });
-};
-
-void invalid;
-
-// prepare runs outside the Commit-provided SQL context. Its SQL requirement must remain.
+// prepare runs outside the transaction's SQL context. Its SQL requirement must remain.
 const prepared = Projection.process({
   id: "prepared-types",
   inputs: { input: Numbers },
-  commit: Commit.transaction,
+  transaction: true,
   prepare: (_batch, unit) =>
     Effect.gen(function* () {
       yield* SqlClient.SqlClient;
@@ -169,7 +124,7 @@ const sqlFold = Projection.fold({
   id: "sql-fold",
   inputs: { input: Numbers },
   state: { schema: Schema.Finite, initial: 0 },
-  commit: Commit.transaction,
+  transaction: true,
   fold: (previous, { item }) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;

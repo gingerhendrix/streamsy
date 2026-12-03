@@ -24,7 +24,6 @@ import { SqlStorage } from "@streamsy/storage";
 import { BunStorage } from "@streamsy/storage/bun";
 import {
   CheckpointStore,
-  Commit,
   FoldByKey,
   Projection,
   ProjectionFault,
@@ -548,7 +547,7 @@ export const registerStateTableDialects = () => {
                 params: { workspace: Schema.String, source: Schema.String },
                 inputs: { facts: Facts },
                 outputs: { state: Workspace },
-                commit: Commit.transaction,
+                transaction: true,
                 process: FoldByKey.process(SumTable, {
                   output: "state",
                   collection: "sum",

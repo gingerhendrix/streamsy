@@ -277,7 +277,7 @@ See [Use SQLite](/docs/storage/sqlite#bun) and [Checkpoints](/docs/projections/c
 
 ### Production notes
 
-- **Whole-list checkpoint state.** `todoList` stores the entire `TodoList` as one checkpoint value and rewrites it on every update. That works well for small, bounded lists; for large or growing collections, project into SQL tables with `Projection.process` and `Commit.transaction`.
+- **Whole-list checkpoint state.** `todoList` stores the entire `TodoList` as one checkpoint value and rewrites it on every update. That works well for small, bounded lists. For large or growing collections, project into SQL tables with `Projection.process` and `transaction: true`.
 - **Listing all lists.** Because each list lives in its own stream, the API has no global index of lists. Add a registry stream (as in [Folder sync](/docs/examples/folder-sync)) or a SQLite index table if you need to enumerate lists.
 - **IDs, deletes, and contention.** Todo ids take 8 hex characters of a UUID without collision checks, there is no delete command, and `Projection.decide` uses its default retry schedule. For hot streams in production, use full UUIDs and pass a custom `retry` schedule with backoff.
 - **Authentication.** `Http.mount` refuses writes (`405`), but reads on `/streams/todo-lists/:listId` are open. Add auth middleware before serving private lists—see [Auth and request parameters](/docs/servers/http#auth-and-request-parameters).

@@ -3,7 +3,7 @@ import { expect } from "vitest";
 import { Array, Deferred, Effect, Layer, Option, Schedule, Schema } from "effect";
 import { DurableState, Streamsy } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
-import { Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
+import { Projection, ProjectionWakeup } from "@streamsy/projection";
 import { TestClock } from "effect/testing";
 import { memoryHost } from "./support/memory-host.ts";
 import { eventually } from "./support/eventually.ts";
@@ -155,7 +155,6 @@ layer(host())((it) => {
           id: "retrying-attachment",
           params: { folderId: Schema.String },
           inputs: { files: Files },
-          commit: Commit.atLeastOnce,
           process: (_batch, unit) =>
             Effect.suspend(() => {
               if (unit.params.folderId === "docs") {
@@ -206,7 +205,6 @@ layer(host())((it) => {
         id: "throwing-attachment",
         params: { folderId: Schema.String },
         inputs: { files: Files },
-        commit: Commit.atLeastOnce,
         process: () =>
           Effect.suspend(() => {
             attempts += 1;

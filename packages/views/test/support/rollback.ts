@@ -43,7 +43,7 @@ export function registerRollback(fixture: Fixture) {
         Effect.tap((during) => Effect.sync(() => expect(during).not.toEqual(before))),
       );
 
-      // Commit.transaction writes its checkpoint to the owner's records.
+      // transaction: true writes its checkpoint to the owner's records.
       const failure = yield* Projection.run(layoutBinding).pipe(
         withRecords({
           ...records,

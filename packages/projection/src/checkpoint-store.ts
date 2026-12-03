@@ -170,7 +170,7 @@ export interface CheckpointStoreApi {
   readonly retire?: (key: ProjectionKey) => Effect.Effect<RetirementStatus, ProjectionFault>;
   /**
    * The storage owner whose records hold the checkpoints, if the store is on one.
-   * `Commit.producer` creates a missing output only on this owner. A wrapper built by
+   * The emit kinds create a missing output only on this owner. A wrapper built by
    * spread keeps it.
    */
   readonly owner?: OwnerId;
@@ -200,7 +200,7 @@ export const loadLatest = (store: CheckpointStoreApi, key: ProjectionKey) =>
 const ownerStores = new WeakMap<typeof StorageOwner.Service, CheckpointStoreApi>();
 
 /**
- * The checkpoints on a storage owner's records, in its transaction. `Commit.transaction`
+ * The checkpoints on a storage owner's records, in its transaction. `transaction: true`
  * and `CheckpointStore.layer` both use it, so they share one place on the owner.
  */
 export const ownerCheckpoints = (owner: typeof StorageOwner.Service): CheckpointStoreApi => {

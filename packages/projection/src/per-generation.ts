@@ -1,7 +1,7 @@
 import { Array, Context, Record, Result } from "effect";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import type { Input, StreamDeclaration } from "./declaration.ts";
-import type { ResolvedOutput } from "./commit/internal.ts";
+import type { ResolvedOutput } from "./write/internal.ts";
 
 const TypeId = Symbol.for("@streamsy/projection/PerGeneration");
 

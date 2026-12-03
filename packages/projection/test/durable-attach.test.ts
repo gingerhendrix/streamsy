@@ -8,7 +8,7 @@ import { TestClock } from "effect/testing";
 import { DurableState, Streamsy } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import { BunStorage } from "@streamsy/storage/bun";
-import { CheckpointStore, Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
+import { CheckpointStore, Projection, ProjectionWakeup } from "@streamsy/projection";
 import { memoryHost } from "./support/memory-host.ts";
 import { eventually } from "./support/eventually.ts";
 import { currentMarks } from "./support/owner-parts.ts";
@@ -89,7 +89,6 @@ const counting = (
     id,
     params: { folderId: Schema.String },
     inputs: { files: Files },
-    commit: Commit.atLeastOnce,
     process: (_batch, unit) =>
       Effect.gen(function* () {
         const folderId = unit.params.folderId;

@@ -30,16 +30,16 @@ Open <http://localhost:1338>. The settings are the base app's settings.
 
 ## How it differs
 
-| File                      | Role                                                                                                                                |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `server/events.ts`        | The domain events: `ProjectCreated`, `IssueCreated`, `IssueRenamed`, `IssueStatusChanged`, `CommentAdded`                           |
-| `server/streams.ts`       | The event stream, the public State stream, the workspace registry, and SQLite storage with `CheckpointStore.layer`                  |
-| `server/command-view.ts`  | A fold projection that holds what the rules read                                                                                    |
-| `server/decide.ts`        | The base app's rules, as decisions that return events                                                                               |
-| `server/issue-tracker.ts` | `Projection.decide` for each command, workspace creation, and boot                                                                  |
-| `server/read-model.ts`    | A `Commit.transaction` projection that reads the issue rows from a `StateTable` and writes the rows with each event's txid and time |
-| `server/watchers.ts`      | One read model runner for each workspace, at boot and on create                                                                     |
-| `server/index.ts`         | The base app's layer graph, and the base app's `public/index.html`                                                                  |
+| File                      | Role                                                                                                                               |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `server/events.ts`        | The domain events: `ProjectCreated`, `IssueCreated`, `IssueRenamed`, `IssueStatusChanged`, `CommentAdded`                          |
+| `server/streams.ts`       | The event stream, the public State stream, the workspace registry, and SQLite storage with `CheckpointStore.layer`                 |
+| `server/command-view.ts`  | A fold projection that holds what the rules read                                                                                   |
+| `server/decide.ts`        | The base app's rules, as decisions that return events                                                                              |
+| `server/issue-tracker.ts` | `Projection.decide` for each command, workspace creation, and boot                                                                 |
+| `server/read-model.ts`    | A `transaction: true` projection that reads the issue rows from a `StateTable` and writes the rows with each event's txid and time |
+| `server/watchers.ts`      | One read model runner for each workspace, at boot and on create                                                                    |
+| `server/index.ts`         | The base app's layer graph, and the base app's `public/index.html`                                                                 |
 
 The routes in `server/routes/` and `server/api.ts` are the base app's, with
 the variant's domain imports. One status differs: a patch with no title and no

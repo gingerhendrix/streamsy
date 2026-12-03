@@ -12,14 +12,14 @@ Use this pattern when callers and workers run independently, retries are expecte
 The pattern combines three pieces over a `Commands` stream and a `CommandFrontier` stream:
 
 1. **Deduplicate on submit:** A small `Projection.fold` tracks submitted caller keys, and `Projection.decide` appends a new request only if its key is absent. Repeated submissions append nothing and return the stream's offset so the caller still waits for completion.
-2. **Execute atomically:** A `Projection.process` with `Commit.transaction` and `frontier: CommandFrontier` writes the local SQL effect, checkpoint, and frontier receipt in one transaction.
+2. **Execute atomically:** A `Projection.process` with `transaction: true` and `frontier: CommandFrontier` writes the local SQL effect, checkpoint, and frontier receipt in one transaction.
 3. **Wait for the receipt:** After `Projection.decide`, the caller waits on `Streamsy.awaitFrontier` with a timeout.
 
 ```ts
 import { Array, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { Streamsy } from "@streamsy/core";
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 
 const Request = Schema.Struct({ key: Schema.String, text: Schema.String });
 type Request = typeof Request.Type;
@@ -46,7 +46,7 @@ export const perform = Projection.process({
   id: "perform-commands",
   inputs: { commands: Commands },
   frontier: CommandFrontier,
-  commit: Commit.transaction,
+  transaction: true,
   process: (batch) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -82,7 +82,7 @@ Keep three design rules in mind:
 
 - **Bound deduplication state:** `requested` stores keys in checkpoint state, which fits small queues. For a large ledger, bound retention or check a lookup table instead. Caller keys always identify the original request, so reusing a key with different payload keeps the first request.
 - **Receipts track input progress, not business results:** One unit can process several commands and write a single frontier row keyed by source stream ID. Store per-command business outcomes or rejections in a result table or output stream.
-- **External side effects need destination idempotency:** `Commit.transaction` makes local SQL writes atomic with the frontier receipt. If your worker calls an external API, combine destination idempotency from the [Effects guide](/docs/projections/effects) with an explicit result fact.
+- **External side effects need destination idempotency:** `transaction: true` makes local SQL writes atomic with the frontier receipt. If your worker calls an external API, combine destination idempotency from the [Effects guide](/docs/projections/effects) with an explicit result fact.
 
 ## Wake the worker
 
@@ -99,6 +99,6 @@ By default, `awaitFrontier` scans the frontier stream from the beginning. On bus
 ## Next steps
 
 - [Command stream example](/docs/examples/command-stream): Run the complete SQLite example with `bun run smoke:command-stream`.
-- [Publish a frontier](/docs/projections/frontier): Learn full frontier row rules, `Commit.producer` behavior, and lag comparison.
-- [Effects](/docs/projections/effects): Handle external API calls with `Commit.atLeastOnce`, retry budgets, and `Projection.wakeAt`.
+- [Publish a frontier](/docs/projections/frontier): Learn full frontier row rules, producer behavior, and lag comparison.
+- [Effects](/docs/projections/effects): Handle external API calls with at-least-once `Projection.process`, retry budgets, and `Projection.wakeAt`.
 - [Values](/docs/projections/state#read-decide-append): Review `Projection.decide` retry and `expectedOffset` semantics.
