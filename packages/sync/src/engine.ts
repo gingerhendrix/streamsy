@@ -1,10 +1,4 @@
-import {
-  compare,
-  DurableState,
-  isRetryableFault,
-  type Streamsy,
-  ZERO_OFFSET,
-} from "@streamsy/core";
+import { compare, DurableState, isRetryableFault, type Streamsy } from "@streamsy/core";
 import { bindDeclaration } from "@streamsy/core/internal";
 import { Streams, StreamsReader } from "@streamsy/core/protocol";
 import { View, type Input, type LocalInputChange, type LocalOutputChange } from "@streamsy/views";
@@ -122,6 +116,10 @@ export interface Instrumentation {
     readonly rows: number;
     readonly outputs: number;
   }) => void;
+  /**
+   * Wrap a replica's follower. Build on `source.follow`: its catch-up reads mark an empty
+   * stream caught up.
+   */
   readonly follow?: (source: ReplicaSource) => ReplicaSource["follow"];
   /** An optimistic function threw in a replay. Its run contributed no writes. */
   readonly onOptimisticFailure?: (failure: {
@@ -153,7 +151,7 @@ const events = Data.taggedEnum<Event>();
 
 const causeOf = events.$match({
   Server: () => "server",
-  Ready: () => "head",
+  Ready: () => "empty stream",
   Connectivity: ({ online }) => (online ? "online" : "offline"),
   Lost: () => "follower failure",
   Start: ({ tx }) => `apply ${tx.txid}`,
@@ -284,7 +282,17 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
           Streams.follow(address, { retry: followRetry }).pipe(
             Stream.provideService(StreamsReader, {
               head: wire.head,
-              read: (id, readOptions) => observeRead(replica, wire.read(id, readOptions)),
+              read: (id, readOptions) =>
+                observeRead(replica, wire.read(id, readOptions)).pipe(
+                  // Streams.follow yields no batch for a page with no messages, so an
+                  // empty stream would never catch up. Offsets are opaque, so the
+                  // empty read is the only portable sign of an empty stream.
+                  Effect.tap((result) =>
+                    result.messages.length === 0 && result.upToDate && !replica.caughtUp
+                      ? transition(events.Ready({ replica, offset: result.nextOffset }))
+                      : Effect.void,
+                  ),
+                ),
               readNext: (id, readOptions) => observeRead(replica, wire.readNext(id, readOptions)),
             }),
           ),
@@ -310,12 +318,10 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
 
   const follow = (replica: Replica): Effect.Effect<void> =>
     Effect.gen(function* () {
-      const head = yield* observeRead(replica, replica.source.head).pipe(
+      // A missing stream fails here, so the replica is lost before the first read.
+      yield* observeRead(replica, replica.source.head).pipe(
         Effect.retry({ schedule: followRetry, while: isRetryableFault }),
       );
-
-      if (head.offset === ZERO_OFFSET)
-        yield* transition(events.Ready({ replica, offset: head.offset }));
 
       yield* (diagnostics?.follow?.(replica.source) ?? replica.source.follow).pipe(
         Stream.runForEach((batch) => transition(events.Server({ replica, batch }))),
@@ -423,7 +429,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
           changed.set(collectionKey(key.type, key.key), key);
           server++;
         }
-    } else if (events.$is("Ready")(event)) {
+    } else if (events.$is("Ready")(event) && !event.replica.caughtUp) {
       event.replica.table.apply([], event.offset);
       event.replica.caughtUp = true;
     }

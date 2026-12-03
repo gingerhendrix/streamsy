@@ -3,6 +3,8 @@ import {
   DecodeFault,
   DurableState,
   MemoryStorage,
+  Offset,
+  type StartOffset,
   StreamAddress,
   Streamsy,
   TransportFault,
@@ -25,7 +27,12 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { expect, test } from "vitest";
-import { type CommitDiagnostics, makeEngine, type Instrumentation } from "../src/engine.ts";
+import {
+  type CommitDiagnostics,
+  layerForMemory,
+  makeEngine,
+  type Instrumentation,
+} from "../src/engine.ts";
 import { QueryInternals } from "../src/query.ts";
 import { Sync } from "../src/testing.ts";
 
@@ -128,6 +135,52 @@ test("layerMemory shares the append service and marks an empty stream caught up"
       yield* entry.release;
     }),
   ));
+
+/** An offset in another server's format. Offsets are opaque, so none is the Streamsy zero offset. */
+const foreignOffset = (offset: string) => Offset.make(`pos-${offset}`);
+
+/** The memory server's offset for a `foreignOffset` one. */
+const local = (offset: StartOffset): StartOffset =>
+  offset.startsWith("pos-") ? Offset.make(offset.slice(4)) : offset;
+
+test("marks an empty stream caught up when the server's offsets are not in the Streamsy format", () =>
+  Effect.gen(function* () {
+    const wire = failingReader((source) => ({
+      head: (id) =>
+        Effect.map(source.head(id), (head) => ({ ...head, offset: foreignOffset(head.offset) })),
+      read: (id, options) =>
+        Effect.map(
+          source.read(id, {
+            ...options,
+            offset: options?.offset === undefined ? undefined : local(options.offset),
+          }),
+          (result) => ({ ...result, nextOffset: foreignOffset(result.nextOffset) }),
+        ),
+      readNext: (id, options) =>
+        Effect.map(
+          source.readNext(id, { ...options, offset: local(options.offset) }),
+          (result) => ({
+            ...result,
+            nextOffset: foreignOffset(result.nextOffset),
+          }),
+        ),
+    }));
+
+    yield* Effect.gen(function* () {
+      yield* (yield* Items).at(params).create();
+      const engine = yield* Sync.Engine;
+      const id = Items.at(params).id;
+      const entry = yield* engine.entry(all, params);
+
+      // Nothing appends, so only the empty catch-up read can mark the replica caught up.
+      yield* engine.settled.pipe(Effect.timeout("2 seconds"));
+
+      const offset = foreignOffset(ZERO_OFFSET);
+      expect((yield* engine.status).streams).toEqual([{ id, offset, caughtUp: true }]);
+      expect(yield* first(entry)).toEqual({ rows: [], pending: false, offsets: { [id]: offset } });
+      yield* entry.release;
+    }).pipe(Effect.provide(layerForMemory({ streams }).pipe(Layer.provideMerge(wire))));
+  }).pipe(Effect.scoped, Effect.runPromise));
 
 test("retries transport faults with one txid and leaves the optimistic row visible while unknown", () =>
   withMemory(
