@@ -1,4 +1,5 @@
 import { Query } from "effect/ui";
+import { Offset } from "@streamsy/core";
 import { Effect, Schema, Stream } from "effect";
 import { Engine } from "../engine.ts";
 import { Failure } from "../failure.ts";
@@ -7,7 +8,11 @@ import { cacheFailure } from "./failure.ts";
 const StatusValue = Schema.Struct({
   online: Schema.Boolean,
   streams: Schema.Array(
-    Schema.Struct({ id: Schema.String, offset: Schema.String, caughtUp: Schema.Boolean }),
+    Schema.Struct({
+      id: Schema.String,
+      offset: Schema.Union([Schema.Literal("-1"), Offset]),
+      caughtUp: Schema.Boolean,
+    }),
   ),
   pending: Schema.Array(
     Schema.Struct({

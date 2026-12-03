@@ -1,4 +1,10 @@
-import { compare, DurableState, isRetryableFault, type Streamsy } from "@streamsy/core";
+import {
+  compare,
+  DurableState,
+  isRetryableFault,
+  type Offset,
+  type Streamsy,
+} from "@streamsy/core";
 import { bindDeclaration } from "@streamsy/core/internal";
 import { Streams, StreamsReader } from "@streamsy/core/protocol";
 import { View, type Input, type LocalInputChange, type LocalOutputChange } from "@streamsy/views";
@@ -32,7 +38,7 @@ import { difference, type Pending, replay } from "./overlay.ts";
 import { type Query, QueryInternals, type Result } from "./query.ts";
 import { Replica, type ReplicaSource } from "./replica.ts";
 import type { Status } from "./status.ts";
-import { collectionKey, type KeyChange, type StateItem } from "./table.ts";
+import { collectionKey, type KeyChange, type ReplicaOffset, type StateItem } from "./table.ts";
 
 /** One published engine state. */
 export interface Commit {
@@ -41,7 +47,8 @@ export interface Commit {
   readonly changed: ReadonlyArray<string>;
   /** The txids of the pending transactions, in log order. */
   readonly pending: ReadonlyArray<string>;
-  readonly offsets: Readonly<Record<string, string>>;
+  /** Each replica's applied offset, `"-1"` until it has read its stream. */
+  readonly offsets: Readonly<Record<string, ReplicaOffset>>;
 }
 
 /** A commit with the transition's diagnostics, for `Instrumentation.onCommit`. */
@@ -131,7 +138,7 @@ export interface Instrumentation {
 
 type Event = Data.TaggedEnum<{
   Server: { readonly replica: Replica; readonly batch: Streams.Batch<StateItem> };
-  Ready: { readonly replica: Replica; readonly offset: string };
+  Ready: { readonly replica: Replica; readonly offset: Offset };
   Connectivity: { readonly replica: Replica; readonly online: boolean };
   Lost: { readonly replica: Replica; readonly failure: Failure };
   Start: { readonly tx: Pending };

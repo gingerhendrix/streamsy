@@ -60,7 +60,7 @@ export const observeEngine = Effect.fn("SyncTest.observeEngine")(function* <
 
   const frontierOf = (params: { readonly workspaceId: string }) => {
     const r = replica(params);
-    const frontier = new Map([[r.id, r.table.offset]]);
+    const frontier = new Map<string, string>([[r.id, r.table.offset]]);
 
     if (r.frontier !== undefined)
       for (const [stream, row] of r.table.entries(r.frontier))
