@@ -68,7 +68,13 @@ export const boardProjection = Projection.mapAccum({
   mapAccum: (state, { item, offset, index }, { params: { gameId, generation }, ranges }) =>
     Effect.sync(() => {
       if (offset === undefined) throw new Error("Board projection requires local command offsets");
-      if (index === 0 && (state.board.sourceThroughOffset ?? ZERO_OFFSET) !== ranges.events?.from) {
+      const from = ranges.events?.from;
+      // A fresh binding reads from "-1". A checkpoint saved by 0.17 starts at the zero offset.
+      const agrees =
+        state.board.sourceThroughOffset === null
+          ? from === "-1" || from === ZERO_OFFSET
+          : state.board.sourceThroughOffset === from;
+      if (index === 0 && !agrees) {
         throw new Error("Board checkpoint disagrees with its canonical watermark");
       }
       let board = state.board;

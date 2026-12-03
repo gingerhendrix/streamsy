@@ -1,6 +1,6 @@
 /* oxlint-disable effecttsgo/async-function -- Bun tests own the runtime lifetime. */
 import { expect, test } from "vitest";
-import { DurableState, ZERO_OFFSET } from "@streamsy/core";
+import { DurableState } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
 import { applyChange, newestRows } from "../../src/server/newest-rows.ts";
 import { demoHarness, story } from "../../src/server/test-support.ts";
@@ -9,9 +9,7 @@ test("fold resumes across pages, accepts the tail, and writes no extra stream ev
   const h = await demoHarness(1);
 
   try {
-    expect((await h.runtime.runPromise(Projection.run(newestRows))).offsets.input).toBe(
-      ZERO_OFFSET,
-    );
+    expect((await h.runtime.runPromise(Projection.run(newestRows))).offsets.input).toBe("-1");
     const first = story(101, 30, "first");
     const second = story(102, 20, "second");
     await h.append([
