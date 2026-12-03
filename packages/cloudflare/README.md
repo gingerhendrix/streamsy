@@ -6,6 +6,8 @@ Cloudflare Worker routing and Durable Object hosts for Streamsy: `StreamsyObject
 bun add @streamsy/cloudflare @streamsy/core effect
 ```
 
+`@streamsy/cloudflare/portable` exports everything except `StreamsyObject`, and does not load `cloudflare:workers`. Import from it in code that Node or Bun also loads, such as an Alchemy stack.
+
 `@streamsy/cloudflare/host` is for host authors. It holds the object runtime that `StreamsyObject.make` and `@streamsy/alchemy` share.
 
 ## Documentation

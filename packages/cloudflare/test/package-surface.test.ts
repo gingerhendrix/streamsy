@@ -6,8 +6,12 @@ import { entryImports } from "../../../examples/test-support/entry-imports.ts";
 
 const dist = (name: string) => new URL(`../dist/${name}`, import.meta.url).pathname;
 
-test("the package exposes the root and the host entry", () => {
-  expect(Array.sort(Record.keys(manifest.exports), Order.String)).toEqual([".", "./host"]);
+test("the package exposes the root, the host and the portable entry", () => {
+  expect(Array.sort(Record.keys(manifest.exports), Order.String)).toEqual([
+    ".",
+    "./host",
+    "./portable",
+  ]);
 });
 
 test("the package names no Alchemy package", () => {
@@ -18,9 +22,37 @@ test("the package names no Alchemy package", () => {
   }
 });
 
-test("the host entry does not load cloudflare:workers", () => {
+test("the host and portable entries do not load cloudflare:workers", () => {
   expect(entryImports(dist("index.js")).has("cloudflare:workers")).toBe(true);
   expect(entryImports(dist("host.js")).has("cloudflare:workers")).toBe(false);
+  expect(entryImports(dist("portable.js")).has("cloudflare:workers")).toBe(false);
+});
+
+test("the portable entry loads in Bun and exports every root value except StreamsyObject", async () => {
+  // Bun cannot resolve `cloudflare:workers`, so this import fails if the entry reaches it.
+  const portable = await import("@streamsy/cloudflare/portable");
+  expect(Array.sort(Record.keys(portable), Order.String)).toEqual([
+    "AlarmSlot",
+    "ObjectLink",
+    "ObjectStreams",
+    "Placement",
+    "Wakeup",
+    "Wakeups",
+    "router",
+    "rule",
+  ]);
+});
+
+test("the root re-exports every portable value", async () => {
+  const portable = await import("@streamsy/cloudflare/portable");
+
+  // Bun cannot load the root, so read its export names from the built file.
+  const built = await Bun.file(dist("index.js")).text();
+  const root = new Bun.Transpiler({ loader: "js" }).scan(built).exports;
+
+  expect(Array.sort(root, Order.String)).toEqual(
+    Array.sort([...Record.keys(portable), "StreamsyObject"], Order.String),
+  );
 });
 
 test("the host entry exposes the shared object runtime", async () => {

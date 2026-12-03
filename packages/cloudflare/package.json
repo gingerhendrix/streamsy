@@ -25,13 +25,18 @@
       "types": "./dist/host.d.ts",
       "import": "./dist/host.js",
       "default": "./dist/host.js"
+    },
+    "./portable": {
+      "types": "./dist/portable.d.ts",
+      "import": "./dist/portable.js",
+      "default": "./dist/portable.js"
     }
   },
   "publishConfig": {
     "access": "public"
   },
   "scripts": {
-    "build": "tsdown src/index.ts src/host.ts --format esm --dts --out-dir dist --clean --deps.never-bundle effect --deps.never-bundle @streamsy/core --deps.never-bundle @streamsy/http --deps.never-bundle cloudflare:workers --deps.never-bundle @cloudflare/workers-types",
+    "build": "tsdown src/index.ts src/host.ts src/portable.ts --format esm --dts --out-dir dist --clean --deps.never-bundle effect --deps.never-bundle @streamsy/core --deps.never-bundle @streamsy/http --deps.never-bundle cloudflare:workers --deps.never-bundle @cloudflare/workers-types",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.cloudflare.json --noEmit",
     "test:unit": "bun --bun vitest run --dir test"
   },
