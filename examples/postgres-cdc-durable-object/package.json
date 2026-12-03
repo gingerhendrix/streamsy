@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@effect/sql-pg": "4.2.0",
+    "@streamsy/cloudflare": "workspace:*",
     "@streamsy/core": "workspace:*",
     "@streamsy/postgres-cdc": "workspace:*",
     "@streamsy/storage": "workspace:*",

@@ -1,6 +1,6 @@
 # Postgres CDC in a Cloudflare Durable Object
 
-This Worker runs `@streamsy/postgres-cdc` in one SQLite-backed Durable Object. `CdcHost` from `@streamsy/postgres-cdc/cloudflare` hosts the connector: it keeps a start flag in the object's storage, arms a watchdog alarm, resumes the connector in each new instance of the object, and can drop the replication slot on stop. The connector replicates two Postgres tables into one State stream in the object's `DurableObjectStorage`.
+This Worker runs `@streamsy/postgres-cdc` in one SQLite-backed Durable Object. `CdcHost` from `@streamsy/postgres-cdc/cloudflare` hosts the connector: it keeps a start flag in the object's storage, runs a watchdog `Wakeup` that `Wakeups` from `@streamsy/cloudflare` schedules on the object's alarm, resumes the connector in each new instance of the object, and can drop the replication slot on stop. The connector replicates two Postgres tables into one State stream in the object's `DurableObjectStorage`.
 
 The docs page [Run in a Durable Object](https://streamsy.dev/docs/postgres-cdc/durable-object) explains the host, its status report, deploys, cost and limits. A CI test runs this Worker in local workerd against Postgres (`packages/postgres-cdc/test/workerd/host.test.ts`).
 
@@ -14,13 +14,13 @@ The docs page [Run in a Durable Object](https://streamsy.dev/docs/postgres-cdc/d
 
 Every request needs `authorization: Bearer <CDC_TOKEN>`. Without `CDC_TOKEN` the Worker refuses every request with 503.
 
-| Route                    | What it does                                                                                         |
-| ------------------------ | ---------------------------------------------------------------------------------------------------- |
-| `POST /start`            | Sets the start flag, arms the alarm and starts the connector. Restarts a connector in state `failed` |
-| `GET /status`            | The host's report: state, generation, LSN, last failure, instance and alarm. It reads no stream      |
-| `GET /rows`              | The replicated rows of each table. It reads the whole output stream, so use it for checks only       |
-| `POST /stop`             | Clears the flag and the alarm and closes the connector. Keeps the slot                               |
-| `POST /stop?drop-slot=1` | Also drops the replication slot. The next start takes a new snapshot                                 |
+| Route                    | What it does                                                                                                |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| `POST /start`            | Sets the start flag, arms the watchdog and starts the connector. Restarts a connector in state `failed`     |
+| `GET /status`            | The host's report: state, generation, LSN, last failure, instance and watchdog deadline. It reads no stream |
+| `GET /rows`              | The replicated rows of each table. It reads the whole output stream, so use it for checks only              |
+| `POST /stop`             | Clears the flag and the watchdog and closes the connector. Keeps the slot                                   |
+| `POST /stop?drop-slot=1` | Also drops the replication slot. The next start takes a new snapshot                                        |
 
 ## Configuration
 
@@ -29,7 +29,7 @@ Every request needs `authorization: Bearer <CDC_TOKEN>`. Without `CDC_TOKEN` the
 | `CDC_URL`      | Secret | Required           | The Postgres connection string. The role needs `LOGIN`, `REPLICATION` and `SELECT` |
 | `CDC_TOKEN`    | Secret | Required           | The bearer token that every request must send                                      |
 | `CDC_SLOT`     | Var    | `app_changes_slot` | The replication slot. Give each deployment its own                                 |
-| `CDC_ALARM_MS` | Var    | `60000`            | The time between watchdog alarms                                                   |
+| `CDC_ALARM_MS` | Var    | `60000`            | The time between watchdog runs                                                     |
 | `CDC_VERSION`  | Var    | None               | A label for the deployed code. `/status` returns it as `instance.version`          |
 
 The connector creates its slot with `failover: true`, which needs Postgres 17 or later. PlanetScale Postgres requires failover slots.
