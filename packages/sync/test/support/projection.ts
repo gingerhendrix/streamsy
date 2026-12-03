@@ -1,5 +1,5 @@
 import { StorageFault } from "@streamsy/core";
-import { Commit, Projection, ProjectionFault, StateTable } from "@streamsy/projection";
+import { Projection, ProjectionFault, StateTable, type ProjectionKey } from "@streamsy/projection";
 import { Array, Effect, Predicate, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { Events, Workspaces } from "./schema.ts";
@@ -17,7 +17,7 @@ import { Events, Workspaces } from "./schema.ts";
 //
 // The wip table has the lifecycle of the checkpoint. Its rows are keyed by the checkpoint
 // key (`unit.generation` and the workspace param), so a raised generation ("Fix a fold")
-// starts with an empty index. Commit.transactionWithCleanup deletes the key's rows on
+// starts with an empty index. The `cleanup` of `transaction: true` deletes the key's rows on
 // Projection.forget and Projection.retire, so a fold from zero rebuilds the index rather than
 // counting the old one. StateTable.unit gives no signal when `sync` clears the rows.
 //
@@ -103,7 +103,7 @@ type Collection = (typeof collections)[number];
 const isCollection = (type: string): type is Collection => Array.contains(collections, type);
 
 /** Delete the wip rows of one checkpoint key, in the owner's transaction on forget and retire. */
-const commit = Commit.transactionWithCleanup((key) =>
+const cleanup = (key: ProjectionKey) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* sql`DELETE FROM sync_test_wip WHERE generation = ${key.generation}
@@ -121,8 +121,7 @@ const commit = Commit.transactionWithCleanup((key) =>
           }),
         }),
     ),
-  ),
-);
+  );
 
 /** The projection at a generation. The tests raise it for "Fix a fold". */
 export const makeWorkspaceProjection = (generation = 1) =>
@@ -132,7 +131,8 @@ export const makeWorkspaceProjection = (generation = 1) =>
     params: Workspaces.paramCodecs,
     inputs: { events: Events },
     outputs: { rows: Workspaces },
-    commit,
+    transaction: true,
+    cleanup,
     frontier: true,
     // No row state: the checkpoint holds offsets and this null.
     state: { schema: Schema.Null, initial: null },

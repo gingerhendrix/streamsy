@@ -11,7 +11,7 @@
 // state, rows read from a StateTable over Workspaces and a wip table) -> Workspaces, as
 // startServer does.
 //
-// "circuit": Events -> Projection.emit (Commit.producer, frontier: true, no state) -> Rows
+// "circuit": Events -> Projection.emit (no transaction, frontier: true, no state) -> Rows
 // -> View.circuit (frontier: true) -> Workspaces. View.circuit needs a generation-addressed
 // output, and Workspaces ("workspace/:workspaceId") has no generation parameter. So the
 // circuit writes CircuitWorkspaces ("workspace/:generation") with the generation set to the
@@ -20,7 +20,7 @@
 import { Array, Context, Effect, Layer, Predicate, Schema, type Scope, Stream } from "effect";
 import { DurableState, Streamsy, StorageOwner } from "@streamsy/core";
 import { decorateOwner, ownerParts } from "@streamsy/core/internal";
-import { CheckpointStore, Commit, Projection } from "@streamsy/projection";
+import { CheckpointStore, Projection } from "@streamsy/projection";
 import { BunStorage } from "@streamsy/storage/bun";
 import { View } from "@streamsy/views";
 import { Sync } from "../../src/index.ts";
@@ -69,7 +69,6 @@ const rowsEmit = Projection.emit({
   params: Rows.paramCodecs,
   inputs: { events: Events },
   outputs: { rows: Rows },
-  commit: Commit.producer,
   frontier: true,
   emit: ({ item }) => {
     const t0 = performance.now();

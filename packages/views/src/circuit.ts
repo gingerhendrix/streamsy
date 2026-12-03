@@ -10,7 +10,6 @@ import {
 } from "@streamsy/core";
 import { Streams, StreamsWriter, type StreamRoute } from "@streamsy/core/protocol";
 import {
-  Commit,
   NonRetryable,
   OutputRejected,
   Projection,
@@ -346,7 +345,8 @@ const guard = Effect.fn("View.guard")(function* (
 /** `StreamBusy` and `EncodeFault` are their own reason, like a storage or transport fault. */
 const isPassThrough = Schema.is(Schema.Union([StreamBusy, EncodeFault]));
 
-const commit = Commit.transactionWithCleanup((key) =>
+/** Clear the circuit's rows in the owner's transaction on forget and retire. */
+const cleanup = (key: ProjectionKey) =>
   currentBackend.pipe(
     Effect.flatMap((backend) => backend.clear(namespaceOf(key))),
     Effect.mapError((error) => {
@@ -364,12 +364,16 @@ const commit = Commit.transactionWithCleanup((key) =>
             }),
       });
     }),
-  ),
-);
+  );
 
 type CircuitStreams<V extends ViewMap, O extends OutputMap> = ReturnType<
   ReturnType<typeof Projection.process<StreamRoute.ParamCodecs, InputsOf<V>, O>>["at"]
 >["streams"];
+
+/** The write path of a circuit binding: a `process` in the storage owner's transaction. */
+type CircuitPath<V extends ViewMap, O extends OutputMap> = ReturnType<
+  ReturnType<typeof Projection.process<StreamRoute.ParamCodecs, InputsOf<V>, O>>["at"]
+>["writePath"];
 
 type StreamServices<S> =
   S extends Readonly<Record<string, Streamsy.Address<unknown, infer R>>> ? R : never;
@@ -390,7 +394,7 @@ export interface CircuitBinding<
     Streamsy.FrontierEvent,
     StreamServices<CircuitStreams<V, O>> | FR
   >;
-  readonly commit: Commit.TransactionCommit<void | WakeAt, StorageOwner>;
+  readonly writePath: CircuitPath<V, O>;
   readonly process: (
     batch: Slices<CircuitBinding<V, O>["inputs"]>,
     unit: Unit,
@@ -473,7 +477,7 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
   // `true` is written by the circuit's own appends. Projection.process writes a frontier stream.
   const frontiers =
     frontier === true
-      ? validateFrontier(true, { commit, params: codecs, outputs: routedOutputs })
+      ? validateFrontier(true, { params: codecs, outputs: routedOutputs })
       : undefined;
 
   const frontierStream = frontier === true ? undefined : frontier;
@@ -596,10 +600,10 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
     OutputMap,
     CircuitError,
     StorageOwner | Input["Identifier"],
-    StorageOwner,
     void,
     never,
     never,
+    StorageOwner,
     undefined,
     HE,
     HR,
@@ -609,7 +613,8 @@ export function circuit<C extends StreamRoute.ParamCodecs, HE, HR>(
     frontier: checkedFrontier,
     inputs: checkedInputs,
     outputs: checkedOutputs,
-    commit,
+    transaction: true,
+    cleanup,
     process: (batch, unit, { outputs }) =>
       Effect.gen(function* () {
         const backend = yield* currentBackend;
