@@ -127,6 +127,7 @@ import type { SqlError } from "effect/sql";
 import type { DurableState, StorageOwner, Streamsy } from "@streamsy/core";
 import {
   Projection,
+  type InputOffset,
   type ProjectionFault,
   type ProjectionKey,
   type Slices,
@@ -152,7 +153,7 @@ interface Bound<C extends DurableState.Collections, R> {
     collection: K,
     key: string,
   ) => Effect.Effect<
-    { readonly offset: string; readonly value: C[K]["schema"]["Type"] | undefined },
+    { readonly offset: InputOffset; readonly value: C[K]["schema"]["Type"] | undefined },
     Schema.SchemaError | SqlError.SqlError,
     StorageOwner | C[K]["schema"]["DecodingServices"]
   >;
@@ -160,7 +161,7 @@ interface Bound<C extends DurableState.Collections, R> {
     collection: K,
     keys: ReadonlyArray<string>,
   ) => Effect.Effect<
-    { readonly offset: string; readonly rows: ReadonlyMap<string, C[K]["schema"]["Type"]> },
+    { readonly offset: InputOffset; readonly rows: ReadonlyMap<string, C[K]["schema"]["Type"]> },
     Schema.SchemaError | SqlError.SqlError,
     StorageOwner | C[K]["schema"]["DecodingServices"]
   >;
@@ -169,7 +170,7 @@ interface Bound<C extends DurableState.Collections, R> {
     options?: StateTable.ListOptions,
   ) => Effect.Effect<
     {
-      readonly offset: string;
+      readonly offset: InputOffset;
       readonly rows: ReadonlyArray<{
         readonly key: string;
         readonly value: C[K]["schema"]["Type"];
@@ -179,7 +180,7 @@ interface Bound<C extends DurableState.Collections, R> {
     ProjectionFault | Schema.SchemaError | SqlError.SqlError,
     StorageOwner | C[K]["schema"]["DecodingServices"]
   >;
-  readonly offset: () => Effect.Effect<string, SqlError.SqlError, StorageOwner>;
+  readonly offset: () => Effect.Effect<InputOffset, SqlError.SqlError, StorageOwner>;
   readonly sync: () => Effect.Effect<void, ProjectionFault, StorageOwner | R>;
   // The members that make it a bound projection.
   readonly inputs: { readonly state: Streamsy.Address<string, R> };
@@ -201,7 +202,7 @@ same<Bound<C0, Workspace>, StateTable.Bound<C0, Workspace>>(true);
 | `get(collection, key)`       | The row of `key`. `value` is `undefined` when the row is absent                                                                |
 | `getMany(collection, keys)`  | The rows of `keys` that exist, by key. It reads 50 keys for each SQL query                                                     |
 | `list(collection, options?)` | The rows in key order, after `options.after`, at most `options.limit`. `next` is the last key of a full page, else `undefined` |
-| `offset()`                   | The stream offset that the rows reflect. The zero offset when the table has no head                                            |
+| `offset()`                   | The stream `InputOffset` that the rows reflect. `"-1"` when the table has no head                                              |
 | `sync()`                     | Applies the stream from the head to the tail in the caller's transaction                                                       |
 
 Each read takes `offset` first and then the rows, so the rows reflect at least `offset`. Each read decodes the stored values with the collection schema and fails with a `SchemaError` when a value does not decode. `list` dies with a `RangeError` when `limit` is not a positive safe integer.

@@ -289,9 +289,38 @@ A `Loaded` is the result of `load`: the stored record, or `None`, and its token.
 // ---cut-start---
 import type * as Real from "@streamsy/projection";
 import type * as Checkpoint from "@streamsy/projection/checkpoint";
+import type { InputOffset } from "@streamsy/projection";
 import { same, type Flat } from "./reference-check.ts";
 // ---cut-end---
 interface CheckpointRecord {
+  readonly identity: { readonly inputs: { readonly [x: string]: string } };
+  readonly inputs: { readonly [x: string]: InputOffset };
+  readonly pending?: {
+    readonly ranges: {
+      readonly [x: string]: {
+        readonly from: InputOffset;
+        readonly nextOffset: InputOffset;
+        readonly count: number;
+        readonly upToDate?: boolean;
+        readonly closed?: boolean;
+        readonly gone?: true;
+      };
+    };
+    readonly due?: number;
+    readonly seqs?: { readonly [x: string]: number };
+  };
+  readonly wakeAt?: number;
+  readonly closed?: { readonly [x: string]: boolean };
+  readonly ended?: true;
+  readonly state?: string;
+  readonly adapters: {
+    readonly outputs?: {
+      readonly [x: string]: { readonly epoch: number; readonly nextSeq: number };
+    };
+  };
+}
+// ---cut-after---
+interface EncodedCheckpointRecord {
   readonly identity: { readonly inputs: { readonly [x: string]: string } };
   readonly inputs: { readonly [x: string]: string };
   readonly pending?: {
@@ -318,20 +347,19 @@ interface CheckpointRecord {
     };
   };
 }
-// ---cut-after---
 same<Flat<CheckpointRecord>, Flat<Real.CheckpointRecord>>(true);
 same<Real.CheckpointRecord, Checkpoint.CheckpointRecord>(true);
 same<typeof Real.CheckpointRecord, typeof Checkpoint.CheckpointRecord>(true);
 same<Flat<typeof Real.CheckpointRecord.Type>, Flat<CheckpointRecord>>(true);
-same<Flat<typeof Real.CheckpointRecord.Encoded>, Flat<CheckpointRecord>>(true);
+same<Flat<typeof Real.CheckpointRecord.Encoded>, Flat<EncodedCheckpointRecord>>(true);
 ```
 
-A `CheckpointRecord` is the stored progress of a projection key. `CheckpointRecord` is also the `Schema.Struct` of the record. Its encoded form is the same object, so `Schema.fromJsonString(CheckpointRecord)` gives its JSON codec.
+A `CheckpointRecord` is the stored progress of a projection key. `CheckpointRecord` is also the `Schema.Struct` of the record. Its encoded form keeps `InputOffset` fields as plain strings, so `Schema.fromJsonString(CheckpointRecord)` gives its JSON codec and a 0.17 record loads unchanged. Rolling back to 0.17 after 0.18 has saved a record is not safe because 0.18 can store `"-1"`.
 
 | Field      | Meaning                                                                                                                                       |
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | `identity` | The stream id and content type of each input. A change stops the projection with reason `IdentityMismatch`                                    |
-| `inputs`   | The accepted offset of each input. The next pass reads after it                                                                               |
+| `inputs`   | The accepted `InputOffset` of each input (`"-1"` before the binding has read it). The next pass reads after it                                |
 | `pending`  | A pinned unit: its optional recorded `due` time, the range and item count of each input, and the sequence of each output on the producer path |
 | `wakeAt`   | Next process deadline in epoch milliseconds; absent when no timer is recorded                                                                 |
 | `closed`   | The inputs whose close the projection has handled                                                                                             |

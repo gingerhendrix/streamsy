@@ -10,6 +10,7 @@ import type {
   Entry,
   FollowOptions,
   InputMap,
+  InputOffset,
   ItemOf,
   Offsets,
   PassResult,
@@ -21,7 +22,7 @@ import type {
   Snapshot,
   Unit,
 } from "@streamsy/projection";
-import type { Streamsy, StreamAddress } from "@streamsy/core";
+import type { Offset, Streamsy, StreamAddress } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import type { Schedule } from "effect";
 ```
@@ -67,14 +68,16 @@ same<ItemOf<string>, Real.ItemOf<string>>(true);
 
 ```ts
 // ---cut-start---
+import type { Offset } from "@streamsy/core";
 import type * as Real from "@streamsy/projection";
+import type { InputOffset } from "@streamsy/projection";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface Slice<A> {
-  readonly from: string;
+  readonly from: InputOffset;
   readonly items: ReadonlyArray<A>;
-  readonly offsets?: ReadonlyArray<string>;
-  readonly nextOffset: string;
+  readonly offsets?: ReadonlyArray<Offset>;
+  readonly nextOffset: InputOffset;
   readonly upToDate: boolean;
   readonly closed: boolean;
   readonly gone?: boolean;
@@ -87,15 +90,15 @@ A `Slice` holds the items of an input in a unit, and the read position around th
 
 For local storage inputs, `offsets` has one storage offset for each decoded item, in the same order. A read from an item offset resumes just after that item. If the stored page ends with skipped State changes, `nextOffset` advances past the last decoded item. A State slice can advance even with an empty `items` array. HTTP pages with stored messages leave `offsets` undefined because the protocol supplies page boundaries only.
 
-| Field        | Meaning                                                                           |
-| ------------ | --------------------------------------------------------------------------------- |
-| `from`       | The offset that the read started after                                            |
-| `items`      | The decoded items, in stream order                                                |
-| `offsets`    | One storage offset per decoded item when available                                |
-| `nextOffset` | The offset at the end of the stored page. The checkpoint moves the input to it    |
-| `upToDate`   | `true` when the read reached the tail of the input                                |
-| `closed`     | `true` when the input is closed                                                   |
-| `gone`       | `true` when the input was removed or expired. The runner then forgets the binding |
+| Field        | Meaning                                                                                      |
+| ------------ | -------------------------------------------------------------------------------------------- |
+| `from`       | The `InputOffset` that the read started after (`"-1"` before the binding has read the input) |
+| `items`      | The decoded items, in stream order                                                           |
+| `offsets`    | One storage `Offset` per decoded item when available                                         |
+| `nextOffset` | The `InputOffset` at the end of the stored page. The checkpoint moves the input to it        |
+| `upToDate`   | `true` when the read reached the tail of the input                                           |
+| `closed`     | `true` when the input is closed                                                              |
+| `gone`       | `true` when the input was removed or expired. The runner then forgets the binding            |
 
 A closed input with no new items still makes one unit, with `closed` on its slice. The checkpoint records the close, so the next pass does not repeat the empty unit. A removed input with a checkpoint makes one final unit with `gone`. When an input is missing and has no checkpoint, the pass fails with reason `InputNotFound`.
 
@@ -125,6 +128,7 @@ same<Slices<In>, Real.Slices<In>>(true);
 
 ```ts
 // ---cut-start---
+import type { Offset } from "@streamsy/core";
 import type * as Real from "@streamsy/projection";
 import type { InputMap, ItemOf } from "@streamsy/projection";
 import { Notes, Drafts } from "./notes-streams.ts";
@@ -135,7 +139,7 @@ type Entry<Inputs extends InputMap> = {
     readonly input: K;
     readonly item: ItemOf<Inputs[K]>;
     readonly index: number;
-    readonly offset?: string;
+    readonly offset?: Offset;
   };
 }[keyof Inputs];
 // ---cut-after---
@@ -191,11 +195,12 @@ A pinned write path (the emit kinds and `process` without `transaction: true`) r
 ```ts
 // ---cut-start---
 import type * as Real from "@streamsy/projection";
+import type { InputOffset } from "@streamsy/projection";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface Range {
-  readonly from: string;
-  readonly nextOffset: string;
+  readonly from: InputOffset;
+  readonly nextOffset: InputOffset;
   readonly closed?: boolean;
   readonly gone?: true;
 }
@@ -205,22 +210,37 @@ same<Range, Real.Range>(true);
 
 A `Range` is the part of an input that a unit read: from after `from` up to `nextOffset`. `closed` and `gone` record a close or a removal of the input. The root entry point exports only the type.
 
+### `InputOffset`
+
+```ts
+// ---cut-start---
+import type { Offset } from "@streamsy/core";
+import type * as Real from "@streamsy/projection";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+type InputOffset = Offset | "-1";
+// ---cut-after---
+same<InputOffset, Real.InputOffset>(true);
+```
+
+`InputOffset` is the accepted position of one input: an opaque core [`Offset`](/docs/reference/core/ids-and-offsets#offset) returned by a reader, or `"-1"` (the protocol's start of stream) before the binding has read the input. Compare two real `Offset` values of one stream with `compare` from `@streamsy/core`. Do not pass `"-1"` to `compare` or parse offsets.
+
 ### `Offsets`
 
 ```ts
 // ---cut-start---
 import type * as Real from "@streamsy/projection";
-import type { InputMap } from "@streamsy/projection";
+import type { InputMap, InputOffset } from "@streamsy/projection";
 import { Notes } from "./notes-streams.ts";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-type Offsets<Inputs extends InputMap> = { readonly [K in keyof Inputs]: string };
+type Offsets<Inputs extends InputMap> = { readonly [K in keyof Inputs]: InputOffset };
 // ---cut-after---
 type In = { readonly notes: (typeof Notes)["singleton"] };
 same<Offsets<In>, Real.Offsets<In>>(true);
 ```
 
-`Offsets` holds the accepted offset of each input, by input name. The next pass reads after these offsets.
+`Offsets` holds the accepted `InputOffset` of each input, by input name. An input the binding has not read yet is at `"-1"`. The next pass reads after these offsets.
 
 ### `Snapshot`
 

@@ -66,7 +66,7 @@ A value that fails to encode fails the unit with `ProjectionFault` (phase `handl
 
 | Checkpoint state | `state`       | `offsets`             |
 | ---------------- | ------------- | --------------------- |
-| No record yet    | `initial`     | Start of each input   |
+| No record yet    | `initial`     | `"-1"` for each input |
 | Saved record     | Decoded value | Offsets saved with it |
 
 Declarations without `state` return `{ state: undefined, offsets }`. `Projection.saved` requires the binding's write path services (`CheckpointStore` by default, or `StorageOwner` with `transaction: true`) and fails with a `ProjectionFault` (for example `IdentityMismatch`) if stored inputs no longer match the declaration.

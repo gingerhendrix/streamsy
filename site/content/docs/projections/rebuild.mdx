@@ -9,7 +9,7 @@ Choose an **in-place rebuild** if readers can tolerate a partial stream during r
 
 ## Generations
 
-Every declaration defaults to `generation: 1`. Raising `generation` selects a new checkpoint key starting from zero offsets so the runner replays every input from the beginning.
+Every declaration defaults to `generation: 1`. Raising `generation` selects a new checkpoint key starting at `"-1"` so the runner replays every input from the beginning.
 
 - **Generation-addressed outputs:** Wrap each derived output and `frontier` stream with [`Projection.perGeneration(route, param)`](/docs/projections/outputs#generation-addressed-outputs) so each generation writes to empty, isolated stream addresses. Raise `generation` in the same deploy that adds the wrapper or changes output addresses, because checkpoints track input identities rather than output addresses.
 - **Unwrapped outputs:** An unwrapped output keeps the same address when `generation` increases. Both the default producer path and `transaction: true` append the replay after existing items. Without `transaction: true`, the higher `generation` raises the producer epoch so older runners fail with `SupersededGeneration`. With `transaction: true`, stop old runners and move or delete unwrapped streams before starting replay.
@@ -132,7 +132,7 @@ export const waitForReplay = (
   }).pipe(Effect.timeout("60 seconds"));
 ```
 
-Verify that output streams exist before directing readers to them, because an empty input can satisfy a zero-offset check before the runner provisions outputs.
+Verify that output streams exist before directing readers to them, because an empty input can satisfy a catch-up check before the runner provisions outputs.
 
 ## Choose the binding inventory
 
