@@ -345,6 +345,10 @@ export { circuit, circuitOutputs, migrate } from "./circuit.ts";
 
 export type { CircuitDeclaration, CircuitBinding } from "./circuit.ts";
 
+export { saved } from "./saved.ts";
+
+export type { Saved, SavedError, SavedRows, SavedServices } from "./saved.ts";
+
 export { live } from "./live.ts";
 
 export { local, remove, upsert } from "./local.ts";

@@ -73,9 +73,11 @@ type Views = Readonly<Record<string, CircuitView>>;
 
 type Output = Projection.PerGeneration<Input, string, string>;
 
-type OutputMap = Readonly<Record<string, Output>>;
+/** Internal: the outputs of a circuit, by output name. */
+export type OutputMap = Readonly<Record<string, Output>>;
 
-type ViewMap = Readonly<Record<string, Views>>;
+/** Internal: the views of a circuit, by output name and then by view name. */
+export type ViewMap = Readonly<Record<string, Views>>;
 
 export type InputOf<R> = R extends HasRelationInternals<unknown, infer I extends Input> ? I : never;
 
@@ -516,6 +518,38 @@ const cleanup = (key: ProjectionKey) =>
     ),
   );
 
+/** Internal: one output of a circuit, as `View.saved` reads it. */
+export interface SavedOutput {
+  /** A routed output writes one stream per route, so `View.saved` does not read it. */
+  readonly routed: boolean;
+  /** Each view name, which is an output collection name, and the collection's key. */
+  readonly views: ReadonlyArray<{ readonly name: string; readonly key: DeclaredKey }>;
+}
+
+/** Internal: the outputs of a circuit declaration, and whether it came from `View.circuit`. */
+export interface SavedOutputs {
+  readonly single: boolean;
+  readonly outputs: Readonly<Record<string, SavedOutput>>;
+}
+
+type DeclaredKey = Parameters<typeof keyExpression>[0];
+
+/*
+ * Each declaration passes its own cleanup function to Projection.process, which keeps it on the
+ * write path that every binding of the declaration shares. The function is the key here, so a
+ * binding finds its declaration's outputs without a field on the binding.
+ */
+const savedOutputsByCleanup = new WeakMap<object, SavedOutputs>();
+
+/** Internal: the outputs of a circuit binding, or `undefined` when the binding is not a circuit. */
+export const savedOutputsOf = (binding: {
+  readonly writePath: { readonly cleanup?: unknown };
+}): SavedOutputs | undefined => {
+  const { cleanup: own } = binding.writePath;
+
+  return Predicate.isFunction(own) ? savedOutputsByCleanup.get(own) : undefined;
+};
+
 type CircuitStreams<V extends ViewMap, O extends OutputMap> = ReturnType<
   ReturnType<typeof Projection.process<StreamRoute.ParamCodecs, InputsOf<V>, O>>["at"]
 >["streams"];
@@ -528,11 +562,21 @@ type CircuitPath<V extends ViewMap, O extends OutputMap> = ReturnType<
 type StreamServices<S> =
   S extends Readonly<Record<string, Streamsy.Address<unknown, infer R>>> ? R : never;
 
+/**
+ * The bound circuit that `declaration.at(params)` or `declaration.singleton` returns. `Single`
+ * is `true` for a `View.circuit` binding and `false` for a `View.circuitOutputs` binding.
+ */
 export interface CircuitBinding<
   V extends ViewMap,
   O extends OutputMap,
   FR = never,
+  Single extends boolean = false,
 > extends ProjectionKey {
+  /**
+   * Type only, never set: `true` when the binding comes from `View.circuit`. `View.saved` reads
+   * it to return the rows of the one output without an output level.
+   */
+  readonly singleOutput?: Single;
   readonly inputs: { readonly [name: string]: AddressOf<InputsOf<V>[string]> };
   readonly state: undefined;
   // Both carry the same services, so a runner infers the outputs and the frontier stream.
@@ -567,7 +611,8 @@ export type CircuitDeclaration<
   HE = never,
   HR = never,
   FR = never,
-> = Declaration<C, CircuitBinding<V, O, FR>, HE, HR>;
+  Single extends boolean = false,
+> = Declaration<C, CircuitBinding<V, O, FR, Single>, HE, HR>;
 
 /**
  * A group of views is one transactional Projection.process declaration. Its views write the
@@ -582,7 +627,15 @@ export function circuit<
   W extends FrontierOption = undefined,
 >(
   definition: SingleDefinition<C, V, O, HE, HR, W>,
-): CircuitDeclaration<C, { output: V }, { output: O }, HE, HR, Projection.FrontierServices<W>> {
+): CircuitDeclaration<
+  C,
+  { output: V },
+  { output: O },
+  HE,
+  HR,
+  Projection.FrontierServices<W>,
+  true
+> {
   return declare(definition);
 }
 
@@ -613,7 +666,15 @@ function declare<
   W extends FrontierOption,
 >(
   definition: SingleDefinition<C, V, O, HE, HR, W>,
-): CircuitDeclaration<C, { output: V }, { output: O }, HE, HR, Projection.FrontierServices<W>>;
+): CircuitDeclaration<
+  C,
+  { output: V },
+  { output: O },
+  HE,
+  HR,
+  Projection.FrontierServices<W>,
+  true
+>;
 
 function declare<
   C extends StreamRoute.ParamCodecs,
@@ -640,7 +701,7 @@ function declare<C extends StreamRoute.ParamCodecs, HE, HR>(
           readonly outputs: OutputMap;
         }
     ),
-): CircuitDeclaration<C, ViewMap, OutputMap, HE, HR, unknown> {
+): CircuitDeclaration<C, ViewMap, OutputMap, HE, HR, unknown, boolean> {
   const parameterized = Predicate.isFunction(definition.views);
   // SAFETY: an omitted record is the empty record. The public overloads default `C` to `{}`
   // when `params` is omitted, so the circuit is a singleton.
@@ -688,6 +749,8 @@ function declare<C extends StreamRoute.ParamCodecs, HE, HR>(
   const sources = new Map<string, { readonly state: Input; readonly collection: string }>();
 
   const owned = new Set<string>();
+
+  const savedOutputs: Record<string, SavedOutput> = {};
 
   const checkParams = (state: Input, generationParam?: string, routeBy?: readonly string[]) => {
     for (const name of Record.keys(state.paramCodecs))
@@ -742,6 +805,15 @@ function declare<C extends StreamRoute.ParamCodecs, HE, HR>(
           path: `${viewsPath(route)}.${collection}`,
           message: `Missing view for output collection ${state.key}/${collection}`,
         });
+
+    savedOutputs[route] = {
+      routed: routeBy !== undefined,
+      views: Array.flatMap(Array.sort(Record.keys(relations), Order.String), (name: string) => {
+        const collection = state.collections[name];
+
+        return collection === undefined ? [] : [{ name, key: collection.key }];
+      }),
+    };
 
     for (const name of Array.sort(Record.keys(relations), Order.String)) {
       if (name === frontierCollection)
@@ -813,6 +885,13 @@ function declare<C extends StreamRoute.ParamCodecs, HE, HR>(
 
   const engine = Effect.runSync(makeEngine(plans, true, definition.maxAffectedKeys));
   const hash = circuitPlanHash(plans);
+  // This declaration's own cleanup, so `savedOutputsOf` can find its outputs from a binding.
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- Each declaration needs its own function: it is the key of its outputs.
+  const declaredCleanup = (key: ProjectionKey) => cleanup(key);
+  savedOutputsByCleanup.set(declaredCleanup, {
+    single: singleOutput !== undefined,
+    outputs: savedOutputs,
+  });
 
   type ProjectionRoutes = Parameters<
     typeof Projection.process<C, Record<string, Input>, OutputMap>
@@ -849,7 +928,7 @@ function declare<C extends StreamRoute.ParamCodecs, HE, HR>(
     inputs: checkedInputs,
     outputs: checkedOutputs,
     transaction: true,
-    cleanup,
+    cleanup: declaredCleanup,
     process: (batch, unit, { outputs }) =>
       Effect.gen(function* () {
         const backend = yield* currentBackend;

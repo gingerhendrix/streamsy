@@ -121,6 +121,35 @@ When a circuit joins a shared/global stream or adds a binding-only parameter:
 - Run or follow known bindings explicitly with `Projection.run(circuit.at(params))` or `Projection.follow(circuit.at(params))`, or schedule them via `Projection.Registry` / frontier triggers.
 - Or, if you want automatic commit-driven attachment, colocate the inputs under streams that share the same route parameters.
 
+## Read the saved rows
+
+`View.saved(binding)` reads the rows that a circuit binding last committed to its output States. It does not run the circuit. The binding carries its generation, so the caller does not build the output address or pass `generation`, and a raised generation reads its own output streams:
+
+```ts
+// @filename: streams.ts
+export * from "./views-shop-streams.ts";
+// @filename: index.ts
+// ---cut---
+import { Effect } from "effect";
+import { Projection } from "@streamsy/projection";
+import { View } from "@streamsy/views";
+import { shopCircuit } from "./streams.ts";
+
+export const topOrders = Effect.gen(function* () {
+  const binding = shopCircuit(1).at({ shopId: "main" });
+  yield* Projection.run(binding);
+
+  const { rows } = yield* View.saved(binding);
+
+  return rows.topOrder;
+  //          ^?
+});
+```
+
+`rows` has one array for each view, with the view's row type. A `View.circuitOutputs` binding gives one record of views for each output. The rows of each view are in encoded row-key order of the output collection's key. Before the first unit, each view has no rows.
+
+`View.saved` returns no input offsets, because a unit can commit between the checkpoint read and the output reads. Use `Projection.saved(binding)` for the offsets, and [`View.live`](/docs/sync/live) for rows and offsets from one snapshot. It does not read routed outputs: a `View.circuitOutputs` binding leaves them out, and a `View.circuit` with a routed output does not type-check. See [`View.saved`](/docs/reference/views#viewsaved).
+
 ## Choose a storage host
 
 A circuit needs only the storage Layer. Its `StorageOwner` runs the circuit's transaction, holds its checkpoints, and chooses where the operator state lives. SQL hosts also run `View.migrate` at startup, for example with `Layer.effectDiscard(View.migrate)` over the storage Layer. On a memory host `View.migrate` does nothing. A host can index circuit outputs with `StateTable` on the same owner (run `StateTable.migrate` too on SQL).
