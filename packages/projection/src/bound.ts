@@ -1,0 +1,90 @@
+/* oxlint-disable typescript/no-explicit-any -- `any` in the defaults and in `infer` positions accepts every binding: `Executable` uses `I` and `S` in both input and output positions. */
+import type { Effect } from "effect";
+import type { Streamsy } from "@streamsy/core";
+import type { InputMap, InputServices } from "./batch.ts";
+import type { Executable } from "./executable.ts";
+import type { StateValue } from "./snapshot.ts";
+import type { WritePath } from "./write/model.ts";
+
+/**
+ * Any bound projection: `declaration.singleton`, `declaration.at(params)`, or a binding that
+ * another package builds, such as a `View.circuit` binding. A declaration is not a `Bound`.
+ *
+ * Use it as the constraint of a helper that takes any bound projection. The runners are
+ * generic over the binding, so a helper written this way keeps the binding's types:
+ *
+ * ```ts
+ * const runLogged = <B extends Projection.Bound>(bound: B) =>
+ *   Projection.run(bound).pipe(Effect.tap(Effect.log));
+ *
+ * // `state` is the declaration's state type and `offsets` keeps the input names.
+ * const { state, offsets } = yield* runLogged(total.singleton);
+ * ```
+ */
+export type Bound<
+  I extends InputMap = any,
+  E = unknown,
+  R = unknown,
+  Q = unknown,
+  Result = unknown,
+  S = any,
+  OR = unknown,
+> = Executable<I, E, R, Q, Result, S, OR>;
+
+/** Internal: the inputs of a binding. */
+export type BoundInputs<B> = B extends { readonly inputs: infer I extends InputMap } ? I : never;
+
+/** Internal: the declared state type, or `never` without `state:`. */
+export type BoundStateType<B> = B extends { readonly state?: infer D }
+  ? D extends { readonly initial: () => infer S }
+    ? S
+    : never
+  : never;
+
+/** Internal: the state value a runner returns, `undefined` without `state:`. */
+export type BoundStateValue<B> = StateValue<BoundStateType<B>>;
+
+/** Internal: the handler's error, including the faults the bound handler raises. */
+export type BoundError<B> =
+  | (B extends {
+      readonly process: (...args: any) => Effect.Effect<any, infer E, any>;
+    }
+      ? E
+      : never)
+  | (B extends {
+      readonly prepare?: infer P;
+    }
+      ? P extends (...args: any) => Effect.Effect<any, infer E, any>
+        ? E
+        : never
+      : never);
+
+type HandlerServices<B> = B extends {
+  readonly process: (...args: any) => Effect.Effect<any, any, infer R>;
+}
+  ? R
+  : never;
+
+type WriteServices<B> = B extends { readonly writePath: WritePath<infer Q> } ? Q : never;
+
+type OutputServices<B> =
+  | (B extends { readonly streams?: infer M }
+      ? M extends Readonly<Record<string, Streamsy.Address<unknown, infer OR>>>
+        ? OR
+        : never
+      : never)
+  | (B extends { readonly accepted?: infer A }
+      ? A extends Streamsy.Address<Streamsy.FrontierEvent, infer OR>
+        ? OR
+        : never
+      : never);
+
+/**
+ * Internal: every service a runner needs for a binding: the handler's, the write path's, the
+ * output streams', and the input streams'.
+ */
+export type BoundServices<B> =
+  | HandlerServices<B>
+  | WriteServices<B>
+  | OutputServices<B>
+  | InputServices<BoundInputs<B>>;

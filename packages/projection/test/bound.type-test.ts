@@ -1,30 +1,18 @@
-/* oxlint-disable typescript/no-explicit-any, effecttsgo/any-unknown-in-error-context, typescript/no-unnecessary-type-parameters -- Probe for plan P-C: it measures how the defaults of an Executable alias erase types. */
+/* oxlint-disable typescript/no-explicit-any, typescript/no-unnecessary-type-parameters -- IsAny detects an erased type, and Same compares two types with a phantom parameter. */
 /**
- * P-C probe (projections 0.18 plan, section 5). Not a public API yet.
+ * `Projection.Bound` (projections 0.18 plan, section 5).
  *
- * Findings, as assertions:
- * 1. Every constructor's binding is assignable to `Bound` (and `View.circuit`, checked in views).
- * 2. With today's runner signatures, `Projection.run(bound)` on `B extends Bound` infers from the
- *    constraint: state and services become `any`, the error `unknown`, offsets lose their input names (`keyof` is `string`).
- * 3. A runner generic over `B`, with its result computed from `B`, keeps the binding's types.
+ * 1. Every constructor's binding is assignable to `Bound` (`View.circuit` is checked in views).
+ * 2. A declaration is not.
+ * 3. A helper generic over `B extends Bound` keeps the binding's types through the runners.
  */
 import { Effect, Schema } from "effect";
 
 import { Streamsy } from "@streamsy/core";
 
-import { Projection, type InputMap, type Progress } from "../src/index.ts";
+import { Projection } from "../src/index.ts";
 
-import type { Executable } from "../src/executable.ts";
-
-type Bound<
-  I extends InputMap = any,
-  E = unknown,
-  R = unknown,
-  Q = unknown,
-  Result = unknown,
-  S = any,
-  OR = unknown,
-> = Executable<I, E, R, Q, Result, S, OR>;
+import type { Bound } from "../src/bound.ts";
 
 class Numbers extends Streamsy.json<Numbers>()("Bound/Numbers", "numbers", {
   schema: Schema.Finite,
@@ -111,49 +99,31 @@ const runLogged = <B extends Bound>(bound: B) => Projection.run(bound).pipe(Effe
 
 const direct = Projection.run(total.singleton);
 
-const logged1 = runLogged(total.singleton);
+const viaHelper = runLogged(total.singleton);
+
+const processed = runLogged(logged.singleton);
+
+const emitted = runLogged(doubled.singleton);
 
 type IsAny<T> = 0 extends 1 & T ? true : false;
 
 type Same<A, B> =
-  IsAny<A> extends true ? false : [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+  IsAny<A> extends true
+    ? false
+    : IsAny<B> extends true
+      ? false
+      : (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
+        ? true
+        : false;
 
 type Assert<T extends true> = T;
 
-type Success<T> = T extends Effect.Effect<infer A, infer _E, infer _R> ? A : never;
-
-// Finding 2: the alias alone does not keep the binding's types through today's `run`.
-export type Probe = [
-  Assert<Same<Success<typeof direct>["state"], number>>,
-  Assert<IsAny<Success<typeof logged1>["state"]>>,
-  Assert<IsAny<Effect.Services<typeof logged1>>>,
-  Assert<unknown extends Effect.Error<typeof logged1> ? true : false>,
-  // Offsets lose their input names: every key is accepted.
-  Assert<"not-an-input" extends keyof Success<typeof logged1>["offsets"] ? true : false>,
-];
-
-// Finding 3: a run signature generic over B keeps them.
-type InputsOf<B> = B extends Bound<infer I> ? I : never;
-
-type StateOf<B> = B extends { readonly state: { readonly initial: () => infer S } } ? S : never;
-
-type ErrorOf<B> = B extends Bound<any, infer E> ? E : never;
-
-declare const runB: <B extends Bound>(
-  bound: B,
-) => Effect.Effect<
-  Progress<[StateOf<B>] extends [never] ? undefined : StateOf<B>, InputsOf<B>>,
-  ErrorOf<B>
->;
-
-const runLoggedB = <B extends Bound>(bound: B) => runB(bound).pipe(Effect.tap(Effect.log));
-
-const loggedB = runLoggedB(total.singleton);
-
-const loggedP = runLoggedB(logged.singleton);
-
-export type ProbeB = [
-  Assert<Same<Success<typeof loggedB>["state"], number>>,
-  Assert<Same<Success<typeof loggedB>["offsets"], Success<typeof direct>["offsets"]>>,
-  Assert<Same<Success<typeof loggedP>["state"], undefined>>,
+// Finding 3: the helper's result is the direct call's result.
+export type KeepsTypes = [
+  Assert<Same<typeof viaHelper, typeof direct>>,
+  Assert<Same<Effect.Success<typeof viaHelper>["state"], number>>,
+  Assert<Same<keyof Effect.Success<typeof viaHelper>["offsets"], "numbers">>,
+  Assert<Same<typeof processed, ReturnType<typeof Projection.run<typeof logged.singleton>>>>,
+  Assert<Same<Effect.Success<typeof processed>["state"], undefined>>,
+  Assert<Same<typeof emitted, ReturnType<typeof Projection.run<typeof doubled.singleton>>>>,
 ];
