@@ -41,8 +41,8 @@ function withIssue(view: CommandView, event: IssueEvent): CommandView {
 }
 
 /**
- * The command view of each workspace, folded from its event stream. The default
- * Commit can save the value and event offset in one checkpoint record. This app
+ * The command view of each workspace, folded from its event stream. Without a
+ * transaction, a run saves the value and event offset in one checkpoint record. This app
  * uses current through decide, so commands fold in memory without a writer.
  */
 export const commandView = Projection.fold({

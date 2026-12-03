@@ -1,7 +1,7 @@
 import { testDirectory } from "../../scripts/test-directory.ts";
 import { Streamsy } from "@streamsy/core";
 import { BunStorage } from "@streamsy/storage/bun";
-import { CheckpointStore, Commit, Projection } from "@streamsy/projection";
+import { CheckpointStore, Projection } from "@streamsy/projection";
 import { Layer, Schema } from "effect";
 
 export class Files extends Streamsy.json<Files>()("Assumptions/Files", "folders/:folderId/files", {
@@ -18,7 +18,6 @@ export const emitted = Projection.emit({
   params: { folderId: Schema.String },
   inputs: { input: Files },
   outputs: { output: Shared },
-  commit: Commit.producer,
   emit: ({ item }, unit) => ({ output: [{ folderId: unit.params.folderId, text: item }] }),
 });
 

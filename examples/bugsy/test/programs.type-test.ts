@@ -40,7 +40,7 @@ export type Checks = [
     >
   >,
   Assert<Same<OutputR, HttpRouter.HttpRouter | Outputs | CheckpointStore>>,
-  // Handlers retain SQL; the transaction Commit supplies it to runners.
+  // Handlers retain SQL; with transaction: true the runner supplies it.
   Assert<
     Same<
       Effect.Services<ReturnType<ReturnType<typeof issueRows.at>["process"]>>,

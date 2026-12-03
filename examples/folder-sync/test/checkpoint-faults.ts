@@ -5,7 +5,7 @@ import { decorateOwner, ownerParts } from "@streamsy/core/internal";
 /** Checkpoint record keys are JSON arrays that start with the checkpoint namespace. */
 const CHECKPOINT_PREFIX = '["streamsy.projection.v1"';
 
-/** Run with each checkpoint write on `owner` failing, where `Commit.transaction` saves it. */
+/** Run with each checkpoint write on `owner` failing, where `transaction: true` saves it. */
 export const failCheckpointWrites =
   (owner: typeof StorageOwner.Service, message: string) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) => {

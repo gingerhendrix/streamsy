@@ -1,6 +1,5 @@
 import { Array, Schema } from "effect";
 import { DurableState } from "@streamsy/core";
-import { Commit } from "@streamsy/projection";
 import { Streamsy } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
 import { Effect } from "effect";
@@ -70,7 +69,6 @@ const applyCatalog = <V>(
 
 /** Declared outputs for one workspace, separate from the SQL rows of issueRows. */
 export const tracker = Projection.mapAccumBatch({
-  commit: Commit.producer,
   id: "bugsy",
   params: { workspaceId: Identifier },
   inputs: routes,
