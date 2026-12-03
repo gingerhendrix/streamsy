@@ -802,18 +802,6 @@
         "effect": "^4.2.0",
       },
     },
-    "packages/serve": {
-      "name": "@streamsy/serve",
-      "version": "0.17.0",
-      "devDependencies": {
-        "@types/bun": "^1.4.3",
-        "effect": "4.2.0",
-        "typescript": "catalog:",
-      },
-      "peerDependencies": {
-        "effect": "^4.2.0",
-      },
-    },
     "packages/storage": {
       "name": "@streamsy/storage",
       "version": "0.17.0",
@@ -1445,8 +1433,6 @@
     "@streamsy/postgres-cdc": ["@streamsy/postgres-cdc@workspace:packages/postgres-cdc"],
 
     "@streamsy/projection": ["@streamsy/projection@workspace:packages/projection"],
-
-    "@streamsy/serve": ["@streamsy/serve@workspace:packages/serve"],
 
     "@streamsy/storage": ["@streamsy/storage@workspace:packages/storage"],
 
