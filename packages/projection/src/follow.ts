@@ -1,13 +1,13 @@
 import { ProjectionRetry } from "./retry.ts";
 import type { Executable } from "./executable.ts";
 import { Array, Schema, Schedule, Effect, Ref, Stream } from "effect";
-import { ZERO_OFFSET, type StreamsFault, type Streamsy } from "@streamsy/core";
+import type { StreamsFault, Streamsy } from "@streamsy/core";
 import { inputEntries, type InputServices, type InputMap } from "./batch.ts";
 import { InvalidSource, ProjectionFault, UnsupportedComposition } from "./fault.ts";
 import { validateOptions, type RunOptions } from "./read.ts";
 import { catchUp, progressOf, type Cycle, type Progress } from "./run.ts";
 import type { Offsets, StateValue } from "./snapshot.ts";
-import { storedOffset } from "./stored-offset.ts";
+import { START, type InputOffset } from "./stored-offset.ts";
 
 export interface FollowOptions extends RunOptions {
   /** Upper bound on one wake wait; default 30000. */
@@ -27,7 +27,7 @@ export interface FollowOptions extends RunOptions {
 const hint = Effect.fn("Projection.hint")(function* <R>(
   input: string,
   address: Streamsy.Address<unknown, R>,
-  offset: string,
+  from: InputOffset,
   interval: number,
   cursors: Ref.Ref<Readonly<Record<string, string>>>,
 ) {
@@ -36,12 +36,6 @@ const hint = Effect.fn("Projection.hint")(function* <R>(
 
   const storageFailure = (cause: StreamsFault) =>
     new ProjectionFault({ phase: "read", input, reason: cause });
-
-  const from = yield* storedOffset(offset, {
-    phase: "read",
-    input,
-    what: `The offset of ${input}`,
-  });
 
   return yield* reader.readNext(address.id, { offset: from, cursor }).pipe(
     Effect.tap((result) =>
@@ -129,7 +123,7 @@ export const follow = <Inputs extends InputMap, E, R, Q, Result, S = never, OR =
       const wake = (offsets: Offsets<Inputs>) =>
         Effect.raceAllFirst(
           Array.map(inputEntries(projection.inputs), ([name, address]) =>
-            hint(name, address, offsets[name] ?? ZERO_OFFSET, interval, cursors),
+            hint(name, address, offsets[name] ?? START, interval, cursors),
           ),
         );
 

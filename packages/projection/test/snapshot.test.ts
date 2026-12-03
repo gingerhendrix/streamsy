@@ -3,7 +3,7 @@ import { layer } from "@effect/vitest";
 import * as FamilyFixture from "./support/families.ts";
 import { expect } from "vitest";
 import { Array, Effect, FileSystem, Path, Layer, Option, Schema } from "effect";
-import { ZERO_OFFSET, type StorageFault, type StreamAddress } from "@streamsy/core";
+import { type StorageFault, type StreamAddress } from "@streamsy/core";
 import { Streams, type StreamsReader, type StreamsWriter } from "@streamsy/core/protocol";
 import { CheckpointStore, Projection, type ProjectionFault } from "@streamsy/projection";
 import { memoryHost } from "./support/memory-host.ts";
@@ -61,7 +61,7 @@ for (const [name, host] of hosts) {
       Effect.gen(function* () {
         expect(yield* Projection.saved(totals)).toEqual({
           state: { sum: 0, count: 0 },
-          offsets: { input: ZERO_OFFSET, words: ZERO_OFFSET },
+          offsets: { input: "-1", words: "-1" },
         });
         expect(
           Option.flatMap((yield* (yield* CheckpointStore).load(totals)).record, (record) =>

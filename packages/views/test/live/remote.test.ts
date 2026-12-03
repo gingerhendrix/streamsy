@@ -111,7 +111,8 @@ for (const closed of [false, true])
         yield* live.caughtUp.pipe(Effect.timeout("3 seconds"));
         expect(yield* live.snapshot).toEqual({
           rows: { orders: [] },
-          offsets: { [Shop.key]: ZERO_OFFSET },
+          // The close commits a unit, which saves the real offset. An open empty input stays "-1".
+          offsets: { [Shop.key]: closed ? ZERO_OFFSET : "-1" },
           caughtUp: true,
         });
       }).pipe(Effect.provide(host));
@@ -250,7 +251,7 @@ it.live("recovers from refused HTTP heads and reads, and signals caughtUp once",
       const initial = yield* Queue.take(updates);
       expect(initial).toEqual({
         rows: { orders: [] },
-        offsets: { [Shop.key]: ZERO_OFFSET },
+        offsets: { [Shop.key]: "-1" },
         caughtUp: false,
       });
       yield* Deferred.succeed(retryRead, undefined);

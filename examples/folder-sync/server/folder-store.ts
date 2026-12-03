@@ -1,4 +1,4 @@
-import { StorageOwner, DurableState, Offset } from "@streamsy/core";
+import { StorageOwner, DurableState } from "@streamsy/core";
 import { CheckpointStore, Projection } from "@streamsy/projection";
 import { Context, DateTime, Effect, Layer, Option, Schema, Semaphore } from "effect";
 import { BlobStore } from "./blob-store.ts";
@@ -103,7 +103,7 @@ const make = Effect.gen(function* () {
         decision(state).pipe(
           Effect.map(({ value, items }) => ({
             value,
-            items: DurableState.changes(Files, items, { offset: Offset.make(offsets.files) }),
+            items: DurableState.changes(Files, items, { offset: offsets.files }),
           })),
         ),
     }).pipe(

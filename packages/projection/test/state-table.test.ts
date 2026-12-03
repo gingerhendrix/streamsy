@@ -2,7 +2,7 @@ import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Array, Effect, Exit, Layer, Option, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
-import { Batch, DurableState, Offset, Streamsy, ZERO_OFFSET, StorageOwner } from "@streamsy/core";
+import { Batch, DurableState, Streamsy, StorageOwner } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import { bindingOf } from "../src/runner.ts";
 import { Change, message } from "../src/state-table-message.ts";
@@ -319,17 +319,17 @@ layer(host())((it) => {
       expect(table.writePath).toEqual({ kind: "process", transaction: true });
       expect(table.params).toEqual({ id: "empty" });
       expect(WorkspaceTable.parse(table.inputs.state.id)).toEqual(Option.some({ id: "empty" }));
-      expect(yield* table.offset()).toBe(ZERO_OFFSET);
+      expect(yield* table.offset()).toBe("-1");
       expect(yield* table.get("issue", "missing")).toEqual({
-        offset: ZERO_OFFSET,
+        offset: "-1",
         value: undefined,
       });
       expect(yield* table.getMany("issue", ["missing"])).toEqual({
-        offset: ZERO_OFFSET,
+        offset: "-1",
         rows: new Map(),
       });
       expect(yield* table.list("issue")).toEqual({
-        offset: ZERO_OFFSET,
+        offset: "-1",
         rows: [],
         next: undefined,
       });
@@ -379,7 +379,7 @@ layer(host())((it) => {
 
       expect(yield* transaction(table.sync()).pipe(Effect.result)).toMatchObject(missing);
       expect(yield* StateTable.rebuild(table).pipe(Effect.result)).toMatchObject(missing);
-      expect(yield* table.get("issue", "a")).toEqual({ offset: ZERO_OFFSET, value: undefined });
+      expect(yield* table.get("issue", "a")).toEqual({ offset: "-1", value: undefined });
     }),
   );
 
@@ -598,7 +598,7 @@ layer(host())((it) => {
 
       const since = yield* stream
         .at(params)
-        .follow({ offset: Offset.make(first.offset) })
+        .follow({ offset: first.offset })
         .pipe(Batch.items, Stream.take(changes.length), Stream.runCollect);
 
       const caughtUp = DurableState.materialize(DurableState.materialize(initial, rows), since);

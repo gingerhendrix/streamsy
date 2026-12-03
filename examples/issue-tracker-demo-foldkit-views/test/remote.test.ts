@@ -304,8 +304,7 @@ test.each([
 ])("renders a terminal View.live $method failure in the page", ({ method, error }) =>
   Effect.gen(function* () {
     vi.stubGlobal("fetch", (input: RequestInfo | URL, options?: RequestInit) => {
-      const isViewReplay =
-        requestUrl(input).searchParams.get("offset") === "0000000000000000_0000000000000000";
+      const isViewReplay = requestUrl(input).searchParams.get("offset") === "-1";
 
       return options?.method === method && (method === "HEAD" || isViewReplay)
         ? Promise.resolve(new Response(null, { status: 404 }))

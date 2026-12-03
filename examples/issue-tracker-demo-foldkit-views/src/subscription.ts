@@ -62,10 +62,13 @@ export const workspaceMessages = (workspaceId: string, baseUrl: string) =>
       const live = yield* workspaceViews.open({ workspaceId });
 
       yield* live.snapshots.pipe(
-        Stream.map(({ rows, offsets, caughtUp }) =>
-          Message.ReceivedViews({
+        Stream.map(({ rows, offsets, caughtUp }) => {
+          // "-1" means the view has read nothing yet. The model starts at the zero offset.
+          const offset = offsets[Workspaces.key] ?? "-1";
+
+          return Message.ReceivedViews({
             caughtUp,
-            offset: offsets[Workspaces.key] ?? ZERO_OFFSET,
+            offset: offset === "-1" ? ZERO_OFFSET : offset,
             rows: {
               projects: byId(rows.projects),
               issues: byId(
@@ -79,8 +82,8 @@ export const workspaceMessages = (workspaceId: string, baseUrl: string) =>
               ),
               statusCounts: rows.statusCounts,
             },
-          }),
-        ),
+          });
+        }),
         Stream.runForEach(offer),
       );
       yield* offer(Message.FailedReadWorkspace({ error: "The workspace stream closed" }));

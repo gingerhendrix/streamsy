@@ -13,6 +13,7 @@ import {
   type Scope,
 } from "effect";
 import { compare, type StorageFault, StorageOwner } from "@streamsy/core";
+import { START, type InputOffset } from "./stored-offset.ts";
 import {
   OwnerSlot,
   ownerParts,
@@ -58,7 +59,7 @@ export type RunnerEvent = Data.TaggedEnum<{
     readonly params: Readonly<Record<string, string>>;
     readonly status: Progress<unknown>["status"];
     readonly units: number;
-    readonly offsets: Readonly<Record<string, string>>;
+    readonly offsets: Readonly<Record<string, InputOffset>>;
     /** Next recorded process wake after this run. */
     readonly wakeAt: Option.Option<number>;
   };
@@ -132,7 +133,7 @@ export interface RegistryApi {
   readonly awaitOffset: <Inputs extends InputMap, S = never, Q = never>(
     binding: Readable<Inputs, S, Q>,
     input: keyof Inputs & string,
-    offset: string,
+    offset: InputOffset,
   ) => Effect.Effect<void, NotAttached | ProjectionFault, Q>;
   /** Stored failed bindings, stopped first, then by deadline. Default limit 100, maximum 1,000. */
   readonly failed: (
@@ -243,9 +244,11 @@ const RegistrySlot = new OwnerSlot<Registration>(() => {
       Inputs extends InputMap,
       S = never,
       Q = never,
-    >(binding: Readable<Inputs, S, Q>, input: keyof Inputs & string, offset: string) {
-      const reached = (value: string | undefined) =>
-        value !== undefined && compare(value, offset) >= 0;
+    >(binding: Readable<Inputs, S, Q>, input: keyof Inputs & string, offset: InputOffset) {
+      // Every checkpoint is at or after "-1". A real offset is reached by an equal or later one.
+      const reached = (value: InputOffset | undefined) =>
+        value !== undefined &&
+        (offset === START || (value !== START && compare(value, offset) >= 0));
 
       return yield* Effect.scoped(
         Effect.gen(function* () {

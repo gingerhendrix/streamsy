@@ -513,7 +513,7 @@ same<PlanCheckFailed, Flat<Omit<Fields<Real.PlanCheckFailed>, "brand">>>(true);
 
 ```ts
 // ---cut-start---
-import type { Offset } from "@streamsy/core";
+import type { InputOffset } from "@streamsy/projection";
 import type { Effect, Stream } from "effect";
 import type {
   CircuitError,
@@ -527,7 +527,7 @@ interface LiveSnapshot<V> {
   readonly rows: {
     readonly [K in keyof V]: ReadonlyArray<V[K] extends Relation<infer Row> ? Row : never>;
   };
-  readonly offsets: Readonly<Record<string, Offset>>;
+  readonly offsets: Readonly<Record<string, InputOffset>>;
   readonly caughtUp: boolean;
 }
 
@@ -542,7 +542,7 @@ same<LiveSnapshot<Views>, ExportedSnapshot<Views>>(true);
 same<LiveReader<Views>, ExportedReader<Views>>(true);
 ```
 
-The snapshot and its rows are read-only. Use a State input's `key` to look up its committed offset. `caughtUp` records completion of the initial replay. Rows within each view are ordered by the encoded relation key. Select a key as a row field when the caller needs it.
+The snapshot and its rows are read-only. Use a State input's `key` to look up its committed [`InputOffset`](/docs/reference/projection/units#inputoffset) (`"-1"` before the first read). `caughtUp` records completion of the initial replay. Rows within each view are ordered by the encoded relation key. Select a key as a row field when the caller needs it.
 
 ### `LocalHost`, `LocalDefinition`, and `LocalCircuit`
 

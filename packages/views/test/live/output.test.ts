@@ -1,6 +1,6 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each test allocates an isolated memory owner. */
 import { expect, it } from "@effect/vitest";
-import { Offset, Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import { Offset, Streamsy } from "@streamsy/core";
 import { Effect, Exit, Fiber, Stream } from "effect";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- The test commits private output relations.
 import { makeLiveOutputs } from "../../src/live-output.ts";
@@ -37,7 +37,7 @@ it.live("publishes nothing from a unit that fails after it enlists its output", 
         .pipe(Effect.flip),
     ).toBe("rejected");
     expect(yield* outputs.snapshot).toBe(initial);
-    expect(initial.offsets).toEqual({ input: ZERO_OFFSET });
+    expect(initial.offsets).toEqual({ input: "-1" });
 
     yield* boundary.withTransaction(unit("kept", at(2)));
     yield* outputs.end(Exit.void);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { DurableState, Streamsy, ZERO_OFFSET, StorageOwner } from "@streamsy/core";
+import { DurableState, Streamsy, StorageOwner } from "@streamsy/core";
 import { Projection, ProjectionFault } from "@streamsy/projection";
 import {
   Array,
@@ -465,7 +465,7 @@ describe.skipIf(mysql.url === undefined)("MySQL Views concurrency", () => {
           Effect.provide(left),
         );
 
-        expect(checkpoint.offsets).toEqual({ [Shop.key]: ZERO_OFFSET });
+        expect(checkpoint.offsets).toEqual({ [Shop.key]: "-1" });
         yield* check(forgotten!, order("after", 2));
         yield* check(neighbour!, again);
       }),

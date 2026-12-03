@@ -1,5 +1,6 @@
 import { Record } from "effect";
-import type { StreamAddress, Streamsy } from "@streamsy/core";
+import type { Offset, StreamAddress, Streamsy } from "@streamsy/core";
+import type { InputOffset } from "./stored-offset.ts";
 
 /** Declaration order of the map is the read and item order of every pass. */
 export type InputMap = Record<string, Streamsy.Address<unknown, unknown>>;
@@ -7,16 +8,20 @@ export type InputMap = Record<string, Streamsy.Address<unknown, unknown>>;
 export type ItemOf<Address> = Address extends StreamAddress.StreamAddress<infer A> ? A : never;
 
 export interface Slice<A> {
-  /** Cursor the read started after. A page with only skipped State changes can still advance. */
-  readonly from: string;
+  /**
+   * Cursor the read started after: `"-1"` before the binding has read the input. A page with
+   * only skipped State changes can still advance.
+   */
+  readonly from: InputOffset;
   readonly items: ReadonlyArray<A>;
   /**
    * One storage offset per item, also the read cursor just after that item.
    * A skipped State change has no entry here, so the last item can precede
    * nextOffset. Undefined when the reader does not provide storage offsets.
    */
-  readonly offsets?: ReadonlyArray<string>;
-  readonly nextOffset: string;
+  readonly offsets?: ReadonlyArray<Offset>;
+  /** `"-1"` only when nothing was read from a binding that has not read the input yet. */
+  readonly nextOffset: InputOffset;
   readonly upToDate: boolean;
   readonly closed: boolean;
   /** The input is gone. This final unit is followed by forgetting the binding. */
@@ -34,12 +39,12 @@ export type Entry<Inputs extends InputMap> = {
     readonly item: ItemOf<Inputs[K]>;
     readonly index: number;
     /** Storage offset of this item; reading from it resumes after the item. Absent over HTTP. */
-    readonly offset?: string;
+    readonly offset?: Offset;
   };
 }[keyof Inputs];
 
 /** An input that was skipped this pass: nothing read, nothing known beyond its cursor. */
-export const emptySlice = <A>(from: string): Slice<A> => ({
+export const emptySlice = <A>(from: InputOffset): Slice<A> => ({
   from,
   items: [],
   offsets: [],

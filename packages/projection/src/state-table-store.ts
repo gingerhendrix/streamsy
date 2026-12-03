@@ -1,10 +1,14 @@
 import type { Effect, Option } from "effect";
 import type { SqlError } from "effect/sql";
 import type { ProjectionFault } from "./fault.ts";
+import type { InputOffset } from "./stored-offset.ts";
 
-/** The head of one stream's rows: the offset they reflect, and snapshot state. */
+/**
+ * The head of one stream's rows: the offset they reflect, and snapshot state. Stored as text.
+ * A table that has applied nothing is at `"-1"`. One written by 0.17 can hold the zero offset.
+ */
 export interface Head {
-  readonly applied_offset: string;
+  readonly applied_offset: InputOffset;
   readonly epoch: number;
   readonly snapshot_open: number;
 }

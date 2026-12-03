@@ -14,7 +14,13 @@ import {
   Schema,
   Stream,
 } from "effect";
-import { StorageFault, StreamAddress, ZERO_OFFSET, type StreamsFault } from "@streamsy/core";
+import {
+  Offset,
+  StorageFault,
+  StreamAddress,
+  ZERO_OFFSET,
+  type StreamsFault,
+} from "@streamsy/core";
 import {
   Protocol,
   Streams,
@@ -231,7 +237,7 @@ layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
         expect(yield* readAll(s.output)).toEqual(["2", "4", "6"]);
         const before = yield* stored(s.doubled);
         const pinned = pinnedRecord(before.record);
-        expect(pinned.inputs.input).toBe(ZERO_OFFSET);
+        expect(pinned.inputs.input).toBe("-1");
         expect(pinned.pending.seqs?.output).toBe(0);
         expect(pinned.pending.ranges.input?.count).toBe(3);
         expect(pinned.output).toEqual({ epoch: 7, nextSeq: 0 });
@@ -327,9 +333,9 @@ layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
         expect(before.token).toBe("1");
         const pinned = pinnedRecord(before.record);
         expect(pinned.output).toEqual({ epoch: 1, nextSeq: 0 });
-        expect(pinned.inputs.input).toBe(ZERO_OFFSET);
+        expect(pinned.inputs.input).toBe("-1");
         expect(pinned.pending.seqs?.output).toBe(0);
-        expect(pinned.pending.ranges.input?.from).toBe(ZERO_OFFSET);
+        expect(pinned.pending.ranges.input?.from).toBe("-1");
         expect(pinned.pending.ranges.input?.count).toBe(3);
         expect(pinned.pending.ranges.input?.nextOffset).not.toBe(ZERO_OFFSET);
 
@@ -863,7 +869,7 @@ layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
             input: {
               from: ZERO_OFFSET,
               count: 1,
-              nextOffset: "9999999999999999_0000000000000000",
+              nextOffset: Offset.make("9999999999999999_0000000000000000"),
             },
           },
         },

@@ -25,7 +25,7 @@ export const orderTotals = Projection.emit({
 // @filename: index.ts
 // ---cut---
 import { Array, Effect, Layer, Stream } from "effect";
-import { MemoryStorage } from "@streamsy/core";
+import { MemoryStorage, type Offset } from "@streamsy/core";
 import { CheckpointStore, Projection, RunnerEvent } from "@streamsy/projection";
 import { orderTotals } from "./order-totals.ts";
 import { shop } from "./streams.ts";
@@ -68,7 +68,7 @@ const requestTotals = Effect.gen(function* () {
   return { retried, bindingRetried };
 });
 
-const awaitTotals = (receipt: { readonly offset: string }) =>
+const awaitTotals = (receipt: { readonly offset: Offset }) =>
   Effect.gen(function* () {
     const registry = yield* Projection.Registry;
     yield* registry
@@ -123,7 +123,7 @@ Every control method resolves the runner by projection ID and fails with `NotAtt
 
 Events are live only, without replay or an initial snapshot. The stream buffers unboundedly in memory so slow subscribers never stall a projection pass, which means a lagging consumer can retain unbounded memory. Always close event subscriptions when done. Runners publish events whether or not `Projection.Registry.layer` is built.
 
-For in-process read-your-writes, call `registry.awaitOffset(binding, input, receipt.offset)` while the attachment is alive. It subscribes to `events` before calling `Projection.saved` so a concurrent completion cannot slip in between, then waits until the binding's input offset reaches or exceeds `receipt.offset` under core `compare`. On a matching `Failed` event it rereads the checkpoint so progress committed before a later unit failed still satisfies the wait.
+For in-process read-your-writes, call `registry.awaitOffset(binding, input, receipt.offset)` while the attachment is alive. It takes an [`InputOffset`](/docs/reference/projection/units#inputoffset), subscribes to `events` before calling `Projection.saved` so a concurrent completion cannot slip in between, and waits until the binding's input offset reaches or exceeds `receipt.offset` under core `compare`. Passing `"-1"` returns at once, while waiting on a real `Offset` for an input that never gets data waits until a unit commits. On a matching `Failed` event it rereads the checkpoint so progress committed before a later unit failed still satisfies the wait.
 
 `awaitOffset` fails with `NotAttached` for an unregistered ID, `ProjectionFault` (phase `load`, reason `GenerationMismatch`) if the binding's generation differs from the attached runner, or the checkpoint read's own error. It has no built-in timeout, so wrap it with `Effect.timeout`.
 

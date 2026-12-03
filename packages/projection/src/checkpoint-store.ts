@@ -9,7 +9,7 @@ import {
   Schema,
   Semaphore,
 } from "effect";
-import { type OwnerId, StorageOwner, ZERO_OFFSET, type StorageFault } from "@streamsy/core";
+import { type OwnerId, StorageOwner, type StorageFault } from "@streamsy/core";
 import { OWNER_RECORDS_LIST_UNSUPPORTED, ownerParts } from "@streamsy/core/internal";
 import type { InputMap, Slice } from "./batch.ts";
 import { inOwnerTransaction } from "./storage-fault.ts";
@@ -29,11 +29,15 @@ import {
   terminalOf,
   type Range,
 } from "./unit.ts";
+import { InputOffset, START } from "./stored-offset.ts";
 
 export const CheckpointRecord = Schema.Struct({
   identity: Schema.Struct({ inputs: Schema.Record(Schema.String, Schema.String) }),
-  /** Input key to accepted offset; the next pass reads after these. */
-  inputs: Schema.Record(Schema.String, Schema.String),
+  /**
+   * Input key to accepted offset; the next pass reads after these. Stored as strings and
+   * decoded at load, so a 0.17 record loads unchanged.
+   */
+  inputs: Schema.Record(Schema.String, InputOffset),
   pending: Schema.optionalKey(PendingUnit),
   /** Next process wake, in epoch milliseconds. Absent means no timer. */
   wakeAt: Schema.optionalKey(Counter),
@@ -633,7 +637,7 @@ export const restore = Effect.fn("Projection.restore")(function* <R>(
     const record: CheckpointRecord = {
       identity,
       inputs: Record.fromEntries(
-        Array.map(Record.keys(projection.inputs), (name) => [name, ZERO_OFFSET]),
+        Array.map(Record.keys(projection.inputs), (name): [string, InputOffset] => [name, START]),
       ),
       adapters: {},
     };
@@ -665,14 +669,38 @@ export const restore = Effect.fn("Projection.restore")(function* <R>(
 
 /** Accepted offsets after a unit: every read input moves to its `nextOffset`. */
 export const advance = (
-  inputs: Record<string, string>,
-  ranges: Record<string, { readonly nextOffset: string }>,
-): Record<string, string> =>
+  inputs: Record<string, InputOffset>,
+  ranges: Record<string, { readonly nextOffset: InputOffset }>,
+): Record<string, InputOffset> =>
   Record.fromEntries(
     Array.map(Record.toEntries(inputs), ([name, offset]) => [
       name,
       ranges[name]?.nextOffset ?? offset,
     ]),
+  );
+
+/**
+ * Inputs that a first read moved off `"-1"` to the stream's real offset with no messages: the
+ * start of an empty input. They join the next saved record but form no range, so a unit,
+ * a pin and a frontier row see no movement, as when 0.17 started at the zero offset.
+ */
+export const adoptedStarts = (
+  slices: Record<string, Slice<unknown>>,
+  counts: Record<string, number>,
+): Record<string, Range> =>
+  Record.filter(
+    Record.map(slices, (slice): Range => ({ from: slice.from, nextOffset: slice.nextOffset })),
+    (range, name) => {
+      const slice = slices[name]!;
+
+      return (
+        range.from === START &&
+        range.nextOffset !== START &&
+        counts[name] === undefined &&
+        !slice.closed &&
+        slice.gone !== true
+      );
+    },
   );
 
 /** Advances and terminal outcomes contribute ranges, even when no items were decoded. */

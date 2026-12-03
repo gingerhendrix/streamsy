@@ -113,7 +113,7 @@ const titles = (ids: ReadonlyArray<string>) =>
   });
 ```
 
-Each read decodes values with the collection schema, failing with `SchemaError` if a stored row does not match (widen the schema to read historical shapes). An uninitialized table returns empty results and the zero offset.
+Each read decodes values with the collection schema, failing with `SchemaError` if a stored row does not match (widen the schema to read historical shapes). Every read returns an [`InputOffset`](/docs/reference/projection/units#inputoffset) (`Offset | "-1"`), and an uninitialized table returns empty results and `"-1"`.
 
 ### Offsets
 
@@ -176,7 +176,7 @@ const current = Effect.gen(function* () {
 });
 ```
 
-`sync` reads the table head (treating a missing head as zero), checks the stream tail (clearing all rows and restarting from zero if the head is past the tail after a recreate), and applies every unread message up to the tail. Because `sync` updates only the table head and never touches the projection checkpoint, it runs safely alongside an attached table runner.
+`sync` reads the table head (treating a missing head as `"-1"`), checks the stream tail (clearing all rows and restarting from `"-1"` if the head is past the tail after a recreate), and applies every unread message up to the tail. Because `sync` updates only the table head and never touches the projection checkpoint, it runs safely alongside an attached table runner.
 
 `sync` fails only with `ProjectionFault`: `InputNotFound` when the stream does not exist, `HistoryUnavailable` when the stream is deleted or a read does not advance, and `StorageFault` or `TransportFault` (retryable when its own `isRetryable` is `true`) for storage, transport, or SQL failures. Check stream existence with `head` rather than catching `InputNotFound`. Because `sync` applies the entire unread gap in one transaction without a batch limit, avoid large gaps during request handling.
 

@@ -1,7 +1,7 @@
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Array, Deferred, Effect, Fiber, Layer, Schema } from "effect";
-import { DurableState, MemoryStorage, Streamsy, ZERO_OFFSET, StorageOwner } from "@streamsy/core";
+import { DurableState, MemoryStorage, Streamsy, StorageOwner } from "@streamsy/core";
 import { CheckpointStore, Projection, StateTable } from "@streamsy/projection";
 import { compareCodePoints } from "../src/state-table-memory.ts";
 
@@ -117,7 +117,7 @@ layer(host, { buildPerTest: true })((it) => {
       yield* inTransaction(
         Effect.gen(function* () {
           yield* StateTable.clear(table);
-          expect(yield* table.offset()).toBe(ZERO_OFFSET);
+          expect(yield* table.offset()).toBe("-1");
 
           return yield* Effect.fail("rollback" as const);
         }),

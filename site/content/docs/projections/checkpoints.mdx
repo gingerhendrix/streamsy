@@ -5,11 +5,11 @@ description: Understand where projections store progress, configure checkpoint L
 
 A checkpoint records a projection binding's progress: the input offsets it has committed, any encoded fold state, output producer positions, and any pinned unit in progress. Your declaration's [write path](/docs/projections/commits) reads and writes these records through either `StorageOwner` or `CheckpointStore`. For full types, read [`CheckpointStore`](/docs/reference/projection/checkpoint-store#checkpointstore) and [`CheckpointRecord`](/docs/reference/projection/checkpoint-store#checkpointrecord).
 
-To start over from zero offsets and replay into fresh output streams, raise `generation` as described in [Rebuild a projection](/docs/projections/rebuild#generations).
+To start over from `"-1"` and replay into fresh output streams, raise `generation` as described in [Rebuild a projection](/docs/projections/rebuild#generations).
 
 ## Records
 
-Each checkpoint record is keyed by `{ id, generation, params }` (encoded via `recordKey` from `@streamsy/projection/checkpoint`). Changing `id`, `generation`, or binding parameters selects a new record starting from zero offsets.
+Each checkpoint record is keyed by `{ id, generation, params }` (encoded via `recordKey` from `@streamsy/projection/checkpoint`). Changing `id`, `generation`, or binding parameters selects a new record starting at `"-1"`, the protocol's start of stream. Stored checkpoints keep offsets as plain strings and decode them at load into [`InputOffset`](/docs/reference/projection/units#inputoffset) (`Offset | "-1"`). A 0.17 record loads unchanged, while rolling back to 0.17 after 0.18 has saved a record is not safe because 0.18 can store `"-1"`.
 
 Every record also stores each input's name, stream ID, and content type. If you add, remove, or rename an input, or change its stream ID or content type, the next pass fails at `load` with `IdentityMismatch`. Codec changes that keep the same content type are not detected automatically, so raise `generation` for incompatible schema changes as well ([Generations](/docs/projections/rebuild#generations)).
 
@@ -84,7 +84,7 @@ const host = CheckpointStore.layer.pipe(Layer.provideMerge(MemoryStorage.layer(s
 await Effect.runPromise(program.pipe(Effect.provide(host)));
 ```
 
-`CheckpointStore.layerMemory` keeps checkpoints in an in-process `Map` without sharing a storage owner, so restarts reset offsets to zero and non-transactional output projections never create outputs automatically. Use it for tests, rebuild-on-start values, or over `RemoteStreams.layer`. Build your host Layer once per process lifetime.
+`CheckpointStore.layerMemory` keeps checkpoints in an in-process `Map` without sharing a storage owner, so restarts reset offsets to `"-1"` and non-transactional output projections never create outputs automatically. Use it for tests, rebuild-on-start values, or over `RemoteStreams.layer`. Build your host Layer once per process lifetime.
 
 ## One writer
 
@@ -102,7 +102,7 @@ If a second writer commits first, the slower writer usually fails with retryable
 - **Transaction safety:** With `transaction: true` (with or without `cleanup`), `forget` re-checks the checkpoint after cleanup and rolls back with retryable `TokenConflict` if another host committed or retired the binding concurrently (or a retryable `StorageFault` deadlock on MySQL `REPEATABLE READ`). Never swallow errors from a nested `forget` or cleanup callback inside your own owner transaction, because nested forgets do not create savepoints.
 - **Unreadable checkpoints:** `forget` treats an undecodable record as live, so forgetting a corrupted tombstone allows the generation to run again.
 
-After forgetting a live checkpoint, the next run starts at zero offsets (and re-runs handler side effects):
+After forgetting a live checkpoint, the next run starts at `"-1"` (and re-runs handler side effects):
 
 | Projection kind                              | Next run at the same generation                                                                                  |
 | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |

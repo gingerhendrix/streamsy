@@ -1,6 +1,6 @@
-import { Effect, Option, Record, Schema } from "effect";
+import { Array, Effect, Option, Record } from "effect";
 import {
-  StreamsyOffset,
+  type Offset,
   type StreamsFault,
   compare,
   type ReadMessage,
@@ -27,7 +27,7 @@ import {
   InvalidRecord,
   InvalidSource,
 } from "./fault.ts";
-import { storedOffset } from "./stored-offset.ts";
+import { isOffset, START, type InputOffset } from "./stored-offset.ts";
 import { terminalOf, type PinnedRange } from "./unit.ts";
 
 export interface RunOptions {
@@ -57,7 +57,7 @@ export interface Read<A> {
 export const readSlice = Effect.fn("Projection.readSlice")(function* <A, R>(
   input: string,
   address: Streamsy.Address<A, R>,
-  from: string,
+  from: InputOffset,
 ): Effect.fn.Return<Read<A>, ProjectionFault, R> {
   const { wire: reader } = yield* address.stream;
 
@@ -73,16 +73,7 @@ export const readSlice = Effect.fn("Projection.readSlice")(function* <A, R>(
   const storageFailure = (cause: StreamsFault) =>
     new ProjectionFault({ phase: "read", input, reason: cause });
 
-  const start = Schema.decodeOption(StreamsyOffset)(from);
-
-  if (Option.isNone(start))
-    return yield* new ProjectionFault({
-      phase: "load",
-      input,
-      reason: new InvalidRecord({ message: `Stored offset for ${input} is not a valid offset` }),
-    });
-
-  const result = yield* reader.read(address.id, { offset: start.value }).pipe(
+  const result = yield* reader.read(address.id, { offset: from }).pipe(
     Effect.catchTags({
       InvalidReadRequest: (cause) =>
         new ProjectionFault({
@@ -98,7 +89,12 @@ export const readSlice = Effect.fn("Projection.readSlice")(function* <A, R>(
     }),
   );
 
-  if (result.nextOffset < from || (result.messages.length === 0 && result.nextOffset !== from))
+  // A read from the start has no earlier position to check against.
+  if (
+    from !== START &&
+    (compare(result.nextOffset, from) < 0 ||
+      (result.messages.length === 0 && result.nextOffset !== from))
+  )
     return yield* historyUnavailable();
 
   if (result.nextOffset === from && (result.messages.length > 0 || !result.upToDate))
@@ -121,11 +117,13 @@ export const readSlice = Effect.fn("Projection.readSlice")(function* <A, R>(
 });
 
 /** Empty reads know all their offsets; malformed metadata is treated as unavailable. */
-const pageOffsets = (result: ReadResult): ReadonlyArray<string> | undefined => {
+const pageOffsets = (result: ReadResult): ReadonlyArray<Offset> | undefined => {
   if (result.messages.length === 0) return [];
   const offsets = offsetsOf(result);
 
-  return offsets?.length === result.messages.length ? offsets : undefined;
+  return offsets?.length === result.messages.length && Array.every(offsets, isOffset)
+    ? offsets
+    : undefined;
 };
 
 /**
@@ -136,7 +134,7 @@ const pageOffsets = (result: ReadResult): ReadonlyArray<string> | undefined => {
 export const readOrGone = Effect.fn("Projection.readOrGone")(function* <A, R>(
   input: string,
   address: Streamsy.Address<A, R>,
-  from: string,
+  from: InputOffset,
   read: Effect.Effect<Read<A>, ProjectionFault, R>,
   seen: boolean,
 ): Effect.fn.Return<Read<A>, ProjectionFault, R> {
@@ -172,11 +170,11 @@ const decodeMessages = <A>(
   input: string,
   address: StreamAddress.StreamAddress<A>,
   messages: ReadonlyArray<ReadMessage>,
-  offsets: ReadonlyArray<string> | undefined,
+  offsets: ReadonlyArray<Offset> | undefined,
 ) =>
   Effect.gen(function* () {
     const items: A[] = [];
-    const keptOffsets: string[] = [];
+    const keptOffsets: Offset[] = [];
 
     for (const [index, message] of messages.entries()) {
       const decoded = yield* decodeMessage(address, message, index).pipe(
@@ -212,7 +210,10 @@ export const reproduce = Effect.fn("Projection.reproduce")(function* <A, R>(
     });
 
   if (range.count === 0) {
-    if (range.from !== range.nextOffset || (!range.closed && !range.gone))
+    // An empty input closed before the first read moves from "-1" to its real offset.
+    const sameOffset = range.from === range.nextOffset || range.from === START;
+
+    if (!sameOffset || (!range.closed && !range.gone))
       return yield* unreproducible(
         "an empty pin must describe a terminal outcome at the same offset",
       );
@@ -229,18 +230,12 @@ export const reproduce = Effect.fn("Projection.reproduce")(function* <A, R>(
   }
 
   let messages: Array<ReadMessage> = [];
-  let offsets: Array<string> | undefined = [];
-  let cursor = range.from;
+  let offsets: Array<Offset> | undefined = [];
+  let cursor: InputOffset = range.from;
   let last: ReadResult | undefined;
 
   while (messages.length < range.count) {
-    const start = yield* storedOffset(cursor, {
-      phase: "pin",
-      input,
-      what: `The pinned offset of ${input}`,
-    });
-
-    const page = yield* reader.read(address.id, { offset: start }).pipe(
+    const page = yield* reader.read(address.id, { offset: cursor }).pipe(
       Effect.catchTags({
         InvalidReadRequest: (cause) =>
           new ProjectionFault({
@@ -301,7 +296,7 @@ export interface Pass<Inputs extends InputMap> {
 /** Read one server page per input in declaration order. */
 export const readInputs = Effect.fn("Projection.readInputs")(function* <Inputs extends InputMap>(
   inputs: Inputs,
-  offsets: Record<string, string>,
+  offsets: Record<string, InputOffset>,
   seen = false,
 ): Effect.fn.Return<Pass<Inputs>, ProjectionFault, InputServices<Inputs>> {
   const slices: Record<string, Slice<unknown>> = {};
@@ -309,7 +304,7 @@ export const readInputs = Effect.fn("Projection.readInputs")(function* <Inputs e
   let items = 0;
 
   for (const [name, address] of inputEntries(inputs)) {
-    const from = offsets[name] ?? "";
+    const from = offsets[name] ?? START;
     const read = yield* readOrGone(name, address, from, readSlice(name, address, from), seen);
     slices[name] = read.slice;
     items += read.slice.items.length;
@@ -330,7 +325,7 @@ export const items = <Inputs extends InputMap>(
     readonly input: string;
     readonly item: unknown;
     readonly index: number;
-    readonly offset?: string;
+    readonly offset?: Offset;
   }> = [];
 
   for (const [input, slice] of Record.toEntries<string, Slice<unknown>>(batch)) {
