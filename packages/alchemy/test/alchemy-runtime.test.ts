@@ -1,4 +1,4 @@
-/* oxlint-disable effecttsgo/any-unknown-in-error-context -- Exercises the public Wakeup.run boundary, whose app error type is unknown. */
+/* oxlint-disable effecttsgo/any-unknown-in-error-context, effecttsgo/strict-effect-provide -- Exercises the public Wakeup.run boundary, whose app error type is unknown. Each test program is its own entry point. */
 import { routes as protocolRoutes } from "@streamsy/http/adapter";
 import type { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import { expect, it as baseIt } from "@effect/vitest";
@@ -19,15 +19,13 @@ import {
 } from "effect";
 import { StorageFault, MemoryStorage, Streamsy } from "@streamsy/core";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
-import { AlarmSlot } from "../../cloudflare/src/alarm.ts";
 import { TestClock } from "effect/testing";
 // The @streamsy/cloudflare root loads `cloudflare:workers`, which Bun cannot
-// load, so these tests take its values from the source modules.
-import { ObjectLink } from "../../cloudflare/src/object-link.ts";
-import { Placement } from "../../cloudflare/src/placement.ts";
-import { Wakeup, Wakeups } from "../../cloudflare/src/wakeup.ts";
+// load. The portable entry does not.
+import { AlarmSlot, ObjectLink, Placement, Wakeup, Wakeups } from "@streamsy/cloudflare/portable";
 import { makeWakeups } from "../../cloudflare/src/object-runtime.ts";
 import { objectFetch, objectHandlers } from "../src/cloudflare.ts";
+import { noCallbacks } from "./support/runtime.ts";
 
 const caller = Context.Reference("AlchemyTest/Caller", { defaultValue: () => "missing" });
 
@@ -77,16 +75,14 @@ baseIt.effect("Alchemy links retain the caller context and trace through ObjectS
           Effect.orDie,
         ),
       ),
-      layer: Layer.merge(
-        MemoryStorage.layerProtocol(),
-        Layer.succeed(AlarmSlot, {
-          current: Effect.succeedNone,
-          arm: () => Effect.void,
-          clear: Effect.void,
-        }),
-      ),
+      layer: MemoryStorage.layerProtocol(),
+      alarm: Layer.succeed(AlarmSlot, {
+        current: Effect.succeedNone,
+        arm: () => Effect.void,
+        clear: Effect.void,
+      }),
       links: [link.client(transport)],
-    });
+    }).pipe(Effect.provide(noCallbacks));
 
     yield* Effect.gen(function* () {
       const root = yield* Effect.currentSpan;
@@ -127,16 +123,7 @@ baseIt.effect.each(["typed", "defect"])(
               isRetryable: true,
             });
 
-          return Layer.mergeAll(
-            protocol,
-            Layer.succeed(AlarmSlot, {
-              current: Effect.succeedNone,
-              arm: () => Effect.void,
-              clear: Effect.sync(() => {
-                alarms += 1;
-              }),
-            }),
-          );
+          return protocol;
         }),
       );
 
@@ -144,7 +131,14 @@ baseIt.effect.each(["typed", "defect"])(
         const handlers = yield* objectHandlers({
           app: protocolRoutes({ prefix: "/streams" }),
           layer,
-        });
+          alarm: Layer.succeed(AlarmSlot, {
+            current: Effect.succeedNone,
+            arm: () => Effect.void,
+            clear: Effect.sync(() => {
+              alarms += 1;
+            }),
+          }),
+        }).pipe(Effect.provide(noCallbacks));
 
         expect(acquisitions).toBe(0);
 
@@ -295,13 +289,13 @@ baseIt.effect("an alarm whose acquisition fails rejects for platform retry", () 
   Effect.gen(function* () {
     const handlers = yield* objectHandlers({
       app: protocolRoutes({ prefix: "/streams" }),
-      layer: Layer.effect(
-        AlarmSlot,
+      layer: Layer.effectDiscard(
         Effect.fail(
           new StorageFault({ operation: "fixture.acquire", message: "down", isRetryable: true }),
         ),
       ).pipe(Layer.merge(MemoryStorage.layerProtocol())),
-    });
+      alarm: recordingSlot().layer,
+    }).pipe(Effect.provide(noCallbacks));
 
     const exit = yield* Effect.exit(handlers.alarm());
     expect(Exit.isFailure(exit)).toBe(true);
@@ -468,7 +462,8 @@ baseIt.effect("a failing app next still arms expiry after a PUT with a TTL", () 
 
     const handlers = yield* objectHandlers<StreamsReader | StreamsWriter>({
       app: protocolRoutes({ prefix: "/streams" }),
-      layer: Layer.merge(MemoryStorage.layerProtocol(), layer),
+      layer: MemoryStorage.layerProtocol(),
+      alarm: layer,
       wakeups: [
         Wakeup.make({
           name: "app/broken-next",
@@ -483,7 +478,7 @@ baseIt.effect("a failing app next still arms expiry after a PUT with a TTL", () 
           retry: Schedule.exponential("1 minute"),
         }),
       ],
-    });
+    }).pipe(Effect.provide(noCallbacks));
 
     expect((yield* request(handlers, "/streams/s", "PUT", { "stream-ttl": "1" })).status).toBe(201);
     expect(nextCalls).toBeGreaterThan(0);
@@ -575,22 +570,20 @@ baseIt.effect(
 
       const handlers = yield* objectHandlers({
         app,
-        layer: Layer.merge(
-          MemoryStorage.layerProtocol(),
-          Layer.succeed(AlarmSlot, {
-            current: Effect.sync(() => current),
-            arm: (at) =>
-              Effect.sync(() => {
-                current = Option.some(at);
-                arms++;
-              }),
-            clear: Effect.void,
-          }),
-        ),
+        layer: MemoryStorage.layerProtocol(),
+        alarm: Layer.succeed(AlarmSlot, {
+          current: Effect.sync(() => current),
+          arm: (at) =>
+            Effect.sync(() => {
+              current = Option.some(at);
+              arms++;
+            }),
+          clear: Effect.void,
+        }),
         wakeups: [
           Wakeup.make({ name: "app/deadline", next: Effect.sync(() => due), run: Effect.void }),
         ],
-      });
+      }).pipe(Effect.provide(noCallbacks));
 
       yield* request(handlers, "/read");
       expect(current).toEqual(Option.some(10_000));
@@ -610,23 +603,21 @@ baseIt.effect("a failing app wakeup leaves expiry running and rearmed", () =>
 
     const handlers = yield* objectHandlers<StreamsReader | StreamsWriter>({
       app: protocolRoutes({ prefix: "/streams" }),
-      layer: Layer.merge(
-        MemoryStorage.layerProtocol(),
-        Layer.succeed(AlarmSlot, {
-          current: Effect.sync(() => current),
-          arm: (at) =>
-            Effect.sync(() => {
-              current = Option.some(at);
-            }),
-          clear: Effect.sync(() => {
-            current = Option.none();
+      layer: MemoryStorage.layerProtocol(),
+      alarm: Layer.succeed(AlarmSlot, {
+        current: Effect.sync(() => current),
+        arm: (at) =>
+          Effect.sync(() => {
+            current = Option.some(at);
           }),
+        clear: Effect.sync(() => {
+          current = Option.none();
         }),
-      ),
+      }),
       wakeups: [
         Wakeup.make({ name: "app/fails", next: Effect.succeedSome(0), run: Effect.fail("down") }),
       ],
-    });
+    }).pipe(Effect.provide(noCallbacks));
 
     yield* request(handlers, "/streams/early", "PUT", { "stream-ttl": "1" });
     yield* request(handlers, "/streams/later", "PUT", { "stream-ttl": "10" });
@@ -704,7 +695,8 @@ baseIt.effect("POST enqueue touches the wakeups and its alarm turn delivers app 
           return HttpServerResponse.text("queued");
         }),
       ),
-      layer: Layer.merge(MemoryStorage.layerProtocol(), layer),
+      layer: MemoryStorage.layerProtocol(),
+      alarm: layer,
       wakeups: [
         Wakeup.make({
           name: "app/notices",
@@ -714,7 +706,7 @@ baseIt.effect("POST enqueue touches the wakeups and its alarm turn delivers app 
           }),
         }),
       ],
-    });
+    }).pipe(Effect.provide(noCallbacks));
 
     expect((yield* request(handlers, "/enqueue", "POST")).status).toBe(200);
     expect(slot.current).toEqual(Option.some(1));
@@ -755,16 +747,14 @@ baseIt.effect(
       yield* Effect.gen(function* () {
         const handlers = yield* objectHandlers<StreamsReader | StreamsWriter>({
           app: protocolRoutes({ prefix: "/streams" }),
-          layer: Layer.merge(
-            MemoryStorage.layerProtocol(),
-            Layer.succeed(AlarmSlot, {
-              current: Effect.succeedNone,
-              arm: () => Effect.void,
-              clear: Effect.void,
-            }),
-          ),
+          layer: MemoryStorage.layerProtocol(),
+          alarm: Layer.succeed(AlarmSlot, {
+            current: Effect.succeedNone,
+            arm: () => Effect.void,
+            clear: Effect.void,
+          }),
           wakeups: [source, source],
-        });
+        }).pipe(Effect.provide(noCallbacks));
 
         expect((yield* request(handlers, "/streams/s", "OPTIONS")).status).toBe(503);
         expect(releases).toBe(2);

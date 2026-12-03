@@ -31,3 +31,9 @@ test("the Cloudflare entry loads outside workerd", () => {
   expect(imports.has("@streamsy/cloudflare")).toBe(false);
   expect(imports.has("@streamsy/cloudflare/host")).toBe(true);
 });
+
+test("shared mode reaches Alchemy only through its callback API", () => {
+  const imports = entryImports(dist("cloudflare.js"));
+  expect(imports.has("alchemy/Callback")).toBe(true);
+  expect(imports.has("alchemy")).toBe(false);
+});

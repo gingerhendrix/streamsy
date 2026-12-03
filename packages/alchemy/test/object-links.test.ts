@@ -4,12 +4,17 @@ import { Effect, Layer, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { MemoryStorage, Streamsy } from "@streamsy/core";
 // The @streamsy/cloudflare root loads `cloudflare:workers`, which Bun cannot
-// load, so these tests take its values from the source modules.
-import { ObjectLink } from "../../cloudflare/src/object-link.ts";
-import { objectTransportError, type ObjectFetch } from "../../cloudflare/src/object-streams.ts";
-import { Placement, rule } from "../../cloudflare/src/placement.ts";
-import { AlarmSlot } from "../../cloudflare/src/alarm.ts";
+// load. The portable entry does not.
+import {
+  AlarmSlot,
+  ObjectLink,
+  Placement,
+  rule,
+  type ObjectFetch,
+} from "@streamsy/cloudflare/portable";
+import { objectTransportError } from "@streamsy/cloudflare/host";
 import { objectHandlers } from "../src/cloudflare.ts";
+import { noCallbacks } from "./support/runtime.ts";
 
 class Notes extends Streamsy.json<Notes>()("ObjectLinks/Notes", "notes/:user", {
   params: { user: Schema.String },
@@ -107,21 +112,23 @@ baseIt.live("the Alchemy host refuses a clash and serves linked streams to its a
 
     const clashing = yield* objectHandlers({
       app: probe,
-      layer: Layer.merge(MemoryStorage.layer(Streamsy.group(Notes)), slot).pipe(
+      layer: MemoryStorage.layer(Streamsy.group(Notes)).pipe(
         Layer.provideMerge(MemoryStorage.layerProtocol()),
       ),
       links: [link.client(owner.fetch)],
-    });
+      alarm: slot,
+    }).pipe(Effect.provide(noCallbacks));
 
     expect(yield* get(clashing, "/probe")).toBe(503);
 
     const linked = yield* objectHandlers({
       app: probe,
-      layer: Layer.merge(MemoryStorage.layer(Streamsy.group(Other)), slot).pipe(
+      layer: MemoryStorage.layer(Streamsy.group(Other)).pipe(
         Layer.provideMerge(MemoryStorage.layerProtocol()),
       ),
       links: [link.client(owner.fetch)],
-    });
+      alarm: slot,
+    }).pipe(Effect.provide(noCallbacks));
 
     expect(yield* get(linked, "/probe")).toBe(200);
     expect(owner.names).toEqual(["user-ann"]);

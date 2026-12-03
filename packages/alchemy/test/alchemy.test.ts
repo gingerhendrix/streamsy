@@ -3,8 +3,8 @@ import { Effect, Exit, Schema } from "effect";
 import { HttpServerError, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { StreamRoute } from "@streamsy/core/protocol";
 // The @streamsy/cloudflare root loads `cloudflare:workers`, which Bun cannot
-// load, so these tests take its values from the source modules.
-import { Placement, rule } from "../../cloudflare/src/placement.ts";
+// load. The portable entry does not.
+import { Placement, rule } from "@streamsy/cloudflare/portable";
 import * as Host from "@streamsy/alchemy/cloudflare";
 
 const request = (path: string) =>
