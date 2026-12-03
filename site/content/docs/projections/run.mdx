@@ -163,6 +163,8 @@ const consumer = Effect.gen(function* () {
 
 ## Closed and gone inputs
 
+A closed input stays readable at its final tail and accepts no further appends, whereas a gone input has been removed or expired so its history can no longer be read.
+
 A closed input without unread items still produces one final unit with `closed: true` on its slice. The checkpoint records the close so later runs do not repeat the empty unit. Batch handlers can react to the close, while entry handlers receive zero entries.
 
 When a previously checkpointed input is removed and a head read returns `StreamNotFound` or `StreamGone`, the runner runs one final unit with `gone: true` on that slice, then forgets the binding (deleting the checkpoint and marking route records forgotten). The last `Progress` carries the final committed state and offsets. Later `Projection.saved` calls return `initial` because the record is gone.
