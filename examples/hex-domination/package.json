@@ -1,6 +1,6 @@
 {
   "name": "hex-domination",
-  "version": "0.0.5",
+  "version": "0.0.6",
   "private": true,
   "description": "Playable event-sourced Hex Domination on Bun and SQLite, with a local workerd host.",
   "type": "module",
