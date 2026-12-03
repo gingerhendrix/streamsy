@@ -64,7 +64,7 @@ export const byDay = View.circuit({
 - **Lazy stream creation:** Routed streams are created on demand in the transaction that emits their first row. Reading a routed stream that has never received a row fails with `StreamNotFound`. Once created, a stream remains readable even after all of its rows are deleted.
 - **Encoding failures:** If a route parameter value fails to encode, the unit rolls back and fails with a non-retryable `ViewDataFault` naming the offending row.
 - **Rebuilds:** Because routed streams appear only when rows land in them, check `Projection.caughtUp` on the binding before switching readers to a new generation. See [Lifecycle and rebuilds](/docs/views/lifecycle).
-- **Where `View.routed` works:** Passing a `View.routed` view to a non-routed circuit output, `View.live`, or `View.local` throws `RangeError`.
+- **Where `View.routed` works:** Passing a `View.routed` view to a non-routed circuit output, `View.live`, or `View.local` throws `PlanCheckFailed` (`code: "routed-view-mismatch"`). The types reject it first.
 
 ## Publish frontier rows
 

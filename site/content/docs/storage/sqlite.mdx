@@ -193,7 +193,7 @@ Follow the [one-writer rule](/docs/projections/checkpoints#one-writer): do not c
 
 ### Transaction context
 
-State tables and Views write on the storage owner's `SqlClient`, inside the owner's transaction. On any SQL dialect (SQLite, Postgres, or MySQL), if a circuit runs without an active transaction on the storage owner's client—even if a second client has its own transaction open—it fails with a non-retryable `ViewFault`:
+State tables and Views write on the storage owner's `SqlClient`, inside the owner's transaction. On any SQL dialect (SQLite, Postgres, or MySQL), if a circuit runs without an active transaction on the storage owner's client—even if a second client has its own transaction open—the unit dies with a defect, because only a change to the host's layers fixes it:
 
 > `The Views SQL client is outside the storage owner's transaction`
 

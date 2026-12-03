@@ -4,7 +4,24 @@ description: Reference for every public export of @streamsy/views, including Vie
 ---
 
 ```ts
-import { PlanChanged, PlanCheckFailed, View, ViewDataFault, ViewFault } from "@streamsy/views";
+import {
+  AbsentValue,
+  AffectedKeysExceeded,
+  AliasShadowsField,
+  DuplicateOutputKey,
+  FunctionFailed,
+  InvalidKey,
+  KeyMismatch,
+  NumericOverflow,
+  PlanCheckFailed,
+  TypeMismatch,
+  UnroutableRow,
+  View,
+  ViewClosed,
+  ViewDataFault,
+  ViewDataReason,
+  ViewPlanChanged,
+} from "@streamsy/views";
 import type {
   AnyExpression,
   BooleanExpression,
@@ -12,6 +29,7 @@ import type {
   CircuitDeclaration,
   CircuitError,
   Input,
+  LiveError,
   LiveReader,
   LiveReaders,
   LiveSnapshot,
@@ -57,13 +75,15 @@ Install with `bun add @streamsy/views @streamsy/projection @streamsy/core effect
 | `LocalParams`               | Type                         | The `params` of `View.local`: any schema record, read only for each schema's `Type`                  |
 | `LocalParamValues`          | Type                         | The param values `open` takes: each schema's `Type`                                                  |
 | `LocalParameterExpressions` | Type                         | `ParameterExpressions` over a `LocalParams` record                                                   |
-| `PlanChanged`               | Class (`Schema.TaggedError`) | Non-retryable fault (`_tag: "ViewPlanChanged"`) when a namespace's plan hash changes                 |
-| `ViewFault`                 | Class (`Schema.TaggedError`) | Operational or setup fault (`_tag: "ViewFault"`)                                                     |
-| `ViewDataFault`             | Class (`Schema.TaggedError`) | Non-retryable row-level or `maxAffectedKeys` fault (`_tag: "ViewDataFault"`)                         |
-| `PlanCheckFailed`           | Class (`Schema.TaggedError`) | Compile-time plan check error (`_tag: "PlanCheckFailed"`) with `issues`                              |
+| `ViewPlanChanged`           | Class (`Schema.TaggedError`) | Non-retryable fault when a circuit binding's stored plan hash differs from the declared one          |
+| `ViewDataFault`             | Class (`Schema.TaggedError`) | Non-retryable fault of one row, with the view, operator, key and a `ViewDataReason`                  |
+| `ViewDataReason`            | Schema and type              | Union of the reason classes of `ViewDataFault`, such as `FunctionFailed` and `AffectedKeysExceeded`  |
+| `ViewClosed`                | Class (`Schema.TaggedError`) | Non-retryable fault of a call on a closed local circuit or host                                      |
+| `PlanCheckFailed`           | Class (`Schema.TaggedError`) | Declaration mistake, thrown when a view or circuit is declared, with `issues` and a message          |
 | `CircuitDeclaration`        | Type                         | Projection `Declaration` returned by `View.circuit`                                                  |
 | `CircuitBinding`            | Type                         | Bound projection returned by `declaration.at(params)`                                                |
-| `CircuitError`              | Type                         | Union `PlanChanged \| ViewFault \| ViewDataFault \| ProjectionFault`                                 |
+| `CircuitError`              | Type                         | Union `ViewPlanChanged \| ViewDataFault \| ProjectionFault`                                          |
+| `LiveError`                 | Type                         | Union `ViewDataFault \| ProjectionFault`, the error of a `View.live` reader                          |
 | `ParameterExpressions`      | Type                         | Map of JSON-valued binding parameters to `TypedExpression` values                                    |
 | `State`                     | Type                         | Structural contract of a `Streamsy.state` class                                                      |
 | `Input`                     | Type                         | Existential input State class boundary used in `Relation` and `View.circuit`                         |
@@ -83,7 +103,8 @@ Install with `bun add @streamsy/views @streamsy/projection @streamsy/core effect
 | ------------------------- | -------- | ------------------------------------------------------------------------------------ |
 | `View.from`               | Function | Start a `Relation` from a `Streamsy.state` class and collection name                 |
 | `View.routed`             | Function | Attach explicit route expressions (and optional row selector) for a routed output    |
-| `View.circuit`            | Function | Compile views and generation-addressed outputs into a `CircuitDeclaration`           |
+| `View.circuit`            | Function | Compile views and one generation-addressed output into a `CircuitDeclaration`        |
+| `View.circuitOutputs`     | Function | Compile views and several generation-addressed outputs into a `CircuitDeclaration`   |
 | `View.live`               | Function | Compile named views for a scoped heap reader                                         |
 | `View.local`              | Function | Compile named views for direct updates on a memory host                              |
 | `View.localHost`          | Effect   | Acquire a fresh memory host in an Effect scope                                       |
@@ -125,7 +146,7 @@ declare function from<
 same<typeof from, typeof View.from>(true);
 ```
 
-Creates a source relation for `collection` on `state`. Throws `RangeError` if `collection` is not declared on `state`.
+Creates a source relation for `collection` on `state`. Throws `PlanCheckFailed` (`code: "unknown-collection"`) if `collection` is not declared on `state`.
 
 ### `View.routed`
 
@@ -151,12 +172,11 @@ declare function routed<
 
 Wraps a `Relation` for an output declared with `Projection.perGeneration(StateClass, param, { routeBy: [...] })`. `by` must return an expression (`string`, finite `number`, or `boolean`) for every parameter listed in `routeBy` with matching decoded types. Pass `row` when the emitted JSON object row is nested inside the relation row.
 
-Passing a `RoutedView` to a non-routed circuit output, to `View.live`, or to `View.local` throws `RangeError`. See [Route output rows](/docs/views/routing-and-frontiers#route-output-rows).
+Passing a `RoutedView` to a non-routed circuit output, to `View.live`, or to `View.local` throws `PlanCheckFailed` (`code: "routed-view-mismatch"`). The types reject it first. See [Route output rows](/docs/views/routing-and-frontiers#route-output-rows).
 
-### `View.circuit`
+### `View.circuit` and `View.circuitOutputs`
 
 ```ts no-twoslash
-// Single output form
 declare function circuit<
   C extends StreamRoute.ParamCodecs = {},
   const V extends Views,
@@ -182,8 +202,7 @@ declare function circuit<
   readonly views: V | ((params: ParameterExpressions<NoInfer<C>>) => V);
 }): CircuitDeclaration<C, { output: V }, { output: O }, HE, HR, Projection.FrontierServices<W>>;
 
-// Multiple outputs form
-declare function circuit<
+declare function circuitOutputs<
   C extends StreamRoute.ParamCodecs = {},
   const V extends ViewMap,
   const O extends Readonly<Record<string, Projection.PerGeneration<Input, string, string>>>,
@@ -203,52 +222,64 @@ declare function circuit<
 }): CircuitDeclaration<C, V, O, HE, HR, Projection.FrontierServices<W>>;
 ```
 
-Compiles the declared views and returns a [`Declaration`](/docs/reference/projection/declarations#declaration) backed by `Projection.process` and a transactional cleanup commit.
+Compiles the declared views and returns a [`Declaration`](/docs/reference/projection/declarations#declaration) backed by `Projection.process` and a transactional cleanup commit. `View.circuit` writes one output State, and `views` holds one view for each of its collections. `View.circuitOutputs` writes several: `outputs` names each output, and `views` holds one group of views for each name.
 
 Omit `params` for a circuit without params. Its declaration then has `singleton`, the cached `CircuitBinding`, in place of `at(params)` and `resolve(params)`.
 
 `frontier: true` [publishes reflected input offsets](/docs/views/routing-and-frontiers#publish-frontier-rows) after view rows in the same append. A frontier stream class in `frontier` gets the same rows as a [frontier stream](/docs/projections/frontier), written by `Projection.process`.
 
-Declaration-time checks:
+Each function has one signature, so the compiler reports a mistake in `views` at the view's own field. The error names the mistake as a missing property, for example `Property '"view row does not fit the output collection"' is missing`, with the missing fields. The other messages are `"output State has no collection with this name"`, `"View.routed requires a routed output"`, `"a routed output needs View.routed"`, `"View.routed by must name exactly the routeBy params"`, `"route expression does not have the type of the route param"` and `"view reads a State param that params lacks or types differently"`.
 
-- Throws `ViewFault` if any output is not wrapped in `Projection.perGeneration`.
-- Throws `RangeError` for missing circuit parameters, duplicate output State classes, missing or unknown output collections, empty `outputs`, mismatched `View.routed` route fields, an invalid `maxAffectedKeys`, or a defined `version` option.
-- Throws `PlanCheckFailed` if the compiled plan fails static validation.
-- With `frontier: true`, throws `RangeError` for routed outputs, no fixed output with a frontier collection, multiple frontier collections on an output, or a view targeting a frontier collection.
+Declaration-time checks throw `PlanCheckFailed`. Its `message` has one line for each issue, and each issue has a `code`:
+
+| Code                         | Mistake                                                                                            |
+| ---------------------------- | -------------------------------------------------------------------------------------------------- |
+| `missing-parameter`          | An input or output State has a param that `params` does not declare                                |
+| `unwrapped-output`           | An output is not wrapped in `Projection.perGeneration`                                             |
+| `duplicate-output-state`     | Two outputs name the same State class                                                              |
+| `missing-output-view`        | An output, or one of its collections, has no view                                                  |
+| `unknown-output`             | `views` names an output that `outputs` does not declare                                            |
+| `unknown-output-collection`  | A view names a collection that its output State does not declare                                   |
+| `frontier-collection-target` | With `frontier: true`, a view targets the frontier collection                                      |
+| `no-output`                  | `outputs` is empty                                                                                 |
+| `routed-view-mismatch`       | A routed view on a fixed output, or a routed output's view without route expressions for `routeBy` |
+| `invalid-option`             | `maxAffectedKeys` is not a positive safe integer                                                   |
+
+The plan check codes listed under [`PlanCheckFailed`](#plancheckfailed) apply as well. A defined `version` option, and with `frontier: true` a routed output, no fixed output with a frontier collection or several frontier collections on an output, throw `RangeError` from `@streamsy/projection`.
 
 ### `View.live`
 
-`View.live({ id, params?, views, maxAffectedKeys?, retry? })` compiles named relations and returns a `LiveReaders<C, V>` declaration with `open`. Call `open(params)`, or `open()` when the views have no params, to get the reader Effect. Each run of that Effect starts its own scoped reader with its own follower and view state; two runs do not share a reader. `View.live` has no `at` or `singleton`. Pass a record of relations or a function from typed parameter expressions to that record. The declaration uses the same input parameter checks and affected-key limit as `View.circuit`. Routed relations throw `RangeError`. An invalid compiled plan throws `PlanCheckFailed`.
+`View.live({ id, params?, views, maxAffectedKeys?, retry? })` compiles named relations and returns a `LiveReaders<C, V>` declaration with `open`. Call `open(params)`, or `open()` when the views have no params, to get the reader Effect. Each run of that Effect starts its own scoped reader with its own follower and view state; two runs do not share a reader. `View.live` has no `at` or `singleton`. Pass a record of relations or a function from typed parameter expressions to that record. The declaration uses the same input parameter checks and affected-key limit as `View.circuit`. A routed relation, a missing param, an invalid `maxAffectedKeys` and an invalid compiled plan throw `PlanCheckFailed`.
 
-| Member         | Result                                         | Behavior                                                                                                                                     |
-| -------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `open(params)` | Effect of `LiveReader<V>`, with `CircuitError` | Each run opens a new reader with a private heap host. Requires `Scope` and the input State services. `open()` without params                 |
-| `snapshot`     | `Effect<LiveSnapshot<V>>`                      | Reads the latest committed rows of all views, their input offsets, and catch-up status                                                       |
-| `snapshots`    | `Stream<LiveSnapshot<V>, CircuitError>`        | Starts with the latest snapshot and emits after commits and when initial catch-up succeeds. Slow subscribers can skip intermediate snapshots |
-| `caughtUp`     | `Effect<void, CircuitError>`                   | Waits for the first snapshot that reaches the startup tails. Interrupts its caller if the reader ends without a fault before that            |
+| Member         | Result                                      | Behavior                                                                                                                                     |
+| -------------- | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `open(params)` | Effect of `LiveReader<V>`, with `LiveError` | Each run opens a new reader with a private heap host. Requires `Scope` and the input State services. `open()` without params                 |
+| `snapshot`     | `Effect<LiveSnapshot<V>>`                   | Reads the latest committed rows of all views, their input offsets, and catch-up status                                                       |
+| `snapshots`    | `Stream<LiveSnapshot<V>, LiveError>`        | Starts with the latest snapshot and emits after commits and when initial catch-up succeeds. Slow subscribers can skip intermediate snapshots |
+| `caughtUp`     | `Effect<void, LiveError>`                   | Waits for the first snapshot that reaches the startup tails. Interrupts its caller if the reader ends without a fault before that            |
 
-Open a reader outside any transaction. A terminal startup or follower fault fails `snapshots`, including `ViewDataFault` from a bad input row and `ProjectionFault` with reason `InputNotFound` when an input stream does not exist or `HistoryUnavailable` when required history is missing. A `caughtUp` wait that is still waiting for the first caught-up snapshot gets the same fault. Offsets are scoped to their input streams. A follower parked when an input closes without data can take up to 30 seconds to notice the close. See [Live Views snapshots](/docs/sync/live).
+`LiveError` is `ViewDataFault | ProjectionFault`. A live reader stores no plan hash, so it never fails with `ViewPlanChanged`. Open a reader outside any transaction. A terminal startup or follower fault fails `snapshots`, including `ViewDataFault` from a bad input row and `ProjectionFault` with reason `InputNotFound` when an input stream does not exist or `HistoryUnavailable` when required history is missing. A `caughtUp` wait that is still waiting for the first caught-up snapshot gets the same fault. Offsets are scoped to their input streams. A follower parked when an input closes without data can take up to 30 seconds to notice the close. See [Live Views snapshots](/docs/sync/live).
 
 ### `View.local`
 
-`View.local({ id, params?, views })` returns a [`LocalDefinition<C, V>`](#localhost-localdefinition-and-localcircuit). Supply a record of named relations or a function from typed parameter expressions to that record. `params` takes any schema record (`LocalParams`). Views reads only each schema's `Type`, to type the parameter expressions and the values `open` takes, and never decodes or encodes the params. As with `View.live`, the params must cover the input declarations' parameters, with the same types. A routed relation or missing input parameter throws `RangeError`. An invalid compiled plan throws `PlanCheckFailed`. `View.local` has no `maxAffectedKeys` option.
+`View.local({ id, params?, views })` returns a [`LocalDefinition<C, V>`](#localhost-localdefinition-and-localcircuit). Supply a record of named relations or a function from typed parameter expressions to that record. `params` takes any schema record (`LocalParams`). Views reads only each schema's `Type`, to type the parameter expressions and the values `open` takes, and never decodes or encodes the params. As with `View.live`, the params must cover the input declarations' parameters, with the same types. A routed relation, a missing input parameter and an invalid compiled plan throw `PlanCheckFailed`. `View.local` has no `maxAffectedKeys` option.
 
-| Interface         | Member                         | Result                                                             | Behavior                                                                                                    |
-| ----------------- | ------------------------------ | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| `LocalDefinition` | `id`                           | `string`                                                           | Declaration identifier used to namespace opened circuits                                                    |
-| `LocalDefinition` | `open(host, params, { seed })` | `Effect<LocalCircuit<V>, ViewFault \| ViewDataFault>`              | Seeds an independent circuit from an iterable of `LocalSeedRow`. Without params: `open(host, { seed })`     |
-| `LocalCircuit`    | `seeded`                       | `readonly LocalOutputChange[]`                                     | Keyed changes produced by opening the circuit                                                               |
-| `LocalCircuit`    | `apply(changes)`               | `Effect<readonly LocalOutputChange[], ViewFault \| ViewDataFault>` | Applies an array of `LocalInputChange` and returns the output changes; fails with `ViewFault` after `close` |
-| `LocalCircuit`    | `rows()`                       | Read-only arrays keyed by the declared view names                  | Returns each view's committed rows in encoded key order, with the row type inferred from the view           |
-| `LocalCircuit`    | `close`                        | `Effect<void, ViewFault \| ViewDataFault>`                         | Idempotently clears the circuit's operator state and published rows on commit                               |
+| Interface         | Member                         | Result                                                              | Behavior                                                                                                     |
+| ----------------- | ------------------------------ | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `LocalDefinition` | `id`                           | `string`                                                            | Declaration identifier used to namespace opened circuits                                                     |
+| `LocalDefinition` | `open(host, params, { seed })` | `Effect<LocalCircuit<V>, ViewClosed \| ViewDataFault>`              | Seeds an independent circuit from an iterable of `LocalSeedRow`. Without params: `open(host, { seed })`      |
+| `LocalCircuit`    | `seeded`                       | `readonly LocalOutputChange[]`                                      | Keyed changes produced by opening the circuit                                                                |
+| `LocalCircuit`    | `apply(changes)`               | `Effect<readonly LocalOutputChange[], ViewClosed \| ViewDataFault>` | Applies an array of `LocalInputChange` and returns the output changes; fails with `ViewClosed` after `close` |
+| `LocalCircuit`    | `rows()`                       | Read-only arrays keyed by the declared view names                   | Returns each view's committed rows in encoded key order, with the row type inferred from the view            |
+| `LocalCircuit`    | `close`                        | `Effect<void, ViewClosed \| ViewDataFault>`                         | Idempotently clears the circuit's operator state and published rows on commit                                |
 
-`open`, `apply`, and `close` each join the host transaction open on the calling fiber, or start one and commit it when none is open.
+`open`, `apply`, and `close` each join the host transaction open on the calling fiber, or start one and commit it when none is open. A row that fails in a view fails the call with `ViewDataFault`. A defect in a call stays a defect.
 
 A `LocalInputChange` contains `state`, `collection`, `kind`, and a string `key`. `state` is the key of the declaration passed to `View.from`. `View.upsert(state, collection, value)` builds the upsert, a `LocalSeedRow`. `value` has the collection schema's `Encoded` type. `View.upsert` does not encode or check it, so it cannot fail, and its `key` is `String(value[keyField])`. `View.remove(state, collection, key)` builds the delete. Both check the collection name and the value against the State class at compile time. A `LocalOutputChange` contains `view`, `kind`, and a `key` that is a string, finite number, boolean, or a read-only array of those values. For both types, an upsert has a JSON object `value` and a delete omits it.
 
 ### `View.localHost`
 
-`View.localHost` is an `Effect<LocalHost, never, Scope>`. Each acquisition creates a fresh host. `host.transaction(body)` preserves the body's success, error, and service types. Local calls inside it join it on the calling fiber, and a local call outside any transaction runs in its own. Writes and published rows commit together, and a failed transaction rolls them back. A local call from another fiber, or inside the transaction of another host, is a defect. Scope closure releases the host and its circuits; subsequent calls against a closed host fail with `ViewFault` (`"Local Views host is closed"`). See [Maintain local views](/docs/views/local).
+`View.localHost` is an `Effect<LocalHost, never, Scope>`. Each acquisition creates a fresh host. `host.transaction(body)` preserves the body's success, error, and service types. Local calls inside it join it on the calling fiber, and a local call outside any transaction runs in its own. Writes and published rows commit together, and a failed transaction rolls them back. A local call from another fiber, or inside the transaction of another host, is a defect. Scope closure releases the host and its circuits; subsequent calls against a closed host fail with `ViewClosed`, whose `id` is the local view's id. See [Maintain local views](/docs/views/local).
 
 ### `View.migrate`
 
@@ -257,15 +288,16 @@ A `LocalInputChange` contains `state`, `collection`, `kind`, and a string `key`.
 import type { Effect } from "effect";
 import type { SqlError } from "effect/sql";
 import type { StorageOwner } from "@streamsy/core";
-import { View, type ViewFault } from "@streamsy/views";
+import type { StorageFault } from "@streamsy/core";
+import { View } from "@streamsy/views";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare const migrate: Effect.Effect<void, SqlError.SqlError | ViewFault, StorageOwner>;
+declare const migrate: Effect.Effect<void, SqlError.SqlError | StorageFault, StorageOwner>;
 // ---cut-after---
 same<typeof migrate, typeof View.migrate>(true);
 ```
 
-`migrate` is an Effect, not a function. Run it at host start with `yield* View.migrate` or `Layer.effectDiscard(View.migrate)` over the storage Layer. On a SQL storage owner, it creates `streamsy_view_integrals`, `streamsy_view_arrangements`, `streamsy_view_accumulators`, `streamsy_view_key_owners`, and `streamsy_view_circuits` on the owner's client if they do not exist. On a memory owner it does nothing. On Postgres and MySQL it also creates and checks `streamsy_view_layout`. An unsupported SQL dialect fails with `ViewFault`. See the migration rules for [SQLite](/docs/storage/sqlite#migrations), [Postgres](/docs/storage/postgres#migrations-and-stored-state), and [MySQL](/docs/storage/mysql#migrations-and-stored-state).
+`migrate` is an Effect, not a function. Run it at host start with `yield* View.migrate` or `Layer.effectDiscard(View.migrate)` over the storage Layer. On a SQL storage owner, it creates `streamsy_view_integrals`, `streamsy_view_arrangements`, `streamsy_view_accumulators`, `streamsy_view_key_owners`, and `streamsy_view_circuits` on the owner's client if they do not exist. On a memory owner it does nothing. On Postgres and MySQL it also creates and checks `streamsy_view_layout`. A stored layout newer than this release fails with a `StorageFault` (`operation: "views.migrate"`, `isRetryable: false`). On MySQL, a migration lock not acquired in 30 seconds fails with a retryable `StorageFault` of the same operation. An unsupported SQL dialect is a defect whose message names the dialect. See the migration rules for [SQLite](/docs/storage/sqlite#migrations), [Postgres](/docs/storage/postgres#migrations-and-stored-state), and [MySQL](/docs/storage/mysql#migrations-and-stored-state).
 
 ### Aggregates
 
@@ -336,7 +368,7 @@ same<typeof literal, typeof View.literal>(true);
 same<typeof key, typeof View.key>(true);
 ```
 
-`View.fn` throws `RangeError` if `name` is blank or `version` is not a positive safe integer.
+`View.fn` throws `PlanCheckFailed` (`code: "invalid-option"`) if `name` is blank or `version` is not a positive safe integer. If the implementation throws while a unit runs, the unit fails with `ViewDataFault` and the reason `FunctionFailed`, which has the function's `name` and `version` and, as `cause`, what it threw.
 
 ## `Relation`
 
@@ -406,12 +438,12 @@ type JoinAlias<Row, Alias extends string> = Alias extends keyof Row
 ```
 
 - `where` takes one predicate or a non-empty list. A list conjoins into the same plan node as `a.and(b)`. Do not join predicates with `&&`: it returns its right operand, so the left predicate is lost.
-- The `as` of `join` and `leftJoin` must not name a field of the left row, because the joined value would replace that field. The type rejects it. A left row that has the alias as a field at run time, through a union row type or a cast, fails the unit with `ViewDataFault`.
+- The `as` of `join` and `leftJoin` must not name a field of the left row, because the joined value would replace that field. The type rejects it. A left row that has the alias as a field at run time, through a union row type or a cast, fails the unit with `ViewDataFault` and the reason `AliasShadowsField`.
 - The final `top` term must be `View.key.asc()`, or an ascending term on the key of a source that only `where` filters lie between. Any other final term fails with `PlanCheckFailed` (`code: "unstable-top-order"`).
 
 - `selectRow` projects the whole row from one expression that returns a JSON object. It keeps the input relation key, as `select` does. A circuit uses its output State collection's declared key when writing the row.
 - `concat` preserves all input values and prefixes each encoded relation key with its side as `["l", encodedKey]` or `["r", encodedKey]`.
-- `closure` follows one parent per string relation key for at most `maxDepth` edges. A missing parent row is a final ancestor. Cycles stop before an ancestor repeats or the walk returns to its starting node. Each output key contains the encoded node and ancestor keys. Pass `part` to include the path values from the row below the ancestor down to the node. If any part on an emitted path is absent, the unit fails with `ViewDataFault`. Read the path as `row.path`. The selectors accept typed expressions, including optional parent values.
+- `closure` follows one parent per string relation key for at most `maxDepth` edges. A missing parent row is a final ancestor. Cycles stop before an ancestor repeats or the walk returns to its starting node. Each output key contains the encoded node and ancestor keys. Pass `part` to include the path values from the row below the ancestor down to the node. If any part on an emitted path is absent, the unit fails with `ViewDataFault` and the reason `AbsentValue`. Read the path as `row.path`. The selectors accept typed expressions, including optional parent values.
 
 See [Build relations](/docs/views/relations) for worked examples of every operator.
 
@@ -442,11 +474,13 @@ On SQL, run `View.migrate` before running the circuit. If the transaction for th
 
 On memory, the circuit requires an active memory owner transaction on the running fiber when it uses the store. If the transaction is absent or belongs to another owner, the fault message is `Views memory state requires the active memory owner transaction on this fiber`.
 
-For either transaction check, a circuit unit fails with a non-retryable `ViewFault`. During `Projection.forget` or `Projection.retire`, the same check fails cleanup with a `ProjectionFault` with phase `checkpoint` and reason `UnsupportedComposition`. The cleanup fault keeps the same message.
+Only a change to the host's layers fixes either check, so a circuit unit that fails one dies with a defect that has the message. During `Projection.forget` or `Projection.retire`, the memory check fails cleanup with a `ProjectionFault` with phase `checkpoint` and reason `UnsupportedComposition`, which keeps the same message.
 
 ## Faults
 
-### `PlanChanged`
+Every views error has an `isRetryable` getter that returns `false`, so `isRetryableFault` from `@streamsy/core` returns `false` for it. `ViewPlanChanged`, `ViewDataFault` and `ViewClosed` also keep `[NonRetryable]: true`, which is what makes `Projection.attach` and `ProjectionWakeup.attach` stop the binding without a retry.
+
+### `ViewPlanChanged`
 
 ```ts
 // ---cut-start---
@@ -454,16 +488,21 @@ import { NonRetryable } from "@streamsy/projection";
 import type * as Real from "@streamsy/views";
 import { same, type Fields, type Flat } from "./reference-check.ts";
 // ---cut-end---
-interface PlanChanged {
+interface ViewPlanChanged {
   readonly _tag: "ViewPlanChanged";
-  readonly namespace: string;
+  readonly id: string;
+  readonly generation: number;
+  readonly params: { readonly [name: string]: string };
   readonly stored: string;
   readonly requested: string;
   readonly [NonRetryable]: true;
+  readonly isRetryable: boolean;
 }
 // ---cut-after---
-same<PlanChanged, Flat<Omit<Fields<Real.PlanChanged>, "brand">>>(true);
+same<ViewPlanChanged, Flat<Omit<Fields<Real.ViewPlanChanged>, "brand">>>(true);
 ```
+
+The circuit binding with this `id`, `generation` and encoded `params` stored the plan hash `stored`, and this deploy declares `requested`. The message says so, and says to raise `generation` to rebuild. See [Lifecycle and rebuilds](/docs/views/lifecycle).
 
 ### `ViewDataFault`
 
@@ -471,35 +510,73 @@ same<PlanChanged, Flat<Omit<Fields<Real.PlanChanged>, "brand">>>(true);
 // ---cut-start---
 import { NonRetryable } from "@streamsy/projection";
 import type * as Real from "@streamsy/views";
+import type { ViewDataReason } from "@streamsy/views";
 import { same, type Fields, type Flat } from "./reference-check.ts";
 // ---cut-end---
 interface ViewDataFault {
   readonly _tag: "ViewDataFault";
+  readonly output?: string;
   readonly view: string;
-  readonly node: string;
+  readonly operator: string;
   readonly key: string | number | boolean | readonly (string | number | boolean)[] | null;
-  readonly reason: string;
+  readonly reason: ViewDataReason;
   readonly [NonRetryable]: true;
+  readonly isRetryable: boolean;
 }
 // ---cut-after---
 same<ViewDataFault, Flat<Omit<Fields<Real.ViewDataFault>, "brand">>>(true);
 ```
 
-### `ViewFault`
+A row failed in a view. `output` is the circuit output route, and is absent for `View.live` and `View.local`. `view` is the view name. `operator` is the node of the view's plan, such as `project/0`, or `source` for the input. `key` is the row's key. `cause` is the reason. The message reads `output.view operator at key "k": ` followed by the reason's message. A fault that the operator store raises outside any plan, such as an over-long identifier, has `view: "*"` and the store's node as `operator`.
+
+`reason` is one of these tagged errors. Each has a `message`. Narrow one with `Effect.catchReason("ViewDataFault", tag, ...)`, or several with `Effect.catchReasons`:
+
+| Reason                 | Extra fields               | Cause                                                                                        |
+| ---------------------- | -------------------------- | -------------------------------------------------------------------------------------------- |
+| `AbsentValue`          |                            | `unwrap` of an absent value, an absent expression result, or an absent closure part          |
+| `TypeMismatch`         |                            | A value with the wrong JSON type for its operator, or an input row that is not a JSON object |
+| `NumericOverflow`      |                            | `add` or `sum` produced a number that is not finite                                          |
+| `KeyMismatch`          |                            | An input key disagrees with the key its row gives                                            |
+| `InvalidKey`           |                            | An empty or invalid State output key, a lone surrogate in a key, or an over-long identifier  |
+| `DuplicateOutputKey`   |                            | Two rows of one view have the same output key                                                |
+| `AffectedKeysExceeded` | `limit`                    | The unit changed more relation keys than `maxAffectedKeys`                                   |
+| `UnroutableRow`        |                            | A routed row's route values do not make a valid output stream address                        |
+| `FunctionFailed`       | `name`, `version`, `cause` | A `View.fn` implementation threw. `cause` is what it threw                                   |
+| `AliasShadowsField`    | `alias`                    | A join alias is a field of the left row at run time                                          |
+
+```ts
+import { Effect } from "effect";
+import type { ViewDataFault } from "@streamsy/views";
+
+declare const unit: Effect.Effect<void, ViewDataFault>;
+
+const handled = unit.pipe(
+  Effect.catchReasons("ViewDataFault", {
+    AffectedKeysExceeded: (reason) => Effect.succeed(`limit ${reason.limit}`),
+    FunctionFailed: (reason, fault) => Effect.fail(`${fault.view}: ${reason.name} threw`),
+  }),
+);
+```
+
+### `ViewClosed`
 
 ```ts
 // ---cut-start---
+import { NonRetryable } from "@streamsy/projection";
 import type * as Real from "@streamsy/views";
-import { same, type Flat } from "./reference-check.ts";
+import { same, type Fields, type Flat } from "./reference-check.ts";
 // ---cut-end---
-interface ViewFault {
-  readonly _tag: "ViewFault";
-  readonly message: string;
-  readonly cause?: unknown;
+interface ViewClosed {
+  readonly _tag: "ViewClosed";
+  readonly id: string;
+  readonly [NonRetryable]: true;
+  readonly isRetryable: boolean;
 }
 // ---cut-after---
-same<ViewFault, Readonly<Flat<Pick<Real.ViewFault, "_tag" | "message" | "cause">>>>(true);
+same<ViewClosed, Flat<Omit<Fields<Real.ViewClosed>, "brand">>>(true);
 ```
+
+A `View.local` call on a circuit after `close`, or on a host whose scope closed. `id` is the local view's id.
 
 ### `PlanCheckFailed`
 
@@ -522,16 +599,31 @@ interface PlanCheckFailed {
       | "invalid-closure-depth"
       | "invalid-closure-key"
       | "unstable-top-order"
-      | "unsupported-sql-plan";
-    readonly view: string;
+      | "non-equality-join"
+      | "conflicting-source"
+      | "missing-parameter"
+      | "unwrapped-output"
+      | "duplicate-output-state"
+      | "missing-output-view"
+      | "unknown-output"
+      | "unknown-output-collection"
+      | "frontier-collection-target"
+      | "no-output"
+      | "routed-view-mismatch"
+      | "invalid-option"
+      | "unknown-collection";
+    readonly view?: string;
     readonly nodeId?: string;
     readonly path: string;
     readonly message: string;
   }>;
+  readonly isRetryable: boolean;
 }
 // ---cut-after---
 same<PlanCheckFailed, Flat<Omit<Fields<Real.PlanCheckFailed>, "brand">>>(true);
 ```
+
+`PlanCheckFailed` is the one error that a declaration throws: `View.from`, `View.fn`, `View.circuit`, `View.circuitOutputs`, `View.live` and `View.local` throw it for every mistake. It is never in the error channel of an Effect. Its `message` has one line for each issue, in the form `output.view path: message (code)`, for example `output.spend nodes[2].orderBy: top needs View.key.asc() as its final term, ... (unstable-top-order)`. An issue of the declaration as a whole, such as `missing-parameter`, has no `view`. The codes of circuit declarations are listed under [`View.circuit`](#viewcircuit-and-viewcircuitoutputs). `non-equality-join` is a join whose `on` is not an equality between a left-only and a right-only expression, and `conflicting-source` is one source id declared two ways.
 
 ## Types
 
@@ -542,7 +634,7 @@ same<PlanCheckFailed, Flat<Omit<Fields<Real.PlanCheckFailed>, "brand">>>(true);
 import type { InputOffset } from "@streamsy/projection";
 import type { Effect, Stream } from "effect";
 import type {
-  CircuitError,
+  LiveError,
   LiveReader as ExportedReader,
   LiveSnapshot as ExportedSnapshot,
   Relation,
@@ -559,8 +651,8 @@ interface LiveSnapshot<V> {
 
 interface LiveReader<V> {
   readonly snapshot: Effect.Effect<LiveSnapshot<V>>;
-  readonly snapshots: Stream.Stream<LiveSnapshot<V>, CircuitError>;
-  readonly caughtUp: Effect.Effect<void, CircuitError>;
+  readonly snapshots: Stream.Stream<LiveSnapshot<V>, LiveError>;
+  readonly caughtUp: Effect.Effect<void, LiveError>;
 }
 // ---cut-after---
 type Views = { orders: Relation<{ id: string }> };
@@ -587,8 +679,8 @@ import type {
   LocalParams as ExportedLocalParams,
   LocalSeedRow as ExportedLocalSeedRow,
   Relation,
+  ViewClosed,
   ViewDataFault,
-  ViewFault,
 } from "@streamsy/views";
 import { same } from "./reference-check.ts";
 type JsonScalar = null | boolean | number | string;
@@ -641,18 +733,18 @@ interface LocalDefinition<
   readonly open: (
     host: LocalHost,
     ...args: LocalOpenArgs<C>
-  ) => Effect.Effect<LocalCircuit<V>, ViewFault | ViewDataFault>;
+  ) => Effect.Effect<LocalCircuit<V>, ViewClosed | ViewDataFault>;
 }
 
 interface LocalCircuit<V extends Readonly<Record<string, Relation<any, any>>>> {
   readonly seeded: readonly LocalOutputChange[];
   readonly apply: (
     changes: readonly LocalInputChange[],
-  ) => Effect.Effect<readonly LocalOutputChange[], ViewFault | ViewDataFault>;
+  ) => Effect.Effect<readonly LocalOutputChange[], ViewClosed | ViewDataFault>;
   readonly rows: () => {
     readonly [K in keyof V]: ReadonlyArray<V[K] extends { readonly rowType?: infer A } ? A : never>;
   };
-  readonly close: Effect.Effect<void, ViewFault | ViewDataFault>;
+  readonly close: Effect.Effect<void, ViewClosed | ViewDataFault>;
 }
 // ---cut-after---
 type Views = { orders: Relation<{ id: string }> };
@@ -675,23 +767,28 @@ same<LocalOpenArgs<{}>, ExportedLocalOpenArgs<{}>>(true);
 same<LocalCircuit<Views>, ExportedLocalCircuit<Views>>(true);
 ```
 
-### `CircuitError`
+### `CircuitError` and `LiveError`
 
 ```ts
 // ---cut-start---
 import type { ProjectionFault } from "@streamsy/projection";
 import type {
   CircuitError as ExportedCircuitError,
-  PlanChanged,
+  LiveError as ExportedLiveError,
   ViewDataFault,
-  ViewFault,
+  ViewPlanChanged,
 } from "@streamsy/views";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-type CircuitError = PlanChanged | ViewFault | ViewDataFault | ProjectionFault;
+type CircuitError = ViewPlanChanged | ViewDataFault | ProjectionFault;
+
+type LiveError = ViewDataFault | ProjectionFault;
 // ---cut-after---
 same<CircuitError, ExportedCircuitError>(true);
+same<LiveError, ExportedLiveError>(true);
 ```
+
+A storage failure of a unit, including a SQL error, is a `ProjectionFault`. A defect in an operator, a codec that does not round-trip decoded params, and a missing owner transaction are defects, not `CircuitError`.
 
 ### `CircuitBinding` and `CircuitDeclaration`
 
