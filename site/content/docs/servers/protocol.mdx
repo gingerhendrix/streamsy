@@ -5,13 +5,14 @@ description: Serve the Durable Streams HTTP protocol for a group of streams with
 
 `Http.routes(group, options)` from `@streamsy/core` serves the Durable Streams HTTP protocol for every stream class in a group under one URL prefix. It returns an Effect `HttpRouter` route Layer.
 
-Choose [`@streamsy/serve`](/docs/servers/serve) when browsers read specific feeds at application URLs while writes stay behind your own API. Choose `Http.routes` when remote Effect programs (`RemoteStreams.layer`), Durable Streams protocol clients, or cross-object links need direct protocol access across a group, including `PUT`, `POST`, and `DELETE`.
+Choose [`Http.mount`](/docs/servers/serve) when browsers read specific feeds at application URLs while writes stay behind your own API. Choose `Http.routes` when remote Effect programs (`RemoteStreams.layer`), Durable Streams protocol clients, or cross-object links need direct protocol access across a group, including `PUT`, `POST`, and `DELETE`.
 
 ```ts include routes-app
 // @filename: app.ts
 // ---cut---
 import { Layer, Schema } from "effect";
-import { Http, Streamsy } from "@streamsy/core";
+import { Http } from "@streamsy/http";
+import { Streamsy } from "@streamsy/core";
 
 export class Events extends Streamsy.json<Events>()("Game/Events", "events/:seat", {
   params: { seat: Schema.String },
@@ -86,7 +87,7 @@ Authenticate requests before `Http.routes` handles them by attaching `HttpRouter
 // ---cut---
 import { Effect, Layer } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
-import { Http } from "@streamsy/core";
+import { Http } from "@streamsy/http";
 import { game } from "./app.ts";
 
 declare const tokenIsValid: (token: string) => Effect.Effect<boolean>;
@@ -194,7 +195,7 @@ const web = HttpRouter.toWebHandler(App.pipe(HttpRouter.provideRequest(storage))
 
 `HttpRouter.provideRequest` builds `storage` once and supplies its services to every request. Call `web.dispose()` during shutdown to close storage cleanly.
 
-`toWebHandler` does not drain active live reads on shutdown, so prefer `Serve.layer` for long-running process servers ([Run a process server](/docs/servers/process)). If you are building low-level protocol tools that operate directly on `StreamsReader` and `StreamsWriter` without typed stream classes, use `Http.app` instead ([`Http` reference](/docs/reference/core/http#httpapp)).
+`toWebHandler` does not drain active live reads on shutdown, so prefer `Http.serve` for long-running process servers ([Run a process server](/docs/servers/process)). If you are building low-level protocol tools that operate directly on `StreamsReader` and `StreamsWriter` without typed stream classes, use `app` from `@streamsy/http/adapter` instead ([`HttpAdapter.app` reference](/docs/reference/core/http#httpadapterapp)).
 
 ## Next steps
 

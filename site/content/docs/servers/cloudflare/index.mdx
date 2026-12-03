@@ -7,10 +7,10 @@ On Cloudflare, a Worker receives each incoming request and forwards it to the Du
 
 ## Install
 
-Install `@streamsy/cloudflare`, `@streamsy/serve`, `@streamsy/storage`, `@streamsy/core`, the Cloudflare Durable Object SQLite driver, and Effect:
+Install `@streamsy/cloudflare`, `@streamsy/http`, `@streamsy/storage`, `@streamsy/core`, the Cloudflare Durable Object SQLite driver, and Effect:
 
 ```sh
-bun add @streamsy/cloudflare @streamsy/serve @streamsy/storage @streamsy/core @effect/sql-sqlite-do effect
+bun add @streamsy/cloudflare @streamsy/http @streamsy/storage @streamsy/core @effect/sql-sqlite-do effect
 ```
 
 If you deploy with Alchemy, also install `alchemy` and `@alchemy.run/cloudflare` (minimum `2.0.0-beta.87`).
@@ -26,8 +26,8 @@ export * from "./shop-streams.ts";
 // ---cut---
 import type { DurableObjectNamespace } from "@cloudflare/workers-types";
 import { Layer } from "effect";
-import { Http, Streamsy } from "@streamsy/core";
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
+import { Streamsy } from "@streamsy/core";
 import { Placement, StreamsyObject, router } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import { Events } from "./streams.ts";
@@ -40,7 +40,7 @@ export interface Env {
 
 export class StreamsObject extends StreamsyObject.make<Env, Streamsy.Services<typeof game>>({
   app: Layer.mergeAll(
-    Serve.mount(Events, "/feed/:seat"),
+    Http.mount(Events, "/feed/:seat"),
     Http.routes(game, { prefix: "/streams", access: "append" }),
   ),
   layer: (state) => DurableObjectStorage.layer(game, { client: { storage: state.storage } }),
@@ -141,7 +141,7 @@ A Durable Object acquires its storage Layer lazily on first access and keeps it 
 
 Only the Cloudflare platform starts alarm turns, and the object removes expired streams automatically at their expiry deadlines ([Expiry](/docs/streams/create#expiry)).
 
-Because Durable Objects receive no stop signal and can be evicted between requests, do not use `Serve.layer`, `Serve.teardown`, or long-lived `Projection.follow` fibers. The object serves via `HttpRouter.toWebHandler` and runs background work in alarm turns. Long-poll and SSE readers keep the object awake while waiting, so turn on [live WebSockets](/docs/servers/cloudflare/live-sockets) when idle readers should hibernate.
+Because Durable Objects receive no stop signal and can be evicted between requests, do not use `Http.serve`, `Http.teardown`, or long-lived `Projection.follow` fibers. The object serves via `HttpRouter.toWebHandler` and runs background work in alarm turns. Long-poll and SSE readers keep the object awake while waiting, so turn on [live WebSockets](/docs/servers/cloudflare/live-sockets) when idle readers should hibernate.
 
 ## Projections and deliveries
 
@@ -164,7 +164,8 @@ bun add @streamsy/alchemy alchemy@2.0.0-beta.87 @alchemy.run/cloudflare@2.0.0-be
 ```ts
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import { Effect, Layer } from "effect";
-import { Streamsy, Http } from "@streamsy/core";
+import { Http } from "@streamsy/http";
+import { Streamsy } from "@streamsy/core";
 import * as Host from "@streamsy/alchemy/cloudflare";
 import { alarmSlotLayer } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";

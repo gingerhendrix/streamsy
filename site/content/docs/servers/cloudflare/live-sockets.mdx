@@ -13,7 +13,8 @@ Enable `live.websocket` in `StreamsyObject.make`:
 
 ```ts
 import type { DurableObjectNamespace } from "@cloudflare/workers-types";
-import { Http, Streamsy } from "@streamsy/core";
+import { Http } from "@streamsy/http";
+import { Streamsy } from "@streamsy/core";
 import { StreamsyObject, router } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 

@@ -5,7 +5,7 @@ reads the workspace stream from the beginning, folds it into Durable State,
 validates the mutation, and appends one conditional change. The browser replays
 that same stream into TanStack DB with `@durable-streams/state/db`.
 
-![Architecture diagram: browser actions post to an HttpApi handler, IssueTracker.mutate reads, folds and appends to the workspace stream, Serve.mount serves the stream read-only, and createStreamDB follows it in the browser.](../../site/assets/docs/examples/issue-tracker-demo-architecture.svg)
+![Architecture diagram: browser actions post to an HttpApi handler, IssueTracker.mutate reads, folds and appends to the workspace stream, Http.mount serves the stream read-only, and createStreamDB follows it in the browser.](../../site/assets/docs/examples/issue-tracker-demo-architecture.svg)
 
 The [guide](https://streamsy.dev/docs/demos/issue-tracker) explains each
 numbered step with excerpts from this folder.
@@ -76,14 +76,14 @@ Create the parent directory before starting the server.
 ## How it works
 
 `server/index.ts` is one layer graph, launched with
-`BunRuntime.runMain(Layer.launch(...), { teardown: Serve.teardown })`. `Config` reads `PORT`,
+`BunRuntime.runMain(Layer.launch(...), { teardown: Http.teardown })`. `Config` reads `PORT`,
 `ISSUE_TRACKER_DB` and `NODE_ENV`. The graph opens storage, builds the
 `IssueTracker` service, seeds the `main` workspace, and then starts the
 listener. `BunHttpServer.layer` keeps Bun's HTML bundle and hot reload for
 `/*`; `/api` and `/streams` fall through to one Effect `HttpRouter`. That
 router holds two things: `HttpApiBuilder.layer(IssueTrackerApi)` for the JSON
-API, and `Serve.mount(Workspaces, "/streams/workspace/:workspaceId")` from
-`@streamsy/serve` for the read-only Durable State route. `Serve.layer` serves
+API, and `Http.mount(Workspaces, "/streams/workspace/:workspaceId")` from
+`@streamsy/http` for the read-only Durable State route. `Http.serve` serves
 that router. On SIGINT or SIGTERM it answers parked long polls with 204, the
 listener stops, storage closes last, and the process exits 0.
 

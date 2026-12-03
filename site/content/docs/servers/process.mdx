@@ -3,15 +3,15 @@ title: Run a process server
 description: Launch Streamsy HTTP routes on Bun, Node, or Deno, run background fibers in the same scope, and drain live reads cleanly on shutdown.
 ---
 
-A process server runs as a single Effect `main`. `Serve.layer` mounts your routes on a platform listener, a storage Layer provides your stream services, and the runtime's `runMain` manages startup, background fibers, and graceful shutdown on `SIGINT` or `SIGTERM`.
+A process server runs as a single Effect `main`. `Http.serve` mounts your routes on a platform listener, a storage Layer provides your stream services, and the runtime's `runMain` manages startup, background fibers, and graceful shutdown on `SIGINT` or `SIGTERM`.
 
 ## Install
 
-Install `@streamsy/serve`, `@streamsy/storage`, `@streamsy/core`, and Effect, plus the platform and SQLite packages for your runtime:
+Install `@streamsy/http`, `@streamsy/storage`, `@streamsy/core`, and Effect, plus the platform and SQLite packages for your runtime:
 
 ```sh
 # Shared packages
-bun add @streamsy/serve @streamsy/storage @streamsy/core effect
+bun add @streamsy/http @streamsy/storage @streamsy/core effect
 
 # Bun
 bun add @effect/platform-bun @effect/sql-sqlite-bun
@@ -31,8 +31,8 @@ Your stream classes and routes stay identical across Bun, Node, and Deno. Define
 // @filename: app.ts
 // ---cut---
 import { Layer, Schema } from "effect";
-import { Http, Streamsy } from "@streamsy/core";
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
+import { Streamsy } from "@streamsy/core";
 
 export class Events extends Streamsy.json<Events>()("Game/Events", "events/:seat", {
   params: { seat: Schema.String },
@@ -42,7 +42,7 @@ export class Events extends Streamsy.json<Events>()("Game/Events", "events/:seat
 export const game = Streamsy.group(Events);
 
 export const App = Layer.mergeAll(
-  Serve.mount(Events, "/feed/:seat"),
+  Http.mount(Events, "/feed/:seat"),
   Http.routes(game, { prefix: "/streams", access: "full" }),
 );
 ```
@@ -59,19 +59,19 @@ Pair `App` with `BunStorage.layer`, the Bun listener, and `BunRuntime.runMain`:
 // ---cut---
 import { Layer } from "effect";
 import { BunRuntime } from "@effect/platform-bun";
-import { Serve } from "@streamsy/serve";
-import { listener } from "@streamsy/serve/bun";
+import { Http } from "@streamsy/http";
+import { listener } from "@streamsy/http/bun";
 import { BunStorage } from "@streamsy/storage/bun";
 import { App, game } from "./app.ts";
 
 const storage = BunStorage.layer(game, { client: { filename: "./data/streams.sqlite" } });
 
-const Server = Serve.layer(App, { drainTimeout: "2 seconds" }).pipe(
+const Server = Http.serve(App, { drainTimeout: "2 seconds" }).pipe(
   Layer.provide(storage),
   Layer.provide(listener({ port: 3000 })),
 );
 
-BunRuntime.runMain(Layer.launch(Server), { teardown: Serve.teardown });
+BunRuntime.runMain(Layer.launch(Server), { teardown: Http.teardown });
 ```
 
 Run with `bun main.ts`. `Layer.launch` builds `Server` and keeps it running on `127.0.0.1:3000` until interrupted, and Ctrl-C exits with status 0. Read [SQLite](/docs/storage/sqlite) for storage options.
@@ -84,8 +84,8 @@ Swap only the runtime, listener, and SQLite client (`node:sqlite` via `@effect/s
 import { Layer } from "effect";
 import { NodeRuntime } from "@effect/platform-node";
 import { SqliteClient } from "@effect/sql-sqlite-node";
-import { Serve } from "@streamsy/serve";
-import { listener } from "@streamsy/serve/node";
+import { Http } from "@streamsy/http";
+import { listener } from "@streamsy/http/node";
 import { SqlStorage } from "@streamsy/storage";
 import { App, game } from "./app.ts";
 
@@ -93,12 +93,12 @@ const storage = SqlStorage.layer(game, {
   client: SqliteClient.make({ filename: "./data/streams.sqlite" }),
 });
 
-const Server = Serve.layer(App).pipe(
+const Server = Http.serve(App).pipe(
   Layer.provide(storage),
   Layer.provide(listener({ port: 3000 })),
 );
 
-NodeRuntime.runMain(Layer.launch(Server), { teardown: Serve.teardown });
+NodeRuntime.runMain(Layer.launch(Server), { teardown: Http.teardown });
 ```
 
 Run on a Node release that includes built-in `node:sqlite`.
@@ -111,8 +111,9 @@ Use `@effect/platform-deno` and run `nodeSqliteCompat` before opening the SQLite
 import { Effect, Layer } from "effect";
 import { DenoRuntime } from "@effect/platform-deno";
 import { SqliteClient } from "@effect/sql-sqlite-node";
-import { Serve } from "@streamsy/serve";
-import { listener, nodeSqliteCompat } from "@streamsy/serve/deno";
+import { Http } from "@streamsy/http";
+import { listener } from "@streamsy/http/deno";
+import { nodeSqliteCompat } from "@streamsy/storage/deno";
 import { SqlStorage } from "@streamsy/storage";
 import { App, game } from "./app.ts";
 
@@ -122,12 +123,12 @@ const storage = SqlStorage.layer(game, {
   ),
 });
 
-const Server = Serve.layer(App).pipe(
+const Server = Http.serve(App).pipe(
   Layer.provide(storage),
   Layer.provide(listener({ port: 3000 })),
 );
 
-DenoRuntime.runMain(Layer.launch(Server), { teardown: Serve.teardown });
+DenoRuntime.runMain(Layer.launch(Server), { teardown: Http.teardown });
 ```
 
 Run with network and file permissions, such as `deno run -A main.ts` ([SQLite on Node and Deno](/docs/storage/sqlite#sqlite-on-node-and-deno)).
@@ -148,15 +149,15 @@ The listener binds when its Layer builds and fails startup with `HttpServerError
 
 ## Background work
 
-`Layer.launch(Server)` owns one scope shared by the listener, storage, and every fiber forked inside that scope. Merge background Layers beside `Serve.layer(App)`:
+`Layer.launch(Server)` owns one scope shared by the listener, storage, and every fiber forked inside that scope. Merge background Layers beside `Http.serve(App)`:
 
 ```ts
 // @include: process-app
 // @filename: main.ts
 // ---cut---
 import { Effect, Layer } from "effect";
-import { Serve } from "@streamsy/serve";
-import { listener } from "@streamsy/serve/bun";
+import { Http } from "@streamsy/http";
+import { listener } from "@streamsy/http/bun";
 import { BunStorage } from "@streamsy/storage/bun";
 import { App, game } from "./app.ts";
 
@@ -165,26 +166,26 @@ declare const deliverForever: Effect.Effect<never>;
 const storage = BunStorage.layer(game, { client: { filename: "./data/streams.sqlite" } });
 const Background = Layer.effectDiscard(Effect.forkScoped(deliverForever));
 
-export const Server = Layer.mergeAll(Serve.layer(App), Background).pipe(
+export const Server = Layer.mergeAll(Http.serve(App), Background).pipe(
   Layer.provide(storage),
   Layer.provide(listener({ port: 3000 })),
 );
 ```
 
-Because `Projection.attach` also returns a Layer, it merges beside `Serve.layer(App)` in the same way and stops cleanly on shutdown. Read [Attach a projection](/docs/projections/attach), [Follow](/docs/projections/run#follow), and [Effects](/docs/projections/effects) for projection patterns.
+Because `Projection.attach` also returns a Layer, it merges beside `Http.serve(App)` in the same way and stops cleanly on shutdown. Read [Attach a projection](/docs/projections/attach), [Follow](/docs/projections/run#follow), and [Effects](/docs/projections/effects) for projection patterns.
 
 ## Clean shutdown
 
 On `SIGINT` or `SIGTERM`, `runMain` interrupts the launched scope and runs finalizers in reverse Layer order:
 
-1. `Serve.layer` signals every active live read. Parked long polls return 204 with their offset and cursor, and open SSE streams end cleanly after their last complete batch.
+1. `Http.serve` signals every active live read. Parked long polls return 204 with their offset and cursor, and open SSE streams end cleanly after their last complete batch.
 2. The drain waits until all live reads finish or `drainTimeout` expires (2 seconds by default). Any live read arriving during the drain receives the same immediate reply.
 3. The serve Layer closes and interrupts any handlers still running.
 4. Storage closes cleanly, and then the listener stops.
 
-Because clients follow their normal reconnect loop after step 1, restarts lose no messages. Pass `{ teardown: Serve.teardown }` to `runMain` so interrupt-only shutdowns exit with code `0` (instead of `130`), while startup failures such as a busy port still exit non-zero.
+Because clients follow their normal reconnect loop after step 1, restarts lose no messages. Pass `{ teardown: Http.teardown }` to `runMain` so interrupt-only shutdowns exit with code `0` (instead of `130`), while startup failures such as a busy port still exit non-zero.
 
-`Serve.layer(routes, options)` accepts all `HttpRouter.serve` options plus `drainTimeout`. Runtimes without a stop signal, such as Cloudflare Durable Objects, serve through `HttpRouter.toWebHandler` instead ([Run on Cloudflare](/docs/servers/cloudflare)).
+`Http.serve(routes, options)` accepts all `HttpRouter.serve` options plus `drainTimeout`. Runtimes without a stop signal, such as Cloudflare Durable Objects, serve through `HttpRouter.toWebHandler` instead ([Run on Cloudflare](/docs/servers/cloudflare)).
 
 ## Timeouts and host limits
 

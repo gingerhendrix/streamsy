@@ -64,12 +64,12 @@ Commands append directly to `Events` and return the new `offset` immediately wit
 | Route                                                       | Served by     | Result                                                   |
 | ----------------------------------------------------------- | ------------- | -------------------------------------------------------- |
 | `POST /api/workspaces/:workspaceId/commands`                | `HttpRouter`  | Validates and appends an issue fact (`409` on conflict)  |
-| `GET /api/workspaces/:workspaceId/status`                   | `Serve.route` | Checkpoint offsets for `issueRows` and `tracker`         |
-| `GET /api/workspaces/:workspaceId/drafts`                   | `Serve.route` | Notification drafts written by `issueRows`               |
-| `/state/workspaces/:workspaceId/issues?offset=-1`           | `Serve.mount` | `Board` Durable State stream (cards keyed by `issueId`)  |
-| `/state/workspaces/:workspaceId/label-counts?offset=-1`     | `Serve.mount` | `LabelCounts` Durable State stream (keyed by `labelId`)  |
-| `/feed/workspaces/:workspaceId/issue-transitions?offset=-1` | `Serve.mount` | `Transitions` JSON feed of accepted issue facts          |
-| `/workspaces/:workspaceId/summary`                          | `Serve.value` | Issue, done, label, and project counts with ETag / `304` |
+| `GET /api/workspaces/:workspaceId/status`                   | `Http.get`    | Checkpoint offsets for `issueRows` and `tracker`         |
+| `GET /api/workspaces/:workspaceId/drafts`                   | `Http.get`    | Notification drafts written by `issueRows`               |
+| `/state/workspaces/:workspaceId/issues?offset=-1`           | `Http.mount`  | `Board` Durable State stream (cards keyed by `issueId`)  |
+| `/state/workspaces/:workspaceId/label-counts?offset=-1`     | `Http.mount`  | `LabelCounts` Durable State stream (keyed by `labelId`)  |
+| `/feed/workspaces/:workspaceId/issue-transitions?offset=-1` | `Http.mount`  | `Transitions` JSON feed of accepted issue facts          |
+| `/workspaces/:workspaceId/summary`                          | `Http.value`  | Issue, done, label, and project counts with ETag / `304` |
 | `/streams/*`                                                | `Http.routes` | All input and output streams, read-only                  |
 
 ## Inside the server
@@ -245,13 +245,13 @@ Startup `run` finishes before its watcher starts so each workspace key has only 
 
 ### Serving outputs, ETag summaries, and clean shutdown
 
-`outputRoutes` mounts `Board`, `LabelCounts`, and `Transitions` read-only with `Serve.mount` and serves `/workspaces/:workspaceId/summary` with [`Serve.value`](/docs/servers/serve#values) (automatic ETags and `304` responses, with count-neutral edits preserving the ETag):
+`outputRoutes` mounts `Board`, `LabelCounts`, and `Transitions` read-only with `Http.mount` and serves `/workspaces/:workspaceId/summary` with [`Http.value`](/docs/servers/serve#values) (automatic ETags and `304` responses, with count-neutral edits preserving the ETag):
 
 ```ts title="server/app.ts"
 export const workspaceSummary = Effect.gen(function* () {
-  const params = yield* Serve.params(Board);
+  const params = yield* Http.params(Board);
 
-  return yield* Serve.value(
+  return yield* Http.value(
     WorkspaceSummary,
     Projection.read(tracker.at(params)).pipe(
       Effect.map(({ state }) => ({
@@ -267,14 +267,14 @@ export const workspaceSummary = Effect.gen(function* () {
 });
 
 export const outputRoutes = Layer.mergeAll(
-  Serve.mount(Board, "/state/workspaces/:workspaceId/issues"),
-  Serve.mount(LabelCounts, "/state/workspaces/:workspaceId/label-counts"),
-  Serve.mount(Transitions, "/feed/workspaces/:workspaceId/issue-transitions"),
-  Serve.route("/workspaces/:workspaceId/summary", workspaceSummary),
+  Http.mount(Board, "/state/workspaces/:workspaceId/issues"),
+  Http.mount(LabelCounts, "/state/workspaces/:workspaceId/label-counts"),
+  Http.mount(Transitions, "/feed/workspaces/:workspaceId/issue-transitions"),
+  Http.get("/workspaces/:workspaceId/summary", workspaceSummary),
 );
 ```
 
-`server/index.ts` composes the configured SQL storage layer, `app`, and a Bun listener under `Serve.layer` and `Serve.teardown` so live reads drain cleanly on `SIGINT` / `SIGTERM`:
+`server/index.ts` composes the configured SQL storage layer, `app`, and a Bun listener under `Http.serve` and `Http.teardown` so live reads drain cleanly on `SIGINT` / `SIGTERM`:
 
 ```ts title="server/index.ts"
 const Server = Layer.unwrap(
@@ -282,14 +282,14 @@ const Server = Layer.unwrap(
     const config = yield* ServerConfig;
     const host = applicationLayer(yield* storage(yield* storageChoice(config)), config.workspaces);
 
-    return Serve.layer(app(config.workspaces)).pipe(
+    return Http.serve(app(config.workspaces)).pipe(
       Layer.provide(host),
       Layer.provideMerge(listener({ port: config.port })),
     );
   }),
 ).pipe(Layer.provide(BunServices.layer));
 
-BunRuntime.runMain(Layer.launch(Server), { teardown: Serve.teardown });
+BunRuntime.runMain(Layer.launch(Server), { teardown: Http.teardown });
 ```
 
 See [Serve application reads](/docs/servers/serve) and [Clean shutdown](/docs/servers/process#clean-shutdown).

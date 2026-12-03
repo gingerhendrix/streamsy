@@ -3,7 +3,7 @@ title: Connect to a remote server
 description: Run an Effect program against a remote Durable Streams server with RemoteStreams.layer and understand required server access and capabilities.
 ---
 
-`RemoteStreams.layer(group, options)` from `@streamsy/core/remote` provides your typed stream services over HTTP against any Durable Streams server. Application code written against local storage runs over `RemoteStreams.layer` unchanged.
+`RemoteStreams.layer(group, options)` from `@streamsy/http` provides your typed stream services over HTTP against any Durable Streams server. Application code written against local storage runs over `RemoteStreams.layer` unchanged.
 
 For low-level protocol tools that operate directly on `StreamsReader` and `StreamsWriter` without stream classes, use `RemoteStreams.layerProtocol(options)`. Both Layers accept the same options and require an Effect `HttpClient`.
 
@@ -15,7 +15,7 @@ export * from "./shop-streams.ts";
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { MemoryStorage } from "@streamsy/core";
-import { RemoteStreams } from "@streamsy/core/remote";
+import { RemoteStreams } from "@streamsy/http";
 import { Orders, shop } from "./streams.ts";
 
 const program = Effect.gen(function* () {

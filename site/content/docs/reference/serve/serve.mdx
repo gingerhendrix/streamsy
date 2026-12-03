@@ -1,27 +1,27 @@
 ---
-title: Serve
-description: Reference for the Serve namespace in @streamsy/serve. It mounts read routes, serves JSON values, and drains live reads when a host stops.
+title: Http routes and server
+description: Reference for the route and server functions of the Http namespace in @streamsy/http. They mount read routes, serve JSON values, and drain live reads when a host stops.
 ---
 
 ```ts
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
+import type { ShutdownSignal } from "@streamsy/http/adapter";
 import type { Duration, Effect, Layer, Runtime, Schema } from "effect";
 import type { HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http";
-import type { Http, Streamsy } from "@streamsy/core";
-import type { ShutdownSignal } from "@streamsy/core/http";
+import type { Streamsy } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import type { CanonicalValue } from "@streamsy/serve/contract";
 ```
 
-`Serve` builds the HTTP read routes for streams and Durable State, and the responses for computed JSON values. `Serve.layer` serves the routes and drains live reads when the host stops. See [Serve application reads](/docs/servers/serve) and [Clean shutdown](/docs/servers/process#clean-shutdown).
+`Http.mount`, `Http.get` and the functions on this page build the HTTP read routes for streams and Durable State, and the responses for computed JSON values. `Http.serve` serves the routes and drains live reads when the host stops. See [Serve application reads](/docs/servers/serve) and [Clean shutdown](/docs/servers/process#clean-shutdown).
 
-The error classes and `ServeError` are on the [Serve errors](/docs/reference/serve/serve-errors) page.
+The error classes and `ServeError` are on the [Http errors](/docs/reference/serve/serve-errors) page. `Http.routes` and `Http.read` are on the [Http](/docs/reference/core/http) page.
 
-## `Serve.mount`
+## `Http.mount`
 
 ```ts
 // ---cut-start---
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
 import type { Layer } from "effect";
 import type { HttpRouter } from "effect/http";
 import type { Streamsy } from "@streamsy/core";
@@ -36,16 +36,16 @@ declare function mount<P, A, K, RD, RE, const Path extends `/${string}`>(
     | { readonly at: (params: P) => Streamsy.Address<A, K, RD, RE> }
   ),
   path: Path & ExactPath<Path, NoInfer<P>>,
-  options?: Serve.ReadOptions,
+  options?: Http.ContractReadOptions,
 ): Layer.Layer<
   never,
   never,
   | HttpRouter.HttpRouter
-  | HttpRouter.Request<"Error", Serve.InvalidParams>
-  | HttpRouter.Request<"Error", Serve.ProtocolVersionUnsupported>
-  | HttpRouter.Request<"Error", Serve.ResumeRejected>
-  | HttpRouter.Request<"Error", Serve.TransportUnavailable>
-  | HttpRouter.Request<"Error", Serve.WireEncodeFailed>
+  | HttpRouter.Request<"Error", Http.InvalidParams>
+  | HttpRouter.Request<"Error", Http.ProtocolVersionUnsupported>
+  | HttpRouter.Request<"Error", Http.ResumeRejected>
+  | HttpRouter.Request<"Error", Http.TransportUnavailable>
+  | HttpRouter.Request<"Error", Http.WireEncodeFailed>
   | HttpRouter.Request.From<"Requires", Exclude<K, HttpRouter.Provided>>
 >;
 
@@ -71,7 +71,7 @@ same<
     { readonly service: "encode" },
     "/feed/:seat"
   >,
-  typeof Serve.mount<
+  typeof Http.mount<
     { readonly seat: number },
     string,
     { readonly service: "stream" },
@@ -89,7 +89,7 @@ same<
     { readonly service: "encode" },
     "/zones/:zone/feed/:seat"
   >,
-  typeof Serve.mount<
+  typeof Http.mount<
     { readonly zone: string; readonly seat: number },
     string,
     { readonly service: "stream" },
@@ -107,7 +107,7 @@ same<
     { readonly service: "encode" },
     "/feed"
   >,
-  typeof Serve.mount<
+  typeof Http.mount<
     {},
     string,
     { readonly service: "stream" },
@@ -125,7 +125,7 @@ same<
     { readonly service: "encode" },
     "/feed/:wrong"
   >,
-  typeof Serve.mount<
+  typeof Http.mount<
     { readonly seat: number },
     string,
     { readonly service: "stream" },
@@ -143,7 +143,7 @@ same<
     { readonly service: "encode" },
     "/feed"
   >,
-  typeof Serve.mount<
+  typeof Http.mount<
     { readonly seat: number },
     string,
     { readonly service: "stream" },
@@ -161,7 +161,7 @@ same<
     { readonly service: "encode" },
     "/feed/:seat/:extra"
   >,
-  typeof Serve.mount<
+  typeof Http.mount<
     { readonly seat: number },
     string,
     { readonly service: "stream" },
@@ -179,7 +179,7 @@ same<
     { readonly service: "encode" },
     "/feed/:seat?"
   >,
-  typeof Serve.mount<
+  typeof Http.mount<
     { readonly seat: number },
     string,
     { readonly service: "stream" },
@@ -197,7 +197,7 @@ same<
     { readonly service: "encode" },
     `/${string}`
   >,
-  typeof Serve.mount<
+  typeof Http.mount<
     { readonly seat: number },
     string,
     { readonly service: "stream" },
@@ -208,24 +208,24 @@ same<
 >(true);
 ```
 
-`mount` adds a [`route`](#serveroute) at `path`. For each request, the route decodes the path params with `declaration.paramSchema` and calls `declaration.at` with them to get the address. It serves an address that has `collections` with [`state`](#servestate), and any other address with [`stream`](#servestream). `mount` does not create a stream.
+`mount` adds a [`get`](#httpget) route at `path`. For each request, the route decodes the path params with `declaration.paramSchema` and calls `declaration.at` with them to get the address. It serves an address that has `collections` with [`state`](#httpstate), and any other address with [`stream`](#httpstream). `mount` does not create a stream.
 
 When `path` is a literal, its param names must be exactly the keys of `P`. The compiler rejects a missing name, an extra name, or an optional param such as `:seat?`. It skips this check for a path typed as `` `/${string}` ``.
 
-When the params do not decode, or `declaration.at` throws, the route fails with `Serve.InvalidParams`. The route serves GET and HEAD, and answers any other method with 405 and `allow: GET, HEAD`.
+When the params do not decode, or `declaration.at` throws, the route fails with `Http.InvalidParams`. The route serves GET and HEAD, and answers any other method with 405 and `allow: GET, HEAD`.
 
 `mount` decodes percent-encoded params, but the protocol routes use the raw encoded id. Use URL-safe stream segments. When two routes have the same path shape, the Layer build fails.
 
-## `Serve.route`
+## `Http.get`
 
 ```ts
 // ---cut-start---
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
 import type { Effect, Layer } from "effect";
 import type { HttpRouter, HttpServerResponse } from "effect/http";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare function route<E, R>(
+declare function get<E, R>(
   path: HttpRouter.PathInput,
   handler: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
 ): Layer.Layer<
@@ -236,18 +236,18 @@ declare function route<E, R>(
   | HttpRouter.Request.From<"Requires", Exclude<R, HttpRouter.Provided>>
 >;
 // ---cut-after---
-same<typeof route, typeof Serve.route>(true);
+same<typeof get, typeof Http.get>(true);
 ```
 
-`route` adds a route for every method at `path`, so no request for `path` falls through to a protocol wildcard route. It runs `handler` for GET and HEAD. It answers any other method with 405, `allow: GET, HEAD`, and [`Http.securityHeaders`](/docs/reference/core/http#httpsecurityheaders).
+`get` adds a route for every method at `path`, so no request for `path` falls through to a protocol wildcard route. It runs `handler` for GET and HEAD. It answers any other method with 405, `allow: GET, HEAD`, and [`Http.securityHeaders`](/docs/reference/core/http#httpsecurityheaders).
 
-The Layer type carries the errors and services of `handler` as router request types. `route` does not decode params, and it does not change the response of `handler` to a HEAD request.
+The Layer type carries the errors and services of `handler` as router request types. `get` does not decode params, and it does not change the response of `handler` to a HEAD request.
 
-## `Serve.params`
+## `Http.params`
 
 ```ts
 // ---cut-start---
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
 import type { Effect } from "effect";
 import type { HttpRouter } from "effect/http";
 import type { StreamRoute } from "@streamsy/core/protocol";
@@ -255,18 +255,18 @@ import { same } from "./reference-check.ts";
 // ---cut-end---
 declare const params: <P>(declaration: {
   readonly paramSchema: StreamRoute.PathSchema<P>;
-}) => Effect.Effect<P, Serve.InvalidParams, HttpRouter.RouteContext>;
+}) => Effect.Effect<P, Http.InvalidParams, HttpRouter.RouteContext>;
 // ---cut-after---
-same<typeof params, typeof Serve.params>(true);
+same<typeof params, typeof Http.params>(true);
 ```
 
-`params` decodes the path params of the matched route with `declaration.paramSchema`. When they do not decode, `params` fails with `Serve.InvalidParams`, with `parameter: "params"` and `detail: "Invalid path parameters"`.
+`params` decodes the path params of the matched route with `declaration.paramSchema`. When they do not decode, `params` fails with `Http.InvalidParams`, with `parameter: "params"` and `detail: "Invalid path parameters"`.
 
-## `Serve.stream`
+## `Http.stream`
 
 ```ts
 // ---cut-start---
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
 import type { Effect } from "effect";
 import type { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import type { Streamsy } from "@streamsy/core";
@@ -274,32 +274,32 @@ import { same } from "./reference-check.ts";
 // ---cut-end---
 declare function stream<A, K, RD, RE>(
   address: Streamsy.Address<A, K, RD, RE>,
-  options?: Serve.ReadOptions,
+  options?: Http.ContractReadOptions,
 ): Effect.Effect<
   HttpServerResponse.HttpServerResponse,
-  | Serve.ProtocolVersionUnsupported
-  | Serve.ResumeRejected
-  | Serve.TransportUnavailable
-  | Serve.WireEncodeFailed,
+  | Http.ProtocolVersionUnsupported
+  | Http.ResumeRejected
+  | Http.TransportUnavailable
+  | Http.WireEncodeFailed,
   K | HttpServerRequest.HttpServerRequest | HttpRouter.RouteContext
 >;
 // ---cut-after---
-same<typeof stream, typeof Serve.stream>(true);
+same<typeof stream, typeof Http.stream>(true);
 ```
 
 `stream` answers the request with [`Http.read`](/docs/reference/core/http#httpread) on `address`, and adds the Durable Streams version and contract headers. It serves catch-up reads, long polls, SSE, and HEAD requests.
 
-`stream` accepts protocol version `1`, and treats a request with no version header as version `1`. Any other version fails with `Serve.ProtocolVersionUnsupported`. When the request sends a contract header that differs from the current fingerprint, `stream` fails with `Serve.ResumeRejected` and reason `"contract-changed"`.
+`stream` accepts protocol version `1`, and treats a request with no version header as version `1`. Any other version fails with `Http.ProtocolVersionUnsupported`. When the request sends a contract header that differs from the current fingerprint, `stream` fails with `Http.ResumeRejected` and reason `"contract-changed"`.
 
-A request other than HEAD resumes when its `offset` is present and is neither `-1` nor `now`. An invalid offset fails with `Serve.ResumeRejected` and reason `"invalid-offset"`. A resume fails with reason `"history-unavailable"` when the stream does not exist or was deleted. A request that does not resume answers 404 when the stream does not exist, and 410 when it was deleted.
+A request other than HEAD resumes when its `offset` is present and is neither `-1` nor `now`. An invalid offset fails with `Http.ResumeRejected` and reason `"invalid-offset"`. A resume fails with reason `"history-unavailable"` when the stream does not exist or was deleted. A request that does not resume answers 404 when the stream does not exist, and 410 when it was deleted.
 
-A `StorageFault` or `TransportFault` from the read fails with `Serve.TransportUnavailable`. When the read fails with `NotSupported`, `stream` answers 400. The error type lists `Serve.WireEncodeFailed` because `stream` shares its read path with `state`, but only `state` fails with it.
+A `StorageFault` or `TransportFault` from the read fails with `Http.TransportUnavailable`. When the read fails with `NotSupported`, `stream` answers 400. The error type lists `Http.WireEncodeFailed` because `stream` shares its read path with `state`, but only `state` fails with it.
 
-## `Serve.state`
+## `Http.state`
 
 ```ts
 // ---cut-start---
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
 import type { Effect } from "effect";
 import type { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import type { DurableState, StreamAddress, Streamsy } from "@streamsy/core";
@@ -308,30 +308,30 @@ import { same } from "./reference-check.ts";
 declare function state<C extends DurableState.Collections, K, RD, RE>(
   address: StreamAddress.StateAddress<C, RD, RE> &
     Streamsy.Address<DurableState.CollectionsEvent<C>, K, RD, RE>,
-  options?: Serve.ReadOptions,
+  options?: Http.ContractReadOptions,
 ): Effect.Effect<
   HttpServerResponse.HttpServerResponse,
-  | Serve.ProtocolVersionUnsupported
-  | Serve.ResumeRejected
-  | Serve.TransportUnavailable
-  | Serve.WireEncodeFailed,
+  | Http.ProtocolVersionUnsupported
+  | Http.ResumeRejected
+  | Http.TransportUnavailable
+  | Http.WireEncodeFailed,
   K | HttpServerRequest.HttpServerRequest | HttpRouter.RouteContext
 >;
 // ---cut-after---
-same<typeof state, typeof Serve.state>(true);
+same<typeof state, typeof Http.state>(true);
 ```
 
-`state` serves the change stream of a Durable State address with the state version and contract headers. It follows the version, resume, and fault rules of [`stream`](#servestream).
+`state` serves the change stream of a Durable State address with the state version and contract headers. It follows the version, resume, and fault rules of [`stream`](#httpstream).
 
 `state` sends stored control messages in order with the changes. It does not create snapshots, and it answers a request with `x-streamsy-state-reset: snapshot` with 400. See [State routes](/docs/servers/serve#state-routes).
 
-The contract fingerprint of `state` includes the collection names and their key fields. When the collection metadata of the address does not decode, `state` fails with `Serve.WireEncodeFailed`.
+The contract fingerprint of `state` includes the collection names and their key fields. When the collection metadata of the address does not decode, `state` fails with `Http.WireEncodeFailed`.
 
-## `Serve.value`
+## `Http.value`
 
 ```ts
 // ---cut-start---
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
 import type { Effect, Schema } from "effect";
 import type { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import type { CanonicalValue } from "@streamsy/serve/contract";
@@ -340,33 +340,33 @@ import { same } from "./reference-check.ts";
 declare const value: <A, I extends CanonicalValue, E, R, RE>(
   schema: Schema.Codec<A, I, never, RE>,
   compute: Effect.Effect<A, E, R>,
-  options?: Serve.ValueOptions | undefined,
+  options?: Http.ValueOptions | undefined,
 ) => Effect.Effect<
   HttpServerResponse.HttpServerResponse,
-  E | Serve.ContractChanged | Serve.WireEncodeFailed,
+  E | Http.ContractChanged | Http.WireEncodeFailed,
   R | RE | HttpServerRequest.HttpServerRequest | HttpRouter.RouteContext
 >;
 // ---cut-after---
-same<typeof value, typeof Serve.value>(true);
+same<typeof value, typeof Http.value>(true);
 ```
 
-`value` runs `compute`, encodes the result with `schema`, and answers with the result as canonical JSON and an ETag. When `compute` fails, `value` fails with the same error. When `schema` cannot encode the result, or the encoded value holds a non-finite number, `value` fails with `Serve.WireEncodeFailed`.
+`value` runs `compute`, encodes the result with `schema`, and answers with the result as canonical JSON and an ETag. When `compute` fails, `value` fails with the same error. When `schema` cannot encode the result, or the encoded value holds a non-finite number, `value` fails with `Http.WireEncodeFailed`.
 
-When the request sends a value contract header that differs from the fingerprint, `value` fails with `Serve.ContractChanged` before it runs `compute`. The fingerprint covers the route, the cache policy, and `options.contract`.
+When the request sends a value contract header that differs from the fingerprint, `value` fails with `Http.ContractChanged` before it runs `compute`. The fingerprint covers the route, the cache policy, and `options.contract`.
 
 When `if-none-match` holds `*` or the current ETag, `value` answers 304. The header can list several tags separated by commas, and a weak tag matches its strong form. `value` runs `compute` and encodes the result before it compares the tags. A HEAD request also runs `compute`, and gets the headers with an empty body.
 
-## `Serve.layer`
+## `Http.serve`
 
 ```ts
 // ---cut-start---
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
+import type { ShutdownSignal } from "@streamsy/http/adapter";
 import type { Layer } from "effect";
 import type { HttpRouter, HttpServer } from "effect/http";
-import type { ShutdownSignal } from "@streamsy/core/http";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare const layer: <
+declare const serve: <
   A,
   E,
   R,
@@ -374,7 +374,7 @@ declare const layer: <
   HR = HttpRouter.Request.Only<"Requires", R> | HttpRouter.Request.Only<"GlobalRequires", R>,
 >(
   routes: Layer.Layer<A, E, R>,
-  options?: Serve.LayerOptions<R, HE, HR>,
+  options?: Http.ServeOptions<R, HE, HR>,
 ) => Layer.Layer<
   A,
   HttpRouter.Request.Without<E>,
@@ -383,49 +383,48 @@ declare const layer: <
   | Exclude<Exclude<HttpRouter.Request.Without<R>, HttpRouter.HttpRouter>, ShutdownSignal>
 >;
 // ---cut-after---
-same<typeof layer, typeof Serve.layer>(true);
+same<typeof serve, typeof Http.serve>(true);
 ```
 
-`layer` serves `routes` with `HttpRouter.serve` and provides the `ShutdownSignal` that live reads watch. The host provides the storage Layer and the listener Layer, and runs the result with the `runMain` of its runtime.
+`serve` serves `routes` with `HttpRouter.serve` and provides the `ShutdownSignal` that live reads watch. The host provides the storage Layer and the listener Layer, and runs the result with the `runMain` of its runtime.
 
 When the Layer closes, it drains live reads first. A parked long poll answers 204 with its offset and cursor, and an open SSE body ends after its last whole batch. The Layer waits until no live read runs or until `drainTimeout` passes, and then interrupts any handler that still runs. The default `drainTimeout` is 2 seconds.
 
 See [Run a process server](/docs/servers/process) for the Layer and runtime setup.
 
-## `Serve.teardown`
+## `Http.teardown`
 
 ```ts
 // ---cut-start---
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
 import type { Runtime } from "effect";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare const teardown: Runtime.Teardown;
 // ---cut-after---
-same<typeof teardown, typeof Serve.teardown>(true);
+same<typeof teardown, typeof Http.teardown>(true);
 ```
 
-`teardown` chooses the process exit code when a long-running host stops. Pass it to the `runMain` of your runtime as `{ teardown: Serve.teardown }`.
+`teardown` chooses the process exit code when a long-running host stops. Pass it to the `runMain` of your runtime as `{ teardown: Http.teardown }`.
 
 When the main Effect ends with interrupts only, `teardown` exits with code 0, whether or not an OS signal caused the interrupt. It passes every other exit to `Runtime.defaultTeardown`, so a startup failure still exits with a non-zero code. A `Layer.launch` main ends only on a failure or an interrupt.
 
-## `Serve.ReadOptions`
+## `Http.ContractReadOptions`
 
 ```ts
 // ---cut-start---
-import { Serve } from "@streamsy/serve";
-import type { Http } from "@streamsy/core";
+import { Http } from "@streamsy/http";
 import type { CanonicalValue } from "@streamsy/serve/contract";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-interface ReadOptions extends Http.ReadOptions {
+interface ContractReadOptions extends Http.ReadOptions {
   readonly contract?: CanonicalValue;
 }
 // ---cut-after---
-same<ReadOptions, Serve.ReadOptions>(true);
+same<ContractReadOptions, Http.ContractReadOptions>(true);
 ```
 
-`ReadOptions` holds the read settings of `mount`, `stream`, and `state`, and an optional contract revision.
+`ContractReadOptions` holds the read settings of `mount`, `stream`, and `state`, and an optional contract revision.
 
 | Field             | Meaning                                                                              |
 | ----------------- | ------------------------------------------------------------------------------------ |
@@ -435,11 +434,11 @@ same<ReadOptions, Serve.ReadOptions>(true);
 
 `sseDeadlineMs` must be finite and positive. When it is not, [`Http.read`](/docs/reference/core/http#httpread) dies with a `RangeError` when the handler runs. Change `contract` when a schema changes but the stream address and the collection metadata do not.
 
-## `Serve.ValueOptions`
+## `Http.ValueOptions`
 
 ```ts
 // ---cut-start---
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
 import type { CanonicalValue } from "@streamsy/serve/contract";
 import { same } from "./reference-check.ts";
 // ---cut-end---
@@ -452,7 +451,7 @@ interface ValueOptions {
   readonly contract?: CanonicalValue;
 }
 // ---cut-after---
-same<ValueOptions, Serve.ValueOptions>(true);
+same<ValueOptions, Http.ValueOptions>(true);
 ```
 
 `ValueOptions` holds the cache policy of `value` and an optional contract revision.
@@ -466,16 +465,16 @@ same<ValueOptions, Serve.ValueOptions>(true);
 
 When `cache` is absent, the policy is `private, max-age=0, must-revalidate`. When `cache` is present, all three cache fields are required. Change `contract` when the schema or the computation changes but the route and the cache policy do not.
 
-## `Serve.LayerOptions`
+## `Http.ServeOptions`
 
 ```ts
 // ---cut-start---
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
 import type { Duration } from "effect";
 import type { HttpRouter } from "effect/http";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-type LayerOptions<
+type ServeOptions<
   R = never,
   HE = never,
   HR = HttpRouter.Request.Only<"Requires", R> | HttpRouter.Request.Only<"GlobalRequires", R>,
@@ -483,14 +482,14 @@ type LayerOptions<
   readonly drainTimeout?: Duration.Input | undefined;
 };
 // ---cut-after---
-same<LayerOptions, Serve.LayerOptions>(true);
+same<ServeOptions, Http.ServeOptions>(true);
 same<
-  LayerOptions<
+  ServeOptions<
     HttpRouter.Request.From<"Requires", { readonly service: "request" }>,
     Error,
     { readonly host: "host" }
   >,
-  Serve.LayerOptions<
+  Http.ServeOptions<
     HttpRouter.Request.From<"Requires", { readonly service: "request" }>,
     Error,
     { readonly host: "host" }
@@ -498,4 +497,4 @@ same<
 >(true);
 ```
 
-`LayerOptions` holds the options of `HttpRouter.serve` and one more field, `drainTimeout`. `drainTimeout` is the longest time that `layer` waits for live reads to end, and defaults to 2 seconds. The other fields mean what they mean for `HttpRouter.serve`.
+`ServeOptions` holds the options of `HttpRouter.serve` and one more field, `drainTimeout`. `drainTimeout` is the longest time that `serve` waits for live reads to end, and defaults to 2 seconds. The other fields mean what they mean for `HttpRouter.serve`.

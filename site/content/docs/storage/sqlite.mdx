@@ -62,12 +62,12 @@ export const storage = SqlStorage.layer(shop, {
 
 `SqlStorage.layer` builds the client with a new `Reactivity` that the storage owner shares, so commits immediately wake in-process readers. The Layer closes the client when it closes, and it also provides the `SqlClient` for your own SQL queries and migrations.
 
-On Deno, `@effect/sql-sqlite-node` calls `DatabaseSync.enableLoadExtension` on open, which Deno's `node:sqlite` does not implement. Run `nodeSqliteCompat` from `@streamsy/serve/deno` before opening the client:
+On Deno, `@effect/sql-sqlite-node` calls `DatabaseSync.enableLoadExtension` on open, which Deno's `node:sqlite` does not implement. Run `nodeSqliteCompat` from `@streamsy/storage/deno` before opening the client:
 
 ```ts no-twoslash
 import { Effect } from "effect";
 import { SqliteClient } from "@effect/sql-sqlite-node";
-import { nodeSqliteCompat } from "@streamsy/serve/deno";
+import { nodeSqliteCompat } from "@streamsy/storage/deno";
 import { SqlStorage } from "@streamsy/storage";
 import { shop } from "./streams.ts";
 

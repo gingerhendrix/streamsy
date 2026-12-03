@@ -41,7 +41,7 @@ bun run --cwd examples/issue-tracker-demo-foldkit test:unit
 
 ## Fitting a Durable Stream into the Elm loop
 
-![Architecture diagram. In the browser, the Foldkit runtime runs one loop. The view turns a click or a key press into a Message. The pure update function takes the Model and the Message and returns a new Model and Commands. Commands make the stamp and post the write with a txid, and they return a result Message. A subscription reads the workspace State stream with the Durable Streams client and turns each batch into a ReceivedStateBatch Message. Vite with the Foldkit plugin serves the page and proxies /api and /streams to the base app's Bun server. There, the HttpApi handler calls IssueTracker.mutate, which appends to the workspace stream, and Serve.mount serves the stream read-only.](/docs/examples/issue-tracker-foldkit-architecture.svg)
+![Architecture diagram. In the browser, the Foldkit runtime runs one loop. The view turns a click or a key press into a Message. The pure update function takes the Model and the Message and returns a new Model and Commands. Commands make the stamp and post the write with a txid, and they return a result Message. A subscription reads the workspace State stream with the Durable Streams client and turns each batch into a ReceivedStateBatch Message. Vite with the Foldkit plugin serves the page and proxies /api and /streams to the base app's Bun server. There, the HttpApi handler calls IssueTracker.mutate, which appends to the workspace stream, and Http.mount serves the stream read-only.](/docs/examples/issue-tracker-foldkit-architecture.svg)
 
 A Durable State stream maps cleanly onto Model–Update–View with zero external state store:
 

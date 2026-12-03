@@ -87,14 +87,14 @@ values are opaque: copy the value returned by the server.
 
 ## How it works
 
-`Serve.layer(Http.routes(streams, { access: "full" }))` runs with one
+`Http.serve(Http.routes(streams, { access: "full" }))` runs with one
 `MemoryStorage.layer(streams)` and a Bun listener, launched with
-`BunRuntime.runMain(Layer.launch(Server), { teardown: Serve.teardown })`. `PORT` is read with `Config`. The
+`BunRuntime.runMain(Layer.launch(Server), { teardown: Http.teardown })`. `PORT` is read with `Config`. The
 60-second idle timeout allows a 30-second protocol long poll to complete.
 
-On Ctrl+C or `SIGTERM`, `Serve.layer` answers each parked long poll with `204`
+On Ctrl+C or `SIGTERM`, `Http.serve` answers each parked long poll with `204`
 and ends each SSE body after its last batch, so clients reconnect from their
-last offset. Then the store closes and the listener stops. `Serve.teardown`
+last offset. Then the store closes and the listener stops. `Http.teardown`
 makes this clean stop exit with code 0.
 
 ## Verify

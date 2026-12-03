@@ -214,7 +214,7 @@ type PathSchema<P> = Schema.Codec<P, Readonly<Record<string, string | undefined>
 same<PathSchema<{ readonly id: string }>, StreamRoute.PathSchema<{ readonly id: string }>>(true);
 ```
 
-A `PathSchema<P>` decodes the raw path params of an HTTP route into the params `P`. A template route builds it as a `Schema.Struct` of its param codecs. `@streamsy/serve` decodes the params of its routes with it.
+A `PathSchema<P>` decodes the raw path params of an HTTP route into the params `P`. A template route builds it as a `Schema.Struct` of its param codecs. `Http.mount` and `Http.params` from `@streamsy/http` decode the params of their routes with it.
 
 ### `StreamRoute.Matcher`
 

@@ -1,10 +1,10 @@
 ---
-title: Serve errors
-description: Reference for the errors in @streamsy/serve. Each Serve handler fails with a tagged error class that renders as a public JSON error response.
+title: Http errors
+description: Reference for the errors on the Http namespace in @streamsy/http. Each mount, get and value handler fails with a tagged error class that renders as a public JSON error response.
 ---
 
 ```ts
-import { Serve, PublicErrorSchema } from "@streamsy/serve";
+import { Http, PublicErrorSchema } from "@streamsy/http";
 import { Schema, type Effect } from "effect";
 import { HttpServerRespondable, type HttpServerResponse } from "effect/http";
 import type { ReplayRecovery, ResumeRejectedReason } from "@streamsy/serve/contract";
@@ -14,11 +14,11 @@ The Serve handlers fail with these errors when they reject a request or cannot e
 
 Each class is a `Schema.TaggedError`, so it is an `Error` with a `_tag` that you can `yield*`. Each fence shows the fields of a class and its `HttpServerRespondable.symbol` method, which renders the error as a JSON response with `Http.securityHeaders` and `cache-control: no-store`. `responseHeaders` starts as `{}`. The `stream`, `state`, and `value` handlers set it to their version and contract headers. The response sends these headers, and the JSON body leaves them out.
 
-## `Serve.InvalidParams`
+## `Http.InvalidParams`
 
 ```ts
 // ---cut-start---
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
 import type { Effect } from "effect";
 import { HttpServerRespondable, type HttpServerResponse } from "effect/http";
 import type { Fields } from "./reference-check.ts";
@@ -37,18 +37,18 @@ interface InvalidParams {
   >;
 }
 // ---cut-after---
-same<InvalidParams, Fields<Serve.InvalidParams>>(true);
+same<InvalidParams, Fields<Http.InvalidParams>>(true);
 ```
 
-A `mount` route or `params` fails with `Serve.InvalidParams` when the path params do not decode or cannot form a canonical stream id. Its response status is 400.
+A `mount` route or `params` fails with `Http.InvalidParams` when the path params do not decode or cannot form a canonical stream id. Its response status is 400.
 
 `route` is the matched route pattern, and `parameter` is always `"params"`. `detail` is `"Invalid path parameters"` when the params do not decode, and `"Parameters cannot form a canonical stream id"` when `declaration.at` throws.
 
-## `Serve.ProtocolVersionUnsupported`
+## `Http.ProtocolVersionUnsupported`
 
 ```ts
 // ---cut-start---
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
 import type { Effect } from "effect";
 import { HttpServerRespondable, type HttpServerResponse } from "effect/http";
 import type { ReplayRecovery } from "@streamsy/serve/contract";
@@ -69,18 +69,18 @@ interface ProtocolVersionUnsupported {
   >;
 }
 // ---cut-after---
-same<ProtocolVersionUnsupported, Fields<Serve.ProtocolVersionUnsupported>>(true);
+same<ProtocolVersionUnsupported, Fields<Http.ProtocolVersionUnsupported>>(true);
 ```
 
-`stream` and `state` fail with `Serve.ProtocolVersionUnsupported` when the version header of the request is not `"1"`. Its response status is 409.
+`stream` and `state` fail with `Http.ProtocolVersionUnsupported` when the version header of the request is not `"1"`. Its response status is 409.
 
 `route` is the matched route pattern, `received` is the value of the version header, and `supported` is `1`. `recovery` is `"replay-from-start"`.
 
-## `Serve.ResumeRejected`
+## `Http.ResumeRejected`
 
 ```ts
 // ---cut-start---
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
 import type { Effect } from "effect";
 import { HttpServerRespondable, type HttpServerResponse } from "effect/http";
 import type { ReplayRecovery, ResumeRejectedReason } from "@streamsy/serve/contract";
@@ -100,18 +100,18 @@ interface ResumeRejected {
   >;
 }
 // ---cut-after---
-same<ResumeRejected, Fields<Serve.ResumeRejected>>(true);
+same<ResumeRejected, Fields<Http.ResumeRejected>>(true);
 ```
 
-`stream` and `state` fail with `Serve.ResumeRejected` when they cannot resume the read that the request asks for. Its response status is 409.
+`stream` and `state` fail with `Http.ResumeRejected` when they cannot resume the read that the request asks for. Its response status is 409.
 
 `route` is the matched route pattern. `reason` is `"invalid-offset"`, `"history-unavailable"`, or `"contract-changed"`. `recovery` is `"replay-from-start"`. See [`ResumeRejectedReason`](/docs/reference/serve/contract#resumerejectedreason).
 
-## `Serve.ContractChanged`
+## `Http.ContractChanged`
 
 ```ts
 // ---cut-start---
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
 import type { Effect } from "effect";
 import { HttpServerRespondable, type HttpServerResponse } from "effect/http";
 import type { Fields } from "./reference-check.ts";
@@ -129,18 +129,18 @@ interface ContractChanged {
   >;
 }
 // ---cut-after---
-same<ContractChanged, Fields<Serve.ContractChanged>>(true);
+same<ContractChanged, Fields<Http.ContractChanged>>(true);
 ```
 
-`value` fails with `Serve.ContractChanged` when the value contract header of the request differs from the current fingerprint. Its response status is 409.
+`value` fails with `Http.ContractChanged` when the value contract header of the request differs from the current fingerprint. Its response status is 409.
 
 `route` is the matched route pattern. `recovery` is `"refetch"`, which tells the client to fetch the value again.
 
-## `Serve.TransportUnavailable`
+## `Http.TransportUnavailable`
 
 ```ts
 // ---cut-start---
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
 import type { Effect } from "effect";
 import { HttpServerRespondable, type HttpServerResponse } from "effect/http";
 import type { Fields } from "./reference-check.ts";
@@ -158,18 +158,18 @@ interface TransportUnavailable {
   >;
 }
 // ---cut-after---
-same<TransportUnavailable, Fields<Serve.TransportUnavailable>>(true);
+same<TransportUnavailable, Fields<Http.TransportUnavailable>>(true);
 ```
 
-`stream` and `state` fail with `Serve.TransportUnavailable` when the read fails with a storage or transport fault. Its response status is 503.
+`stream` and `state` fail with `Http.TransportUnavailable` when the read fails with a storage or transport fault. Its response status is 503.
 
 `route` is the matched route pattern. `detail` is `"Storage unavailable"` for a `StorageFault` and `"Transport unavailable"` for a `TransportFault`.
 
-## `Serve.WireEncodeFailed`
+## `Http.WireEncodeFailed`
 
 ```ts
 // ---cut-start---
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
 import type { Effect } from "effect";
 import { HttpServerRespondable, type HttpServerResponse } from "effect/http";
 import type { Fields } from "./reference-check.ts";
@@ -187,10 +187,10 @@ interface WireEncodeFailed {
   >;
 }
 // ---cut-after---
-same<WireEncodeFailed, Fields<Serve.WireEncodeFailed>>(true);
+same<WireEncodeFailed, Fields<Http.WireEncodeFailed>>(true);
 ```
 
-A handler fails with `Serve.WireEncodeFailed` when it cannot encode its response. Its response status is 500.
+A handler fails with `Http.WireEncodeFailed` when it cannot encode its response. Its response status is 500.
 
 `route` is the matched route pattern. `detail` names the cause:
 
@@ -198,31 +198,31 @@ A handler fails with `Serve.WireEncodeFailed` when it cannot encode its response
 - `"Value cannot be encoded"`: the `value` schema cannot encode the result
 - `"Value is not finite JSON"`: the encoded `value` result holds a non-finite number
 
-## `Serve.ServeError`
+## `Http.ServeError`
 
 ```ts
 // ---cut-start---
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 type ServeError =
-  | Serve.InvalidParams
-  | Serve.ProtocolVersionUnsupported
-  | Serve.ResumeRejected
-  | Serve.ContractChanged
-  | Serve.TransportUnavailable
-  | Serve.WireEncodeFailed;
+  | Http.InvalidParams
+  | Http.ProtocolVersionUnsupported
+  | Http.ResumeRejected
+  | Http.ContractChanged
+  | Http.TransportUnavailable
+  | Http.WireEncodeFailed;
 // ---cut-after---
-same<ServeError, Serve.ServeError>(true);
+same<ServeError, Http.ServeError>(true);
 ```
 
-`Serve.ServeError` is the union of the six Serve error classes. A `value` handler can also fail with the error of its `compute` Effect.
+`Http.ServeError` is the union of the six Serve error classes. A `value` handler can also fail with the error of its `compute` Effect.
 
 ## `PublicErrorSchema`
 
 ```ts
 // ---cut-start---
-import type * as Real from "@streamsy/serve";
+import type * as Real from "@streamsy/http";
 import type { Schema } from "effect";
 import { same } from "./reference-check.ts";
 // ---cut-end---

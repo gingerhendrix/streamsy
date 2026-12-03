@@ -3,31 +3,29 @@ title: How the reference works
 description: Reference pages for every public entry point of the @streamsy packages.
 ---
 
-The guides show how to use Streamsy. The reference describes each public export of `@streamsy/core`, `@streamsy/projection`, `@streamsy/views`, `@streamsy/postgres-cdc`, `@streamsy/storage`, `@streamsy/serve`, `@streamsy/cloudflare`, `@streamsy/alchemy`, and `@streamsy/sync`, organised by package and topic.
+The guides show how to use Streamsy. The reference describes each public export of `@streamsy/core`, `@streamsy/projection`, `@streamsy/views`, `@streamsy/postgres-cdc`, `@streamsy/storage`, `@streamsy/http`, `@streamsy/serve`, `@streamsy/cloudflare`, `@streamsy/alchemy`, and `@streamsy/sync`, organised by package and topic.
 
 ## `@streamsy/core`
 
-| Page                                                            | Entry point                             | Exports                                                                                                        |
-| --------------------------------------------------------------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| [Streamsy](/docs/reference/core/streamsy)                       | `@streamsy/core`                        | The stream class factories, `Frontier`, `frontier`, `Token`, `token`, `group`, `Wildcard`, and the class types |
-| [Frontier streams](/docs/reference/core/frontier)               | `@streamsy/core`                        | `Streamsy.frontierStream`, `followFrontier`, `awaitFrontier`, `frontierActions`, and the frontier types        |
-| [StreamAddress](/docs/reference/core/stream-address)            | `@streamsy/core`                        | The addresses, the collections, and the State changes and control messages                                     |
-| [Producer](/docs/reference/core/producer)                       | `@streamsy/core`                        | `Producer.next` and `Producer.Position`                                                                        |
-| [DurableState](/docs/reference/core/durable-state)              | `@streamsy/core`                        | `upsert`, `remove`, `changes`, `materialized`, `materialize`, and their types                                  |
-| [Options and results](/docs/reference/core/options-and-results) | `@streamsy/core`                        | The options of create, append, and read, and their results                                                     |
-| [Toolkit types](/docs/reference/core/toolkit)                   | `@streamsy/core`                        | `Batch`, the fold and decide types, and the failure unions                                                     |
-| [Errors](/docs/reference/core/errors)                           | `@streamsy/core`                        | The protocol errors, the error unions, and `isProtocolError`                                                   |
-| [Faults](/docs/reference/core/faults)                           | `@streamsy/core`                        | The storage, transport, and codec faults, and their guards                                                     |
-| [Ids and offsets](/docs/reference/core/ids-and-offsets)         | `@streamsy/core`                        | `StreamId`, `Offset`, `ProducerId`, `ZERO_OFFSET`, and `compare`                                               |
-| [Storage contract](/docs/reference/core/storage)                | `@streamsy/core`                        | `StorageOwner`, `OwnerId`, `StorageShape`, `StorageCapabilities`, the mutations, and their results             |
-| [MemoryStorage](/docs/reference/core/memory-storage)            | `@streamsy/core`                        | `MemoryStorage.layer`, `layerProtocol`, and `Options`                                                          |
-| [Stream records](/docs/reference/core/records)                  | `@streamsy/core`                        | `StreamRecord`, `StoredMessage`, `RecordPatch`, and the other stored values                                    |
-| [Http](/docs/reference/core/http)                               | `@streamsy/core`, `@streamsy/core/http` | `Http.routes`, `Http.app`, `Http.read`, and the shutdown signal                                                |
-| [RemoteStreams](/docs/reference/core/remote-streams)            | `@streamsy/core/remote`                 | `RemoteStreams.layer`, `layerProtocol`, `Options`, and `TransportFault`                                        |
-| [Protocol](/docs/reference/core/protocol)                       | `@streamsy/core/protocol`               | `Protocol`, `StreamsReader`, `StreamsWriter`, `Reader`, `Writer`, and `routes`                                 |
-| [Streams](/docs/reference/core/streams)                         | `@streamsy/core/protocol`               | The `Streams` functions on an address, and their options, results, and failures                                |
-| [StreamRoute](/docs/reference/core/stream-route)                | `@streamsy/core/protocol`               | The route functions and types                                                                                  |
-| [Testing](/docs/reference/core/testing)                         | `@streamsy/core/testing`                | `StorageContract`, `faultyStorage`, `layerTest`, `StreamsTest`, and `expectFailureTag`                         |
+| Page                                                            | Entry point               | Exports                                                                                                        |
+| --------------------------------------------------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| [Streamsy](/docs/reference/core/streamsy)                       | `@streamsy/core`          | The stream class factories, `Frontier`, `frontier`, `Token`, `token`, `group`, `Wildcard`, and the class types |
+| [Frontier streams](/docs/reference/core/frontier)               | `@streamsy/core`          | `Streamsy.frontierStream`, `followFrontier`, `awaitFrontier`, `frontierActions`, and the frontier types        |
+| [StreamAddress](/docs/reference/core/stream-address)            | `@streamsy/core`          | The addresses, the collections, and the State changes and control messages                                     |
+| [Producer](/docs/reference/core/producer)                       | `@streamsy/core`          | `Producer.next` and `Producer.Position`                                                                        |
+| [DurableState](/docs/reference/core/durable-state)              | `@streamsy/core`          | `upsert`, `remove`, `changes`, `materialized`, `materialize`, and their types                                  |
+| [Options and results](/docs/reference/core/options-and-results) | `@streamsy/core`          | The options of create, append, and read, and their results                                                     |
+| [Toolkit types](/docs/reference/core/toolkit)                   | `@streamsy/core`          | `Batch`, the fold and decide types, and the failure unions                                                     |
+| [Errors](/docs/reference/core/errors)                           | `@streamsy/core`          | The protocol errors, the error unions, and `isProtocolError`                                                   |
+| [Faults](/docs/reference/core/faults)                           | `@streamsy/core`          | The storage, transport, and codec faults, and their guards                                                     |
+| [Ids and offsets](/docs/reference/core/ids-and-offsets)         | `@streamsy/core`          | `StreamId`, `Offset`, `ProducerId`, `ZERO_OFFSET`, and `compare`                                               |
+| [Storage contract](/docs/reference/core/storage)                | `@streamsy/core`          | `StorageOwner`, `OwnerId`, `StorageShape`, `StorageCapabilities`, the mutations, and their results             |
+| [MemoryStorage](/docs/reference/core/memory-storage)            | `@streamsy/core`          | `MemoryStorage.layer`, `layerProtocol`, and `Options`                                                          |
+| [Stream records](/docs/reference/core/records)                  | `@streamsy/core`          | `StreamRecord`, `StoredMessage`, `RecordPatch`, and the other stored values                                    |
+| [Protocol](/docs/reference/core/protocol)                       | `@streamsy/core/protocol` | `Protocol`, `StreamsReader`, `StreamsWriter`, `Reader`, and `Writer`                                           |
+| [Streams](/docs/reference/core/streams)                         | `@streamsy/core/protocol` | The `Streams` functions on an address, and their options, results, and failures                                |
+| [StreamRoute](/docs/reference/core/stream-route)                | `@streamsy/core/protocol` | The route functions and types                                                                                  |
+| [Testing](/docs/reference/core/testing)                         | `@streamsy/core/testing`  | `StorageContract`, `faultyStorage`, `layerTest`, `StreamsTest`, and `expectFailureTag`                         |
 
 ## `@streamsy/projection`
 
@@ -62,16 +60,18 @@ The guides show how to use Streamsy. The reference describes each public export 
 | [BunStorage](/docs/reference/storage/bun-storage)                      | `@streamsy/storage/bun`            | `BunStorage.layer`, `layerProtocol`, and `Options`                                          |
 | [DurableObjectStorage](/docs/reference/storage/durable-object-storage) | `@streamsy/storage/durable-object` | `DurableObjectStorage.layer`, `layerProtocol`, `Options`, and the default long-poll timeout |
 
-## `@streamsy/serve`
+## `@streamsy/http`
 
-| Page                                               | Entry point                | Exports                                                                       |
-| -------------------------------------------------- | -------------------------- | ----------------------------------------------------------------------------- |
-| [Serve](/docs/reference/serve/serve)               | `@streamsy/serve`          | The route and response functions, `layer`, `teardown`, and their options      |
-| [Serve errors](/docs/reference/serve/serve-errors) | `@streamsy/serve`          | The Serve error classes, `ServeError`, and `PublicErrorSchema`                |
-| [Contract](/docs/reference/serve/contract)         | `@streamsy/serve/contract` | Canonical JSON, fingerprints and ETags, header names, and public error bodies |
-| [Bun](/docs/reference/serve/bun)                   | `@streamsy/serve/bun`      | The Bun listener, its options, and its defaults                               |
-| [Node](/docs/reference/serve/node)                 | `@streamsy/serve/node`     | The Node listener, its options, and its defaults                              |
-| [Deno](/docs/reference/serve/deno)                 | `@streamsy/serve/deno`     | The Deno listener, its options and defaults, and `nodeSqliteCompat`           |
+| Page                                                  | Entry point                                     | Exports                                                                                                                    |
+| ----------------------------------------------------- | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| [Http](/docs/reference/core/http)                     | `@streamsy/http`, `@streamsy/http/adapter`      | `Http.routes`, `Http.read`, and the host exports: `app`, the raw `routes`, the live socket frames, and the shutdown signal |
+| [Http routes and server](/docs/reference/serve/serve) | `@streamsy/http`                                | `Http.mount`, `get`, `params`, `stream`, `state`, `value`, `serve`, `teardown`, and their options                          |
+| [Http errors](/docs/reference/serve/serve-errors)     | `@streamsy/http`                                | The error classes on `Http`, `ServeError`, and `PublicErrorSchema`                                                         |
+| [RemoteStreams](/docs/reference/core/remote-streams)  | `@streamsy/http`                                | `RemoteStreams.layer`, `layerProtocol`, `Options`, and `TransportFault`                                                    |
+| [Contract](/docs/reference/serve/contract)            | `@streamsy/serve/contract`                      | Canonical JSON, fingerprints and ETags, header names, and public error bodies                                              |
+| [Bun](/docs/reference/serve/bun)                      | `@streamsy/http/bun`                            | The Bun listener, its options, and its defaults                                                                            |
+| [Node](/docs/reference/serve/node)                    | `@streamsy/http/node`                           | The Node listener, its options, and its defaults                                                                           |
+| [Deno](/docs/reference/serve/deno)                    | `@streamsy/http/deno`, `@streamsy/storage/deno` | The Deno listener, its options and defaults, and `nodeSqliteCompat`                                                        |
 
 ## `@streamsy/cloudflare`
 

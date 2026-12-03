@@ -51,9 +51,9 @@ on SQLite, and on Postgres and MySQL when their URLs are set. It makes and drops
 its own database on each server. It is not part of `test:unit`.
 
 The server composes protocol, command and declared output routes with `Layer.mergeAll`
-and runs `Serve.layer` with a scoped Bun listener under `BunRuntime.runMain`.
+and runs `Http.serve` with a scoped Bun listener under `BunRuntime.runMain`.
 SIGINT or SIGTERM closes the launched scope: live reads drain, then the listener and
-storage close, and `Serve.teardown` exits 0. The routes are:
+storage close, and `Http.teardown` exits 0. The routes are:
 
 | Route                                                       | Result                                            |
 | ----------------------------------------------------------- | ------------------------------------------------- |

@@ -1,6 +1,6 @@
 ---
 title: Protocol
-description: Reference for the @streamsy/core/protocol entry point. It gives the generic protocol reader and writer, the Layer that builds them over a StorageOwner, and the raw HTTP route.
+description: Reference for the @streamsy/core/protocol entry point. It gives the generic protocol reader and writer, and the Layer that builds them over a StorageOwner.
 ---
 
 ```ts
@@ -8,7 +8,6 @@ import {
   Protocol,
   StreamsReader,
   StreamsWriter,
-  routes,
   type Reader,
   type Writer,
 } from "@streamsy/core/protocol";
@@ -116,36 +115,6 @@ same<typeof expireDue, typeof Protocol.expireDue>(true);
 `expireDue` returns an Effect that runs an expiry sweep. The sweep reads `nextExpiry` from the store, deletes that stream, and repeats until the next deadline is later than the clock. The host decides when to run a sweep, and it can interrupt one.
 
 When a concurrent renewal or delete changes a stream first, the sweep skips that stream.
-
-## HTTP
-
-### `routes`
-
-```ts
-// ---cut-start---
-import type { Layer } from "effect";
-import type { HttpRouter } from "effect/http";
-import { Http } from "@streamsy/core";
-import * as P from "@streamsy/core/protocol";
-import { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
-import { same } from "./reference-check.ts";
-// ---cut-end---
-declare function routes(
-  options?: Omit<Http.RoutesOptions, "access">,
-): Layer.Layer<
-  never,
-  never,
-  | HttpRouter.HttpRouter
-  | HttpRouter.Request<"Requires", StreamsReader>
-  | HttpRouter.Request<"Requires", StreamsWriter>
->;
-// ---cut-after---
-same<typeof routes, typeof P.routes>(true);
-```
-
-`routes` returns an `HttpRouter` route Layer that serves the whole protocol for every id under `prefix`, over `StreamsReader` and `StreamsWriter`. It has no stream classes and no access rules, so every method is allowed. Adapters and the upstream conformance tests use `routes`. An application uses [`Http.routes`](/docs/reference/core/http#httproutes).
-
-`options` takes the options of [`Http.RoutesOptions`](/docs/reference/core/http#httproutesoptions) except `access`. `routes` removes one trailing `/` from `prefix`. It throws a `RangeError` when `prefix` does not start with `/`, or contains `?`, `:`, `#`, `*`, or `//`.
 
 ## Services
 

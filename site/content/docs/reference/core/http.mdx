@@ -1,10 +1,11 @@
 ---
 title: Http
-description: Reference for the Http namespace in @streamsy/core. It serves the Durable Streams protocol over HTTP for a group of stream classes.
+description: Reference for the Http namespace in @streamsy/http and the host exports in @streamsy/http/adapter. They serve the Durable Streams protocol over HTTP for a group of stream classes.
 ---
 
 ```ts
-import { Http, Streamsy, type StreamId } from "@streamsy/core";
+import * as HttpAdapter from "@streamsy/http/adapter";
+import { Streamsy, type StreamId } from "@streamsy/core";
 import type { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import type { Duration, Effect, Layer, Stream } from "effect";
 import type { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
@@ -12,10 +13,10 @@ import type { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/h
 
 `Http` serves the Durable Streams protocol over HTTP. An application mounts [`Http.routes`](#httproutes) for a group. Protocol tools and hosts use the other exports. See [Expose the stream protocol](/docs/servers/protocol).
 
-The entry point `@streamsy/core/http` exports the same module, with each name at the top level. `Http.routes` and `routes` from `@streamsy/core/http` are the same function. This page uses the `Http.` form.
+Host authors import the protocol program, the stream path, the live socket frames and the shutdown signal from `@streamsy/http/adapter`, with each name at the top level. This page shows them in the `HttpAdapter.` form. `routes` from `@streamsy/http/adapter` is the raw protocol route, with no access rules. It is not `Http.routes`.
 
 ```ts
-import { routes, ShutdownSignal } from "@streamsy/core/http";
+import { ShutdownSignal, routes } from "@streamsy/http/adapter";
 ```
 
 ## Routes
@@ -26,7 +27,8 @@ import { routes, ShutdownSignal } from "@streamsy/core/http";
 // ---cut-start---
 import type { Layer } from "effect";
 import type { HttpRouter } from "effect/http";
-import { Http, Streamsy } from "@streamsy/core";
+import { Http } from "@streamsy/http";
+import { Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare function routes<const Keys extends ReadonlyArray<Streamsy.Any>>(
@@ -58,10 +60,12 @@ same<typeof routes, typeof Http.routes>(true);
 
 ```ts
 // ---cut-start---
-import { Http, Streamsy } from "@streamsy/core";
+import { Http } from "@streamsy/http";
+import * as HttpAdapter from "@streamsy/http/adapter";
+import { Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-interface RoutesOptions extends Omit<Http.HttpOptions, "pathPrefix"> {
+interface RoutesOptions extends Omit<HttpAdapter.HttpOptions, "pathPrefix"> {
   readonly prefix?: `/${string}`;
   readonly access: Http.Access["access"] | ((stream: Streamsy.Any) => Http.Access["access"]);
 }
@@ -69,7 +73,7 @@ interface RoutesOptions extends Omit<Http.HttpOptions, "pathPrefix"> {
 same<RoutesOptions, Http.RoutesOptions>(true);
 ```
 
-`RoutesOptions` holds the options of `routes`: the [`HttpOptions`](#httphttpoptions) except `pathPrefix`, and these two.
+`RoutesOptions` holds the options of `routes`: the [`HttpOptions`](#httpadapterhttpoptions) except `pathPrefix`, and these two.
 
 | Option   | Meaning                                                                                     |
 | -------- | ------------------------------------------------------------------------------------------- |
@@ -80,7 +84,8 @@ same<RoutesOptions, Http.RoutesOptions>(true);
 
 ```ts
 // ---cut-start---
-import { Http, Streamsy } from "@streamsy/core";
+import { Http } from "@streamsy/http";
+import { Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface Access<S extends Streamsy.Any = Streamsy.Any> {
@@ -104,38 +109,66 @@ For a class with `read` or `append` access, the response to OPTIONS lists only t
 
 ## Programs
 
-### `Http.app`
+### `HttpAdapter.app`
 
 ```ts
 // ---cut-start---
 import type { Effect } from "effect";
 import type { HttpServerRequest, HttpServerResponse } from "effect/http";
-import { Http } from "@streamsy/core";
+import * as HttpAdapter from "@streamsy/http/adapter";
 import type { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare function app(
-  options?: Http.HttpOptions,
+  options?: HttpAdapter.HttpOptions,
 ): Effect.Effect<
   HttpServerResponse.HttpServerResponse,
   never,
   HttpServerRequest.HttpServerRequest | StreamsReader | StreamsWriter
 >;
 // ---cut-after---
-same<typeof app, typeof Http.app>(true);
+same<typeof app, typeof HttpAdapter.app>(true);
 ```
 
-`app` returns the HTTP program of the whole protocol, over the generic `StreamsReader` and `StreamsWriter`. It serves every id under `pathPrefix`, with no access rules. `routes` runs it for each request that a class owns, and `routes` from `@streamsy/core/protocol` mounts it unchanged.
+`app` returns the HTTP program of the whole protocol, over the generic `StreamsReader` and `StreamsWriter`. It serves every id under `pathPrefix`, with no access rules. `routes` runs it for each request that a class owns, and `routes` from `@streamsy/http/adapter` mounts it unchanged.
 
 `app` answers every request and never fails. It maps each protocol error to its HTTP status, for example `StreamNotFound` to 404 and `OffsetMismatch` to 409. `app` answers 500 for a `StorageFault` or a `TransportFault`, and 413 for a body larger than `maxMessageSize`. Every response has the [`securityHeaders`](#httpsecurityheaders).
 
 `app` throws a `RangeError` when `sseDeadlineMs` is not a positive finite number.
 
-### `Http.HttpOptions`
+### `HttpAdapter.routes`
 
 ```ts
 // ---cut-start---
-import { Http } from "@streamsy/core";
+import type { Layer } from "effect";
+import type { HttpRouter } from "effect/http";
+import { Http } from "@streamsy/http";
+import * as HttpAdapter from "@streamsy/http/adapter";
+import { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+declare function routes(
+  options?: Omit<Http.RoutesOptions, "access">,
+): Layer.Layer<
+  never,
+  never,
+  | HttpRouter.HttpRouter
+  | HttpRouter.Request<"Requires", StreamsReader>
+  | HttpRouter.Request<"Requires", StreamsWriter>
+>;
+// ---cut-after---
+same<typeof routes, typeof HttpAdapter.routes>(true);
+```
+
+`routes` returns an `HttpRouter` route Layer that serves the whole protocol for every id under `prefix`, over `StreamsReader` and `StreamsWriter`. It has no stream classes and no access rules, so every method is allowed. Adapters and the upstream conformance tests use `routes`. An application uses [`Http.routes`](#httproutes).
+
+`options` takes the options of [`Http.RoutesOptions`](#httproutesoptions) except `access`. `routes` removes one trailing `/` from `prefix`. It throws a `RangeError` when `prefix` does not start with `/`, or contains `?`, `:`, `#`, `*`, or `//`.
+
+### `HttpAdapter.HttpOptions`
+
+```ts
+// ---cut-start---
+import * as HttpAdapter from "@streamsy/http/adapter";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface HttpOptions {
@@ -145,7 +178,7 @@ interface HttpOptions {
   readonly cacheVisibility?: "private" | "public";
 }
 // ---cut-after---
-same<HttpOptions, Http.HttpOptions>(true);
+same<HttpOptions, HttpAdapter.HttpOptions>(true);
 ```
 
 `HttpOptions` holds the options of `app`.
@@ -163,7 +196,8 @@ same<HttpOptions, Http.HttpOptions>(true);
 // ---cut-start---
 import type { Effect } from "effect";
 import type { HttpServerRequest, HttpServerResponse } from "effect/http";
-import { Http, type ReadNextError, type StreamId, type StreamsFault } from "@streamsy/core";
+import { Http } from "@streamsy/http";
+import type { ReadNextError, StreamId, StreamsFault } from "@streamsy/core";
 import type { StreamsReader } from "@streamsy/core/protocol";
 import { same } from "./reference-check.ts";
 // ---cut-end---
@@ -187,7 +221,7 @@ Unlike `app`, `read` does not map errors to responses. It fails with the protoco
 
 ```ts
 // ---cut-start---
-import { Http } from "@streamsy/core";
+import { Http } from "@streamsy/http";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface ReadOptions {
@@ -198,27 +232,28 @@ interface ReadOptions {
 same<ReadOptions, Http.ReadOptions>(true);
 ```
 
-`ReadOptions` holds the options of `read`. They mean the same as in [`HttpOptions`](#httphttpoptions). This type is not the root [`ReadOptions`](/docs/reference/core/options-and-results#readoptions), which holds the options of a protocol read.
+`ReadOptions` holds the options of `read`. They mean the same as in [`HttpOptions`](#httpadapterhttpoptions). This type is not the root [`ReadOptions`](/docs/reference/core/options-and-results#readoptions), which holds the options of a protocol read.
 
-### `Http.checkReadOptions`
+### `HttpAdapter.checkReadOptions`
 
 ```ts
 // ---cut-start---
-import { Http } from "@streamsy/core";
+import { Http } from "@streamsy/http";
+import * as HttpAdapter from "@streamsy/http/adapter";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare function checkReadOptions(options: Http.ReadOptions): void;
 // ---cut-after---
-same<typeof checkReadOptions, typeof Http.checkReadOptions>(true);
+same<typeof checkReadOptions, typeof HttpAdapter.checkReadOptions>(true);
 ```
 
 `checkReadOptions` throws a `RangeError` when `options.sseDeadlineMs` is set and is not a positive finite number. `app`, `routes`, and `read` call it when they are built. A host that builds its own read route can call it to fail at the same point.
 
-### `Http.streamPath`
+### `HttpAdapter.streamPath`
 
 ```ts
 // ---cut-start---
-import { Http } from "@streamsy/core";
+import * as HttpAdapter from "@streamsy/http/adapter";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare function streamPath(pathPrefix?: string): {
@@ -227,7 +262,7 @@ declare function streamPath(pathPrefix?: string): {
   canonicalizeForkSource: (source: string) => string;
 };
 // ---cut-after---
-same<typeof streamPath, typeof Http.streamPath>(true);
+same<typeof streamPath, typeof HttpAdapter.streamPath>(true);
 ```
 
 `streamPath` returns the path helpers of a prefix. It adds a trailing `/` to `pathPrefix` when it has none. The default prefix is `/`.
@@ -242,7 +277,7 @@ same<typeof streamPath, typeof Http.streamPath>(true);
 
 ```ts
 // ---cut-start---
-import { Http } from "@streamsy/core";
+import { Http } from "@streamsy/http";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare const securityHeaders: Readonly<{
@@ -259,11 +294,11 @@ same<typeof securityHeaders, typeof Http.securityHeaders>(true);
 
 `live=websocket` is a Streamsy extension. Only the Cloudflare object host accepts the upgrade. See [Follow streams over WebSockets](/docs/servers/cloudflare/live-sockets). `read` and `app` answer `live=websocket` with `426 Upgrade Required` after the offset checks, so a client falls back to long-poll. These exports hold the frames and close codes of the `streamsy-live.v1` protocol, for hosts and clients.
 
-### `Http.LiveCloseCode`
+### `HttpAdapter.LiveCloseCode`
 
 ```ts
 // ---cut-start---
-import { Http } from "@streamsy/core";
+import * as HttpAdapter from "@streamsy/http/adapter";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare const LiveCloseCode: {
@@ -277,23 +312,23 @@ declare const LiveCloseCode: {
 };
 type LiveCloseCode = (typeof LiveCloseCode)[keyof typeof LiveCloseCode];
 // ---cut-after---
-same<typeof LiveCloseCode, typeof Http.LiveCloseCode>(true);
-same<LiveCloseCode, Http.LiveCloseCode>(true);
+same<typeof LiveCloseCode, typeof HttpAdapter.LiveCloseCode>(true);
+same<LiveCloseCode, HttpAdapter.LiveCloseCode>(true);
 ```
 
 `LiveCloseCode` names the close codes of a live socket. `closeCodeForStatus` maps a read status to one: 404 to `NotFound`, 410 to `Gone`, and any other status to `InternalError`.
 
-### `Http.openFrame` and `Http.controlFrame`
+### `HttpAdapter.openFrame` and `HttpAdapter.controlFrame`
 
 ```ts
 // ---cut-start---
-import { Http } from "@streamsy/core";
+import * as HttpAdapter from "@streamsy/http/adapter";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare const LIVE_SOCKET_PROTOCOL: "streamsy-live.v1";
 declare function openFrame(contentType: string, streamNextOffset: string): string;
-declare function controlFrame(batch: Http.LiveBatch): string;
-declare function closeCodeForStatus(status: number): Http.LiveCloseCode;
+declare function controlFrame(batch: HttpAdapter.LiveBatch): string;
+declare function closeCodeForStatus(status: number): HttpAdapter.LiveCloseCode;
 
 interface LiveBatch {
   readonly nextOffset: string;
@@ -302,20 +337,20 @@ interface LiveBatch {
   readonly closed: boolean;
 }
 // ---cut-after---
-same<typeof LIVE_SOCKET_PROTOCOL, typeof Http.LIVE_SOCKET_PROTOCOL>(true);
-same<typeof openFrame, typeof Http.openFrame>(true);
-same<typeof controlFrame, typeof Http.controlFrame>(true);
-same<typeof closeCodeForStatus, typeof Http.closeCodeForStatus>(true);
-same<LiveBatch, Http.LiveBatch>(true);
+same<typeof LIVE_SOCKET_PROTOCOL, typeof HttpAdapter.LIVE_SOCKET_PROTOCOL>(true);
+same<typeof openFrame, typeof HttpAdapter.openFrame>(true);
+same<typeof controlFrame, typeof HttpAdapter.controlFrame>(true);
+same<typeof closeCodeForStatus, typeof HttpAdapter.closeCodeForStatus>(true);
+same<LiveBatch, HttpAdapter.LiveBatch>(true);
 ```
 
-`openFrame` returns the JSON text of the first frame, `{ type: "open", protocol, contentType, streamNextOffset }`. `controlFrame` returns the JSON text of a `control` frame. It follows the SSE control rules: a closed batch has `streamClosed` and no `streamCursor` or `upToDate`. `Http.nextCursor(previous)` is an Effect that returns the cursor a long-poll response would carry after `previous`.
+`openFrame` returns the JSON text of the first frame, `{ type: "open", protocol, contentType, streamNextOffset }`. `controlFrame` returns the JSON text of a `control` frame. It follows the SSE control rules: a closed batch has `streamClosed` and no `streamCursor` or `upToDate`. `HttpAdapter.nextCursor(previous)` is an Effect that returns the cursor a long-poll response would carry after `previous`.
 
-### `Http.isLiveUpgrade` and `Http.upgradeRequired`
+### `HttpAdapter.isLiveUpgrade` and `HttpAdapter.upgradeRequired`
 
 ```ts
 // ---cut-start---
-import { Http } from "@streamsy/core";
+import * as HttpAdapter from "@streamsy/http/adapter";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare function isLiveUpgrade(request: Request): boolean;
@@ -323,57 +358,57 @@ declare function upgradeRequired(): Response;
 declare const LIVE_PING: "ping";
 declare const LIVE_PONG: "pong";
 // ---cut-after---
-same<typeof isLiveUpgrade, typeof Http.isLiveUpgrade>(true);
-same<typeof upgradeRequired, typeof Http.upgradeRequired>(true);
-same<typeof LIVE_PING, typeof Http.LIVE_PING>(true);
-same<typeof LIVE_PONG, typeof Http.LIVE_PONG>(true);
+same<typeof isLiveUpgrade, typeof HttpAdapter.isLiveUpgrade>(true);
+same<typeof upgradeRequired, typeof HttpAdapter.upgradeRequired>(true);
+same<typeof LIVE_PING, typeof HttpAdapter.LIVE_PING>(true);
+same<typeof LIVE_PONG, typeof HttpAdapter.LIVE_PONG>(true);
 ```
 
 `isLiveUpgrade` is true for a `GET` with `Upgrade: websocket` and `live=websocket`. `upgradeRequired` returns the `426` answer, with `Upgrade: websocket` and `Cache-Control: no-store`. `LIVE_PING` is the client heartbeat, and `LIVE_PONG` is the runtime's answer.
 
 ## Shutdown
 
-`ShutdownSignal` lets a host stop live reads before it closes. When the host starts to drain, a parked long poll answers 204 with its offset and cursor, and an open SSE body ends after its last whole batch. The client then reconnects as after a timeout. `Serve.layer` from `@streamsy/serve` provides the signal and drains it. See [Clean shutdown](/docs/servers/process#clean-shutdown).
+`ShutdownSignal` lets a host stop live reads before it closes. When the host starts to drain, a parked long poll answers 204 with its offset and cursor, and an open SSE body ends after its last whole batch. The client then reconnects as after a timeout. `Http.serve` provides the signal and drains it. See [Clean shutdown](/docs/servers/process#clean-shutdown).
 
-### `Http.ShutdownSignal`
+### `HttpAdapter.ShutdownSignal`
 
 ```ts
 // ---cut-start---
 import { Context } from "effect";
-import { Http } from "@streamsy/core";
+import * as HttpAdapter from "@streamsy/http/adapter";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-class ShutdownSignal extends Context.Service<ShutdownSignal, Http.ShutdownSignalService>()(
+class ShutdownSignal extends Context.Service<ShutdownSignal, HttpAdapter.ShutdownSignalService>()(
   "@streamsy/core/ShutdownSignal",
 ) {}
 // ---cut-after---
-same<typeof ShutdownSignal, typeof Http.ShutdownSignal>(true);
-same<ShutdownSignal, Http.ShutdownSignal>(true);
+same<typeof ShutdownSignal, typeof HttpAdapter.ShutdownSignal>(true);
+same<ShutdownSignal, HttpAdapter.ShutdownSignal>(true);
 ```
 
-`ShutdownSignal` is the service key of the shutdown signal, and its service is a [`ShutdownSignalService`](#httpshutdownsignalservice). The service is optional. A live read looks it up with `Effect.serviceOption`, so a host without it, such as the Durable Object host, serves live reads with no drain.
+`ShutdownSignal` is the service key of the shutdown signal, and its service is a [`ShutdownSignalService`](#httpadaptershutdownsignalservice). The service is optional. A live read looks it up with `Effect.serviceOption`, so a host without it, such as the Durable Object host, serves live reads with no drain.
 
-### `Http.layerShutdownSignal`
+### `HttpAdapter.layerShutdownSignal`
 
 ```ts
 // ---cut-start---
 import type { Layer } from "effect";
-import { Http } from "@streamsy/core";
+import * as HttpAdapter from "@streamsy/http/adapter";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare const layerShutdownSignal: Layer.Layer<Http.ShutdownSignal>;
+declare const layerShutdownSignal: Layer.Layer<HttpAdapter.ShutdownSignal>;
 // ---cut-after---
-same<typeof layerShutdownSignal, typeof Http.layerShutdownSignal>(true);
+same<typeof layerShutdownSignal, typeof HttpAdapter.layerShutdownSignal>(true);
 ```
 
 `layerShutdownSignal` is a Layer that provides a new signal with no live reads. Provide it to the routes, and call `drain` before the routes close.
 
-### `Http.ShutdownSignalService`
+### `HttpAdapter.ShutdownSignalService`
 
 ```ts
 // ---cut-start---
 import type { Duration, Effect, Stream } from "effect";
-import { Http } from "@streamsy/core";
+import * as HttpAdapter from "@streamsy/http/adapter";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface ShutdownSignalService {
@@ -384,7 +419,7 @@ interface ShutdownSignalService {
   readonly active: Effect.Effect<number>;
 }
 // ---cut-after---
-same<ShutdownSignalService, Http.ShutdownSignalService>(true);
+same<ShutdownSignalService, HttpAdapter.ShutdownSignalService>(true);
 ```
 
 `ShutdownSignalService` is the service of `ShutdownSignal`.
@@ -401,7 +436,7 @@ A long poll that starts after the drain started answers 204 at once.
 
 ## Wire protocol
 
-The HTTP handlers in [`Http.routes`](#httproutes) and [`Http.app`](#httpapp) implement the Durable Streams wire protocol plus Streamsy's extensions (`Stream-Expected-Offset`, `stream-conflict-reason`, and `live=websocket`). For serving guides and middleware setup, read [Expose the stream protocol](/docs/servers/protocol).
+The HTTP handlers in [`Http.routes`](#httproutes) and [`HttpAdapter.app`](#httpadapterapp) implement the Durable Streams wire protocol plus Streamsy's extensions (`Stream-Expected-Offset`, `stream-conflict-reason`, and `live=websocket`). For serving guides and middleware setup, read [Expose the stream protocol](/docs/servers/protocol).
 
 ### Create, fork, and remove
 

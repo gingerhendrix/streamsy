@@ -14,7 +14,7 @@ import type { DurableObjectNamespace } from "@cloudflare/workers-types";
 import { Layer, Schema } from "effect";
 import { Streamsy } from "@streamsy/core";
 import { CheckpointStore, Projection, ProjectionWakeup } from "@streamsy/projection";
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
 import { ObjectLink, Placement, rule, StreamsyObject } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 
@@ -53,7 +53,7 @@ export const frontierLink = ObjectLink.make({
 
 // Owner: stores UserFrontier and serves the internal mount.
 export class UserObject extends StreamsyObject.make<Env, UserFrontier>({
-  app: Layer.mergeAll(frontierLink.routes, Serve.mount(UserFrontier, "/users/:user/frontier")),
+  app: Layer.mergeAll(frontierLink.routes, Http.mount(UserFrontier, "/users/:user/frontier")),
   layer: (state) =>
     DurableObjectStorage.layer(Streamsy.group(UserFrontier), {
       client: { storage: state.storage },

@@ -1,10 +1,10 @@
 ---
 title: RemoteStreams
-description: Reference for the RemoteStreams namespace in @streamsy/core/remote. It provides stream services from a remote Durable Streams host over HTTP.
+description: Reference for the RemoteStreams namespace in @streamsy/http. It provides stream services from a remote Durable Streams host over HTTP.
 ---
 
 ```ts
-import { RemoteStreams } from "@streamsy/core/remote";
+import { RemoteStreams } from "@streamsy/http";
 import type { Streamsy } from "@streamsy/core";
 import type { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import type { Layer } from "effect";
@@ -20,7 +20,7 @@ import type { HttpClient } from "effect/http";
 import type { Layer } from "effect";
 import type { HttpClient } from "effect/http";
 import type { Streamsy } from "@streamsy/core";
-import { RemoteStreams } from "@streamsy/core/remote";
+import { RemoteStreams } from "@streamsy/http";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare function layer<const Keys extends ReadonlyArray<Streamsy.Any>>(
@@ -44,7 +44,7 @@ export * from "./shop-streams.ts";
 // ---cut---
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { RemoteStreams } from "@streamsy/core/remote";
+import { RemoteStreams } from "@streamsy/http";
 import { shop } from "./streams.ts";
 
 const remote = RemoteStreams.layer(shop, {
@@ -61,7 +61,7 @@ const remote = RemoteStreams.layer(shop, {
 import type { Layer } from "effect";
 import type { HttpClient } from "effect/http";
 import type { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
-import { RemoteStreams } from "@streamsy/core/remote";
+import { RemoteStreams } from "@streamsy/http";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare function layerProtocol(
@@ -87,7 +87,7 @@ Each request has the headers of `options.headers` and `cache-control: no-cache`.
 
 ```ts
 // ---cut-start---
-import { RemoteStreams } from "@streamsy/core/remote";
+import { RemoteStreams } from "@streamsy/http";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface Options {
@@ -122,7 +122,7 @@ With `live: "sse"`, each `readNext` returns one batch through its control event.
 ```ts
 // ---cut-start---
 import type * as Core from "@streamsy/core";
-import { RemoteStreams } from "@streamsy/core/remote";
+import { RemoteStreams } from "@streamsy/http";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 type TransportFault = Core.TransportFault;

@@ -1,17 +1,17 @@
 ---
 title: Deno
-description: Reference for the host exports in @streamsy/serve/deno. They provide a scoped Deno HTTP listener.
+description: Reference for the host exports in @streamsy/http/deno. They provide a scoped Deno HTTP listener.
 ---
 
 ```ts
-import * as Deno from "@streamsy/serve/deno";
+import * as Deno from "@streamsy/http/deno";
 import type { Duration, Effect, Layer } from "effect";
 import type { Etag, HttpPlatform, HttpServer, HttpServerError } from "effect/http";
 import type { FileSystem, Path, Stdio, Terminal } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
 ```
 
-`Deno.listener` is the HTTP listener Layer of a Streamsy host on Deno. Provide it to [`Serve.layer`](/docs/reference/serve/serve#servelayer). See [Run a process server](/docs/servers/process) and [Clean shutdown](/docs/servers/process#clean-shutdown).
+`Deno.listener` is the HTTP listener Layer of a Streamsy host on Deno. Provide it to [`Http.serve`](/docs/reference/serve/serve#httpserve). See [Run a process server](/docs/servers/process) and [Clean shutdown](/docs/servers/process#clean-shutdown).
 
 ## Listener
 
@@ -19,7 +19,7 @@ import type { ChildProcessSpawner } from "effect/process";
 
 ```ts
 // ---cut-start---
-import * as Deno from "@streamsy/serve/deno";
+import * as Deno from "@streamsy/http/deno";
 import type { Duration, Effect, Layer } from "effect";
 import type { Etag, HttpPlatform, HttpServer, HttpServerError } from "effect/http";
 import type { FileSystem, Path, Stdio, Terminal } from "effect";
@@ -50,23 +50,20 @@ The listener binds port 3000 on `127.0.0.1` unless the options set others. Witho
 
 The Deno HTTP server has no idle or response timeout that cuts off a parked long poll or an SSE body.
 
-### `Deno.nodeSqliteCompat`
+### `nodeSqliteCompat`
 
 ```ts
 // ---cut-start---
-import * as Deno from "@streamsy/serve/deno";
-import type { Duration, Effect, Layer } from "effect";
-import type { Etag, HttpPlatform, HttpServer, HttpServerError } from "effect/http";
-import type { FileSystem, Path, Stdio, Terminal } from "effect";
-import type { ChildProcessSpawner } from "effect/process";
+import * as DenoStorage from "@streamsy/storage/deno";
+import type { Effect } from "effect";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare const nodeSqliteCompat: Effect.Effect<void, never, never>;
 // ---cut-after---
-same<typeof nodeSqliteCompat, typeof Deno.nodeSqliteCompat>(true);
+same<typeof nodeSqliteCompat, typeof DenoStorage.nodeSqliteCompat>(true);
 ```
 
-`Deno.nodeSqliteCompat` adds a no-op `enableLoadExtension` method to the `node:sqlite` `DatabaseSync` prototype when that method is absent. It leaves an existing method unchanged.
+`nodeSqliteCompat` is exported by `@streamsy/storage/deno`. It adds a no-op `enableLoadExtension` method to the `node:sqlite` `DatabaseSync` prototype when that method is absent. It leaves an existing method unchanged.
 
 Run this Effect before the first `SqliteClient.make` from `@effect/sql-sqlite-node`. That driver calls `enableLoadExtension(false)` on each open, and on Deno that call throws without this method. When the import of `node:sqlite` fails, the Effect dies.
 
@@ -76,7 +73,7 @@ Run this Effect before the first `SqliteClient.make` from `@effect/sql-sqlite-no
 
 ```ts
 // ---cut-start---
-import * as Deno from "@streamsy/serve/deno";
+import * as Deno from "@streamsy/http/deno";
 import type { Duration, Effect, Layer } from "effect";
 import type { Etag, HttpPlatform, HttpServer, HttpServerError } from "effect/http";
 import type { FileSystem, Path, Stdio, Terminal } from "effect";
@@ -106,7 +103,7 @@ same<ListenerOptions, Deno.ListenerOptions>(true);
 
 ```ts
 // ---cut-start---
-import * as Deno from "@streamsy/serve/deno";
+import * as Deno from "@streamsy/http/deno";
 import type { Duration, Effect, Layer } from "effect";
 import type { Etag, HttpPlatform, HttpServer, HttpServerError } from "effect/http";
 import type { FileSystem, Path, Stdio, Terminal } from "effect";
@@ -124,7 +121,7 @@ same<typeof DEFAULT_PORT, typeof Deno.DEFAULT_PORT>(true);
 
 ```ts
 // ---cut-start---
-import * as Deno from "@streamsy/serve/deno";
+import * as Deno from "@streamsy/http/deno";
 import type { Duration, Effect, Layer } from "effect";
 import type { Etag, HttpPlatform, HttpServer, HttpServerError } from "effect/http";
 import type { FileSystem, Path, Stdio, Terminal } from "effect";

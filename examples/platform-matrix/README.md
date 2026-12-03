@@ -11,7 +11,7 @@ the Bugsy HTTP smoke.
 ```text
 src/backends.ts       storage Layers from config: memory, sqlite, pg, mysql
 src/app.ts            one web handler per mounted backend, picked by the first path segment
-src/server.ts         Serve.layer over the app, port from PORT
+src/server.ts         Http.serve over the app, port from PORT
 src/bun.ts            Bun entry (SQLite on bun:sqlite)
 src/node.ts           Node entry (SQLite on node:sqlite)
 src/deno.ts           Deno entry (SQLite on node:sqlite with nodeSqliteCompat)

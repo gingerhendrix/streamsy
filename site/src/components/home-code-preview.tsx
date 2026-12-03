@@ -221,10 +221,9 @@ export const shopViews = View.circuit({
     linkLabel: "Process server guide",
     code: `import { Layer } from "effect";
 import { BunRuntime } from "@effect/platform-bun";
-import { Http } from "@streamsy/core";
+import { Http, RemoteStreams } from "@streamsy/http";
 import { CheckpointStore, Projection } from "@streamsy/projection";
-import { Serve } from "@streamsy/serve";
-import { listener } from "@streamsy/serve/bun";
+import { listener } from "@streamsy/http/bun";
 import { BunStorage } from "@streamsy/storage/bun";
 import { View } from "@streamsy/views";
 import { ordersProjection } from "./projection.ts";
@@ -233,14 +232,14 @@ import { shopViews } from "./views.ts";
 
 const App = Layer.mergeAll(
   Http.routes(shop, { prefix: "/streams", access: "append" }),
-  Serve.mount(ShopViews, "/shops/:shopId/views/:generation"),
+  Http.mount(ShopViews, "/shops/:shopId/views/:generation"),
 );
 
 // One storage owner holds the streams, checkpoints, and view tables.
 const storage = BunStorage.layer(shop, { client: { filename: "./shop.sqlite" } });
 
 const Server = Layer.mergeAll(
-  Serve.layer(App),
+  Http.serve(App),
   Projection.attach(ordersProjection, { durable: true }),
   Projection.attach(shopViews, { durable: true }),
 ).pipe(
@@ -250,7 +249,7 @@ const Server = Layer.mergeAll(
   Layer.provide(listener({ port: 3000 })),
 );
 
-BunRuntime.runMain(Layer.launch(Server), { teardown: Serve.teardown });`,
+BunRuntime.runMain(Layer.launch(Server), { teardown: Http.teardown });`,
   },
   {
     id: "live",
@@ -262,7 +261,6 @@ BunRuntime.runMain(Layer.launch(Server), { teardown: Serve.teardown });`,
     code: `import { Effect, Layer, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Streamsy } from "@streamsy/core";
-import { RemoteStreams } from "@streamsy/core/remote";
 import { View } from "@streamsy/views";
 import { Customers, Orders } from "./streams.ts";
 
@@ -299,7 +297,7 @@ export const watchGoldOrders = (shopId: string) =>
     linkLabel: "Cloudflare guide",
     code: `import type { DurableObjectNamespace } from "@cloudflare/workers-types";
 import { Layer } from "effect";
-import { Http, Streamsy } from "@streamsy/core";
+import { Streamsy } from "@streamsy/core";
 import { CheckpointStore, ProjectionWakeup } from "@streamsy/projection";
 import { Placement, StreamsyObject, router, rule } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";

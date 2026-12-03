@@ -4,7 +4,7 @@ A Bun server polls Hacker News and writes one Durable State stream,
 `hackernews/newest`. A checkpointed fold, `newestRows`, folds the stream into
 the current story rows. The poller calls `Projection.decide`: it folds the
 checkpoint and input tail in memory, reads their matching state and offsets, diffs them against the
-fetch, and appends the changes with `expectedOffset: offsets.input`. `Serve.mount`
+fetch, and appends the changes with `expectedOffset: offsets.input`. `Http.mount`
 publishes the stream at `/state/newest`. The React browser replays from `-1`
 into TanStack DB through `createStreamDB`, then follows live changes.
 
@@ -14,7 +14,7 @@ The poller is the working example of the "Read, decide, append" recipe in the
 ```text
 HN API --fetch--> poller --diff--> append(expectedOffset: offsets.input) --> hackernews/newest
                   ^                                                           |     |
-                  | Projection.current: state + offsets                          |     +--> Serve.mount /state/newest --> browser
+                  | Projection.current: state + offsets                          |     +--> Http.mount /state/newest --> browser
                   +---- Projection.current(newestRows) <-- fold -------------------+
 ```
 
@@ -83,9 +83,9 @@ server and serves an existing browser build from `dist/`. The server looks for
 the build once at startup. Without it, `GET /` returns a hint to run
 `bun run build`. The page, status API, poll API,
 and State route share the same origin, so CORS middleware is unnecessary.
-`Serve.layer` hosts one `Layer.mergeAll` app on the Streamsy Bun `listener`.
-`BunRuntime.runMain` owns the process. On SIGINT or SIGTERM, `Serve.layer`
-answers live reads before the router closes, and `Serve.teardown` exits 0.
+`Http.serve` hosts one `Layer.mergeAll` app on the Streamsy Bun `listener`.
+`BunRuntime.runMain` owns the process. On SIGINT or SIGTERM, `Http.serve`
+answers live reads before the router closes, and `Http.teardown` exits 0.
 
 | Variable              | Default                                 | Meaning                  |
 | --------------------- | --------------------------------------- | ------------------------ |

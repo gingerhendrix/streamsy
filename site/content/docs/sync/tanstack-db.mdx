@@ -15,7 +15,7 @@ bun add @durable-streams/state @tanstack/db @tanstack/react-db
 
 ## 1. Serve a Durable State stream on the server
 
-Mount your `Streamsy.state` declaration read-only with [`Serve.mount`](/docs/servers/serve), and stamp changes written by your API with the client's `txid`:
+Mount your `Streamsy.state` declaration read-only with [`Http.mount`](/docs/servers/serve), and stamp changes written by your API with the client's `txid`:
 
 ```ts
 // @filename: streams.ts
@@ -24,13 +24,13 @@ export * from "./notes-streams.ts";
 // ---cut---
 import { Effect } from "effect";
 import { DurableState } from "@streamsy/core";
-import { Serve } from "@streamsy/serve";
+import { Http } from "@streamsy/http";
 import { Workspace } from "./streams.ts";
 
 type Issue = typeof Workspace.collections.issue.schema.Type;
 
 // Mount read-only Durable State at an application URL
-export const StreamRoute = Serve.mount(Workspace, "/streams/workspace/:workspaceId");
+export const StreamRoute = Http.mount(Workspace, "/streams/workspace/:workspaceId");
 
 // Stamp `txid` on writes so TanStack DB can confirm optimistic rows
 export const writeIssue = (workspaceId: string, issue: Issue, txid: string) =>

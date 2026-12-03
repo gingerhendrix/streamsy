@@ -179,7 +179,7 @@ import index from "issue-tracker-demo/public/index.html";
 - **Read-model lag and `awaitOffset`.** Because `readModel` runs asynchronously after the event append, the shared response field `awaitOffset` holds the `WorkspaceEvents` offset—not the `Workspaces` State offset. Clients should always wait on `txid` on the State stream.
 - **Checkpoint `commandView` for long histories.** `commandView` has no background follower here, so commands replay from the start; attaching a follower (or `Projection.attach`) bounds command replay via checkpoints.
 - **Checkpoint state size and runner failures.** `readModel` keeps its issue rows in a `StateTable`, so its checkpoint state is `null` and does not grow with the workspace. A perpetually failing runner retries up to every 30 seconds while pausing updates for that workspace only.
-- **Exposing the event log.** `WorkspaceEvents` is currently private, but mounting it read-only with `Serve.mount` unlocks an audit or activity feed without changing writes.
+- **Exposing the event log.** `WorkspaceEvents` is currently private, but mounting it read-only with `Http.mount` unlocks an audit or activity feed without changing writes.
 - The persistence and auth notes from the [base issue tracker](/docs/examples/issue-tracker#going-further) also apply.
 
 ### Related examples
