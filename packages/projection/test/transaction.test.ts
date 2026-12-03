@@ -20,13 +20,7 @@ import { MemoryStorage, type OwnerId, Streamsy, StorageOwner } from "@streamsy/c
 import { buildStorageOwner, CurrentOwner, newOwnerId, ownerParts } from "@streamsy/core/internal";
 import { Protocol, Streams, StreamsWriter } from "@streamsy/core/protocol";
 import { BunStorage } from "@streamsy/storage/bun";
-import {
-  CheckpointStore,
-  Commit,
-  Projection,
-  ProjectionFault,
-  TokenConflict,
-} from "@streamsy/projection";
+import { CheckpointStore, Projection, ProjectionFault, TokenConflict } from "@streamsy/projection";
 import { withFamilies } from "./support/families.ts";
 import { currentOwner, currentRecords, failCheckpointWrites } from "./support/owner-parts.ts";
 
@@ -90,7 +84,7 @@ const seed = Effect.gen(function* () {
 });
 
 const sqlProcess = Projection.process({
-  commit: Commit.transaction,
+  transaction: true,
   id: "sql",
   inputs: { input: Input },
   process: () =>
@@ -127,7 +121,7 @@ for (const [name, host] of [
             ...common,
             id: "owner-handler-failure",
             outputs,
-            commit: Commit.transaction,
+            transaction: true,
             process: Projection.each(({ item }) =>
               sink.at(outputParams).append([item]).pipe(Effect.andThen(after)),
             ),
@@ -162,7 +156,7 @@ for (const [name, host] of [
             ...common,
             id: "owner-settle",
             outputs,
-            commit: Commit.transaction,
+            transaction: true,
             state: { schema: Schema.Finite, initial: 10 },
             mapAccumBatch: (state, batch) =>
               Effect.gen(function* () {
@@ -209,14 +203,14 @@ for (const [name, host] of [
         const noOutputs = Projection.process({
           ...common,
           id: "foreign-checkpointer",
-          commit: Commit.transaction,
+          transaction: true,
           process: handler,
         }).singleton;
 
         const withOutput = Projection.process({
           ...common,
           id: "foreign-output",
-          commit: Commit.transaction,
+          transaction: true,
           outputs,
           process: handler,
         }).singleton;
@@ -253,7 +247,7 @@ for (const [name, host] of [
         const projection = Projection.process({
           ...common,
           id: "outer-rollback",
-          commit: Commit.transaction,
+          transaction: true,
           outputs,
           process: Projection.each(({ item }) => sink.at(outputParams).append([item])),
         }).singleton;
@@ -288,7 +282,8 @@ for (const [name, host] of [
         const declaration = Projection.process({
           ...common,
           id: "owner-routed",
-          commit: Commit.transactionWithCleanup(() => Effect.void),
+          transaction: true,
+          cleanup: () => Effect.void,
           outputs: {
             routed: Projection.perGeneration(Routed, "generation", { routeBy: ["bucket"] }),
           },
@@ -346,8 +341,7 @@ for (const [name, host] of [
         cleanup: Effect.Effect<void, ProjectionFault>,
         unit: Effect.Effect<void> = Effect.void,
       ) => {
-        const commit = Commit.transactionWithCleanup(() => cleanup);
-        const spec = { ...common, id, commit };
+        const spec = { ...common, id, transaction: true as const, cleanup: () => cleanup };
 
         return kind === "unrouted"
           ? Projection.process({ ...spec, process: () => unit })
@@ -490,7 +484,8 @@ for (const [name, host] of [
           const declaration = Projection.process({
             ...common,
             id: `owner-${operation}`,
-            commit: Commit.transactionWithCleanup((key) =>
+            transaction: true,
+            cleanup: (key) =>
               Effect.gen(function* () {
                 const ownerRecords = yield* currentRecords;
                 const checkpoints = yield* CheckpointStore;
@@ -509,7 +504,6 @@ for (const [name, host] of [
 
                 return yield* Effect.void;
               }),
-            ),
             outputs,
             process: () => sink.at(outputParams).append([1]),
           });
@@ -557,7 +551,7 @@ layer(sqlite)((it) => {
         const projection = Projection.process({
           ...common,
           id: "owner-captured-sql",
-          commit: Commit.transaction,
+          transaction: true,
           outputs,
           process: () => sql`INSERT INTO effects VALUES (1)`.pipe(Effect.asVoid),
         }).singleton;
@@ -591,11 +585,11 @@ layer(sqlite, { buildPerTest: true })((it) => {
       const declaration = Projection.process({
         ...common,
         id: "retire-current-owner",
-        commit: Commit.transactionWithCleanup(() =>
+        transaction: true,
+        cleanup: () =>
           Effect.map(CurrentOwner, (owner) => {
             cleanupOwner = owner;
           }),
-        ),
         process: () => Effect.void,
       });
 
@@ -616,11 +610,11 @@ layer(sqlite, { buildPerTest: true })((it) => {
       const declaration = Projection.process({
         ...common,
         id: "retire-raw-sql",
-        commit: Commit.transactionWithCleanup(() =>
+        transaction: true,
+        cleanup: () =>
           Effect.sync(() => {
             called = true;
           }),
-        ),
         process: () => Effect.void,
       });
 
@@ -651,7 +645,7 @@ layer(sqlite, { buildPerTest: true })((it) => {
         ...common,
         id: "foreign-handler-write",
         outputs,
-        commit: Commit.transaction,
+        transaction: true,
         process: () =>
           local
             .at(outputParams)
@@ -682,9 +676,8 @@ layer(sqlite, { buildPerTest: true })((it) => {
           ...common,
           id: `foreign-cleanup-${operation}`,
           outputs,
-          commit: Commit.transactionWithCleanup(() =>
-            foreign.at(outputParams).append([2]).pipe(Effect.asVoid, Effect.orDie),
-          ),
+          transaction: true,
+          cleanup: () => foreign.at(outputParams).append([2]).pipe(Effect.asVoid, Effect.orDie),
           process: () => local.at(outputParams).append([1]),
         });
 
@@ -725,11 +718,11 @@ layer(sqlite, { buildPerTest: true })((it) => {
         const declaration = Projection.process({
           ...common,
           id: `foreign-checkpoint-${operation}`,
-          commit: Commit.transactionWithCleanup(() =>
+          transaction: true,
+          cleanup: () =>
             Effect.sync(() => {
               called = true;
             }),
-          ),
           process: () => Effect.void,
         });
 
@@ -768,7 +761,8 @@ layer(sqlite, { buildPerTest: true })((it) => {
               ...common,
               id: `savepoint-${operation}`,
               outputs,
-              commit: Commit.transactionWithCleanup((key) =>
+              transaction: true,
+              cleanup: (key) =>
                 sql
                   .withTransaction(
                     Effect.gen(function* () {
@@ -780,7 +774,6 @@ layer(sqlite, { buildPerTest: true })((it) => {
                     }),
                   )
                   .pipe(Effect.orDie),
-              ),
               process: () => sink.at(outputParams).append([1]),
             });
 
@@ -850,10 +843,10 @@ layer(sqlite, { buildPerTest: true })((it) => {
       let calls = 0;
 
       const base = Projection.emit({
-        commit: Commit.producer,
         id: "owner",
         inputs: { input: Input },
         outputs: { output: Sink.at(outputParams) },
+        transaction: true,
         emit: () =>
           Effect.sync(() => {
             calls += 1;
@@ -875,7 +868,7 @@ layer(sqlite, { buildPerTest: true })((it) => {
         withTransaction: owner.withTransaction,
       });
 
-      const exit = yield* Projection.run({ ...base, commit: Commit.transaction }).pipe(
+      const exit = yield* Projection.run(base).pipe(
         Effect.provideService(StorageOwner, foreign),
         Effect.exit,
       );
@@ -895,10 +888,10 @@ layer(sqlite, { buildPerTest: true })((it) => {
         yield* sink.at(outputParams).create();
 
         const base = Projection.mapAccumBatch({
-          commit: Commit.producer,
           id: "transaction-outputs",
           inputs: { input: Input },
           outputs: { output: Sink.at(outputParams) },
+          transaction: true,
           state: { schema: Schema.Finite, initial: 0 },
           mapAccumBatch: (state, batch) =>
             Effect.succeed([
@@ -907,7 +900,7 @@ layer(sqlite, { buildPerTest: true })((it) => {
             ] as const),
         }).singleton;
 
-        const projection = { ...base, commit: Commit.transaction };
+        const projection = base;
 
         const failed = yield* Projection.run(projection).pipe(rejectSettle, Effect.result);
 
@@ -969,7 +962,7 @@ baseIt.effect("SQL from the host rolls back with the checkpoint", () =>
         id: "sql-fold",
         inputs: { input: Input },
         state: { schema: Schema.Finite, initial: 10 },
-        commit: Commit.transaction,
+        transaction: true,
         fold: (previous, { item }) =>
           Effect.gen(function* () {
             const client = yield* SqlClient.SqlClient;

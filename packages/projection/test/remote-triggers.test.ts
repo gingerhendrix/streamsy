@@ -16,7 +16,7 @@ import {
 } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import { BunStorage } from "@streamsy/storage/bun";
-import { CheckpointStore, Commit, Projection } from "@streamsy/projection";
+import { CheckpointStore, Projection } from "@streamsy/projection";
 import { triggersOf } from "../src/triggers.ts";
 import { encodeKey } from "../src/unit.ts";
 import { memoryHost } from "./support/memory-host.ts";
@@ -90,7 +90,6 @@ const declaration = (id: string, seen: Array<string>, generation = 1) =>
     generation,
     params: { id: Schema.String },
     inputs: { source: Source },
-    commit: Commit.atLeastOnce,
     process: (_batch, unit) =>
       Effect.sync(() => {
         seen.push(unit.params.id);

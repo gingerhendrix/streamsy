@@ -1,5 +1,4 @@
 import { Batch, DurableState } from "@streamsy/core";
-import { Commit } from "@streamsy/projection";
 import * as FamilyFixture from "./support/families.ts";
 import { Streamsy } from "@streamsy/core";
 /* oxlint-disable effecttsgo/async-function, effecttsgo/strict-effect-provide -- These integration tests own the managed runtime and Web handler boundary. */
@@ -33,7 +32,6 @@ class transitions extends Streamsy.json<transitions>()(
 ) {}
 
 const tracker = Projection.mapAccumBatch({
-  commit: Commit.producer,
   id: "tracker",
   params,
   inputs: { numbers },
@@ -206,7 +204,6 @@ const typeChecks = () => {
   void Http.read(transitions.at({ seat: "42" }));
 
   const date = Projection.mapAccumBatch({
-    commit: Commit.producer,
     id: "date",
     inputs: {},
     outputs: {},
@@ -244,7 +241,6 @@ const typeChecks = () => {
   }) {}
 
   Projection.emit({
-    commit: Commit.producer,
     id: "wrong",
     params,
     inputs: { numbers },
@@ -253,7 +249,6 @@ const typeChecks = () => {
     emit: () => Effect.succeed({ events: [1] }),
   });
   Projection.emit({
-    commit: Commit.producer,
     id: "wrong-item",
     params,
     inputs: { numbers },
@@ -263,7 +258,6 @@ const typeChecks = () => {
   });
 
   const fixed = Projection.mapAccumBatch({
-    commit: Commit.producer,
     id: "fixed",
     inputs: { numbers: numbers.at({ seat: 42 }) },
     outputs: {

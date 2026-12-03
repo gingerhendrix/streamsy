@@ -1,6 +1,6 @@
-import { Effect, Option, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { Streamsy } from "@streamsy/core";
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 
 class Input extends Streamsy.json<Input>()("TimerTypes/Input", "timer-types", {
   schema: Schema.Finite,
@@ -18,31 +18,13 @@ const definition = {
   process: () => Effect.succeed(Projection.wakeAt(1000)),
 };
 
-Projection.process({ ...definition, commit: Commit.atLeastOnce });
+Projection.process({ ...definition });
 
-Projection.process({ ...definition, commit: Commit.transaction });
+Projection.process({ ...definition, transaction: true });
 
-Projection.process({ ...definition, outputs: {}, commit: Commit.transaction });
+Projection.process({ ...definition, outputs: {}, transaction: true });
 
-Projection.process({ ...definition, frontier: Accepted, commit: Commit.transaction });
-
-Projection.process({
-  ...definition,
-  commit: Commit.withCompensation(Commit.atLeastOnce, () => Effect.void),
-});
-
-const custom = Commit.make<void>({
-  name: "custom",
-  guarantee: "at-least-once",
-  load: () => Effect.succeed({ record: Option.none(), token: "0" }),
-  apply: (pending) => Effect.asVoid(pending.run),
-});
-
-// @ts-expect-error a custom void Commit cannot save a wake request
-Projection.process({ ...definition, commit: custom });
-
-// Existing custom void handlers still fit.
-Projection.process({ ...definition, commit: custom, process: () => Effect.void });
+Projection.process({ ...definition, frontier: Accepted, transaction: true });
 
 declare const flag: boolean;
 
@@ -54,7 +36,6 @@ declare const unknownValue: unknown;
 // 1 conditional wake in a generator
 Projection.process({
   ...definition,
-  commit: Commit.atLeastOnce,
   process: () =>
     Effect.gen(function* () {
       yield* Effect.void;
@@ -65,62 +46,37 @@ Projection.process({
     }),
 });
 
-// 2 same handler, custom void: must be rejected
-Projection.process({
-  ...definition,
-  // @ts-expect-error conditional wake under a custom void Commit
-  commit: custom,
-  process: () =>
-    Effect.gen(function* () {
-      yield* Effect.void;
+// 3 number handler on each path
+Projection.process({ ...definition, process: () => Effect.succeed(1) });
 
-      if (flag) return Projection.wakeAt(1);
-
-      return undefined;
-    }),
-});
-
-// 3 number handler under each commit
-Projection.process({ ...definition, commit: custom, process: () => Effect.succeed(1) });
-
-Projection.process({ ...definition, commit: Commit.transaction, process: () => Effect.succeed(1) });
+Projection.process({ ...definition, transaction: true, process: () => Effect.succeed(1) });
 
 Projection.process({
   ...definition,
   outputs: {},
-  commit: Commit.transaction,
+  transaction: true,
   process: () => Effect.succeed(1),
 });
 
-// 4 failure-only under custom
-Projection.process({ ...definition, commit: custom, process: () => Effect.fail("x" as const) });
+// 4 failure-only
+Projection.process({ ...definition, process: () => Effect.fail("x" as const) });
 
-// 5 any and unknown under custom void
+// 5 any and unknown
 export const anyCase = Projection.process({
   ...definition,
-  commit: custom,
   process: () => Effect.succeed(anyValue),
 });
 
 export const unknownCase = Projection.process({
   ...definition,
-  commit: custom,
   process: () => Effect.succeed(unknownValue),
-});
-
-// 7 compensation around a custom void commit, timer handler: rejected
-Projection.process({
-  ...definition,
-  // @ts-expect-error compensated custom void Commit cannot save a wake
-  commit: Commit.withCompensation(custom, () => Effect.void),
-  process: () => Effect.succeed(Projection.wakeAt(1)),
 });
 
 // 8 timer with outputs and prepare
 Projection.process({
   ...definition,
   outputs: {},
-  commit: Commit.transaction,
+  transaction: true,
   prepare: () => Effect.succeed(3),
   process: (_b, _u, context) => Effect.succeed(Projection.wakeAt(context.prepared)),
 });
@@ -128,14 +84,12 @@ Projection.process({
 // 9 number | WakeAt
 Projection.process({
   ...definition,
-  commit: Commit.atLeastOnce,
   process: () => Effect.succeed(flag ? 1 : Projection.wakeAt(1)),
 });
 
 // 10 run and attach accept a timer declaration
 const timer = Projection.process({
   ...definition,
-  commit: Commit.atLeastOnce,
   process: () => Effect.succeed(Projection.wakeAt(1)),
 });
 
@@ -143,4 +97,4 @@ export const ran = Projection.run(timer.singleton);
 
 export const attached = Projection.attach(timer);
 
-Projection.process({ ...definition, commit: Commit.atLeastOnce, process: () => Effect.succeed(1) });
+Projection.process({ ...definition, process: () => Effect.succeed(1) });

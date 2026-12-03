@@ -4,7 +4,6 @@ import {
   FoldByKey,
   FoldByKeyError,
   Projection,
-  Commit,
   type Unit,
   type ProjectionFault,
 } from "@streamsy/projection";
@@ -17,7 +16,7 @@ export const expanded = Projection.process({
   params: { workspace: Schema.String, source: Schema.String },
   inputs: { facts: Facts },
   outputs: { state: Workspace },
-  commit: Commit.transaction,
+  transaction: true,
   process: FoldByKey.process(Table, {
     output: "state",
     collection: "sum",
@@ -57,7 +56,7 @@ export const fallible = Projection.process({
   params: { workspace: Schema.String, source: Schema.String },
   inputs: { facts: Facts },
   outputs: { state: Workspace },
-  commit: Commit.transaction,
+  transaction: true,
   process: FoldByKey.process(Table, {
     output: "state",
     collection: "sum",
@@ -112,6 +111,6 @@ Projection.process({
   inputs: {},
   // @ts-expect-error the output requires workspace
   outputs: { state: Workspace },
-  commit: Commit.transaction,
+  transaction: true,
   process: () => Effect.void,
 });

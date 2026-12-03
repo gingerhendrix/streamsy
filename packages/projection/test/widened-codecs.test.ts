@@ -1,7 +1,7 @@
 import { Streamsy } from "@streamsy/core";
 import { bindDeclaration } from "@streamsy/core/internal";
 import type { StreamRoute } from "@streamsy/core/protocol";
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 import { Effect, Schema } from "effect";
 import { assert, describe, expect, expectTypeOf, test } from "vitest";
 
@@ -11,7 +11,7 @@ class config extends Streamsy.json<config>()("widened-codecs.test/config", "conf
 
 const declaration = <C extends StreamRoute.ParamCodecs>(id: string, params: C) =>
   Projection.process({
-    commit: Commit.transaction,
+    transaction: true,
     id,
     params,
     inputs: { config },

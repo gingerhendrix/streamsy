@@ -1,266 +1,13 @@
-/* oxlint-disable typescript/no-explicit-any -- The probe declares constructor signatures only. */
 /**
- * Plan 0.18 P-B probe: the `transaction: true` constructor signatures, declared beside the
- * 0.17 constructors so the existing fixtures keep compiling. The real constructors replace
- * these declarations in the next commits.
+ * The `transaction` and `cleanup` options of the constructors: inference, requirements and
+ * the type errors for each misuse. Plan 0.18 P-B, from its probe.
  */
 import { Context, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { Streamsy, type StorageOwner } from "@streamsy/core";
-import type { StreamRoute } from "@streamsy/core/protocol";
-import type { Entry, Slices } from "../../src/batch.ts";
-import type { CheckpointStore, ProjectionKey } from "../../src/checkpoint-store.ts";
-import type { Emitted, Folded } from "../../src/commit.ts";
-import type {
-  Addresses,
-  Common,
-  Declaration,
-  FrontierResult,
-  FrontierServices,
-  Inputs,
-  OutputBound,
-  OutputDeclaration,
-  OutputsWithin,
-  RunningDeclaration,
-  StatefulDeclaration,
-  AccumulatingDeclaration,
-} from "../../src/declaration.ts";
-import type { ProjectionFault } from "../../src/fault.ts";
-import type { FrontierOutput } from "../../src/frontier.ts";
-import { Projection } from "../../src/index.ts";
-import type { RoutedMap, StaticOutputMap } from "../../src/outputs.ts";
-import type { OutputsContext, ProcessContext } from "../../src/process.ts";
-import type { StateDefinition } from "../../src/state.ts";
-import type { Emits, Step } from "../../src/step.ts";
-import type { Unit } from "../../src/unit.ts";
-import type { WakeAt } from "../../src/wake-at.ts";
+import { type CheckpointStore, Projection, type ProjectionFault } from "@streamsy/projection";
 
-/** `transaction: true` needs the storage owner; the default path needs a checkpoint store. */
-type WriteRequirements<T, CR = never> = [T] extends [true] ? StorageOwner | CR : CheckpointStore;
-
-interface Transaction<T> {
-  /** Land the unit in the storage owner's transaction. */
-  readonly transaction?: T;
-}
-
-type TimerResult<A> = 0 extends 1 & A
-  ? void
-  : [Extract<A, WakeAt>] extends [never]
-    ? void
-    : void | WakeAt;
-
-declare function fold<
-  C extends StreamRoute.ParamCodecs = {},
-  I extends Inputs = Inputs,
-  A = never,
-  SI = never,
-  E = never,
-  R = never,
-  T extends true | undefined = undefined,
-  W extends FrontierOutput | undefined = undefined,
-  HE = never,
-  HR = never,
->(
-  definition: Common<C, I, W, HE, HR> &
-    Transaction<T> & {
-      readonly state: StateDefinition<A, SI, StreamRoute.Params<NoInfer<C>>>;
-      readonly fold: (
-        state: NoInfer<A>,
-        entry: Entry<Addresses<I>>,
-        unit: Unit<StreamRoute.Params<NoInfer<C>>>,
-      ) => Step<A, E, R>;
-    },
-): StatefulDeclaration<
-  C,
-  I,
-  A,
-  E,
-  R,
-  FrontierResult<Folded<A>, W>,
-  never,
-  WriteRequirements<T>,
-  FrontierServices<W>,
-  HE,
-  HR
->;
-
-declare function emit<
-  C extends StreamRoute.ParamCodecs = {},
-  I extends Inputs = Inputs,
-  const O extends StaticOutputMap = StaticOutputMap,
-  X extends Emits<O> = Emits<O>,
-  E = never,
-  R = never,
-  T extends true | undefined = undefined,
-  W extends FrontierOutput | true | undefined = undefined,
-  HE = never,
-  HR = never,
->(
-  definition: Common<C, I, W, HE, HR> &
-    Transaction<T> & {
-      readonly outputs: O & OutputsWithin<C, O>;
-      readonly emit: ((
-        entry: Entry<Addresses<I>>,
-        unit: Unit<StreamRoute.Params<NoInfer<C>>>,
-      ) => Step<X, E, R>) &
-        (Exclude<keyof X, keyof O> extends never
-          ? unknown
-          : { readonly undeclaredOutput: Exclude<keyof X, keyof O> });
-    },
-): OutputDeclaration<
-  C,
-  I,
-  O,
-  E,
-  R,
-  Emitted<O>,
-  never,
-  WriteRequirements<T>,
-  never,
-  FrontierServices<W>,
-  HE,
-  HR
->;
-
-declare function mapAccumBatch<
-  C extends StreamRoute.ParamCodecs = {},
-  I extends Inputs = Inputs,
-  const O extends StaticOutputMap = StaticOutputMap,
-  A = never,
-  SI = never,
-  X extends Emits<O> = Emits<O>,
-  E = never,
-  R = never,
-  T extends true | undefined = undefined,
-  W extends FrontierOutput | true | undefined = undefined,
-  HE = never,
-  HR = never,
->(
-  definition: Common<C, I, W, HE, HR> &
-    Transaction<T> & {
-      readonly outputs: O & OutputsWithin<C, O>;
-      readonly state: StateDefinition<A, SI, StreamRoute.Params<NoInfer<C>>>;
-      readonly mapAccumBatch: ((
-        state: NoInfer<A>,
-        batch: Slices<Addresses<I>>,
-        unit: Unit<StreamRoute.Params<NoInfer<C>>>,
-      ) => Step<readonly [A, X], E, R>) &
-        (Exclude<keyof X, keyof O> extends never
-          ? unknown
-          : { readonly undeclaredOutput: Exclude<keyof X, keyof O> });
-    },
-): AccumulatingDeclaration<
-  C,
-  I,
-  O,
-  A,
-  E,
-  R,
-  never,
-  WriteRequirements<T>,
-  FrontierServices<W>,
-  HE,
-  HR
->;
-
-/** The no-transaction overload: at least once, no prepare, outputs or cleanup. */
-declare function process<
-  C extends StreamRoute.ParamCodecs = {},
-  I extends Inputs = Inputs,
-  E = never,
-  R = never,
-  W extends FrontierOutput | undefined = undefined,
-  HE = never,
-  HR = never,
-  A = void,
->(
-  definition: Common<C, I, W, HE, HR> & {
-    readonly transaction?: undefined;
-    readonly outputs?: never;
-    readonly prepare?: never;
-    readonly cleanup?: never;
-    readonly process: (
-      batch: Slices<Addresses<I>>,
-      unit: Unit<StreamRoute.Params<NoInfer<C>>>,
-      context: ProcessContext,
-    ) => Effect.Effect<A, E, R>;
-  },
-): RunningDeclaration<
-  C,
-  I,
-  E,
-  R,
-  FrontierResult<TimerResult<A>, W>,
-  never,
-  CheckpointStore,
-  never,
-  FrontierServices<W>,
-  HE,
-  HR
->;
-/** The transaction overload: prepare, outputs and cleanup are allowed. */
-declare function process<
-  C extends StreamRoute.ParamCodecs = {},
-  I extends Inputs = Inputs,
-  const O extends RoutedMap = {},
-  E = never,
-  R = never,
-  Prepared = void,
-  PE = never,
-  PR = never,
-  CR = never,
-  W extends FrontierOutput | undefined = undefined,
-  HE = never,
-  HR = never,
-  A = void,
->(
-  definition: Common<C, I, W, HE, HR> & {
-    readonly transaction: true;
-    readonly outputs?: O & OutputsWithin<C, O>;
-    readonly prepare?: (
-      batch: Slices<Addresses<I>>,
-      unit: Unit<StreamRoute.Params<NoInfer<C>>>,
-      context: OutputsContext<O>,
-    ) => Effect.Effect<Prepared, PE, PR>;
-    readonly cleanup?: (key: ProjectionKey) => Effect.Effect<void, ProjectionFault, CR>;
-    readonly process: (
-      batch: Slices<Addresses<I>>,
-      unit: Unit<StreamRoute.Params<NoInfer<C>>>,
-      context: ProcessContext<Prepared> & OutputsContext<O>,
-    ) => Effect.Effect<A, E, R>;
-  },
-): [keyof O] extends [never]
-  ? RunningDeclaration<
-      C,
-      I,
-      E | PE,
-      R,
-      FrontierResult<TimerResult<A>, W>,
-      never,
-      StorageOwner | CR | PR,
-      never,
-      FrontierServices<W>,
-      HE,
-      HR
-    >
-  : Declaration<
-      C,
-      OutputBound<
-        I,
-        O,
-        E | PE,
-        R,
-        FrontierResult<TimerResult<A>, W>,
-        never,
-        StorageOwner | CR | PR,
-        never,
-        FrontierServices<W>
-      >,
-      HE,
-      HR
-    >;
-
-// ---------------------------------------------------------------------------------------------
+const { fold, emit, mapAccumBatch, process } = Projection;
 
 class Input extends Streamsy.json<Input>()("probe/Input", "probe/input/:id", {
   params: { id: Schema.String },
@@ -487,9 +234,46 @@ emit({
 fold({
   id: "probe/fold-cleanup",
   inputs: { input: Input.at({ id: "a" }) },
-  transaction: true,
   state: { schema: Schema.Finite, initial: 0 },
   fold: (sum) => sum,
-  // @ts-expect-error cleanup exists only on process
+  // @ts-expect-error cleanup requires transaction: true
   cleanup: () => Effect.void,
 });
+
+emit({
+  id: "probe/emit-cleanup",
+  params,
+  inputs: { input: Input },
+  outputs: { result: Result },
+  emit: () => ({}),
+  // @ts-expect-error cleanup requires transaction: true
+  cleanup: () => Effect.void,
+});
+
+const cleanedEmit = emit({
+  id: "probe/emit-cleanup-tx",
+  params,
+  inputs: { input: Input },
+  outputs: { result: Result },
+  transaction: true,
+  cleanup: () => Effect.asVoid(Audit),
+  emit: ({ item }) => ({ result: [item] }),
+});
+
+const cleanedFold = fold({
+  id: "probe/fold-cleanup-tx",
+  inputs: { input: Input.at({ id: "a" }) },
+  transaction: true,
+  cleanup: () => Effect.asVoid(Audit),
+  state: { schema: Schema.Finite, initial: 0 },
+  fold: (sum) => sum,
+});
+
+const cleanedEmitRun = Projection.run(cleanedEmit.at({ id: "a" }));
+
+const cleanedFoldRun = Projection.run(cleanedFold.singleton);
+
+export type CleanupChecks = [
+  Assert<Same<Effect.Services<typeof cleanedEmitRun>, Input | Result | Audit | StorageOwner>>,
+  Assert<Same<Effect.Services<typeof cleanedFoldRun>, Input | Audit | StorageOwner>>,
+];

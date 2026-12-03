@@ -12,13 +12,7 @@ import {
   Schema,
   Scope,
 } from "effect";
-import {
-  Commit,
-  InvalidBinding,
-  NotAttached,
-  Projection,
-  ProjectionWakeup,
-} from "@streamsy/projection";
+import { InvalidBinding, NotAttached, Projection, ProjectionWakeup } from "@streamsy/projection";
 import { Source, NumericSource, host, projection, only } from "./support/registry.ts";
 import { eventually } from "./support/eventually.ts";
 import { currentMarks } from "./support/owner-parts.ts";
@@ -62,7 +56,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         id: "decoded-params",
         params: { id: Schema.FiniteFromString },
         inputs: { source: NumericSource },
-        commit: Commit.atLeastOnce,
         process: (_batch, unit) =>
           Effect.sync(() => {
             seen.push(unit.params.id);
@@ -86,7 +79,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
             id: "invalid-params",
             params: { id: Schema.FiniteFromString },
             inputs: { source: NumericSource },
-            commit: Commit.atLeastOnce,
             process: () => Effect.void,
           });
 
@@ -126,7 +118,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         generation: 99,
         params: { id: Schema.String },
         inputs: { source: Source },
-        commit: Commit.atLeastOnce,
         process: () => Effect.void,
       });
 
@@ -257,7 +248,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
           id: "retry-memory",
           params: { id: Schema.String },
           inputs: { source: Source },
-          commit: Commit.atLeastOnce,
           process: (_batch, unit) =>
             Effect.suspend(() => {
               seen.push(unit.params.id);
@@ -311,7 +301,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
           id: "retry-one",
           params: { id: Schema.String },
           inputs: { source: Source },
-          commit: Commit.atLeastOnce,
           process: () => Effect.suspend(() => (broken ? Effect.fail("offline") : Effect.void)),
         });
 

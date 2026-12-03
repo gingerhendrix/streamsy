@@ -2,15 +2,15 @@ import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Context, Deferred, Effect, Fiber, Layer, Option, Ref, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { StreamBusy, ZERO_OFFSET, StorageFault, type StorageOwner } from "@streamsy/core";
+import { StreamBusy, ZERO_OFFSET, StorageFault } from "@streamsy/core";
 import {
   CheckpointRecord,
   CheckpointStore,
-  Commit,
   Projection,
   ProjectionFault,
   ProjectionWakeup,
   StateTable,
+  type ProjectionKey,
 } from "@streamsy/projection";
 import { recordKey } from "@streamsy/projection/checkpoint";
 import { Counter } from "../src/unit.ts";
@@ -62,7 +62,7 @@ layer(host)((it) => {
   it.effect("producer retirement overwrites an undecodable checkpoint and removes its output", () =>
     Effect.gen(function* () {
       const { params, rev, numberId } = binding("producer-undecodable");
-      const spec = numbers(Commit.producer, 1);
+      const spec = numbers(undefined, 1);
       const bound = spec.at(params);
       const store = yield* CheckpointStore;
       const records = yield* currentRecords;
@@ -85,7 +85,7 @@ layer(host)((it) => {
     }),
   );
 
-  it.effect("transactionWithCleanup rolls back forget and callback SQL on failure", () =>
+  it.effect("a transaction cleanup rolls back forget and callback SQL on failure", () =>
     Effect.gen(function* () {
       const { params } = binding("forget-with-cleanup");
       const store = yield* CheckpointStore;
@@ -101,17 +101,16 @@ layer(host)((it) => {
         }),
       });
 
-      const commit = Commit.transactionWithCleanup((key) =>
+      const cleanup = (key: ProjectionKey) =>
         Effect.gen(function* () {
           expect((yield* store.load(key)).token).toBe("0");
           const client = yield* SqlClient.SqlClient;
           yield* client`INSERT INTO forget_cleanup (id) VALUES (${key.id})`.pipe(Effect.orDie);
 
           return yield* failure;
-        }),
-      );
+        });
 
-      const bound = numbers(commit, 1).at(params);
+      const bound = numbers(true, 1, false, cleanup).at(params);
       yield* seed(params);
       yield* Projection.run(bound);
       const checkpoint = yield* store.load(bound);
@@ -123,7 +122,7 @@ layer(host)((it) => {
     }),
   );
 
-  it.effect("transactionWithCleanup rolls back retirement and can retry after failure", () =>
+  it.effect("a transaction cleanup rolls back retirement and can retry after failure", () =>
     Effect.gen(function* () {
       const { params, rev, epoch, numberId, acceptedId } = binding("retire-with-cleanup");
       const store = yield* CheckpointStore;
@@ -142,7 +141,7 @@ layer(host)((it) => {
         }),
       });
 
-      const commit = Commit.transactionWithCleanup((key) =>
+      const cleanup = (key: ProjectionKey) =>
         Effect.gen(function* () {
           expect(yield* store.load(key).pipe(Effect.flip, Effect.orDie)).toMatchObject(retired);
           expect(yield* target.at(rev).head().pipe(Effect.flip, Effect.orDie)).toMatchObject(
@@ -156,10 +155,9 @@ layer(host)((it) => {
           if (yield* Ref.get(failCleanup)) return yield* failure;
 
           return yield* Effect.void;
-        }),
-      );
+        });
 
-      const spec = numbers(commit, 1);
+      const spec = numbers(true, 1, false, cleanup);
       const bound = spec.at(params);
       yield* seed(params);
       yield* Projection.run(bound);
@@ -196,22 +194,18 @@ layer(host)((it) => {
     }),
   );
 
-  // Widen both commits to the services of either.
-  const commits: ReadonlyArray<
-    typeof Commit.producer extends Commit.Commit<infer A, never, infer Q>
-      ? Commit.Commit<A, never, Q | StorageOwner>
-      : never
-  > = [Commit.transaction, Commit.producer];
+  // `true` lands in the storage owner's transaction, `undefined` pins producer positions.
+  for (const transaction of [true, undefined] as const) {
+    const name = transaction ? "transaction" : "producer";
 
-  for (const commit of commits) {
     it.effect(
-      `${commit.name}: retire isolates generations, fences load and CAS, and survives forget`,
+      `${name}: retire isolates generations, fences load and CAS, and survives forget`,
       () =>
         Effect.gen(function* () {
-          const { params, rev, epoch, numberId, acceptedId } = binding(`isolation-${commit.name}`);
+          const { params, rev, epoch, numberId, acceptedId } = binding(`isolation-${name}`);
           yield* seed(params);
-          const old = numbers(commit, 1).at(params);
-          const serving = numbers(commit, 2);
+          const old = numbers(transaction, 1).at(params);
+          const serving = numbers(transaction, 2);
           const current = serving.at(params);
           const store = yield* CheckpointStore;
           const records = yield* currentRecords;
@@ -274,55 +268,53 @@ layer(host)((it) => {
     );
 
     for (const firstUnit of [false, true]) {
-      it.effect(
-        `${commit.name}: retire fences a loaded ${firstUnit ? "first" : "later"} unit`,
-        () =>
-          Effect.gen(function* () {
-            const { params, rev, epoch } = binding(`loaded-${commit.name}-${firstUnit}`);
-            yield* seed(params);
-            const spec = numbers(commit, 1);
-            const bound = spec.at(params);
-            const input = yield* Facts;
-            const target = yield* Numbers;
-            const accepted = yield* Accepted;
-            const loaded = yield* Deferred.make<void>();
-            const resume = yield* Deferred.make<void>();
+      it.effect(`${name}: retire fences a loaded ${firstUnit ? "first" : "later"} unit`, () =>
+        Effect.gen(function* () {
+          const { params, rev, epoch } = binding(`loaded-${name}-${firstUnit}`);
+          yield* seed(params);
+          const spec = numbers(transaction, 1);
+          const bound = spec.at(params);
+          const input = yield* Facts;
+          const target = yield* Numbers;
+          const accepted = yield* Accepted;
+          const loaded = yield* Deferred.make<void>();
+          const resume = yield* Deferred.make<void>();
 
-            if (!firstUnit) {
-              yield* Projection.run(bound);
-              yield* input.at(params).append([{ id: "b", n: 3 }]);
-            }
+          if (!firstUnit) {
+            yield* Projection.run(bound);
+            yield* input.at(params).append([{ id: "b", n: 3 }]);
+          }
 
-            const run = yield* Projection.run(bound).pipe(
-              Effect.provideService(Facts, {
-                ...input,
-                wire: {
-                  ...input.wire,
-                  read: (id, options) =>
-                    Deferred.succeed(loaded, undefined).pipe(
-                      Effect.andThen(Deferred.await(resume)),
-                      Effect.andThen(input.wire.read(id, options)),
-                    ),
-                },
-              }),
-              Effect.forkChild,
-            );
+          const run = yield* Projection.run(bound).pipe(
+            Effect.provideService(Facts, {
+              ...input,
+              wire: {
+                ...input.wire,
+                read: (id, options) =>
+                  Deferred.succeed(loaded, undefined).pipe(
+                    Effect.andThen(Deferred.await(resume)),
+                    Effect.andThen(input.wire.read(id, options)),
+                  ),
+              },
+            }),
+            Effect.forkChild,
+          );
 
-            yield* Deferred.await(loaded);
-            yield* Projection.retire(spec, params, { generation: 1 });
-            yield* Deferred.succeed(resume, undefined);
-            expect(yield* Fiber.join(run).pipe(Effect.flip)).toMatchObject(retired);
-            expect(yield* target.at(rev).head().pipe(Effect.flip)).toMatchObject(missing);
-            expect(yield* accepted.at(epoch).head().pipe(Effect.flip)).toMatchObject(missing);
-          }),
+          yield* Deferred.await(loaded);
+          yield* Projection.retire(spec, params, { generation: 1 });
+          yield* Deferred.succeed(resume, undefined);
+          expect(yield* Fiber.join(run).pipe(Effect.flip)).toMatchObject(retired);
+          expect(yield* target.at(rev).head().pipe(Effect.flip)).toMatchObject(missing);
+          expect(yield* accepted.at(epoch).head().pipe(Effect.flip)).toMatchObject(missing);
+        }),
       );
     }
 
-    it.effect(`${commit.name}: cleanup failure can be retried`, () =>
+    it.effect(`${name}: cleanup failure can be retried`, () =>
       Effect.gen(function* () {
-        const { params, rev, epoch } = binding(`cleanup-${commit.name}`);
+        const { params, rev, epoch } = binding(`cleanup-${name}`);
         yield* seed(params);
-        const spec = numbers(commit, 1);
+        const spec = numbers(transaction, 1);
         const bound = spec.at(params);
         const target = yield* Numbers;
         const accepted = yield* Accepted;
@@ -344,7 +336,7 @@ layer(host)((it) => {
         ).toMatchObject({ phase: "checkpoint", reason: { _tag: "StreamBusy" }, isRetryable: true });
         expect((yield* accepted.at(epoch).collect()).items).toHaveLength(1);
 
-        if (commit === Commit.transaction) {
+        if (transaction === true) {
           expect(yield* store.load(bound)).toEqual(original);
           expect((yield* target.at(rev).collect()).items).toEqual([2]);
         } else {
@@ -353,10 +345,10 @@ layer(host)((it) => {
         }
 
         const result = yield* Projection.retire(spec, params, { generation: 1 });
-        expect(result.record).toBe(commit === Commit.transaction ? "retired" : "already-retired");
+        expect(result.record).toBe(transaction === true ? "retired" : "already-retired");
         expect(result.streams).toMatchObject([
           { output: "@streamsy/accepted", result: "removed" },
-          { output: "numbers", result: commit === Commit.transaction ? "removed" : "absent" },
+          { output: "numbers", result: transaction === true ? "removed" : "absent" },
         ]);
       }),
     );
@@ -367,7 +359,7 @@ layer(host)((it) => {
       Effect.gen(function* () {
         const { params } = binding(`pinned-${streams}`);
         yield* seed(params);
-        const spec = numbers(Commit.producer, 1);
+        const spec = numbers(undefined, 1);
         const bound = spec.at(params);
         const store = yield* CheckpointStore;
         const pinned = yield* Deferred.make<void>();
@@ -411,7 +403,7 @@ layer(host)((it) => {
       Effect.gen(function* () {
         const { params, rev, numberId } = binding("late-create");
         yield* seed(params);
-        const spec = numbers(Commit.producer, 1);
+        const spec = numbers(undefined, 1);
         const bound = spec.at(params);
         const target = yield* Numbers;
         const creating = yield* Deferred.make<void>();
@@ -463,7 +455,7 @@ layer(host)((it) => {
             plain: Numbers.at({ workspace: "plain", rev: 1 }),
           },
           frontier: Projection.perGeneration(Accepted, "epoch", { shared: true }),
-          commit: Commit.transaction,
+          transaction: true,
           emit: ({ item }) => ({ numbers: [item.n] }),
         });
 
@@ -504,7 +496,7 @@ layer(host)((it) => {
     Effect.gen(function* () {
       const { params, rev, numberId } = binding("soft-delete");
       yield* seed(params);
-      const spec = numbers(Commit.transaction, 1);
+      const spec = numbers(true, 1);
       const target = yield* Numbers;
       yield* Projection.run(spec.at(params));
       yield* target.wire.fork(Numbers.at({ ...params, rev: 3 }).id, numberId);
@@ -528,8 +520,8 @@ layer(host)((it) => {
     () =>
       Effect.gen(function* () {
         const { params, rev, epoch } = binding("foreign-owner");
-        const transaction = numbers(Commit.transaction, 1);
-        const producer = numbers(Commit.producer, 1);
+        const transaction = numbers(true, 1);
+        const producer = numbers(undefined, 1);
         const bound = transaction.at(params);
         const local = yield* Numbers;
         const store = yield* CheckpointStore;
@@ -577,7 +569,7 @@ layer(host)((it) => {
     () =>
       Effect.gen(function* () {
         const { params, rev } = binding("explicit-create");
-        const spec = numbers(Commit.producer, 1);
+        const spec = numbers(undefined, 1);
         const bound = spec.at(params);
         const target = yield* Numbers;
         const store = yield* CheckpointStore;
@@ -614,19 +606,6 @@ layer(host)((it) => {
         const sideEffect = Projection.process({
           ...declaration,
           id: "retire-side-effect",
-          commit: Commit.atLeastOnce,
-          process: () => Effect.void,
-        });
-
-        const custom = Projection.process({
-          ...declaration,
-          id: "retire-custom",
-          commit: Commit.make({
-            name: "custom",
-            guarantee: "at-least-once",
-            load: Commit.atLeastOnce.load,
-            apply: Commit.atLeastOnce.apply,
-          }),
           process: () => Effect.void,
         });
 
@@ -636,9 +615,6 @@ layer(host)((it) => {
           remove: store.remove,
         };
 
-        expect(
-          yield* Projection.retire(custom, params, { generation: 1 }).pipe(Effect.flip),
-        ).toMatchObject(unsupported);
         expect(
           yield* Projection.retire(fold, params, { generation: 1 }).pipe(
             Effect.provideService(CheckpointStore, oldStore),
@@ -713,7 +689,6 @@ layer(CheckpointStore.layerMemory)((it) => {
       const spec = Projection.process({
         id: "memory-retire",
         inputs: {},
-        commit: Commit.atLeastOnce,
         process: () => Effect.void,
       });
 
@@ -736,7 +711,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
     Effect.gen(function* () {
       const { params, rev } = binding("registry");
       yield* seed(params);
-      const spec = numbers(Commit.transaction, 1);
+      const spec = numbers(true, 1);
       yield* Projection.retire(spec, params, { generation: 1 });
       const wakeup = yield* ProjectionWakeup.attach(spec);
       const registry = yield* Projection.Registry;

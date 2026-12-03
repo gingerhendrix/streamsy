@@ -1,7 +1,7 @@
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Array, Deferred, Effect, Exit, Layer, Order, Schema, Scope } from "effect";
-import { Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
+import { Projection, ProjectionWakeup } from "@streamsy/projection";
 import { TestClock } from "effect/testing";
 import { Source, host, only, projection } from "./support/registry.ts";
 import { eventually } from "./support/eventually.ts";
@@ -50,7 +50,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         id: "parallel-scope",
         params: { id: Schema.String },
         inputs: { source: Source },
-        commit: Commit.atLeastOnce,
         process: (_batch, unit) =>
           Effect.gen(function* () {
             seen.add(unit.params.id);
@@ -129,7 +128,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         id: "parallel-failure",
         params: { id: Schema.String },
         inputs: { source: Source },
-        commit: Commit.atLeastOnce,
         process: (_batch, unit) =>
           Effect.gen(function* () {
             const attempt = (attempts.get(unit.params.id) ?? 0) + 1;

@@ -7,7 +7,6 @@ import { Protocol, StreamsWriter } from "@streamsy/core/protocol";
 import { BunStorage } from "@streamsy/storage/bun";
 import {
   CheckpointStore,
-  Commit,
   Projection,
   ProjectionFault,
   ProjectionWakeup,
@@ -101,7 +100,6 @@ for (const [storageName, local] of [
                 id: `binding-stop-${alarm}-${durable}`,
                 params: { id: Schema.String },
                 inputs: { files: Files },
-                commit: Commit.atLeastOnce,
                 process: (_batch, unit) =>
                   Effect.suspend(() => {
                     runs.push(unit.params.id);
@@ -196,7 +194,6 @@ for (const [storageName, local] of [
                 id: `trigger-stop-${alarm}-${durable}`,
                 params: { id: Schema.String },
                 inputs: { files: Files },
-                commit: Commit.atLeastOnce,
                 process: (_batch, unit) =>
                   Effect.sync(() => {
                     runs.push(unit.params.id);
@@ -307,7 +304,6 @@ for (const [storageName, local] of [
                 id: `runner-${alarm}-${stage}`,
                 params: { id: Schema.String },
                 inputs: { files: Files },
-                commit: Commit.atLeastOnce,
                 process: () => Effect.void,
               });
 
@@ -384,7 +380,6 @@ for (const [storageName, local] of [
               id: `restart-stop-${alarm}`,
               params: { id: Schema.String },
               inputs: { files: Files },
-              commit: Commit.atLeastOnce,
               process: () =>
                 Effect.suspend(() => {
                   runs += 1;

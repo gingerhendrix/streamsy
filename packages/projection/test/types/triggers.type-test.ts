@@ -1,6 +1,6 @@
 import { Effect, type Layer, Schema } from "effect";
 import { type StorageOwner, Streamsy } from "@streamsy/core";
-import { type CheckpointStore, Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
+import { type CheckpointStore, Projection, ProjectionWakeup } from "@streamsy/projection";
 
 class Source extends Streamsy.json<Source>()("TriggerTypes/Source", "trigger-types/:id", {
   params: { id: Schema.String },
@@ -15,7 +15,6 @@ const declaration = Projection.process({
   id: "trigger-types",
   params: { id: Schema.String },
   inputs: { source: Source },
-  commit: Commit.atLeastOnce,
   process: () => Effect.void,
 });
 

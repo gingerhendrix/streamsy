@@ -7,7 +7,6 @@ import { SqlClient } from "effect/sql";
 import { Streamsy } from "@streamsy/core";
 import { Protocol, Streams } from "@streamsy/core/protocol";
 import {
-  Commit,
   Projection,
   ProjectionFault,
   ProjectionWakeup,
@@ -39,8 +38,8 @@ const seed = Effect.gen(function* () {
 });
 
 /** Both hosts share a runner; the alarm adapter calls it only when the host ticks. */
-const launch = <I extends InputMap, E, R, Q, A, P, OR>(
-  declaration: Attachable<Executable<I, E, R, Q, A, P, unknown, OR>>,
+const launch = <I extends InputMap, E, R, Q, A, OR>(
+  declaration: Attachable<Executable<I, E, R, Q, A, unknown, OR>>,
   alarm: boolean,
   durable = true,
 ) =>
@@ -93,7 +92,6 @@ for (const [storage, local] of [
 
           const timer = Projection.process({
             ...definition,
-            commit: Commit.atLeastOnce,
             process: (batch, unit) =>
               Effect.sync(() => {
                 if (Option.isSome(unit.due)) due.push(unit.due.value);
@@ -144,7 +142,6 @@ for (const [storage, local] of [
 
             const timer = Projection.process({
               ...definition,
-              commit: Commit.atLeastOnce,
               process: (batch, unit) =>
                 Effect.gen(function* () {
                   seen.push([...batch.input.items]);
@@ -179,7 +176,6 @@ for (const [storage, local] of [
 
           const timer = Projection.process({
             ...definition,
-            commit: Commit.atLeastOnce,
             process: (_batch, unit) =>
               Effect.gen(function* () {
                 if (Option.isSome(unit.due)) {
@@ -220,7 +216,6 @@ for (const [storage, local] of [
 
             const timer = Projection.process({
               ...definition,
-              commit: Commit.atLeastOnce,
               process: (_batch, unit) =>
                 Effect.sync(() => {
                   runs += 1;
@@ -253,7 +248,6 @@ for (const [storage, local] of [
 
               const timer = Projection.process({
                 ...definition,
-                commit: Commit.atLeastOnce,
                 process: (_batch, unit) =>
                   Effect.gen(function* () {
                     if (broken)
@@ -310,7 +304,6 @@ for (const [storage, local] of [
 
             const timer = Projection.process({
               ...definition,
-              commit: Commit.atLeastOnce,
               process: (_batch, unit) =>
                 Effect.sync(() => {
                   if (Option.isSome(unit.due)) {
@@ -372,7 +365,7 @@ layer(sqlHost)((it) => {
 
             const timer = Projection.process({
               ...definition,
-              commit: Commit.transaction,
+              transaction: true,
               outputs: { fired: Fired },
               process: (batch, unit, { outputs }) =>
                 Effect.gen(function* () {
@@ -503,7 +496,6 @@ layer(waitHost)((it) => {
 
       const timer = Projection.process({
         ...definition,
-        commit: Commit.atLeastOnce,
         process: (_batch, unit) =>
           Effect.sync(() => {
             if (Option.isSome(unit.due)) {

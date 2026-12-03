@@ -1,5 +1,4 @@
 import { layer } from "@effect/vitest";
-import { Commit } from "@streamsy/projection";
 import * as FamilyFixture from "./support/families.ts";
 import { expect } from "vitest";
 import { Array, Effect, Option, Record, Schema } from "effect";
@@ -32,7 +31,6 @@ const recorder = (inputs: Inputs, id = "multi") => {
   const seen: globalThis.Array<{ readonly entry: Entry<Inputs>; readonly unit: Unit }> = [];
 
   const projection = Projection.process({
-    commit: Commit.atLeastOnce,
     id,
     inputs,
     process: Projection.each<Inputs, never, never>((entry, unit) =>
@@ -95,7 +93,6 @@ layer(FamilyFixture.withFamilies(memoryHost({ readLimit: 1000 })))((it) => {
       > = [];
 
       const projection = Projection.process({
-        commit: Commit.atLeastOnce,
         id: "closing",
         inputs: { a, b },
         process: (batch) =>
@@ -161,7 +158,6 @@ layer(FamilyFixture.withFamilies(memoryHost({ readLimit: 1000 })))((it) => {
       let overlapped = false;
 
       const projection = Projection.process({
-        commit: Commit.atLeastOnce,
         id: "sequenced",
         inputs: { b, a },
         process: (batch, unit) =>

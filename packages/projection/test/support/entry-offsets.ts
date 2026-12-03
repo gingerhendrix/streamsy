@@ -1,6 +1,6 @@
 import { Array, Context, Effect, Layer, Schema } from "effect";
 import { Protocol, Streams, StreamsReader } from "@streamsy/core/protocol";
-import { Commit, Projection, type Entry, type Slice } from "@streamsy/projection";
+import { Projection, type Entry, type Slice } from "@streamsy/projection";
 import { json, provideReader } from "./families.ts";
 import { currentStorage } from "./owner-parts.ts";
 
@@ -25,7 +25,6 @@ export const entryOffsets = Effect.gen(function* () {
   const projection = Projection.process({
     id: "entry-offsets",
     inputs: { input, idle },
-    commit: Commit.atLeastOnce,
     process: (batch, unit) =>
       Effect.gen(function* () {
         slices.push(batch.input);

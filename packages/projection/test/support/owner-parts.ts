@@ -69,7 +69,7 @@ const CHECKPOINT_PREFIX = '["streamsy.projection.v1"';
 
 /**
  * Run with every checkpoint write failing: through a `CheckpointStore` in context, for the
- * commits that read it, and through the owner's records, for `Commit.transaction`. A
+ * commits that read it, and through the owner's records, for `transaction: true`. A
  * `conflict` failure is a `TokenConflict`; a `storage` failure is a retryable `StorageFault`.
  * `remove` fails each checkpoint removal with a retryable `StorageFault` instead.
  */

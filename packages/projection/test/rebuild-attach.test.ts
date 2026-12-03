@@ -1,15 +1,9 @@
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
-import { Context, Deferred, Effect, Exit, Layer, Option, Ref, Schema, Scope } from "effect";
-import {
-  MemoryStorage,
-  StorageFault,
-  type StorageOwner,
-  Streamsy,
-  ZERO_OFFSET,
-} from "@streamsy/core";
-import { CheckpointStore, Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
-import { CheckpointRecord, recordKey, type Loaded } from "@streamsy/projection/checkpoint";
+import { Context, Deferred, Effect, Exit, Layer, Option, Schema, Scope } from "effect";
+import { MemoryStorage, StorageFault, Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import { CheckpointStore, Projection, ProjectionWakeup } from "@streamsy/projection";
+import { CheckpointRecord, recordKey } from "@streamsy/projection/checkpoint";
 import { canonicalParams, encodeKey } from "../src/unit.ts";
 import { AlarmSlot } from "../../cloudflare/src/alarm.ts";
 import { makeWakeups } from "../../cloudflare/src/object-runtime.ts";
@@ -29,20 +23,15 @@ import { OWNER_RECORDS_LIST_UNSUPPORTED } from "@streamsy/core/internal";
 
 const host = withFamilies(layerSqlite(1), Facts, Numbers, Accepted);
 
-const numbers = (
-  id: string,
-  generation: number,
-  commit: typeof Commit.producer extends Commit.Commit<infer A, never, infer Q>
-    ? Commit.Commit<A, never, Q | StorageOwner>
-    : never = Commit.transaction,
-) =>
+/** `true` lands in the storage owner's transaction, `undefined` pins producer positions. */
+const numbers = <T extends true | undefined>(id: string, generation: number, transaction: T) =>
   Projection.emit({
     ...declaration,
     id,
     generation,
     outputs: { numbers: output },
     frontier: accepted,
-    commit,
+    transaction,
     emit: ({ item }) => ({ numbers: [item.n] }),
   });
 
@@ -66,7 +55,7 @@ layer(host)((it) => {
     "replays two inactive bindings under the same id and returns before the handler finishes",
     () =>
       Effect.gen(function* () {
-        const old = numbers("in-place", 1, Commit.producer);
+        const old = numbers("in-place", 1, undefined);
         const workspaces = ["west", "east"];
 
         for (const workspace of workspaces) {
@@ -83,7 +72,6 @@ layer(host)((it) => {
           generation: 2,
           outputs: { numbers: output },
           frontier: accepted,
-          commit: Commit.producer,
           emit: ({ item }) =>
             Deferred.succeed(entered, undefined).pipe(
               Effect.andThen(Deferred.await(release)),
@@ -117,7 +105,7 @@ layer(host)((it) => {
     "uses an explicit old-id list and provisions wrapped outputs for an open empty input",
     () =>
       Effect.gen(function* () {
-        const old = numbers("old-numbers", 1);
+        const old = numbers("old-numbers", 1, true);
         const historical = { workspace: "historical" };
         const empty = { workspace: "empty" };
         yield* seed(historical.workspace);
@@ -130,7 +118,7 @@ layer(host)((it) => {
           generation: 2,
           outputs: { numbers: output, untouched: Numbers.at({ workspace: "unwrapped", rev: 2 }) },
           frontier: accepted,
-          commit: Commit.transaction,
+          transaction: true,
           emit: ({ item }) => ({ numbers: [item.n * 2] }),
         });
 
@@ -147,14 +135,16 @@ layer(host)((it) => {
         expect(
           yield* target.at({ workspace: "unwrapped", rev: 2 }).head().pipe(Effect.flip),
         ).toMatchObject({ _tag: "StreamNotFound" });
-        expect((yield* next.at(empty).commit.load(next.at(empty))).record).toEqual(Option.none());
+        expect((yield* CheckpointStore.use((store) => store.load(next.at(empty)))).record).toEqual(
+          Option.none(),
+        );
       }),
   );
 
   it.effect("resumes startup work from a committed unit after the runner restarts", () =>
     Effect.gen(function* () {
       const params = { workspace: "restart" };
-      const old = numbers("restart", 1, Commit.producer);
+      const old = numbers("restart", 1, undefined);
       yield* seed(params.workspace);
       yield* Projection.run(old.at(params));
       const second = yield* Deferred.make<void>();
@@ -165,7 +155,6 @@ layer(host)((it) => {
         generation: 2,
         outputs: { numbers: output },
         frontier: accepted,
-        commit: Commit.producer,
         emit: ({ item }) =>
           item.id === "b"
             ? Deferred.succeed(second, undefined).pipe(Effect.andThen(Effect.never))
@@ -181,7 +170,7 @@ layer(host)((it) => {
       expect(yield* items(params.workspace, 2)).toEqual([3]);
       yield* Scope.close(scope, Exit.void);
 
-      const next = numbers(old.id, 2, Commit.producer);
+      const next = numbers(old.id, 2, undefined);
       yield* Layer.build(Projection.attach(next, { durable: true }));
       expect(yield* eventually(items(params.workspace, 2), (rows) => rows.length === 2)).toEqual([
         3, 5,
@@ -191,8 +180,8 @@ layer(host)((it) => {
 
   it.effect("keeps retired and ended bindings fenced even if an older generation lists them", () =>
     Effect.gen(function* () {
-      const old = numbers("fences", 1);
-      const next = numbers(old.id, 2);
+      const old = numbers("fences", 1, true);
+      const next = numbers(old.id, 2, true);
       const retired = { workspace: "retired" };
       const ended = { workspace: "ended" };
       const live = { workspace: "live" };
@@ -245,7 +234,7 @@ layer(host)((it) => {
     Effect.gen(function* () {
       const params = { workspace: "legacy-slot" };
       yield* seed(params.workspace);
-      const next = numbers("legacy-slot", 2);
+      const next = numbers("legacy-slot", 2, true);
       const { params: encoded } = next.at(params);
       const source = Facts.at(params);
       const head = yield* (yield* Facts).at(params).head();
@@ -291,7 +280,7 @@ layer(host)((it) => {
     () =>
       Effect.gen(function* () {
         const params = { workspace: "occupied-at-startup" };
-        const next = numbers("occupied-at-startup", 1);
+        const next = numbers("occupied-at-startup", 1, true);
         yield* seed(params.workspace);
         yield* Projection.run(next.at(params));
         const bindings = yield* Projection.bindings(next);
@@ -304,7 +293,9 @@ layer(host)((it) => {
         expect(Option.isSome(yield* selected.next)).toBe(true);
         yield* selected.run;
         expect(yield* selected.deferred).toBe(1);
-        expect((yield* next.at(params).commit.load(next.at(params))).record).toEqual(Option.none());
+        expect((yield* CheckpointStore.use((store) => store.load(next.at(params)))).record).toEqual(
+          Option.none(),
+        );
         expect(yield* items(params.workspace, 1)).toEqual([3, 5]);
       }),
   );
@@ -312,7 +303,7 @@ layer(host)((it) => {
   it.effect("arms the alarm at acquisition and rebuilds without another commit", () =>
     Effect.gen(function* () {
       const params = { workspace: "alarm" };
-      const old = numbers("alarm", 1);
+      const old = numbers("alarm", 1, true);
       yield* seed(params.workspace);
       yield* Projection.run(old.at(params));
       let armed = Option.none<number>();
@@ -329,7 +320,7 @@ layer(host)((it) => {
             armed = Option.none();
           }),
         }),
-        [ProjectionWakeup.attach(numbers(old.id, 2))],
+        [ProjectionWakeup.attach(numbers(old.id, 2, true))],
       );
 
       expect(Option.isSome(armed)).toBe(true);
@@ -344,8 +335,8 @@ layer(host)((it) => {
     Effect.gen(function* () {
       const params = { workspace: "unsupported" };
       yield* seed(params.workspace);
-      const old = numbers("unsupported", 1);
-      const next = numbers(old.id, 2);
+      const old = numbers("unsupported", 1, true);
+      const next = numbers(old.id, 2, true);
       yield* Projection.run(old.at(params));
       const records = yield* currentRecords;
 
@@ -369,7 +360,7 @@ layer(host)((it) => {
       yield* wakeup.run;
       expect(yield* items(params.workspace, 2)).toEqual([3, 5, 7]);
 
-      const explicit = yield* ProjectionWakeup.attach(numbers("explicit", 3), {
+      const explicit = yield* ProjectionWakeup.attach(numbers("explicit", 3, true), {
         bindings: Effect.succeed([params]),
       });
 
@@ -383,7 +374,7 @@ layer(host)((it) => {
     Effect.gen(function* () {
       const params = { workspace: "malformed" };
       yield* seed(params.workspace);
-      const projection = numbers("malformed", 1);
+      const projection = numbers("malformed", 1, true);
       yield* Projection.run(projection.at(params));
 
       yield* (yield* currentRecords).write(
@@ -403,10 +394,10 @@ layer(host)((it) => {
     Effect.gen(function* () {
       const params = { workspace: "failed-list" };
       yield* seed(params.workspace);
-      const old = numbers("failed-list", 1);
+      const old = numbers("failed-list", 1, true);
       yield* Projection.run(old.at(params));
 
-      const wakeup = yield* ProjectionWakeup.attach(numbers(old.id, 2), {
+      const wakeup = yield* ProjectionWakeup.attach(numbers(old.id, 2, true), {
         bindings: Effect.fail("list unavailable"),
       });
 
@@ -422,41 +413,34 @@ class Singleton extends Streamsy.json<Singleton>()("Rebuild/Singleton", "rebuild
   schema: Schema.Finite,
 }) {}
 
-layer(withFamilies(MemoryStorage.layerProtocol(), Singleton))((it) => {
-  it.effect(
-    "attaches a custom Commit without a CheckpointStore and accepts an explicit singleton",
-    () =>
-      Effect.gen(function* () {
-        const source = yield* Singleton;
-        yield* source.create();
-        yield* source.append([1]);
-        const seen = yield* Deferred.make<void>();
-        const saved = yield* Ref.make<Loaded>({ record: Option.none(), token: "0" });
+layer(
+  Layer.merge(withFamilies(MemoryStorage.layerProtocol(), Singleton), CheckpointStore.layerMemory),
+)((it) => {
+  it.effect("attaches a standalone memory CheckpointStore and accepts an explicit singleton", () =>
+    Effect.gen(function* () {
+      const source = yield* Singleton;
+      yield* source.create();
+      yield* source.append([1]);
+      const seen = yield* Deferred.make<void>();
 
-        const custom = Projection.process({
-          id: "custom",
-          inputs: { source: Singleton },
-          commit: Commit.make<void>({
-            name: "custom",
-            guarantee: "at-least-once",
-            load: () => Ref.get(saved),
-            apply: (pending) =>
-              pending.run.pipe(
-                Effect.andThen(Ref.set(saved, { record: Option.some(pending.next), token: "1" })),
-              ),
-          }),
-          process: () => Deferred.succeed(seen, undefined).pipe(Effect.asVoid),
-        });
+      const standalone = Projection.process({
+        id: "standalone",
+        inputs: { source: Singleton },
+        process: () => Deferred.succeed(seen, undefined).pipe(Effect.asVoid),
+      });
 
-        expect(
-          yield* ProjectionWakeup.attach(custom).pipe(
-            Effect.flatMap((wakeup) => wakeup.next),
-            Effect.scoped,
-          ),
-        ).toEqual(Option.none());
-        yield* Layer.build(Projection.attach(custom, { limit: 1, bindings: Effect.succeed([{}]) }));
-        yield* Deferred.await(seen);
-      }),
+      // The standalone store lists bindings, so the singleton is due for startup replay.
+      expect(
+        yield* ProjectionWakeup.attach(standalone).pipe(
+          Effect.flatMap((wakeup) => wakeup.next),
+          Effect.scoped,
+        ),
+      ).toEqual(Option.some(0));
+      yield* Layer.build(
+        Projection.attach(standalone, { limit: 1, bindings: Effect.succeed([{}]) }),
+      );
+      yield* Deferred.await(seen);
+    }),
   );
 });
 

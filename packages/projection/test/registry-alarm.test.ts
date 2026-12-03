@@ -15,7 +15,7 @@ import {
 } from "effect";
 import { DurableState, Offset, StorageFault, Streamsy, ZERO_OFFSET } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
-import { Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
+import { Projection, ProjectionWakeup } from "@streamsy/projection";
 import { AlarmSlot } from "../../cloudflare/src/alarm.ts";
 import { Wakeups } from "../../cloudflare/src/wakeup.ts";
 import { makeWakeups } from "../../cloudflare/src/object-runtime.ts";
@@ -57,7 +57,6 @@ for (const durable of [false, true]) {
           id: `alarm-family-${durable}`,
           params: { id: Schema.String },
           inputs: { source: Source },
-          commit: Commit.atLeastOnce,
           process: (_batch, unit) =>
             Effect.sync(() => {
               seen.push(unit.params.id);
@@ -140,7 +139,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
           id,
           params: { id: Schema.String },
           inputs: { source: Source },
-          commit: Commit.atLeastOnce,
           process: () =>
             Effect.suspend(() => {
               runs += 1;
@@ -211,7 +209,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
           id,
           params: { id: Schema.String },
           inputs: { source: Source },
-          commit: Commit.atLeastOnce,
           process: () => Effect.void,
         });
 
@@ -286,7 +283,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
               id: prefix,
               params: { id: Schema.String },
               inputs: { source: Source },
-              commit: Commit.atLeastOnce,
               process: (_batch, unit) =>
                 Effect.suspend((): Effect.Effect<void, string | StorageFault> => {
                   seen.push(unit.params.id);
@@ -361,7 +357,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         id,
         params: { id: Schema.String },
         inputs: { source: Source },
-        commit: Commit.atLeastOnce,
         process: () =>
           Effect.fail(
             new StorageFault({ operation: "test", message: "offline", isRetryable: true }),
@@ -416,7 +411,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
           id,
           params: { id: Schema.String },
           inputs: { source: Source },
-          commit: Commit.atLeastOnce,
           process: () => Effect.fail("offline"),
         });
 
@@ -461,7 +455,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
             id,
             params: { id: Schema.String },
             inputs: { source: Source },
-            commit: Commit.atLeastOnce,
             process: () => Effect.void,
           });
 
@@ -534,7 +527,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         id,
         params: { id: Schema.String },
         inputs: { source: Source },
-        commit: Commit.atLeastOnce,
         process: () => Effect.void,
       });
 
@@ -605,7 +597,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
               id,
               params: { id: Schema.String },
               inputs: { source: Source },
-              commit: Commit.atLeastOnce,
               process: () =>
                 Effect.suspend(() =>
                   broken

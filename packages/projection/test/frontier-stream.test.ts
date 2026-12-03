@@ -4,13 +4,7 @@ import { describe, expect, test } from "vitest";
 import { Effect, Layer, Schema, Stream } from "effect";
 import { DurableState, Streamsy, StorageFault } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
-import {
-  CheckpointStore,
-  Commit,
-  Projection,
-  ProjectionFault,
-  StateTable,
-} from "@streamsy/projection";
+import { CheckpointStore, Projection, ProjectionFault, StateTable } from "@streamsy/projection";
 import { layerSqlite } from "./support/sqlite.ts";
 
 class Input extends Streamsy.json<Input>()("Accepted/Input", "accepted/input/:id", {
@@ -42,7 +36,7 @@ const definition = {
   fold: (state: number, { item }: { item: number }) => state + item,
 };
 
-const folded = Projection.fold({ ...definition, commit: Commit.transaction });
+const folded = Projection.fold({ ...definition, transaction: true });
 
 const graph = layerSqlite(1);
 
@@ -98,7 +92,7 @@ layer(host)((it) => {
     Effect.gen(function* () {
       const params = { id: "case-2" };
       yield* seed(params);
-      const bound = Projection.fold({ ...definition, commit: Commit.producer }).at(params);
+      const bound = Projection.fold({ ...definition }).at(params);
       const store = yield* CheckpointStore;
 
       const failed = yield* Projection.run(bound, { limit: 1 }).pipe(
@@ -155,7 +149,7 @@ layer(host)((it) => {
         params: { id: Schema.String },
         inputs: { input: Input },
         frontier: Accepted,
-        commit: Commit.transaction,
+        transaction: true,
         process: (batch) =>
           Effect.sync(() => {
             count += batch.input.items.length;
@@ -207,7 +201,7 @@ layer(host)((it) => {
         inputs: { a: Input.at(a), b: Input.at(b) },
         frontier: Accepted,
         outputs: { rows: Rows },
-        commit: Commit.transaction,
+        transaction: true,
         state: { schema: Schema.Finite, initial: 0 },
         mapAccumBatch: (state, batch) =>
           [
@@ -246,7 +240,7 @@ layer(host)((it) => {
         params: { id: Schema.String },
         inputs: { input: Input },
         frontier: Accepted,
-        commit: Commit.transaction,
+        transaction: true,
         process: () => Effect.fail("handler failed"),
       }).at(params);
 
@@ -257,32 +251,21 @@ layer(host)((it) => {
 });
 
 describe("frontier stream validation", () => {
-  const message = "frontier requires Commit.transaction or Commit.producer";
-  test("rejects the fold default, checkpoint, atLeastOnce, custom and unsupported compensation", () => {
-    // @ts-expect-error JavaScript callers still get the runtime validation backstop
-    expect(() => Projection.fold(definition)).toThrow(message);
-
-    for (const commit of [
-      Commit.checkpoint,
-      Commit.atLeastOnce,
-      Commit.make({ ...Commit.transaction }),
-      Commit.withCompensation(Commit.checkpoint, () => Effect.void),
-    ])
-      expect(() =>
-        Projection.fold({
-          ...definition,
-          // @ts-expect-error unsupported strategies do not all accept output results
-          commit,
-        }),
-      ).toThrow(message);
-  });
-  test("supported compensation retains output support", () => {
-    expect(() =>
-      Projection.fold({
-        ...definition,
-        commit: Commit.withCompensation(Commit.transaction, () => Effect.void),
-      }),
-    ).not.toThrow();
+  test("a fold or process without a transaction writes its frontier stream as a producer", () => {
+    expect(Projection.fold(definition).at(fixedParams).writePath).toEqual({
+      kind: "fold",
+      transaction: false,
+      frontierStream: true,
+    });
+    expect(
+      Projection.process({
+        id: "accepted-process",
+        params: { id: Schema.String },
+        inputs: { input: Input },
+        frontier: Accepted,
+        process: () => Effect.void,
+      }).at(fixedParams).writePath,
+    ).toEqual({ kind: "process", transaction: false, frontierStream: true });
   });
   test("rejects a frontier stream as an input when the declaration is built", () => {
     expect(() =>
@@ -291,7 +274,7 @@ describe("frontier stream validation", () => {
         params: { id: Schema.String },
         inputs: { wake: Accepted },
         frontier: Accepted,
-        commit: Commit.transaction,
+        transaction: true,
         process: () => Effect.void,
       }),
     ).toThrow("A frontier stream may not name an input stream");
@@ -302,7 +285,7 @@ describe("frontier stream validation", () => {
       params: { id: Schema.String },
       inputs: { wake: Accepted.at(fixedParams) },
       frontier: Accepted,
-      commit: Commit.transaction,
+      transaction: true,
       process: () => Effect.void,
     });
 
@@ -317,7 +300,7 @@ describe("frontier stream validation", () => {
         inputs: { input: Input },
         outputs: { "@streamsy/accepted": Rows },
         frontier: Accepted,
-        commit: Commit.transaction,
+        transaction: true,
         emit: () => ({}),
       }),
     ).toThrow("Output name @streamsy/accepted is reserved for the frontier stream");
@@ -329,7 +312,7 @@ describe("frontier stream validation", () => {
         inputs: {},
         // @ts-expect-error frontier stream params must be projection params
         frontier: Accepted,
-        commit: Commit.transaction,
+        transaction: true,
         process: () => Effect.void,
       }),
     ).toThrow("frontier parameter id must be a projection parameter");

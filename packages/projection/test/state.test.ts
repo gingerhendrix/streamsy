@@ -1,4 +1,3 @@
-import { Commit } from "@streamsy/projection";
 import { BunServices } from "@effect/platform-bun";
 import { restore } from "../src/checkpoint-store.ts";
 import * as FamilyFixture from "./support/families.ts";
@@ -181,7 +180,7 @@ layer(sqlite())((it) => {
       yield* Streams.append(input, [7]);
 
       const saveThenFail = Projection.process({
-        commit: Commit.transaction,
+        transaction: true,
         id: total.id,
         generation: total.generation,
         inputs: { input },

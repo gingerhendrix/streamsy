@@ -1,9 +1,9 @@
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
-import { Layer, Cause, Effect, Exit, Option, Schema } from "effect";
+import { Layer, Effect, Option, Schema } from "effect";
 import { Streamsy, MemoryStorage, StorageFault } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
-import { CheckpointStore, Commit, Projection, ProjectionFault } from "@streamsy/projection";
+import { CheckpointStore, Projection, ProjectionFault } from "@streamsy/projection";
 
 class Input extends Streamsy.json<Input>()("atLeastOnce/Input", "at-least-once/input", {
   schema: Schema.Finite,
@@ -25,17 +25,15 @@ const fault = new ProjectionFault({
 for (const failHandler of [true, false]) {
   layer(Layer.merge(host, CheckpointStore.layerMemory))((it) => {
     it.effect(
-      `atLeastOnce keeps the range after ${failHandler ? "handler" : "settle"} failure`,
+      `process without a transaction keeps the range after ${failHandler ? "handler" : "settle"} failure`,
       () =>
         Effect.gen(function* () {
           yield* seed;
           const keys: string[] = [];
           const batches: number[][] = [];
           let failed = false;
-          const compensations: string[] = [];
 
-          const base = Projection.process({
-            commit: Commit.atLeastOnce,
+          const projection = Projection.process({
             id: "effect",
             inputs: { input: Input },
             process: (batch, unit) =>
@@ -52,17 +50,6 @@ for (const failHandler of [true, false]) {
                 return yield* Effect.void;
               }),
           }).singleton;
-
-          const projection = {
-            ...base,
-            commit: Commit.atLeastOnce.pipe(
-              Commit.withCompensation((_result, _cause, unit) =>
-                Effect.sync(() => {
-                  compensations.push(unit.key);
-                }),
-              ),
-            ),
-          };
 
           const store = yield* CheckpointStore;
 
@@ -88,7 +75,6 @@ for (const failHandler of [true, false]) {
           yield* Projection.pass(projection);
           expect(keys[1]).toBe(keys[0]);
           expect(batches).toEqual([[1], [1]]);
-          expect(compensations).toEqual(failHandler ? [] : keys.slice(0, 1));
           expect(Option.getOrThrow((yield* store.load(projection)).record).pending).toBeUndefined();
           yield* Projection.run(projection);
           expect(batches).toEqual([[1], [1], [2]]);
@@ -98,97 +84,55 @@ for (const failHandler of [true, false]) {
 }
 
 layer(Layer.merge(host, CheckpointStore.layerMemory))((it) => {
-  it.effect("compensation observes successful void and preserves a store defect", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const defect = new Error("store defect");
-      const observed: unknown[] = [];
+  it.effect(
+    "a failed pin never runs the handler and a write path that does not pin cannot resume it",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        let calls = 0;
 
-      const base = Projection.process({
-        commit: Commit.atLeastOnce,
-        id: "defect",
-        inputs: { input: Input },
-        process: () => Effect.void,
-      }).singleton;
+        const base = Projection.process({
+          id: "pin-first",
+          inputs: { input: Input },
+          process: () => {
+            calls += 1;
 
-      const projection = {
-        ...base,
-        commit: Commit.withCompensation(Commit.atLeastOnce, (result, cause) =>
-          Effect.sync(() => {
-            observed.push(result, Cause.squash(cause));
+            return Effect.void;
+          },
+        }).singleton;
+
+        const projection = { ...base };
+        const store = yield* CheckpointStore;
+
+        const blocked = yield* Projection.run(projection).pipe(
+          Effect.provideService(CheckpointStore, {
+            ...store,
+            compareAndSet: () => Effect.fail(fault),
           }),
-        ),
-      };
+          Effect.result,
+        );
 
-      const store = yield* CheckpointStore;
+        expect(blocked._tag).toBe("Failure");
+        expect(calls).toBe(0);
+        yield* Projection.run({ ...projection, process: () => Effect.fail("keep pin") }).pipe(
+          Effect.result,
+        );
 
-      const exit = yield* Projection.run(projection).pipe(
-        Effect.provideService(CheckpointStore, {
-          ...store,
-          compareAndSet: (key, token, record) =>
-            record.pending === undefined
-              ? Effect.die(defect)
-              : store.compareAndSet(key, token, record),
-        }),
-        Effect.exit,
-      );
+        // The pinned unit belongs to process. The fold path, which never pins, cannot resume it.
+        const { writePath } = Projection.fold({
+          id: "pin-first",
+          inputs: { input: Input },
+          state: { schema: Schema.Finite, initial: 0 },
+          fold: (sum: number) => sum,
+        }).singleton;
 
-      expect(Exit.isFailure(exit)).toBe(true);
-
-      if (Exit.isFailure(exit)) expect(Cause.squash(exit.cause)).toBe(defect);
-      expect(observed).toEqual([undefined, defect]);
-    }),
-  );
-});
-
-layer(Layer.merge(host, CheckpointStore.layerMemory))((it) => {
-  it.effect("a failed pin never runs the handler and a custom Commit cannot inherit pinning", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      let calls = 0;
-
-      const base = Projection.process({
-        commit: Commit.atLeastOnce,
-        id: "pin-first",
-        inputs: { input: Input },
-        process: () => {
-          calls += 1;
-
-          return Effect.void;
-        },
-      }).singleton;
-
-      const projection = { ...base, commit: Commit.atLeastOnce };
-      const store = yield* CheckpointStore;
-
-      const blocked = yield* Projection.run(projection).pipe(
-        Effect.provideService(CheckpointStore, {
-          ...store,
-          compareAndSet: () => Effect.fail(fault),
-        }),
-        Effect.result,
-      );
-
-      expect(blocked._tag).toBe("Failure");
-      expect(calls).toBe(0);
-      yield* Projection.run({ ...projection, process: () => Effect.fail("keep pin") }).pipe(
-        Effect.result,
-      );
-
-      const custom = Commit.make({
-        name: "custom",
-        guarantee: "at-least-once",
-        load: Commit.atLeastOnce.load,
-        apply: Commit.atLeastOnce.apply,
-      });
-
-      const rejected = yield* Projection.run({ ...projection, commit: custom }).pipe(Effect.result);
-      expect(rejected).toMatchObject({
-        _tag: "Failure",
-        failure: { phase: "load", reason: { _tag: "InvalidRecord" } },
-      });
-      expect(calls).toBe(0);
-    }),
+        const rejected = yield* Projection.run({ ...projection, writePath }).pipe(Effect.result);
+        expect(rejected).toMatchObject({
+          _tag: "Failure",
+          failure: { phase: "load", reason: { _tag: "InvalidRecord" } },
+        });
+        expect(calls).toBe(0);
+      }),
   );
 });
 
@@ -203,7 +147,6 @@ layer(Layer.merge(host, CheckpointStore.layerMemory))((it) => {
         const bound = Projection.process({
           id: "gone-pending",
           inputs: { input: Input },
-          commit: Commit.atLeastOnce,
           process: (batch) =>
             Effect.sync(() => {
               seen.push({ items: batch.input.items, gone: batch.input.gone === true });

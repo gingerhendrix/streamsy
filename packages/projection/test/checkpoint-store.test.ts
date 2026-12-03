@@ -1,9 +1,9 @@
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
-import { Array, Effect, Exit, Layer, Option, Order, Result } from "effect";
+import { Array, Effect, Exit, Layer, Option, Order, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { MemoryStorage, StorageOwner, Streamsy } from "@streamsy/core";
-import { CheckpointStore, Commit, Projection } from "@streamsy/projection";
+import { CheckpointStore, Projection } from "@streamsy/projection";
 import { BunStorage } from "@streamsy/storage/bun";
 import { recordKey, type CheckpointRecord } from "@streamsy/projection/checkpoint";
 import { currentOwner } from "./support/owner-parts.ts";
@@ -16,6 +16,14 @@ const record: CheckpointRecord = {
   adapters: {},
   state: "42",
 };
+
+/** The write path of a `fold` without a transaction: the checkpoint store's own remove. */
+const { writePath } = Projection.fold({
+  id: key.id,
+  inputs: {},
+  state: { schema: Schema.Finite, initial: 0 },
+  fold: (sum: number) => sum,
+}).singleton;
 
 layer(CheckpointStore.layerMemory)((it) => {
   it.effect("legacy keys cannot access the default checkpoint or route slot", () =>
@@ -39,8 +47,7 @@ layer(CheckpointStore.layerMemory)((it) => {
         expect(() => recordKey(legacy)).toThrow(error);
 
         const operations = [
-          () => Projection.forget({ ...legacy, commit: Commit.checkpoint }),
-          () => Projection.forget({ ...legacy, commit: { remove: () => Effect.void } }),
+          () => Projection.forget({ ...legacy, writePath }),
           () => store.load(legacy),
           () => store.remove(legacy),
           () => store.retire!(legacy),
@@ -64,7 +71,7 @@ layer(CheckpointStore.layerMemory)((it) => {
 
       expect((yield* store.load(key)).record).toEqual(Option.some(record));
       expect(yield* routes.state(key, "out", "stream")).toBe("live");
-      yield* Projection.forget({ ...explicitDefault, commit: Commit.checkpoint });
+      yield* Projection.forget({ ...explicitDefault, writePath });
       expect((yield* store.load(key)).record).toEqual(Option.none());
     }),
   );

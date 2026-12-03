@@ -2,7 +2,7 @@ import { expect, layer } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { DurableState, Streamsy, ZERO_OFFSET } from "@streamsy/core";
 import { Streams } from "@streamsy/core/protocol";
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 import { memoryHost } from "./support/memory-host.ts";
 import * as Family from "./support/families.ts";
 
@@ -28,7 +28,6 @@ const first = Projection.emit({
   id: "forward-first",
   inputs: { events },
   outputs: { rows },
-  commit: Commit.producer,
   frontier: true,
   emit: ({ item }) => {
     if (item.action === "noop") return {};
@@ -47,7 +46,6 @@ const second = Projection.emit({
   id: "forward-second",
   inputs: { rows },
   outputs: { view },
-  commit: Commit.producer,
   frontier: true,
   emit: ({ item }) => {
     if (DurableState.isControl(item) || item.type !== "row") return {};

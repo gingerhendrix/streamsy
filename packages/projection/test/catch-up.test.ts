@@ -3,10 +3,11 @@ import { expect } from "vitest";
 import { Deferred, Effect, Exit, Fiber, Option, Schema } from "effect";
 import { Streamsy, ZERO_OFFSET } from "@streamsy/core";
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
-import { CheckpointStore, Commit, Projection } from "@streamsy/projection";
+import { CheckpointStore, Projection } from "@streamsy/projection";
 import { TestClock } from "effect/testing";
 import { withFamilies } from "./support/families.ts";
 import { memoryHost } from "./support/memory-host.ts";
+import { tapLoad } from "./support/tap-load.ts";
 
 class Source extends Streamsy.json<Source>()("CatchUp/Source", "catch-up/source/:id", {
   params: { id: Schema.String },
@@ -24,7 +25,6 @@ const declaration = Projection.process({
   id: "catch-up",
   params: { id: Schema.String },
   inputs: { source: Source },
-  commit: Commit.atLeastOnce,
   process: () => Effect.void,
 });
 
@@ -43,7 +43,6 @@ layer(host)((it) => {
       const bound = Projection.process({
         id: "catch-up-multi",
         inputs: { a, b },
-        commit: Commit.atLeastOnce,
         process: () => Effect.void,
       }).singleton;
 
@@ -92,7 +91,6 @@ layer(host)((it) => {
           params: { id: Schema.String },
           inputs: { source: Source },
           outputs: { output: Output },
-          commit: Commit.producer,
           state: { schema: Schema.Null, initial: null },
           mapAccumBatch: () => Effect.succeed([null, {}]),
         }).at(params);
@@ -136,7 +134,6 @@ layer(host)((it) => {
         params: { id: Schema.String },
         inputs: { source: Source },
         outputs: { output: Output },
-        commit: Commit.producer,
         state: { schema: Schema.Null, initial: null },
         mapAccumBatch: (_state, batch) => Effect.succeed([null, { output: batch.source.items }]),
       }).at(params);
@@ -289,15 +286,11 @@ layer(host)((it) => {
       yield* source.at(params).append(["one"]);
       const loaded = yield* Deferred.make<void>();
 
-      const waiting = {
-        ...bound,
-        commit: {
-          load: (key: Parameters<typeof bound.commit.load>[0]) =>
-            bound.commit.load(key).pipe(Effect.tap(() => Deferred.succeed(loaded, undefined))),
-        },
-      };
+      const observed = tapLoad((load) =>
+        load.pipe(Effect.tap(() => Deferred.succeed(loaded, undefined))),
+      );
 
-      const waiter = yield* Projection.caughtUp(waiting).pipe(Effect.forkScoped);
+      const waiter = yield* Projection.caughtUp(bound).pipe(observed, Effect.forkScoped);
       yield* Deferred.await(loaded);
       yield* source.at(params).append(["two"]);
       yield* Projection.pass(bound);

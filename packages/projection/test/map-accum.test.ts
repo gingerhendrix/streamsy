@@ -2,7 +2,7 @@ import { it as baseIt, layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Cause, Effect, Exit, Layer, Schema } from "effect";
 import { Streams } from "@streamsy/core/protocol";
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 import { memoryHost } from "./support/memory-host.ts";
 import * as Family from "./support/families.ts";
 import { readAll } from "./support/scenarios.ts";
@@ -30,7 +30,6 @@ layer(host)((it) => {
         id: "ordered",
         inputs: { input },
         outputs,
-        commit: Commit.producer,
         state: { schema: Schema.Finite, initial: 0 },
         mapAccum: (previous, { item }) => [
           previous + item,
@@ -55,7 +54,6 @@ const emitLog = (split: boolean) =>
       id: "split",
       inputs: { input },
       outputs,
-      commit: Commit.producer,
       emit: ({ item }) =>
         item === 0 ? {} : item % 2 === 0 ? { output: [item, item * 10] } : { other: [item] },
     }).singleton;
@@ -100,7 +98,6 @@ layer(host)((it) => {
         id: "invalid",
         inputs: { input },
         outputs,
-        commit: Commit.producer,
         // @ts-expect-error exercise the runtime check for untyped callers
         emit: () => ({ output: [], unexpected: [1] }),
       }).singleton;

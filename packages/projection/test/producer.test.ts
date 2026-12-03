@@ -1,5 +1,4 @@
 import { layer } from "@effect/vitest";
-import { Commit } from "@streamsy/projection";
 import * as FamilyFixture from "./support/families.ts";
 import { Batch, Streamsy, MemoryStorage } from "@streamsy/core";
 import { expect } from "vitest";
@@ -169,7 +168,6 @@ const scenario = (name: string, generation = 1) => {
   };
 
   const doubled = Projection.mapAccumBatch({
-    commit: Commit.producer,
     ...definition,
     state: { schema: Schema.Null, initial: null },
     mapAccumBatch: (_state, batch, unit) =>
@@ -353,7 +351,6 @@ layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
       const output = Out.at({ name: "evens" });
 
       const evens = Projection.emit({
-        commit: Commit.producer,
         id: "evens",
         inputs: { input },
         outputs: { output: output },
@@ -448,7 +445,6 @@ for (const appended of [false, true]) {
 
           const bound = Projection.mapAccumBatch({
             ...s.definition,
-            commit: Commit.producer,
             state: { schema: Schema.Null, initial: null },
             mapAccumBatch: (_state, batch) =>
               [
@@ -533,7 +529,6 @@ layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
         const reading = yield* Deferred.make<void>();
 
         const late = Projection.emit({
-          commit: Commit.producer,
           ...s.definition,
           emit: (entry) =>
             Deferred.succeed(reading, undefined).pipe(
@@ -584,7 +579,6 @@ for (const order of ["first-then-second", "second-then-first"] as const) {
             withWriter(
               Projection.pass(
                 Projection.emit({
-                  commit: Commit.producer,
                   ...s.definition,
                   emit: (entry) =>
                     (role === "follows" ? Deferred.succeed(loaded, undefined) : Effect.void).pipe(
@@ -640,7 +634,6 @@ layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
         yield* withWriter(Projection.run(s.doubled), recording.patch);
 
         const second = Projection.emit({
-          commit: Commit.producer,
           ...s.definition,
           generation: 2,
           emit: (entry) => Effect.succeed({ output: [String(entry.item * 2)] }),
@@ -709,7 +702,6 @@ layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
       }> = [];
 
       const pair = Projection.mapAccumBatch({
-        commit: Commit.producer,
         id: "pair",
         inputs: { a, b },
         outputs: { output: output },

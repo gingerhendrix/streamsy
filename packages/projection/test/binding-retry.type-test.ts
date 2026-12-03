@@ -2,7 +2,7 @@
 import { Array, Context, Effect, Layer, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { Streamsy } from "@streamsy/core";
-import { Commit, Projection, ProjectionWakeup, type Unit } from "@streamsy/projection";
+import { Projection, ProjectionWakeup, type Unit } from "@streamsy/projection";
 
 class Source extends Streamsy.json<Source>()("BindingRetryTypes/Source", "retry-types/:id", {
   params: { id: Schema.FiniteFromString },
@@ -26,7 +26,7 @@ const common = {
 
 const process = Projection.process({
   ...common,
-  commit: Commit.transaction,
+  transaction: true,
   process: (_, unit, context) => {
     const attempt: number = context.attempt;
     const id: number = unit.params.id;
@@ -43,11 +43,10 @@ const fold = Projection.fold({
   fold: (state) => state,
 });
 
-const emit = Projection.emit({ ...common, commit: Commit.producer, outputs: {}, emit: () => ({}) });
+const emit = Projection.emit({ ...common, outputs: {}, emit: () => ({}) });
 
 const mapAccum = Projection.mapAccum({
   ...common,
-  commit: Commit.producer,
   outputs: {},
   state: { schema: Schema.Finite, initial: 0 },
   mapAccum: (state) => [state, {}] as const,
@@ -55,7 +54,6 @@ const mapAccum = Projection.mapAccum({
 
 const mapAccumBatch = Projection.mapAccumBatch({
   ...common,
-  commit: Commit.producer,
   outputs: {},
   state: { schema: Schema.Finite, initial: 0 },
   mapAccumBatch: (state) => [state, {}] as const,
@@ -66,7 +64,7 @@ export const hooks = Array.map(
   (declaration) => declaration.retry,
 );
 
-// Hook services reach both hosts and are independent of handler/Commit requirements.
+// Hook services reach both hosts and are independent of handler and write path requirements.
 export const attached = Projection.attach(process);
 
 export const alarm = ProjectionWakeup.attach(process);
@@ -80,11 +78,11 @@ const noHookService: Layer.Layer<
 
 void noHookService;
 
-// Even a service supplied to the handler by Commit.transaction stays required by the hook.
+// Even a service that transaction: true supplies to the handler stays required by the hook.
 const sqlHook = Projection.process({
   ...common,
   retry: { onExhausted: () => Effect.asVoid(SqlClient.SqlClient) },
-  commit: Commit.transaction,
+  transaction: true,
   process: () => Effect.asVoid(SqlClient.SqlClient),
 });
 

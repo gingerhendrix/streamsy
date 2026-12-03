@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
 import { Streamsy } from "@streamsy/core";
-import { Commit, Projection } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
 
 class Input extends Streamsy.json<Input>()("ProcessOutputs/Input", "process-types/:id", {
   params: { id: Schema.FiniteFromString },
@@ -17,7 +17,7 @@ export const legacyHandler = Projection.process({
   params: { id: Schema.FiniteFromString },
   inputs: { input: Input },
   outputs: { output: Output },
-  commit: Commit.transaction,
+  transaction: true,
   process: () => Effect.void,
 });
 
@@ -26,7 +26,7 @@ export const typedHandler = Projection.process({
   params: { id: Schema.FiniteFromString },
   inputs: { input: Input },
   outputs: { output: Output },
-  commit: Commit.transaction,
+  transaction: true,
   prepare: (_batch, unit, { outputs }) => {
     const id: number = unit.params.id;
     const output: ReturnType<typeof Output.at> = outputs.output;
@@ -49,7 +49,6 @@ const atLeastOnce = {
   params: { id: Schema.FiniteFromString },
   inputs: { input: Input },
   outputs: { output: Output },
-  commit: Commit.atLeastOnce,
   process: () => Effect.void,
 };
 
@@ -61,7 +60,7 @@ Projection.process({
   inputs: {},
   // @ts-expect-error output params must be projection params of the same type
   outputs: { output: Output },
-  commit: Commit.transaction,
+  transaction: true,
   process: () => Effect.void,
 });
 
@@ -70,7 +69,7 @@ export const outputsOnly = Projection.process({
   params: { id: Schema.FiniteFromString },
   inputs: { input: Input },
   outputs: { output: Output },
-  commit: Commit.transaction,
+  transaction: true,
   process: (_batch, _unit, { outputs }) => {
     const output: ReturnType<typeof Output.at> = outputs.output;
     void output;
@@ -95,7 +94,7 @@ Projection.process({
   params: { id: Schema.FiniteFromString },
   inputs: {},
   outputs: { routed },
-  commit: Commit.transaction,
+  transaction: true,
   process: (_batch, _unit, { outputs }) => {
     const opening: Effect.Effect<
       ReturnType<typeof Routed.at>,
@@ -118,7 +117,7 @@ const mismatchedParameter = {
   params: { id: Schema.String },
   inputs: {},
   outputs: { routed },
-  commit: Commit.transaction,
+  transaction: true,
   process: () => Effect.void,
 };
 

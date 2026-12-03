@@ -14,7 +14,7 @@ import {
   Stream,
 } from "effect";
 import { StorageFault } from "@streamsy/core";
-import { Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
+import { Projection, ProjectionWakeup } from "@streamsy/projection";
 import { TestClock } from "effect/testing";
 import { Source, Other, host, projection, only } from "./support/registry.ts";
 import { eventually } from "./support/eventually.ts";
@@ -243,7 +243,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         id: "retry",
         params: { id: Schema.String },
         inputs: { source: Source },
-        commit: Commit.atLeastOnce,
         process: () => Effect.suspend(() => (broken ? Effect.fail("offline") : Effect.void)),
       });
 
@@ -303,7 +302,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         id: "failed",
         params: { id: Schema.String },
         inputs: { source: Source },
-        commit: Commit.atLeastOnce,
         process: () => Effect.suspend(() => (broken ? Effect.fail("offline") : Effect.void)),
       });
 
@@ -366,7 +364,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
           id: `summary-cost-${n}`,
           params: { id: Schema.String },
           inputs: { source: n === 0 ? Source : Other },
-          commit: Commit.atLeastOnce,
           process: () => Effect.void,
         });
 

@@ -1,7 +1,7 @@
 import { Array, Effect, Schema } from "effect";
 import type { SqlError } from "effect/sql";
 import { type StorageOwner, Streamsy } from "@streamsy/core";
-import { Commit, Projection, type ProjectionFault, StateTable } from "@streamsy/projection";
+import { Projection, type ProjectionFault, StateTable } from "@streamsy/projection";
 
 // The fields are out of alphabetical order, one is optional and one is an array, so that a
 // stored row and an encoded row compare equal only if both keep the schema's key order.
@@ -89,7 +89,7 @@ export const notes = <R = never>(id = "unit-notes", handle: Handle<R> = applyOps
     params: { workspace: Schema.String },
     inputs: { ops: Ops },
     outputs: { notes: Notes },
-    commit: Commit.transaction,
+    transaction: true,
     frontier: true,
     state: { schema: Schema.Null, initial: null },
     mapAccumBatch: (state, batch, unit) =>

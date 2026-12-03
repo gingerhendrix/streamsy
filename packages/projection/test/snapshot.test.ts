@@ -1,6 +1,5 @@
 import { BunServices } from "@effect/platform-bun";
 import { layer } from "@effect/vitest";
-import { Commit } from "@streamsy/projection";
 import * as FamilyFixture from "./support/families.ts";
 import { expect } from "vitest";
 import { Array, Effect, FileSystem, Path, Layer, Option, Schema } from "effect";
@@ -172,7 +171,6 @@ for (const [name, host] of hosts) {
           const seen: number[] = [];
 
           const counter = Projection.mapAccumBatch({
-            commit: Commit.producer,
             id: "snapshot-counter",
             params: { start: Schema.FiniteFromString },
             inputs: { input },
@@ -211,7 +209,6 @@ for (const [name, host] of hosts) {
           yield* seed;
 
           const stateless = Projection.process({
-            commit: Commit.atLeastOnce,
             id: "snapshot-stateless",
             inputs: { input },
             process: () => Effect.void,

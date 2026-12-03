@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
 import { Streamsy } from "@streamsy/core";
-import { Commit, Projection, type AttachOptions, type FrontierStream } from "@streamsy/projection";
+import { Projection, type AttachOptions, type FrontierStream } from "@streamsy/projection";
 
 class Source extends Streamsy.json<Source>()("AcceptedTypes/Source", "source", {
   schema: Schema.Finite,
@@ -19,7 +19,7 @@ const bound = Projection.fold({
   params: { id: Schema.String },
   inputs: { source: Source },
   frontier: Accepted,
-  commit: Commit.transaction,
+  transaction: true,
   state: { schema: Schema.Finite, initial: 0 },
   fold: (state, entry) => state + entry.item,
 }).at({ id: "one" });
@@ -37,7 +37,7 @@ Projection.process({
   id: "wrong-type",
   params: { id: Schema.FiniteFromString },
   inputs: {},
-  commit: Commit.transaction,
+  transaction: true,
   // @ts-expect-error frontier stream params retain their decoded type
   frontier: Accepted,
   process: () => Effect.void,
@@ -46,29 +46,18 @@ Projection.process({
 Projection.process({
   id: "wrong-class",
   inputs: {},
-  commit: Commit.transaction,
+  transaction: true,
   // @ts-expect-error a frontier stream requires frontier stream collections
   frontier: Source,
   process: () => Effect.void,
 });
 
-// @ts-expect-error a frontier stream requires an explicit supported commit strategy
+// Without a transaction, a fold appends its frontier stream rows as a producer.
 Projection.fold({
-  id: "missing-commit",
+  id: "frontier-fold",
   params: { id: Schema.String },
   inputs: { source: Source },
   frontier: Accepted,
-  state: { schema: Schema.Finite, initial: 0 },
-  fold: (state) => state,
-});
-
-Projection.fold({
-  id: "wrong-commit",
-  params: { id: Schema.String },
-  inputs: { source: Source },
-  frontier: Accepted,
-  // @ts-expect-error checkpoint does not publish frontier rows
-  commit: Commit.checkpoint,
   state: { schema: Schema.Finite, initial: 0 },
   fold: (state) => state,
 });

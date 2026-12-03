@@ -1,4 +1,3 @@
-import { Commit } from "@streamsy/projection";
 import { Protocol } from "@streamsy/core/protocol";
 import { Layer, Effect, Schema, Stream } from "effect";
 import { Streamsy, StreamAddress, MemoryStorage, type StorageOwner } from "@streamsy/core";
@@ -36,7 +35,7 @@ const legacyBase = { id: "legacy", params: legacyParams, inputs: { input: Input 
 
 const legacyState = { schema: Schema.Finite, initial: 0 };
 
-const legacyOutput = { commit: Commit.producer, outputs: { result: Result } };
+const legacyOutput = { outputs: { result: Result } };
 
 Projection.fold({
   ...legacyBase,
@@ -48,7 +47,7 @@ Projection.fold({
 
 Projection.process({
   ...legacyBase,
-  commit: Commit.transaction,
+  transaction: true,
   process: () => Effect.void,
   // @ts-expect-error version is no longer a projection option
   version: 3,
@@ -93,14 +92,13 @@ Projection.frontier({
 StateTable.define(Frontier, { version: 3 });
 
 const transactional = Projection.process({
-  commit: Commit.transaction,
+  transaction: true,
   id: "types/transactional",
   inputs: { input: Input.at({ id: "a" }) },
   process: () => Effect.void,
 }).singleton;
 
 const declared = Projection.emit({
-  commit: Commit.producer,
   id: "types/named",
   params: { id: Schema.String },
   inputs: { input: Input, other: Other },
@@ -136,7 +134,6 @@ const foldedRun = Projection.run(folded.at({ id: "a" }));
 const foldedFollow = Projection.follow(folded.at({ id: "a" }));
 
 const statefulOutputs = Projection.mapAccumBatch({
-  commit: Commit.producer,
   id: "types/stateful-outputs",
   params: { id: Schema.String },
   inputs: { input: Input },
@@ -206,7 +203,7 @@ void incomplete;
 
 // oxlint-enable effecttsgo/missing-effect-context
 void Projection.process({
-  commit: Commit.transaction,
+  transaction: true,
   id: "bare",
   // @ts-expect-error plain refs do not carry a stream key
   inputs: { input: StreamAddress.json("plain", { schema: Schema.Finite }) },
@@ -219,7 +216,7 @@ const widenedInputs: import("@streamsy/projection").InputMap = { input: Input.at
 
 const widened = Projection.run(
   Projection.process({
-    commit: Commit.transaction,
+    transaction: true,
     id: "widened",
     inputs: widenedInputs,
     process: () => Effect.void,
@@ -230,7 +227,6 @@ const widenedOutput: Streamsy.Address<number, unknown> = Result.at({ id: "a" });
 
 const widenedNamed = Projection.run(
   Projection.emit({
-    commit: Commit.producer,
     id: "widened-output",
     inputs: { input: Input.at({ id: "a" }) },
     outputs: { result: widenedOutput },
@@ -255,7 +251,7 @@ void cannotRunWidenedOutput;
 // oxlint-enable effecttsgo/any-unknown-in-error-context, effecttsgo/missing-effect-context
 
 void Projection.process({
-  commit: Commit.transaction,
+  transaction: true,
   id: "single-input-removed",
   // @ts-expect-error A projection requires an inputs map.
   input: Input.at({ id: "a" }),
@@ -263,7 +259,6 @@ void Projection.process({
 }).singleton;
 
 void Projection.emit({
-  commit: Commit.producer,
   id: "single-outputs-input-removed",
   // @ts-expect-error An outputs projection also requires an inputs map.
   input: Input.at({ id: "a" }),
@@ -273,7 +268,7 @@ void Projection.emit({
 
 // A projection without params can omit them, and its bound value is `singleton`.
 void Projection.process({
-  commit: Commit.transaction,
+  transaction: true,
   id: "no-params",
   inputs: { input: Input.at({ id: "a" }) },
   process: () => Effect.void,
@@ -314,7 +309,6 @@ Projection.fold({
 });
 
 Projection.emit({
-  commit: Commit.producer,
   id: "state-arg-without-state",
   inputs: { input: Input.at({ id: "a" }) },
   outputs: {},
@@ -326,14 +320,14 @@ Projection.emit({
 void declared.state;
 
 const retireSingleton = Projection.process({
-  commit: Commit.transaction,
+  transaction: true,
   id: "types/retire-singleton",
   inputs: { input: Input.at({ id: "a" }) },
   process: () => Effect.void,
 });
 
 const retireWithParams = Projection.process({
-  commit: Commit.transaction,
+  transaction: true,
   id: "types/retire-params",
   params: { id: Schema.String },
   inputs: { input: Input },

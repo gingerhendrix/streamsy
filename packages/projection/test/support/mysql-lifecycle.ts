@@ -17,7 +17,7 @@ import { SqlClient, Statement } from "effect/sql";
 import { Streamsy, StorageOwner } from "@streamsy/core";
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
 import { SqlStorage } from "@streamsy/storage";
-import { CheckpointStore, Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
+import { CheckpointStore, Projection, ProjectionWakeup } from "@streamsy/projection";
 import {
   type ClientOptions,
   forkWaiting,
@@ -42,7 +42,7 @@ const routed = (generation: number, beforeSettle: Effect.Effect<void> = Effect.v
     params: { tenant: Schema.String },
     inputs: { source: Source },
     outputs: { out: Projection.perGeneration(Output, "generation", { routeBy: ["route"] }) },
-    commit: Commit.transaction,
+    transaction: true,
     process: (batch, unit, { outputs: { out } }) =>
       Effect.gen(function* () {
         const items = batch.source.items;
@@ -76,7 +76,7 @@ const longProjection = (id: string, generation: number) =>
     generation,
     params: longParams,
     inputs: { source: LongSource },
-    commit: Commit.transaction,
+    transaction: true,
     process: () => Effect.void,
   });
 
@@ -84,7 +84,7 @@ const attachable = (id: string) =>
   Projection.process({
     id,
     inputs: { source: Source },
-    commit: Commit.transaction,
+    transaction: true,
     process: () => Effect.void,
   });
 

@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
 import { Streamsy } from "@streamsy/core";
-import { Commit, Projection, type Emits } from "@streamsy/projection";
+import { Projection, type Emits } from "@streamsy/projection";
 import {
   Accepted,
   Facts,
@@ -29,7 +29,7 @@ const process = Projection.process({
   id: "typed-generation-process",
   outputs: { numbers: output, state },
   frontier: accepted,
-  commit: Commit.transaction,
+  transaction: true,
   process: (batch, unit, { outputs }) => {
     const checks: [
       Assert<Same<typeof outputs.numbers, ReturnType<typeof Numbers.at>>>,
@@ -68,7 +68,6 @@ Projection.emit({
   inputs: {},
   // @ts-expect-error an output generation param cannot also come from projection params
   outputs: { numbers: output },
-  commit: Commit.producer,
   emit: () => ({}),
 });
 
@@ -77,7 +76,6 @@ Projection.emit({
   inputs: {},
   // @ts-expect-error unbound params must still come from the projection
   outputs: { numbers: output },
-  commit: Commit.producer,
   emit: () => ({}),
 });
 
@@ -86,7 +84,7 @@ Projection.process({
   params: declaration.params,
   // @ts-expect-error inputs do not accept a generation wrapper
   inputs: { numbers: output },
-  commit: Commit.transaction,
+  transaction: true,
   process: () => Effect.void,
 });
 
@@ -96,7 +94,7 @@ Projection.process({
   params: { ...declaration.params, epoch: Schema.FiniteFromString },
   // @ts-expect-error a frontier stream generation param cannot also come from projection params
   frontier: accepted,
-  commit: Commit.transaction,
+  transaction: true,
   process: () => Effect.void,
 });
 
@@ -105,7 +103,7 @@ Projection.process({
   id: "generation-accepted-json",
   // @ts-expect-error a frontier stream still requires a frontier stream class
   frontier: output,
-  commit: Commit.transaction,
+  transaction: true,
   process: () => Effect.void,
 });
 

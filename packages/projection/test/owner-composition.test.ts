@@ -1,5 +1,4 @@
 import { it as baseIt, layer } from "@effect/vitest";
-import { Commit } from "@streamsy/projection";
 import { Protocol } from "@streamsy/core/protocol";
 import { expect } from "vitest";
 import { Array, Context, Deferred, Effect, Fiber, Layer, Option, Schema, Stream } from "effect";
@@ -43,7 +42,7 @@ layer(host)((it) => {
         yield* source.at(params).append([1, 2, 3]);
 
         const projection = Projection.process({
-          commit: Commit.transaction,
+          transaction: true,
           id: "mixed-double",
           inputs: { input: Source.at(params) },
           process: (batch) =>
@@ -72,7 +71,7 @@ layer(host)((it) => {
       yield* source.at(params).create();
 
       const projection = Projection.process({
-        commit: Commit.transaction,
+        transaction: true,
         id: "mixed-follow",
         inputs: { input: Source.at(params) },
         process: () => Effect.void,
@@ -130,7 +129,7 @@ baseIt.effect("a custom stream wire cannot establish the owner of an transaction
       yield* output.at(params).create();
 
       const projection = Projection.process({
-        commit: Commit.transaction,
+        transaction: true,
         id: "unowned-write",
         inputs: { input: Source.at(params) },
         process: () => output.at(params).append([2]),

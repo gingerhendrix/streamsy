@@ -9,9 +9,9 @@ import { OWNER_RECORDS_LIST_UNSUPPORTED, newOwnerId } from "@streamsy/core/inter
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
 import {
   CheckpointStore,
-  Commit,
   Projection,
   ProjectionFault,
+  type ProjectionKey,
   UnsupportedComposition,
 } from "@streamsy/projection";
 import { fromStore, recordKey } from "@streamsy/projection/checkpoint";
@@ -46,13 +46,16 @@ const definition = {
   params: { workspace: Schema.String },
   inputs: { source: Source },
   outputs,
-  commit: Commit.transaction,
+  transaction: true as const,
 };
 
-const declaration = (generation = 1, commit = Commit.transaction) =>
+const declaration = (
+  generation = 1,
+  cleanup?: (key: ProjectionKey) => Effect.Effect<void, ProjectionFault>,
+) =>
   Projection.process({
     ...definition,
-    commit,
+    cleanup,
     generation,
     retry: { schedule: Schedule.spaced("1 second") },
     process: (batch, _unit, { outputs: { out } }) =>
@@ -101,7 +104,7 @@ it.live("absent routed forget skips removal when owner-record listing is unsuppo
     });
 
     let cleaned = 0;
-    const cleanup = Commit.transactionWithCleanup(() => Effect.sync(() => void (cleaned += 1)));
+    const cleanup = () => Effect.sync(() => void (cleaned += 1));
 
     yield* Projection.forget(declaration().at(params)).pipe(absent);
     yield* Projection.forget(declaration(1, cleanup).at(params)).pipe(absent);
@@ -459,16 +462,15 @@ it.live("a failing forget cleanup restores a live route and its checkpoint", () 
       reason: new StorageFault({ operation: "test", message: "Cleanup failed", isRetryable: true }),
     });
 
-    const commit = Commit.transactionWithCleanup((key) =>
+    const cleanup = (key: ProjectionKey) =>
       Effect.gen(function* () {
         expect(yield* routes.state(key, "out", id)).toBe("forgotten");
         expect((yield* store.load(key)).token).toBe("0");
 
         return yield* failure;
-      }),
-    );
+      });
 
-    const binding = declaration(1, commit).at(params);
+    const binding = declaration(1, cleanup).at(params);
     yield* seed([{ date: "one", n: 1 }]);
     yield* Projection.run(binding);
     const before = yield* store.load(binding);
@@ -908,9 +910,12 @@ test("rejects unsupported routed declarations at runtime", () => {
     }),
   ).toThrow(/must be a route parameter/);
 
-  const producer = { ...definition, commit: Commit.producer, process };
-  // @ts-expect-error A producer does not supply the owner transaction.
-  expect(() => Projection.process(producer)).toThrow("Routed outputs require Commit.transaction");
+  const { transaction: _transaction, ...withoutTransaction } = definition;
+  const atLeastOnce = { ...withoutTransaction, process };
+  // @ts-expect-error Routed outputs need the owner transaction.
+  expect(() => Projection.process(atLeastOnce)).toThrow(
+    "Projection routed: routed outputs require transaction: true.",
+  );
 
   const emitter = { ...definition, emit: () => ({}) };
   // @ts-expect-error Routed output requires a process handler.

@@ -1,11 +1,11 @@
-import { Commit, StateTable } from "@streamsy/projection";
+import { StateTable } from "@streamsy/projection";
 import { Streamsy } from "@streamsy/core";
 import { expect, test } from "vitest";
 import { it as baseIt } from "@effect/vitest";
 import { Array, Effect, Layer, Option, Schema } from "effect";
 import { Projection } from "@streamsy/projection";
 import { recordKey } from "@streamsy/projection/checkpoint";
-import { producerId } from "../src/commit/producer.ts";
+import { producerId } from "../src/write/producer.ts";
 import { Streams } from "@streamsy/core/protocol";
 import * as FamilyFixture from "./support/families.ts";
 import { memoryHost } from "./support/memory-host.ts";
@@ -50,7 +50,7 @@ const constructors = [
     (version: number | null | undefined) =>
       Projection.process({
         ...common("process", version),
-        commit: Commit.transaction,
+        transaction: true,
         process: () => Effect.void,
       }),
   ],
@@ -59,7 +59,6 @@ const constructors = [
     (version: number | null | undefined) =>
       Projection.emit({
         ...common("emit", version),
-        commit: Commit.producer,
         outputs: {},
         emit: () => ({}),
       }),
@@ -69,7 +68,6 @@ const constructors = [
     (version: number | null | undefined) =>
       Projection.mapAccum({
         ...common("mapAccum", version),
-        commit: Commit.producer,
         outputs: {},
         state: { schema: Schema.Finite, initial: 0 },
         mapAccum: (sum) => [sum, {}],
@@ -80,7 +78,6 @@ const constructors = [
     (version: number | null | undefined) =>
       Projection.mapAccumBatch({
         ...common("mapAccumBatch", version),
-        commit: Commit.producer,
         outputs: {},
         state: { schema: Schema.Finite, initial: 0 },
         mapAccumBatch: (sum) => [sum, {}],
@@ -129,7 +126,6 @@ test("StateTable.define rejects a legacy version in its options", () => {
 
 test("a declaration binds declared inputs and keeps fixed addresses", () => {
   const board = Projection.emit({
-    commit: Commit.producer,
     id: "board",
     params: { workspaceId: Schema.String },
     inputs: { facts, config: config.singleton },
@@ -139,7 +135,7 @@ test("a declaration binds declared inputs and keeps fixed addresses", () => {
 
   const bound = board.at({ workspaceId: "ws-42" });
 
-  expect(bound.commit).toBe(Commit.producer);
+  expect(bound.writePath).toEqual({ kind: "emit", transaction: false });
   expect(bound.params).toEqual({ workspaceId: "ws-42" });
   expect(bound.inputs.facts.id).toBe(facts.at({ workspaceId: "ws-42" }).id);
   expect(bound.inputs.facts.stream.key).toBe(facts.key);
@@ -157,14 +153,14 @@ test("a declaration binds declared inputs and keeps fixed addresses", () => {
 // Golden strings recorded at febad922, before declarations replaced families.
 test("record keys and producer ids match the values before declarations", () => {
   const fixed = Projection.process({
-    commit: Commit.transaction,
+    transaction: true,
     id: "hex-board",
     inputs: { config },
     process: () => Effect.void,
   }).singleton;
 
   const coded = Projection.process({
-    commit: Commit.transaction,
+    transaction: true,
     id: "hex-board",
     params: { gameId: Schema.String },
     inputs: { config },
@@ -191,7 +187,6 @@ baseIt.effect("the handler unit carries decoded params and the unit key stays en
     const seen: globalThis.Array<{ readonly id: number; readonly key: string }> = [];
 
     const declared = Projection.process({
-      commit: Commit.atLeastOnce,
       id: "units",
       params: { id: Schema.FiniteFromString },
       inputs: { numbered },
@@ -231,7 +226,7 @@ test("number parameters encode to strings and parse back", () => {
   }) {}
 
   const declared = Projection.process({
-    commit: Commit.transaction,
+    transaction: true,
     id: "numbered",
     params: { id: Schema.FiniteFromString },
     inputs: { numbered },
@@ -247,7 +242,7 @@ test("number parameters encode to strings and parse back", () => {
 
 test("resolve binds params or fails with InvalidStreamParams", () => {
   const declared = Projection.process({
-    commit: Commit.transaction,
+    transaction: true,
     id: "resolve",
     params: { workspaceId: Schema.String },
     inputs: { facts },
@@ -271,7 +266,7 @@ class stringId extends Streamsy.json<stringId>()("declaration.test/stringId", "s
 }) {}
 
 Projection.process({
-  commit: Commit.transaction,
+  transaction: true,
   id: "incompatible-codec",
   params: { id: Schema.FiniteFromString },
   // @ts-expect-error the stream's decoded parameter must be assignable to the projection parameter
@@ -285,7 +280,7 @@ class literalId extends Streamsy.json<literalId>()("declaration.test/literalId",
 }) {}
 
 Projection.process({
-  commit: Commit.transaction,
+  transaction: true,
   id: "narrow-route-codec",
   params: { id: Schema.String },
   // @ts-expect-error the projection parameter must also be assignable to the stream's decoded parameter
@@ -299,7 +294,7 @@ class wrong extends Streamsy.json<wrong>()("declaration.test/wrong", "wrong/:pro
 }) {}
 
 Projection.process({
-  commit: Commit.transaction,
+  transaction: true,
   id: "invalid",
   params: { workspaceId: Schema.String },
   // @ts-expect-error a stream cannot require a parameter absent from the projection

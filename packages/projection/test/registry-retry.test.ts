@@ -3,7 +3,7 @@ import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Effect, Layer, Match, Option, Schedule, Schema } from "effect";
 import { StorageFault } from "@streamsy/core";
-import { Commit, Projection, ProjectionFault } from "@streamsy/projection";
+import { Projection, ProjectionFault } from "@streamsy/projection";
 import { TestClock } from "effect/testing";
 import { Source, host, projection, only } from "./support/registry.ts";
 import { eventually } from "./support/eventually.ts";
@@ -49,7 +49,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
             id,
             params: { id: Schema.String },
             inputs: { source: Source },
-            commit: Commit.atLeastOnce,
             process: (_batch, unit) =>
               Effect.suspend(() => {
                 seen.push(unit.params.id);
@@ -110,7 +109,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
           id,
           params: { id: Schema.String },
           inputs: { source: Source },
-          commit: Commit.atLeastOnce,
           process: () =>
             Effect.suspend(() => {
               runs += 1;
@@ -175,7 +173,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
           id,
           params: { id: Schema.String },
           inputs: { source: Source },
-          commit: Commit.atLeastOnce,
           process: (_batch, unit) =>
             Effect.sync(() => {
               seen.push(unit.params.id);
@@ -301,7 +298,6 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         id,
         params: { id: Schema.String },
         inputs: { source: Source },
-        commit: Commit.atLeastOnce,
         process: () =>
           Effect.suspend(() => {
             runs += 1;

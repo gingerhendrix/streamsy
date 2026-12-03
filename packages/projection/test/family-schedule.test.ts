@@ -11,13 +11,7 @@ import {
 } from "@streamsy/core";
 import { SqlError } from "effect/sql";
 import { Protocol } from "@streamsy/core/protocol";
-import {
-  Commit,
-  InvalidBinding,
-  NotAttached,
-  Projection,
-  ProjectionWakeup,
-} from "@streamsy/projection";
+import { InvalidBinding, NotAttached, Projection, ProjectionWakeup } from "@streamsy/projection";
 import { memoryHost } from "./support/memory-host.ts";
 import { eventually } from "./support/eventually.ts";
 import { canonicalParams } from "../src/unit.ts";
@@ -59,7 +53,6 @@ const declaration = (
     generation,
     params: { id: Schema.FiniteFromString },
     inputs: { source: Source },
-    commit: Commit.atLeastOnce,
     process: (_batch, unit) =>
       Effect.sync(() => {
         seen.push(unit.params.id);

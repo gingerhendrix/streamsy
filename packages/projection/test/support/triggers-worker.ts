@@ -7,7 +7,7 @@ import type {
 import { Effect, Layer, Option, Schema } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { DurableState, Offset, StorageFault, Streamsy, ZERO_OFFSET } from "@streamsy/core";
-import { CheckpointStore, Commit, Projection, ProjectionWakeup } from "@streamsy/projection";
+import { CheckpointStore, Projection, ProjectionWakeup } from "@streamsy/projection";
 import { StreamsyObject } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import { SqlClient } from "effect/sql";
@@ -25,7 +25,7 @@ const indexed = (id: string) =>
     id,
     params: { folderId: Schema.String },
     inputs: { files: Files },
-    commit: Commit.transaction,
+    transaction: true,
     process: (_batch, unit) =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
