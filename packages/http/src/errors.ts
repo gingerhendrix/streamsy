@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { HttpServerRespondable, HttpServerResponse } from "effect/http";
 import { securityHeaders } from "./protocol/security-headers.ts";
-import type { PublicError } from "./contract.ts";
+import type { PublicError } from "./canonical.ts";
 
 /** The public error body. `cases` gives one validating constructor per tag. */
 export const PublicErrorSchema = Schema.TaggedUnion({

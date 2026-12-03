@@ -27,9 +27,9 @@
       "default": "./dist/adapter.js"
     },
     "./contract": {
-      "types": "./dist/contract.d.ts",
-      "import": "./dist/contract.js",
-      "default": "./dist/contract.js"
+      "types": "./dist/canonical.d.ts",
+      "import": "./dist/canonical.js",
+      "default": "./dist/canonical.js"
     },
     "./bun": {
       "types": "./dist/bun.d.ts",
@@ -51,7 +51,7 @@
     "access": "public"
   },
   "scripts": {
-    "build": "tsdown src/index.ts src/adapter.ts src/contract.ts src/bun.ts src/node.ts src/deno.ts --format esm --dts --out-dir dist --clean --deps.never-bundle effect --deps.never-bundle @streamsy/core",
+    "build": "tsdown src/index.ts src/adapter.ts src/canonical.ts src/bun.ts src/node.ts src/deno.ts --format esm --dts --out-dir dist --clean --deps.never-bundle effect --deps.never-bundle @streamsy/core",
     "typecheck": "tsc --noEmit",
     "test:unit": "bun --bun vitest run --dir test"
   },

@@ -1,6 +1,6 @@
 /* oxlint-disable anti-slop/no-unknown-parameters -- The drift test feeds intentionally invalid JSON to both decoders. */
 import { describe, expect, test } from "vitest";
-import { canonicalJson, contractFingerprint, valueEtag } from "../src/contract.ts";
+import { canonicalJson, contractFingerprint, valueEtag } from "../src/canonical.ts";
 
 describe("canonical encoding", () => {
   test("sorts object keys and preserves array order", () => {
@@ -37,7 +37,7 @@ describe("digests", () => {
 
 import { Array, Record, Schema } from "effect";
 import { PublicErrorSchema } from "../src/errors.ts";
-import { decodePublicError, type PublicError } from "../src/contract.ts";
+import { decodePublicError, type PublicError } from "../src/canonical.ts";
 
 const errors: readonly PublicError[] = [
   { _tag: "InvalidParams", route: "/feed", parameter: "seat", detail: "invalid" },

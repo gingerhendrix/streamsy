@@ -6,7 +6,7 @@ import { expect, test } from "vitest";
 import { Context, Effect, Layer, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { Http } from "../src/index.ts";
-import * as Contract from "../src/contract.ts";
+import * as Contract from "../src/canonical.ts";
 
 class stream extends Streamsy.json<stream>()("serve/serve.test/stream", "events/:seat", {
   params: { seat: Schema.String },

@@ -6,7 +6,7 @@ import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup } from "effect/h
 import { BunServices, BunHttpPlatform } from "@effect/platform-bun";
 import { Streamsy, MemoryStorage } from "@streamsy/core";
 import { Http } from "../src/index.ts";
-import * as Contract from "../src/contract.ts";
+import * as Contract from "../src/canonical.ts";
 
 class Events extends Streamsy.json<Events>()("serve/httpapi/Events", "events/:seat", {
   params: { seat: Schema.String },

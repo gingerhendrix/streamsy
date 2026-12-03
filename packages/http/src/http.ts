@@ -8,7 +8,7 @@ import {
 } from "@streamsy/core";
 import { bindDeclaration, type Bindable } from "@streamsy/core/internal";
 import { StreamsReader, type StreamRoute } from "@streamsy/core/protocol";
-import * as Contract from "./contract.ts";
+import * as Contract from "./canonical.ts";
 import { read as readStream, type ReadOptions } from "./protocol/read-program.ts";
 import { securityHeaders } from "./protocol/security-headers.ts";
 import {
