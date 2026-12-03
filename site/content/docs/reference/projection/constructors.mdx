@@ -6,50 +6,84 @@ description: Reference for the constructors of the Projection namespace in @stre
 ```ts
 import {
   Projection,
-  type Accumulated,
   type CheckpointStore,
-  type Commit,
   type Declaration,
   type Emits,
-  type Emitted,
   type Entry,
-  type Folded,
+  type OutputsContext,
+  type ProcessContext,
+  type ProjectionFault,
+  type ProjectionKey,
+  type RoutedHandle,
   type Slices,
   type StateDefinition,
   type Step,
   type Unit,
 } from "@streamsy/projection";
+import type { StorageOwner } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import type { Effect } from "effect";
 ```
 
-A constructor returns an inert [`Declaration`](/docs/reference/projection/declarations#declaration). Its `at(params)` binds the params, and a [runner](/docs/reference/projection/runners) runs the bound projection. See [Define and run](/docs/projections/define).
+A constructor returns an inert [`Declaration`](/docs/reference/projection/declarations#declaration). Its `singleton` property (without params) or `at(params)` method (with params) gives the bound projection that a [runner](/docs/reference/projection/runners) runs. See [Define and run](/docs/projections/define).
 
-The signatures use types that have no exported name, such as `Common`, `Addresses`, and `RunningDeclaration`. [Types with no exported name](#types-with-no-exported-name) shows each one.
+The signatures use types that have no exported name, such as `Common`, `TransactionOption`, `Addresses`, and `RunningDeclaration`. [Types with no exported name](#types-with-no-exported-name) shows each one.
 
 Every constructor takes the fields of `Common`:
 
-| Field        | Meaning                                                                                                                                                                                                                                                                                                 |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`         | The projection name. It is part of the checkpoint key                                                                                                                                                                                                                                                   |
-| `generation` | The checkpoint generation. The default is `1`. A new generation has no checkpoint, so it reads each input from the start                                                                                                                                                                                |
-| `params`     | The param codecs, by name. Use `{}` for a projection with no params                                                                                                                                                                                                                                     |
-| `inputs`     | The input streams, by name: stream declarations, fixed addresses, or both                                                                                                                                                                                                                               |
-| `frontier`   | Optional. A frontier stream class, with or without `Projection.perGeneration`, gets the accepted input offsets as frontier rows. `true` on the emit kinds appends them to the outputs instead. Requires `Commit.transaction` or `Commit.producer`. See [Publish a frontier](/docs/projections/frontier) |
+| Field        | Meaning                                                                                                                                                                                                                                             |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`         | The projection name. It is part of the checkpoint key                                                                                                                                                                                               |
+| `generation` | The checkpoint generation. The default is `1`. A new generation has no checkpoint, so it reads each input from the start                                                                                                                            |
+| `params`     | The param codecs, by name. Omit it or pass `{}` for a projection with no params                                                                                                                                                                     |
+| `inputs`     | The input streams, by name: stream declarations, fixed addresses, or both                                                                                                                                                                           |
+| `frontier`   | Optional. A frontier stream class, with or without `Projection.perGeneration`, gets the accepted input offsets as frontier rows. `true` on the emit kinds appends them to the outputs instead. See [Publish a frontier](/docs/projections/frontier) |
 
-A defined `version` option throws `RangeError` at declaration time. [Migrate a declaration that set `version`](/docs/projections/checkpoints#upgrading-from-013)
+A defined `version` option throws `RangeError` at declaration time ([Upgrading from 0.13](/docs/projections/checkpoints#upgrading-from-013)). A defined `commit` option throws `RangeError`: use `transaction: true`, or omit it.
 
 Each stream declaration in `inputs`, `outputs`, or `frontier` must declare a subset of `params` with the same types. `Projection.perGeneration` supplies one output route parameter from the projection's `generation`. Omit that parameter from `params`. The compiler rejects a field with incompatible params. A fixed address takes no params from the projection. See [Generation-addressed outputs](/docs/projections/outputs#generation-addressed-outputs).
+
+## Transaction
+
+Every constructor accepts `transaction: true` to land each unit in the host's `StorageOwner` transaction, alongside the checkpoint. Only literal `true` is accepted, so a host cannot switch the write path at run time. Passing `false` or a widened `boolean` fails to compile, and unchecked JavaScript throws `RangeError`.
+
+Without `transaction`, the constructor chooses the default write path and the binding requires `CheckpointStore`. With `transaction: true`, the binding requires `StorageOwner` instead of `CheckpointStore`, and reads and writes its checkpoints through that owner under the same record keys as [`CheckpointStore.layer`](/docs/reference/projection/checkpoint-store#checkpointstore). See [Guarantees and transactions](/docs/projections/commits).
+
+- Every declared output must be on the transaction's `StorageOwner`. When one is not, `Projection.attach` dies at layer build and a direct `Projection.run` dies in the call. The defect names the projection, the output, and both owner ids.
+- A direct stream write in the handler to a stream on another owner fails with phase `process` and reason `UnsupportedComposition`.
+- When the checkpoint changed after the runner read it, the unit fails with phase `checkpoint` and reason `TokenConflict`.
+- An output append failure has phase `process`: a storage or transport fault is the reason itself, a busy output uses `StreamBusy`, an encoding failure uses `EncodeFault`, and other rejections use `OutputRejected`.
+- When the owner's transaction fails, the unit fails with phase `checkpoint`, and the reason is the owner's `StorageFault` with `operation: "transaction"`.
+- A retry reads the inputs again, so a longer tail can change `unit.key`. An external call in the handler happens at least once.
+
+### Nesting
+
+A handler's SQL statements join the unit transaction when they use the storage owner's `SqlClient`. On the same client, the unit joins an outer transaction without a savepoint. With two boundaries over one client, only the outer boundary's hooks and `committed` subscribers see the commit.
+
+On another SQL client, the unit opens its own transaction. It commits first and survives an outer rollback. Use one client per database for nested work. With two clients on one database, SQLite can wait until it reports a busy lock, and Postgres or MySQL can wait for a row lock that the outer transaction holds.
+
+Durable Object clients share the driver's transaction, so a second client joins the first. Using a second object's storage on one fiber is unsupported.
+
+### Cleanup
+
+Every constructor with `transaction: true` accepts an optional `cleanup: (key: ProjectionKey) => Effect.Effect<void, ProjectionFault, CR>` callback. Passing `cleanup` without `transaction: true` fails to compile, and unchecked JavaScript throws `RangeError`. Its services `CR` join the binding's requirements.
+
+`cleanup` runs inside the owner's transaction during `Projection.forget` and `Projection.retire`. On a SQL host, yield the storage owner's `SqlClient` for SQL statements that must join the transaction.
+
+- `Projection.forget` removes the checkpoint before it runs `cleanup`. For a routed binding, it also marks its route records forgotten when called with the bound declaration. An existing retirement tombstone stays in place. If a checkpoint for the binding exists after `cleanup`, including one that `cleanup` wrote, the transaction rolls back with a retryable `TokenConflict`.
+- `Projection.retire` writes the tombstone and removes or closes the owned generation outputs before it runs `cleanup`. If the checkpoint already has a tombstone, it skips the tombstone write and runs output cleanup and `cleanup` again.
+
+If `cleanup` fails, the lifecycle call returns that fault. The transaction rolls back the checkpoint deletion or tombstone write, any owned output changes, and any SQL run with the storage owner's client. A nested memory transaction joins its outer transaction and has no savepoint.
 
 ### `Projection.perGeneration`
 
 Use `Projection.perGeneration(route, generationParam, { routeBy: ["workspace", "date"] })` when a single binding writes to several routes. Each name in `routeBy` must be a distinct route parameter supplied by the handler. The generation parameter comes from the declaration and the remaining route parameters come from the binding with matching decoded types.
 
-Routed outputs are exclusively owned by their generation. Declare them in `Projection.process` with `Commit.transaction`. Its cleanup variant also supports routed outputs. In the handler, `outputs[name].open(routeParams)` returns the stream address and creates the stream on first use. The first open requires an empty, open stream. Opening the stream, registering ownership, appending changes and saving the checkpoint can all commit in the same transaction. Open handles inside `process`, since `prepare` runs before the transaction.
+Routed outputs are exclusively owned by their generation. Declare them in `Projection.process` with `transaction: true`. Routed outputs also work with `cleanup`. In the handler, `outputs[name].open(routeParams)` returns the stream address and creates the stream on first use. The first open requires an empty, open stream. Opening the stream, registering ownership, appending changes and saving the checkpoint can all commit in the same transaction. Open handles inside `process`, since `prepare` runs before the transaction.
 
 A live route record is the ownership proof. On later opens, Projection trusts the record and returns the address without checking the stream again. Removing or recreating a routed stream outside Projection is unsupported. To recover, raise `generation`, rebuild, and retire the old generation.
 
-A hand-written handler gets the stream error from its own append, such as `StreamNotFound`. Attached runners retry that error. Map a missing owned stream to a non-retryable fault such as `ProjectionFault` with reason `OutputRejected`. [Projection faults](/docs/reference/projection/faults)
+A hand-written handler gets the stream error from its own append, such as `StreamNotFound`. Attached runners retry that error. Map a missing owned stream to a non-retryable fault such as `ProjectionFault` with reason `OutputRejected` ([Projection faults](/docs/reference/projection/faults)).
 
 Routed outputs appear in the handler's `outputs`. A bound projection's `streams` and `Projection.createOutputs` handle the outputs with a single fixed address.
 
@@ -60,21 +94,19 @@ Routed outputs appear in the handler's `outputs`. A bound projection's `streams`
 ```ts
 // ---cut-start---
 import { Schema, type Effect } from "effect";
-import { Streamsy, type DurableState } from "@streamsy/core";
+import { Streamsy, type DurableState, type StorageOwner, type StreamAddress } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import {
   Projection,
-  type Accumulated,
   type CheckpointStore,
-  type Commit,
   type Declaration,
   type Emits,
-  type Emitted,
   type Entry,
-  type Folded,
   type Identity,
   type InputMap,
   type ProjectionFault,
+  type ProjectionKey,
+  type RoutedHandle,
   type Slices,
   type StateDefinition,
   type StateSchema,
@@ -83,8 +115,39 @@ import {
 } from "@streamsy/projection";
 import { Drafts, Notes, Workspace } from "./notes-streams.ts";
 import { same, type Flat } from "./reference-check.ts";
-// Use the type of the private symbol from the public runner signature.
+// Use the private symbols from the public signatures.
 declare const GenerationOutputs: Extract<keyof Parameters<typeof Projection.pass>[0], symbol>;
+declare const Requires: Extract<keyof Parameters<typeof Projection.forget>[0]["writePath"], symbol>;
+type Kind = "fold" | "process" | "emit" | "mapAccum" | "mapAccumBatch";
+interface WritePath<out Q> {
+  readonly kind: Kind;
+  readonly transaction: boolean;
+  readonly frontierStream?: true | undefined;
+  readonly cleanup?: ((key: ProjectionKey) => Effect.Effect<void, ProjectionFault, Q>) | undefined;
+  readonly [Requires]?: () => Q;
+}
+interface Folded<S> {
+  readonly _tag: "Folded";
+  readonly value: S;
+  readonly encoded: string;
+}
+interface Emitted<O> {
+  readonly _tag: "Emitted";
+  readonly outputs: OutputBatch<O>;
+}
+interface Accumulated<S, O> {
+  readonly _tag: "Accumulated";
+  readonly value: S;
+  readonly encoded: string;
+  readonly outputs: OutputBatch<O>;
+}
+type OutputBatch<O> = {
+  readonly [K in keyof O]: {
+    readonly address: StreamAddress.StreamAddress<unknown>;
+    readonly items: ReadonlyArray<unknown>;
+  };
+};
+type DecodedParams = Readonly<Record<string, unknown>>;
 // A stream declaration. `at` resolves it with the projection params.
 type StreamDeclaration = StreamRoute.StreamRoute<any, any> &
   Streamsy.Any &
@@ -92,22 +155,20 @@ type StreamDeclaration = StreamRoute.StreamRoute<any, any> &
     | { readonly singleton: Streamsy.Address<any, any> }
     | { readonly at: (params: any) => Streamsy.Address<any, any> }
   );
-// The bound value of a declaration: its `singleton`, or the result of its `at`.
 type BoundOf<D> = D extends { readonly singleton: infer B }
   ? B
   : D extends { readonly at: (...args: any) => infer B }
     ? B
     : never;
-
-// An input is a stream declaration or a fixed address.
 type Input = StreamDeclaration | Streamsy.Address<any, any>;
 type Inputs = Readonly<Record<string, Input>>;
-type RoutedOutput = Input | Projection.PerGeneration<StreamDeclaration, string>;
+type RoutedOutput = Input | Projection.PerGeneration<StreamDeclaration, string, string>;
 type RoutedMap = Readonly<Record<string, RoutedOutput>>;
-
-// The address after `at` binds the params.
+type StaticOutputMap = Readonly<
+  Record<string, Input | Projection.PerGeneration<StreamDeclaration, string>>
+>;
 type AddressOf<X> =
-  X extends Projection.PerGeneration<infer D, string>
+  X extends Projection.PerGeneration<infer D, string, string>
     ? BoundOf<D>
     : X extends StreamDeclaration
       ? BoundOf<X>
@@ -115,18 +176,8 @@ type AddressOf<X> =
         ? X
         : never;
 type Addresses<I extends RoutedMap> = { readonly [K in keyof I]: AddressOf<I[K]> };
-
-// The fields that every constructor takes. `Within` makes an input `never` when
-// its params are not projection params of the same type.
 type FrontierOutput = FrontierStream | Projection.PerGeneration<FrontierStream, string>;
 type FrontierServices<W> = W extends FrontierOutput ? Services<{ frontier: W }> : never;
-type FrontierResult<Result, W> = W extends FrontierOutput
-  ? Result extends Folded<infer A>
-    ? Accumulated<A, {}>
-    : Result extends import("@streamsy/projection").WakeAt
-      ? Emitted<{}> & Pick<import("@streamsy/projection").WakeAt, "wakeAt">
-      : Emitted<{}>
-  : Result;
 interface Common<
   C extends StreamRoute.ParamCodecs,
   I extends Inputs,
@@ -148,12 +199,19 @@ interface Common<
   readonly inputs: I & Within<C, I>;
   readonly frontier?: W & OneOutputWithin<C, W>;
 }
+interface TransactionOption<T, CR = never> {
+  readonly transaction?: T;
+  readonly cleanup?: [T] extends [true]
+    ? (key: ProjectionKey) => Effect.Effect<void, ProjectionFault, CR>
+    : undefined;
+}
+type WriteRequirements<T, CR = never> = [T] extends [true] ? StorageOwner | CR : CheckpointStore;
 type Within<C extends StreamRoute.ParamCodecs, I extends Inputs> = {
   readonly [K in keyof I]: InvalidInput<C, I[K]> extends never ? I[K] : never;
 };
 type InvalidOutput<C extends StreamRoute.ParamCodecs, X> =
-  X extends Projection.PerGeneration<infer D, infer N>
-    ? Extract<N, keyof C> | Invalid<C, Omit<DeclaredParams<D>, N>>
+  X extends Projection.PerGeneration<infer D, infer N, infer By>
+    ? Extract<N | By, keyof C> | Invalid<C, Omit<DeclaredParams<D>, N | By>>
     : InvalidInput<C, X>;
 type OneOutputWithin<C extends StreamRoute.ParamCodecs, X> =
   InvalidOutput<C, X> extends never ? X : never;
@@ -174,35 +232,35 @@ type Invalid<C extends StreamRoute.ParamCodecs, P> = {
       : Name
     : Name;
 }[keyof P];
-
-// The item type of one output, and the services of all outputs.
-type Item<T> =
-  AddressOf<T> extends { readonly collections: infer C extends DurableState.Collections }
-    ? DurableState.Entry<C>
-    : AddressOf<T> extends { readonly codec: Schema.Codec<infer A, any, any, any> }
-      ? A
-      : never;
 type Services<O extends RoutedMap> = {
   [K in keyof O]: AddressOf<O[K]> extends Streamsy.Address<any, infer R> ? R : never;
 }[keyof O];
-
-// What a constructor returns. `at` gives the bound projection that runners take.
 type RunningDeclaration<
   C extends StreamRoute.ParamCodecs,
   I extends Inputs,
   E,
   R,
   Result,
-  P,
   Q,
   S = never,
   OR = never,
   HE = never,
   HR = never,
-> = Declaration<C, RunningBound<I, E, R, Result, P, Q, S, OR>, HE, HR>;
-// The bound projection of a declaration without outputs.
-type RunningBound<I extends Inputs, E, R, Result, P, Q, S = never, OR = never> = Omit<
-  Executable<Addresses<I>, E | ProjectionFault, R, Q, Result, P, S, OR>,
+> = Declaration<C, RunningBound<I, E, R, Result, Q, S, OR>, HE, HR>;
+type StatefulDeclaration<
+  C extends StreamRoute.ParamCodecs,
+  I extends Inputs,
+  A,
+  E,
+  R,
+  Result,
+  Q,
+  OR = never,
+  HE = never,
+  HR = never,
+> = RunningDeclaration<C, I, E, R, Result, Q, A, OR, HE, HR>;
+type RunningBound<I extends Inputs, E, R, Result, Q, S = never, OR = never> = Omit<
+  Executable<Addresses<I>, E | ProjectionFault, R, Q, Result, S, OR>,
   "process" | "prepare" | "state"
 > & {
   readonly state: [S] extends [never] ? undefined : BoundState<S>;
@@ -212,56 +270,12 @@ type RunningBound<I extends Inputs, E, R, Result, P, Q, S = never, OR = never> =
     encoded?: string,
   ) => Effect.Effect<Result, E | ProjectionFault, R>;
 };
-type OutputDeclaration<
-  C extends StreamRoute.ParamCodecs,
-  I extends Inputs,
-  O extends RoutedMap,
-  E,
-  R,
-  Result,
-  P,
-  Q,
-  A = never,
-  OR = never,
-  HE = never,
-  HR = never,
-> = Declaration<C, OutputBound<I, O, E, R, Result, P, Q, A, OR>, HE, HR>;
-// The bound projection of a declaration with outputs.
-type OutputBound<
-  I extends Inputs,
-  O extends RoutedMap,
-  E,
-  R,
-  Result,
-  P,
-  Q,
-  A = never,
-  OR = never,
-> = RunningBound<I, E, R, Result, P, Q, A, Services<O> | OR> & {
-  readonly streams: Readonly<Record<string, Streamsy.Address<unknown, Services<O> | OR>>>;
-};
-type AccumulatingDeclaration<
-  C extends StreamRoute.ParamCodecs,
-  I extends Inputs,
-  O extends RoutedMap,
-  A,
-  E,
-  R,
-  P,
-  Q,
-  OR = never,
-  HE = never,
-  HR = never,
-> = OutputDeclaration<C, I, O, E, R, Accumulated<A, O>, P, Q, A, OR, HE, HR>;
-
-// The bound projection that the runners take, and its bound state.
 interface Executable<
   I extends InputMap,
   E,
   R,
   Q,
   Result,
-  P = never,
   S = unknown,
   OR = never,
 > extends Identity {
@@ -270,7 +284,7 @@ interface Executable<
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
   readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
-  readonly commit: Commit.Commit<Result, P, Q>;
+  readonly writePath: WritePath<Q>;
   readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
   readonly process: (
     batch: Slices<I>,
@@ -278,70 +292,35 @@ interface Executable<
     encoded?: string,
     prepared?: unknown,
     attempt?: number,
-  ) => Effect.Effect<Result, E, R | P>;
+  ) => Effect.Effect<Result, E, R>;
 }
 interface BoundState<A> {
   readonly schema: StateSchema<A>;
   readonly initial: () => A;
 }
-
-// The definition and result of `Projection.frontier`.
 type FrontierStream<P = any> = StreamDeclaration &
   StreamRoute.StateRoute<P, Streamsy.FrontierStreamCollections> & {
     readonly paramCodecs: StreamRoute.ParamCodecs;
   };
-interface FrontierDefinition<C extends StreamRoute.ParamCodecs, I extends Input, O> {
-  readonly id: string;
-  readonly generation?: number;
-  readonly params?: C;
-  readonly input: I & OneWithin<C, I>;
-  readonly output: O & OneWithin<C, O>;
-}
-type FrontierDeclaration<
-  C extends StreamRoute.ParamCodecs,
-  I extends Input,
-  O extends Input,
-> = AccumulatingDeclaration<
-  C,
-  { readonly source: I },
-  { readonly wake: O },
-  null,
-  never,
-  never,
-  never,
-  CheckpointStore
->;
-// Concrete arguments for the checks: a declaration input with params, a fixed
-// address, a State output, and a JSON output.
 type C0 = { readonly draftId: typeof Schema.String; readonly workspaceId: typeof Schema.String };
 type I0 = { readonly drafts: typeof Drafts; readonly notes: (typeof Notes)["singleton"] };
-type O0 = { readonly workspace: typeof Workspace; readonly copies: typeof Notes };
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
-class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
-  "Check/UserFrontier",
-  "users/:workspaceId/frontier",
-  {
-    params: { workspaceId: Schema.String },
-  },
-) {}
 // ---cut-end---
 declare function fold<
-  C extends StreamRoute.ParamCodecs,
-  I extends Inputs,
-  A,
-  SI,
+  C extends StreamRoute.ParamCodecs = {},
+  I extends Inputs = Inputs,
+  A = never,
+  SI = never,
   E = never,
   R = never,
-  P = never,
-  Q = CheckpointStore,
+  T extends true | undefined = undefined,
+  CR = never,
   W extends FrontierOutput | undefined = undefined,
   HE = never,
   HR = never,
 >(
   definition: Common<C, I, W, HE, HR> &
-    ([W] extends [undefined]
-      ? { readonly commit?: Commit.Commit<FrontierResult<Folded<NoInfer<A>>, W>, P, Q> }
-      : { readonly commit: Commit.Commit<FrontierResult<Folded<NoInfer<A>>, W>, P, Q> }) & {
+    TransactionOption<T, CR> & {
       readonly state: StateDefinition<A, SI, StreamRoute.Params<NoInfer<C>>>;
       readonly fold: (
         state: NoInfer<A>,
@@ -349,79 +328,113 @@ declare function fold<
         unit: Unit<StreamRoute.Params<NoInfer<C>>>,
       ) => Step<A, E, R>;
     },
-): RunningDeclaration<C, I, E, R, Folded<A>, P, Q, A, FrontierServices<W>, HE, HR>;
+): StatefulDeclaration<
+  C,
+  I,
+  A,
+  E,
+  R,
+  Folded<A>,
+  WriteRequirements<T, CR>,
+  FrontierServices<W>,
+  HE,
+  HR
+>;
 // ---cut-after---
-same<
-  typeof fold<C0, I0, number, string, Oops, Notes, Drafts, CheckpointStore>,
-  typeof Projection.fold<C0, I0, number, string, Oops, Notes, Drafts, CheckpointStore>
->(true);
+type ShownDefault = typeof fold<C0, I0, number, string, Oops, Notes>;
+type RealDefault = typeof Projection.fold<C0, I0, number, string, Oops, Notes>;
+same<Flat<Parameters<ShownDefault>[0]>, Flat<Parameters<RealDefault>[0]>>(true);
+same<Flat<ReturnType<ShownDefault>>, Flat<ReturnType<RealDefault>>>(true);
+type ShownTx = typeof fold<C0, I0, number, string, Oops, Notes, true, Drafts>;
+type RealTx = typeof Projection.fold<C0, I0, number, string, Oops, Notes, true, Drafts>;
+same<Flat<Parameters<ShownTx>[0]>, Flat<Parameters<RealTx>[0]>>(true);
+same<Flat<ReturnType<ShownTx>>, Flat<ReturnType<RealTx>>>(true);
 ```
 
-`fold` declares a projection that folds each entry of a unit into one state value. Each local input entry has `entry.offset`, the storage cursor just after that item; reading from it resumes after the entry. HTTP input entries omit it. The runner calls the `fold` handler once for each entry, in [`Projection.items`](/docs/reference/projection/runners#projectionitems) order, with the value that the previous call returned. The handler returns the next value, or an Effect of it.
+`fold` declares a projection that folds each entry of a unit into one state value. Each local input entry has `entry.offset`, the storage cursor just after that item. Reading from it resumes after the entry. HTTP input entries omit it. The runner calls the `fold` handler once for each entry, in [`Projection.items`](/docs/reference/projection/runners#projectionitems) order, with the value that the previous call returned. The handler returns the next value, or an Effect of it.
 
 - `state` sets the schema and the initial value. See [`StateDefinition`](/docs/reference/projection/declarations#statedefinition).
-- `commit` is required when `frontier` is set. Use `Commit.transaction` or `Commit.producer`. Otherwise `commit` defaults to `Commit.checkpoint`, which saves the encoded value and input offsets in one compare-and-set write.
+- Without `transaction`, the state and input offsets are saved in one compare-and-set write, and the binding requires `CheckpointStore`. When `frontier` names a frontier stream without `transaction`, the unit pins producer positions for that stream.
+- With [`transaction: true`](#transaction), the state, offsets, any handler SQL on the owner's client, and any frontier stream append commit in the storage owner's transaction, and the binding requires `StorageOwner`.
 - After each unit, the runner encodes the value with `state.schema`. When the value does not encode, the unit fails with a `ProjectionFault` with phase `process` and reason `EncodeFault`.
-- When the runner retries a unit, it calls the handler again for each entry. Keep the handler free of external effects. With `Commit.transaction`, the SQL of the handler commits with the checkpoint.
+- When the runner retries a unit, it calls the handler again for each entry. Keep the handler free of external effects.
 
 ### `Projection.process`
 
-The process context includes `attempt`: 1 for a first binding run, increasing after
-failed runs under either attach host. Every unit in that run sees the same attempt.
-`Projection.run` and `Projection.follow` always supply 1.
+The process context includes `attempt`: `1` for a first binding run, increasing after failed runs under either attach host. Every unit in that run sees the same attempt. `Projection.run` and `Projection.follow` always supply `1`.
 
 ```ts
 // ---cut-start---
 import { Schema, type Effect } from "effect";
-import type { SqlClient } from "effect/sql";
-import { Streamsy, type DurableState } from "@streamsy/core";
+import { Streamsy, type DurableState, type StorageOwner, type StreamAddress } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import {
   Projection,
-  type Accumulated,
   type CheckpointStore,
-  type Commit,
   type Declaration,
-  type Emits,
-  type Emitted,
-  type Entry,
-  type Folded,
   type Identity,
   type InputMap,
+  type OutputsContext,
+  type ProcessContext,
   type ProjectionFault,
+  type ProjectionKey,
+  type RoutedHandle,
   type Slices,
-  type StateDefinition,
   type StateSchema,
-  type Step,
   type Unit,
+  type WakeAt,
 } from "@streamsy/projection";
 import { Drafts, Notes, Workspace } from "./notes-streams.ts";
 import { same, type Flat } from "./reference-check.ts";
-// Use the type of the private symbol from the public runner signature.
 declare const GenerationOutputs: Extract<keyof Parameters<typeof Projection.pass>[0], symbol>;
-// A stream declaration. `at` resolves it with the projection params.
+declare const Requires: Extract<keyof Parameters<typeof Projection.forget>[0]["writePath"], symbol>;
+type Kind = "fold" | "process" | "emit" | "mapAccum" | "mapAccumBatch";
+interface WritePath<out Q> {
+  readonly kind: Kind;
+  readonly transaction: boolean;
+  readonly frontierStream?: true | undefined;
+  readonly cleanup?: ((key: ProjectionKey) => Effect.Effect<void, ProjectionFault, Q>) | undefined;
+  readonly [Requires]?: () => Q;
+}
+interface Folded<S> {
+  readonly _tag: "Folded";
+  readonly value: S;
+  readonly encoded: string;
+}
+interface Emitted<O> {
+  readonly _tag: "Emitted";
+  readonly outputs: OutputBatch<O>;
+}
+interface Accumulated<S, O> {
+  readonly _tag: "Accumulated";
+  readonly value: S;
+  readonly encoded: string;
+  readonly outputs: OutputBatch<O>;
+}
+type OutputBatch<O> = {
+  readonly [K in keyof O]: {
+    readonly address: StreamAddress.StreamAddress<unknown>;
+    readonly items: ReadonlyArray<unknown>;
+  };
+};
+type DecodedParams = Readonly<Record<string, unknown>>;
 type StreamDeclaration = StreamRoute.StreamRoute<any, any> &
   Streamsy.Any &
   (
     | { readonly singleton: Streamsy.Address<any, any> }
     | { readonly at: (params: any) => Streamsy.Address<any, any> }
   );
-// The bound value of a declaration: its `singleton`, or the result of its `at`.
 type BoundOf<D> = D extends { readonly singleton: infer B }
   ? B
   : D extends { readonly at: (...args: any) => infer B }
     ? B
     : never;
-
-// An input is a stream declaration or a fixed address.
 type Input = StreamDeclaration | Streamsy.Address<any, any>;
 type Inputs = Readonly<Record<string, Input>>;
-type RoutedOutput = Input | Projection.PerGeneration<StreamDeclaration, string>;
+type RoutedOutput = Input | Projection.PerGeneration<StreamDeclaration, string, string>;
 type RoutedMap = Readonly<Record<string, RoutedOutput>>;
-
-// The address after `at` binds the params.
 type AddressOf<X> =
-  X extends Projection.PerGeneration<infer D, string>
+  X extends Projection.PerGeneration<infer D, string, string>
     ? BoundOf<D>
     : X extends StreamDeclaration
       ? BoundOf<X>
@@ -429,16 +442,28 @@ type AddressOf<X> =
         ? X
         : never;
 type Addresses<I extends RoutedMap> = { readonly [K in keyof I]: AddressOf<I[K]> };
-
-// The fields that every constructor takes. `Within` makes an input `never` when
-// its params are not projection params of the same type.
+type HandlerOutput<X> =
+  X extends Projection.PerGeneration<infer D, string, infer By>
+    ? [By] extends [never]
+      ? AddressOf<X>
+      : string extends By
+        ? AddressOf<X> | RoutedHandle<AddressOf<X>, DecodedParams, D["Identifier"]>
+        : RoutedHandle<
+            AddressOf<X>,
+            Pick<DeclaredParams<D>, By & keyof DeclaredParams<D>>,
+            D["Identifier"]
+          >
+    : AddressOf<X>;
+type HandlerOutputs<O extends RoutedMap> = {
+  readonly [K in keyof O]: HandlerOutput<O[K]>;
+};
 type FrontierOutput = FrontierStream | Projection.PerGeneration<FrontierStream, string>;
 type FrontierServices<W> = W extends FrontierOutput ? Services<{ frontier: W }> : never;
 type FrontierResult<Result, W> = W extends FrontierOutput
   ? Result extends Folded<infer A>
     ? Accumulated<A, {}>
-    : Result extends import("@streamsy/projection").WakeAt
-      ? Emitted<{}> & Pick<import("@streamsy/projection").WakeAt, "wakeAt">
+    : Result extends WakeAt
+      ? Emitted<{}> & Pick<WakeAt, "wakeAt">
       : Emitted<{}>
   : Result;
 interface Common<
@@ -466,15 +491,14 @@ type Within<C extends StreamRoute.ParamCodecs, I extends Inputs> = {
   readonly [K in keyof I]: InvalidInput<C, I[K]> extends never ? I[K] : never;
 };
 type InvalidOutput<C extends StreamRoute.ParamCodecs, X> =
-  X extends Projection.PerGeneration<infer D, infer N>
-    ? Extract<N, keyof C> | Invalid<C, Omit<DeclaredParams<D>, N>>
+  X extends Projection.PerGeneration<infer D, infer N, infer By>
+    ? Extract<N | By, keyof C> | Invalid<C, Omit<DeclaredParams<D>, N | By>>
     : InvalidInput<C, X>;
 type OneOutputWithin<C extends StreamRoute.ParamCodecs, X> =
   InvalidOutput<C, X> extends never ? X : never;
 type OutputsWithin<C extends StreamRoute.ParamCodecs, D extends RoutedMap> = {
   readonly [K in keyof D]: OneOutputWithin<C, D[K]>;
 };
-type OneWithin<C extends StreamRoute.ParamCodecs, X> = InvalidInput<C, X> extends never ? X : never;
 type InvalidInput<C extends StreamRoute.ParamCodecs, X> = X extends StreamDeclaration
   ? Invalid<C, DeclaredParams<X>>
   : never;
@@ -488,35 +512,23 @@ type Invalid<C extends StreamRoute.ParamCodecs, P> = {
       : Name
     : Name;
 }[keyof P];
-
-// The item type of one output, and the services of all outputs.
-type Item<T> =
-  AddressOf<T> extends { readonly collections: infer C extends DurableState.Collections }
-    ? DurableState.Entry<C>
-    : AddressOf<T> extends { readonly codec: Schema.Codec<infer A, any, any, any> }
-      ? A
-      : never;
 type Services<O extends RoutedMap> = {
   [K in keyof O]: AddressOf<O[K]> extends Streamsy.Address<any, infer R> ? R : never;
 }[keyof O];
-
-// What a constructor returns. `at` gives the bound projection that runners take.
 type RunningDeclaration<
   C extends StreamRoute.ParamCodecs,
   I extends Inputs,
   E,
   R,
   Result,
-  P,
   Q,
   S = never,
   OR = never,
   HE = never,
   HR = never,
-> = Declaration<C, RunningBound<I, E, R, Result, P, Q, S, OR>, HE, HR>;
-// The bound projection of a declaration without outputs.
-type RunningBound<I extends Inputs, E, R, Result, P, Q, S = never, OR = never> = Omit<
-  Executable<Addresses<I>, E | ProjectionFault, R, Q, Result, P, S, OR>,
+> = Declaration<C, RunningBound<I, E, R, Result, Q, S, OR>, HE, HR>;
+type RunningBound<I extends Inputs, E, R, Result, Q, S = never, OR = never> = Omit<
+  Executable<Addresses<I>, E | ProjectionFault, R, Q, Result, S, OR>,
   "process" | "prepare" | "state"
 > & {
   readonly state: [S] extends [never] ? undefined : BoundState<S>;
@@ -526,56 +538,24 @@ type RunningBound<I extends Inputs, E, R, Result, P, Q, S = never, OR = never> =
     encoded?: string,
   ) => Effect.Effect<Result, E | ProjectionFault, R>;
 };
-type OutputDeclaration<
-  C extends StreamRoute.ParamCodecs,
-  I extends Inputs,
-  O extends RoutedMap,
-  E,
-  R,
-  Result,
-  P,
-  Q,
-  A = never,
-  OR = never,
-  HE = never,
-  HR = never,
-> = Declaration<C, OutputBound<I, O, E, R, Result, P, Q, A, OR>, HE, HR>;
-// The bound projection of a declaration with outputs.
 type OutputBound<
   I extends Inputs,
   O extends RoutedMap,
   E,
   R,
   Result,
-  P,
   Q,
   A = never,
   OR = never,
-> = RunningBound<I, E, R, Result, P, Q, A, Services<O> | OR> & {
+> = RunningBound<I, E, R, Result, Q, A, Services<O> | OR> & {
   readonly streams: Readonly<Record<string, Streamsy.Address<unknown, Services<O> | OR>>>;
 };
-type AccumulatingDeclaration<
-  C extends StreamRoute.ParamCodecs,
-  I extends Inputs,
-  O extends RoutedMap,
-  A,
-  E,
-  R,
-  P,
-  Q,
-  OR = never,
-  HE = never,
-  HR = never,
-> = OutputDeclaration<C, I, O, E, R, Accumulated<A, O>, P, Q, A, OR, HE, HR>;
-
-// The bound projection that the runners take, and its bound state.
 interface Executable<
   I extends InputMap,
   E,
   R,
   Q,
   Result,
-  P = never,
   S = unknown,
   OR = never,
 > extends Identity {
@@ -584,7 +564,7 @@ interface Executable<
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
   readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
-  readonly commit: Commit.Commit<Result, P, Q>;
+  readonly writePath: WritePath<Q>;
   readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
   readonly process: (
     batch: Slices<I>,
@@ -592,177 +572,185 @@ interface Executable<
     encoded?: string,
     prepared?: unknown,
     attempt?: number,
-  ) => Effect.Effect<Result, E, R | P>;
+  ) => Effect.Effect<Result, E, R>;
 }
 interface BoundState<A> {
   readonly schema: StateSchema<A>;
   readonly initial: () => A;
 }
-
-// The definition and result of `Projection.frontier`.
 type FrontierStream<P = any> = StreamDeclaration &
   StreamRoute.StateRoute<P, Streamsy.FrontierStreamCollections> & {
     readonly paramCodecs: StreamRoute.ParamCodecs;
   };
-interface FrontierDefinition<C extends StreamRoute.ParamCodecs, I extends Input, O> {
-  readonly id: string;
-  readonly generation?: number;
-  readonly params?: C;
-  readonly input: I & OneWithin<C, I>;
-  readonly output: O & OneWithin<C, O>;
-}
-type FrontierDeclaration<
-  C extends StreamRoute.ParamCodecs,
-  I extends Input,
-  O extends Input,
-> = AccumulatingDeclaration<
-  C,
-  { readonly source: I },
-  { readonly wake: O },
-  null,
-  never,
-  never,
-  never,
-  CheckpointStore
->;
-// Concrete arguments for the checks: a declaration input with params, a fixed
-// address, a State output, and a JSON output.
 type C0 = { readonly draftId: typeof Schema.String; readonly workspaceId: typeof Schema.String };
 type I0 = { readonly drafts: typeof Drafts; readonly notes: (typeof Notes)["singleton"] };
 type O0 = { readonly workspace: typeof Workspace; readonly copies: typeof Notes };
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
-class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
-  "Check/UserFrontier",
-  "users/:workspaceId/frontier",
-  {
-    params: { workspaceId: Schema.String },
-  },
-) {}
 // ---cut-end---
-// The third argument of `process`, and the declared outputs of `prepare` and `process`.
-interface ProcessContext<Prepared = void> {
-  readonly prepared: Prepared;
-  readonly attempt: number;
-}
-interface OutputsContext<O extends RoutedMap> {
-  readonly outputs: Addresses<O>;
-}
 type TimerResult<A> = 0 extends 1 & A
   ? void
-  : [Extract<A, import("@streamsy/projection").WakeAt>] extends [never]
+  : [Extract<A, WakeAt>] extends [never]
     ? void
-    : void | import("@streamsy/projection").WakeAt;
-// Without `outputs`.
+    : void | WakeAt;
+// Without `transaction`: at least once, requires `CheckpointStore`.
 declare function process<
-  C extends StreamRoute.ParamCodecs,
-  I extends Inputs,
+  C extends StreamRoute.ParamCodecs = {},
+  I extends Inputs = Inputs,
   E = never,
   R = never,
-  P = never,
-  Q = never,
-  Prepared = void,
-  PE = never,
-  PR = never,
   W extends FrontierOutput | undefined = undefined,
   HE = never,
   HR = never,
   A = void,
 >(
   definition: Common<C, I, W, HE, HR> & {
-    readonly commit: Commit.Commit<FrontierResult<TimerResult<A>, W>, P, Q>;
+    readonly transaction?: undefined;
     readonly outputs?: never;
-    readonly prepare?: (
-      batch: Slices<Addresses<I>>,
-      unit: Unit<StreamRoute.Params<NoInfer<C>>>,
-    ) => Effect.Effect<Prepared, PE, PR>;
+    readonly prepare?: never;
+    readonly cleanup?: never;
     readonly process: (
       batch: Slices<Addresses<I>>,
       unit: Unit<StreamRoute.Params<NoInfer<C>>>,
-      context: ProcessContext<Prepared>,
+      context: ProcessContext,
     ) => Effect.Effect<A, E, R>;
   },
 ): RunningDeclaration<
   C,
   I,
-  E | PE,
+  E,
   R,
-  TimerResult<A>,
-  P,
-  Q | PR,
+  FrontierResult<TimerResult<A>, W>,
+  CheckpointStore,
   never,
   FrontierServices<W>,
   HE,
   HR
 >;
-// A bound transaction commit retains its brand.
-type TransactionBrand = Omit<Commit.TransactionCommit<never, never>, keyof Commit.Commit<never>>;
-// A declaration whose bound value carries the transaction commit brand.
-type TransactionDeclaration<C extends StreamRoute.ParamCodecs, B, HE, HR> = Declaration<
-  C,
-  B & { readonly commit: TransactionBrand },
-  HE,
-  HR
->;
-// With `outputs`.
+// With `transaction: true`: runs in the storage owner's transaction, accepts `outputs`, `prepare`, and `cleanup`.
 declare function process<
-  C extends StreamRoute.ParamCodecs,
-  I extends Inputs,
-  const O extends RoutedMap,
+  C extends StreamRoute.ParamCodecs = {},
+  I extends Inputs = Inputs,
+  const O extends RoutedMap = {},
   E = never,
   R = never,
-  Q = never,
   Prepared = void,
   PE = never,
   PR = never,
+  CR = never,
   W extends FrontierOutput | undefined = undefined,
   HE = never,
   HR = never,
   A = void,
 >(
   definition: Common<C, I, W, HE, HR> & {
-    readonly commit: Commit.Commit<FrontierResult<TimerResult<A>, W>, never, Q> & TransactionBrand;
-    readonly outputs: O & OutputsWithin<C, O>;
+    readonly transaction: true;
+    readonly outputs?: O & OutputsWithin<C, O>;
     readonly prepare?: (
       batch: Slices<Addresses<I>>,
       unit: Unit<StreamRoute.Params<NoInfer<C>>>,
       context: OutputsContext<O>,
     ) => Effect.Effect<Prepared, PE, PR>;
+    readonly cleanup?: (key: ProjectionKey) => Effect.Effect<void, ProjectionFault, CR>;
     readonly process: (
       batch: Slices<Addresses<I>>,
       unit: Unit<StreamRoute.Params<NoInfer<C>>>,
       context: ProcessContext<Prepared> & OutputsContext<O>,
     ) => Effect.Effect<A, E, R>;
   },
-): TransactionDeclaration<
-  C,
-  OutputBound<I, O, E | PE, R, TimerResult<A>, never, Q | PR, never, FrontierServices<W>>,
-  HE,
-  HR
->;
+): [keyof O] extends [never]
+  ? RunningDeclaration<
+      C,
+      I,
+      E | PE,
+      R,
+      FrontierResult<TimerResult<A>, W>,
+      StorageOwner | CR | PR,
+      never,
+      FrontierServices<W>,
+      HE,
+      HR
+    >
+  : Declaration<
+      C,
+      OutputBound<
+        I,
+        O,
+        E | PE,
+        R,
+        FrontierResult<TimerResult<A>, W>,
+        StorageOwner | CR | PR,
+        never,
+        FrontierServices<W>
+      >,
+      HE,
+      HR
+    >;
 // ---cut-after---
-// Instantiate both overloads with the same arguments.
 type Overloads<T> = T extends {
   (definition: infer A1): infer R1;
   (definition: infer A2): infer R2;
 }
   ? readonly [A1, R1, A2, R2]
   : never;
-type Shown = Overloads<typeof process<C0, I0, O0, Oops, Notes, Drafts, number, Error, Workspace>>;
-type Real = Overloads<
-  typeof Projection.process<C0, I0, O0, Oops, Notes, Drafts, number, Error, Workspace>
->;
-same<Flat<Shown[0]>, Flat<Real[0]>>(true);
-same<Flat<Shown[1]>, Flat<Real[1]>>(true);
-same<Flat<Shown[2]>, Flat<Real[2]>>(true);
-same<Flat<Shown[3]>, Flat<Real[3]>>(true);
+declare const defaultDef: {
+  readonly id: string;
+  readonly params: C0;
+  readonly inputs: I0;
+  readonly process: (
+    batch: Slices<Addresses<I0>>,
+    unit: Unit<StreamRoute.Params<C0>>,
+    context: ProcessContext,
+  ) => Effect.Effect<void, Oops, Notes>;
+};
+declare const txDef: {
+  readonly id: string;
+  readonly params: C0;
+  readonly inputs: I0;
+  readonly transaction: true;
+  readonly outputs: O0;
+  readonly prepare: (
+    batch: Slices<Addresses<I0>>,
+    unit: Unit<StreamRoute.Params<C0>>,
+    context: OutputsContext<O0>,
+  ) => Effect.Effect<number, Error, Workspace>;
+  readonly cleanup: (key: ProjectionKey) => Effect.Effect<void, ProjectionFault, Drafts>;
+  readonly process: (
+    batch: Slices<Addresses<I0>>,
+    unit: Unit<StreamRoute.Params<C0>>,
+    context: ProcessContext<number> & OutputsContext<O0>,
+  ) => Effect.Effect<void, Oops, Notes>;
+};
+declare const txNoOutputsDef: {
+  readonly id: string;
+  readonly params: C0;
+  readonly inputs: I0;
+  readonly transaction: true;
+  readonly process: (
+    batch: Slices<Addresses<I0>>,
+    unit: Unit<StreamRoute.Params<C0>>,
+    context: ProcessContext & OutputsContext<{}>,
+  ) => Effect.Effect<void, Oops, Notes>;
+};
+same<Flat<typeof process>, Flat<typeof Projection.process>>(true);
+const r1 = process(defaultDef);
+const r1Real = Projection.process(defaultDef);
+same<Flat<typeof r1>, Flat<typeof r1Real>>(true);
+const r2 = process(txDef);
+const r2Real = Projection.process(txDef);
+same<Flat<typeof r2>, Flat<typeof r2Real>>(true);
+const r3 = process(txNoOutputsDef);
+const r3Real = Projection.process(txNoOutputsDef);
+same<Flat<typeof r3>, Flat<typeof r3Real>>(true);
 ```
 
-`process` declares a projection that runs an effect for each unit. The runner calls the `process` handler once for each unit, with one [`Slice`](/docs/reference/projection/units#slice) for each input. The projection keeps no state. To handle one entry at a time, wrap the handler with [`Projection.each`](/docs/reference/projection/runners#projectioneach).
+`process` declares a projection that runs an effect for each unit. Without `transaction`, `process` is at least once. The input range is pinned, the handler runs, and then the offsets are saved. A crash between the two repeats the handler on the same range, so make external effects idempotent with `unit.key`. The binding requires `CheckpointStore`.
 
-- `commit` is required. `Commit.transaction` runs `process` in the transaction of the host’s `StorageOwner`. `Commit.atLeastOnce` runs it at least once.
-- `prepare` is optional with `Commit.transaction`, including a compensation wrapper. An unsupported commit throws `RangeError` with `prepare requires Commit.transaction`.
-- The commit runs `prepare` before it opens the transaction, and passes its result to `process` as `context.prepared`. A retry of the unit runs `prepare` again.
-- `outputs` is optional. It names the streams that the handler appends to, by name, with the same param rule as `inputs`. `Commit.transaction` accepts it. A transaction commit wrapped with `Commit.withCompensation` is a type error with `outputs`. The Commit checks every output before the handler runs. `prepare` and `process` get the bound addresses as `context.outputs`. The handler writes the outputs. A routed output requires a transaction commit. The runtime message is `Routed outputs require Commit.transaction`. See [Declared outputs](/docs/projections/process#declared-outputs).
+The runner calls the `process` handler once for each unit, with one [`Slice`](/docs/reference/projection/units#slice) for each input. The projection keeps no state. To handle one entry at a time, wrap the handler with [`Projection.each`](/docs/reference/projection/runners#projectioneach).
+
+- With [`transaction: true`](#transaction), the handler runs in the storage owner's transaction, so SQL statements through the owner's `SqlClient`, output appends, and the checkpoint commit together. The binding requires `StorageOwner`.
+- `prepare` is optional with `transaction: true`. Without `transaction: true`, passing `prepare` fails to compile, and unchecked JavaScript throws `RangeError`. The transaction path runs `prepare` before opening the transaction and passes its result to `process` as `context.prepared`. A retry runs `prepare` again.
+- `outputs` is optional with `transaction: true`. It names the streams that the handler appends to, by name, with the same param rule as `inputs`. Without `transaction: true`, passing `outputs` fails to compile, and unchecked JavaScript throws `RangeError`. Every declared output must be on the storage owner. `prepare` and `process` receive the bound addresses or routed handles as `context.outputs`. See [Declared outputs](/docs/projections/process#declared-outputs).
+- `cleanup` is optional with `transaction: true`. See [Cleanup](#cleanup).
 
 ### `Projection.wakeAt`
 
@@ -782,68 +770,74 @@ same<WakeAt, RealWakeAt>(true);
 same<typeof wakeAt, typeof Projection.wakeAt>(true);
 ```
 
-Return this request from `process` to replace its recorded wake; returning void
-clears it. The time must convert to non-negative safe integer epoch milliseconds.
-`wakeAt` never throws. When the handler returns a request with any other time, the
-unit fails with a `ProjectionFault` in phase `process` with reason
-[`InvalidWakeTime`](/docs/reference/projection/faults#reasons), before the Commit
-writes anything. Timers support `Commit.atLeastOnce` and `Commit.transaction`, including compensation wrappers. A typed wake request does
-not fit a custom `Commit<void>`. Other handler results are discarded. See
-[Timers](/docs/projections/process#timers) for due units and runner timing.
+Return this request from `process` to replace its recorded wake. Returning void clears it. The time must convert to non-negative safe integer epoch milliseconds. `wakeAt` never throws. When the handler returns a request with any other time, the unit fails with a `ProjectionFault` in phase `process` with reason [`InvalidWakeTime`](/docs/reference/projection/faults#reasons), before anything is written.
+
+Timers work on `Projection.process` with or without `transaction: true`. Other handler results are discarded. See [Timers](/docs/projections/process#timers) for due units and runner timing.
 
 ### `Projection.emit`
 
 ```ts
 // ---cut-start---
 import { Schema, type Effect } from "effect";
-import { Streamsy, type DurableState } from "@streamsy/core";
+import { Streamsy, type DurableState, type StorageOwner, type StreamAddress } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import {
   Projection,
-  type Accumulated,
   type CheckpointStore,
-  type Commit,
   type Declaration,
   type Emits,
-  type Emitted,
   type Entry,
-  type Folded,
   type Identity,
   type InputMap,
   type ProjectionFault,
+  type ProjectionKey,
   type Slices,
-  type StateDefinition,
   type StateSchema,
   type Step,
   type Unit,
 } from "@streamsy/projection";
 import { Drafts, Notes, Workspace } from "./notes-streams.ts";
 import { same, type Flat } from "./reference-check.ts";
-// Use the type of the private symbol from the public runner signature.
 declare const GenerationOutputs: Extract<keyof Parameters<typeof Projection.pass>[0], symbol>;
-// A stream declaration. `at` resolves it with the projection params.
+declare const Requires: Extract<keyof Parameters<typeof Projection.forget>[0]["writePath"], symbol>;
+type Kind = "fold" | "process" | "emit" | "mapAccum" | "mapAccumBatch";
+interface WritePath<out Q> {
+  readonly kind: Kind;
+  readonly transaction: boolean;
+  readonly frontierStream?: true | undefined;
+  readonly cleanup?: ((key: ProjectionKey) => Effect.Effect<void, ProjectionFault, Q>) | undefined;
+  readonly [Requires]?: () => Q;
+}
+interface Emitted<O> {
+  readonly _tag: "Emitted";
+  readonly outputs: OutputBatch<O>;
+}
+type OutputBatch<O> = {
+  readonly [K in keyof O]: {
+    readonly address: StreamAddress.StreamAddress<unknown>;
+    readonly items: ReadonlyArray<unknown>;
+  };
+};
 type StreamDeclaration = StreamRoute.StreamRoute<any, any> &
   Streamsy.Any &
   (
     | { readonly singleton: Streamsy.Address<any, any> }
     | { readonly at: (params: any) => Streamsy.Address<any, any> }
   );
-// The bound value of a declaration: its `singleton`, or the result of its `at`.
 type BoundOf<D> = D extends { readonly singleton: infer B }
   ? B
   : D extends { readonly at: (...args: any) => infer B }
     ? B
     : never;
-
-// An input is a stream declaration or a fixed address.
 type Input = StreamDeclaration | Streamsy.Address<any, any>;
 type Inputs = Readonly<Record<string, Input>>;
-type RoutedOutput = Input | Projection.PerGeneration<StreamDeclaration, string>;
+type RoutedOutput = Input | Projection.PerGeneration<StreamDeclaration, string, string>;
 type RoutedMap = Readonly<Record<string, RoutedOutput>>;
-
-// The address after `at` binds the params.
+type StaticOutputMap = Readonly<
+  Record<string, Input | Projection.PerGeneration<StreamDeclaration, string>>
+>;
 type AddressOf<X> =
-  X extends Projection.PerGeneration<infer D, string>
+  X extends Projection.PerGeneration<infer D, string, string>
     ? BoundOf<D>
     : X extends StreamDeclaration
       ? BoundOf<X>
@@ -851,18 +845,8 @@ type AddressOf<X> =
         ? X
         : never;
 type Addresses<I extends RoutedMap> = { readonly [K in keyof I]: AddressOf<I[K]> };
-
-// The fields that every constructor takes. `Within` makes an input `never` when
-// its params are not projection params of the same type.
 type FrontierOutput = FrontierStream | Projection.PerGeneration<FrontierStream, string>;
 type FrontierServices<W> = W extends FrontierOutput ? Services<{ frontier: W }> : never;
-type FrontierResult<Result, W> = W extends FrontierOutput
-  ? Result extends Folded<infer A>
-    ? Accumulated<A, {}>
-    : Result extends import("@streamsy/projection").WakeAt
-      ? Emitted<{}> & Pick<import("@streamsy/projection").WakeAt, "wakeAt">
-      : Emitted<{}>
-  : Result;
 interface Common<
   C extends StreamRoute.ParamCodecs,
   I extends Inputs,
@@ -884,19 +868,25 @@ interface Common<
   readonly inputs: I & Within<C, I>;
   readonly frontier?: W & OneOutputWithin<C, W>;
 }
+interface TransactionOption<T, CR = never> {
+  readonly transaction?: T;
+  readonly cleanup?: [T] extends [true]
+    ? (key: ProjectionKey) => Effect.Effect<void, ProjectionFault, CR>
+    : undefined;
+}
+type WriteRequirements<T, CR = never> = [T] extends [true] ? StorageOwner | CR : CheckpointStore;
 type Within<C extends StreamRoute.ParamCodecs, I extends Inputs> = {
   readonly [K in keyof I]: InvalidInput<C, I[K]> extends never ? I[K] : never;
 };
 type InvalidOutput<C extends StreamRoute.ParamCodecs, X> =
-  X extends Projection.PerGeneration<infer D, infer N>
-    ? Extract<N, keyof C> | Invalid<C, Omit<DeclaredParams<D>, N>>
+  X extends Projection.PerGeneration<infer D, infer N, infer By>
+    ? Extract<N | By, keyof C> | Invalid<C, Omit<DeclaredParams<D>, N | By>>
     : InvalidInput<C, X>;
 type OneOutputWithin<C extends StreamRoute.ParamCodecs, X> =
   InvalidOutput<C, X> extends never ? X : never;
 type OutputsWithin<C extends StreamRoute.ParamCodecs, D extends RoutedMap> = {
   readonly [K in keyof D]: OneOutputWithin<C, D[K]>;
 };
-type OneWithin<C extends StreamRoute.ParamCodecs, X> = InvalidInput<C, X> extends never ? X : never;
 type InvalidInput<C extends StreamRoute.ParamCodecs, X> = X extends StreamDeclaration
   ? Invalid<C, DeclaredParams<X>>
   : never;
@@ -910,35 +900,11 @@ type Invalid<C extends StreamRoute.ParamCodecs, P> = {
       : Name
     : Name;
 }[keyof P];
-
-// The item type of one output, and the services of all outputs.
-type Item<T> =
-  AddressOf<T> extends { readonly collections: infer C extends DurableState.Collections }
-    ? DurableState.Entry<C>
-    : AddressOf<T> extends { readonly codec: Schema.Codec<infer A, any, any, any> }
-      ? A
-      : never;
 type Services<O extends RoutedMap> = {
   [K in keyof O]: AddressOf<O[K]> extends Streamsy.Address<any, infer R> ? R : never;
 }[keyof O];
-
-// What a constructor returns. `at` gives the bound projection that runners take.
-type RunningDeclaration<
-  C extends StreamRoute.ParamCodecs,
-  I extends Inputs,
-  E,
-  R,
-  Result,
-  P,
-  Q,
-  S = never,
-  OR = never,
-  HE = never,
-  HR = never,
-> = Declaration<C, RunningBound<I, E, R, Result, P, Q, S, OR>, HE, HR>;
-// The bound projection of a declaration without outputs.
-type RunningBound<I extends Inputs, E, R, Result, P, Q, S = never, OR = never> = Omit<
-  Executable<Addresses<I>, E | ProjectionFault, R, Q, Result, P, S, OR>,
+type RunningBound<I extends Inputs, E, R, Result, Q, S = never, OR = never> = Omit<
+  Executable<Addresses<I>, E | ProjectionFault, R, Q, Result, S, OR>,
   "process" | "prepare" | "state"
 > & {
   readonly state: [S] extends [never] ? undefined : BoundState<S>;
@@ -955,49 +921,30 @@ type OutputDeclaration<
   E,
   R,
   Result,
-  P,
   Q,
   A = never,
   OR = never,
   HE = never,
   HR = never,
-> = Declaration<C, OutputBound<I, O, E, R, Result, P, Q, A, OR>, HE, HR>;
-// The bound projection of a declaration with outputs.
+> = Declaration<C, OutputBound<I, O, E, R, Result, Q, A, OR>, HE, HR>;
 type OutputBound<
   I extends Inputs,
   O extends RoutedMap,
   E,
   R,
   Result,
-  P,
   Q,
   A = never,
   OR = never,
-> = RunningBound<I, E, R, Result, P, Q, A, Services<O> | OR> & {
+> = RunningBound<I, E, R, Result, Q, A, Services<O> | OR> & {
   readonly streams: Readonly<Record<string, Streamsy.Address<unknown, Services<O> | OR>>>;
 };
-type AccumulatingDeclaration<
-  C extends StreamRoute.ParamCodecs,
-  I extends Inputs,
-  O extends RoutedMap,
-  A,
-  E,
-  R,
-  P,
-  Q,
-  OR = never,
-  HE = never,
-  HR = never,
-> = OutputDeclaration<C, I, O, E, R, Accumulated<A, O>, P, Q, A, OR, HE, HR>;
-
-// The bound projection that the runners take, and its bound state.
 interface Executable<
   I extends InputMap,
   E,
   R,
   Q,
   Result,
-  P = never,
   S = unknown,
   OR = never,
 > extends Identity {
@@ -1006,7 +953,7 @@ interface Executable<
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
   readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
-  readonly commit: Commit.Commit<Result, P, Q>;
+  readonly writePath: WritePath<Q>;
   readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
   readonly process: (
     batch: Slices<I>,
@@ -1014,91 +961,76 @@ interface Executable<
     encoded?: string,
     prepared?: unknown,
     attempt?: number,
-  ) => Effect.Effect<Result, E, R | P>;
+  ) => Effect.Effect<Result, E, R>;
 }
 interface BoundState<A> {
   readonly schema: StateSchema<A>;
   readonly initial: () => A;
 }
-
-// The definition and result of `Projection.frontier`.
 type FrontierStream<P = any> = StreamDeclaration &
   StreamRoute.StateRoute<P, Streamsy.FrontierStreamCollections> & {
     readonly paramCodecs: StreamRoute.ParamCodecs;
   };
-interface FrontierDefinition<C extends StreamRoute.ParamCodecs, I extends Input, O> {
-  readonly id: string;
-  readonly generation?: number;
-  readonly params?: C;
-  readonly input: I & OneWithin<C, I>;
-  readonly output: O & OneWithin<C, O>;
-}
-type FrontierDeclaration<
-  C extends StreamRoute.ParamCodecs,
-  I extends Input,
-  O extends Input,
-> = AccumulatingDeclaration<
-  C,
-  { readonly source: I },
-  { readonly wake: O },
-  null,
-  never,
-  never,
-  never,
-  CheckpointStore
->;
-// Concrete arguments for the checks: a declaration input with params, a fixed
-// address, a State output, and a JSON output.
 type C0 = { readonly draftId: typeof Schema.String; readonly workspaceId: typeof Schema.String };
 type I0 = { readonly drafts: typeof Drafts; readonly notes: (typeof Notes)["singleton"] };
 type O0 = { readonly workspace: typeof Workspace; readonly copies: typeof Notes };
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
-class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
-  "Check/UserFrontier",
-  "users/:workspaceId/frontier",
-  {
-    params: { workspaceId: Schema.String },
-  },
-) {}
 // ---cut-end---
 declare function emit<
-  C extends StreamRoute.ParamCodecs,
-  I extends Inputs,
-  const O extends RoutedMap,
-  X extends Emits<O>,
+  C extends StreamRoute.ParamCodecs = {},
+  I extends Inputs = Inputs,
+  const O extends StaticOutputMap = StaticOutputMap,
+  X extends Emits<O> = Emits<O>,
   E = never,
   R = never,
-  P = never,
-  Q = never,
+  T extends true | undefined = undefined,
+  CR = never,
   W extends FrontierOutput | true | undefined = undefined,
   HE = never,
   HR = never,
 >(
-  definition: Common<C, I, W, HE, HR> & {
-    readonly commit: Commit.Commit<Emitted<NoInfer<O>>, P, Q>;
-    readonly outputs: O & OutputsWithin<C, O>;
-    readonly emit: ((
-      entry: Entry<Addresses<I>>,
-      unit: Unit<StreamRoute.Params<NoInfer<C>>>,
-    ) => Step<X, E, R>) &
-      (Exclude<keyof X, keyof O> extends never
-        ? unknown
-        : { readonly undeclaredOutput: Exclude<keyof X, keyof O> });
-  },
-): OutputDeclaration<C, I, O, E, R, Emitted<O>, P, Q, never, FrontierServices<W>, HE, HR>;
+  definition: Common<C, I, W, HE, HR> &
+    TransactionOption<T, CR> & {
+      readonly outputs: O & OutputsWithin<C, O>;
+      readonly emit: ((
+        entry: Entry<Addresses<I>>,
+        unit: Unit<StreamRoute.Params<NoInfer<C>>>,
+      ) => Step<X, E, R>) &
+        (Exclude<keyof X, keyof O> extends never
+          ? unknown
+          : { readonly undeclaredOutput: Exclude<keyof X, keyof O> });
+    },
+): OutputDeclaration<
+  C,
+  I,
+  O,
+  E,
+  R,
+  Emitted<O>,
+  WriteRequirements<T, CR>,
+  never,
+  FrontierServices<W>,
+  HE,
+  HR
+>;
 // ---cut-after---
-type Shown = typeof emit<C0, I0, O0, Emits<O0>, Oops, Notes, Drafts, CheckpointStore>;
-type Real = typeof Projection.emit<C0, I0, O0, Emits<O0>, Oops, Notes, Drafts, CheckpointStore>;
-same<Flat<Parameters<Shown>[0]>, Flat<Parameters<Real>[0]>>(true);
-same<Flat<ReturnType<Shown>>, Flat<ReturnType<Real>>>(true);
+type ShownDefault = typeof emit<C0, I0, O0, Emits<O0>, Oops, Notes>;
+type RealDefault = typeof Projection.emit<C0, I0, O0, Emits<O0>, Oops, Notes>;
+same<Flat<Parameters<ShownDefault>[0]>, Flat<Parameters<RealDefault>[0]>>(true);
+same<Flat<ReturnType<ShownDefault>>, Flat<ReturnType<RealDefault>>>(true);
+type ShownTx = typeof emit<C0, I0, O0, Emits<O0>, Oops, Notes, true, Drafts>;
+type RealTx = typeof Projection.emit<C0, I0, O0, Emits<O0>, Oops, Notes, true, Drafts>;
+same<Flat<Parameters<ShownTx>[0]>, Flat<Parameters<RealTx>[0]>>(true);
+same<Flat<ReturnType<ShownTx>>, Flat<ReturnType<RealTx>>>(true);
 ```
 
 `emit` declares a projection that maps each entry to output items. The runner calls the `emit` handler once for each entry, in [`Projection.items`](/docs/reference/projection/runners#projectionitems) order. The handler returns an [`Emits`](/docs/reference/projection/declarations#emits) object, or an Effect of it. The projection keeps no state.
 
 - `outputs` names the output streams. Each entry can be a stream declaration, a fixed address, or a declaration wrapped with `Projection.perGeneration`. Each output must be a JSON or State stream.
 - The `Emits` object holds the handler's items for each output name. For a name that `outputs` does not declare, the compiler reports an error on `undeclaredOutput`.
-- `commit` is required. `Commit.producer` appends each output with its own producer position. `Commit.transaction` appends in the transaction of the host’s `StorageOwner`.
-- `frontier: true` adds [frontier rows](/docs/projections/outputs#frontier-rows) after the handler's rows in the same append. It requires at least one fixed State output with a frontier collection and an output-writing Commit.
+- Without `transaction`, the input range and output producer positions are pinned before the append, so a retry appends no item twice. The binding requires `CheckpointStore`.
+- With [`transaction: true`](#transaction), the output appends and the checkpoint commit together in the storage owner's transaction. Every output must be on that owner, and the binding requires `StorageOwner`.
+- `frontier: true` adds [frontier rows](/docs/projections/outputs#frontier-rows) after the handler's rows in the same append. It requires at least one fixed State output with a frontier collection.
 - `at` throws a `RangeError` when two outputs name the same stream, when an output names an input stream, or when an output is not a JSON or State stream.
 - When the value of an output name is not an array, or a change names a collection that the output does not declare, the unit dies with a `RangeError`. A change whose value does not encode fails with a `ProjectionFault` with phase `process` and reason `EncodeFault`.
 
@@ -1109,21 +1041,18 @@ The bound projection also has `streams`, which holds the address of each output 
 ```ts
 // ---cut-start---
 import { Schema, type Effect } from "effect";
-import { Streamsy, type DurableState } from "@streamsy/core";
+import { Streamsy, type DurableState, type StorageOwner, type StreamAddress } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import {
   Projection,
-  type Accumulated,
   type CheckpointStore,
-  type Commit,
   type Declaration,
   type Emits,
-  type Emitted,
   type Entry,
-  type Folded,
   type Identity,
   type InputMap,
   type ProjectionFault,
+  type ProjectionKey,
   type Slices,
   type StateDefinition,
   type StateSchema,
@@ -1132,31 +1061,48 @@ import {
 } from "@streamsy/projection";
 import { Drafts, Notes, Workspace } from "./notes-streams.ts";
 import { same, type Flat } from "./reference-check.ts";
-// Use the type of the private symbol from the public runner signature.
 declare const GenerationOutputs: Extract<keyof Parameters<typeof Projection.pass>[0], symbol>;
-// A stream declaration. `at` resolves it with the projection params.
+declare const Requires: Extract<keyof Parameters<typeof Projection.forget>[0]["writePath"], symbol>;
+type Kind = "fold" | "process" | "emit" | "mapAccum" | "mapAccumBatch";
+interface WritePath<out Q> {
+  readonly kind: Kind;
+  readonly transaction: boolean;
+  readonly frontierStream?: true | undefined;
+  readonly cleanup?: ((key: ProjectionKey) => Effect.Effect<void, ProjectionFault, Q>) | undefined;
+  readonly [Requires]?: () => Q;
+}
+interface Accumulated<S, O> {
+  readonly _tag: "Accumulated";
+  readonly value: S;
+  readonly encoded: string;
+  readonly outputs: OutputBatch<O>;
+}
+type OutputBatch<O> = {
+  readonly [K in keyof O]: {
+    readonly address: StreamAddress.StreamAddress<unknown>;
+    readonly items: ReadonlyArray<unknown>;
+  };
+};
 type StreamDeclaration = StreamRoute.StreamRoute<any, any> &
   Streamsy.Any &
   (
     | { readonly singleton: Streamsy.Address<any, any> }
     | { readonly at: (params: any) => Streamsy.Address<any, any> }
   );
-// The bound value of a declaration: its `singleton`, or the result of its `at`.
 type BoundOf<D> = D extends { readonly singleton: infer B }
   ? B
   : D extends { readonly at: (...args: any) => infer B }
     ? B
     : never;
-
-// An input is a stream declaration or a fixed address.
 type Input = StreamDeclaration | Streamsy.Address<any, any>;
 type Inputs = Readonly<Record<string, Input>>;
-type RoutedOutput = Input | Projection.PerGeneration<StreamDeclaration, string>;
+type RoutedOutput = Input | Projection.PerGeneration<StreamDeclaration, string, string>;
 type RoutedMap = Readonly<Record<string, RoutedOutput>>;
-
-// The address after `at` binds the params.
+type StaticOutputMap = Readonly<
+  Record<string, Input | Projection.PerGeneration<StreamDeclaration, string>>
+>;
 type AddressOf<X> =
-  X extends Projection.PerGeneration<infer D, string>
+  X extends Projection.PerGeneration<infer D, string, string>
     ? BoundOf<D>
     : X extends StreamDeclaration
       ? BoundOf<X>
@@ -1164,18 +1110,8 @@ type AddressOf<X> =
         ? X
         : never;
 type Addresses<I extends RoutedMap> = { readonly [K in keyof I]: AddressOf<I[K]> };
-
-// The fields that every constructor takes. `Within` makes an input `never` when
-// its params are not projection params of the same type.
 type FrontierOutput = FrontierStream | Projection.PerGeneration<FrontierStream, string>;
 type FrontierServices<W> = W extends FrontierOutput ? Services<{ frontier: W }> : never;
-type FrontierResult<Result, W> = W extends FrontierOutput
-  ? Result extends Folded<infer A>
-    ? Accumulated<A, {}>
-    : Result extends import("@streamsy/projection").WakeAt
-      ? Emitted<{}> & Pick<import("@streamsy/projection").WakeAt, "wakeAt">
-      : Emitted<{}>
-  : Result;
 interface Common<
   C extends StreamRoute.ParamCodecs,
   I extends Inputs,
@@ -1197,19 +1133,25 @@ interface Common<
   readonly inputs: I & Within<C, I>;
   readonly frontier?: W & OneOutputWithin<C, W>;
 }
+interface TransactionOption<T, CR = never> {
+  readonly transaction?: T;
+  readonly cleanup?: [T] extends [true]
+    ? (key: ProjectionKey) => Effect.Effect<void, ProjectionFault, CR>
+    : undefined;
+}
+type WriteRequirements<T, CR = never> = [T] extends [true] ? StorageOwner | CR : CheckpointStore;
 type Within<C extends StreamRoute.ParamCodecs, I extends Inputs> = {
   readonly [K in keyof I]: InvalidInput<C, I[K]> extends never ? I[K] : never;
 };
 type InvalidOutput<C extends StreamRoute.ParamCodecs, X> =
-  X extends Projection.PerGeneration<infer D, infer N>
-    ? Extract<N, keyof C> | Invalid<C, Omit<DeclaredParams<D>, N>>
+  X extends Projection.PerGeneration<infer D, infer N, infer By>
+    ? Extract<N | By, keyof C> | Invalid<C, Omit<DeclaredParams<D>, N | By>>
     : InvalidInput<C, X>;
 type OneOutputWithin<C extends StreamRoute.ParamCodecs, X> =
   InvalidOutput<C, X> extends never ? X : never;
 type OutputsWithin<C extends StreamRoute.ParamCodecs, D extends RoutedMap> = {
   readonly [K in keyof D]: OneOutputWithin<C, D[K]>;
 };
-type OneWithin<C extends StreamRoute.ParamCodecs, X> = InvalidInput<C, X> extends never ? X : never;
 type InvalidInput<C extends StreamRoute.ParamCodecs, X> = X extends StreamDeclaration
   ? Invalid<C, DeclaredParams<X>>
   : never;
@@ -1223,35 +1165,11 @@ type Invalid<C extends StreamRoute.ParamCodecs, P> = {
       : Name
     : Name;
 }[keyof P];
-
-// The item type of one output, and the services of all outputs.
-type Item<T> =
-  AddressOf<T> extends { readonly collections: infer C extends DurableState.Collections }
-    ? DurableState.Entry<C>
-    : AddressOf<T> extends { readonly codec: Schema.Codec<infer A, any, any, any> }
-      ? A
-      : never;
 type Services<O extends RoutedMap> = {
   [K in keyof O]: AddressOf<O[K]> extends Streamsy.Address<any, infer R> ? R : never;
 }[keyof O];
-
-// What a constructor returns. `at` gives the bound projection that runners take.
-type RunningDeclaration<
-  C extends StreamRoute.ParamCodecs,
-  I extends Inputs,
-  E,
-  R,
-  Result,
-  P,
-  Q,
-  S = never,
-  OR = never,
-  HE = never,
-  HR = never,
-> = Declaration<C, RunningBound<I, E, R, Result, P, Q, S, OR>, HE, HR>;
-// The bound projection of a declaration without outputs.
-type RunningBound<I extends Inputs, E, R, Result, P, Q, S = never, OR = never> = Omit<
-  Executable<Addresses<I>, E | ProjectionFault, R, Q, Result, P, S, OR>,
+type RunningBound<I extends Inputs, E, R, Result, Q, S = never, OR = never> = Omit<
+  Executable<Addresses<I>, E | ProjectionFault, R, Q, Result, S, OR>,
   "process" | "prepare" | "state"
 > & {
   readonly state: [S] extends [never] ? undefined : BoundState<S>;
@@ -1268,25 +1186,22 @@ type OutputDeclaration<
   E,
   R,
   Result,
-  P,
   Q,
   A = never,
   OR = never,
   HE = never,
   HR = never,
-> = Declaration<C, OutputBound<I, O, E, R, Result, P, Q, A, OR>, HE, HR>;
-// The bound projection of a declaration with outputs.
+> = Declaration<C, OutputBound<I, O, E, R, Result, Q, A, OR>, HE, HR>;
 type OutputBound<
   I extends Inputs,
   O extends RoutedMap,
   E,
   R,
   Result,
-  P,
   Q,
   A = never,
   OR = never,
-> = RunningBound<I, E, R, Result, P, Q, A, Services<O> | OR> & {
+> = RunningBound<I, E, R, Result, Q, A, Services<O> | OR> & {
   readonly streams: Readonly<Record<string, Streamsy.Address<unknown, Services<O> | OR>>>;
 };
 type AccumulatingDeclaration<
@@ -1296,21 +1211,17 @@ type AccumulatingDeclaration<
   A,
   E,
   R,
-  P,
   Q,
   OR = never,
   HE = never,
   HR = never,
-> = OutputDeclaration<C, I, O, E, R, Accumulated<A, O>, P, Q, A, OR, HE, HR>;
-
-// The bound projection that the runners take, and its bound state.
+> = OutputDeclaration<C, I, O, E, R, Accumulated<A, O>, Q, A, OR, HE, HR>;
 interface Executable<
   I extends InputMap,
   E,
   R,
   Q,
   Result,
-  P = never,
   S = unknown,
   OR = never,
 > extends Identity {
@@ -1319,7 +1230,7 @@ interface Executable<
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
   readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
-  readonly commit: Commit.Commit<Result, P, Q>;
+  readonly writePath: WritePath<Q>;
   readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
   readonly process: (
     batch: Slices<I>,
@@ -1327,85 +1238,58 @@ interface Executable<
     encoded?: string,
     prepared?: unknown,
     attempt?: number,
-  ) => Effect.Effect<Result, E, R | P>;
+  ) => Effect.Effect<Result, E, R>;
 }
 interface BoundState<A> {
   readonly schema: StateSchema<A>;
   readonly initial: () => A;
 }
-
-// The definition and result of `Projection.frontier`.
 type FrontierStream<P = any> = StreamDeclaration &
   StreamRoute.StateRoute<P, Streamsy.FrontierStreamCollections> & {
     readonly paramCodecs: StreamRoute.ParamCodecs;
   };
-interface FrontierDefinition<C extends StreamRoute.ParamCodecs, I extends Input, O> {
-  readonly id: string;
-  readonly generation?: number;
-  readonly params?: C;
-  readonly input: I & OneWithin<C, I>;
-  readonly output: O & OneWithin<C, O>;
-}
-type FrontierDeclaration<
-  C extends StreamRoute.ParamCodecs,
-  I extends Input,
-  O extends Input,
-> = AccumulatingDeclaration<
-  C,
-  { readonly source: I },
-  { readonly wake: O },
-  null,
-  never,
-  never,
-  never,
-  CheckpointStore
->;
-// Concrete arguments for the checks: a declaration input with params, a fixed
-// address, a State output, and a JSON output.
 type C0 = { readonly draftId: typeof Schema.String; readonly workspaceId: typeof Schema.String };
 type I0 = { readonly drafts: typeof Drafts; readonly notes: (typeof Notes)["singleton"] };
 type O0 = { readonly workspace: typeof Workspace; readonly copies: typeof Notes };
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
-class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
-  "Check/UserFrontier",
-  "users/:workspaceId/frontier",
-  {
-    params: { workspaceId: Schema.String },
-  },
-) {}
 // ---cut-end---
 declare function mapAccum<
-  C extends StreamRoute.ParamCodecs,
-  I extends Inputs,
-  const O extends RoutedMap,
-  A,
-  SI,
-  X extends Emits<O>,
+  C extends StreamRoute.ParamCodecs = {},
+  I extends Inputs = Inputs,
+  const O extends StaticOutputMap = StaticOutputMap,
+  A = never,
+  SI = never,
+  X extends Emits<O> = Emits<O>,
   E = never,
   R = never,
-  P = never,
-  Q = never,
+  T extends true | undefined = undefined,
+  CR = never,
   W extends FrontierOutput | true | undefined = undefined,
   HE = never,
   HR = never,
 >(
-  definition: Common<C, I, W, HE, HR> & {
-    readonly commit: Commit.Commit<Accumulated<NoInfer<A>, NoInfer<O>>, P, Q>;
-    readonly outputs: O & OutputsWithin<C, O>;
-    readonly state: StateDefinition<A, SI, StreamRoute.Params<NoInfer<C>>>;
-  } & {
-    readonly mapAccum: ((
-      state: NoInfer<A>,
-      entry: Entry<Addresses<I>>,
-      unit: Unit<StreamRoute.Params<NoInfer<C>>>,
-    ) => Step<readonly [A, X], E, R>) &
-      (Exclude<keyof X, keyof O> extends never
-        ? unknown
-        : { readonly undeclaredOutput: Exclude<keyof X, keyof O> });
-  },
-): AccumulatingDeclaration<C, I, O, A, E, R, P, Q, FrontierServices<W>, HE, HR>;
+  definition: Common<C, I, W, HE, HR> &
+    TransactionOption<T, CR> & {
+      readonly outputs: O & OutputsWithin<C, O>;
+      readonly state: StateDefinition<A, SI, StreamRoute.Params<NoInfer<C>>>;
+    } & {
+      readonly mapAccum: ((
+        state: NoInfer<A>,
+        entry: Entry<Addresses<I>>,
+        unit: Unit<StreamRoute.Params<NoInfer<C>>>,
+      ) => Step<readonly [A, X], E, R>) &
+        (Exclude<keyof X, keyof O> extends never
+          ? unknown
+          : { readonly undeclaredOutput: Exclude<keyof X, keyof O> });
+    },
+): AccumulatingDeclaration<C, I, O, A, E, R, WriteRequirements<T, CR>, FrontierServices<W>, HE, HR>;
 // ---cut-after---
-type Shown = typeof mapAccum<
+type ShownDefault = typeof mapAccum<C0, I0, O0, number, string, Emits<O0>, Oops, Notes>;
+type RealDefault = typeof Projection.mapAccum<C0, I0, O0, number, string, Emits<O0>, Oops, Notes>;
+same<Flat<Parameters<ShownDefault>[0]>, Flat<Parameters<RealDefault>[0]>>(true);
+same<Flat<ReturnType<ShownDefault>>, Flat<ReturnType<RealDefault>>>(true);
+type ShownTx = typeof mapAccum<C0, I0, O0, number, string, Emits<O0>, Oops, Notes, true, Drafts>;
+type RealTx = typeof Projection.mapAccum<
   C0,
   I0,
   O0,
@@ -1414,49 +1298,33 @@ type Shown = typeof mapAccum<
   Emits<O0>,
   Oops,
   Notes,
-  Drafts,
-  CheckpointStore
+  true,
+  Drafts
 >;
-type Real = typeof Projection.mapAccum<
-  C0,
-  I0,
-  O0,
-  number,
-  string,
-  Emits<O0>,
-  Oops,
-  Notes,
-  Drafts,
-  CheckpointStore
->;
-same<Flat<Parameters<Shown>[0]>, Flat<Parameters<Real>[0]>>(true);
-same<Flat<ReturnType<Shown>>, Flat<ReturnType<Real>>>(true);
+same<Flat<Parameters<ShownTx>[0]>, Flat<Parameters<RealTx>[0]>>(true);
+same<Flat<ReturnType<ShownTx>>, Flat<ReturnType<RealTx>>>(true);
 ```
 
 `mapAccum` declares a projection that keeps a state value and emits output items for each entry. The runner calls the `mapAccum` handler once for each entry, with the state that the previous call returned. The handler returns `[state, emits]`, or an Effect of it.
 
-`state` follows the rules of [`Projection.fold`](#projectionfold), and `outputs`, `frontier`, and `emits` follow the rules of [`Projection.emit`](#projectionemit). `commit` is required. Use `Commit.producer`, `Commit.transaction` or a custom commit that accepts the handler result.
+`state` follows the rules of [`Projection.fold`](#projectionfold), and `outputs`, `frontier`, `transaction`, `cleanup`, and `emits` follow the rules of [`Projection.emit`](#projectionemit).
 
 ### `Projection.mapAccumBatch`
 
 ```ts
 // ---cut-start---
 import { Schema, type Effect } from "effect";
-import { Streamsy, type DurableState } from "@streamsy/core";
+import { Streamsy, type DurableState, type StorageOwner, type StreamAddress } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import {
   Projection,
-  type Accumulated,
   type CheckpointStore,
-  type Commit,
   type Declaration,
   type Emits,
-  type Emitted,
-  type Entry,
-  type Folded,
   type Identity,
   type InputMap,
   type ProjectionFault,
+  type ProjectionKey,
   type Slices,
   type StateDefinition,
   type StateSchema,
@@ -1465,31 +1333,48 @@ import {
 } from "@streamsy/projection";
 import { Drafts, Notes, Workspace } from "./notes-streams.ts";
 import { same, type Flat } from "./reference-check.ts";
-// Use the type of the private symbol from the public runner signature.
 declare const GenerationOutputs: Extract<keyof Parameters<typeof Projection.pass>[0], symbol>;
-// A stream declaration. `at` resolves it with the projection params.
+declare const Requires: Extract<keyof Parameters<typeof Projection.forget>[0]["writePath"], symbol>;
+type Kind = "fold" | "process" | "emit" | "mapAccum" | "mapAccumBatch";
+interface WritePath<out Q> {
+  readonly kind: Kind;
+  readonly transaction: boolean;
+  readonly frontierStream?: true | undefined;
+  readonly cleanup?: ((key: ProjectionKey) => Effect.Effect<void, ProjectionFault, Q>) | undefined;
+  readonly [Requires]?: () => Q;
+}
+interface Accumulated<S, O> {
+  readonly _tag: "Accumulated";
+  readonly value: S;
+  readonly encoded: string;
+  readonly outputs: OutputBatch<O>;
+}
+type OutputBatch<O> = {
+  readonly [K in keyof O]: {
+    readonly address: StreamAddress.StreamAddress<unknown>;
+    readonly items: ReadonlyArray<unknown>;
+  };
+};
 type StreamDeclaration = StreamRoute.StreamRoute<any, any> &
   Streamsy.Any &
   (
     | { readonly singleton: Streamsy.Address<any, any> }
     | { readonly at: (params: any) => Streamsy.Address<any, any> }
   );
-// The bound value of a declaration: its `singleton`, or the result of its `at`.
 type BoundOf<D> = D extends { readonly singleton: infer B }
   ? B
   : D extends { readonly at: (...args: any) => infer B }
     ? B
     : never;
-
-// An input is a stream declaration or a fixed address.
 type Input = StreamDeclaration | Streamsy.Address<any, any>;
 type Inputs = Readonly<Record<string, Input>>;
-type RoutedOutput = Input | Projection.PerGeneration<StreamDeclaration, string>;
+type RoutedOutput = Input | Projection.PerGeneration<StreamDeclaration, string, string>;
 type RoutedMap = Readonly<Record<string, RoutedOutput>>;
-
-// The address after `at` binds the params.
+type StaticOutputMap = Readonly<
+  Record<string, Input | Projection.PerGeneration<StreamDeclaration, string>>
+>;
 type AddressOf<X> =
-  X extends Projection.PerGeneration<infer D, string>
+  X extends Projection.PerGeneration<infer D, string, string>
     ? BoundOf<D>
     : X extends StreamDeclaration
       ? BoundOf<X>
@@ -1497,18 +1382,8 @@ type AddressOf<X> =
         ? X
         : never;
 type Addresses<I extends RoutedMap> = { readonly [K in keyof I]: AddressOf<I[K]> };
-
-// The fields that every constructor takes. `Within` makes an input `never` when
-// its params are not projection params of the same type.
 type FrontierOutput = FrontierStream | Projection.PerGeneration<FrontierStream, string>;
 type FrontierServices<W> = W extends FrontierOutput ? Services<{ frontier: W }> : never;
-type FrontierResult<Result, W> = W extends FrontierOutput
-  ? Result extends Folded<infer A>
-    ? Accumulated<A, {}>
-    : Result extends import("@streamsy/projection").WakeAt
-      ? Emitted<{}> & Pick<import("@streamsy/projection").WakeAt, "wakeAt">
-      : Emitted<{}>
-  : Result;
 interface Common<
   C extends StreamRoute.ParamCodecs,
   I extends Inputs,
@@ -1530,19 +1405,25 @@ interface Common<
   readonly inputs: I & Within<C, I>;
   readonly frontier?: W & OneOutputWithin<C, W>;
 }
+interface TransactionOption<T, CR = never> {
+  readonly transaction?: T;
+  readonly cleanup?: [T] extends [true]
+    ? (key: ProjectionKey) => Effect.Effect<void, ProjectionFault, CR>
+    : undefined;
+}
+type WriteRequirements<T, CR = never> = [T] extends [true] ? StorageOwner | CR : CheckpointStore;
 type Within<C extends StreamRoute.ParamCodecs, I extends Inputs> = {
   readonly [K in keyof I]: InvalidInput<C, I[K]> extends never ? I[K] : never;
 };
 type InvalidOutput<C extends StreamRoute.ParamCodecs, X> =
-  X extends Projection.PerGeneration<infer D, infer N>
-    ? Extract<N, keyof C> | Invalid<C, Omit<DeclaredParams<D>, N>>
+  X extends Projection.PerGeneration<infer D, infer N, infer By>
+    ? Extract<N | By, keyof C> | Invalid<C, Omit<DeclaredParams<D>, N | By>>
     : InvalidInput<C, X>;
 type OneOutputWithin<C extends StreamRoute.ParamCodecs, X> =
   InvalidOutput<C, X> extends never ? X : never;
 type OutputsWithin<C extends StreamRoute.ParamCodecs, D extends RoutedMap> = {
   readonly [K in keyof D]: OneOutputWithin<C, D[K]>;
 };
-type OneWithin<C extends StreamRoute.ParamCodecs, X> = InvalidInput<C, X> extends never ? X : never;
 type InvalidInput<C extends StreamRoute.ParamCodecs, X> = X extends StreamDeclaration
   ? Invalid<C, DeclaredParams<X>>
   : never;
@@ -1556,35 +1437,11 @@ type Invalid<C extends StreamRoute.ParamCodecs, P> = {
       : Name
     : Name;
 }[keyof P];
-
-// The item type of one output, and the services of all outputs.
-type Item<T> =
-  AddressOf<T> extends { readonly collections: infer C extends DurableState.Collections }
-    ? DurableState.Entry<C>
-    : AddressOf<T> extends { readonly codec: Schema.Codec<infer A, any, any, any> }
-      ? A
-      : never;
 type Services<O extends RoutedMap> = {
   [K in keyof O]: AddressOf<O[K]> extends Streamsy.Address<any, infer R> ? R : never;
 }[keyof O];
-
-// What a constructor returns. `at` gives the bound projection that runners take.
-type RunningDeclaration<
-  C extends StreamRoute.ParamCodecs,
-  I extends Inputs,
-  E,
-  R,
-  Result,
-  P,
-  Q,
-  S = never,
-  OR = never,
-  HE = never,
-  HR = never,
-> = Declaration<C, RunningBound<I, E, R, Result, P, Q, S, OR>, HE, HR>;
-// The bound projection of a declaration without outputs.
-type RunningBound<I extends Inputs, E, R, Result, P, Q, S = never, OR = never> = Omit<
-  Executable<Addresses<I>, E | ProjectionFault, R, Q, Result, P, S, OR>,
+type RunningBound<I extends Inputs, E, R, Result, Q, S = never, OR = never> = Omit<
+  Executable<Addresses<I>, E | ProjectionFault, R, Q, Result, S, OR>,
   "process" | "prepare" | "state"
 > & {
   readonly state: [S] extends [never] ? undefined : BoundState<S>;
@@ -1601,25 +1458,22 @@ type OutputDeclaration<
   E,
   R,
   Result,
-  P,
   Q,
   A = never,
   OR = never,
   HE = never,
   HR = never,
-> = Declaration<C, OutputBound<I, O, E, R, Result, P, Q, A, OR>, HE, HR>;
-// The bound projection of a declaration with outputs.
+> = Declaration<C, OutputBound<I, O, E, R, Result, Q, A, OR>, HE, HR>;
 type OutputBound<
   I extends Inputs,
   O extends RoutedMap,
   E,
   R,
   Result,
-  P,
   Q,
   A = never,
   OR = never,
-> = RunningBound<I, E, R, Result, P, Q, A, Services<O> | OR> & {
+> = RunningBound<I, E, R, Result, Q, A, Services<O> | OR> & {
   readonly streams: Readonly<Record<string, Streamsy.Address<unknown, Services<O> | OR>>>;
 };
 type AccumulatingDeclaration<
@@ -1629,21 +1483,17 @@ type AccumulatingDeclaration<
   A,
   E,
   R,
-  P,
   Q,
   OR = never,
   HE = never,
   HR = never,
-> = OutputDeclaration<C, I, O, E, R, Accumulated<A, O>, P, Q, A, OR, HE, HR>;
-
-// The bound projection that the runners take, and its bound state.
+> = OutputDeclaration<C, I, O, E, R, Accumulated<A, O>, Q, A, OR, HE, HR>;
 interface Executable<
   I extends InputMap,
   E,
   R,
   Q,
   Result,
-  P = never,
   S = unknown,
   OR = never,
 > extends Identity {
@@ -1652,7 +1502,7 @@ interface Executable<
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
   readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
-  readonly commit: Commit.Commit<Result, P, Q>;
+  readonly writePath: WritePath<Q>;
   readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
   readonly process: (
     batch: Slices<I>,
@@ -1660,85 +1510,66 @@ interface Executable<
     encoded?: string,
     prepared?: unknown,
     attempt?: number,
-  ) => Effect.Effect<Result, E, R | P>;
+  ) => Effect.Effect<Result, E, R>;
 }
 interface BoundState<A> {
   readonly schema: StateSchema<A>;
   readonly initial: () => A;
 }
-
-// The definition and result of `Projection.frontier`.
 type FrontierStream<P = any> = StreamDeclaration &
   StreamRoute.StateRoute<P, Streamsy.FrontierStreamCollections> & {
     readonly paramCodecs: StreamRoute.ParamCodecs;
   };
-interface FrontierDefinition<C extends StreamRoute.ParamCodecs, I extends Input, O> {
-  readonly id: string;
-  readonly generation?: number;
-  readonly params?: C;
-  readonly input: I & OneWithin<C, I>;
-  readonly output: O & OneWithin<C, O>;
-}
-type FrontierDeclaration<
-  C extends StreamRoute.ParamCodecs,
-  I extends Input,
-  O extends Input,
-> = AccumulatingDeclaration<
-  C,
-  { readonly source: I },
-  { readonly wake: O },
-  null,
-  never,
-  never,
-  never,
-  CheckpointStore
->;
-// Concrete arguments for the checks: a declaration input with params, a fixed
-// address, a State output, and a JSON output.
 type C0 = { readonly draftId: typeof Schema.String; readonly workspaceId: typeof Schema.String };
 type I0 = { readonly drafts: typeof Drafts; readonly notes: (typeof Notes)["singleton"] };
 type O0 = { readonly workspace: typeof Workspace; readonly copies: typeof Notes };
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
-class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
-  "Check/UserFrontier",
-  "users/:workspaceId/frontier",
-  {
-    params: { workspaceId: Schema.String },
-  },
-) {}
 // ---cut-end---
 declare function mapAccumBatch<
-  C extends StreamRoute.ParamCodecs,
-  I extends Inputs,
-  const O extends RoutedMap,
-  A,
-  SI,
-  X extends Emits<O>,
+  C extends StreamRoute.ParamCodecs = {},
+  I extends Inputs = Inputs,
+  const O extends StaticOutputMap = StaticOutputMap,
+  A = never,
+  SI = never,
+  X extends Emits<O> = Emits<O>,
   E = never,
   R = never,
-  P = never,
-  Q = never,
+  T extends true | undefined = undefined,
+  CR = never,
   W extends FrontierOutput | true | undefined = undefined,
   HE = never,
   HR = never,
 >(
-  definition: Common<C, I, W, HE, HR> & {
-    readonly commit: Commit.Commit<Accumulated<NoInfer<A>, NoInfer<O>>, P, Q>;
-    readonly outputs: O & OutputsWithin<C, O>;
-    readonly state: StateDefinition<A, SI, StreamRoute.Params<NoInfer<C>>>;
-  } & {
-    readonly mapAccumBatch: ((
-      state: NoInfer<A>,
-      batch: Slices<Addresses<I>>,
-      unit: Unit<StreamRoute.Params<NoInfer<C>>>,
-    ) => Step<readonly [A, X], E, R>) &
-      (Exclude<keyof X, keyof O> extends never
-        ? unknown
-        : { readonly undeclaredOutput: Exclude<keyof X, keyof O> });
-  },
-): AccumulatingDeclaration<C, I, O, A, E, R, P, Q, FrontierServices<W>, HE, HR>;
+  definition: Common<C, I, W, HE, HR> &
+    TransactionOption<T, CR> & {
+      readonly outputs: O & OutputsWithin<C, O>;
+      readonly state: StateDefinition<A, SI, StreamRoute.Params<NoInfer<C>>>;
+    } & {
+      readonly mapAccumBatch: ((
+        state: NoInfer<A>,
+        batch: Slices<Addresses<I>>,
+        unit: Unit<StreamRoute.Params<NoInfer<C>>>,
+      ) => Step<readonly [A, X], E, R>) &
+        (Exclude<keyof X, keyof O> extends never
+          ? unknown
+          : { readonly undeclaredOutput: Exclude<keyof X, keyof O> });
+    },
+): AccumulatingDeclaration<C, I, O, A, E, R, WriteRequirements<T, CR>, FrontierServices<W>, HE, HR>;
 // ---cut-after---
-type Shown = typeof mapAccumBatch<
+type ShownDefault = typeof mapAccumBatch<C0, I0, O0, number, string, Emits<O0>, Oops, Notes>;
+type RealDefault = typeof Projection.mapAccumBatch<
+  C0,
+  I0,
+  O0,
+  number,
+  string,
+  Emits<O0>,
+  Oops,
+  Notes
+>;
+same<Flat<Parameters<ShownDefault>[0]>, Flat<Parameters<RealDefault>[0]>>(true);
+same<Flat<ReturnType<ShownDefault>>, Flat<ReturnType<RealDefault>>>(true);
+type ShownTx = typeof mapAccumBatch<
   C0,
   I0,
   O0,
@@ -1747,10 +1578,10 @@ type Shown = typeof mapAccumBatch<
   Emits<O0>,
   Oops,
   Notes,
-  Drafts,
-  CheckpointStore
+  true,
+  Drafts
 >;
-type Real = typeof Projection.mapAccumBatch<
+type RealTx = typeof Projection.mapAccumBatch<
   C0,
   I0,
   O0,
@@ -1759,11 +1590,11 @@ type Real = typeof Projection.mapAccumBatch<
   Emits<O0>,
   Oops,
   Notes,
-  Drafts,
-  CheckpointStore
+  true,
+  Drafts
 >;
-same<Flat<Parameters<Shown>[0]>, Flat<Parameters<Real>[0]>>(true);
-same<Flat<ReturnType<Shown>>, Flat<ReturnType<Real>>>(true);
+same<Flat<Parameters<ShownTx>[0]>, Flat<Parameters<RealTx>[0]>>(true);
+same<Flat<ReturnType<ShownTx>>, Flat<ReturnType<RealTx>>>(true);
 ```
 
 `mapAccumBatch` declares a projection that computes the next state value and the output items once for each unit. The runner calls the `mapAccumBatch` handler with the [`Slices`](/docs/reference/projection/units#slices) of the unit. The handler returns `[state, emits]`, or an Effect of it.
@@ -1775,54 +1606,61 @@ The rules of [`Projection.mapAccum`](#projectionmapaccum) apply. A unit can hold
 ```ts
 // ---cut-start---
 import { Schema, type Effect } from "effect";
-import { Streamsy, type DurableState } from "@streamsy/core";
+import { Streamsy, type StreamAddress } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import {
   Projection,
-  type Accumulated,
   type CheckpointStore,
-  type Commit,
   type Declaration,
-  type Emits,
-  type Emitted,
-  type Entry,
-  type Folded,
   type Identity,
   type InputMap,
   type ProjectionFault,
+  type ProjectionKey,
   type Slices,
-  type StateDefinition,
   type StateSchema,
-  type Step,
   type Unit,
 } from "@streamsy/projection";
 import { Drafts, Notes, Workspace } from "./notes-streams.ts";
 import { same, type Flat } from "./reference-check.ts";
-// Use the type of the private symbol from the public runner signature.
 declare const GenerationOutputs: Extract<keyof Parameters<typeof Projection.pass>[0], symbol>;
-// A stream declaration. `at` resolves it with the projection params.
+declare const Requires: Extract<keyof Parameters<typeof Projection.forget>[0]["writePath"], symbol>;
+type Kind = "fold" | "process" | "emit" | "mapAccum" | "mapAccumBatch";
+interface WritePath<out Q> {
+  readonly kind: Kind;
+  readonly transaction: boolean;
+  readonly frontierStream?: true | undefined;
+  readonly cleanup?: ((key: ProjectionKey) => Effect.Effect<void, ProjectionFault, Q>) | undefined;
+  readonly [Requires]?: () => Q;
+}
+interface Accumulated<S, O> {
+  readonly _tag: "Accumulated";
+  readonly value: S;
+  readonly encoded: string;
+  readonly outputs: OutputBatch<O>;
+}
+type OutputBatch<O> = {
+  readonly [K in keyof O]: {
+    readonly address: StreamAddress.StreamAddress<unknown>;
+    readonly items: ReadonlyArray<unknown>;
+  };
+};
 type StreamDeclaration = StreamRoute.StreamRoute<any, any> &
   Streamsy.Any &
   (
     | { readonly singleton: Streamsy.Address<any, any> }
     | { readonly at: (params: any) => Streamsy.Address<any, any> }
   );
-// The bound value of a declaration: its `singleton`, or the result of its `at`.
 type BoundOf<D> = D extends { readonly singleton: infer B }
   ? B
   : D extends { readonly at: (...args: any) => infer B }
     ? B
     : never;
-
-// An input is a stream declaration or a fixed address.
 type Input = StreamDeclaration | Streamsy.Address<any, any>;
 type Inputs = Readonly<Record<string, Input>>;
-type RoutedOutput = Input | Projection.PerGeneration<StreamDeclaration, string>;
+type RoutedOutput = Input | Projection.PerGeneration<StreamDeclaration, string, string>;
 type RoutedMap = Readonly<Record<string, RoutedOutput>>;
-
-// The address after `at` binds the params.
 type AddressOf<X> =
-  X extends Projection.PerGeneration<infer D, string>
+  X extends Projection.PerGeneration<infer D, string, string>
     ? BoundOf<D>
     : X extends StreamDeclaration
       ? BoundOf<X>
@@ -1830,51 +1668,6 @@ type AddressOf<X> =
         ? X
         : never;
 type Addresses<I extends RoutedMap> = { readonly [K in keyof I]: AddressOf<I[K]> };
-
-// The fields that every constructor takes. `Within` makes an input `never` when
-// its params are not projection params of the same type.
-type FrontierOutput = FrontierStream | Projection.PerGeneration<FrontierStream, string>;
-type FrontierServices<W> = W extends FrontierOutput ? Services<{ frontier: W }> : never;
-type FrontierResult<Result, W> = W extends FrontierOutput
-  ? Result extends Folded<infer A>
-    ? Accumulated<A, {}>
-    : Result extends import("@streamsy/projection").WakeAt
-      ? Emitted<{}> & Pick<import("@streamsy/projection").WakeAt, "wakeAt">
-      : Emitted<{}>
-  : Result;
-interface Common<
-  C extends StreamRoute.ParamCodecs,
-  I extends Inputs,
-  W = undefined,
-  HE = never,
-  HR = never,
-> {
-  readonly retry?: {
-    readonly schedule?: import("effect").Schedule.Schedule<unknown>;
-    readonly maxAttempts?: number;
-    readonly onExhausted?: (
-      unit: Unit<StreamRoute.Params<NoInfer<C>>>,
-      failure: import("@streamsy/projection").RunnerFailure,
-    ) => Effect.Effect<void, HE, HR>;
-  };
-  readonly id: string;
-  readonly generation?: number;
-  readonly params?: C;
-  readonly inputs: I & Within<C, I>;
-  readonly frontier?: W & OneOutputWithin<C, W>;
-}
-type Within<C extends StreamRoute.ParamCodecs, I extends Inputs> = {
-  readonly [K in keyof I]: InvalidInput<C, I[K]> extends never ? I[K] : never;
-};
-type InvalidOutput<C extends StreamRoute.ParamCodecs, X> =
-  X extends Projection.PerGeneration<infer D, infer N>
-    ? Extract<N, keyof C> | Invalid<C, Omit<DeclaredParams<D>, N>>
-    : InvalidInput<C, X>;
-type OneOutputWithin<C extends StreamRoute.ParamCodecs, X> =
-  InvalidOutput<C, X> extends never ? X : never;
-type OutputsWithin<C extends StreamRoute.ParamCodecs, D extends RoutedMap> = {
-  readonly [K in keyof D]: OneOutputWithin<C, D[K]>;
-};
 type OneWithin<C extends StreamRoute.ParamCodecs, X> = InvalidInput<C, X> extends never ? X : never;
 type InvalidInput<C extends StreamRoute.ParamCodecs, X> = X extends StreamDeclaration
   ? Invalid<C, DeclaredParams<X>>
@@ -1889,35 +1682,11 @@ type Invalid<C extends StreamRoute.ParamCodecs, P> = {
       : Name
     : Name;
 }[keyof P];
-
-// The item type of one output, and the services of all outputs.
-type Item<T> =
-  AddressOf<T> extends { readonly collections: infer C extends DurableState.Collections }
-    ? DurableState.Entry<C>
-    : AddressOf<T> extends { readonly codec: Schema.Codec<infer A, any, any, any> }
-      ? A
-      : never;
 type Services<O extends RoutedMap> = {
   [K in keyof O]: AddressOf<O[K]> extends Streamsy.Address<any, infer R> ? R : never;
 }[keyof O];
-
-// What a constructor returns. `at` gives the bound projection that runners take.
-type RunningDeclaration<
-  C extends StreamRoute.ParamCodecs,
-  I extends Inputs,
-  E,
-  R,
-  Result,
-  P,
-  Q,
-  S = never,
-  OR = never,
-  HE = never,
-  HR = never,
-> = Declaration<C, RunningBound<I, E, R, Result, P, Q, S, OR>, HE, HR>;
-// The bound projection of a declaration without outputs.
-type RunningBound<I extends Inputs, E, R, Result, P, Q, S = never, OR = never> = Omit<
-  Executable<Addresses<I>, E | ProjectionFault, R, Q, Result, P, S, OR>,
+type RunningBound<I extends Inputs, E, R, Result, Q, S = never, OR = never> = Omit<
+  Executable<Addresses<I>, E | ProjectionFault, R, Q, Result, S, OR>,
   "process" | "prepare" | "state"
 > & {
   readonly state: [S] extends [never] ? undefined : BoundState<S>;
@@ -1934,25 +1703,22 @@ type OutputDeclaration<
   E,
   R,
   Result,
-  P,
   Q,
   A = never,
   OR = never,
   HE = never,
   HR = never,
-> = Declaration<C, OutputBound<I, O, E, R, Result, P, Q, A, OR>, HE, HR>;
-// The bound projection of a declaration with outputs.
+> = Declaration<C, OutputBound<I, O, E, R, Result, Q, A, OR>, HE, HR>;
 type OutputBound<
   I extends Inputs,
   O extends RoutedMap,
   E,
   R,
   Result,
-  P,
   Q,
   A = never,
   OR = never,
-> = RunningBound<I, E, R, Result, P, Q, A, Services<O> | OR> & {
+> = RunningBound<I, E, R, Result, Q, A, Services<O> | OR> & {
   readonly streams: Readonly<Record<string, Streamsy.Address<unknown, Services<O> | OR>>>;
 };
 type AccumulatingDeclaration<
@@ -1962,21 +1728,17 @@ type AccumulatingDeclaration<
   A,
   E,
   R,
-  P,
   Q,
   OR = never,
   HE = never,
   HR = never,
-> = OutputDeclaration<C, I, O, E, R, Accumulated<A, O>, P, Q, A, OR, HE, HR>;
-
-// The bound projection that the runners take, and its bound state.
+> = OutputDeclaration<C, I, O, E, R, Accumulated<A, O>, Q, A, OR, HE, HR>;
 interface Executable<
   I extends InputMap,
   E,
   R,
   Q,
   Result,
-  P = never,
   S = unknown,
   OR = never,
 > extends Identity {
@@ -1985,7 +1747,7 @@ interface Executable<
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
   readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
-  readonly commit: Commit.Commit<Result, P, Q>;
+  readonly writePath: WritePath<Q>;
   readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
   readonly process: (
     batch: Slices<I>,
@@ -1993,14 +1755,12 @@ interface Executable<
     encoded?: string,
     prepared?: unknown,
     attempt?: number,
-  ) => Effect.Effect<Result, E, R | P>;
+  ) => Effect.Effect<Result, E, R>;
 }
 interface BoundState<A> {
   readonly schema: StateSchema<A>;
   readonly initial: () => A;
 }
-
-// The definition and result of `Projection.frontier`.
 type FrontierStream<P = any> = StreamDeclaration &
   StreamRoute.StateRoute<P, Streamsy.FrontierStreamCollections> & {
     readonly paramCodecs: StreamRoute.ParamCodecs;
@@ -2023,15 +1783,9 @@ type FrontierDeclaration<
   null,
   never,
   never,
-  never,
   CheckpointStore
 >;
-// Concrete arguments for the checks: a declaration input with params, a fixed
-// address, a State output, and a JSON output.
 type C0 = { readonly draftId: typeof Schema.String; readonly workspaceId: typeof Schema.String };
-type I0 = { readonly drafts: typeof Drafts; readonly notes: (typeof Notes)["singleton"] };
-type O0 = { readonly workspace: typeof Workspace; readonly copies: typeof Notes };
-class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
 class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
   "Check/UserFrontier",
   "users/:workspaceId/frontier",
@@ -2041,9 +1795,9 @@ class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
 ) {}
 // ---cut-end---
 declare function frontier<
-  C extends StreamRoute.ParamCodecs,
-  const I extends Input,
-  const O extends FrontierStream,
+  C extends StreamRoute.ParamCodecs = {},
+  const I extends Input = Input,
+  const O extends FrontierStream = FrontierStream,
 >(definition: FrontierDefinition<C, I, O>): FrontierDeclaration<C, I, O>;
 // ---cut-after---
 type Shown = typeof frontier<C0, typeof Drafts, typeof UserFrontier>;
@@ -2054,11 +1808,11 @@ same<Flat<ReturnType<Shown>>, Flat<ReturnType<Real>>>(true);
 
 `frontier` declares a frontier projection, which writes one row to a frontier stream for each unit of a source stream. It is shorthand for the [`frontier` option](/docs/projections/frontier#projectionfrontier) on a projection with no handler, except that it deletes the row of a removed source and does not forward the frontier rows of a State source. `input` is the source, and `output` is a stream class from [`Streamsy.frontierStream`](/docs/reference/core/frontier#streamsyfrontierstream). Both must declare a subset of `params`.
 
-- Each unit appends one upsert `{ stream, offset, closed? }` with `Commit.producer`. Several source writes in one unit give one row, and the server answers a retry of the append with `Duplicate`.
+- Each unit appends one upsert `{ stream, offset, closed? }` with pinned producer positions. Several source writes in one unit give one row, and the server answers a retry of the append with `Duplicate`.
 - `offset` is the `nextOffset` of the source slice. `closed` is `true` when the source is closed.
 - When the source is removed or expires, the projection appends a delete of its row, and the runner then forgets the binding.
-- `Commit.producer` creates a missing frontier stream on its own storage owner. A frontier stream on another owner must exist before the first append.
-- The definition has no `commit` field. The declaration needs `CheckpointStore`, and its state is always `null`.
+- The producer path creates a missing frontier stream on the checkpoint's storage owner. A frontier stream on another owner must exist before the first append.
+- The declaration requires `CheckpointStore`, and its state is always `null`.
 
 ```ts
 // @filename: streams.ts
@@ -2091,38 +1845,71 @@ const filesFrontier = Projection.frontier({
 
 ## Types with no exported name
 
-The constructor signatures use these types. Apart from `FrontierStream`, the package does not export them. This section shows them so that you can read the signatures.
+The constructor signatures use these types. Apart from `FrontierStream`, `OutputsContext`, `ProcessContext`, and `RoutedHandle`, the package does not export them. This section shows them so that you can read the signatures.
 
 ```ts
 // ---cut-start---
 import { Schema, type Effect } from "effect";
-import { Streamsy, type DurableState } from "@streamsy/core";
+import { Streamsy, type DurableState, type StorageOwner, type StreamAddress } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import {
   Projection,
-  type Accumulated,
   type CheckpointStore,
-  type Commit,
   type Declaration,
   type Emits,
-  type Emitted,
   type Entry,
-  type Folded,
   type Identity,
   type InputMap,
   type ProjectionFault,
+  type ProjectionKey,
+  type RoutedHandle,
   type Slices,
   type StateDefinition,
   type StateSchema,
   type Step,
   type Unit,
+  type WakeAt,
 } from "@streamsy/projection";
 import { Drafts, Notes, Workspace } from "./notes-streams.ts";
 import { same, type Flat } from "./reference-check.ts";
-// Use the type of the private symbol from the public runner signature.
 declare const GenerationOutputs: Extract<keyof Parameters<typeof Projection.pass>[0], symbol>;
+declare const Requires: Extract<keyof Parameters<typeof Projection.forget>[0]["writePath"], symbol>;
 // ---cut-end---
+// The constructor kind and the internal write path carried on every bound projection.
+type Kind = "fold" | "process" | "emit" | "mapAccum" | "mapAccumBatch";
+interface WritePath<out Q> {
+  readonly kind: Kind;
+  readonly transaction: boolean;
+  readonly frontierStream?: true | undefined;
+  readonly cleanup?: ((key: ProjectionKey) => Effect.Effect<void, ProjectionFault, Q>) | undefined;
+  readonly [Requires]?: () => Q;
+}
+
+// Internal handler results carried by RunningDeclaration and OutputDeclaration.
+interface Folded<S> {
+  readonly _tag: "Folded";
+  readonly value: S;
+  readonly encoded: string;
+}
+interface Emitted<O> {
+  readonly _tag: "Emitted";
+  readonly outputs: OutputBatch<O>;
+}
+interface Accumulated<S, O> {
+  readonly _tag: "Accumulated";
+  readonly value: S;
+  readonly encoded: string;
+  readonly outputs: OutputBatch<O>;
+}
+type OutputBatch<O> = {
+  readonly [K in keyof O]: {
+    readonly address: StreamAddress.StreamAddress<unknown>;
+    readonly items: ReadonlyArray<unknown>;
+  };
+};
+
 // A stream declaration. `at` resolves it with the projection params.
+type DecodedParams = Readonly<Record<string, unknown>>;
 type StreamDeclaration = StreamRoute.StreamRoute<any, any> &
   Streamsy.Any &
   (
@@ -2139,12 +1926,15 @@ type BoundOf<D> = D extends { readonly singleton: infer B }
 // An input is a stream declaration or a fixed address.
 type Input = StreamDeclaration | Streamsy.Address<any, any>;
 type Inputs = Readonly<Record<string, Input>>;
-type RoutedOutput = Input | Projection.PerGeneration<StreamDeclaration, string>;
+type RoutedOutput = Input | Projection.PerGeneration<StreamDeclaration, string, string>;
 type RoutedMap = Readonly<Record<string, RoutedOutput>>;
+type StaticOutputMap = Readonly<
+  Record<string, Input | Projection.PerGeneration<StreamDeclaration, string>>
+>;
 
 // The address after `at` binds the params.
 type AddressOf<X> =
-  X extends Projection.PerGeneration<infer D, string>
+  X extends Projection.PerGeneration<infer D, string, string>
     ? BoundOf<D>
     : X extends StreamDeclaration
       ? BoundOf<X>
@@ -2152,16 +1942,30 @@ type AddressOf<X> =
         ? X
         : never;
 type Addresses<I extends RoutedMap> = { readonly [K in keyof I]: AddressOf<I[K]> };
+type HandlerOutput<X> =
+  X extends Projection.PerGeneration<infer D, string, infer By>
+    ? [By] extends [never]
+      ? AddressOf<X>
+      : string extends By
+        ? AddressOf<X> | RoutedHandle<AddressOf<X>, DecodedParams, D["Identifier"]>
+        : RoutedHandle<
+            AddressOf<X>,
+            Pick<DeclaredParams<D>, By & keyof DeclaredParams<D>>,
+            D["Identifier"]
+          >
+    : AddressOf<X>;
+type HandlerOutputs<O extends RoutedMap> = {
+  readonly [K in keyof O]: HandlerOutput<O[K]>;
+};
 
-// The fields that every constructor takes. `Within` makes an input `never` when
-// its params are not projection params of the same type.
+// The fields that every constructor takes.
 type FrontierOutput = FrontierStream | Projection.PerGeneration<FrontierStream, string>;
 type FrontierServices<W> = W extends FrontierOutput ? Services<{ frontier: W }> : never;
 type FrontierResult<Result, W> = W extends FrontierOutput
   ? Result extends Folded<infer A>
     ? Accumulated<A, {}>
-    : Result extends import("@streamsy/projection").WakeAt
-      ? Emitted<{}> & Pick<import("@streamsy/projection").WakeAt, "wakeAt">
+    : Result extends WakeAt
+      ? Emitted<{}> & Pick<WakeAt, "wakeAt">
       : Emitted<{}>
   : Result;
 interface Common<
@@ -2185,12 +1989,19 @@ interface Common<
   readonly inputs: I & Within<C, I>;
   readonly frontier?: W & OneOutputWithin<C, W>;
 }
+interface TransactionOption<T, CR = never> {
+  readonly transaction?: T;
+  readonly cleanup?: [T] extends [true]
+    ? (key: ProjectionKey) => Effect.Effect<void, ProjectionFault, CR>
+    : undefined;
+}
+type WriteRequirements<T, CR = never> = [T] extends [true] ? StorageOwner | CR : CheckpointStore;
 type Within<C extends StreamRoute.ParamCodecs, I extends Inputs> = {
   readonly [K in keyof I]: InvalidInput<C, I[K]> extends never ? I[K] : never;
 };
 type InvalidOutput<C extends StreamRoute.ParamCodecs, X> =
-  X extends Projection.PerGeneration<infer D, infer N>
-    ? Extract<N, keyof C> | Invalid<C, Omit<DeclaredParams<D>, N>>
+  X extends Projection.PerGeneration<infer D, infer N, infer By>
+    ? Extract<N | By, keyof C> | Invalid<C, Omit<DeclaredParams<D>, N | By>>
     : InvalidInput<C, X>;
 type OneOutputWithin<C extends StreamRoute.ParamCodecs, X> =
   InvalidOutput<C, X> extends never ? X : never;
@@ -2223,23 +2034,33 @@ type Services<O extends RoutedMap> = {
   [K in keyof O]: AddressOf<O[K]> extends Streamsy.Address<any, infer R> ? R : never;
 }[keyof O];
 
-// What a constructor returns. `at` gives the bound projection that runners take.
+// What a constructor returns. `at` or `singleton` gives the bound projection that runners take.
 type RunningDeclaration<
   C extends StreamRoute.ParamCodecs,
   I extends Inputs,
   E,
   R,
   Result,
-  P,
   Q,
   S = never,
   OR = never,
   HE = never,
   HR = never,
-> = Declaration<C, RunningBound<I, E, R, Result, P, Q, S, OR>, HE, HR>;
-// The bound projection of a declaration without outputs.
-type RunningBound<I extends Inputs, E, R, Result, P, Q, S = never, OR = never> = Omit<
-  Executable<Addresses<I>, E | ProjectionFault, R, Q, Result, P, S, OR>,
+> = Declaration<C, RunningBound<I, E, R, Result, Q, S, OR>, HE, HR>;
+type StatefulDeclaration<
+  C extends StreamRoute.ParamCodecs,
+  I extends Inputs,
+  A,
+  E,
+  R,
+  Result,
+  Q,
+  OR = never,
+  HE = never,
+  HR = never,
+> = RunningDeclaration<C, I, E, R, Result, Q, A, OR, HE, HR>;
+type RunningBound<I extends Inputs, E, R, Result, Q, S = never, OR = never> = Omit<
+  Executable<Addresses<I>, E | ProjectionFault, R, Q, Result, S, OR>,
   "process" | "prepare" | "state"
 > & {
   readonly state: [S] extends [never] ? undefined : BoundState<S>;
@@ -2256,25 +2077,22 @@ type OutputDeclaration<
   E,
   R,
   Result,
-  P,
   Q,
   A = never,
   OR = never,
   HE = never,
   HR = never,
-> = Declaration<C, OutputBound<I, O, E, R, Result, P, Q, A, OR>, HE, HR>;
-// The bound projection of a declaration with outputs.
+> = Declaration<C, OutputBound<I, O, E, R, Result, Q, A, OR>, HE, HR>;
 type OutputBound<
   I extends Inputs,
   O extends RoutedMap,
   E,
   R,
   Result,
-  P,
   Q,
   A = never,
   OR = never,
-> = RunningBound<I, E, R, Result, P, Q, A, Services<O> | OR> & {
+> = RunningBound<I, E, R, Result, Q, A, Services<O> | OR> & {
   readonly streams: Readonly<Record<string, Streamsy.Address<unknown, Services<O> | OR>>>;
 };
 type AccumulatingDeclaration<
@@ -2284,12 +2102,11 @@ type AccumulatingDeclaration<
   A,
   E,
   R,
-  P,
   Q,
   OR = never,
   HE = never,
   HR = never,
-> = OutputDeclaration<C, I, O, E, R, Accumulated<A, O>, P, Q, A, OR, HE, HR>;
+> = OutputDeclaration<C, I, O, E, R, Accumulated<A, O>, Q, A, OR, HE, HR>;
 
 // The bound projection that the runners take, and its bound state.
 interface Executable<
@@ -2298,7 +2115,6 @@ interface Executable<
   R,
   Q,
   Result,
-  P = never,
   S = unknown,
   OR = never,
 > extends Identity {
@@ -2307,7 +2123,7 @@ interface Executable<
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
   readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
-  readonly commit: Commit.Commit<Result, P, Q>;
+  readonly writePath: WritePath<Q>;
   readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
   readonly process: (
     batch: Slices<I>,
@@ -2315,7 +2131,7 @@ interface Executable<
     encoded?: string,
     prepared?: unknown,
     attempt?: number,
-  ) => Effect.Effect<Result, E, R | P>;
+  ) => Effect.Effect<Result, E, R>;
 }
 interface BoundState<A> {
   readonly schema: StateSchema<A>;
@@ -2345,12 +2161,9 @@ type FrontierDeclaration<
   null,
   never,
   never,
-  never,
   CheckpointStore
 >;
 // ---cut-after---
-// Concrete arguments for the checks: a declaration input with params, a fixed
-// address, a State output, and a JSON output.
 type C0 = { readonly draftId: typeof Schema.String; readonly workspaceId: typeof Schema.String };
 type I0 = { readonly drafts: typeof Drafts; readonly notes: (typeof Notes)["singleton"] };
 type O0 = { readonly workspace: typeof Workspace; readonly copies: typeof Notes };
@@ -2362,27 +2175,21 @@ class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
     params: { workspaceId: Schema.String },
   },
 ) {}
-same<
-  typeof fold<C0, I0, number, string, Oops, Notes, Drafts, CheckpointStore>,
-  typeof Projection.fold<C0, I0, number, string, Oops, Notes, Drafts, CheckpointStore>
->(true);
 declare function fold<
-  C extends StreamRoute.ParamCodecs,
-  I extends Inputs,
-  A,
-  SI,
+  C extends StreamRoute.ParamCodecs = {},
+  I extends Inputs = Inputs,
+  A = never,
+  SI = never,
   E = never,
   R = never,
-  P = never,
-  Q = CheckpointStore,
+  T extends true | undefined = undefined,
+  CR = never,
   W extends FrontierOutput | undefined = undefined,
   HE = never,
   HR = never,
 >(
   definition: Common<C, I, W, HE, HR> &
-    ([W] extends [undefined]
-      ? { readonly commit?: Commit.Commit<FrontierResult<Folded<NoInfer<A>>, W>, P, Q> }
-      : { readonly commit: Commit.Commit<FrontierResult<Folded<NoInfer<A>>, W>, P, Q> }) & {
+    TransactionOption<T, CR> & {
       readonly state: StateDefinition<A, SI, StreamRoute.Params<NoInfer<C>>>;
       readonly fold: (
         state: NoInfer<A>,
@@ -2390,33 +2197,50 @@ declare function fold<
         unit: Unit<StreamRoute.Params<NoInfer<C>>>,
       ) => Step<A, E, R>;
     },
-): RunningDeclaration<C, I, E, R, Folded<A>, P, Q, A, FrontierServices<W>, HE, HR>;
+): StatefulDeclaration<
+  C,
+  I,
+  A,
+  E,
+  R,
+  Folded<A>,
+  WriteRequirements<T, CR>,
+  FrontierServices<W>,
+  HE,
+  HR
+>;
+type FoldShown = typeof fold<C0, I0, number, string, Oops, Notes>;
+type FoldReal = typeof Projection.fold<C0, I0, number, string, Oops, Notes>;
+same<Flat<Parameters<FoldShown>[0]>, Flat<Parameters<FoldReal>[0]>>(true);
+same<Flat<ReturnType<FoldShown>>, Flat<ReturnType<FoldReal>>>(true);
 same<Flat<Item<typeof Workspace>>, Flat<NonNullable<Emits<O0>["workspace"]>[number]>>(true);
 same<Item<typeof Notes>, NonNullable<Emits<O0>["copies"]>[number]>(true);
+declare function frontier<
+  C extends StreamRoute.ParamCodecs = {},
+  const I extends Input = Input,
+  const O extends FrontierStream = FrontierStream,
+>(definition: FrontierDefinition<C, I, O>): FrontierDeclaration<C, I, O>;
 same<
   Flat<ReturnType<typeof frontier<C0, typeof Drafts, typeof UserFrontier>>>,
   Flat<ReturnType<typeof Projection.frontier<C0, typeof Drafts, typeof UserFrontier>>>
 >(true);
-declare function frontier<
-  C extends StreamRoute.ParamCodecs,
-  const I extends Input,
-  const O extends FrontierStream,
->(definition: FrontierDefinition<C, I, O>): FrontierDeclaration<C, I, O>;
 ```
 
 | Type                                                          | Meaning                                                                                                     |
 | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `Kind`, `WritePath`                                           | The constructor kind and internal write path carried on every bound projection                              |
+| `Folded`, `Emitted`, `Accumulated`, `OutputBatch`             | Internal handler results carried by bound projection types                                                  |
 | `Input`, `Inputs`                                             | A stream declaration or a fixed address, and a record of them by name                                       |
-| `RoutedOutput`, `RoutedMap`                                   | A stream declaration, fixed address, or `Projection.PerGeneration` wrapper, and a record of them by name    |
-| `AddressOf`, `Addresses`                                      | The addresses of inputs or outputs after `at` binds the params                                              |
-| `Common`                                                      | The fields that every constructor takes                                                                     |
+| `RoutedOutput`, `RoutedMap`, `StaticOutputMap`                | Output stream declarations, fixed addresses, or `Projection.PerGeneration` wrappers, by name                |
+| `AddressOf`, `Addresses`, `HandlerOutputs`                    | The bound addresses or routed handles of inputs or outputs after `at` binds the params                      |
+| `Common`, `TransactionOption`, `WriteRequirements`            | The shared declaration fields, the `transaction` and `cleanup` options, and their required services         |
 | `Within`, `OneWithin`                                         | Check that each input route param is a projection param of the same type                                    |
 | `OutputsWithin`, `OneOutputWithin`                            | Apply the param check to output routes, accounting for the parameter supplied by `Projection.perGeneration` |
 | `FrontierOutput`                                              | A frontier stream class or a frontier stream class wrapped with `Projection.perGeneration`                  |
 | `Item`, `Services`                                            | The item type of one output, and the stream services of all outputs                                         |
-| `RunningDeclaration`                                          | The declaration that `fold` and `process` return                                                            |
+| `RunningDeclaration`, `StatefulDeclaration`                   | The declarations that `fold` and `process` return                                                           |
 | `OutputDeclaration`, `AccumulatingDeclaration`                | The declarations with outputs. Their bound projection also has `streams`                                    |
 | `Executable`, `BoundState`                                    | The bound projection that the runners take, and its state with `initial` bound to the params                |
 | `FrontierStream`, `FrontierDefinition`, `FrontierDeclaration` | The output, definition, and result of `Projection.frontier`                                                 |
 
-`FrontierStream<P>` is the exported type for a `Streamsy.frontierStream` class. Its type parameter is the decoded params; omitting it accepts any frontier stream class. `FrontierStream<{}>` is the fixed-address variant used by `AttachOptions.triggers`.
+`FrontierStream<P>` is the exported type for a `Streamsy.frontierStream` class. Its type parameter is the decoded params. Omitting it accepts any frontier stream class. `FrontierStream<{}>` is the fixed-address variant used by `AttachOptions.triggers`.

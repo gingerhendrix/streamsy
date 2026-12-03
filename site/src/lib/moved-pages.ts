@@ -80,6 +80,8 @@ export const movedPageEntries: ReadonlyArray<readonly [string, string]> = [
   ["reference/serve/alchemy", "reference/alchemy/cloudflare"],
   ["reference/core/http", "reference/http/protocol"],
   ["reference/core/remote-streams", "reference/http/remote-streams"],
+  // Commit namespace removed in 0.18; transaction and cleanup moved to constructors.
+  ["reference/projection/commit", "reference/projection/constructors"],
 ];
 
 export const movedPages = uniqueMap("movedPages", movedPageEntries);
@@ -156,8 +158,85 @@ export const movedSectionEntries: ReadonlyArray<readonly [string, string]> = [
     "reference/storage/sql-storage#sqlstoragelayer",
   ],
   ["storage/adapter#commit-boundary", "storage/adapter#storage-owner"],
-  ["reference/projection/commit#services", "reference/projection/commit#committransaction"],
-  ["reference/projection/commit#transaction", "reference/projection/commit#committransaction"],
+  // reference/projection/commit moved to reference/projection/constructors
+  ["reference/projection/constructors#services", "reference/projection/constructors#transaction"],
+  ["reference/projection/constructors#commits", "reference/projection/constructors#transaction"],
+  [
+    "reference/projection/constructors#commitcheckpoint",
+    "reference/projection/constructors#projectionfold",
+  ],
+  [
+    "reference/projection/constructors#committransaction",
+    "reference/projection/constructors#transaction",
+  ],
+  [
+    "reference/projection/constructors#committransactionwithcleanup",
+    "reference/projection/constructors#cleanup",
+  ],
+  [
+    "reference/projection/constructors#commitproducer",
+    "reference/projection/constructors#projectionemit",
+  ],
+  [
+    "reference/projection/constructors#commitatleastonce",
+    "reference/projection/constructors#projectionprocess",
+  ],
+  [
+    "reference/projection/constructors#commitmake",
+    "reference/projection/checkpoint-store#fromstore",
+  ],
+  [
+    "reference/projection/constructors#commitwithcompensation",
+    "reference/projection/constructors#projectionprocess",
+  ],
+  [
+    "reference/projection/constructors#the-commit-type",
+    "reference/projection/constructors#transaction",
+  ],
+  [
+    "reference/projection/constructors#commitcommit",
+    "reference/projection/constructors#transaction",
+  ],
+  [
+    "reference/projection/constructors#committransactioncommit",
+    "reference/projection/constructors#transaction",
+  ],
+  [
+    "reference/projection/constructors#commitpending",
+    "reference/projection/constructors#transaction",
+  ],
+  [
+    "reference/projection/constructors#commitvariance",
+    "reference/projection/constructors#transaction",
+  ],
+  [
+    "reference/projection/constructors#committypeid",
+    "reference/projection/constructors#transaction",
+  ],
+  [
+    "reference/projection/constructors#results",
+    "reference/projection/constructors#types-with-no-exported-name",
+  ],
+  [
+    "reference/projection/constructors#handlerfailed",
+    "reference/projection/constructors#types-with-no-exported-name",
+  ],
+  [
+    "reference/projection/constructors#folded",
+    "reference/projection/constructors#types-with-no-exported-name",
+  ],
+  [
+    "reference/projection/constructors#emitted",
+    "reference/projection/constructors#types-with-no-exported-name",
+  ],
+  [
+    "reference/projection/constructors#accumulated",
+    "reference/projection/constructors#types-with-no-exported-name",
+  ],
+  [
+    "reference/projection/constructors#outputbatch",
+    "reference/projection/constructors#types-with-no-exported-name",
+  ],
   [
     "reference/projection/state-table#statetablebackend",
     "reference/projection/state-table#row-storage",

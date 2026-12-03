@@ -6,7 +6,6 @@
     "state-table",
     "declarations",
     "units",
-    "commit",
     "checkpoint-store",
     "faults"
   ]
