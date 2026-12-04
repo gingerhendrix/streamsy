@@ -68,7 +68,7 @@ async function verifyOutput(
   gameId: string,
 ) {
   const params = { gameId, generation: rebuilt.generation };
-  const address = BoardStream.at(params);
+  const address = BoardStream.address(params);
   const actual = await streams.runPromise(
     Effect.gen(function* () {
       const stream = yield* BoardStream;
@@ -140,7 +140,7 @@ export async function rebuildBoardGeneration(
   }
   const params = { gameId, generation };
   // Validate the route segment before recording a candidate.
-  BoardStream.at(params);
+  BoardStream.address(params);
   const now = options.now ?? (() => Date.now());
   const candidate = {
     gameId,

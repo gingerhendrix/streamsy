@@ -40,7 +40,7 @@ export const makeEngineSource = Effect.fn("SyncTest.makeEngineSource")(function*
   },
 ) {
   const params = { workspaceId };
-  const id = Workspaces.at(params).id;
+  const id = Workspaces.address(params).id;
   let entry: { rows: () => Rows } | undefined;
   let current: Committed;
 

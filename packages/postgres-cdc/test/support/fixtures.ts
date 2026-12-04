@@ -21,7 +21,7 @@ export class TestDb extends Streamsy.state<TestDb>()("PostgresCdcTest/Db", "pg/c
   },
 }) {}
 
-export const output = TestDb.singleton;
+export const output = TestDb.address();
 
 export const options = {
   url: Redacted.make("postgres://unused"),

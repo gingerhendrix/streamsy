@@ -55,10 +55,10 @@ for (const sameOwner of [true, false]) {
 
           const projection = Projection.emit({
             id: `declared-${sameOwner}`,
-            inputs: { input: Input.singleton },
+            inputs: { input: Input.address() },
             outputs: {
-              local: Local.at(params),
-              foreign: sameOwner ? Local.at({ id: "b" }) : Foreign.at(params),
+              local: Local.address(params),
+              foreign: sameOwner ? Local.address({ id: "b" }) : Foreign.address(params),
             },
             emit: () =>
               Effect.sync(() => {
@@ -112,8 +112,8 @@ for (const method of [
           const checkpoints = yield* CheckpointStore;
           yield* own.at(params).create();
           yield* other.at(params).create();
-          const ref = Foreign.at(params);
-          const target = Foreign.at({ id: "b" });
+          const ref = Foreign.address(params);
+          const target = Foreign.address({ id: "b" });
 
           const writes = {
             append: other.at(params).append([9]),
@@ -132,7 +132,7 @@ for (const method of [
           const projection = Projection.process({
             transaction: true,
             id: method,
-            inputs: { input: Input.singleton },
+            inputs: { input: Input.address() },
             process: () =>
               Effect.gen(function* () {
                 yield* own.at(params).append([2]);
@@ -173,8 +173,8 @@ layer(host)((it) => {
 
       const projection = Projection.emit({
         id: "foreign-pinned",
-        inputs: { input: Input.singleton },
-        outputs: { output: Foreign.at(params) },
+        inputs: { input: Input.address() },
+        outputs: { output: Foreign.address(params) },
         emit: () => Effect.succeed({ output: [1] }),
       }).singleton;
 
@@ -200,7 +200,7 @@ layer(host)((it) => {
         const projection = Projection.emit({
           id: "foreign-retry",
           inputs: { input: Input },
-          outputs: { output: Foreign.at(params) },
+          outputs: { output: Foreign.address(params) },
           emit: () => Effect.succeed({ output: [9] }),
         }).singleton;
 

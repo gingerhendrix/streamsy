@@ -108,10 +108,10 @@ function wireRoute<P, A, RD, RE>(route: Route.StreamRoute<P, A, RD, RE>, service
 }
 
 /** Build the handle of one stream. `address` fails with `E` when its params cannot form an id. */
-function wireHandle<A, E, RD, RE>(
+function wireHandle<A, E, RD, RE, Addr extends StreamAddress.StreamAddress<A, RD, RE>>(
   wired: Wired,
-  address: Effect.Effect<StreamAddress.StreamAddress<A, RD, RE>, E>,
-): StreamHandle<A, E, RD, RE> {
+  address: Effect.Effect<Addr, E>,
+): StreamHandle<A, E, RD, RE, Addr> {
   const { owner, wire, context } = wired;
 
   const run = <Value, E2, R>(
@@ -144,15 +144,15 @@ function wireHandle<A, E, RD, RE>(
     readNext: (options: ReadNextOptions) => run((bound) => Streams.readNext(bound, options)),
     head: () => address.pipe(Effect.flatMap(({ id }) => wire.head(id))),
     remove: () => address.pipe(Effect.flatMap(({ id }) => wire.remove(id))),
-  } satisfies StreamHandle<A, E, RD, RE>;
+  } satisfies StreamHandle<A, E, RD, RE, Addr>;
 }
 
 /** Build the service of a stream with params: `at(params)` gives the handle of one stream. */
-function wireFamily<P, A, RD, RE>(
+function wireFamily<P, A, RD, RE, Addr extends StreamAddress.StreamAddress<A, RD, RE>>(
   route: Route.StreamRoute<P, A, RD, RE>,
   wired: Wired,
-  bindAddress: (params: P) => StreamAddress.StreamAddress<A, RD, RE>,
-): StreamFamily<P, A, RD, RE> {
+  bindAddress: (params: P) => Addr,
+): StreamFamily<P, A, RD, RE, Addr> {
   const { owner, wire } = wired;
 
   return {
@@ -170,21 +170,28 @@ function wireFamily<P, A, RD, RE>(
               wire.fork(target.id, from.id, { ...options, contentType: target.contentType }),
             ),
           ),
-      } satisfies ForkableStreamHandle<P, A, RD, RE>;
+      } satisfies ForkableStreamHandle<P, A, RD, RE, Addr>;
     },
-  } satisfies StreamFamily<P, A, RD, RE>;
+  } satisfies StreamFamily<P, A, RD, RE, Addr>;
 }
 
 /**
  * One stream, with named failures for each toolkit call. No method takes params: the handle
  * already names its stream. `E` is `never` for a singleton stream and `InvalidStreamParams`
- * for the handle from `at(params)` of a stream with params.
+ * for the handle from `at(params)` of a stream with params. `Addr` is the address type, the
+ * type of the class's `address(params)` for the handle of a stream class.
  */
-export interface StreamHandle<A, E = never, RD = never, RE = never> {
+export interface StreamHandle<
+  A,
+  E = never,
+  RD = never,
+  RE = never,
+  Addr extends StreamAddress.StreamAddress<A, RD, RE> = StreamAddress.StreamAddress<A, RD, RE>,
+> {
   readonly owner: OwnerId;
   readonly wire: Reader<StreamsFault> & Writer<StreamsFault>;
   /** The address of this stream. Fails with `E` when its params cannot form a stream id. */
-  readonly address: Effect.Effect<StreamAddress.StreamAddress<A, RD, RE>, E>;
+  readonly address: Effect.Effect<Addr, E>;
   readonly create: (
     options?: Omit<CreateOptions, "contentType">,
   ) => Effect.Effect<CreateResult, Streams.CreateFailure | E>;
@@ -223,12 +230,13 @@ export interface StreamHandle<A, E = never, RD = never, RE = never> {
 }
 
 /** The handle from `at(params)`: one stream of a declaration with params, which can fork. */
-export interface ForkableStreamHandle<P, A, RD = never, RE = never> extends StreamHandle<
+export interface ForkableStreamHandle<
+  P,
   A,
-  InvalidStreamParams,
-  RD,
-  RE
-> {
+  RD = never,
+  RE = never,
+  Addr extends StreamAddress.StreamAddress<A, RD, RE> = StreamAddress.StreamAddress<A, RD, RE>,
+> extends StreamHandle<A, InvalidStreamParams, RD, RE, Addr> {
   /** Create this stream as a fork of `source`, another stream of the same declaration. */
   readonly fork: (
     source: P,
@@ -241,24 +249,45 @@ export interface ForkableStreamHandle<P, A, RD = never, RE = never> extends Stre
  * throws: each method of the handle fails with `InvalidStreamParams` when `params` cannot form
  * a stream id.
  */
-export interface StreamFamily<P, A, RD = never, RE = never> {
+export interface StreamFamily<
+  P,
+  A,
+  RD = never,
+  RE = never,
+  Addr extends StreamAddress.StreamAddress<A, RD, RE> = StreamAddress.StreamAddress<A, RD, RE>,
+> {
   readonly owner: OwnerId;
   readonly wire: Reader<StreamsFault> & Writer<StreamsFault>;
-  readonly at: (params: P) => ForkableStreamHandle<P, A, RD, RE>;
+  readonly at: (params: P) => ForkableStreamHandle<P, A, RD, RE, Addr>;
 }
 
 /** The service of a singleton stream. `singleton` is the handle of its one stream. */
-export interface StreamSingleton<A, RD = never, RE = never> {
+export interface StreamSingleton<
+  A,
+  RD = never,
+  RE = never,
+  Addr extends StreamAddress.StreamAddress<A, RD, RE> = StreamAddress.StreamAddress<A, RD, RE>,
+> {
   readonly owner: OwnerId;
   readonly wire: Reader<StreamsFault> & Writer<StreamsFault>;
-  readonly singleton: StreamHandle<A, never, RD, RE>;
+  readonly singleton: StreamHandle<A, never, RD, RE, Addr>;
 }
 
-/** The service of a stream: `singleton` for a singleton stream, `at(params)` otherwise. */
-export type StreamService<P, A, RD, RE, Template extends string> =
+/**
+ * The service of a stream: `singleton` for a singleton stream, `at(params)` otherwise. `Addr` is
+ * the address type of each handle.
+ */
+export type StreamService<
+  P,
+  A,
+  RD,
+  RE,
+  Template extends string,
+  Addr extends StreamAddress.StreamAddress<A, RD, RE> = StreamAddress.StreamAddress<A, RD, RE>,
+> =
   Route.IsSingleton<Template> extends true
-    ? StreamSingleton<A, RD, RE>
-    : StreamFamily<P, A, RD, RE>;
+    ? StreamSingleton<A, RD, RE, Addr>
+    : StreamFamily<P, A, RD, RE, Addr>;
 
 /** An address names one stream. It holds no data. It is not an Effect `Ref`. */
 export type Address<A, R, RD = never, RE = never> = StreamAddress.StreamAddress<A, RD, RE> & {
@@ -275,25 +304,22 @@ type Bound<Self, P, A, RD, RE, R extends Route.StreamRoute<P, A, RD, RE>> = Retu
   Address<A, Self, RD, RE>;
 
 /**
- * The binding statics of a stream class. A singleton stream has `singleton`, its address.
- * A stream with params has `at(params)` and `resolve(params)`.
+ * The address static of a stream class, `address`. It replaces the route's `address` and adds
+ * the service key. A singleton stream takes no params and returns one cached object.
  */
 export type Bindings<Self, P, A, RD, RE, R extends Route.StreamRoute<P, A, RD, RE>> =
   Route.IsSingleton<R["template"]> extends true
     ? {
         /** The address of this singleton stream. One cached object per declaration. */
-        readonly singleton: Bound<Self, P, A, RD, RE, R>;
+        readonly address: (params?: P) => Bound<Self, P, A, RD, RE, R>;
       }
     : {
         /**
          * Build the address for `params`. Throws a `RangeError` when a param value cannot form a
-         * stream id; its `cause` is the `InvalidStreamParams`. Use `resolve` for request values.
+         * stream id; its `cause` is the `InvalidStreamParams`. For a request value, use the
+         * handle's `address`, which fails with `InvalidStreamParams`.
          */
-        readonly at: (params: P) => Bound<Self, P, A, RD, RE, R>;
-        /** Build the address for `params`, or fail with `InvalidStreamParams`. Never throws. */
-        readonly resolve: (
-          params: P,
-        ) => Effect.Effect<Bound<Self, P, A, RD, RE, R>, InvalidStreamParams>;
+        readonly address: (params: P) => Bound<Self, P, A, RD, RE, R>;
       };
 
 export type Class<
@@ -307,9 +333,9 @@ export type Class<
 > = Context.ServiceClass<
   Self,
   `@streamsy/core/Stream/${Name}`,
-  StreamService<P, A, RD, RE, R["template"]>
+  StreamService<P, A, RD, RE, R["template"], Bound<Self, P, A, RD, RE, R>>
 > &
-  R &
+  Omit<R, "address"> &
   Bindings<Self, P, A, RD, RE, R>;
 
 /**
@@ -324,49 +350,55 @@ function define<Self>() {
     route: R & Route.StreamRoute<P, A, RD, RE>,
   ): Class<Self, Name, P, A, RD, RE, R> => {
     const key: `@streamsy/core/Stream/${Name}` = `@streamsy/core/Stream/${name}`;
-    const service = Context.Service<Self, StreamService<P, A, RD, RE, R["template"]>>()(key);
 
-    const at = (params: P): Bound<Self, P, A, RD, RE, R> => {
-      const address: unknown = Object.assign(route.address(params), { stream: service });
+    const service = Context.Service<
+      Self,
+      StreamService<P, A, RD, RE, R["template"], Bound<Self, P, A, RD, RE, R>>
+    >()(key);
+
+    const address = (params: P): Bound<Self, P, A, RD, RE, R> => {
+      const bound: unknown = Object.assign(route.address(params), { stream: service });
 
       // SAFETY: the route returns its declared address, including State collections; only its key is added.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: the generic route retains its exact address subtype at runtime.
-      return address as Bound<Self, P, A, RD, RE, R>;
+      return bound as Bound<Self, P, A, RD, RE, R>;
     };
 
     // The compiled template decides, never an argument: a template route without `:name`.
     const singleton = isSingletonRoute(route)
       ? // SAFETY: a template without `:name` has no codecs, so its params are the empty record.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: the route of a singleton template reads no param.
-        Option.some(at({} as P))
+        Option.some(address({} as P))
       : Option.none<Bound<Self, P, A, RD, RE, R>>();
 
     const make = (services: Wires) => {
       const wired = wireRoute(route, services);
 
       return Option.match(singleton, {
-        onNone: () => wireFamily(route, wired, at),
-        onSome: (address) =>
+        onNone: () => wireFamily(route, wired, address),
+        onSome: (cached) =>
           ({
             owner: wired.owner,
             wire: wired.wire,
-            singleton: wireHandle(wired, Effect.succeed(address)),
-          }) satisfies StreamSingleton<A, RD, RE>,
+            singleton: wireHandle(wired, Effect.succeed(cached)),
+          }) satisfies StreamSingleton<A, RD, RE, Bound<Self, P, A, RD, RE, R>>,
       });
     };
 
     const declared = Object.defineProperty(service, metadataKey, { value: { route, make } });
 
+    // `statics` comes last, so its `address` replaces the route's and adds the service key.
     const statics = Option.match(singleton, {
-      onNone: () => ({ at, resolve: (params: P) => resolveParams(() => at(params)) }),
-      onSome: (address) => ({ singleton: address }),
+      onNone: () => ({ address }),
+      onSome: (cached) => ({ address: (_params?: P) => cached }),
     });
 
     const value: unknown = Object.assign(declared, route, statics);
 
-    // SAFETY: `statics` holds `singleton` exactly when the template names no parameter, which is
-    // the case `Bindings` and `StreamService` select from the same template.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: the conditional statics follow the compiled template, as stated above.
+    // SAFETY: `statics.address` ignores its params and returns the cached address exactly when the
+    // template names no parameter, which is the case `Bindings` and `StreamService` select from
+    // the same template.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: the address static follows the compiled template, as stated above.
     return value as Class<Self, Name, P, A, RD, RE, R>;
   };
 }

@@ -44,7 +44,7 @@ layer(host)((it) => {
         const projection = Projection.process({
           transaction: true,
           id: "mixed-double",
-          inputs: { input: Source.at(params) },
+          inputs: { input: Source.address(params) },
           process: (batch) =>
             Effect.gen(function* () {
               const doubled = Array.map(batch.input.items, (n) => n * 2);
@@ -73,7 +73,7 @@ layer(host)((it) => {
       const projection = Projection.process({
         transaction: true,
         id: "mixed-follow",
-        inputs: { input: Source.at(params) },
+        inputs: { input: Source.address(params) },
         process: () => Effect.void,
       }).singleton;
 
@@ -131,7 +131,7 @@ baseIt.effect("a custom stream wire cannot establish the owner of an transaction
       const projection = Projection.process({
         transaction: true,
         id: "unowned-write",
-        inputs: { input: Source.at(params) },
+        inputs: { input: Source.address(params) },
         process: () => output.at(params).append([2]),
       }).singleton;
 

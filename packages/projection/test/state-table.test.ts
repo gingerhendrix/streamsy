@@ -130,7 +130,7 @@ for (const mode of ["run", "durable", "memory"] as const) {
           for (let seed = 1; seed <= 20; seed += 1) {
             const params = { id: `${mode}-${seed}` };
             const table = WorkspaceTable.at(params);
-            const address = Workspace.at(params);
+            const address = Workspace.address(params);
             yield* stream.at(params).create();
             let expected = DurableState.materialized(address);
 
@@ -197,7 +197,7 @@ layer(host())((it) => {
         const params = { id: "snapshot-pages" };
         const stream = yield* Workspace;
         const table = WorkspaceTable.at(params);
-        const address = Workspace.at(params);
+        const address = Workspace.address(params);
         yield* stream.at(params).create();
         let expected = DurableState.materialized(address);
 
@@ -558,7 +558,7 @@ layer(host())((it) => {
       const params = { id: "paging" };
       const stream = yield* Workspace;
       const table = WorkspaceTable.at(params);
-      const address = Workspace.at(params);
+      const address = Workspace.address(params);
       yield* stream.at(params).create();
       const entries = Array.makeBy(113, (i) => upsert(String(i).padStart(3, "0"), i));
       yield* stream.at(params).append(DurableState.changes(address, entries));
@@ -628,7 +628,7 @@ layer(host())((it) => {
           ?.value,
       ).toBe('{"id":"date","date":"2026-11-09T00:00:00.000Z"}');
       const invalid = '{ "id": "bad", "date": 42, "nested": [1e2, {"value":"\\\"}"}] }';
-      yield* stream.wire.append(Dates.singleton.id, {
+      yield* stream.wire.append(Dates.address().id, {
         contentType: "application/json",
         data: new TextEncoder().encode(
           `{"type":"date","key":"bad","value":${invalid},"headers":{"operation":"update"}}`,
@@ -668,7 +668,7 @@ layer(host())((it) => {
       const facts = (yield* Facts).singleton;
       const params = { id: "producer" };
       const table = WorkspaceTable.at(params);
-      const output = Workspace.at(params);
+      const output = Workspace.address(params);
       yield* (yield* Workspace).at(params).create();
 
       const emitted = Projection.emit({

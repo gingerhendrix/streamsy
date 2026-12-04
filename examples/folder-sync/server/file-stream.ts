@@ -21,7 +21,7 @@ export const mountFiles = (path: `/${string}` = "/streams/*") =>
         Effect.mapError(() => new InvalidFolderStream()),
       );
 
-      return yield* Http.read(Files.at({ folderId }));
+      return yield* Http.read(Files.address({ folderId }));
     }).pipe(
       Effect.catchTags({
         SchemaError: () => Effect.succeed(HttpServerResponse.empty({ status: 404 })),

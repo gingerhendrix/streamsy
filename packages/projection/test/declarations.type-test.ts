@@ -95,7 +95,7 @@ StateTable.define(Frontier, { version: 3 });
 const transactional = Projection.process({
   transaction: true,
   id: "types/transactional",
-  inputs: { input: Input.at({ id: "a" }) },
+  inputs: { input: Input.address({ id: "a" }) },
   process: () => Effect.void,
 }).singleton;
 
@@ -213,7 +213,9 @@ void Projection.process({
 
 // Widening loses the exact keys, but must not erase the unresolved requirement.
 // oxlint-disable effecttsgo/any-unknown-in-error-context, effecttsgo/missing-effect-context -- These negative tests deliberately widen declarations.
-const widenedInputs: import("@streamsy/projection").InputMap = { input: Input.at({ id: "a" }) };
+const widenedInputs: import("@streamsy/projection").InputMap = {
+  input: Input.address({ id: "a" }),
+};
 
 const widened = Projection.run(
   Projection.process({
@@ -224,12 +226,12 @@ const widened = Projection.run(
   }).singleton,
 );
 
-const widenedOutput: Streamsy.Address<number, unknown> = Result.at({ id: "a" });
+const widenedOutput: Streamsy.Address<number, unknown> = Result.address({ id: "a" });
 
 const widenedNamed = Projection.run(
   Projection.emit({
     id: "widened-output",
-    inputs: { input: Input.at({ id: "a" }) },
+    inputs: { input: Input.address({ id: "a" }) },
     outputs: { result: widenedOutput },
     emit: () => Effect.succeed({ result: [1] }),
   }).singleton,
@@ -255,15 +257,15 @@ void Projection.process({
   transaction: true,
   id: "single-input-removed",
   // @ts-expect-error A projection requires an inputs map.
-  input: Input.at({ id: "a" }),
+  input: Input.address({ id: "a" }),
   process: () => Effect.void,
 }).singleton;
 
 void Projection.emit({
   id: "single-outputs-input-removed",
   // @ts-expect-error An outputs projection also requires an inputs map.
-  input: Input.at({ id: "a" }),
-  outputs: { output: Other.at({ id: "a" }) },
+  input: Input.address({ id: "a" }),
+  outputs: { output: Other.address({ id: "a" }) },
   emit: () => Effect.succeed({ output: [] }),
 }).singleton;
 
@@ -271,7 +273,7 @@ void Projection.emit({
 void Projection.process({
   transaction: true,
   id: "no-params",
-  inputs: { input: Input.at({ id: "a" }) },
+  inputs: { input: Input.address({ id: "a" }) },
   process: () => Effect.void,
 }).singleton;
 
@@ -288,14 +290,14 @@ Projection.run(declared);
 
 Projection.fold({
   id: "fold-without-state",
-  inputs: { input: Input.at({ id: "a" }) },
+  inputs: { input: Input.address({ id: "a" }) },
   // @ts-expect-error fold needs a state: field
   fold: () => 0,
 });
 
 Projection.fold({
   id: "state-without-fold",
-  inputs: { input: Input.at({ id: "a" }) },
+  inputs: { input: Input.address({ id: "a" }) },
   // @ts-expect-error fold takes fold, not process
   state: { schema: Schema.Finite, initial: 0 },
   process: () => Effect.void,
@@ -303,7 +305,7 @@ Projection.fold({
 
 Projection.fold({
   id: "fold-returns-wrong-state",
-  inputs: { input: Input.at({ id: "a" }) },
+  inputs: { input: Input.address({ id: "a" }) },
   state: { schema: Schema.Finite, initial: 0 },
   // @ts-expect-error the step returns the declared state type
   fold: () => "wrong",
@@ -311,7 +313,7 @@ Projection.fold({
 
 Projection.emit({
   id: "state-arg-without-state",
-  inputs: { input: Input.at({ id: "a" }) },
+  inputs: { input: Input.address({ id: "a" }) },
   outputs: {},
   // @ts-expect-error without state: the handler gets no state argument
   emit: (_state: number, _batch: string) => Effect.succeed({}),
@@ -323,7 +325,7 @@ void declared.state;
 const retireSingleton = Projection.process({
   transaction: true,
   id: "types/retire-singleton",
-  inputs: { input: Input.at({ id: "a" }) },
+  inputs: { input: Input.address({ id: "a" }) },
   process: () => Effect.void,
 });
 

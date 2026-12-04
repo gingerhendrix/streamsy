@@ -84,7 +84,7 @@ const requestUrl = (input: RequestInfo | URL) =>
 
 const params = { workspaceId: props.workspaceId };
 
-const stream = Workspaces.at(params).id;
+const stream = Workspaces.address(params).id;
 
 const mount = () => {
   const client = Layer.effect(

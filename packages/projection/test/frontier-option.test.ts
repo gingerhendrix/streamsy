@@ -140,7 +140,7 @@ for (const form of ["collection", "stream"] as const) {
         ).singleton;
 
         const read =
-          form === "collection" ? Streams.collect(output) : Streams.collect(Progress.singleton);
+          form === "collection" ? Streams.collect(output) : Streams.collect(Progress.address());
 
         yield* Streams.create(a);
         yield* Streams.create(b);
@@ -186,7 +186,7 @@ layer(host)((it) => {
 
       expect((yield* (yield* Progress).singleton.collect()).items).toEqual([
         frontierRow("stream", upstream),
-        frontierRow("stream", { stream: Table.singleton.id, offset: tail.offset }),
+        frontierRow("stream", { stream: Table.address().id, offset: tail.offset }),
       ]);
     }),
   );
@@ -207,7 +207,7 @@ layer(host)((it) => {
 
       expect((yield* progress.collect()).items.slice(before)).toEqual([
         frontierRow("stream", upstream),
-        frontierRow("stream", { stream: Table.singleton.id, offset: tail.offset }),
+        frontierRow("stream", { stream: Table.address().id, offset: tail.offset }),
       ]);
       yield* Streamsy.awaitFrontier((yield* Progress).singleton, upstream);
     }),

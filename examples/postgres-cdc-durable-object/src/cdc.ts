@@ -30,7 +30,7 @@ export const connectorOptions = (url: string, slot: string) =>
     url: Redacted.make(url),
     publication,
     slot,
-    output: AppDb.singleton,
+    output: AppDb.address(),
     failover: true,
     tables: {
       projects: { table: "public.app_projects" },

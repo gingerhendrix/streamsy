@@ -59,13 +59,13 @@ class Routed extends Streamsy.state<Routed>()(
   },
 ) {}
 
-const events = Events.singleton;
+const events = Events.address();
 
-const rows = Rows.singleton;
+const rows = Rows.address();
 
-const results = Results.at({ generation: 1 });
+const results = Results.address({ generation: 1 });
 
-const plain = Plain.at({ generation: 1 });
+const plain = Plain.address({ generation: 1 });
 
 const host = memoryHost(Streamsy.group(Events, Rows, Results, Plain));
 

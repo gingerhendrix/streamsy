@@ -82,7 +82,7 @@ const namedRun = Projection.run(named.at({ workspace: "a", source: "a" }));
 export const handler: FoldByKey.Handler<
   typeof Workspace.collections,
   "state",
-  { readonly facts: ReturnType<typeof Facts.at> },
+  { readonly facts: ReturnType<typeof Facts.address> },
   { readonly workspace: string; readonly source: string },
   never,
   never,

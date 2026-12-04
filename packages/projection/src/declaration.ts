@@ -40,10 +40,10 @@ import {
 import { RoutedOutputs, type RoutedHandle, type RoutedOutputBindings } from "./routed-outputs.ts";
 
 /**
- * A stream declaration. A singleton stream gives its `singleton` address; a stream with params
- * is bound with the projection params through `at(params)`.
+ * A stream declaration. It is bound with the projection params through `address(params)`, which
+ * ignores them on a singleton stream.
  */
-export type StreamDeclaration = StreamRoute.StreamRoute<any, any> &
+export type StreamDeclaration = Omit<StreamRoute.StreamRoute<any, any>, "address"> &
   Streamsy.Any &
   Bindable<any, Streamsy.Address<any, any>>;
 
@@ -52,12 +52,14 @@ export type Input = StreamDeclaration | Streamsy.Address<any, any>;
 
 export type Inputs = Readonly<Record<string, Input>>;
 
-/** The value a declaration binds to: its `singleton`, or the result of its `at(params)`. */
+/** The value a declaration binds to: its `singleton`, or the result of `at` or `address`. */
 export type BoundOf<D> = D extends { readonly singleton: infer B }
   ? B
   : D extends { readonly at: (...args: any) => infer B }
     ? B
-    : never;
+    : D extends { readonly address: (...args: any) => infer B }
+      ? B
+      : never;
 
 export type AddressOf<X> =
   X extends PerGeneration<infer D, string, string>
@@ -280,8 +282,7 @@ export interface Common<
 export type DecodedParams = Readonly<Record<string, unknown>>;
 
 /** A stream declaration, with or without params, as opposed to a fixed address. */
-export const isDeclaration = (input: Input): input is StreamDeclaration =>
-  "singleton" in input || "at" in input;
+export const isDeclaration = (input: Input): input is StreamDeclaration => "template" in input;
 
 const encodeParams = <C extends StreamRoute.ParamCodecs>(
   id: string,

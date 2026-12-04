@@ -76,7 +76,7 @@ export const awarenessRequest = Effect.fn("Yjs.awarenessRequest")(function* (
       // Create is idempotent, and it recreates a stream whose TTL expired.
       yield* createAwareness(document, name);
 
-      return yield* forward(request, Awareness.at({ document, name }), new URLSearchParams());
+      return yield* forward(request, Awareness.address({ document, name }), new URLSearchParams());
     case "DELETE":
       return yield* removeAwareness(document, name);
     default: {
@@ -85,7 +85,7 @@ export const awarenessRequest = Effect.fn("Yjs.awarenessRequest")(function* (
 
       if (query.get("live") === "true") query.set("live", "sse");
 
-      return yield* forward(request, Awareness.at({ document, name }), query);
+      return yield* forward(request, Awareness.address({ document, name }), query);
     }
   }
 });

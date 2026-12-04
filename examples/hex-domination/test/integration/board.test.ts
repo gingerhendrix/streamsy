@@ -35,7 +35,7 @@ import {
 /** Seed a retained stream in a previous reducer generation. */
 function writeLegacyGeneration(h: ReturnType<typeof riskHarness>, gameId: string) {
   const params = { gameId, generation: "legacy1" };
-  const address = BoardStream.at(params);
+  const address = BoardStream.address(params);
   return h.streams.runPromise(
     Effect.gen(function* () {
       const stream = yield* BoardStream;

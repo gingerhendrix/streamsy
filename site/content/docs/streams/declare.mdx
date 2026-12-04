@@ -91,19 +91,19 @@ export class Versions extends Streamsy.json<Versions>()(
   { params: { noteId: Schema.String, version: Schema.FiniteFromString }, schema: Note },
 ) {}
 
-const address = Versions.at({ noteId: "n1", version: 3 }); // address.id === "notes/n1/versions/3"
+const address = Versions.address({ noteId: "n1", version: 3 }); // address.id === "notes/n1/versions/3"
 const params = Versions.parse("notes/n1/versions/3"); // Option.some({ noteId: "n1", version: 3 })
 const invalid = Versions.parse("notes/n1/versions/three"); // Option.none()
 const owns = Versions.match("notes"); // false
 ```
 
-| Member            | Returns                                                                                 |
-| ----------------- | --------------------------------------------------------------------------------------- |
-| `at(params)`      | The `StreamAddress` for one stream (throws on invalid params). Parameterized only       |
-| `resolve(params)` | The `StreamAddress` as an Effect failing with `InvalidStreamParams`. Parameterized only |
-| `singleton`       | The single cached `StreamAddress`. Singleton only                                       |
-| `parse(id)`       | `Option.some(params)` if the ID matches and decodes, otherwise `Option.none()`          |
-| `match(id)`       | `true` when the class owns the ID                                                       |
+| Member            | Returns                                                                                                                                          |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `address(params)` | The `StreamAddress` for one stream. Throws a `RangeError` on invalid params. A singleton takes no params: `address()` returns one cached address |
+| `parse(id)`       | `Option.some(params)` if the ID matches and decodes, otherwise `Option.none()`                                                                   |
+| `match(id)`       | `true` when the class owns the ID                                                                                                                |
+
+The `RangeError` from `address(params)` has the [`InvalidStreamParams`](/docs/reference/core/faults#invalidstreamparams) as its `cause`. Use `address` for params that your code chooses. For a value from a request or a user, call `at(params)` on the service: the handle's `address` is an Effect that fails with `InvalidStreamParams` and never throws.
 
 Every template and resolved stream ID enforces four path rules:
 
@@ -121,16 +121,16 @@ import { Streamsy } from "@streamsy/core";
 export class Avatar extends Streamsy.bytes<Avatar>()("Notes/Avatar", "avatar") {}
 ```
 
-Singleton and parameterized classes expose different binding APIs, and the compiler rejects calling `at` or `resolve` on a singleton or reading `singleton` on a parameterized class:
+Singleton and parameterized classes share the class static `address` and differ on the service. The compiler rejects `address()` without params on a parameterized class, `at` on the service of a singleton, and `singleton` on the service of a parameterized class:
 
-| Context            | Singleton stream                   | Parameterized stream                        |
-| ------------------ | ---------------------------------- | ------------------------------------------- |
-| Class address      | `Notes.singleton` (cached)         | `Blobs.at(params)`, `Blobs.resolve(params)` |
-| Service (`yield*`) | `StreamSingleton` with `singleton` | `StreamFamily` with `at(params)`            |
+| Context            | Singleton stream                   | Parameterized stream             |
+| ------------------ | ---------------------------------- | -------------------------------- |
+| Class address      | `Notes.address()` (cached)         | `Blobs.address(params)`          |
+| Service (`yield*`) | `StreamSingleton` with `singleton` | `StreamFamily` with `at(params)` |
 
-Higher-level declarations follow the same convention: parameterless [projections](/docs/projections/define), [State tables](/docs/projections/state-table), and [View circuits](/docs/views/declare-and-run) expose a cached `.singleton` property instead of `.at(params)`, and [`@streamsy/sync`](/docs/sync/engine) transactions bind singleton State streams with `tx.at(State)`. A parameterless [`View.live`](/docs/sync/live) declaration (`LiveReaders`) also omits `params`, and opens a reader with `open()` instead of `open(params)` because each run starts a new reader.
+Higher-level declarations follow the convention of the stream service: parameterless [projections](/docs/projections/define), [State tables](/docs/projections/state-table), and [View circuits](/docs/views/declare-and-run) expose a cached `.singleton` property instead of `.at(params)`, and [`@streamsy/sync`](/docs/sync/engine) transactions bind singleton State streams with `tx.at(State)`. A parameterless [`View.live`](/docs/sync/live) declaration (`LiveReaders`) also omits `params`, and opens a reader with `open()` instead of `open(params)` because each run starts a new reader.
 
-Because TypeScript inspects the template's literal type to choose between `singleton` and `at`, pass the template inline or annotate variables `as const`. Interpolated template literals such as `` `pg/${publication}` `` widen to `string` unless marked `as const` (and `:name` segments must stay in the literal parts). For runtime-only IDs, use [`Streamsy.custom`](/docs/streams/custom).
+Because TypeScript inspects the template's literal type to choose the params of `address` and the shape of the service, pass the template inline or annotate variables `as const`. Interpolated template literals such as `` `pg/${publication}` `` widen to `string` unless marked `as const` (and `:name` segments must stay in the literal parts). For runtime-only IDs, use [`Streamsy.custom`](/docs/streams/custom).
 
 ```ts
 import { Schema } from "effect";
@@ -143,7 +143,7 @@ export class Changes extends Streamsy.json<Changes>()("Notes/Changes", changesId
   schema: Schema.String,
 }) {}
 
-export const changes = Changes.singleton;
+export const changes = Changes.address();
 ```
 
 ## Groups
@@ -230,13 +230,13 @@ const tolerant = Effect.flatMap(Notes, (notes) =>
 
 Operations can also fail with a fault carrying `_tag` and `message` (without a stream `id`):
 
-| Fault                 | Cause                                                                                 |
-| --------------------- | ------------------------------------------------------------------------------------- |
-| `StorageFault`        | A local storage engine failed                                                         |
-| `TransportFault`      | The remote Layer could not send a request or read a response                          |
-| `EncodeFault`         | The item codec failed to encode an item before appending                              |
-| `DecodeFault`         | The item codec failed to decode a stored message on read                              |
-| `InvalidStreamParams` | A parameter passed to `at(params)` or `resolve(params)` cannot form a valid stream ID |
+| Fault                 | Cause                                                                          |
+| --------------------- | ------------------------------------------------------------------------------ |
+| `StorageFault`        | A local storage engine failed                                                  |
+| `TransportFault`      | The remote Layer could not send a request or read a response                   |
+| `EncodeFault`         | The item codec failed to encode an item before appending                       |
+| `DecodeFault`         | The item codec failed to decode a stored message on read                       |
+| `InvalidStreamParams` | A parameter passed to the service's `at(params)` cannot form a valid stream ID |
 
 ## Protocol services
 

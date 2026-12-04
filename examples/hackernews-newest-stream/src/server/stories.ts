@@ -7,7 +7,7 @@ export class HackerNewsStories extends Streamsy.state<HackerNewsStories>()(
   { collections: { "hn-story": { schema: HackerNewsStory, key: "id" } } },
 ) {}
 
-export const storiesAddress = HackerNewsStories.singleton;
+export const storiesAddress = HackerNewsStories.address();
 
 export type StoryChange = DurableState.Change<typeof storiesAddress.collections>;
 

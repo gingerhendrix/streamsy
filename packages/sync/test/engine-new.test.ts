@@ -327,7 +327,7 @@ const DirectRename: Sync.Mutation<
     Effect.gen(function* () {
       yield* realSleep(5);
       const row = { ...issue(id, "p1"), title };
-      const address = Workspaces.at({ workspaceId });
+      const address = Workspaces.address({ workspaceId });
 
       const entries = DurableState.changes(address, [
         DurableState.upsert("issue", row, { headers: { txid } }),
@@ -347,7 +347,7 @@ test("18: a direct-write token is confirmed by the implicit own-stream frontier 
   run(
     Effect.gen(function* () {
       const s = yield* setup(["n18"], seedOf([issue("i1", "p1")]));
-      const id = Workspaces.at({ workspaceId: "n18" }).id;
+      const id = Workspaces.address({ workspaceId: "n18" }).id;
       const frontierRowsBefore = [...s.engine.frontierOf({ workspaceId: "n18" }).keys()];
 
       const started = yield* s.engine.start(DirectRename, {
@@ -435,12 +435,12 @@ test("20 (extra): a mutation over two replicas drops one segment per replica, on
     Effect.gen(function* () {
       const s = yield* setup(["n20a", "n20b"], seedOf([issue("i1", "p1")]));
       const gate = yield* Deferred.make<void>();
-      const bId = Workspaces.at({ workspaceId: "n20b" }).id;
+      const bId = Workspaces.address({ workspaceId: "n20b" }).id;
       gates.set(bId, gate);
       const started = yield* s.engine.start(RenameBoth, { a: "n20a", b: "n20b", title: "both" });
       expect(s.rows("n20a").issues).toContain("i1:both:open");
       expect(s.rows("n20b").issues).toContain("i1:both:open");
-      const aId = Workspaces.at({ workspaceId: "n20a" }).id;
+      const aId = Workspaces.address({ workspaceId: "n20a" }).id;
       yield* waitFor(() => Effect.sync(() => s.engine.segments(started.txid)?.has(aId) === true));
       // a has confirmed: its overlay is empty and its visible rows are its confirmed rows. b still shows ours.
       const a = s.engine.inspect({ workspaceId: "n20a" });

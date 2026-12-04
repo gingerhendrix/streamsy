@@ -313,7 +313,7 @@ for (const [name, host] of [
         expect((yield* routed.at(params).collect()).items).toEqual([1]);
         const acceptedRows = (yield* wakes.at(outputParams).collect()).items;
         expect(acceptedRows).toMatchObject([
-          { value: { stream: Input.singleton.id, offset: tail.offset } },
+          { value: { stream: Input.address().id, offset: tail.offset } },
         ]);
         yield* TestClock.adjust(99);
         expect((yield* Projection.run(projection)).units).toBe(0);
@@ -325,10 +325,10 @@ for (const [name, host] of [
           streams: [
             {
               output: "@streamsy/accepted",
-              id: Accepted.at(outputParams).id,
+              id: Accepted.address(outputParams).id,
               result: "removed",
             },
-            { output: "routed", id: Routed.at(params).id, result: "removed" },
+            { output: "routed", id: Routed.address(params).id, result: "removed" },
           ],
         });
         expect(yield* routed.at(params).head().pipe(Effect.flip)).toMatchObject(missing);
@@ -381,7 +381,7 @@ for (const [name, host] of [
             ).singleton;
 
             const key = Projection.key(bound);
-            const route = Routed.at({ bucket: "a", generation }).id;
+            const route = Routed.address({ bucket: "a", generation }).id;
             yield* store.routes!.add(key, "routed", route);
 
             expect(yield* Projection.forget(bound).pipe(Effect.flip)).toMatchObject({
@@ -845,7 +845,7 @@ layer(sqlite, { buildPerTest: true })((it) => {
       const base = Projection.emit({
         id: "owner",
         inputs: { input: Input },
-        outputs: { output: Sink.at(outputParams) },
+        outputs: { output: Sink.address(outputParams) },
         transaction: true,
         emit: () =>
           Effect.sync(() => {
@@ -890,7 +890,7 @@ layer(sqlite, { buildPerTest: true })((it) => {
         const base = Projection.mapAccumBatch({
           id: "transaction-outputs",
           inputs: { input: Input },
-          outputs: { output: Sink.at(outputParams) },
+          outputs: { output: Sink.address(outputParams) },
           transaction: true,
           state: { schema: Schema.Finite, initial: 0 },
           mapAccumBatch: (state, batch) =>

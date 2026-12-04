@@ -90,7 +90,7 @@ const doubled = Projection.emit({
 });
 
 const bound = doubled.at({ user: "u1" });
-const pinned = Doubled.at({ user: "u1", rev: 2 });
+const pinned = Doubled.address({ user: "u1", rev: 2 });
 ```
 
 Both `bound` and `pinned` resolve to `doubled/u1/g/2`. Pick a deterministic numeric codec that maps each generation to a unique path segment and decodes back to the same number.

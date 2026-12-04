@@ -322,7 +322,7 @@ same<Widened, "The template must be a string literal: write it inline, or declar
 );
 ```
 
-`LiteralTemplate<Template>` is `unknown` unless `Template` is the widened `string`, where it is a message that says what to fix. The template functions and the `Streamsy` class factories intersect `template` with it, so a template typed `string` does not compile. The compiler reads the template type to check `params` and to choose between `singleton` and `at`, and it cannot read a `string`. A string literal, a union of literals, and a template literal type with a `${number}` or `${string}` hole are accepted. Use [`StreamRoute.custom`](#streamroutecustom) for an id grammar known only at run time.
+`LiteralTemplate<Template>` is `unknown` unless `Template` is the widened `string`, where it is a message that says what to fix. The template functions and the `Streamsy` class factories intersect `template` with it, so a template typed `string` does not compile. The compiler reads the template type to check `params`, to decide whether `address` takes params, and to choose between `singleton` and `at` on the service, and it cannot read a `string`. A string literal, a union of literals, and a template literal type with a `${number}` or `${string}` hole are accepted. Use [`StreamRoute.custom`](#streamroutecustom) for an id grammar known only at run time.
 
 ### `StreamRoute.ParamsOption`
 

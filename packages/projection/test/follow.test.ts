@@ -956,8 +956,8 @@ layer(FamilyFixture.withFamilies(memoryHost(), FollowRoute1, FollowRoute2))((it)
           }),
       });
 
-      const aRef = FollowRoute1.at({ workspaceId: "a" });
-      const bRef = FollowRoute1.at({ workspaceId: "b" });
+      const aRef = FollowRoute1.address({ workspaceId: "a" });
+      const bRef = FollowRoute1.address({ workspaceId: "b" });
       yield* Streams.create(aRef);
       yield* Streams.create(bRef);
 
@@ -986,7 +986,8 @@ layer(FamilyFixture.withFamilies(memoryHost(), FollowRoute1, FollowRoute2))((it)
         process: () => Effect.void,
       });
 
-      for (const workspaceId of ["a", "b"]) yield* Streams.create(FollowRoute2.at({ workspaceId }));
+      for (const workspaceId of ["a", "b"])
+        yield* Streams.create(FollowRoute2.address({ workspaceId }));
       const parked = yield* Deferred.make<void>();
       let hints = 0;
       const route = yield* FollowRoute2;

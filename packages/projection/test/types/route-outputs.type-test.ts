@@ -81,7 +81,7 @@ export type Checks = [
 export const fixed = Projection.emit({
   id: "fixed",
   inputs: {},
-  outputs: { board: Board.at({ id: "a" }) },
+  outputs: { board: Board.address({ id: "a" }) },
   emit: () => ({ board: [DurableState.upsert("card", { id: "a", title: "A" })] }),
 });
 

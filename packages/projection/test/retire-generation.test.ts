@@ -45,7 +45,13 @@ const binding = (workspace: string) => {
   const rev = { ...params, rev: 1 };
   const epoch = { ...params, epoch: 1 };
 
-  return { params, rev, epoch, numberId: Numbers.at(rev).id, acceptedId: Accepted.at(epoch).id };
+  return {
+    params,
+    rev,
+    epoch,
+    numberId: Numbers.address(rev).id,
+    acceptedId: Accepted.address(epoch).id,
+  };
 };
 
 const retired = { phase: "load", reason: { _tag: "RetiredGeneration" }, isRetryable: false };
@@ -211,8 +217,8 @@ layer(host)((it) => {
           const records = yield* currentRecords;
           const target = yield* Numbers;
           const accepted = yield* Accepted;
-          const currentNumber = Numbers.at({ ...params, rev: 2 }).id;
-          const currentAccepted = Accepted.at({ ...params, epoch: 2 }).id;
+          const currentNumber = Numbers.address({ ...params, rev: 2 }).id;
+          const currentAccepted = Accepted.address({ ...params, epoch: 2 }).id;
           yield* Projection.run(old);
           yield* Projection.run(current);
           const live = yield* store.load(old);
@@ -452,7 +458,7 @@ layer(host)((it) => {
           id: "mixed-retirement",
           outputs: {
             numbers: output,
-            plain: Numbers.at({ workspace: "plain", rev: 1 }),
+            plain: Numbers.address({ workspace: "plain", rev: 1 }),
           },
           frontier: Projection.perGeneration(Accepted, "epoch", { shared: true }),
           transaction: true,
@@ -499,7 +505,7 @@ layer(host)((it) => {
       const spec = numbers(true, 1);
       const target = yield* Numbers;
       yield* Projection.run(spec.at(params));
-      yield* target.wire.fork(Numbers.at({ ...params, rev: 3 }).id, numberId);
+      yield* target.wire.fork(Numbers.address({ ...params, rev: 3 }).id, numberId);
       expect((yield* Projection.retire(spec, params, { generation: 1 })).streams).toContainEqual({
         output: "numbers",
         id: numberId,

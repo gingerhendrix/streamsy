@@ -16,7 +16,7 @@ export type Collections = Readonly<
 
 /**
  * A State address from a declaration whose schemas need no decoding or encoding
- * services, for example `AppDb.singleton`.
+ * services, for example `AppDb.address()`.
  */
 export type Output<Self, C extends Collections> = StreamAddress.StateAddress<C, never, never> &
   Streamsy.Address<DurableState.CollectionsEvent<C>, Self>;
@@ -34,7 +34,7 @@ export interface Options<Self, C extends Collections> {
   readonly publication: string;
   /** Must match `/^[a-z_][a-z0-9_]*$/`. Also the key of the slot record. */
   readonly slot: string;
-  /** The State stream that receives every published table, for example `AppDb.singleton`. */
+  /** The State stream that receives every published table, for example `AppDb.address()`. */
   readonly output: Output<Self, C>;
   /** Keyed by collection. A collection with no entry maps to the table `public.<collection>`. */
   readonly tables?: { readonly [K in keyof C]?: TableOptions };

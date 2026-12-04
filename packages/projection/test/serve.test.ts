@@ -93,11 +93,11 @@ test("declared rows, stream and state share one memory app and their declared co
     ),
     Http.get(
       "/me",
-      Effect.flatMap(Seat, (p) => Http.read(transitions.at(p))),
+      Effect.flatMap(Seat, (p) => Http.read(transitions.address(p))),
     ).pipe(Layer.provide(auth.layer)),
     Http.get(
       "/my-board",
-      Effect.flatMap(Seat, (p) => Http.read(board.at(p))),
+      Effect.flatMap(Seat, (p) => Http.read(board.address(p))),
     ).pipe(Layer.provide(auth.layer)),
   );
 
@@ -115,7 +115,7 @@ test("declared rows, stream and state share one memory app and their declared co
         yield* Streams.append(bound.inputs.numbers, [2, 3]);
         yield* Projection.run(bound);
 
-        const changes = yield* Streams.read(board.at({ seat: 42 })).pipe(
+        const changes = yield* Streams.read(board.address({ seat: 42 })).pipe(
           Batch.items,
           Stream.runCollect,
         );
@@ -130,7 +130,7 @@ test("declared rows, stream and state share one memory app and their declared co
           { type: "board", key: "old", headers: { operation: "delete" } },
         ]);
 
-        const items = yield* Streams.read(transitions.at({ seat: 42 })).pipe(
+        const items = yield* Streams.read(transitions.address({ seat: 42 })).pipe(
           Batch.items,
           Stream.runCollect,
         );
@@ -201,7 +201,7 @@ const typeChecks = () => {
   // @ts-expect-error extra route parameter
   Http.mount(board, "/summary/:seat/:extra");
   // @ts-expect-error decoded params retain the number codec
-  void Http.read(transitions.at({ seat: "42" }));
+  void Http.read(transitions.address({ seat: "42" }));
 
   const date = Projection.mapAccumBatch({
     id: "date",
@@ -259,17 +259,17 @@ const typeChecks = () => {
 
   const fixed = Projection.mapAccumBatch({
     id: "fixed",
-    inputs: { numbers: numbers.at({ seat: 42 }) },
+    inputs: { numbers: numbers.address({ seat: 42 }) },
     outputs: {
-      board: board.at({ seat: 42 }),
-      transitions: transitions.at({ seat: 42 }),
+      board: board.address({ seat: 42 }),
+      transitions: transitions.address({ seat: 42 }),
     },
     state: { schema: Schema.Struct({ total: Schema.FiniteFromString }), initial: { total: 0 } },
     mapAccumBatch: (state) => Effect.succeed([state, { board: [], transitions: [] }] as const),
   });
 
-  void Http.read(board.at({ seat: 42 }));
-  void Http.read(transitions.at({ seat: 42 }));
+  void Http.read(board.address({ seat: 42 }));
+  void Http.read(transitions.address({ seat: 42 }));
   void Http.value(
     Schema.Struct({ total: Schema.FiniteFromString }),
     Projection.saved(fixed.singleton).pipe(Effect.map(({ state }) => state)),

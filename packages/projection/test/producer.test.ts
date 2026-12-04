@@ -161,8 +161,8 @@ const failingAppends = (count: number) => {
 
 /** An outputs projection that doubles numbers into strings; both refs are unique per scenario. */
 const scenario = (name: string, generation = 1) => {
-  const input = In.at({ name });
-  const output = Out.at({ name });
+  const input = In.address({ name });
+  const output = Out.address({ name });
   const seen: globalThis.Array<{ readonly items: ReadonlyArray<number>; readonly unit: Unit }> = [];
 
   const definition = {
@@ -353,8 +353,8 @@ layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
 layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
   it.effect("an empty-output unit writes no pin and consumes no seq", () =>
     Effect.gen(function* () {
-      const input = In.at({ name: "evens" });
-      const output = Out.at({ name: "evens" });
+      const input = In.address({ name: "evens" });
+      const output = Out.address({ name: "evens" });
 
       const evens = Projection.emit({
         id: "evens",
@@ -697,9 +697,9 @@ layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
 layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
   it.effect("a two-input pending unit reproduces both ranges", () =>
     Effect.gen(function* () {
-      const a = In.at({ name: "pair-a" });
-      const b = In.at({ name: "pair-b" });
-      const output = Out.at({ name: "pair" });
+      const a = In.address({ name: "pair-a" });
+      const b = In.address({ name: "pair-b" });
+      const output = Out.address({ name: "pair" });
 
       const seen: globalThis.Array<{
         readonly a: ReadonlyArray<number>;
@@ -795,7 +795,7 @@ layer(FamilyFixture.withFamilies(host, In, Out))((it) => {
     Effect.gen(function* () {
       const s = scenario("gone-output");
       yield* s.initialize;
-      yield* (yield* StreamsWriter).fork(Out.at({ name: "retained-output" }).id, s.output.id);
+      yield* (yield* StreamsWriter).fork(Out.address({ name: "retained-output" }).id, s.output.id);
       yield* Streams.remove(s.output);
       const error = fault(yield* Projection.run(s.doubled).pipe(Effect.result));
       expect(error.phase).toBe("pin");

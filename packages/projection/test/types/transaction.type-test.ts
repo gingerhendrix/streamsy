@@ -30,7 +30,7 @@ const transactionCommit = Projection.process({
   ...definition,
   transaction: true,
   process: (_batch, _unit, { outputs }) => {
-    const id: ReturnType<typeof Output.at>["id"] = outputs.output.id;
+    const id: ReturnType<typeof Output.address>["id"] = outputs.output.id;
     void id;
 
     return Effect.void;

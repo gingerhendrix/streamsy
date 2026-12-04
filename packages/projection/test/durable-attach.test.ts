@@ -285,7 +285,7 @@ layer(Layer.empty)((it) => {
         const wakeup = yield* ProjectionWakeup.attach(filesFrontier);
         expect(yield* wakeup.next).toEqual(Option.some(0));
         expect(yield* wakeup.run).toEqual({ more: false });
-        expect(yield* rows).toEqual([["upsert", Files.at(docs).id]]);
+        expect(yield* rows).toEqual([["upsert", Files.address(docs).id]]);
         expect(yield* wakeup.next).toEqual(Option.none());
       }).pipe(Effect.provideContext(after));
     }),
@@ -314,7 +314,7 @@ layer(Layer.empty)((it) => {
         Effect.provideContext(after),
       );
 
-      expect(found).toEqual([["upsert", Files.at(notes).id]]);
+      expect(found).toEqual([["upsert", Files.address(notes).id]]);
     }),
   );
 });

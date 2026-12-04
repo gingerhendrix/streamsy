@@ -83,7 +83,7 @@ export const startServer = Effect.fn("Spike.startServer")(function* (scope: Scop
       .append([event])
       .pipe(
         Effect.map((appended): Written => ({
-          token: Sync.token(Events.at({ workspaceId }), appended),
+          token: Sync.token(Events.address({ workspaceId }), appended),
         })),
         Effect.orDie,
       );
@@ -104,7 +104,7 @@ export const startServer = Effect.fn("Spike.startServer")(function* (scope: Scop
       .head()
       .pipe(
         Effect.map((h): Sync.Token => ({
-          stream: Events.at({ workspaceId }).id,
+          stream: Events.address({ workspaceId }).id,
           offset: h.offset,
         })),
         Effect.orDie,

@@ -56,7 +56,7 @@ export const observeEngine = Effect.fn("SyncTest.observeEngine")(function* <
     });
 
   const replica = (params: { readonly workspaceId: string }) =>
-    engine.inspect(Workspaces.at(params).id)!;
+    engine.inspect(Workspaces.address(params).id)!;
 
   const frontierOf = (params: { readonly workspaceId: string }) => {
     const r = replica(params);

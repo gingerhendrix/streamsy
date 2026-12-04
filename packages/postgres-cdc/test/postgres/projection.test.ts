@@ -89,7 +89,7 @@ it.skipIf(!sourceUrl)(
       url: Redacted.make(url.toString()),
       publication,
       slot,
-      output: example.Projects.singleton,
+      output: example.Projects.address(),
       pageSize: 1,
     };
 

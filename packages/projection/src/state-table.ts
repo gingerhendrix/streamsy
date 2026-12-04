@@ -352,14 +352,13 @@ type StateBound<C extends DurableState.Collections, R> = StreamAddress.StateAddr
   >;
 
 /**
- * A `Streamsy.state` class with param codecs `Codecs` and collections `C`, served by `R`: a
- * singleton State stream with `singleton`, or one with params and `at(params)`.
+ * A `Streamsy.state` class with param codecs `Codecs` and collections `C`, served by `R`. It
+ * binds with `address(params)`, which ignores `params` on a singleton State stream.
  */
-type State<
-  Codecs extends StreamRoute.ParamCodecs,
-  C extends DurableState.Collections,
-  R,
-> = StreamRoute.StateRoute<StreamRoute.Params<Codecs>, C> &
+type State<Codecs extends StreamRoute.ParamCodecs, C extends DurableState.Collections, R> = Omit<
+  StreamRoute.StateRoute<StreamRoute.Params<Codecs>, C>,
+  "address"
+> &
   Streamsy.Any & {
     readonly paramCodecs: Codecs;
   } & Bindable<StreamRoute.Params<Codecs>, StateBound<C, R>>;

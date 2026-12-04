@@ -40,7 +40,7 @@ for (const [index, host] of [
           yield* notes.create();
           yield* notes.append(["hello"]);
 
-          expect(Option.isSome(yield* (yield* currentStorage).record(Notes.singleton.id))).toBe(
+          expect(Option.isSome(yield* (yield* currentStorage).record(Notes.address().id))).toBe(
             true,
           );
           expect((yield* Stream.runCollect(notes.read()))[0]?.items).toEqual(["hello"]);

@@ -19,7 +19,7 @@ class Api extends HttpApi.make("ServeApi").add(
 ) {}
 
 const Feed = HttpApiBuilder.group(Api, "feed", (handlers) =>
-  handlers.handleRaw("declared", ({ params }) => Http.read(Events.at(params))),
+  handlers.handleRaw("declared", ({ params }) => Http.read(Events.address(params))),
 );
 
 test("handleRaw serves stream responses, and read errors answer in the protocol's form", async () => {

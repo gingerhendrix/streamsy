@@ -42,9 +42,9 @@ const produce = Effect.gen(function* () {
         recording.issueLabelEvents,
       ),
     );
-  const projectRef = Projects.at({ workspaceId: "acme" });
-  const userRef = Users.at({ workspaceId: "acme" });
-  const labelRef = Labels.at({ workspaceId: "acme" });
+  const projectRef = Projects.address({ workspaceId: "acme" });
+  const userRef = Users.address({ workspaceId: "acme" });
+  const labelRef = Labels.address({ workspaceId: "acme" });
   yield* (yield* Projects).at({ workspaceId: "acme" }).append(
     DurableState.changes(
       projectRef,

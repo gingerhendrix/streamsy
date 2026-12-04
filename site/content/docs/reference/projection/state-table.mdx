@@ -28,12 +28,13 @@ type StateClass<
   Codecs extends StreamRoute.ParamCodecs,
   C extends DurableState.Collections,
   R,
-> = StreamRoute.StateRoute<StreamRoute.Params<Codecs>, C> &
+> = Omit<StreamRoute.StateRoute<StreamRoute.Params<Codecs>, C>, "address"> &
   Streamsy.Any & {
     readonly paramCodecs: Codecs;
   } & (
     | { readonly singleton: StateBound<C, R> }
     | { readonly at: (params: StreamRoute.Params<Codecs>) => StateBound<C, R> }
+    | { readonly address: (params: StreamRoute.Params<Codecs>) => StateBound<C, R> }
   );
 
 // The address of the State class.
@@ -477,7 +478,7 @@ declare function process<
 // ---cut-after---
 type Codecs0 = typeof Workspace.paramCodecs;
 type C0 = typeof Workspace.collections;
-type I0 = { readonly notes: typeof Notes.singleton };
+type I0 = { readonly notes: ReturnType<typeof Notes.address> };
 type A0 = { readonly id: string };
 type P0 = { readonly workspaceId: string };
 type WithRecords = typeof process<
@@ -594,7 +595,7 @@ type Handler<
 >;
 // ---cut-after---
 type C0 = typeof Workspace.collections;
-type I0 = { readonly notes: typeof Notes.singleton };
+type I0 = { readonly notes: ReturnType<typeof Notes.address> };
 type P0 = { readonly workspaceId: string };
 same<
   Handler<C0, "workspace", I0, P0, Error, Notes, Workspace>,

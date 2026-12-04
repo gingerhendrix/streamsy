@@ -29,7 +29,7 @@ export const connector = (url: Redacted.Redacted) =>
     url,
     publication: "app_changes",
     slot: "app_changes_slot",
-    output: AppDb.singleton,
+    output: AppDb.address(),
   });
 
 const projects = View.from(AppDb, "projects");

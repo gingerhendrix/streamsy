@@ -35,7 +35,7 @@ const append = (workspace: string, ops: Array.NonEmptyReadonlyArray<Op>) =>
   });
 
 const progress = (workspace: string, offset: string) => {
-  const source = Ops.at({ workspace }).id;
+  const source = Ops.address({ workspace }).id;
 
   return {
     type: "progress",
@@ -70,7 +70,7 @@ layer(host, { buildPerTest: true })((it) => {
       const binding = notes().at({ workspace });
 
       const stream = yield* Notes;
-      const id = Notes.at({ workspace }).id;
+      const id = Notes.address({ workspace }).id;
       let appends = 0;
 
       const counted = Projection.run(binding).pipe(

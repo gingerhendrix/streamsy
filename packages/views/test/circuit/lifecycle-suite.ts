@@ -480,7 +480,7 @@ export function registerLifecycle(fixture: Fixture) {
 
       yield* Projection.run(circuit(2, true).at(params));
       const repinned = downstream(2, 1);
-      expect(repinned.inputs[Results.key]?.id).toBe(Results.at(second).id);
+      expect(repinned.inputs[Results.key]?.id).toBe(Results.address(second).id);
       expect(yield* Projection.run(repinned).pipe(Effect.flip)).toMatchObject({
         phase: "load",
         reason: { _tag: "IdentityMismatch" },
@@ -528,7 +528,7 @@ export function registerLifecycle(fixture: Fixture) {
 
       expect(yield* retire).toEqual({
         record: "retired",
-        streams: [{ output: "output", id: Results.at(first).id, result: "removed" }],
+        streams: [{ output: "output", id: Results.address(first).id, result: "removed" }],
       });
       const after = yield* state;
 
@@ -549,7 +549,7 @@ export function registerLifecycle(fixture: Fixture) {
       });
       expect(yield* retire).toEqual({
         record: "already-retired",
-        streams: [{ output: "output", id: Results.at(first).id, result: "absent" }],
+        streams: [{ output: "output", id: Results.address(first).id, result: "absent" }],
       });
       expect(yield* state).toEqual(after);
       expect(yield* output.at(second).collect()).toEqual(currentStream);

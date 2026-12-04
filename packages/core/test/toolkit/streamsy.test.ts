@@ -59,7 +59,7 @@ layer(Protocol.bind(MemoryStorage.layerProtocol(), Streamsy.group(Notes, Counts)
   it.effect("stream statics retain their route and typed service over a protocol graph", () =>
     Effect.gen(function* () {
       expect(Notes.template).toBe("notes/:user");
-      expect(Notes.at({ user: "ann" }).stream.key).toBe(Notes.key);
+      expect(Notes.address({ user: "ann" }).stream.key).toBe(Notes.key);
       expect(Notes).not.toHaveProperty("route");
       expect(Notes).not.toHaveProperty("family");
       expect(Notes).not.toHaveProperty("make");
@@ -216,8 +216,8 @@ baseIt("stable names define service identity and duplicate names are refused", (
   expect(() =>
     Protocol.bind(MemoryStorage.layerProtocol(), Streamsy.group(CustomA, Streamsy.Wildcard)),
   ).not.toThrow();
-  expect(Notes.at({ user: "ann" }).stream.key).toBe(Notes.key);
-  expect(Notes.at({ user: "ann" }).id).toBe(Notes.address({ user: "ann" }).id);
+  expect(Notes.address({ user: "ann" }).stream.key).toBe(Notes.key);
+  expect(Notes.address({ user: "ann" }).id).toBe(Notes.address({ user: "ann" }).id);
 });
 
 baseIt("Streamsy.Wildcard ordering follows stable identity across class aliases", () => {
@@ -260,6 +260,7 @@ layer(MemoryStorage.layer(Streamsy.group(Notes)))((it) => {
       // Building each call must not throw; every failure is in the Effect or Stream.
       const calls: ReadonlyArray<Effect.Effect<void, { readonly _tag: string }>> = Array.map(
         [
+          notes.at(bad).address,
           notes.at(bad).create(),
           notes.at(bad).append([{ text: "x" }]),
           Stream.runDrain(notes.at(bad).read()),
@@ -303,22 +304,24 @@ layer(MemoryStorage.layer(Streamsy.group(Notes)))((it) => {
   );
 });
 
-baseIt("resolve returns the address or InvalidStreamParams, and at keeps its throw", () => {
-  const address = Effect.runSync(Notes.resolve({ user: "ann" }));
+baseIt("address returns the keyed address, and throws a RangeError on bad params", () => {
+  const address = Notes.address({ user: "ann" });
   expect(address.id).toBe("notes/ann");
   expect(address.stream.key).toBe(Notes.key);
+  expect("at" in Notes).toBe(false);
+  expect("resolve" in Notes).toBe(false);
 
-  const exit = Effect.runSyncExit(Notes.resolve({ user: "" }));
-  expect(exit).toStrictEqual(
-    Exit.fail(
-      new InvalidStreamParams({
+  expect(() => Notes.address({ user: "" })).toThrow(
+    expect.objectContaining({
+      name: "RangeError",
+      cause: new InvalidStreamParams({
         stream: "notes/:user",
         parameter: "user",
         message: "stream route notes/:user parameter user is not a canonical id segment: ",
       }),
-    ),
+    }),
   );
 
-  expect(() => Notes.at({ user: "a/b" })).toThrow(RangeError);
-  expect(() => Notes.at({ user: "a/b" })).toThrow("is not a canonical id segment: a/b");
+  expect(() => Notes.address({ user: "a/b" })).toThrow(RangeError);
+  expect(() => Notes.address({ user: "a/b" })).toThrow("is not a canonical id segment: a/b");
 });

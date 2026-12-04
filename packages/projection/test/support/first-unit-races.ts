@@ -178,7 +178,7 @@ const fixture = (level: (typeof levels)[number], baseUrl: string) =>
       store,
       on,
       rows: Effect.map(sql`SELECT id FROM unit_rows`, (rows) => rows.length),
-      routeState: store.routes!.state(routed.at(tenant), "out", Output.at(route).id),
+      routeState: store.routes!.state(routed.at(tenant), "out", Output.address(route).id),
     };
   });
 
@@ -583,7 +583,7 @@ export const registerFirstUnitRaces = () => {
                 Effect.gen(function* () {
                   const params = { tenant: "x".repeat(600) };
                   const binding = routed.at(params);
-                  const state = f.store.routes!.state(binding, "out", Output.at(route).id);
+                  const state = f.store.routes!.state(binding, "out", Output.address(route).id);
                   yield* Projection.run(binding).pipe(f.on(f.left));
                   yield* Projection.forget({
                     ...Projection.key(binding),

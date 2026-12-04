@@ -14,7 +14,7 @@ export const state = <const C extends DurableState.Collections>(
   options: { readonly collections: C & DurableState.ValidCollections<C> },
 ) => Object.assign(StreamAddress.state(id, options), { stream: Streamsy.Wildcard });
 
-export const bytes = (id: string) => Streamsy.Wildcard.at({ id });
+export const bytes = (id: string) => Streamsy.Wildcard.address({ id });
 
 export const withFamilies = <A, E, R, const Keys extends ReadonlyArray<Streamsy.Any>>(
   layer: Layer.Layer<A | StreamsReader | StreamsWriter, E, R>,

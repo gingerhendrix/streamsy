@@ -82,7 +82,7 @@ layer(host)((it) => {
       const rows = yield* changes(params);
       expect(rows).toHaveLength(2);
       expect(rows[1]).toMatchObject({
-        value: { stream: Input.at(params).id, offset: tail.offset },
+        value: { stream: Input.address(params).id, offset: tail.offset },
       });
       yield* Projection.run(bound);
       expect(yield* changes(params)).toHaveLength(2);
@@ -119,7 +119,7 @@ layer(host)((it) => {
       const tail = yield* seed(params);
       yield* Projection.follow(folded.at(params)).pipe(Stream.take(1), Stream.runDrain);
       yield* Streamsy.awaitFrontier((yield* Accepted).at(params), {
-        stream: Input.at(params).id,
+        stream: Input.address(params).id,
         offset: tail.offset,
       });
     }),
@@ -133,7 +133,7 @@ layer(host)((it) => {
       yield* input.at(params).create();
       const tail = yield* input.at(params).append([3]);
       yield* Streamsy.awaitFrontier((yield* Accepted).at(params), {
-        stream: Input.at(params).id,
+        stream: Input.address(params).id,
         offset: tail.offset,
       }).pipe(Effect.timeout("2 seconds"));
     }),
@@ -159,7 +159,7 @@ layer(host)((it) => {
       yield* Projection.run(process.at(params));
       expect(count).toBe(2);
       yield* Streamsy.awaitFrontier((yield* Accepted).at(params), {
-        stream: Input.at(params).id,
+        stream: Input.address(params).id,
         offset: tail.offset,
       });
     }),
@@ -180,7 +180,7 @@ layer(host)((it) => {
       yield* Projection.run(table);
       expect((yield* table.get("row", "a")).value).toEqual({ id: "a" });
       yield* Streamsy.awaitFrontier((yield* Accepted).at(params), {
-        stream: Rows.at(params).id,
+        stream: Rows.address(params).id,
         offset: tail.offset,
       });
     }),
@@ -198,7 +198,7 @@ layer(host)((it) => {
       const projection = Projection.mapAccumBatch({
         id: "accepted-batch",
         params: { id: Schema.String },
-        inputs: { a: Input.at(a), b: Input.at(b) },
+        inputs: { a: Input.address(a), b: Input.address(b) },
         frontier: Accepted,
         outputs: { rows: Rows },
         transaction: true,
@@ -214,7 +214,7 @@ layer(host)((it) => {
       const tail = yield* input.at(a).append([1]);
       yield* Projection.run(projection);
       expect(yield* changes(params)).toMatchObject([
-        { value: { stream: Input.at(a).id, offset: tail.offset } },
+        { value: { stream: Input.address(a).id, offset: tail.offset } },
       ]);
       expect((yield* (yield* Rows).at(params).collect()).items).toHaveLength(1);
       yield* input.at(a).append([], { close: true });
@@ -224,9 +224,9 @@ layer(host)((it) => {
       yield* Projection.run(projection);
       const accepted = yield* changes(params);
       expect(accepted).toHaveLength(3);
-      expect(accepted[1]).toMatchObject({ value: { stream: Input.at(a).id, closed: true } });
+      expect(accepted[1]).toMatchObject({ value: { stream: Input.address(a).id, closed: true } });
       expect(accepted[2]).toMatchObject({
-        value: { stream: Input.at(b).id, offset: bTail.offset },
+        value: { stream: Input.address(b).id, offset: bTail.offset },
       });
     }),
   );
@@ -283,7 +283,7 @@ describe("frontier stream validation", () => {
     const projection = Projection.process({
       id: "fixed-cycle",
       params: { id: Schema.String },
-      inputs: { wake: Accepted.at(fixedParams) },
+      inputs: { wake: Accepted.address(fixedParams) },
       frontier: Accepted,
       transaction: true,
       process: () => Effect.void,

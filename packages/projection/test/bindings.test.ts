@@ -27,7 +27,7 @@ const declaration = (id: string, generation = 1) =>
     fold: (sum, { item }) => sum + item,
   });
 
-const seed = (binding: Parameters<typeof Events.at>[0]) =>
+const seed = (binding: Parameters<typeof Events.address>[0]) =>
   Effect.gen(function* () {
     const events = yield* Events;
     yield* events.at(binding).create();

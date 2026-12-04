@@ -86,7 +86,7 @@ export const connector = PostgresCdc.run({
   url: Redacted.make("postgres://streamsy_cdc:replace-me@localhost/app"),
   publication: "app_changes",
   slot: "app_changes_slot",
-  output: AppDb.singleton,
+  output: AppDb.address(),
 });
 ```
 

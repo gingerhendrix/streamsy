@@ -45,7 +45,7 @@ const Stored = Schema.Array(
   }),
 );
 
-const rawAddress = StreamAddress.json(AppDb.singleton.id, { schema: Schema.Json });
+const rawAddress = StreamAddress.json(AppDb.address().id, { schema: Schema.Json });
 
 it.skipIf(!logicalUrl)(
   "a View over the connector output follows snapshot, live changes, key moves, deletes and TRUNCATE",
@@ -72,7 +72,7 @@ it.skipIf(!logicalUrl)(
       publication,
       slot,
       pageSize: 2,
-      output: AppDb.singleton,
+      output: AppDb.address(),
       tables: { projects: { table: projectsTable }, tasks: { table: tasksTable } },
     });
 

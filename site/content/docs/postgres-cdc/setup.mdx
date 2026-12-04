@@ -80,7 +80,7 @@ export const connector = PostgresCdc.layer({
   url: Redacted.make("postgres://streamsy_cdc:replace-me@localhost/app"),
   publication: "app_changes",
   slot: "app_changes_slot",
-  output: AppDb.singleton,
+  output: AppDb.address(),
   tables: {
     labels: {
       table: "audit.labels",

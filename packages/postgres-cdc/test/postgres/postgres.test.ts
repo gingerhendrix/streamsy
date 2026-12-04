@@ -75,10 +75,10 @@ const options = {
   publication,
   slot,
   pageSize: 1,
-  output: Slice1.singleton,
+  output: Slice1.address(),
 };
 
-const rawAddress = StreamAddress.json(Slice1.singleton.id, { schema: Schema.Json });
+const rawAddress = StreamAddress.json(Slice1.address().id, { schema: Schema.Json });
 
 const integration = describe.skipIf(!url);
 
@@ -133,7 +133,7 @@ integration("real Postgres snapshot, live changes, persistent restart and reconn
 
   const compareDatabase = async (current: ReturnType<typeof start>) => {
     const items = await current.runPromise(collect);
-    const state = DurableState.materialize(DurableState.materialized(Slice1.singleton), items);
+    const state = DurableState.materialize(DurableState.materialized(Slice1.address()), items);
 
     for (const name of ["projects", "labels"] as const) {
       const database = (await sql.query(`SELECT * FROM ${name} ORDER BY id`)).rows;
@@ -201,7 +201,7 @@ integration("real Postgres snapshot, live changes, persistent restart and reconn
             url: options.url,
             slot,
             publication: "slice1_key_check",
-            output: Composite.singleton,
+            output: Composite.address(),
           }),
         ),
       ).toMatchObject({
@@ -213,7 +213,7 @@ integration("real Postgres snapshot, live changes, persistent restart and reconn
             url: options.url,
             slot,
             publication: "slice1_filtered",
-            output: OnlyProjects.singleton,
+            output: OnlyProjects.address(),
           }),
         ),
       ).toMatchObject({
@@ -389,7 +389,7 @@ const redeliveryOptions = {
   url: Redacted.make(url ?? ""),
   publication: redeliveryPublication,
   slot: redeliverySlot,
-  output: Redelivery.singleton,
+  output: Redelivery.address(),
   tables: { items: { table: redeliveryTable } },
 };
 

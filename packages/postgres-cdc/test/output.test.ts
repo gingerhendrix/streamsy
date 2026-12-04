@@ -50,7 +50,7 @@ it("only an AppendConflict with reason sequence is a duplicate", () => {
 
 it("the slot record stream is the fixed template postgres-cdc/slots/:slot", () => {
   expect(Slots.template).toBe("postgres-cdc/slots/:slot");
-  expect(Slots.at({ slot: options.slot }).id).toBe("postgres-cdc/slots/changes_slot");
+  expect(Slots.address({ slot: options.slot }).id).toBe("postgres-cdc/slots/changes_slot");
 });
 
 it.effect("intent, exported point and streaming records stay ordered and idempotent", () =>

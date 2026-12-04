@@ -188,7 +188,7 @@ describe("successful writes", () => {
   baseIt.live("each workspace write includes a token for its append offset", () =>
     Effect.gen(function* () {
       const { body: workspace } = yield* send("POST", "/api/workspaces");
-      const stream = Workspaces.at({ workspaceId: workspace.id }).id;
+      const stream = Workspaces.address({ workspaceId: workspace.id }).id;
 
       for (const [method, path, input, expected] of [
         ["POST", "projects", { id: "proj_token", name: "Tokens" }, 201],

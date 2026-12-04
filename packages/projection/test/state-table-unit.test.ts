@@ -60,7 +60,7 @@ const append = (workspace: string, ops: Array.NonEmptyReadonlyArray<Op>) =>
   });
 
 const progress = (workspace: string, offset: string) => {
-  const source = Ops.at({ workspace }).id;
+  const source = Ops.address({ workspace }).id;
 
   return {
     type: "progress",
@@ -76,7 +76,7 @@ const items = (workspace: string) =>
   });
 
 const rowsOf = (
-  address: ReturnType<typeof Notes.at>,
+  address: ReturnType<typeof Notes.address>,
   entries: ReadonlyArray<DurableState.Entry<typeof Notes.collections>>,
 ) => DurableState.changes(address, entries);
 
@@ -120,7 +120,7 @@ layer(host())((it) => {
         3,
       ]);
 
-      const address = Notes.at({ workspace });
+      const address = Notes.address({ workspace });
 
       expect((yield* items(workspace)).slice(2)).toEqual([
         ...rowsOf(address, [
@@ -182,7 +182,7 @@ layer(host())((it) => {
         ]);
 
         const stream = yield* Notes;
-        const id = Notes.at({ workspace }).id;
+        const id = Notes.address({ workspace }).id;
         const appends: string[] = [];
 
         yield* Projection.run(notes().at({ workspace })).pipe(
@@ -200,7 +200,7 @@ layer(host())((it) => {
         );
 
         const expected = [
-          ...rowsOf(Notes.at({ workspace }), [
+          ...rowsOf(Notes.address({ workspace }), [
             DurableState.upsert("note", note("a", 1), { headers: { txid: "t1" } }),
             DurableState.upsert("note", note("a", 3), { headers: { txid: "t2" } }),
             DurableState.upsert("note", note("b", 1), { headers: { txid: "t3" } }),
@@ -225,7 +225,7 @@ layer(host())((it) => {
         yield* (yield* Ops).at({ workspace }).append([add("t2", "a", 1)]);
         const sql = yield* SqlClient.SqlClient;
         const store = yield* CheckpointStore;
-        const id = Notes.at({ workspace }).id;
+        const id = Notes.address({ workspace }).id;
         let broken = true;
 
         const binding = notes("unit-rollback", (rows, ops) =>

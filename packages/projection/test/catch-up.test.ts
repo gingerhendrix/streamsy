@@ -37,8 +37,8 @@ const historyUnavailable = {
 layer(host)((it) => {
   it.effect("compares a persisted two-input vector while one source keeps advancing", () =>
     Effect.gen(function* () {
-      const a = Source.at({ id: "a" });
-      const b = Source.at({ id: "b" });
+      const a = Source.address({ id: "a" });
+      const b = Source.address({ id: "b" });
 
       const bound = Projection.process({
         id: "catch-up-multi",
@@ -197,7 +197,7 @@ layer(host)((it) => {
       yield* source.at(params).append(["one"]);
       yield* Projection.pass(bound);
       const fixed = yield* Projection.tails(bound);
-      const other = Source.at({ id: "other" });
+      const other = Source.address({ id: "other" });
       const wrongStream = { source: { ...fixed.source, stream: other.id } };
 
       for (const invalid of [{}, { ...fixed, extra: fixed.source }, wrongStream]) {
@@ -227,7 +227,7 @@ layer(host)((it) => {
       yield* source.at(params).create();
       expect(yield* Effect.flip(Projection.lag(bound, fixed))).toMatchObject(historyUnavailable);
       yield* source.at(params).append(["one"]);
-      yield* (yield* StreamsWriter).fork(Source.at({ id: "child" }).id, address.id);
+      yield* (yield* StreamsWriter).fork(Source.address({ id: "child" }).id, address.id);
       yield* source.at(params).remove();
       expect(yield* Effect.flip(Projection.lag(bound, fixed))).toMatchObject({
         ...historyUnavailable,

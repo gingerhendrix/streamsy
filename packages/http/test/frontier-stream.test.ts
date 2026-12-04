@@ -23,7 +23,7 @@ class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
 
 const streams = Streamsy.group(Files, UserFrontier);
 
-const annId = Files.at({ user: "ann", folder: "docs" }).id;
+const annId = Files.address({ user: "ann", folder: "docs" }).id;
 
 baseIt.live("HTTP applies a literal access policy to wake and source streams", () =>
   Effect.gen(function* () {

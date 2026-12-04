@@ -341,7 +341,7 @@ layer(host())((it) => {
       yield* clean;
       const stream = yield* Workspace;
       yield* stream.at(params).create();
-      yield* stream.wire.append(Workspace.at(params).id, {
+      yield* stream.wire.append(Workspace.address(params).id, {
         contentType: "application/json",
         data: new TextEncoder().encode(
           '{"type":"sum","key":"a","value":{"id":"a","count":"many"},"headers":{"operation":"upsert"}}',
@@ -402,7 +402,7 @@ layer(host())((it) => {
         );
 
         const expected = DurableState.materialize(
-          DurableState.materialized(Workspace.at(params)),
+          DurableState.materialized(Workspace.address(params)),
           (yield* stream.at(params).collect()).items,
         );
 
@@ -436,7 +436,7 @@ for (const step of [
         Effect.gen(function* () {
           const workspace = `atomic-${step}`;
           const values = { workspace, source: "source" };
-          const address = Workspace.at(values);
+          const address = Workspace.address(values);
           const stream = yield* Workspace;
           const sql = yield* SqlClient.SqlClient;
           let broken = true;

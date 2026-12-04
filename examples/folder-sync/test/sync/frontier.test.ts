@@ -19,7 +19,7 @@ const frontierPage = (rows: ReadonlyArray<readonly [string, string]>, cursor: st
   Effect.gen(function* () {
     const messages = yield* Schema.decodeUnknownEffect(Schema.Array(Streamsy.FrontierMessage))(
       Array.map(rows, ([folderId, tail]) => {
-        const stream = Files.at({ folderId }).id;
+        const stream = Files.address({ folderId }).id;
 
         return {
           type: "stream",

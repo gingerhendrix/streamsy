@@ -136,7 +136,7 @@ for (const dialect of dialects) {
               const store = yield* CheckpointStore;
               const target = yield* RoutedResult;
               const params = { shard: spec.id, generation: 1 };
-              const id = RoutedResult.at(params).id;
+              const id = RoutedResult.address(params).id;
               yield* Projection.forget(binding);
               expect((yield* store.load(binding)).token).toBe("0");
 
@@ -582,7 +582,7 @@ test.skipIf(sqlDialects.pg.url === undefined)(
             isRetryable: true,
           });
           expect((yield* store.load(binding)).token).toBe("1");
-          const id = RoutedResult.at({ shard: binding.id, generation: 1 }).id;
+          const id = RoutedResult.address({ shard: binding.id, generation: 1 }).id;
           expect(yield* routes.state(binding, "result", id)).toBe("live");
         }).pipe(Effect.provide(context));
       }),

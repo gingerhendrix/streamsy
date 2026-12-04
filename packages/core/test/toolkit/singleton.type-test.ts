@@ -1,4 +1,4 @@
-/** Singleton streams and the stream handle: optional `params`, `singleton`, and `at(params)`. */
+/** Singleton streams and the stream handle: optional `params`, `address()`, `singleton` and `at(params)`. */
 import { Array, Effect, Schema, Stream } from "effect";
 
 import { DurableState, Offset, Streamsy } from "../../src/index.ts";
@@ -40,7 +40,7 @@ class EmptyFrontiers extends Streamsy.frontierStream<EmptyFrontiers>()(
   {},
 ) {}
 
-export const emptyFrontiers = EmptyFrontiers.singleton;
+export const emptyFrontiers = EmptyFrontiers.address();
 
 // @ts-expect-error a frontier stream with params needs its options
 Streamsy.frontierStream<Frontiers>()("Singleton/UserFrontiers", "frontiers/:user");
@@ -55,16 +55,16 @@ class LegacyBlob extends Streamsy.bytes<LegacyBlob>()("Singleton/LegacyBlob", "l
   params: {},
 }) {}
 
-// `singleton` is the address. `at` and `resolve` are absent.
-export const eventsAddress: Streamsy.Address<string, Events> = Events.singleton;
+// `address()` is the cached address. `at`, `resolve` and `singleton` are absent.
+export const eventsAddress: Streamsy.Address<string, Events> = Events.address();
 
-export const countersCollections = Counters.singleton.collections.counter;
+export const countersCollections = Counters.address().collections.counter;
 
-export const blobAddress: Streamsy.Address<Uint8Array, Blob> = Blob.singleton;
+export const blobAddress: Streamsy.Address<Uint8Array, Blob> = Blob.address();
 
-export const singletons = [TypedBlob.singleton, Frontiers.singleton, Legacy.singleton] as const;
+export const singletons = [TypedBlob.address(), Frontiers.address(), Legacy.address()] as const;
 
-export const legacyBlob: Streamsy.Address<Uint8Array, LegacyBlob> = LegacyBlob.singleton;
+export const legacyBlob: Streamsy.Address<Uint8Array, LegacyBlob> = LegacyBlob.address();
 
 // @ts-expect-error a singleton stream has no `at`
 Events.at({});
@@ -72,13 +72,16 @@ Events.at({});
 // @ts-expect-error a singleton stream has no `resolve`
 Events.resolve({});
 
+// @ts-expect-error a singleton stream has no `singleton` static: use `address()`
+export const noSingletonStatic = Events.singleton;
+
 // @ts-expect-error a singleton State stream has no `at`
 Counters.at({});
 
 // @ts-expect-error a singleton bytes stream has no `at`
 Blob.at({});
 
-// The route's own address function keeps its params argument.
+// `address` still takes the empty params, as the route did.
 export const routeAddress = Events.address({});
 
 // ---------- streams with params ----------
@@ -92,20 +95,24 @@ class Blobs extends Streamsy.bytes<Blobs>()("Singleton/Blobs", "blobs/:id", {
   params: { id: Schema.String },
 }) {}
 
-export const journalAddress: Streamsy.Address<number, Journal> = Journal.at({ user: "ada" });
+export const journalAddress: Streamsy.Address<number, Journal> = Journal.address({ user: "ada" });
 
-export const journalResolved: Effect.Effect<
-  Streamsy.Address<number, Journal>,
-  InvalidStreamParams
-> = Journal.resolve({ user: "ada" });
+// @ts-expect-error a stream with params has no `resolve`: use the handle's `address`
+Journal.resolve({ user: "ada" });
 
-export const blobsAddress = Blobs.at({ id: "one" });
+// @ts-expect-error a stream with params has no `at` static: use `address(params)`
+Journal.at({ user: "ada" });
+
+// @ts-expect-error a stream with params needs its params
+Journal.address();
+
+export const blobsAddress = Blobs.address({ id: "one" });
 
 // @ts-expect-error a stream with params has no `singleton`
 export const noSingleton = Journal.singleton;
 
 // Custom and Wildcard streams are never singletons.
-export const wildcard = Streamsy.Wildcard.at({ id: "any" });
+export const wildcard = Streamsy.Wildcard.address({ id: "any" });
 
 // @ts-expect-error Wildcard has no `singleton`
 export const wildcardSingleton = Streamsy.Wildcard.singleton;
@@ -153,7 +160,7 @@ class Constant extends Streamsy.json<Constant>()("Singleton/Constant", constId, 
   schema: Schema.String,
 }) {}
 
-export const constantAddress = Constant.singleton;
+export const constantAddress = Constant.address();
 
 // A hole with no `:name` in the literal parts is a singleton.
 class Publication extends Streamsy.json<Publication>()(
@@ -162,7 +169,7 @@ class Publication extends Streamsy.json<Publication>()(
   { schema: Schema.String },
 ) {}
 
-export const publicationAddress = Publication.singleton;
+export const publicationAddress = Publication.address();
 
 // @ts-expect-error a singleton built from a hole has no `at`
 export const publicationAt = Publication.at({});
@@ -173,7 +180,7 @@ class Pinned extends Streamsy.json<Pinned>()("Singleton/Pinned", `results/:shop/
   schema: Schema.String,
 }) {}
 
-export const pinnedAddress = Pinned.at({ shop: "one" });
+export const pinnedAddress = Pinned.address({ shop: "one" });
 
 // ---------- wrong declarations fail ----------
 
@@ -276,13 +283,32 @@ const adaHandle = journalService.at({ user: "ada" });
 // The service of a singleton stream is a `StreamSingleton`: its handle is `singleton`.
 export const singletonServiceType: Equal<
   typeof eventsService,
-  Streamsy.StreamSingleton<string>
+  Streamsy.StreamSingleton<string, never, never, Streamsy.Address<string, Events>>
 > = true;
 
 export const singletonHandleType: Equal<
   typeof eventsService.singleton,
-  Streamsy.StreamHandle<string>
+  Streamsy.StreamHandle<string, never, never, never, Streamsy.Address<string, Events>>
 > = true;
+
+// The handle's `address` has the type of the class's `address`, so a State stream keeps its
+// collections.
+export const handleAddressType: Equal<
+  Effect.Success<typeof eventsService.singleton.address>,
+  ReturnType<typeof Events.address>
+> = true;
+
+declare const countersService: Effect.Success<typeof Counters>;
+
+export const stateHandleCollections = Effect.map(
+  countersService.singleton.address,
+  (address) => address.collections.counter,
+);
+
+export const journalHandleAddress: Effect.Effect<
+  ReturnType<typeof Journal.address>,
+  InvalidStreamParams
+> = journalService.at({ user: "ada" }).address;
 
 // The service keeps `owner` and `wire` for `Streamsy.bind` and the HTTP routes.
 export const singletonServiceWire = [eventsService.owner, eventsService.wire] as const;

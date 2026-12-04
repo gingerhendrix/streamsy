@@ -92,7 +92,7 @@ const waitStatus = (engine: Sync.Engine["Service"], checks: (status: Sync.Status
 
 const put = Effect.fn("SyncTest.put")(function* (total: number, txid?: string) {
   const state = yield* Items;
-  const address = Items.at(params);
+  const address = Items.address(params);
   const options = txid === undefined ? {} : { headers: { txid } };
 
   return yield* state
@@ -107,7 +107,7 @@ test("layerMemory shares the append service and marks an empty stream caught up"
     Effect.gen(function* () {
       yield* (yield* Items).at(params).create();
       const engine = yield* Sync.Engine;
-      const id = Items.at(params).id;
+      const id = Items.address(params).id;
       const entry = yield* engine.entry(all, params);
       expect(yield* first(entry)).toEqual({
         rows: [],
@@ -117,7 +117,7 @@ test("layerMemory shares the append service and marks an empty stream caught up"
       expect((yield* engine.status).streams).toEqual([{ id, offset: ZERO_OFFSET, caughtUp: true }]);
 
       const appended = yield* put(4);
-      expect(Sync.token(Items.at(params), appended)).toEqual({
+      expect(Sync.token(Items.address(params), appended)).toEqual({
         stream: id,
         offset: appended.offset,
       });
@@ -169,7 +169,7 @@ test("marks an empty stream caught up when the server's offsets are not in the S
     yield* Effect.gen(function* () {
       yield* (yield* Items).at(params).create();
       const engine = yield* Sync.Engine;
-      const id = Items.at(params).id;
+      const id = Items.address(params).id;
       const entry = yield* engine.entry(all, params);
 
       // Nothing appends, so only the empty catch-up read can mark the replica caught up.
@@ -201,7 +201,7 @@ test("retries transport faults with one txid and leaves the optimistic row visib
 
             if (attempts.length === 1) return yield* new Transport();
 
-            return Sync.token(Items.at(params), yield* put(4, txid));
+            return Sync.token(Items.address(params), yield* put(4, txid));
           }),
       });
 
@@ -278,7 +278,7 @@ test("optimistic can open a replica and replay after its first catch-up", () =>
           Effect.gen(function* () {
             yield* Deferred.await(gate);
 
-            return Sync.token(Items.at(params), yield* put(4, txid));
+            return Sync.token(Items.address(params), yield* put(4, txid));
           }),
       });
 
@@ -487,7 +487,7 @@ test("reports offline during retries and confirms a pending write on recovery", 
         error: Schema.Never,
         optimistic: (tx) => tx.at(Items, params).item.upsert({ id: "i1", total: 2 }),
         send: (_args, { txid }) =>
-          Effect.map(put(2, txid), (appended) => Sync.token(Items.at(params), appended)),
+          Effect.map(put(2, txid), (appended) => Sync.token(Items.address(params), appended)),
       });
 
       const caller = yield* engine.mutate(write, {}).pipe(Effect.forkChild);
@@ -577,7 +577,7 @@ test("a lost follower fails its pending writes and the next acquire opens a new 
       yield* (yield* Items).at(params).create();
       yield* put(1);
       const engine = yield* Sync.Engine;
-      const id = Items.at(params).id;
+      const id = Items.address(params).id;
       const held = yield* engine.entry(all, params);
       yield* first(held);
 
@@ -625,7 +625,7 @@ test("a refresh reuses unchanged rows and publishes new rows after a row change"
   withMemory(
     Effect.gen(function* () {
       yield* (yield* Items).at(params).create();
-      const id = Items.at(params).id;
+      const id = Items.address(params).id;
       yield* put(1);
       const engine = yield* Sync.Engine;
       const entry = yield* engine.entry(all, params);
@@ -645,7 +645,7 @@ test("a refresh reuses unchanged rows and publishes new rows after a row change"
         optimistic: (tx) => tx.at(Items, params).item.upsert({ id: "i1", total: 1 }),
         send: (_args, { txid }) =>
           Effect.andThen(Deferred.await(gate), put(1, txid)).pipe(
-            Effect.map((appended) => Sync.token(Items.at(params), appended)),
+            Effect.map((appended) => Sync.token(Items.address(params), appended)),
           ),
       });
 
@@ -673,7 +673,7 @@ test("strict decode failure ends its follower and entries and is reported in sta
       const entry = yield* engine.entry(all, params);
       yield* first(entry);
 
-      const address = StreamAddress.json(Items.at(params).id, { schema: Schema.Unknown });
+      const address = StreamAddress.json(Items.address(params).id, { schema: Schema.Unknown });
       yield* Streams.append(address, [
         { type: "foreign", key: "1", value: { id: "1" }, headers: { operation: "upsert" } },
       ]).pipe(Effect.provideService(StreamsWriter, state.wire));
@@ -713,7 +713,7 @@ for (const responseFirst of [false, true]) {
         }
 
         const added = yield* put(4, confirmation.txid);
-        const id = Items.at(params).id;
+        const id = Items.address(params).id;
         yield* first(entry, (result) => result.offsets[id] === added.offset);
 
         if (!responseFirst) {
@@ -826,7 +826,7 @@ test("a query joins two State streams and separates routing and view arguments",
       const itemState = yield* Items;
       const engine = yield* Sync.Engine;
       const library = { library: "main" };
-      const labelAddress = Labels.at(library);
+      const labelAddress = Labels.address(library);
       yield* labels.at(library).create();
       yield* itemState.at(params).create();
       const added = yield* put(4);
@@ -847,7 +847,7 @@ test("a query joins two State streams and separates routing and view arguments",
       expect(yield* first(entry)).toEqual({
         rows: [],
         pending: false,
-        offsets: { [Items.at(params).id]: added.offset, [labelAddress.id]: ZERO_OFFSET },
+        offsets: { [Items.address(params).id]: added.offset, [labelAddress.id]: ZERO_OFFSET },
       });
 
       const labeled = yield* labels

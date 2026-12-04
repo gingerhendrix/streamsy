@@ -60,7 +60,7 @@ layer(graph, { excludeTestServices: true })((it) => {
         const store = yield* FolderStore;
         yield* store.create("wake/a", "A", "create-a");
         const first = yield* write("wake/a", "one.md");
-        const a = Files.at({ folderId: "wake/a" }).id;
+        const a = Files.address({ folderId: "wake/a" }).id;
 
         yield* until(rows, (current) => current[a] === first);
 
@@ -69,7 +69,7 @@ layer(graph, { excludeTestServices: true })((it) => {
 
         yield* store.create("wake/b", "B", "create-b");
         const other = yield* write("wake/b", "one.md");
-        const b = Files.at({ folderId: "wake/b" }).id;
+        const b = Files.address({ folderId: "wake/b" }).id;
         const both = yield* until(rows, (current) => current[b] === other);
 
         expect(both).toEqual({ [a]: second, [b]: other });
@@ -82,7 +82,7 @@ layer(graph, { excludeTestServices: true })((it) => {
       const folderId = "雪".repeat(83);
       yield* (yield* FolderStore).create(folderId, "Long", "create-long");
       const tail = yield* write(folderId, "one.md");
-      const id = Files.at({ folderId }).id;
+      const id = Files.address({ folderId }).id;
 
       yield* until(rows, (current) => current[id] === tail);
     }),

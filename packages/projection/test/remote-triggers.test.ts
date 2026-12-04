@@ -77,7 +77,7 @@ const request = (id: string, wake: typeof Frontier | typeof OtherFrontier = Fron
     return yield* service.singleton.append(
       DurableState.changes(wake.address({}), [
         DurableState.upsert("stream", {
-          stream: Source.at({ id }).id,
+          stream: Source.address({ id }).id,
           offset: Offset.make(ZERO_OFFSET),
         }),
       ]),

@@ -192,8 +192,8 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
       );
 
     const runtime: Runtime = settings.added
-      ? ManagedRuntime.make(host(Slice2Added.singleton, Streamsy.group(Slice2Added, Slots)))
-      : ManagedRuntime.make(host(Slice2.singleton, Streamsy.group(Slice2, Slots)));
+      ? ManagedRuntime.make(host(Slice2Added.address(), Streamsy.group(Slice2Added, Slots)))
+      : ManagedRuntime.make(host(Slice2.address(), Streamsy.group(Slice2, Slots)));
 
     return runtime;
   };
@@ -228,7 +228,7 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
   /** The output's items, read with the declaration that knows every collection. */
   const events = (runtime: Runtime) =>
     runtime.runPromise(
-      Streams.collect(Slice2Added.singleton).pipe(
+      Streams.collect(Slice2Added.address()).pipe(
         Effect.map((result) => result.items),
         Effect.provide(reader),
       ),
@@ -236,7 +236,7 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
 
   const rawItems = (runtime: Runtime) =>
     runtime.runPromise(
-      Streams.collect(StreamAddress.json(Slice2.singleton.id, { schema: Schema.Json })).pipe(
+      Streams.collect(StreamAddress.json(Slice2.address().id, { schema: Schema.Json })).pipe(
         Effect.map((result) => result.items),
         Effect.provide(reader),
       ),
@@ -256,7 +256,7 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
     const items = await events(runtime);
 
     const materialized = DurableState.materialize(
-      DurableState.materialized(Slice2Added.singleton),
+      DurableState.materialized(Slice2Added.address()),
       items,
     );
 

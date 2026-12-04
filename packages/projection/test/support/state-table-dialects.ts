@@ -202,7 +202,7 @@ const memoryDatabase = (stream: string) =>
 const database = (id: string) =>
   Effect.gen(function* () {
     const client = yield* Effect.serviceOption(SqlClient.SqlClient);
-    const stream = Board.at({ id }).id;
+    const stream = Board.address({ id }).id;
 
     if (Option.isNone(client)) return yield* memoryDatabase(stream);
     const sql = client.value;
@@ -519,7 +519,7 @@ export const registerStateTableDialects = () => {
               const collection = BoardTable.at({ id: "collection" });
               yield* create("collection");
               const stream = yield* Board;
-              yield* stream.wire.append(Board.at({ id: "collection" }).id, {
+              yield* stream.wire.append(Board.address({ id: "collection" }).id, {
                 contentType: "application/json",
                 data: new TextEncoder().encode(
                   `{"type":"${"c".repeat(65)}","key":"k","value":{"id":"k","count":1},"headers":{"operation":"insert"}}`,

@@ -145,7 +145,7 @@ export const registerMysqlLifecycle = () => {
           );
 
           const routes = store.routes!;
-          const streamId = Output.at({ route: "one", generation: 1 }).id;
+          const streamId = Output.address({ route: "one", generation: 1 }).id;
           expect((yield* store.load(binding)).record).toEqual(Option.none());
           expect(yield* routes.list(binding)).toEqual([{ output: "out", streamId }]);
           expect(yield* routes.state(binding, "out", streamId)).toBe("forgotten");
@@ -221,11 +221,11 @@ export const registerMysqlLifecycle = () => {
             yield* Projection.run(neighbour);
 
             const route = { route: "one", generation: 1 };
-            const firstId = Output.at(route).id;
+            const firstId = Output.address(route).id;
             const nextRoute = { ...route, generation: 2 };
-            const secondId = Output.at(nextRoute).id;
+            const secondId = Output.address(nextRoute).id;
             const otherRoute = { ...route, route: "two" };
-            const neighbourRecord = { output: "out", streamId: Output.at(otherRoute).id };
+            const neighbourRecord = { output: "out", streamId: Output.address(otherRoute).id };
             expect(yield* routes.list(first)).toEqual([{ output: "out", streamId: firstId }]);
             expect(yield* routes.list(second)).toEqual([{ output: "out", streamId: secondId }]);
             expect(yield* routes.list(neighbour)).toEqual([neighbourRecord]);
@@ -334,7 +334,7 @@ export const registerMysqlLifecycle = () => {
           yield* Effect.logInfo("MySQL retire retry succeeded", retry);
           expect(retry).toEqual({
             record: "retired",
-            streams: [{ output: "out", id: Output.at(route).id, result: "removed" }],
+            streams: [{ output: "out", id: Output.address(route).id, result: "removed" }],
           });
           expect(yield* store.load(binding).pipe(Effect.flip)).toMatchObject({
             reason: { _tag: "RetiredGeneration" },

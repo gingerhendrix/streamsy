@@ -65,7 +65,7 @@ for (const transaction of [true, undefined] as const) {
         expect(older?.accepted?.id).toBe(one.accepted?.id);
 
         yield* Projection.run(one);
-        const oldId = Numbers.at({ ...params, rev: 1 }).id;
+        const oldId = Numbers.address({ ...params, rev: 1 }).id;
         const before = yield* wire.read(oldId, { offset: ZERO_OFFSET });
         yield* Projection.run(two);
         expect((yield* Projection.run(two)).units).toBe(0);
@@ -98,7 +98,7 @@ for (const transaction of [true, undefined] as const) {
         const old = { ...params, rev: 1 };
         const next = { ...params, rev: 2 };
         const rows = yield* Rows;
-        const oldId = Rows.at(old).id;
+        const oldId = Rows.address(old).id;
 
         yield* Projection.run(changed(1));
         const before = yield* rows.wire.read(oldId, { offset: ZERO_OFFSET });
@@ -126,7 +126,7 @@ for (const transaction of [true, undefined] as const) {
         const two = numbers(transaction, 2).at(params);
         const old = { ...params, epoch: 1 };
         const next = { ...params, epoch: 2 };
-        const stream = Facts.at(params).id;
+        const stream = Facts.address(params).id;
         const wake = yield* Accepted;
 
         yield* Projection.run(one);
@@ -226,7 +226,7 @@ for (const transaction of [true, undefined] as const) {
         expect((yield* Projection.run(numbers(transaction, 2).at(params))).items).toBe(1);
         expect((yield* target.at({ ...params, rev: 2 }).collect()).items).toEqual([5]);
         expect((yield* wake.at({ ...params, epoch: 2 }).collect()).items).toMatchObject([
-          { value: { stream: Facts.at(params).id, offset: appended.offset } },
+          { value: { stream: Facts.address(params).id, offset: appended.offset } },
         ]);
         expect((yield* target.at(oldOutput).collect()).items).toEqual([3]);
         expect((yield* wake.at(oldAccepted).collect()).items).toEqual(acceptedBefore);
@@ -243,7 +243,7 @@ for (const transaction of [true, undefined] as const) {
         const bound = Projection.emit({
           ...declaration,
           id: "g1-empty",
-          outputs: { numbers: output, legacy: Numbers.at({ ...params, rev: 9 }) },
+          outputs: { numbers: output, legacy: Numbers.address({ ...params, rev: 9 }) },
           frontier: accepted,
           transaction,
           emit: () => ({}),
@@ -320,7 +320,7 @@ layer(host)((it) => {
         const old = { ...params, rev: 1 };
         const next = { ...params, rev: 2 };
         const rows = yield* Rows;
-        const oldId = Rows.at(old).id;
+        const oldId = Rows.address(old).id;
 
         yield* Projection.run(one);
         yield* facts.at(params).append([first]);
@@ -504,7 +504,7 @@ layer(withFamilies(layerSqlite(), Facts, Legacy, Numbers))((it) => {
           id: "g1-legacy",
           generation,
           params: { ...declaration.params, generation: Schema.FiniteFromString },
-          outputs: { legacy: Legacy, fixed: Numbers.at({ workspace: "static", rev: 7 }) },
+          outputs: { legacy: Legacy, fixed: Numbers.address({ workspace: "static", rev: 7 }) },
           transaction: true,
           emit: ({ item }) => ({ legacy: [item.n] }),
         }).at(params);
@@ -543,7 +543,7 @@ test("generation bindings preserve output collision checks and propagate codec f
   expect(() =>
     Projection.emit({
       ...config,
-      outputs: { wrapped: output, fixed: Numbers.at({ ...params, rev: 2 }) },
+      outputs: { wrapped: output, fixed: Numbers.address({ ...params, rev: 2 }) },
     }).at(params),
   ).toThrow("Two outputs may not name the same stream");
 
@@ -558,7 +558,7 @@ test("generation bindings preserve output collision checks and propagate codec f
   expect(() =>
     Projection.emit({
       ...config,
-      inputs: { fixed: Numbers.at({ ...params, rev: 2 }) },
+      inputs: { fixed: Numbers.address({ ...params, rev: 2 }) },
       outputs: { wrapped: output },
     }).at(params),
   ).toThrow("An output may not name an input stream");

@@ -131,13 +131,13 @@ layer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTestSer
 
           yield* create(host.url, "docs");
           const first = yield* write(host.url, "docs", "a.md");
-          const docs = Files.at({ folderId: "docs" }).id;
+          const docs = Files.address({ folderId: "docs" }).id;
           yield* until(rows(host.url), (current) => current[docs] === first);
 
           yield* create(host.url, "notes/2026");
           const notes = yield* write(host.url, "notes/2026", "b.md");
           const second = yield* write(host.url, "docs", "c.md");
-          const other = Files.at({ folderId: "notes/2026" }).id;
+          const other = Files.address({ folderId: "notes/2026" }).id;
 
           const both = yield* until(
             rows(host.url),
@@ -187,7 +187,7 @@ layer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTestSer
           expect(pause.status).toBe(200);
           yield* pause.text;
           const tail = yield* write(first.url, "dirty", "a.md");
-          const id = Files.at({ folderId: "dirty" }).id;
+          const id = Files.address({ folderId: "dirty" }).id;
           yield* until(rows(first.url), (current) => current[id] === tail);
           expect(yield* listed(first.url)).toEqual([]);
           yield* Effect.promise(first.stop);
@@ -259,7 +259,7 @@ layer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTestSer
           expect(pause.status).toBe(200);
           yield* pause.text;
           const tail = yield* write(first.url, "stalled", "a.md");
-          const id = Files.at({ folderId: "stalled" }).id;
+          const id = Files.address({ folderId: "stalled" }).id;
           expect((yield* rows(first.url))[id]).not.toBe(tail);
           yield* Effect.promise(first.stop);
 
@@ -295,7 +295,7 @@ layer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTestSer
 
           const host = yield* launch(directory);
           const tail = yield* write(host.url, "later", "a.md");
-          const later = Files.at({ folderId: "later" }).id;
+          const later = Files.address({ folderId: "later" }).id;
           yield* until(rows(host.url), (current) => current[later] === tail);
         }),
       { timeout: 30000 },

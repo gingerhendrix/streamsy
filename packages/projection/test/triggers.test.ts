@@ -54,7 +54,7 @@ const request = (folderId: string, wake: typeof Frontier | typeof OtherFrontier 
       service.singleton.append(
         DurableState.changes(wake.address({}), [
           DurableState.upsert("stream", {
-            stream: Files.at({ folderId }).id,
+            stream: Files.address({ folderId }).id,
             offset: Offset.make(ZERO_OFFSET),
           }),
         ]),

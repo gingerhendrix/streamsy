@@ -29,7 +29,7 @@ class FrontierDb extends Streamsy.state<FrontierDb>()("PostgresCdcTest/FrontierD
   },
 }) {}
 
-const resolved = resolve({ ...options, output: FrontierDb.singleton, source: "app-db" });
+const resolved = resolve({ ...options, output: FrontierDb.address(), source: "app-db" });
 
 const target = { collection: "progress", source: "app-db" };
 
@@ -46,7 +46,7 @@ const frontierWire = Effect.gen(function* () {
   const db = (yield* FrontierDb).singleton;
 
   return (yield* Streams.collect(
-    StreamAddress.json(FrontierDb.singleton.id, { schema: Schema.Json }),
+    StreamAddress.json(FrontierDb.address().id, { schema: Schema.Json }),
   ).pipe(Effect.provideService(StreamsReader, db.wire))).items;
 });
 

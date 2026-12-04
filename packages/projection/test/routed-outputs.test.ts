@@ -77,7 +77,7 @@ const seed = (items: Array.NonEmptyReadonlyArray<{ readonly date: string; readon
   });
 
 const retiredRoutes = (result: "closed" | "removed") =>
-  Array.map(["one", "two"], (date) => ({ output: "out", id: Output.at(at(date)).id, result }));
+  Array.map(["one", "two"], (date) => ({ output: "out", id: Output.address(at(date)).id, result }));
 
 const host = withFamilies(layerSqlite(), Source, Output);
 
@@ -114,13 +114,13 @@ it.live("absent routed forget skips removal when owner-record listing is unsuppo
     yield* seed([{ date: "one", n: 1 }]);
     yield* Projection.run(binding);
     const source = yield* Source;
-    yield* source.wire.remove(Source.at(params).id);
+    yield* source.wire.remove(Source.address(params).id);
     expect(yield* Projection.run(binding).pipe(noListing, Effect.flip)).toMatchObject({
       reason: { _tag: "UnsupportedComposition" },
     });
     const store = yield* CheckpointStore;
     expect(Option.getOrThrow((yield* store.load(binding)).record).ended).toBe(true);
-    expect(yield* store.routes!.state(binding, "out", Output.at(at("one")).id)).toBe("live");
+    expect(yield* store.routes!.state(binding, "out", Output.address(at("one")).id)).toBe("live");
   }).pipe(Effect.provide(host)),
 );
 
@@ -192,8 +192,8 @@ it.live("opens two routes lazily, reuses them, and preserves older generations",
 
     yield* Projection.run(binding);
     expect(yield* routes.list(binding)).toEqual([
-      { output: "out", streamId: Output.at(at("one")).id },
-      { output: "out", streamId: Output.at(at("two")).id },
+      { output: "out", streamId: Output.address(at("one")).id },
+      { output: "out", streamId: Output.address(at("two")).id },
     ]);
     expect(yield* store.list!("routed")).toEqual([{ generation: 1, params }]);
     expect((yield* target.at(at("one")).collect()).items).toEqual([1]);
@@ -211,10 +211,10 @@ it.live("opens two routes lazily, reuses them, and preserves older generations",
     };
 
     yield* Projection.run(binding).pipe(Effect.provideService(Output, noStreamRead));
-    const before = yield* target.wire.read(Output.at(at("one")).id, { offset: ZERO_OFFSET });
+    const before = yield* target.wire.read(Output.address(at("one")).id, { offset: ZERO_OFFSET });
     yield* Projection.run(newer);
     expect((yield* target.at(at("one", 2)).collect()).items).toEqual([1, 4]);
-    expect(yield* target.wire.read(Output.at(at("one")).id, { offset: ZERO_OFFSET })).toEqual(
+    expect(yield* target.wire.read(Output.address(at("one")).id, { offset: ZERO_OFFSET })).toEqual(
       before,
     );
     expect(yield* routes.list(binding)).toHaveLength(2);
@@ -283,7 +283,7 @@ it.live("keeps closed routes for a later removal and makes retirement repeatable
     });
     expect(yield* store.routes!.list(binding)).toHaveLength(2);
     yield* Projection.forget(binding);
-    expect(yield* store.routes!.state(binding, "out", Output.at(at("one")).id)).toBe("live");
+    expect(yield* store.routes!.state(binding, "out", Output.address(at("one")).id)).toBe("live");
     expect(yield* retire("remove")).toEqual({
       record: "already-retired",
       streams: retiredRoutes("removed"),
@@ -336,7 +336,7 @@ it.live("case B: a gone input preserves all routes for retirement", () =>
       { date: "two", n: 2 },
     ]);
     yield* Projection.run(binding);
-    yield* source.wire.remove(Source.at(params).id);
+    yield* source.wire.remove(Source.address(params).id);
     expect((yield* Projection.run(binding)).status).toBe("source-closed");
     expect((yield* store.load(binding)).token).toBe("0");
 
@@ -360,7 +360,7 @@ it.live("replay after forget reclaims a route only if its stream starts empty an
     const records = yield* currentRecords;
     const routes = store.routes!;
     const target = yield* Output;
-    const id = Output.at(at("one")).id;
+    const id = Output.address(at("one")).id;
     yield* seed([{ date: "one", n: 1 }]);
     yield* Projection.run(binding);
     yield* Projection.forget(binding);
@@ -390,8 +390,8 @@ it.live("after forget, reopening one route leaves the other forgotten", () =>
     const target = yield* Output;
     const store = yield* CheckpointStore;
     const routes = store.routes!;
-    const one = Output.at(at("one")).id;
-    const two = Output.at(at("two")).id;
+    const one = Output.address(at("one")).id;
+    const two = Output.address(at("two")).id;
     yield* seed([{ date: "one", n: 1 }]);
     yield* Projection.run(binding);
     yield* seed([{ date: "two", n: 2 }]);
@@ -424,7 +424,7 @@ it.live("a failed unit rolls back a successful reclaim of a forgotten route", ()
     const store = yield* CheckpointStore;
     const routes = store.routes!;
     const target = yield* Output;
-    const id = Output.at(at("one")).id;
+    const id = Output.address(at("one")).id;
     const binding = declaration().at(params);
     yield* seed([{ date: "one", n: 1 }]);
     yield* Projection.run(binding);
@@ -455,7 +455,7 @@ it.live("a failing forget cleanup restores a live route and its checkpoint", () 
   Effect.gen(function* () {
     const store = yield* CheckpointStore;
     const routes = store.routes!;
-    const id = Output.at(at("one")).id;
+    const id = Output.address(at("one")).id;
 
     const failure = new ProjectionFault({
       phase: "checkpoint",
@@ -486,7 +486,7 @@ it.live("a forgotten route still prevents another output from claiming its strea
     const store = yield* CheckpointStore;
     const routes = store.routes!;
     const target = yield* Output;
-    const id = Output.at(at("one")).id;
+    const id = Output.address(at("one")).id;
     const binding = declaration().at(params);
     yield* seed([{ date: "one", n: 1 }]);
     yield* Projection.run(binding);
@@ -519,8 +519,8 @@ it.live("forget marks routes of an undecodable or absent checkpoint for retireme
     const records = yield* currentRecords;
     const store = yield* CheckpointStore;
     const routes = store.routes!;
-    const one = Output.at(at("one")).id;
-    const two = Output.at(at("two")).id;
+    const one = Output.address(at("one")).id;
+    const two = Output.address(at("two")).id;
     const slot = recordKey(binding);
     yield* seed([
       { date: "one", n: 1 },
@@ -555,7 +555,7 @@ it.effect("a missing live route rolls back and the attached handler retries Stre
     const target = yield* Output;
     const store = yield* CheckpointStore;
     const routes = store.routes!;
-    const id = Output.at(at("one")).id;
+    const id = Output.address(at("one")).id;
     yield* seed([{ date: "one", n: 1 }]);
     yield* Projection.run(binding);
     const before = yield* store.load(binding);
@@ -612,7 +612,7 @@ it.live("forget and retire keep route records of a and ab separate", () =>
     yield* Projection.run(longer);
     yield* Projection.forget(shorter);
 
-    const streamId = Output.at(at("two")).id;
+    const streamId = Output.address(at("two")).id;
     expect(yield* routes!.state(longer, "out", streamId)).toBe("live");
     yield* Projection.retire(a, params, { generation: 1 });
     expect(yield* routes!.list(shorter)).toEqual([]);
@@ -641,7 +641,7 @@ it.live("a malformed route value fails open and leaves the stream discoverable f
     expect(yield* store.load(binding)).toEqual(before);
     expect((yield* target.at(at("one")).collect()).items).toEqual([1]);
     expect(yield* Projection.retire(spec, params, { generation: 1 })).toMatchObject({
-      streams: [{ output: "out", id: Output.at(at("one")).id, result: "removed" }],
+      streams: [{ output: "out", id: Output.address(at("one")).id, result: "removed" }],
     });
     expect(yield* target.at(at("one")).head().pipe(Effect.flip)).toMatchObject({
       _tag: "StreamNotFound",
@@ -709,7 +709,7 @@ it.live("retire propagates a storage failure when replacing an undecodable check
       reason: { _tag: "StorageFault", operation: "records.write" },
     });
     expect(yield* records.read(slot)).toEqual(Option.some("{}"));
-    expect(yield* store.routes!.state(binding, "out", Output.at(at("one")).id)).toBe("live");
+    expect(yield* store.routes!.state(binding, "out", Output.address(at("one")).id)).toBe("live");
     expect((yield* target.at(at("one")).collect()).items).toEqual([1]);
   }).pipe(Effect.provide(host)),
 );
@@ -728,7 +728,7 @@ it.live("retire reports streams in code-unit id order within one routed output",
       record: "retired",
       streams: Array.map(["Mid", "alpha", "zeta"], (date) => ({
         output: "out",
-        id: Output.at(at(date)).id,
+        id: Output.address(at(date)).id,
         result: "removed",
       })),
     });
@@ -746,7 +746,7 @@ it.live("sorts a mixed retirement by output and id and cleans routes in that ord
         shared: Projection.perGeneration(Rows, "rev", { shared: true }),
         aOwned: output,
         ARoute: outputs.out,
-        plain: Numbers.at(plainParams),
+        plain: Numbers.address(plainParams),
       },
       frontier: accepted,
       process: (batch, _unit, { outputs: handles }) =>
@@ -782,10 +782,10 @@ it.live("sorts a mixed retirement by output and id and cleans routes in that ord
       },
     };
 
-    const mid = Output.at(at("Mid")).id;
-    const alpha = Output.at(at("alpha")).id;
-    const zeta = Output.at(at("zeta")).id;
-    const first = Output.at(at("first")).id;
+    const mid = Output.address(at("Mid")).id;
+    const alpha = Output.address(at("alpha")).id;
+    const zeta = Output.address(at("zeta")).id;
+    const first = Output.address(at("first")).id;
     expect(
       yield* Projection.retire(spec, params, { generation: 1 }).pipe(
         Effect.provideService(Output, traced),
@@ -795,14 +795,14 @@ it.live("sorts a mixed retirement by output and id and cleans routes in that ord
       streams: [
         {
           output: "@streamsy/accepted",
-          id: Accepted.at({ ...params, epoch: 1 }).id,
+          id: Accepted.address({ ...params, epoch: 1 }).id,
           result: "removed",
         },
         { output: "ARoute", id: mid, result: "removed" },
         { output: "ARoute", id: alpha, result: "removed" },
         { output: "ARoute", id: zeta, result: "removed" },
-        { output: "aOwned", id: Numbers.at({ ...params, rev: 1 }).id, result: "removed" },
-        { output: "shared", id: Rows.at({ ...params, rev: 1 }).id, result: "shared" },
+        { output: "aOwned", id: Numbers.address({ ...params, rev: 1 }).id, result: "removed" },
+        { output: "shared", id: Rows.address({ ...params, rev: 1 }).id, result: "shared" },
         { output: "zRoute", id: first, result: "removed" },
       ],
     });

@@ -80,7 +80,7 @@ layer(Layer.provideMerge(Projection.attach(filesFrontier), host()))((it) => {
       yield* files.at(notes).create();
       yield* files.at(notes).append(["b"]);
 
-      const key = (folder: { readonly folderId: string }) => Files.at(folder).id;
+      const key = (folder: { readonly folderId: string }) => Files.address(folder).id;
 
       expect(yield* eventually(rows, (value) => value.length === 2)).toEqual([
         ["upsert", key(docs)],
@@ -127,7 +127,7 @@ layer(host())((it) => {
       yield* files.at(notes).remove();
       yield* wakeup.run;
 
-      const key = (folder: { readonly folderId: string }) => Files.at(folder).id;
+      const key = (folder: { readonly folderId: string }) => Files.address(folder).id;
 
       expect(yield* rows).toEqual([
         ["upsert", key(docs)],
@@ -293,7 +293,7 @@ layer(host())((it) => {
       yield* files.at(notes).append(["b"]);
       expect(yield* wakeup.run).toEqual({ more: false });
       expect(Option.isNone(yield* wakeup.next)).toBe(true);
-      expect(yield* rows).toEqual([["upsert", Files.at(notes).id]]);
+      expect(yield* rows).toEqual([["upsert", Files.address(notes).id]]);
     }),
   );
 });
@@ -311,7 +311,7 @@ layer(Layer.provideMerge(Projection.attach(filesFrontier), host()))((it) => {
       // A failed pass would put the loop on retry, and the paused test clock
       // would hold the neighbour's write forever.
       expect(yield* eventually(rows, (value) => value.length === 1)).toEqual([
-        ["upsert", Files.at(notes).id],
+        ["upsert", Files.address(notes).id],
       ]);
     }),
   );

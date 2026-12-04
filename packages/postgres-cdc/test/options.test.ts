@@ -108,7 +108,7 @@ it("tables maps a collection to a named or schema-qualified table", () => {
 });
 
 it("the frontier collection is found by schema identity and maps to no table", () => {
-  const resolved = resolve({ ...base, output: WithFrontier.singleton });
+  const resolved = resolve({ ...base, output: WithFrontier.address() });
   expect(resolved.frontier).toBe("frontier");
   expect(Array.map(resolved.tables, (table) => table.collection)).toEqual(["projects"]);
 });
@@ -127,12 +127,12 @@ for (const [name, make] of [
     "two collections on one table",
     () => resolve({ ...options, tables: { labels: { table: "projects" } } }),
   ],
-  ["two frontier collections", () => resolve({ ...base, output: TwoFrontiers.singleton })],
-  ["no table collection", () => resolve({ ...base, output: OnlyFrontier.singleton })],
+  ["two frontier collections", () => resolve({ ...base, output: TwoFrontiers.address() })],
+  ["no table collection", () => resolve({ ...base, output: OnlyFrontier.address() })],
   [
     "tables names the frontier collection",
     () =>
-      resolve({ ...base, output: WithFrontier.singleton, tables: { frontier: { table: "x" } } }),
+      resolve({ ...base, output: WithFrontier.address(), tables: { frontier: { table: "x" } } }),
   ],
 ] as const) {
   it(`a bad option is a RangeError: ${name}`, () => {
@@ -191,7 +191,7 @@ for (const [name, overrides, tag] of [
 ] as const) {
   it.effect(`a published table with ${name} fails ${tag}`, () =>
     Effect.gen(function* () {
-      const resolved = resolve({ ...base, output: TestDb.singleton });
+      const resolved = resolve({ ...base, output: TestDb.address() });
       expect(
         yield* matchTables(resolved, [
           published("public", "labels"),
@@ -204,7 +204,7 @@ for (const [name, overrides, tag] of [
 
 it.effect("without a map, the declared key must be the primary-key column", () =>
   Effect.gen(function* () {
-    const resolved = resolve({ ...base, output: Renamed.singleton });
+    const resolved = resolve({ ...base, output: Renamed.address() });
     expect(
       yield* matchTables(resolved, [published("public", "labels", { keys: ["id"] })]).pipe(
         Effect.flip,
@@ -216,7 +216,7 @@ it.effect("without a map, the declared key must be the primary-key column", () =
 
     const mapped = resolve({
       ...base,
-      output: Renamed.singleton,
+      output: Renamed.address(),
       tables: { labels: { map: (row) => ({ labelId: row.id ?? null, name: row.name ?? null }) } },
     });
 

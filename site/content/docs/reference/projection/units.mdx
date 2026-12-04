@@ -57,7 +57,7 @@ import { same } from "./reference-check.ts";
 // ---cut-end---
 type ItemOf<Address> = Address extends StreamAddress.StreamAddress<infer A> ? A : never;
 // ---cut-after---
-type Fixed = (typeof Notes)["singleton"];
+type Fixed = ReturnType<(typeof Notes)["address"]>;
 same<ItemOf<Fixed>, Real.ItemOf<Fixed>>(true);
 same<ItemOf<string>, Real.ItemOf<string>>(true);
 ```
@@ -116,8 +116,8 @@ type Slices<Inputs extends InputMap> = {
 };
 // ---cut-after---
 type In = {
-  readonly a: (typeof Notes)["singleton"];
-  readonly b: (typeof Notes)["singleton"];
+  readonly a: ReturnType<(typeof Notes)["address"]>;
+  readonly b: ReturnType<(typeof Notes)["address"]>;
 };
 same<Slices<In>, Real.Slices<In>>(true);
 ```
@@ -144,8 +144,8 @@ type Entry<Inputs extends InputMap> = {
 }[keyof Inputs];
 // ---cut-after---
 type In = {
-  readonly notes: (typeof Notes)["singleton"];
-  readonly drafts: ReturnType<(typeof Drafts)["at"]>;
+  readonly notes: ReturnType<(typeof Notes)["address"]>;
+  readonly drafts: ReturnType<(typeof Drafts)["address"]>;
 };
 same<Entry<In>, Real.Entry<In>>(true);
 ```
@@ -236,7 +236,7 @@ import { same } from "./reference-check.ts";
 // ---cut-end---
 type Offsets<Inputs extends InputMap> = { readonly [K in keyof Inputs]: InputOffset };
 // ---cut-after---
-type In = { readonly notes: (typeof Notes)["singleton"] };
+type In = { readonly notes: ReturnType<(typeof Notes)["address"]> };
 same<Offsets<In>, Real.Offsets<In>>(true);
 ```
 
@@ -256,7 +256,7 @@ interface Snapshot<S, Inputs extends InputMap> {
   readonly offsets: Offsets<Inputs>;
 }
 // ---cut-after---
-type In = { readonly notes: (typeof Notes)["singleton"] };
+type In = { readonly notes: ReturnType<(typeof Notes)["address"]> };
 same<Snapshot<number, In>, Real.Snapshot<number, In>>(true);
 ```
 
@@ -280,7 +280,7 @@ interface PassResult<Inputs extends InputMap = InputMap> {
   readonly offsets: Offsets<Inputs>;
 }
 // ---cut-after---
-type In = { readonly notes: (typeof Notes)["singleton"] };
+type In = { readonly notes: ReturnType<(typeof Notes)["address"]> };
 same<PassResult<In>, Real.PassResult<In>>(true);
 same<PassResult, Real.PassResult>(true);
 ```
@@ -309,7 +309,7 @@ interface Progress<S, Inputs extends InputMap = InputMap> extends Snapshot<S, In
   readonly items: number;
 }
 // ---cut-after---
-type In = { readonly notes: (typeof Notes)["singleton"] };
+type In = { readonly notes: ReturnType<(typeof Notes)["address"]> };
 same<Progress<number, In>, Real.Progress<number, In>>(true);
 same<Progress<number>, Real.Progress<number>>(true);
 ```
@@ -424,18 +424,21 @@ import type { Streamsy } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import type * as Real from "@streamsy/projection";
 import { same, type Flat } from "./reference-check.ts";
-type StreamDeclaration = StreamRoute.StreamRoute<any, any> &
+type StreamDeclaration = Omit<StreamRoute.StreamRoute<any, any>, "address"> &
   Streamsy.Any &
   (
     | { readonly singleton: Streamsy.Address<any, any> }
     | { readonly at: (params: any) => Streamsy.Address<any, any> }
+    | { readonly address: (params: any) => Streamsy.Address<any, any> }
   );
-// The bound value of a declaration: its `singleton`, or the result of its `at`.
+// The bound value of a declaration: its `singleton`, or the result of its `at` or `address`.
 type BoundOf<D> = D extends { readonly singleton: infer B }
   ? B
   : D extends { readonly at: (...args: any) => infer B }
     ? B
-    : never;
+    : D extends { readonly address: (...args: any) => infer B }
+      ? B
+      : never;
 type Input = StreamDeclaration | Streamsy.Address<any, any>;
 // ---cut-end---
 type Attachable<B, HE = never, HR = never, Params = Readonly<Record<string, unknown>>> = {

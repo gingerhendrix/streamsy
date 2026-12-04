@@ -266,9 +266,16 @@ type Class<
 > = Context.ServiceClass<
   Self,
   `@streamsy/core/Stream/${Name}`,
-  Streamsy.StreamService<P, A, RD, RE, R["template"]>
+  Streamsy.StreamService<
+    P,
+    A,
+    RD,
+    RE,
+    R["template"],
+    ReturnType<R["address"]> & Streamsy.Address<A, Self, RD, RE>
+  >
 > &
-  R &
+  Omit<R, "address"> &
   Streamsy.Bindings<Self, P, A, RD, RE, R>;
 // ---cut-after---
 interface Self {
@@ -293,17 +300,17 @@ same<
 >(true);
 ```
 
-`Class` is the type of every stream class. The template of the route `R` decides its service and its binding statics. A template without a `:name` declares one stream, a [singleton stream](/docs/streams/declare#singleton-streams). A template with one declares a stream for each value of its params.
+`Class` is the type of every stream class. The template of the route `R` decides its service and the params of its `address` static. A template without a `:name` declares one stream, a [singleton stream](/docs/streams/declare#singleton-streams). A template with one declares a stream for each value of its params.
 
 | Part              | Singleton stream: a template without a `:name`                         | Template with a `:name`                                          |
 | ----------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------- |
 | An Effect service | `yield* Notes` returns a [`StreamSingleton`](#streamsystreamsingleton) | `yield* Notes` returns a [`StreamFamily`](#streamsystreamfamily) |
 | The route `R`     | `template`, `match(id)`, and `parse(id)`                               | `template`, `match(id)`, and `parse(id)`                         |
-| Binding statics   | `singleton`: the address of the stream, one cached object              | `at(params)` and `resolve(params)`: the address of one stream    |
+| Address static    | `address()`: the address of the stream, one cached object              | `address(params)`: the address of one stream                     |
 
-`Streamsy.StreamService<P, A, RD, RE, Template>` picks the service type, and `Streamsy.Bindings<Self, P, A, RD, RE, R>` picks the statics, both from the template.
+`Streamsy.StreamService<P, A, RD, RE, Template, Addr>` picks the service type, and `Streamsy.Bindings<Self, P, A, RD, RE, R>` picks the `address` static, both from the template. `address` replaces the route's `address` and adds the service key, so its result is a [`Streamsy.Address`](#streamsyaddress). `Addr` is that address type. The handles of the service give it from `address`, so the handle of a State stream keeps its `collections`.
 
-`at` throws a `RangeError` when a param does not encode to a valid id segment. The `cause` of the `RangeError` is an [`InvalidStreamParams`](/docs/reference/core/faults#invalidstreamparams). Use `at` for params that your code chooses. For a value from a request or a user, use `resolve`, which never throws and fails with `InvalidStreamParams`. [Templates and addresses](/docs/streams/declare#templates-and-addresses) lists the id rules.
+`address(params)` throws a `RangeError` when a param does not encode to a valid id segment. The `cause` of the `RangeError` is an [`InvalidStreamParams`](/docs/reference/core/faults#invalidstreamparams). Use `address` for params that your code chooses. For a value from a request or a user, use the service: `(yield* Notes).at(params).address` never throws and fails with `InvalidStreamParams`. [Templates and addresses](/docs/streams/declare#templates-and-addresses) lists the id rules.
 
 `RD` is the set of services that the codec needs to decode, and `RE` is the set of services that it needs to encode. Both are `never` for most schemas.
 
@@ -330,10 +337,16 @@ import { Streamsy } from "@streamsy/core";
 import type { Reader, Streams, Writer } from "@streamsy/core/protocol";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-interface StreamHandle<A, E = never, RD = never, RE = never> {
+interface StreamHandle<
+  A,
+  E = never,
+  RD = never,
+  RE = never,
+  Addr extends StreamAddress.StreamAddress<A, RD, RE> = StreamAddress.StreamAddress<A, RD, RE>,
+> {
   readonly owner: OwnerId;
   readonly wire: Reader<StreamsFault> & Writer<StreamsFault>;
-  readonly address: Effect.Effect<StreamAddress.StreamAddress<A, RD, RE>, E>;
+  readonly address: Effect.Effect<Addr, E>;
   readonly create: (
     options?: Omit<CreateOptions, "contentType">,
   ) => Effect.Effect<CreateResult, Streams.CreateFailure | E>;
@@ -402,7 +415,7 @@ same<
 
 `append` takes a non-empty list of items, unless `options` has `close: true`. Its error type lists only the rejections that `options` make possible. See [`AppendErrorFor`](/docs/reference/core/errors#appenderrorfor).
 
-`E` is added to the error channel of every method and of `address`. It is `never` on the `singleton` handle of a stream without params, and `InvalidStreamParams` on a handle from `at(params)`. `address` gives the address of the stream. `head` and `remove` do not decode items, so their error types have no `DecodeFault`.
+`E` is added to the error channel of every method and of `address`. It is `never` on the `singleton` handle of a stream without params, and `InvalidStreamParams` on a handle from `at(params)`. `address` gives the address of the stream. `Addr` is its type: the result type of the class's `address` static for a handle from a stream class, so it has the service key and, on a State stream, the `collections`. `head` and `remove` do not decode items, so their error types have no `DecodeFault`.
 
 Projection, `@streamsy/http`, and the storage hosts use `owner` and `wire`. An application uses only the methods. `owner` is the [`OwnerId`](/docs/reference/core/storage#ownerid) of the storage owner that stores the stream, so `stream.owner === owner.id` tests ownership.
 
@@ -410,15 +423,20 @@ Projection, `@streamsy/http`, and the storage hosts use `owner` and `wire`. An a
 
 ```ts
 // ---cut-start---
-import type { OwnerId, StreamsFault } from "@streamsy/core";
+import type { OwnerId, StreamAddress, StreamsFault } from "@streamsy/core";
 import { Streamsy } from "@streamsy/core";
 import type { Reader, Writer } from "@streamsy/core/protocol";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-interface StreamSingleton<A, RD = never, RE = never> {
+interface StreamSingleton<
+  A,
+  RD = never,
+  RE = never,
+  Addr extends StreamAddress.StreamAddress<A, RD, RE> = StreamAddress.StreamAddress<A, RD, RE>,
+> {
   readonly owner: OwnerId;
   readonly wire: Reader<StreamsFault> & Writer<StreamsFault>;
-  readonly singleton: Streamsy.StreamHandle<A, never, RD, RE>;
+  readonly singleton: Streamsy.StreamHandle<A, never, RD, RE, Addr>;
 }
 // ---cut-after---
 interface Item {
@@ -456,24 +474,32 @@ import type {
   CreateResult,
   InvalidStreamParams,
   OwnerId,
+  StreamAddress,
   StreamsFault,
 } from "@streamsy/core";
 import { Streamsy } from "@streamsy/core";
 import type { Reader, Streams, Writer } from "@streamsy/core/protocol";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-interface StreamFamily<P, A, RD = never, RE = never> {
+interface StreamFamily<
+  P,
+  A,
+  RD = never,
+  RE = never,
+  Addr extends StreamAddress.StreamAddress<A, RD, RE> = StreamAddress.StreamAddress<A, RD, RE>,
+> {
   readonly owner: OwnerId;
   readonly wire: Reader<StreamsFault> & Writer<StreamsFault>;
-  readonly at: (params: P) => ForkableStreamHandle<P, A, RD, RE>;
+  readonly at: (params: P) => ForkableStreamHandle<P, A, RD, RE, Addr>;
 }
 
-interface ForkableStreamHandle<P, A, RD = never, RE = never> extends Streamsy.StreamHandle<
+interface ForkableStreamHandle<
+  P,
   A,
-  InvalidStreamParams,
-  RD,
-  RE
-> {
+  RD = never,
+  RE = never,
+  Addr extends StreamAddress.StreamAddress<A, RD, RE> = StreamAddress.StreamAddress<A, RD, RE>,
+> extends Streamsy.StreamHandle<A, InvalidStreamParams, RD, RE, Addr> {
   readonly fork: (
     source: P,
     options?: Omit<CreateOptions, "contentType" | "forkedFrom">,

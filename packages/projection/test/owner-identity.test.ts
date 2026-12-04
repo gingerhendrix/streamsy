@@ -158,7 +158,7 @@ it.effect(
       }).at(params);
 
       const run = Projection.run(projection).pipe(Effect.provideContext(right));
-      const contents = readAll(Facts.at(output)).pipe(Effect.provideContext(right));
+      const contents = readAll(Facts.address(output)).pipe(Effect.provideContext(right));
 
       // Resume a pinned unit so its next checkpoint write follows the append.
       expect(yield* run.pipe(Effect.flip)).toBe("before append");

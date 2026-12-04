@@ -130,8 +130,8 @@ layer(Families.withFamilies(memoryHost(), Input, Board))((it) => {
 
       const projection = Projection.emit({
         id: "invalid-collection",
-        inputs: { input: Input.at(params) },
-        outputs: { board: Board.at(params) },
+        inputs: { input: Input.address(params) },
+        outputs: { board: Board.address(params) },
         // @ts-expect-error runtime callers can bypass the declared collection names
         emit: () => ({ board: [DurableState.remove("missing", "a")] }),
       }).singleton;

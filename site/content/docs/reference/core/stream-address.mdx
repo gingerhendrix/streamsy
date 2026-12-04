@@ -8,7 +8,7 @@ import { type StreamId } from "@streamsy/core";
 import type { Schema } from "effect";
 ```
 
-An address names one stream and holds the codec of its items. An address is a plain value: building one needs no service and opens no resource. A stream class builds its addresses with `at(params)`, so most code does not call these functions. See [Templates and addresses](/docs/streams/declare#templates-and-addresses).
+An address names one stream and holds the codec of its items. An address is a plain value: building one needs no service and opens no resource. A stream class builds its addresses with `address(params)`, so most code does not call these functions. See [Templates and addresses](/docs/streams/declare#templates-and-addresses).
 
 The collections, events and control messages of a State address are documented under [`DurableState`](/docs/reference/core/durable-state).
 

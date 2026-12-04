@@ -51,13 +51,13 @@ test("ProjectionWakeup commits accepted rows which a remote writer can await", a
         yield* (yield* Accepted).at({ id: "one" }).create();
         const receipt = yield* source.at({ id: "one" }).append([5]);
         yield* Streamsy.awaitFrontier((yield* Accepted).at({ id: "one" }), {
-          stream: Source.at({ id: "one" }).id,
+          stream: Source.address({ id: "one" }).id,
           offset: receipt.offset,
         }).pipe(Effect.timeout("10 seconds"));
         expect((yield* (yield* Accepted).at({ id: "one" }).collect()).items).toMatchObject([
           { value: { offset: receipt.offset } },
         ]);
-        const input = Source.at({ id: "one" });
+        const input = Source.address({ id: "one" });
 
         const projection = Projection.process({
           id: "http-entry-offsets",

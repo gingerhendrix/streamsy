@@ -121,7 +121,7 @@ for (const live of ["long-poll", "sse"] as const) {
         const writer = (yield* StateWriter).singleton;
         const reader = (yield* StateReader).singleton;
         yield* writer.create();
-        const address = StateWriter.singleton;
+        const address = StateWriter.address();
 
         const [initial] = DurableState.changes(address, [
           DurableState.upsert("note", { id: "first" }),

@@ -94,7 +94,7 @@ for (const durable of [false, true]) {
             FamilyFrontier.address({}),
             Array.map(["family-a", "family-b"] as const, (id) =>
               DurableState.upsert("stream", {
-                stream: Source.at({ id }).id,
+                stream: Source.address({ id }).id,
                 offset: Offset.make(ZERO_OFFSET),
               }),
             ),

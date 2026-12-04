@@ -124,7 +124,7 @@ const until = async <A>(probe: () => Promise<A | undefined>, label: string): Pro
   throw new Error(`Timed out waiting for ${label}`);
 };
 
-const sourceId = Files.at({ user: "ann", folderId: "docs" }).id;
+const sourceId = Files.address({ user: "ann", folderId: "docs" }).id;
 
 test("a folder write reaches the user frontier stream through the object stub", async () => {
   const { root, scriptPath } = await workspace();

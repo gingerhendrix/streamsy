@@ -116,7 +116,10 @@ layer(host)((it) => {
           ...declaration,
           id: "new-numbers",
           generation: 2,
-          outputs: { numbers: output, untouched: Numbers.at({ workspace: "unwrapped", rev: 2 }) },
+          outputs: {
+            numbers: output,
+            untouched: Numbers.address({ workspace: "unwrapped", rev: 2 }),
+          },
           frontier: accepted,
           transaction: true,
           emit: ({ item }) => ({ numbers: [item.n * 2] }),
@@ -236,7 +239,7 @@ layer(host)((it) => {
       yield* seed(params.workspace);
       const next = numbers("legacy-slot", 2, true);
       const { params: encoded } = next.at(params);
-      const source = Facts.at(params);
+      const source = Facts.address(params);
       const head = yield* (yield* Facts).at(params).head();
 
       const slot = encodeKey([

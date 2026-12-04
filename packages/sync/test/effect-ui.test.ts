@@ -38,7 +38,7 @@ const props = { workspace: "testing", board: "p1" };
 
 const params = { workspace: props.workspace };
 
-const address = Items.at(params);
+const address = Items.address(params);
 
 const items = View.from(Items, "item");
 

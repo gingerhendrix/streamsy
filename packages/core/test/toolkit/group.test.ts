@@ -55,7 +55,7 @@ it("memory streams expose storage but no generic protocol keys", async () => {
           yield* notes.at({ user: "ann" }).create();
 
           const record = yield* ownerParts(Context.get(context, StorageOwner)).storage.record(
-            Notes.at({ user: "ann" }).id,
+            Notes.address({ user: "ann" }).id,
           );
 
           expect(Option.isSome(record)).toBe(true);

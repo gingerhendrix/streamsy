@@ -109,8 +109,8 @@ type ExtraCodecs<Names extends PropertyKey> = {
 
 /**
  * The compile error for a template whose type is the widened `string`. The parameter
- * check and the choice between `singleton` and `at` both read the template type, so a
- * template must be a string literal. A template literal with a `${number}` or `${string}`
+ * check, the params of `address` and the shape of the service all read the template type, so
+ * a template must be a string literal. A template literal with a `${number}` or `${string}`
  * hole is accepted: the names in its literal parts are checked at compile time, and a
  * hole whose value adds a `:name` throws a `RangeError` when the route is built.
  */

@@ -150,7 +150,7 @@ const scenario = Effect.gen(function* () {
     label("LabelAttached", "i1.ui", 1),
     label("LabelDetached", "i1.ui", 3),
   ]);
-  const users = Users.at({ workspaceId: "live" });
+  const users = Users.address({ workspaceId: "live" });
   yield* (yield* Users)
     .at({ workspaceId: "live" })
     .append(

@@ -31,16 +31,16 @@ Http.mount(stream, "/feed/:seat/:extra");
 // @ts-expect-error optional parameters are not supported
 Http.mount(stream, "/feed/:seat?");
 
-void Http.read(state.at({ seat: "one" }));
+void Http.read(state.address({ seat: "one" }));
 
 // @ts-expect-error the stream's params decode the address
-void Http.read(stream.at({ seat: 1 }));
+void Http.read(stream.address({ seat: 1 }));
 
 class Seat extends Context.Service<Seat, { readonly seat: string }>()("Seat") {}
 
 const mine = Http.get(
   "/me",
-  Effect.flatMap(Seat, (p) => Http.read(stream.at(p))),
+  Effect.flatMap(Seat, (p) => Http.read(stream.address(p))),
 );
 
 const protocol = MemoryStorage.layerProtocol();

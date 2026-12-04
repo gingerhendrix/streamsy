@@ -327,7 +327,9 @@ export const startReadModelServer = Effect.fn("SyncBench.startServer")(function*
       .at({ workspaceId })
       .append([event])
       .pipe(
-        Effect.map((appended) => ({ token: Sync.token(Events.at({ workspaceId }), appended) })),
+        Effect.map((appended) => ({
+          token: Sync.token(Events.address({ workspaceId }), appended),
+        })),
         Effect.orDie,
       );
 

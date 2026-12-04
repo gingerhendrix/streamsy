@@ -23,7 +23,7 @@ export class DailyLogs extends Streamsy.custom<DailyLogs>()("Notes/DailyLogs", {
 }) {}
 ```
 
-Custom stream classes are always parameterized (`StreamFamily`): yield the class and call `at(params)` to get a handle, or `resolve(params)` to validate an ID as an Effect failing with `InvalidStreamParams`. Service names follow the same global namespace rules as template streams ([Declare streams](/docs/streams/declare), [`Streamsy.custom`](/docs/reference/core/streamsy#streamsycustom)).
+Custom stream classes are always parameterized (`StreamFamily`): yield the class and call `at(params)` to get a handle, whose `address` validates an ID as an Effect failing with `InvalidStreamParams`. The class static `address(params)` builds the address without a service. Service names follow the same global namespace rules as template streams ([Declare streams](/docs/streams/declare), [`Streamsy.custom`](/docs/reference/core/streamsy#streamsycustom)).
 
 ## Items
 

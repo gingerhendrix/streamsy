@@ -7,7 +7,7 @@ export const placement = Placement.byRoute([
   rule({ stream: Files, owner: ({ folderId }) => folderId }),
 ]);
 
-export const folderOwner = (folderId: string) => placement.name(Files.at({ folderId }).id);
+export const folderOwner = (folderId: string) => placement.name(Files.address({ folderId }).id);
 
 /** The Durable Object that owns one folder's `Files` stream and its writes. */
 export const folderObject = (env: Env, folderId: string) =>

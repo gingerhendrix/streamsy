@@ -40,7 +40,7 @@ const streams = Streamsy.group(Files, UserFrontier);
 
 const ann = { user: "ann", folder: "docs" };
 
-const annId = Files.at(ann).id;
+const annId = Files.address(ann).id;
 
 /**
  * Write wake changes through the wake service's wire, as `Projection.frontier`
@@ -52,7 +52,7 @@ const writeWake = (
 ) =>
   Effect.gen(function* () {
     const wake = yield* UserFrontier;
-    const address = UserFrontier.at({ user });
+    const address = UserFrontier.address({ user });
 
     const context = Context.make(StreamsReader, wake.wire).pipe(
       Context.add(StreamsWriter, wake.wire),
@@ -75,7 +75,7 @@ layer(MemoryStorage.layer(streams))((it) => {
       expect(wake.at({ user: "ann" })).toHaveProperty("remove");
       expect(UserFrontier.collections).toBe(Streamsy.frontierStreamCollections);
       expect((yield* wake.at({ user: "ann" }).address).id).toBe(
-        UserFrontier.at({ user: "ann" }).id,
+        UserFrontier.address({ user: "ann" }).id,
       );
 
       const files = yield* Files;
@@ -127,7 +127,7 @@ layer(MemoryStorage.layer(streams))((it) => {
         expect(offset).toBe((yield* wake.at({ user: "cy" }).head()).offset);
 
         // A projection's create on the same stream later also answers Exists.
-        const created = yield* Streams.create(UserFrontier.at({ user: "cy" })).pipe(
+        const created = yield* Streams.create(UserFrontier.address({ user: "cy" })).pipe(
           Effect.provideService(StreamsWriter, wake.wire),
         );
 
@@ -149,19 +149,21 @@ layer(MemoryStorage.layer(streams))((it) => {
       const bTail = yield* files.at(b).append([{ path: "2" }]);
       yield* files.at(a).remove();
       yield* writeWake("ann", [
-        upsert(Files.at(a).id, aTail.offset),
-        upsert(Files.at(b).id, bFirst.offset),
-        upsert(Files.at(b).id, bTail.offset),
-        DurableState.remove("stream", Files.at(a).id),
+        upsert(Files.address(a).id, aTail.offset),
+        upsert(Files.address(b).id, bFirst.offset),
+        upsert(Files.address(b).id, bTail.offset),
+        DurableState.remove("stream", Files.address(a).id),
       ]);
 
-      const saved = new Map([[Files.at(b).id, bTail.offset]]);
+      const saved = new Map([[Files.address(b).id, bTail.offset]]);
 
       const [batch] = yield* Streamsy.followFrontier((yield* UserFrontier).at({ user: "ann" }), {
         cursors: saved,
       }).pipe(Stream.take(1), Stream.runCollect);
 
-      expect(batch?.items).toEqual([Streamsy.FrontierItem.Removed({ stream: Files.at(a).id })]);
+      expect(batch?.items).toEqual([
+        Streamsy.FrontierItem.Removed({ stream: Files.address(a).id }),
+      ]);
       expect(aTail._tag).toBe("Appended");
 
       const [cold] = yield* Streamsy.followFrontier((yield* UserFrontier).at({ user: "ann" }), {
@@ -170,12 +172,12 @@ layer(MemoryStorage.layer(streams))((it) => {
 
       expect(cold?.items).toEqual([
         Streamsy.FrontierItem.Dirty({
-          stream: Files.at(b).id,
+          stream: Files.address(b).id,
           from: "-1",
           offset: bTail.offset,
           closed: false,
         }),
-        Streamsy.FrontierItem.Removed({ stream: Files.at(a).id }),
+        Streamsy.FrontierItem.Removed({ stream: Files.address(a).id }),
       ]);
       expect(cold?.offset).toBe((yield* (yield* UserFrontier).at({ user: "ann" }).head()).offset);
     }),
@@ -190,10 +192,10 @@ layer(Protocol.bind(protocol, streams).pipe(Layer.provideMerge(protocol)))((it) 
       const files = yield* Files;
       yield* files.at(ann).create();
       const tail = yield* files.at(ann).append([{ path: "1" }]);
-      const frontierAddress = UserFrontier.at({ user: "ann" });
+      const frontierAddress = UserFrontier.address({ user: "ann" });
       // A future compactor writes controls with the raw protocol writer of the host.
       const writer = yield* StreamsWriter;
-      const kept = Files.at({ user: "ann", folder: "kept" }).id;
+      const kept = Files.address({ user: "ann", folder: "kept" }).id;
       yield* writer.create(frontierAddress.id, { contentType: frontierAddress.contentType });
 
       const write = (events: ReadonlyArray<unknown>) =>
@@ -312,7 +314,7 @@ baseIt.effect("frontierActions turns decoded wake pages into actions and carries
 
 baseIt.effect("a wake declares its own params and names no sources", () =>
   Effect.sync(() => {
-    expect(UserFrontier.at({ user: "ann" }).id).toBe("users/ann/wake");
+    expect(UserFrontier.address({ user: "ann" }).id).toBe("users/ann/wake");
     expect(UserFrontier.parse("users/bob/wake")).toEqual(Option.some({ user: "bob" }));
 
     expect(() =>
@@ -350,7 +352,7 @@ const drop = (key: string) => ({
 
 baseIt.effect("materialize folds upserts, deletes, reset and a snapshot over two calls", () =>
   Effect.sync(() => {
-    const empty = DurableState.materialized(UserFrontier.at({ user: "ann" }));
+    const empty = DurableState.materialized(UserFrontier.address({ user: "ann" }));
 
     const one = DurableState.materialize(empty, [row("a"), row("b"), drop("a")]);
     expect([...one.rows.stream.keys()]).toEqual(["b"]);

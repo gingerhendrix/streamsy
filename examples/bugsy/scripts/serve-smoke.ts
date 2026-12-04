@@ -29,7 +29,7 @@ const LabelCountChanges = Schema.Array(
 /** Writes labels and a membership, and runs the outputs before the server starts. */
 const produce = Effect.gen(function* () {
   yield* createInputs("live");
-  const ref = Labels.at({ workspaceId: "live" });
+  const ref = Labels.address({ workspaceId: "live" });
 
   const label = {
     workspaceId: "live",

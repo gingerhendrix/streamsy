@@ -95,7 +95,7 @@ integration("row types through the snapshot and the live path", () => {
     url: Redacted.make(url ?? ""),
     publication,
     slot,
-    output: RowTypes.singleton,
+    output: RowTypes.address(),
   });
 
   beforeAll(async () => {

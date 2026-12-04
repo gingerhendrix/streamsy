@@ -89,7 +89,7 @@ export const workspaceResult = (
 
   return {
     pending,
-    offsets: { [Workspaces.at(props).id]: offset },
+    offsets: { [Workspaces.address(props).id]: offset },
     rows: {
       projects: workspace.projects,
       visibleIssues: Array.flatMap(workspace.issues, (row) => {

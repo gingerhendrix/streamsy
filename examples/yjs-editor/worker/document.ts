@@ -88,7 +88,7 @@ const readUpdates = Effect.fn("Yjs.readUpdates")(function* (
 
   if (query.get("live") === "true") query.set("live", "long-poll");
 
-  return yield* forward(request, Updates.at({ document: id }), query);
+  return yield* forward(request, Updates.address({ document: id }), query);
 });
 
 const createDocument = Effect.fn("Yjs.createDocument")(function* (document: string) {
@@ -109,7 +109,7 @@ const appendUpdate = Effect.fn("Yjs.appendUpdate")(function* (
   if (state.bytes > maxDocumentBytes) return yield* documentFull();
 
   // The append's commit marks the compaction fold; the object alarm runs it.
-  return yield* forward(request, Updates.at({ document: id }), new URLSearchParams());
+  return yield* forward(request, Updates.address({ document: id }), new URLSearchParams());
 });
 
 const removeDocument = Effect.fn("Yjs.removeDocument")(function* (document: string) {

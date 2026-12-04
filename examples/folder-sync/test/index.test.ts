@@ -58,7 +58,7 @@ layer(graph, { excludeTestServices: true })((it) => {
       const files = yield* Files;
       const index = yield* FileIndex;
       yield* store.create("stored-reset", "Reset", "folder");
-      yield* files.wire.append(Files.at({ folderId: "stored-reset" }).id, {
+      yield* files.wire.append(Files.address({ folderId: "stored-reset" }).id, {
         contentType: "application/json",
         data: new TextEncoder().encode(
           yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.Unknown)))([
@@ -107,7 +107,7 @@ layer(graph, { excludeTestServices: true })((it) => {
             DurableState.materialize(
               DurableState.materialized(FolderFrontier),
               items,
-            ).rows.stream.has(Files.at({ folderId: "deleted-index" }).id),
+            ).rows.stream.has(Files.address({ folderId: "deleted-index" }).id),
           ),
         );
 

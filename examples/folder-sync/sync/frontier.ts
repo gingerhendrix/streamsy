@@ -46,7 +46,7 @@ export const waker = <E, R>(context: SyncContext, folders: ReadyFolders<E, R>) =
     // A saved cursor that is not an offset is left out, so its folder starts from -1.
     const cursors = new Map(
       Array.flatMap([...(yield* state.cursors())], ([folderId, saved]) =>
-        isOffset(saved) ? [[Files.at({ folderId }).id, saved] as const] : [],
+        isOffset(saved) ? [[Files.address({ folderId }).id, saved] as const] : [],
       ),
     );
 

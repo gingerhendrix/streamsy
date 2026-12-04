@@ -114,7 +114,7 @@ const routed = process({
   prepare: (_batch, _unit, { outputs }) => Effect.succeed(outputs.rows.id),
   process: (_batch, _unit, { prepared, outputs }) => {
     const id: string = prepared;
-    const rows: ReturnType<typeof Rows.at> = outputs.rows;
+    const rows: ReturnType<typeof Rows.address> = outputs.rows;
     void id;
     void rows;
 
@@ -169,7 +169,7 @@ export type RequirementChecks = [
 // @ts-expect-error prepare requires transaction: true
 process({
   id: "probe/prepare-without-transaction",
-  inputs: { input: Input.at({ id: "a" }) },
+  inputs: { input: Input.address({ id: "a" }) },
   prepare: () => Effect.void,
   process: () => Effect.void,
 });
@@ -177,7 +177,7 @@ process({
 // @ts-expect-error cleanup requires transaction: true
 process({
   id: "probe/cleanup-without-transaction",
-  inputs: { input: Input.at({ id: "a" }) },
+  inputs: { input: Input.address({ id: "a" }) },
   cleanup: () => Effect.void,
   process: () => Effect.void,
 });
@@ -194,7 +194,7 @@ process({
 
 process({
   id: "probe/process-false",
-  inputs: { input: Input.at({ id: "a" }) },
+  inputs: { input: Input.address({ id: "a" }) },
   // @ts-expect-error transaction accepts only true
   transaction: false,
   process: () => Effect.void,
@@ -202,7 +202,7 @@ process({
 
 fold({
   id: "probe/fold-false",
-  inputs: { input: Input.at({ id: "a" }) },
+  inputs: { input: Input.address({ id: "a" }) },
   // @ts-expect-error transaction accepts only true
   transaction: false,
   state: { schema: Schema.Finite, initial: 0 },
@@ -233,7 +233,7 @@ emit({
 
 fold({
   id: "probe/fold-cleanup",
-  inputs: { input: Input.at({ id: "a" }) },
+  inputs: { input: Input.address({ id: "a" }) },
   state: { schema: Schema.Finite, initial: 0 },
   fold: (sum) => sum,
   // @ts-expect-error cleanup requires transaction: true
@@ -262,7 +262,7 @@ const cleanedEmit = emit({
 
 const cleanedFold = fold({
   id: "probe/fold-cleanup-tx",
-  inputs: { input: Input.at({ id: "a" }) },
+  inputs: { input: Input.address({ id: "a" }) },
   transaction: true,
   cleanup: () => Effect.asVoid(Audit),
   state: { schema: Schema.Finite, initial: 0 },

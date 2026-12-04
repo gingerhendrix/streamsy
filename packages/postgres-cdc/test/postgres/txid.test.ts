@@ -27,7 +27,7 @@ class TxidDb extends Streamsy.state<TxidDb>()("PostgresCdcTest/TxidDb", "pg/txid
   collections: { txid_items: { schema: Item, key: "id" }, frontier: Streamsy.frontier },
 }) {}
 
-const rawAddress = StreamAddress.json(TxidDb.singleton.id, { schema: Schema.Json });
+const rawAddress = StreamAddress.json(TxidDb.address().id, { schema: Schema.Json });
 
 const WireItem = Schema.Struct({
   type: Schema.optionalKey(Schema.String),
@@ -47,7 +47,7 @@ integration("transaction ids and frontier rows from a real Postgres commit", () 
       url: Redacted.make(url ?? ""),
       publication,
       slot,
-      output: TxidDb.singleton,
+      output: TxidDb.address(),
     }).pipe(Layer.provideMerge(MemoryStorage.layer(Streamsy.group(TxidDb, PostgresCdc.Slots)))),
   );
 

@@ -128,7 +128,7 @@ test("a declaration binds declared inputs and keeps fixed addresses", () => {
   const board = Projection.emit({
     id: "board",
     params: { workspaceId: Schema.String },
-    inputs: { facts, config: config.singleton },
+    inputs: { facts, config: config.address() },
     outputs: { output: output },
     emit: (entry) => Effect.succeed({ output: entry.input === "facts" ? [entry.item] : [] }),
   });
@@ -137,10 +137,10 @@ test("a declaration binds declared inputs and keeps fixed addresses", () => {
 
   expect(bound.writePath).toEqual({ kind: "emit", transaction: false });
   expect(bound.params).toEqual({ workspaceId: "ws-42" });
-  expect(bound.inputs.facts.id).toBe(facts.at({ workspaceId: "ws-42" }).id);
+  expect(bound.inputs.facts.id).toBe(facts.address({ workspaceId: "ws-42" }).id);
   expect(bound.inputs.facts.stream.key).toBe(facts.key);
-  expect(bound.inputs.config.id).toBe(config.singleton.id);
-  expect(bound.streams.output?.id).toBe(output.at({ workspaceId: "ws-42" }).id);
+  expect(bound.inputs.config.id).toBe(config.address().id);
+  expect(bound.streams.output?.id).toBe(output.address({ workspaceId: "ws-42" }).id);
   expect(board.at({ workspaceId: "ws-7" }).inputs.config).toBe(bound.inputs.config);
   expect(Option.getOrThrow(board.parse("facts/ws-42"))).toEqual({
     workspaceId: "ws-42",

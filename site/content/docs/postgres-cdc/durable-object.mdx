@@ -70,7 +70,7 @@ export class CdcObject {
           url: Redacted.make(env.CDC_URL),
           publication: "app_changes",
           slot,
-          output: AppDb.singleton,
+          output: AppDb.address(),
         },
         storageLayer: DurableObjectStorage.layer(streams, {
           client: { storage: state.storage },
@@ -183,7 +183,7 @@ export class CdcObject extends StreamsyObject.make<Env, CdcHost.Host>({
         url: Redacted.make(env.CDC_URL),
         publication: "app_changes",
         slot: "app_changes_slot",
-        output: AppDb.singleton,
+        output: AppDb.address(),
       },
     }).pipe(
       Layer.provideMerge(

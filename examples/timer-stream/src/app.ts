@@ -93,7 +93,7 @@ const flow = Effect.gen(function* () {
   );
 
   yield* Streamsy.awaitFrontier((yield* TimerFrontier).singleton, {
-    stream: Timers.singleton.id,
+    stream: Timers.address().id,
     offset: cancelled.offset,
   });
 

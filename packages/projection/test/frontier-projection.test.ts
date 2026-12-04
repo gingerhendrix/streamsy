@@ -45,7 +45,7 @@ const params = { user: "ann", folderId: "docs" };
 
 const folder = { folderId: "docs" };
 
-const sourceId = Files.at(folder).id;
+const sourceId = Files.address(folder).id;
 
 /** The wake owner creates its stream at start, before any source write. */
 const frontierCreated = Layer.effectDiscard(
@@ -395,7 +395,7 @@ layer(crossOwner())((it) => {
     Effect.gen(function* () {
       const files = yield* Files;
       yield* files.at(folder).create();
-      const address = Files.at(folder);
+      const address = Files.address(folder);
 
       const raw = yield* Streams.append(address, [{ path: "raw" }]).pipe(
         Effect.provideService(StreamsWriter, yield* StreamsWriter),
@@ -474,7 +474,7 @@ layer(sqliteSameOwner())((it) => {
         yield* files.at(longFolder).create();
         const tail = yield* files.at(longFolder).append([{ path: "a" }]);
         const bound = filesFrontier.at(longParams);
-        const id = Files.at(longFolder).id;
+        const id = Files.address(longFolder).id;
 
         const failed = yield* failSettle(Projection.run(bound)).pipe(Effect.result);
         expect(Result.isFailure(failed)).toBe(true);
@@ -489,7 +489,7 @@ layer(sqliteSameOwner())((it) => {
         const { items } = yield* (yield* UserFrontier).at({ user: "ann" }).collect();
         const row = Option.getOrThrow(Array.head(items));
 
-        const again = yield* Streams.append(UserFrontier.at({ user: "ann" }), [row], {
+        const again = yield* Streams.append(UserFrontier.address({ user: "ann" }), [row], {
           producer: {
             producerId: yield* producerId("files-wake", longParams),
             producerEpoch: 1,

@@ -89,7 +89,7 @@ const stored = Effect.gen(function* () {
   // The table's head lags the last append until the next unit's sync, so sync it here.
   yield* (yield* StorageOwner).withTransaction(table.sync());
   const issues = yield* table.list("issue");
-  const frontier = yield* table.get("frontier", Events.at(params).id);
+  const frontier = yield* table.get("frontier", Events.address(params).id);
   const tail = yield* (yield* Events).at(params).head();
 
   return {

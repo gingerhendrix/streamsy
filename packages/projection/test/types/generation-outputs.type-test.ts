@@ -32,8 +32,8 @@ const process = Projection.process({
   transaction: true,
   process: (batch, unit, { outputs }) => {
     const checks: [
-      Assert<Same<typeof outputs.numbers, ReturnType<typeof Numbers.at>>>,
-      Assert<Same<typeof outputs.state, ReturnType<typeof Rows.at>>>,
+      Assert<Same<typeof outputs.numbers, ReturnType<typeof Numbers.address>>>,
+      Assert<Same<typeof outputs.state, ReturnType<typeof Rows.address>>>,
       Assert<Same<(typeof batch.facts.items)[number], { readonly id: string; readonly n: number }>>,
       Assert<Same<typeof unit.params.workspace, string>>,
     ] = [true, true, true, true];

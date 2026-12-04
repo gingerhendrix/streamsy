@@ -15,21 +15,21 @@ class Journal extends Streamsy.json<Journal>()("Singleton/Journal", "journal/:us
 }) {}
 
 baseIt("singleton is one cached address per declaration", () => {
-  expect(Events.singleton).toBe(Events.singleton);
-  expect(Events.singleton.id).toBe("events");
-  expect(Events.singleton.stream.key).toBe(Events.key);
-  expect(Blob.singleton.contentType).toBe("application/octet-stream");
+  expect(Events.address()).toBe(Events.address());
+  expect(Events.address().id).toBe("events");
+  expect(Events.address().stream.key).toBe(Events.key);
+  expect(Blob.address().contentType).toBe("application/octet-stream");
   expect("at" in Events).toBe(false);
   expect("resolve" in Events).toBe(false);
   expect("singleton" in Journal).toBe(false);
-  expect(Journal.at({ user: "ada" }).id).toBe("journal/ada");
+  expect(Journal.address({ user: "ada" }).id).toBe("journal/ada");
 });
 
 baseIt("the runtime picks singleton from the compiled template", () => {
   expect(isSingletonRoute(Events)).toBe(true);
   expect(isSingletonRoute(Journal)).toBe(false);
   expect(isSingletonRoute(Streamsy.Wildcard)).toBe(false);
-  expect(bindDeclaration(Events, { user: "ignored" })).toBe(Events.singleton);
+  expect(bindDeclaration(Events, { user: "ignored" })).toBe(Events.address());
   expect(bindDeclaration(Journal, { user: "ada" }).id).toBe("journal/ada");
 });
 
@@ -56,7 +56,7 @@ layer(MemoryStorage.layer(Streamsy.group(Events, Blob, Journal)))((it) => {
       const batches = yield* events.read().pipe(Stream.runCollect);
       expect(Array.flatMap(batches, (batch) => batch.items)).toEqual(["hello", "world"]);
       expect((yield* events.collect()).items).toEqual(["hello", "world"]);
-      expect(yield* events.address).toBe(Events.singleton);
+      expect(yield* events.address).toBe(Events.address());
       expect((yield* events.head()).closed).toBe(false);
     }),
   );

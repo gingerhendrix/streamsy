@@ -57,7 +57,7 @@ for (const [storageName, local] of [
       >(
         declaration: Attachable<
           Executable<
-            { files: ReturnType<typeof Files.at> },
+            { files: ReturnType<typeof Files.address> },
             ProjectionFault | StorageFault,
             never,
             CheckpointStore,
@@ -223,7 +223,7 @@ for (const [storageName, local] of [
               yield* (yield* OtherFrontier).singleton.append(
                 DurableState.changes(OtherFrontier.address({}), [
                   DurableState.upsert("stream", {
-                    stream: Files.at({ id: "triggered" }).id,
+                    stream: Files.address({ id: "triggered" }).id,
                     offset: Offset.make(ZERO_OFFSET),
                   }),
                 ]),

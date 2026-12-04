@@ -53,7 +53,7 @@ type StreamId = string & Brand.Brand<"StreamId">;
 same<StreamId, Core.StreamId>(true);
 ```
 
-`StreamId` is the id of a stream, such as `drafts/main`. Results and errors carry it, for example `StreamNotFound.id`. A stream class makes ids for you with `at(params)`. To brand a string yourself, call `StreamId.make`:
+`StreamId` is the id of a stream, such as `drafts/main`. Results and errors carry it, for example `StreamNotFound.id`. A stream class makes ids for you with `address(params)`. To brand a string yourself, call `StreamId.make`:
 
 ```ts
 import { StreamId } from "@streamsy/core";

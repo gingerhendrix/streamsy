@@ -39,6 +39,7 @@ declare function mount<P, A, K, RD, RE, const Path extends `/${string}`>(
   } & (
     | { readonly singleton: Streamsy.Address<A, K, RD, RE> }
     | { readonly at: (params: P) => Streamsy.Address<A, K, RD, RE> }
+    | { readonly address: (params: P) => Streamsy.Address<A, K, RD, RE> }
   ),
   path: Path & ExactPath<Path, NoInfer<P>>,
   options?: Http.ReadOptions,

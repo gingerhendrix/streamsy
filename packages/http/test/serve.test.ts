@@ -44,7 +44,7 @@ function app() {
       Http.mount(rows, "/state/:seat"),
       Http.get(
         "/me",
-        Effect.flatMap(Seat, (p) => Http.read(stream.at(p))),
+        Effect.flatMap(Seat, (p) => Http.read(stream.address(p))),
       ).pipe(Layer.provide(auth.layer)),
     ).pipe(HttpRouter.provideRequest(storage)),
     { disableLogger: true },
@@ -87,7 +87,7 @@ test("an address handler reads the middleware seat and unauthenticated requests 
     protocolRoutes({ prefix: "/_seed" }),
     Http.get(
       "/me",
-      Effect.flatMap(Seat, (p) => Http.read(stream.at(p))),
+      Effect.flatMap(Seat, (p) => Http.read(stream.address(p))),
     ),
   ).pipe(Layer.provide(auth.layer), HttpRouter.provideRequest(storage));
 
@@ -360,7 +360,7 @@ test("handlers compose with app routes and a read error answers in the protocol'
       HttpRouter.add(
         "GET",
         "/custom/:seat",
-        Effect.flatMap(Http.params(stream), (p) => Http.read(stream.at(p))),
+        Effect.flatMap(Http.params(stream), (p) => Http.read(stream.address(p))),
       ),
     ).pipe(HttpRouter.provideRequest(storage)),
     { disableLogger: true },

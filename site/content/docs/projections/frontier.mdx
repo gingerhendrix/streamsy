@@ -126,7 +126,7 @@ export const writeAndWait = Effect.gen(function* () {
   const params = { id: "one" };
   const receipt = yield* (yield* Events).at(params).append([5]);
   yield* Streamsy.awaitFrontier((yield* TotalsFrontier).at(params), {
-    stream: Events.at(params).id,
+    stream: Events.address(params).id,
     offset: receipt.offset,
   }).pipe(Effect.timeout("10 seconds"));
 });

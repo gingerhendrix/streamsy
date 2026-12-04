@@ -29,14 +29,14 @@ export const typedHandler = Projection.process({
   transaction: true,
   prepare: (_batch, unit, { outputs }) => {
     const id: number = unit.params.id;
-    const output: ReturnType<typeof Output.at> = outputs.output;
+    const output: ReturnType<typeof Output.address> = outputs.output;
     void id;
 
     return Effect.succeed(output.id);
   },
   process: (_batch, _unit, { prepared, outputs }) => {
     const id: string = prepared;
-    const output: ReturnType<typeof Output.at> = outputs.output;
+    const output: ReturnType<typeof Output.address> = outputs.output;
     void id;
     void output;
 
@@ -71,7 +71,7 @@ export const outputsOnly = Projection.process({
   outputs: { output: Output },
   transaction: true,
   process: (_batch, _unit, { outputs }) => {
-    const output: ReturnType<typeof Output.at> = outputs.output;
+    const output: ReturnType<typeof Output.address> = outputs.output;
     void output;
 
     return Effect.void;
@@ -97,7 +97,7 @@ Projection.process({
   transaction: true,
   process: (_batch, _unit, { outputs }) => {
     const opening: Effect.Effect<
-      ReturnType<typeof Routed.at>,
+      ReturnType<typeof Routed.address>,
       import("@streamsy/projection").ProjectionFault,
       Routed
     > = outputs.routed.open({ date: "day" });

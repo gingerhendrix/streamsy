@@ -147,7 +147,7 @@ import { Events } from "./app.ts";
 const Opponent = Http.get(
   "/opponent/:seat",
   Effect.flatMap(Http.params(Events), ({ seat }) =>
-    Http.read(Events.at({ seat: seat === "1" ? "2" : "1" })),
+    Http.read(Events.address({ seat: seat === "1" ? "2" : "1" })),
   ),
 );
 ```
@@ -291,7 +291,7 @@ const SeatAuth = HttpRouter.middleware<{ provides: CurrentSeat }>()((handler) =>
 
 export const Mine = Http.get(
   "/me",
-  Effect.flatMap(CurrentSeat, (seat) => Http.read(Events.at({ seat: seat.id }))),
+  Effect.flatMap(CurrentSeat, (seat) => Http.read(Events.address({ seat: seat.id }))),
 ).pipe(Layer.provide(SeatAuth.layer));
 ```
 
@@ -364,7 +364,7 @@ const Api = HttpApi.make("Game").add(
 );
 
 export const Feeds = HttpApiBuilder.group(Api, "feeds", (handlers) =>
-  handlers.handleRaw("feed", ({ params }) => Http.read(Events.at(params))),
+  handlers.handleRaw("feed", ({ params }) => Http.read(Events.address(params))),
 );
 ```
 

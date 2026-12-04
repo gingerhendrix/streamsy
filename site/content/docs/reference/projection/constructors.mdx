@@ -149,17 +149,20 @@ type OutputBatch<O> = {
 };
 type DecodedParams = Readonly<Record<string, unknown>>;
 // A stream declaration. `at` resolves it with the projection params.
-type StreamDeclaration = StreamRoute.StreamRoute<any, any> &
+type StreamDeclaration = Omit<StreamRoute.StreamRoute<any, any>, "address"> &
   Streamsy.Any &
   (
     | { readonly singleton: Streamsy.Address<any, any> }
     | { readonly at: (params: any) => Streamsy.Address<any, any> }
+    | { readonly address: (params: any) => Streamsy.Address<any, any> }
   );
 type BoundOf<D> = D extends { readonly singleton: infer B }
   ? B
   : D extends { readonly at: (...args: any) => infer B }
     ? B
-    : never;
+    : D extends { readonly address: (...args: any) => infer B }
+      ? B
+      : never;
 type Input = StreamDeclaration | Streamsy.Address<any, any>;
 type Inputs = Readonly<Record<string, Input>>;
 type RoutedOutput = Input | Projection.PerGeneration<StreamDeclaration, string, string>;
@@ -303,7 +306,7 @@ type FrontierStream<P = any> = StreamDeclaration &
     readonly paramCodecs: StreamRoute.ParamCodecs;
   };
 type C0 = { readonly draftId: typeof Schema.String; readonly workspaceId: typeof Schema.String };
-type I0 = { readonly drafts: typeof Drafts; readonly notes: (typeof Notes)["singleton"] };
+type I0 = { readonly drafts: typeof Drafts; readonly notes: ReturnType<(typeof Notes)["address"]> };
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
 // ---cut-end---
 declare function fold<
@@ -418,17 +421,20 @@ type OutputBatch<O> = {
   };
 };
 type DecodedParams = Readonly<Record<string, unknown>>;
-type StreamDeclaration = StreamRoute.StreamRoute<any, any> &
+type StreamDeclaration = Omit<StreamRoute.StreamRoute<any, any>, "address"> &
   Streamsy.Any &
   (
     | { readonly singleton: Streamsy.Address<any, any> }
     | { readonly at: (params: any) => Streamsy.Address<any, any> }
+    | { readonly address: (params: any) => Streamsy.Address<any, any> }
   );
 type BoundOf<D> = D extends { readonly singleton: infer B }
   ? B
   : D extends { readonly at: (...args: any) => infer B }
     ? B
-    : never;
+    : D extends { readonly address: (...args: any) => infer B }
+      ? B
+      : never;
 type Input = StreamDeclaration | Streamsy.Address<any, any>;
 type Inputs = Readonly<Record<string, Input>>;
 type RoutedOutput = Input | Projection.PerGeneration<StreamDeclaration, string, string>;
@@ -583,7 +589,7 @@ type FrontierStream<P = any> = StreamDeclaration &
     readonly paramCodecs: StreamRoute.ParamCodecs;
   };
 type C0 = { readonly draftId: typeof Schema.String; readonly workspaceId: typeof Schema.String };
-type I0 = { readonly drafts: typeof Drafts; readonly notes: (typeof Notes)["singleton"] };
+type I0 = { readonly drafts: typeof Drafts; readonly notes: ReturnType<(typeof Notes)["address"]> };
 type O0 = { readonly workspace: typeof Workspace; readonly copies: typeof Notes };
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
 // ---cut-end---
@@ -818,17 +824,20 @@ type OutputBatch<O> = {
     readonly items: ReadonlyArray<unknown>;
   };
 };
-type StreamDeclaration = StreamRoute.StreamRoute<any, any> &
+type StreamDeclaration = Omit<StreamRoute.StreamRoute<any, any>, "address"> &
   Streamsy.Any &
   (
     | { readonly singleton: Streamsy.Address<any, any> }
     | { readonly at: (params: any) => Streamsy.Address<any, any> }
+    | { readonly address: (params: any) => Streamsy.Address<any, any> }
   );
 type BoundOf<D> = D extends { readonly singleton: infer B }
   ? B
   : D extends { readonly at: (...args: any) => infer B }
     ? B
-    : never;
+    : D extends { readonly address: (...args: any) => infer B }
+      ? B
+      : never;
 type Input = StreamDeclaration | Streamsy.Address<any, any>;
 type Inputs = Readonly<Record<string, Input>>;
 type RoutedOutput = Input | Projection.PerGeneration<StreamDeclaration, string, string>;
@@ -972,7 +981,7 @@ type FrontierStream<P = any> = StreamDeclaration &
     readonly paramCodecs: StreamRoute.ParamCodecs;
   };
 type C0 = { readonly draftId: typeof Schema.String; readonly workspaceId: typeof Schema.String };
-type I0 = { readonly drafts: typeof Drafts; readonly notes: (typeof Notes)["singleton"] };
+type I0 = { readonly drafts: typeof Drafts; readonly notes: ReturnType<(typeof Notes)["address"]> };
 type O0 = { readonly workspace: typeof Workspace; readonly copies: typeof Notes };
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
 // ---cut-end---
@@ -1083,17 +1092,20 @@ type OutputBatch<O> = {
     readonly items: ReadonlyArray<unknown>;
   };
 };
-type StreamDeclaration = StreamRoute.StreamRoute<any, any> &
+type StreamDeclaration = Omit<StreamRoute.StreamRoute<any, any>, "address"> &
   Streamsy.Any &
   (
     | { readonly singleton: Streamsy.Address<any, any> }
     | { readonly at: (params: any) => Streamsy.Address<any, any> }
+    | { readonly address: (params: any) => Streamsy.Address<any, any> }
   );
 type BoundOf<D> = D extends { readonly singleton: infer B }
   ? B
   : D extends { readonly at: (...args: any) => infer B }
     ? B
-    : never;
+    : D extends { readonly address: (...args: any) => infer B }
+      ? B
+      : never;
 type Input = StreamDeclaration | Streamsy.Address<any, any>;
 type Inputs = Readonly<Record<string, Input>>;
 type RoutedOutput = Input | Projection.PerGeneration<StreamDeclaration, string, string>;
@@ -1249,7 +1261,7 @@ type FrontierStream<P = any> = StreamDeclaration &
     readonly paramCodecs: StreamRoute.ParamCodecs;
   };
 type C0 = { readonly draftId: typeof Schema.String; readonly workspaceId: typeof Schema.String };
-type I0 = { readonly drafts: typeof Drafts; readonly notes: (typeof Notes)["singleton"] };
+type I0 = { readonly drafts: typeof Drafts; readonly notes: ReturnType<(typeof Notes)["address"]> };
 type O0 = { readonly workspace: typeof Workspace; readonly copies: typeof Notes };
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
 // ---cut-end---
@@ -1355,17 +1367,20 @@ type OutputBatch<O> = {
     readonly items: ReadonlyArray<unknown>;
   };
 };
-type StreamDeclaration = StreamRoute.StreamRoute<any, any> &
+type StreamDeclaration = Omit<StreamRoute.StreamRoute<any, any>, "address"> &
   Streamsy.Any &
   (
     | { readonly singleton: Streamsy.Address<any, any> }
     | { readonly at: (params: any) => Streamsy.Address<any, any> }
+    | { readonly address: (params: any) => Streamsy.Address<any, any> }
   );
 type BoundOf<D> = D extends { readonly singleton: infer B }
   ? B
   : D extends { readonly at: (...args: any) => infer B }
     ? B
-    : never;
+    : D extends { readonly address: (...args: any) => infer B }
+      ? B
+      : never;
 type Input = StreamDeclaration | Streamsy.Address<any, any>;
 type Inputs = Readonly<Record<string, Input>>;
 type RoutedOutput = Input | Projection.PerGeneration<StreamDeclaration, string, string>;
@@ -1521,7 +1536,7 @@ type FrontierStream<P = any> = StreamDeclaration &
     readonly paramCodecs: StreamRoute.ParamCodecs;
   };
 type C0 = { readonly draftId: typeof Schema.String; readonly workspaceId: typeof Schema.String };
-type I0 = { readonly drafts: typeof Drafts; readonly notes: (typeof Notes)["singleton"] };
+type I0 = { readonly drafts: typeof Drafts; readonly notes: ReturnType<(typeof Notes)["address"]> };
 type O0 = { readonly workspace: typeof Workspace; readonly copies: typeof Notes };
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
 // ---cut-end---
@@ -1644,17 +1659,20 @@ type OutputBatch<O> = {
     readonly items: ReadonlyArray<unknown>;
   };
 };
-type StreamDeclaration = StreamRoute.StreamRoute<any, any> &
+type StreamDeclaration = Omit<StreamRoute.StreamRoute<any, any>, "address"> &
   Streamsy.Any &
   (
     | { readonly singleton: Streamsy.Address<any, any> }
     | { readonly at: (params: any) => Streamsy.Address<any, any> }
+    | { readonly address: (params: any) => Streamsy.Address<any, any> }
   );
 type BoundOf<D> = D extends { readonly singleton: infer B }
   ? B
   : D extends { readonly at: (...args: any) => infer B }
     ? B
-    : never;
+    : D extends { readonly address: (...args: any) => infer B }
+      ? B
+      : never;
 type Input = StreamDeclaration | Streamsy.Address<any, any>;
 type Inputs = Readonly<Record<string, Input>>;
 type RoutedOutput = Input | Projection.PerGeneration<StreamDeclaration, string, string>;
@@ -1910,18 +1928,21 @@ type OutputBatch<O> = {
 
 // A stream declaration. `at` resolves it with the projection params.
 type DecodedParams = Readonly<Record<string, unknown>>;
-type StreamDeclaration = StreamRoute.StreamRoute<any, any> &
+type StreamDeclaration = Omit<StreamRoute.StreamRoute<any, any>, "address"> &
   Streamsy.Any &
   (
     | { readonly singleton: Streamsy.Address<any, any> }
     | { readonly at: (params: any) => Streamsy.Address<any, any> }
+    | { readonly address: (params: any) => Streamsy.Address<any, any> }
   );
-// The bound value of a declaration: its `singleton`, or the result of its `at`.
+// The bound value of a declaration: its `singleton`, or the result of its `at` or `address`.
 type BoundOf<D> = D extends { readonly singleton: infer B }
   ? B
   : D extends { readonly at: (...args: any) => infer B }
     ? B
-    : never;
+    : D extends { readonly address: (...args: any) => infer B }
+      ? B
+      : never;
 
 // An input is a stream declaration or a fixed address.
 type Input = StreamDeclaration | Streamsy.Address<any, any>;
@@ -2165,7 +2186,7 @@ type FrontierDeclaration<
 >;
 // ---cut-after---
 type C0 = { readonly draftId: typeof Schema.String; readonly workspaceId: typeof Schema.String };
-type I0 = { readonly drafts: typeof Drafts; readonly notes: (typeof Notes)["singleton"] };
+type I0 = { readonly drafts: typeof Drafts; readonly notes: ReturnType<(typeof Notes)["address"]> };
 type O0 = { readonly workspace: typeof Workspace; readonly copies: typeof Notes };
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
 class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(

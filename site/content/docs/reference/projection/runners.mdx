@@ -120,7 +120,7 @@ declare function pass<B extends Runnable>(
 ): Effect.Effect<PassResult<BoundInputs<B>>, BoundError<B> | ProjectionFault, BoundServices<B>>;
 // ---cut-after---
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
-type In = { readonly notes: (typeof Notes)["singleton"] };
+type In = { readonly notes: ReturnType<(typeof Notes)["address"]> };
 type FoldBound = Projection.Bound<
   In,
   Oops,
@@ -242,7 +242,7 @@ declare function run<B extends Runnable>(
 >;
 // ---cut-after---
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
-type In = { readonly notes: (typeof Notes)["singleton"] };
+type In = { readonly notes: ReturnType<(typeof Notes)["address"]> };
 type FoldBound = Projection.Bound<
   In,
   Oops,
@@ -363,7 +363,7 @@ declare function follow<B extends Runnable>(
 >;
 // ---cut-after---
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
-type In = { readonly notes: (typeof Notes)["singleton"] };
+type In = { readonly notes: ReturnType<(typeof Notes)["address"]> };
 type FoldBound = Projection.Bound<
   In,
   Oops,
@@ -489,7 +489,7 @@ declare function attach<
 >;
 // ---cut-after---
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
-type In = { readonly notes: (typeof Notes)["singleton"] };
+type In = { readonly notes: ReturnType<(typeof Notes)["address"]> };
 type FoldBound = Projection.Bound<
   In,
   Oops,
@@ -745,7 +745,7 @@ declare const ProjectionWakeup: {
 };
 // ---cut-after---
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
-type In = { readonly notes: (typeof Notes)["singleton"] };
+type In = { readonly notes: ReturnType<(typeof Notes)["address"]> };
 type FoldBound = Projection.Bound<
   In,
   Oops,
@@ -829,7 +829,7 @@ declare function saved<B extends Readable<InputMap, any, unknown>>(
 ): Effect.Effect<Snapshot<BoundStateValue<B>, BoundInputs<B>>, ProjectionFault, WriteServices<B>>;
 // ---cut-after---
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
-type In = { readonly notes: (typeof Notes)["singleton"] };
+type In = { readonly notes: ReturnType<(typeof Notes)["address"]> };
 type FoldBound = Projection.Bound<
   In,
   Oops,
@@ -923,7 +923,7 @@ declare function current<B extends Folding>(
 >;
 // ---cut-after---
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
-type In = { readonly notes: (typeof Notes)["singleton"] };
+type In = { readonly notes: ReturnType<(typeof Notes)["address"]> };
 type FoldBound = Omit<
   Projection.Bound<
     In,
@@ -986,7 +986,7 @@ declare function decide<
 // ---cut-after---
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
 class Bad extends Schema.TaggedError<Bad>()("Bad", {}) {}
-type In = { readonly notes: (typeof Notes)["singleton"] };
+type In = { readonly notes: ReturnType<(typeof Notes)["address"]> };
 same<
   typeof decide<In, "notes", string, Oops, Drafts, Bad, Notes, CheckpointStore, number>,
   typeof Projection.decide<In, "notes", string, Oops, Drafts, Bad, Notes, CheckpointStore, number>
@@ -1240,7 +1240,7 @@ type ExhaustedServices<D> = D extends { readonly bindingRetry?: infer Retry }
   : never;
 // ---cut-after---
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
-type In = { readonly notes: (typeof Notes)["singleton"] };
+type In = { readonly notes: ReturnType<(typeof Notes)["address"]> };
 type FoldBound = Projection.Bound<
   In,
   Oops,

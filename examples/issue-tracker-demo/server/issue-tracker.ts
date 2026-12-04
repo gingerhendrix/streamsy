@@ -197,7 +197,7 @@ export const IssueTrackerLive = Layer.effect(
             Effect.map(Effect.fromResult(answer), ({ value }) => ({
               value,
               awaitOffset: offset,
-              token: Streamsy.token(Workspaces.at({ workspaceId }), { offset }),
+              token: Streamsy.token(Workspaces.address({ workspaceId }), { offset }),
             })),
           ),
           Effect.withSpan("IssueTracker.mutate"),

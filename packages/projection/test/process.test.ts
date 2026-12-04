@@ -25,7 +25,7 @@ test("process and prepare receive bound outputs; only the handler appends", () =
       yield* Streams.append(input, [2, 3]);
       const sink = yield* Sink;
       yield* sink.at({ id: "a" }).create();
-      const address = Sink.at({ id: "a" });
+      const address = Sink.address({ id: "a" });
 
       const projection = Projection.process({
         id: "process-outputs",
@@ -64,7 +64,7 @@ test("process checks a declared output on another owner before invoking the hand
       const projection = Projection.process({
         id: "process-foreign-output",
         inputs: { input },
-        outputs: { sink: Sink.at({ id: "foreign" }) },
+        outputs: { sink: Sink.address({ id: "foreign" }) },
         transaction: true,
         process: () =>
           Effect.sync(() => {

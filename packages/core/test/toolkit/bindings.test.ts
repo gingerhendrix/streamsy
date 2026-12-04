@@ -38,7 +38,7 @@ layer(MemoryStorage.layer(Streamsy.group(Drafts, Journal, Streamsy.Wildcard)))((
             (b) => b.items,
           ),
         ).toEqual(["draft"]);
-        expect(yield* any.at({ id: Drafts.at({ user: "ann" }).id }).head()).toEqual(
+        expect(yield* any.at({ id: Drafts.address({ user: "ann" }).id }).head()).toEqual(
           yield* drafts.at({ user: "ann" }).head(),
         );
         yield* any.at({ id: "arbitrary/path" }).create();
@@ -72,7 +72,7 @@ for (const familyFirst of [true, false]) {
           const any = yield* Streamsy.Wildcard;
 
           const batches = yield* Stream.runCollect(
-            any.at({ id: Drafts.at({ user: "ann" }).id }).read(),
+            any.at({ id: Drafts.address({ user: "ann" }).id }).read(),
           );
 
           return Array.map(

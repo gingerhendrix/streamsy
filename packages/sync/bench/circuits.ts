@@ -115,7 +115,7 @@ const measure = Effect.fn("SyncBench.measure")(function* (
 ) {
   const workspaceId = `circuits-${rows}-${entries}`;
   const params = { workspaceId };
-  const address = Workspaces.at(params);
+  const address = Workspaces.address(params);
   const tail = yield* seed(server, params, rows);
 
   let replicaReadyAt = 0;

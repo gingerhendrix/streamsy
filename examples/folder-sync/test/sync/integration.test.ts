@@ -181,7 +181,7 @@ const nudge = (
       if (left === 0 || offset === "-1" || !(yield* isReady(state)))
         return yield* remote.wake(offset, live);
       left -= 1;
-      const stream = Files.at({ folderId }).id;
+      const stream = Files.address({ folderId }).id;
 
       const rows = yield* Schema.decodeEffect(Schema.Array(Streamsy.FrontierMessage))([
         {

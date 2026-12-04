@@ -33,11 +33,12 @@ import type { Streamsy } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import type * as Real from "@streamsy/projection";
 import { same, type Flat } from "./reference-check.ts";
-type StreamDeclaration = StreamRoute.StreamRoute<any, any> &
+type StreamDeclaration = Omit<StreamRoute.StreamRoute<any, any>, "address"> &
   Streamsy.Any &
   (
     | { readonly singleton: Streamsy.Address<any, any> }
     | { readonly at: (params: any) => Streamsy.Address<any, any> }
+    | { readonly address: (params: any) => Streamsy.Address<any, any> }
   );
 type Input = StreamDeclaration | Streamsy.Address<any, any>;
 // ---cut-end---
@@ -151,7 +152,7 @@ interface BoundState<A> {
   readonly initial: () => A;
 }
 // ---cut-after---
-type In = { readonly notes: (typeof Notes)["singleton"] };
+type In = { readonly notes: ReturnType<(typeof Notes)["address"]> };
 same<
   CurrentProjection<In, number, Error, Notes, string>,
   Real.CurrentProjection<In, number, Error, Notes, string>
@@ -179,7 +180,7 @@ interface DecideSpec<Inputs extends InputMap, K extends keyof Inputs, S, B, E, R
   readonly retry?: Schedule.Schedule<unknown, OffsetMismatch>;
 }
 // ---cut-after---
-type In = { readonly notes: (typeof Notes)["singleton"] };
+type In = { readonly notes: ReturnType<(typeof Notes)["address"]> };
 same<
   DecideSpec<In, "notes", number, string, Error, Notes>,
   Real.DecideSpec<In, "notes", number, string, Error, Notes>
@@ -294,18 +295,21 @@ type Emits<O extends RoutedMap> = {
 // output: a DurableState.Entry for a State stream, or the decoded item of a JSON
 // stream. See /docs/reference/projection/constructors.
 // ---cut-after---
-type StreamDeclaration = StreamRoute.StreamRoute<any, any> &
+type StreamDeclaration = Omit<StreamRoute.StreamRoute<any, any>, "address"> &
   Streamsy.Any &
   (
     | { readonly singleton: Streamsy.Address<any, any> }
     | { readonly at: (params: any) => Streamsy.Address<any, any> }
+    | { readonly address: (params: any) => Streamsy.Address<any, any> }
   );
-// The bound value of a declaration: its `singleton`, or the result of its `at`.
+// The bound value of a declaration: its `singleton`, or the result of its `at` or `address`.
 type BoundOf<D> = D extends { readonly singleton: infer B }
   ? B
   : D extends { readonly at: (...args: any) => infer B }
     ? B
-    : never;
+    : D extends { readonly address: (...args: any) => infer B }
+      ? B
+      : never;
 type RoutedMap = Readonly<Record<string, StreamDeclaration | Streamsy.Address<any, any>>>;
 type AddressOf<X> = X extends StreamDeclaration
   ? BoundOf<X>

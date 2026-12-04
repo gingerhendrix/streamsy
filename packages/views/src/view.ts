@@ -30,14 +30,17 @@ import {
 import type { Expression, JsonObject, JsonValue, RowKeyPart, SortTerm } from "./ir/contracts.ts";
 
 /**
- * A State declaration, with the same structural contract as StateTable.define: a singleton
- * State stream with `singleton`, or one with params and `at(params)`.
+ * A State declaration, with the same structural contract as StateTable.define: a State stream
+ * class bound with `address(params)`.
  */
 export type State<
   Codecs extends StreamRoute.ParamCodecs,
   C extends DurableState.Collections,
   R,
-> = StreamRoute.StreamRoute<StreamRoute.Params<Codecs>, DurableState.CollectionsEvent<C>> &
+> = Omit<
+  StreamRoute.StreamRoute<StreamRoute.Params<Codecs>, DurableState.CollectionsEvent<C>>,
+  "address"
+> &
   Streamsy.Any & {
     readonly collections: C;
     readonly paramCodecs: Codecs;

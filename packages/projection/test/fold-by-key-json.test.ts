@@ -40,7 +40,7 @@ layer(host)((it) => {
         const date = yield* Schema.decodeEffect(Schema.DateFromString)("2026-11-09T00:00:00.000Z");
         yield* stream.at(values).create();
         // Both "05" and "5" decode to 5. Only comparison against stored JSON sees the change.
-        yield* stream.wire.append(Output.at(values).id, {
+        yield* stream.wire.append(Output.address(values).id, {
           contentType: "application/json",
           data: new TextEncoder().encode(
             '{"type":"count","key":"a","value":{"id":"a","count":"05","date":"2026-11-09T00:00:00.000Z"},"headers":{"operation":"upsert"}}',
@@ -56,7 +56,7 @@ layer(host)((it) => {
         const binding = Projection.process({
           id: "json-comparison",
           inputs: { facts: Facts },
-          outputs: { output: Output.at(values) },
+          outputs: { output: Output.address(values) },
           transaction: true,
           process: FoldByKey.process(Table, {
             output: "output",
@@ -76,7 +76,7 @@ layer(host)((it) => {
         expect(
           (yield* sql<{
             value: string;
-          }>`SELECT value FROM streamsy_state_rows WHERE stream_id = ${Output.at(values).id}`)[0]
+          }>`SELECT value FROM streamsy_state_rows WHERE stream_id = ${Output.address(values).id}`)[0]
             ?.value,
         ).toBe('{"id":"a","count":"5","date":"2026-11-09T00:00:00.000Z"}');
         const before = (yield* stream.at(values).head()).offset;
