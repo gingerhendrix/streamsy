@@ -1,13 +1,13 @@
 import { expect, layer, it as test } from "@effect/vitest";
 import { Array, Effect, Layer, Match, Schema } from "effect";
-import { DurableState, MemoryStorage, Streamsy, type StorageOwner } from "@streamsy/core";
+import { DurableState, MemoryStorage, Streamsy, Frontier, type StorageOwner } from "@streamsy/core";
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
 import { CheckpointStore, Projection, type ProjectionFault } from "@streamsy/projection";
 import * as Family from "./support/families.ts";
 
 const row = { schema: Schema.Struct({ id: Schema.String }), key: "id" } as const;
 
-const reflected = { row, progress: Streamsy.frontier };
+const reflected = { row, progress: Frontier.collection };
 
 class Output extends Streamsy.state<Output>()("Frontier/Output", "frontier/output/:id", {
   params: { id: Schema.String },
@@ -53,7 +53,7 @@ for (const kind of ["emit", "mapAccum", "mapAccumBatch"] as const) {
         const other = Family.state(`${id}-other`, { collections: { row } });
 
         const second = Family.state(`${id}-second`, {
-          collections: { position: Streamsy.frontier },
+          collections: { position: Frontier.collection },
         });
 
         const definition = { ...common, id, outputs: { output, other, second } };
@@ -184,7 +184,7 @@ test("frontier requires a fixed State output with the frontier schema and key", 
         schema: Schema.Struct({ stream: Schema.String, offset: Schema.String }),
         key: "stream",
       },
-      wrongKey: { schema: Streamsy.Frontier, key: "offset" },
+      wrongKey: { schema: Frontier.Row, key: "offset" },
     },
   });
 
@@ -200,7 +200,7 @@ test("frontier requires a fixed State output with the frontier schema and key", 
 
 test("frontier rejects more than one frontier collection on an output", () => {
   const ambiguous = Family.state("frontier/ambiguous", {
-    collections: { first: Streamsy.frontier, second: Streamsy.frontier },
+    collections: { first: Frontier.collection, second: Frontier.collection },
   });
 
   expect(() =>

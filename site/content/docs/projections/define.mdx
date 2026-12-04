@@ -165,7 +165,7 @@ Read [`Projection.key`](/docs/reference/projection/runners#projectionkey) and [`
 Even when a declaration type-checks, runtime checks throw a `RangeError` for invalid wiring:
 
 - Passing a removed `commit` or `retry` field, a non-`true` `transaction` value, or `prepare`, `cleanup`, or `process` `outputs` without `transaction: true` throws a `RangeError` from unchecked callers.
-- Setting `frontier: true` throws when no fixed State output declares a `Streamsy.frontier` collection, when an output declares more than one, or when a routed output declares one.
+- Setting `frontier: true` throws when no fixed State output declares a `Frontier.collection` collection, when an output declares more than one, or when a routed output declares one.
 - Calling `at(params)` throws if a parameter fails to encode, if two outputs resolve to the same stream, if an output resolves to an input stream, or if an output is neither a JSON nor a State stream.
 
 ## Next steps

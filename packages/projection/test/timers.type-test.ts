@@ -1,15 +1,12 @@
 import { Effect, Schema } from "effect";
-import { Streamsy } from "@streamsy/core";
+import { Streamsy, Frontier } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
 
 class Input extends Streamsy.json<Input>()("TimerTypes/Input", "timer-types", {
   schema: Schema.Finite,
 }) {}
 
-class Accepted extends Streamsy.frontierStream<Accepted>()(
-  "TimerTypes/Accepted",
-  "timer-accepted",
-) {}
+class Accepted extends Frontier.stream<Accepted>()("TimerTypes/Accepted", "timer-accepted") {}
 
 const definition = {
   id: "timer",

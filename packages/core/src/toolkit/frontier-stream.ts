@@ -55,13 +55,13 @@ export type FrontierStreamOptions<Template extends string, C extends Route.Param
  * Declare a frontier stream: a State stream of `Frontier` rows at a template.
  *
  * ```ts
- * class UserFrontier extends Streamsy.frontierStream<UserFrontier>()("App/UserFrontier", "users/:user/frontier", {
+ * class UserFrontier extends Frontier.stream<UserFrontier>()("App/UserFrontier", "users/:user/frontier", {
  *   params: { user: UserKey },
  * }) {}
  * ```
  *
  * A template without `:name` declares a singleton frontier stream and may omit `params`,
- * and so the whole options argument: `Streamsy.frontierStream<Wake>()("App/Wake", "wake")`.
+ * and so the whole options argument: `Frontier.stream<Wake>()("App/Wake", "wake")`.
  * The declaration names no sources. A `Projection.frontier` binding links one
  * source stream to one frontier stream, with params of its own.
  */
@@ -270,7 +270,7 @@ const collectionsOf = (
   return address.collections as DurableState.Collections;
 };
 
-/** The name of the collection declared with `Streamsy.frontier`, found by schema identity. */
+/** The name of the collection declared with `Frontier.collection`, found by schema identity. */
 const frontierCollection = (collections: DurableState.Collections): string => {
   const names = Array.filter(
     Record.keys(collections),
@@ -280,16 +280,14 @@ const frontierCollection = (collections: DurableState.Collections): string => {
   const [name] = names;
 
   if (name === undefined || names.length > 1)
-    throw new RangeError(
-      "awaitFrontier requires a State class with one Streamsy.frontier collection",
-    );
+    throw new RangeError("Frontier.await requires a State class with one Frontier.collection");
 
   return name;
 };
 
 /**
  * Wait until the frontier row for `stream` reaches `offset`. `stream` is the handle of a
- * frontier stream or of any State stream with one `Streamsy.frontier` collection; the
+ * frontier stream or of any State stream with one `Frontier.collection` collection; the
  * other collections are read and skipped. Another stream dies with a `RangeError`. Works
  * with local and remote services. Callers choose their own timeout. Removed source ids
  * must not be reused; a new generation needs a new stream or a State reset. Without

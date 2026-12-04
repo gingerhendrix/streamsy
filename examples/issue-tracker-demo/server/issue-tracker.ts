@@ -10,7 +10,7 @@ import {
   type ReadFailure,
   type StreamGone,
   type StreamNotFound,
-  Streamsy,
+  Frontier,
   ZERO_OFFSET,
 } from "@streamsy/core";
 import {
@@ -63,7 +63,7 @@ export interface Materialized {
 export interface Appended<A> {
   readonly value: A;
   readonly awaitOffset: string;
-  readonly token: Streamsy.Token;
+  readonly token: Frontier.Token;
 }
 
 /** The issue tracker's domain: every read and write of a workspace stream. */
@@ -197,7 +197,7 @@ export const IssueTrackerLive = Layer.effect(
             Effect.map(Effect.fromResult(answer), ({ value }) => ({
               value,
               awaitOffset: offset,
-              token: Streamsy.token(Workspaces.address({ workspaceId }), { offset }),
+              token: Frontier.token(Workspaces.address({ workspaceId }), { offset }),
             })),
           ),
           Effect.withSpan("IssueTracker.mutate"),

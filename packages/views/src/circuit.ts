@@ -7,6 +7,7 @@ import {
   StreamBusy,
   isStreamsFault,
   type Streamsy,
+  type Frontier,
 } from "@streamsy/core";
 import { Streams, StreamsWriter, type StreamRoute } from "@streamsy/core/protocol";
 import {
@@ -584,10 +585,7 @@ export interface CircuitBinding<
     Record<string, Streamsy.Address<unknown, StreamServices<CircuitStreams<V, O>> | FR>>
   >;
   /** The frontier stream of `frontier: X`. */
-  readonly accepted?: Streamsy.Address<
-    Streamsy.FrontierEvent,
-    StreamServices<CircuitStreams<V, O>> | FR
-  >;
+  readonly accepted?: Streamsy.Address<Frontier.Event, StreamServices<CircuitStreams<V, O>> | FR>;
   readonly writePath: CircuitPath<V, O>;
   readonly process: (
     batch: Slices<CircuitBinding<V, O>["inputs"]>,

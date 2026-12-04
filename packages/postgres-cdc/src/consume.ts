@@ -13,7 +13,7 @@ class Resnapshot extends Schema.TaggedError<Resnapshot, { readonly brand: unique
   {},
 ) {}
 
-/** Where frontier rows go: the `Streamsy.frontier` collection and the row's `stream`. */
+/** Where frontier rows go: the `Frontier.collection` collection and the row's `stream`. */
 export interface FrontierTarget {
   readonly collection: string;
   readonly source: string;

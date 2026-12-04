@@ -13,7 +13,14 @@ import {
   Schema,
   Stream,
 } from "effect";
-import { DurableState, Offset, StorageFault, Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import {
+  DurableState,
+  Offset,
+  StorageFault,
+  Streamsy,
+  Frontier,
+  ZERO_OFFSET,
+} from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import { Projection, ProjectionWakeup } from "@streamsy/projection";
 import { AlarmSlot } from "../../cloudflare/src/alarm.ts";
@@ -27,7 +34,7 @@ class Source extends Streamsy.json<Source>()("RegistryAlarm/Source", "source/:id
   schema: Schema.String,
 }) {}
 
-class FamilyFrontier extends Streamsy.frontierStream<FamilyFrontier>()(
+class FamilyFrontier extends Frontier.stream<FamilyFrontier>()(
   "RegistryAlarm/FamilyFrontier",
   "family-wake",
 ) {}

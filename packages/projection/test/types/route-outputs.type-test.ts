@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { DurableState, Streamsy } from "@streamsy/core";
+import { DurableState, Streamsy, Frontier } from "@streamsy/core";
 import { Projection, type Emits } from "@streamsy/projection";
 
 class Numbers extends Streamsy.json<Numbers>()("routes/Numbers", "numbers/:id", {
@@ -104,7 +104,7 @@ Projection.emit({
 
 class FrontierState extends Streamsy.state<FrontierState>()("routes/FrontierState", "wake/:id", {
   params: { id: Schema.String },
-  collections: Streamsy.frontierStreamCollections,
+  collections: Frontier.collections,
 }) {}
 
 export const frontierState = Projection.frontier({

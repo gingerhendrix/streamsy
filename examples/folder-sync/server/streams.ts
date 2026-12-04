@@ -1,4 +1,4 @@
-import { type DurableState, Streamsy } from "@streamsy/core";
+import { type DurableState, Streamsy, Frontier } from "@streamsy/core";
 import { Schema } from "effect";
 import { FileValue, FolderId, Identifier } from "./domain.ts";
 
@@ -19,7 +19,7 @@ export class Files extends Streamsy.state<Files>()("FolderSync/Files", "folders/
 }) {}
 
 /** One row for each folder `Files` stream: its id and tail. Projections write it; clients read. */
-export class FolderFrontier extends Streamsy.frontierStream<FolderFrontier>()(
+export class FolderFrontier extends Frontier.stream<FolderFrontier>()(
   "FolderSync/FolderFrontier",
   "wake",
 ) {}

@@ -769,7 +769,7 @@ test("a token that a written replica can never know fails the mutation and rever
       const entry = yield* engine.entry(all, params);
       yield* first(entry);
 
-      // Items declares no Streamsy.frontier collection, so only its own stream's offsets reach it.
+      // Items declares no Frontier.collection, so only its own stream's offsets reach it.
       const foreign = Sync.mutation({
         name: "foreign-token",
         error: Schema.Never,
@@ -780,9 +780,7 @@ test("a token that a written replica can never know fails the mutation and rever
       const failure = yield* Effect.flip(engine.mutate(foreign, {}));
       expect(failure).toBeInstanceOf(Sync.Failure);
       expect(failure.reason).toContain("events/a");
-      expect(failure.reason).toContain(
-        `State ${Items.key} declares no Streamsy.frontier collection`,
-      );
+      expect(failure.reason).toContain(`State ${Items.key} declares no Frontier.collection`);
       expect(yield* first(entry)).toMatchObject({ rows: [], pending: false });
       expect(yield* engine.status).toMatchObject({ pending: [], lastFailure: failure });
 

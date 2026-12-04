@@ -4,7 +4,7 @@
 // unsigned decimal string, which an application reads with pg_current_xact_id()::xid::text.
 import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest";
 import { Client } from "pg";
-import { MemoryStorage, StreamAddress, Streamsy } from "@streamsy/core";
+import { MemoryStorage, StreamAddress, Streamsy, Frontier } from "@streamsy/core";
 import { Streams, StreamsReader } from "@streamsy/core/protocol";
 import { Effect, Layer, ManagedRuntime, Option, Redacted, Schedule, Schema, Stream } from "effect";
 import { PostgresCdc } from "../../src/index.ts";
@@ -24,7 +24,7 @@ const integration = describe.skipIf(!url);
 const Item = Schema.Struct({ id: Schema.Int, name: Schema.String });
 
 class TxidDb extends Streamsy.state<TxidDb>()("PostgresCdcTest/TxidDb", "pg/txid", {
-  collections: { txid_items: { schema: Item, key: "id" }, frontier: Streamsy.frontier },
+  collections: { txid_items: { schema: Item, key: "id" }, frontier: Frontier.collection },
 }) {}
 
 const rawAddress = StreamAddress.json(TxidDb.address().id, { schema: Schema.Json });
@@ -130,8 +130,8 @@ integration("transaction ids and frontier rows from a real Postgres commit", () 
     // The frontier row has the default txid, and its offset is the commit end LSN:
     // after the snapshot's consistent point, and at or before the insert LSN read after COMMIT.
     expect(frontier?.headers.txid).toBe(`${frontier?.headers.offset}:2`);
-    const { offset } = Schema.decodeUnknownSync(Streamsy.Frontier)(frontier?.value);
-    const { offset: start } = Schema.decodeUnknownSync(Streamsy.Frontier)(snapshotFrontier?.value);
+    const { offset } = Schema.decodeUnknownSync(Frontier.Row)(frontier?.value);
+    const { offset: start } = Schema.decodeUnknownSync(Frontier.Row)(snapshotFrontier?.value);
     expect(offset).toMatch(/^[0-9a-f]{16}$/);
     expect(offset > start).toBe(true);
     expect(offset <= lsnHex(after)).toBe(true);

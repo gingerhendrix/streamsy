@@ -24,7 +24,7 @@ Add `@streamsy/views` as well if you want to run the `View.live` reader in the e
 Define a `Streamsy.state` class for your published tables, start the connector with `PostgresCdc.layer`, and consume the stream with `View.live`. Unless you override mappings via `tables`, each collection maps to `public.<collection>`.
 
 ```ts
-import { Streamsy } from "@streamsy/core";
+import { Streamsy, Frontier } from "@streamsy/core";
 import { PostgresCdc } from "@streamsy/postgres-cdc";
 import { View } from "@streamsy/views";
 import { Effect, type Redacted, Schema, Stream } from "effect";
@@ -43,7 +43,7 @@ export class AppDb extends Streamsy.state<AppDb>()("Example/AppDb", "pg/app", {
     projects: { schema: Project, key: "id" },
     tasks: { schema: Task, key: "id" },
     // Optional. Turns on frontier rows. A View reads only the collections it names.
-    frontier: Streamsy.frontier,
+    frontier: Frontier.collection,
   },
 }) {}
 
@@ -95,7 +95,7 @@ The connector turns Postgres snapshots and WAL commits into atomic Durable State
 - **Initial snapshot:** Copies every published table between `snapshot-start` and `snapshot-end` control messages.
 - **Transactional commits:** Appends every `upsert` and `delete` from a Postgres transaction in a single append, in commit order, so readers observe each transaction atomically.
 - **Truncates:** Appends a `reset` control message on `TRUNCATE`, then takes a fresh snapshot of the publication.
-- **Frontier rows (optional):** When your declaration includes a `Streamsy.frontier` collection, appends a frontier row at the end of every commit and snapshot.
+- **Frontier rows (optional):** When your declaration includes a `Frontier.collection` collection, appends a frontier row at the end of every commit and snapshot.
 
 ## Readers declare the collections they read
 
@@ -111,14 +111,14 @@ Keep these constraints in mind when designing around `@streamsy/postgres-cdc`:
 - **Single-column primary keys.** Every published table must have a single-column primary key.
 - **Confirming writes.** Live changes carry the Postgres `txid`, which you can match directly on the connector's output stream (not through a `View.circuit`, whose rows carry its unit key as `txid`). Frontier rows confirm a post-`COMMIT` LSN immediately on a quiet database, but wait for the next decoded commit if other WAL was written in between. See [Frontiers and write confirmation](/docs/postgres-cdc/frontiers-and-writes#confirm-a-write).
 - **Forwarding frontier rows.** Only a [projection](/docs/projections/frontier) or [`View.circuit`](/docs/views/routing-and-frontiers#publish-frontier-rows) with `frontier: true` forwards the connector's frontier rows to a derived stream (and its input declaration must include the frontier collection). `View.live` exposes snapshots and input offsets in memory without writing frontier rows.
-- **Reading Postgres CDC frontiers.** `Streamsy.followFrontier` cannot follow Postgres CDC frontiers because the slot name and LSN have no readable Streamsy stream behind them. Use `Streamsy.awaitFrontier` or read the frontier rows directly ([Frontier rows](/docs/postgres-cdc/frontiers-and-writes#frontier-rows), [Frontier streams](/docs/streams/frontier#limits)).
+- **Reading Postgres CDC frontiers.** `Frontier.follow` cannot follow Postgres CDC frontiers because the slot name and LSN have no readable Streamsy stream behind them. Use `Frontier.await` or read the frontier rows directly ([Frontier rows](/docs/postgres-cdc/frontiers-and-writes#frontier-rows), [Frontier streams](/docs/streams/frontier#limits)).
 - **Runtime support.** Tested on Bun and Postgres 17. A Cloudflare Durable Object host runs in CI in local workerd, and its deployed behaviour on Cloudflare is tested by hand. See [Run in a Durable Object](/docs/postgres-cdc/durable-object). Other JavaScript runtimes are currently untested.
 
 ## Next steps
 
 - [Set up Postgres](/docs/postgres-cdc/setup) — configure `wal_level=logical`, roles, publications, replica identity, and custom table mappings.
 - [Run and monitor](/docs/postgres-cdc/run) — wire `PostgresCdc.Slots`, start `PostgresCdc.layer` or `PostgresCdc.run`, and observe restarts and `TRUNCATE`.
-- [Frontiers and write confirmation](/docs/postgres-cdc/frontiers-and-writes) — confirm Postgres writes and forward `Streamsy.frontier` rows.
+- [Frontiers and write confirmation](/docs/postgres-cdc/frontiers-and-writes) — confirm Postgres writes and forward `Frontier.collection` rows.
 - [Row types and decoding](/docs/postgres-cdc/types) — inspect Postgres-to-JSON mappings and how changes and snapshots appear to readers.
 - [Errors and recovery](/docs/postgres-cdc/recovery) — understand retry policies and recovery runbooks for stopping errors.
 - [Run in a Durable Object](/docs/postgres-cdc/durable-object) — host the connector in a Cloudflare Durable Object with `CdcHost`.

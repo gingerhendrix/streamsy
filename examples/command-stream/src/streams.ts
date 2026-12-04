@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { Streamsy } from "@streamsy/core";
+import { Streamsy, Frontier } from "@streamsy/core";
 
 export const Request = Schema.Struct({ key: Schema.String, text: Schema.String });
 
@@ -9,12 +9,12 @@ export class Commands extends Streamsy.json<Commands>()("Command/Requests", "com
   schema: Request,
 }) {}
 
-export class CommandChanges extends Streamsy.frontierStream<CommandChanges>()(
+export class CommandChanges extends Frontier.stream<CommandChanges>()(
   "Command/Changes",
   "command-changes",
 ) {}
 
-export class CommandFrontier extends Streamsy.frontierStream<CommandFrontier>()(
+export class CommandFrontier extends Frontier.stream<CommandFrontier>()(
   "Command/CommandFrontier",
   "command-accepted",
 ) {}

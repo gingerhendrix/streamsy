@@ -1,5 +1,5 @@
 import { Effect, type Layer, Schema } from "effect";
-import { type StorageOwner, Streamsy } from "@streamsy/core";
+import { type StorageOwner, Streamsy, Frontier } from "@streamsy/core";
 import { type CheckpointStore, Projection, ProjectionWakeup } from "@streamsy/projection";
 
 class Source extends Streamsy.json<Source>()("TriggerTypes/Source", "trigger-types/:id", {
@@ -7,9 +7,9 @@ class Source extends Streamsy.json<Source>()("TriggerTypes/Source", "trigger-typ
   schema: Schema.String,
 }) {}
 
-class Trigger extends Streamsy.frontierStream<Trigger>()("TriggerTypes/Trigger", "trigger-wake") {}
+class Trigger extends Frontier.stream<Trigger>()("TriggerTypes/Trigger", "trigger-wake") {}
 
-class Other extends Streamsy.frontierStream<Other>()("TriggerTypes/Other", "trigger-other") {}
+class Other extends Frontier.stream<Other>()("TriggerTypes/Other", "trigger-other") {}
 
 const declaration = Projection.process({
   id: "trigger-types",

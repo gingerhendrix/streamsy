@@ -1,12 +1,12 @@
 import { Schema } from "effect";
-import { Streamsy } from "@streamsy/core";
+import { Streamsy, Frontier } from "@streamsy/core";
 
 export class Source extends Streamsy.json<Source>()("AcceptedWorker/Source", "source/:id", {
   params: { id: Schema.String },
   schema: Schema.Finite,
 }) {}
 
-export class Accepted extends Streamsy.frontierStream<Accepted>()(
+export class Accepted extends Frontier.stream<Accepted>()(
   "AcceptedWorker/Accepted",
   "accepted/:id",
   {

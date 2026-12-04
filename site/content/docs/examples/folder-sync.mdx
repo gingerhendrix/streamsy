@@ -48,11 +48,11 @@ Edit `docs/root/index.mdx` in the browser or either mirror to watch all clients 
 
 ### Streams
 
-| Stream           | Kind                      | Public URL                           | Collection / Key            | Role                                                             |
-| ---------------- | ------------------------- | ------------------------------------ | --------------------------- | ---------------------------------------------------------------- |
-| `Folders`        | `Streamsy.state`          | `/streams/folders`                   | `folder` / `folderId`       | Registry of folder IDs and titles                                |
-| `Files`          | `Streamsy.state`          | `/streams/folders/<folderKey>/files` | `file` / `path`             | Per-folder versioned file metadata and delete tombstones         |
-| `FolderFrontier` | `Streamsy.frontierStream` | `/streams/wake`                      | `stream` / source stream ID | Single frontier stream indexing the tail of every `Files` stream |
+| Stream           | Kind              | Public URL                           | Collection / Key            | Role                                                             |
+| ---------------- | ----------------- | ------------------------------------ | --------------------------- | ---------------------------------------------------------------- |
+| `Folders`        | `Streamsy.state`  | `/streams/folders`                   | `folder` / `folderId`       | Registry of folder IDs and titles                                |
+| `Files`          | `Streamsy.state`  | `/streams/folders/<folderKey>/files` | `file` / `path`             | Per-folder versioned file metadata and delete tombstones         |
+| `FolderFrontier` | `Frontier.stream` | `/streams/wake`                      | `stream` / source stream ID | Single frontier stream indexing the tail of every `Files` stream |
 
 Folder IDs can contain slashes (like `docs/root`), so `Files` encodes `:folderId` as hex UTF-8 (`FolderKey`) in stream URLs while API paths percent-encode the ID as one segment. All three stream routes are served read-only (`405` on direct writes).
 
@@ -96,7 +96,7 @@ export class Files extends Streamsy.state<Files>()("FolderSync/Files", "folders/
 }) {}
 
 /** One row for each folder `Files` stream: its id and tail. Projections write it; clients read. */
-export class FolderFrontier extends Streamsy.frontierStream<FolderFrontier>()(
+export class FolderFrontier extends Frontier.stream<FolderFrontier>()(
   "FolderSync/FolderFrontier",
   "wake",
 ) {}
@@ -225,4 +225,4 @@ The **agent filesystem** (`createAgentFileSystem` in `agent/index.ts`) builds on
 - [Yjs editor](/docs/examples/yjs-editor) — another Cloudflare Durable Object app using `Placement.byRoute`, `StreamsyObject.make`, and `ProjectionWakeup.attach`.
 - [Doom](/docs/examples/doom) — connects three Durable Object classes with `ObjectLink` and frontier projections.
 - [Issue tracker](/docs/examples/issue-tracker) — a smaller Durable State + TanStack DB browser app.
-- [Frontier streams guide](/docs/streams/frontier) — how `Streamsy.frontierStream`, `Projection.frontier`, and `followFrontier` work.
+- [Frontier streams guide](/docs/streams/frontier) — how `Frontier.stream`, `Projection.frontier`, and `Frontier.follow` work.

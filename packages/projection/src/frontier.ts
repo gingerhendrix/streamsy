@@ -1,13 +1,13 @@
 /**
  * The `frontier` option: one row builder, two destinations.
  *
- * Each unit publishes one `Streamsy.Frontier` row for each input that moved or
+ * Each unit publishes one `Frontier.Row` row for each input that moved or
  * closed, plus the frontier rows its State inputs carry. `frontier: true` appends
  * the rows to each fixed State output that declares a frontier collection.
  * `frontier: X` writes them to the frontier stream `X` as part of the unit.
  */
 import { Array, Option, Predicate, Record, Schema } from "effect";
-import { compare, Streamsy } from "@streamsy/core";
+import { compare, Streamsy, Frontier } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import type { InputMap, Slices } from "./batch.ts";
 import { Accumulated, Emitted } from "./write/model.ts";
@@ -25,7 +25,7 @@ import type { FrontierStream } from "./frontier-projection.ts";
 /** Private output name of a frontier stream. Stable across producer retries, so keep the old name. */
 export const acceptedKey = "@streamsy/accepted";
 
-/** A frontier stream: a `Streamsy.frontierStream` class, or `Projection.perGeneration` of one. */
+/** A frontier stream: a `Frontier.stream` class, or `Projection.perGeneration` of one. */
 export type FrontierOutput = FrontierStream | PerGeneration<FrontierStream, string>;
 
 export const FrontierOutputs = Symbol.for("@streamsy/projection/internal/FrontierOutputs");
@@ -47,7 +47,7 @@ export const RawCollections = Symbol.for("@streamsy/projection/internal/RawColle
 // oxlint-disable-next-line anti-slop/no-unknown-parameters -- Route metadata is checked structurally before it is used.
 export const isFrontierCollection = (collection: unknown) =>
   Predicate.hasProperty(collection, "schema") &&
-  collection.schema === Streamsy.Frontier &&
+  collection.schema === Frontier.Row &&
   Predicate.hasProperty(collection, "key") &&
   collection.key === "stream";
 
@@ -164,7 +164,7 @@ export const inputFrontier = (
   stream: string,
   range: Range,
   closedBefore: boolean,
-): Streamsy.Frontier | undefined => {
+): Frontier.Row | undefined => {
   if (range.gone === true) return undefined;
 
   const closed = range.closed === true;
@@ -179,7 +179,7 @@ export const inputFrontier = (
 /** An upsert of a frontier row, in any collection. The caller checks the collection name. */
 const FrontierUpsert = Schema.Struct({
   type: Schema.String,
-  value: Streamsy.Frontier,
+  value: Frontier.Row,
   headers: Schema.Struct({ operation: Schema.Literal("upsert") }),
 });
 
@@ -207,8 +207,8 @@ export const unitFrontiers = (
   unit: Pick<Unit, "ranges">,
   batch: Slices<InputMap>,
   closed: Readonly<Record<string, boolean>> = {},
-): ReadonlyArray<Streamsy.Frontier> => {
-  const rows = new Map<string, Streamsy.Frontier>();
+): ReadonlyArray<Frontier.Row> => {
+  const rows = new Map<string, Frontier.Row>();
 
   for (const [name, slice] of Record.toEntries(batch)) {
     const input = inputs[name];
@@ -255,7 +255,7 @@ export const unitFrontiers = (
 export const frontierResult = (
   result: Result,
   collections: ReadonlyMap<string, string>,
-  rows: ReadonlyArray<Streamsy.Frontier>,
+  rows: ReadonlyArray<Frontier.Row>,
 ): Result => {
   if (result === undefined || !("outputs" in result)) return result;
 
@@ -286,10 +286,10 @@ export const frontierResult = (
 /** `frontier: X`: one more output batch for the frontier stream, added to every handler kind. */
 export const frontierStreamResult = <R>(
   result: Result,
-  address: Streamsy.Address<Streamsy.FrontierEvent, R>,
-  rows: ReadonlyArray<Streamsy.Frontier>,
+  address: Streamsy.Address<Frontier.Event, R>,
+  rows: ReadonlyArray<Frontier.Row>,
 ) => {
-  const items: Streamsy.FrontierEvent[] = Array.map(rows, (value) => ({
+  const items: Frontier.Event[] = Array.map(rows, (value) => ({
     type: "stream" as const,
     key: value.stream,
     value,

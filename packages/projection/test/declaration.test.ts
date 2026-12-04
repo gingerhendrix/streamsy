@@ -1,5 +1,5 @@
 import { StateTable } from "@streamsy/projection";
-import { Streamsy } from "@streamsy/core";
+import { Streamsy, Frontier } from "@streamsy/core";
 import { expect, test } from "vitest";
 import { it as baseIt } from "@effect/vitest";
 import { Array, Effect, Layer, Option, Schema } from "effect";
@@ -24,8 +24,8 @@ class output extends Streamsy.json<output>()("declaration.test/output", "boards/
   schema: Schema.Finite,
 }) {}
 
-class Frontier extends Streamsy.state<Frontier>()("declaration.test/wake", "wake", {
-  collections: Streamsy.frontierStreamCollections,
+class Wake extends Streamsy.state<Wake>()("declaration.test/wake", "wake", {
+  collections: Frontier.collections,
 }) {}
 
 const common = (name: string, version: number | null | undefined) => ({
@@ -91,7 +91,7 @@ const constructors = [
         params: {},
         version,
         input: config,
-        output: Frontier,
+        output: Wake,
       };
 
       return Projection.frontier(legacy);
@@ -114,9 +114,9 @@ for (const [name, construct] of constructors) {
 test("StateTable.define rejects a legacy version in its options", () => {
   const options = { frontier: undefined, version: 3 };
   const allowed = { ...options, version: undefined };
-  const table = StateTable.define(Frontier, allowed);
+  const table = StateTable.define(Wake, allowed);
 
-  expect(() => StateTable.define(Frontier, options)).toThrow(
+  expect(() => StateTable.define(Wake, options)).toThrow(
     new RangeError(
       `Projection ${table.id}: version was removed. Raise generation above every generation the projection has used.`,
     ),
@@ -303,11 +303,11 @@ Projection.process({
 });
 
 test("StateTable.define rejects the removed accepted option", () => {
-  const options = { accepted: Frontier };
-  const table = StateTable.define(Frontier);
+  const options = { accepted: Wake };
+  const table = StateTable.define(Wake);
 
   // @ts-expect-error accepted was removed; use frontier.
-  expect(() => StateTable.define(Frontier, options)).toThrow(
+  expect(() => StateTable.define(Wake, options)).toThrow(
     new RangeError(`Projection ${table.id}: accepted was removed. Use frontier: in its place.`),
   );
 });

@@ -18,7 +18,7 @@
 // numeric workspace id: both classes address the same stream id, and the client engine reads
 // it through Workspaces unchanged. The bench therefore uses numeric workspace ids.
 import { Array, Context, Effect, Layer, Predicate, Schema, type Scope, Stream } from "effect";
-import { DurableState, Streamsy, StorageOwner } from "@streamsy/core";
+import { DurableState, Streamsy, Frontier, StorageOwner } from "@streamsy/core";
 import { decorateOwner, ownerParts } from "@streamsy/core/internal";
 import { CheckpointStore, Projection } from "@streamsy/projection";
 import { BunStorage } from "@streamsy/storage/bun";
@@ -47,7 +47,7 @@ export class Rows extends Streamsy.state<Rows>()("SyncBench/Rows", "bench-rows/:
     project: { schema: Project, key: "id" },
     issue: { schema: Issue, key: "id" },
     comment: { schema: Comment, key: "id" },
-    reflected: Streamsy.frontier,
+    reflected: Frontier.collection,
   },
 }) {}
 

@@ -1,6 +1,12 @@
 import { Protocol } from "@streamsy/core/protocol";
 import { Layer, Effect, Schema, Stream } from "effect";
-import { Streamsy, StreamAddress, MemoryStorage, type StorageOwner } from "@streamsy/core";
+import {
+  Streamsy,
+  Frontier,
+  StreamAddress,
+  MemoryStorage,
+  type StorageOwner,
+} from "@streamsy/core";
 import { type StreamsReader, type StreamsWriter } from "@streamsy/core/protocol";
 import {
   CheckpointStore,
@@ -27,9 +33,9 @@ class Result extends Streamsy.json<Result>()("ProjectionTypes/Result", "types/re
 
 const legacyParams = { id: Schema.String };
 
-class Frontier extends Streamsy.state<Frontier>()("ProjectionTypes/Frontier", "types/wake/:id", {
+class Wake extends Streamsy.state<Wake>()("ProjectionTypes/Frontier", "types/wake/:id", {
   params: legacyParams,
-  collections: Streamsy.frontierStreamCollections,
+  collections: Frontier.collections,
 }) {}
 
 const legacyBase = { id: "legacy", params: legacyParams, inputs: { input: Input } };
@@ -84,13 +90,13 @@ Projection.frontier({
   id: legacyBase.id,
   params: legacyBase.params,
   input: Input,
-  output: Frontier,
+  output: Wake,
   // @ts-expect-error version is no longer a projection option
   version: 3,
 });
 
 // @ts-expect-error version is not a StateTable option
-StateTable.define(Frontier, { version: 3 });
+StateTable.define(Wake, { version: 3 });
 
 const transactional = Projection.process({
   transaction: true,

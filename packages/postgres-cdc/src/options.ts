@@ -1,4 +1,4 @@
-import { type DurableState, type StreamAddress, Streamsy } from "@streamsy/core";
+import { type DurableState, type StreamAddress, Streamsy, Frontier } from "@streamsy/core";
 import { Array, type Effect, Predicate, Record, type Redacted, Schema } from "effect";
 
 export type Json = Schema.Json;
@@ -84,7 +84,7 @@ export interface Resolved {
   readonly slot: string;
   readonly output: StreamAddress.StateAddress<Collections, never, never>;
   readonly tables: Array.NonEmptyReadonlyArray<TableSpec>;
-  /** The collection declared with `Streamsy.frontier`, if any. */
+  /** The collection declared with `Frontier.collection`, if any. */
   readonly frontier: string | undefined;
   readonly source: string;
   readonly pageSize: number;
@@ -138,10 +138,10 @@ export const resolve = <Self, C extends Collections>(options: Options<Self, C>):
   const tables: TableSpec[] = [];
 
   for (const [collection, declared] of Record.toEntries(collections)) {
-    if (declared.schema === Streamsy.Frontier) {
+    if (declared.schema === Frontier.Row) {
       if (frontier !== undefined)
         throw new RangeError(
-          `Only one collection may use Streamsy.Frontier: ${frontier} and ${collection}`,
+          `Only one collection may use Frontier.Row: ${frontier} and ${collection}`,
         );
 
       if (declared.key !== "stream")

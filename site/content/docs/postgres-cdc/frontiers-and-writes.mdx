@@ -1,6 +1,6 @@
 ---
 title: Frontiers and write confirmation
-description: Confirm Postgres writes in downstream readers and publish or forward Streamsy.frontier rows from @streamsy/postgres-cdc.
+description: Confirm Postgres writes in downstream readers and publish or forward Frontier.collection rows from @streamsy/postgres-cdc.
 ---
 
 When an application writes to Postgres and reads back from Streamsy, you often need to know when a specific write has propagated through replication—either directly on the CDC stream or after passing through downstream projections and Views.
@@ -23,19 +23,19 @@ Keep two caveats in mind when confirming by `txid`:
 
 ### Why LSN tokens are not prompt
 
-You can also represent a Postgres position as a [`Streamsy.Token`](/docs/reference/core/streamsy#streamsytoken-and-streamsytoken) (`{ stream: <source>, offset: <16-hex-digit LSN> }`) and wait for a matching frontier row. However, `pg_current_wal_insert_lsn()` read after `COMMIT` can land slightly past your transaction's commit end LSN if any other WAL was written in between.
+You can also represent a Postgres position as a [`Frontier.Token`](/docs/reference/core/frontier#frontiertoken-and-frontiertoken) (`{ stream: <source>, offset: <16-hex-digit LSN> }`) and wait for a matching frontier row. However, `pg_current_wal_insert_lsn()` read after `COMMIT` can land slightly past your transaction's commit end LSN if any other WAL was written in between.
 
 On a quiet database, the two LSNs match and the commit's own frontier row confirms immediately. Under concurrent writes, the token only confirms once the next decoded commit appends a higher frontier row. Because the connector writes no frontier rows while Postgres is idle, `@streamsy/postgres-cdc` does not ship an LSN token helper.
 
 ## Frontier rows
 
-Declare a collection with `Streamsy.frontier` on your output `Streamsy.state` class to turn on [frontier rows](/docs/streams/durable-state#frontier-rows). Each frontier row has the shape [`Streamsy.Frontier`](/docs/reference/core/streamsy#streamsyfrontier-and-streamsyfrontier) (`{ stream, offset, closed? }`, keyed by `stream`) and records the highest Postgres LSN the stream reflects:
+Declare a collection with `Frontier.collection` on your output `Streamsy.state` class to turn on [frontier rows](/docs/streams/durable-state#frontier-rows). Each frontier row has the shape [`Frontier.Row`](/docs/reference/core/frontier#frontierrow-and-frontiercollection) (`{ stream, offset, closed? }`, keyed by `stream`) and records the highest Postgres LSN the stream reflects:
 
 - **`stream`** defaults to the `slot` name (override with the `source` option).
 - **`offset`** is a 16-digit lowercase hex Postgres LSN, either the commit's end LSN for live commits or the snapshot's consistent point for snapshots.
 - **`closed`** is omitted on Postgres CDC rows because a replication slot does not close as a Streamsy stream does.
 
-`Streamsy.followFrontier` cannot follow Postgres CDC frontiers because `stream` names a replication slot (or `source` override) rather than a readable Streamsy stream. To wait on a Postgres LSN, call `Streamsy.awaitFrontier`, or read the frontier rows directly from the State stream. See [Frontier streams](/docs/streams/frontier#limits).
+`Frontier.follow` cannot follow Postgres CDC frontiers because `stream` names a replication slot (or `source` override) rather than a readable Streamsy stream. To wait on a Postgres LSN, call `Frontier.await`, or read the frontier rows directly from the State stream. See [Frontier streams](/docs/streams/frontier#limits).
 
 ### When frontier rows are written
 

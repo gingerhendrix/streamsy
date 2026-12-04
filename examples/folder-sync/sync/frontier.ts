@@ -1,4 +1,4 @@
-import { Offset, Streamsy, type StreamId } from "@streamsy/core";
+import { Offset, Frontier, type StreamId } from "@streamsy/core";
 import { Array, Effect, Option, Schema } from "effect";
 import { Files } from "../server/streams.ts";
 import { RemoteFailure } from "./client.ts";
@@ -41,7 +41,7 @@ export const waker = <E, R>(context: SyncContext, folders: ReadyFolders<E, R>) =
 
   /** The wake actions of one page, using one read of the saved folder cursors. */
   const actionsOf = Effect.fn("Sync.frontierActions")(function* (
-    rows: ReadonlyArray<Streamsy.FrontierEvent>,
+    rows: ReadonlyArray<Frontier.Event>,
   ) {
     // A saved cursor that is not an offset is left out, so its folder starts from -1.
     const cursors = new Map(
@@ -50,23 +50,21 @@ export const waker = <E, R>(context: SyncContext, folders: ReadyFolders<E, R>) =
       ),
     );
 
-    return Streamsy.frontierActions(rows, { cursors, snapshot });
+    return Frontier.actions(rows, { cursors, snapshot });
   });
 
   /** Catch up each followed folder that a page moved past its saved cursor. */
-  const handle = Effect.fn("Sync.frontierItems")(function* (
-    items: ReadonlyArray<Streamsy.FrontierItem>,
-  ) {
+  const handle = Effect.fn("Sync.frontierItems")(function* (items: ReadonlyArray<Frontier.Item>) {
     // A reset drops every row. Each folder read reaches a tail at or past the rows after it.
-    if (Array.some(items, Streamsy.FrontierItem.$is("Reset"))) return yield* catchUpAll;
+    if (Array.some(items, Frontier.Item.$is("Reset"))) return yield* catchUpAll;
 
     for (const item of items) {
-      if (Streamsy.FrontierItem.$is("Dirty")(item)) {
+      if (Frontier.Item.$is("Dirty")(item)) {
         const folderId = Option.getOrUndefined(Files.parse(item.stream))?.folderId;
 
         // `catchUp` skips a folder that discovery did not start.
         if (folderId !== undefined) yield* folders.catchUp(folderId);
-      } else if (Streamsy.FrontierItem.$is("Removed")(item)) {
+      } else if (Frontier.Item.$is("Removed")(item)) {
         const folderId = Option.getOrUndefined(Files.parse(item.stream))?.folderId;
 
         // Folder delete is outside this demo. Keep the mirror and its cursor.

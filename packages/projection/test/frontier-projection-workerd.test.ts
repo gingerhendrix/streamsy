@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { Array, Duration, Effect, Layer, Option, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { DurableState, StreamId, Streamsy } from "@streamsy/core";
+import { DurableState, StreamId, Streamsy, Frontier } from "@streamsy/core";
 import { RemoteStreams } from "@streamsy/http";
 import { Miniflare } from "miniflare";
 import { Files, UserFrontier } from "./support/frontier-streams.ts";
@@ -154,7 +154,7 @@ test("a folder write reaches the user frontier stream through the object stub", 
   const followed = Effect.runPromise(
     Stream.unwrap(
       UserFrontier.useSync((wake) =>
-        Streamsy.followFrontier(wake.at({ user: "ann" }), {
+        Frontier.follow(wake.at({ user: "ann" }), {
           cursors: new Map([[StreamId.make(sourceId), first.offset]]),
         }),
       ),

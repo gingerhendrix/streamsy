@@ -12,7 +12,7 @@ One Durable Object can read or append to streams owned by another object through
 // ---cut---
 import type { DurableObjectNamespace } from "@cloudflare/workers-types";
 import { Layer, Schema } from "effect";
-import { Streamsy } from "@streamsy/core";
+import { Streamsy, Frontier } from "@streamsy/core";
 import { CheckpointStore, Projection, ProjectionWakeup } from "@streamsy/projection";
 import { Http } from "@streamsy/http";
 import { ObjectLink, Placement, rule, StreamsyObject } from "@streamsy/cloudflare";
@@ -27,7 +27,7 @@ export class Files extends Streamsy.json<Files>()(
   },
 ) {}
 
-export class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
+export class UserFrontier extends Frontier.stream<UserFrontier>()(
   "Docs/UserFrontier",
   "users/:user/frontier",
   { params: { user: Schema.String } },

@@ -1,24 +1,24 @@
 import { expect, it } from "@effect/vitest";
-import { Streamsy } from "@streamsy/core";
+import { Streamsy, Frontier } from "@streamsy/core";
 import { Array, Effect, Redacted, Schema } from "effect";
 import { matchTables } from "../src/admin.ts";
 import { resolve } from "../src/options.ts";
 import { options, Row, TestDb } from "./support/fixtures.ts";
 
 class WithFrontier extends Streamsy.state<WithFrontier>()("PostgresCdcTest/Frontier", "pg/f", {
-  collections: { projects: { schema: Row, key: "id" }, frontier: Streamsy.frontier },
+  collections: { projects: { schema: Row, key: "id" }, frontier: Frontier.collection },
 }) {}
 
 class TwoFrontiers extends Streamsy.state<TwoFrontiers>()("PostgresCdcTest/Two", "pg/two", {
   collections: {
     projects: { schema: Row, key: "id" },
-    first: Streamsy.frontier,
-    second: { ...Streamsy.frontier },
+    first: Frontier.collection,
+    second: { ...Frontier.collection },
   },
 }) {}
 
 class OnlyFrontier extends Streamsy.state<OnlyFrontier>()("PostgresCdcTest/Only", "pg/only", {
-  collections: { frontier: Streamsy.frontier },
+  collections: { frontier: Frontier.collection },
 }) {}
 
 const Labelled = Schema.Struct({ labelId: Schema.Int, name: Schema.String });

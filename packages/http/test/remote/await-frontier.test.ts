@@ -1,16 +1,16 @@
 import { expect, it } from "@effect/vitest";
 import { Effect, Fiber, Layer, Schema } from "effect";
 import { FetchHttpClient, HttpRouter } from "effect/http";
-import { DurableState, MemoryStorage, Offset, StreamId, Streamsy } from "@streamsy/core";
+import { DurableState, MemoryStorage, Offset, StreamId, Streamsy, Frontier } from "@streamsy/core";
 import { Http, RemoteStreams } from "../../src/index.ts";
 
-class Accepted extends Streamsy.frontierStream<Accepted>()("RemoteAwait/Accepted", "accepted/:id", {
+class Accepted extends Frontier.stream<Accepted>()("RemoteAwait/Accepted", "accepted/:id", {
   params: { id: Schema.String },
 }) {}
 
 const group = Streamsy.group(Accepted);
 
-it.live("awaitFrontier follows a frontier row over the remote layer", () =>
+it.live("Frontier.await follows a frontier row over the remote layer", () =>
   Effect.gen(function* () {
     const edge = yield* Effect.acquireRelease(
       Effect.sync(() =>
@@ -40,7 +40,7 @@ it.live("awaitFrontier follows a frontier row over the remote layer", () =>
       const offset = Offset.make("0000000000000001_0000000000000000");
       yield* accepted.at(params).create();
 
-      const waiting = yield* Streamsy.awaitFrontier((yield* Accepted).at(params), {
+      const waiting = yield* Frontier.await((yield* Accepted).at(params), {
         stream,
         offset,
       }).pipe(Effect.forkScoped);

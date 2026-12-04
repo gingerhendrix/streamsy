@@ -1,4 +1,4 @@
-import { Streamsy } from "@streamsy/core";
+import { Frontier } from "@streamsy/core";
 import { Schema, Struct } from "effect";
 import { Comment, Issue, Project } from "./state-schema.ts";
 
@@ -46,7 +46,7 @@ export type CommentInput = typeof CommentInput.Type;
  */
 export const Written = Schema.Struct({
   awaitOffset: Schema.String,
-  token: Schema.optionalKey(Streamsy.Token),
+  token: Schema.optionalKey(Frontier.Token),
   txid: Schema.String,
 });
 

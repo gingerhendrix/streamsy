@@ -2,7 +2,7 @@
 import { expect, it as baseIt } from "@effect/vitest";
 import { Effect, Layer, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
-import { MemoryStorage, Streamsy } from "@streamsy/core";
+import { MemoryStorage, Streamsy, Frontier } from "@streamsy/core";
 // The @streamsy/cloudflare root loads `cloudflare:workers`, which Bun cannot
 // load. The portable entry does not.
 import {
@@ -21,7 +21,7 @@ class Notes extends Streamsy.json<Notes>()("ObjectLinks/Notes", "notes/:user", {
   schema: Schema.String,
 }) {}
 
-class Inbox extends Streamsy.frontierStream<Inbox>()("ObjectLinks/Inbox", "inbox/:user", {
+class Inbox extends Frontier.stream<Inbox>()("ObjectLinks/Inbox", "inbox/:user", {
   params: { user: Schema.String },
 }) {}
 

@@ -39,11 +39,11 @@ The app uses three streams, one attached `Projection.process` worker, and one SQ
 
 ### Streams
 
-| Stream          | Kind                      | Address          | Role                                                                                 |
-| --------------- | ------------------------- | ---------------- | ------------------------------------------------------------------------------------ |
-| `Timers`        | `Streamsy.state`          | `timers`         | Durable State change feed of `{ id, dueAt, cron }` timer rows (upserts and deletes). |
-| `Fired`         | `Streamsy.json`           | `timer-fired`    | Append-only log of `{ id, dueAt, firedAt }` facts emitted whenever a timer fires.    |
-| `TimerFrontier` | `Streamsy.frontierStream` | `timer-accepted` | Receipt stream recording the latest `Timers` offset committed into `due_timers`.     |
+| Stream          | Kind              | Address          | Role                                                                                 |
+| --------------- | ----------------- | ---------------- | ------------------------------------------------------------------------------------ |
+| `Timers`        | `Streamsy.state`  | `timers`         | Durable State change feed of `{ id, dueAt, cron }` timer rows (upserts and deletes). |
+| `Fired`         | `Streamsy.json`   | `timer-fired`    | Append-only log of `{ id, dueAt, firedAt }` facts emitted whenever a timer fires.    |
+| `TimerFrontier` | `Frontier.stream` | `timer-accepted` | Receipt stream recording the latest `Timers` offset committed into `due_timers`.     |
 
 `Timers` is strictly the schedule change feed, while `due_timers` owns active deadlines. Firing a timer appends a fact to `Fired` and updates `due_timers` without rewriting `Timers`. Upserting a completed one-shot's key in `Timers` schedules it again.
 
@@ -64,7 +64,7 @@ A `Timer` row holds its `id`, its next epoch-millisecond deadline `dueAt`, and a
 
 ```ts title="src/streams.ts"
 import { Schema } from "effect";
-import { Streamsy } from "@streamsy/core";
+import { Streamsy, Frontier } from "@streamsy/core";
 
 export const Timer = Schema.Struct({
   id: Schema.String,
@@ -80,7 +80,7 @@ export class Fired extends Streamsy.json<Fired>()("Timers/Fired", "timer-fired",
   schema: Schema.Struct({ id: Schema.String, dueAt: Schema.Finite, firedAt: Schema.Finite }),
 }) {}
 
-export class TimerFrontier extends Streamsy.frontierStream<TimerFrontier>()(
+export class TimerFrontier extends Frontier.stream<TimerFrontier>()(
   "Timers/TimerFrontier",
   "timer-accepted",
 ) {}
@@ -176,7 +176,7 @@ const flow = Effect.gen(function* () {
     DurableState.changes(Timers, [DurableState.remove("timer", "cancelled")]),
   );
 
-  yield* Streamsy.awaitFrontier((yield* TimerFrontier).singleton, {
+  yield* Frontier.await((yield* TimerFrontier).singleton, {
     stream: Timers.address().id,
     offset: cancelled.offset,
   });

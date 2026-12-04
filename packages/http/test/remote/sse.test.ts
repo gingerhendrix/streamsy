@@ -2,7 +2,14 @@ import { expect, it } from "@effect/vitest";
 import { Array, Effect, Layer, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { FetchHttpClient, HttpRouter } from "effect/http";
-import { DurableState, MemoryStorage, StreamId, Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import {
+  DurableState,
+  MemoryStorage,
+  StreamId,
+  Streamsy,
+  Frontier,
+  ZERO_OFFSET,
+} from "@streamsy/core";
 import { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import { routes } from "../../src/adapter.ts";
 import { RemoteStreams } from "../../src/index.ts";
@@ -14,7 +21,7 @@ class Notes extends Streamsy.json<Notes>()("RemoteSse/Notes", "notes", {
 const note = { schema: Schema.Struct({ id: Schema.String }), key: "id" } as const;
 
 class StateWriter extends Streamsy.state<StateWriter>()("RemoteSse/Writer", "state", {
-  collections: { note, reflected: Streamsy.frontier },
+  collections: { note, reflected: Frontier.collection },
 }) {}
 
 class StateReader extends Streamsy.state<StateReader>()("RemoteSse/Reader", "state", {

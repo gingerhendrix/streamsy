@@ -35,7 +35,7 @@ describe("forwardedSection", () => {
     });
     expect(forwardedSection("reference/core/frontier", "#streamsyawaitwake")).toEqual({
       slug: "reference/core/frontier",
-      hash: "streamsyawaitfrontier",
+      hash: "frontierawait",
     });
   });
 

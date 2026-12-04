@@ -1,4 +1,4 @@
-import { Offset, Streamsy } from "@streamsy/core";
+import { Offset, Frontier } from "@streamsy/core";
 import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
@@ -183,7 +183,7 @@ const nudge = (
       left -= 1;
       const stream = Files.address({ folderId }).id;
 
-      const rows = yield* Schema.decodeEffect(Schema.Array(Streamsy.FrontierMessage))([
+      const rows = yield* Schema.decodeEffect(Schema.Array(Frontier.Message))([
         {
           type: "stream",
           key: stream,

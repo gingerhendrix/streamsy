@@ -1,4 +1,4 @@
-import { type HeadResult, Streamsy } from "@streamsy/core";
+import { type HeadResult, Frontier } from "@streamsy/core";
 import type { Streams } from "@streamsy/core/protocol";
 import type { Input } from "@streamsy/views";
 import { Array, type Effect, type Fiber, Option, Predicate, Record, type Stream } from "effect";
@@ -37,7 +37,7 @@ export class Replica {
     this.frontier = Option.getOrUndefined(
       Array.findFirst(
         Record.keys(state.collections),
-        (name) => state.collections[name]?.schema === Streamsy.Frontier,
+        (name) => state.collections[name]?.schema === Frontier.Row,
       ),
     );
   }

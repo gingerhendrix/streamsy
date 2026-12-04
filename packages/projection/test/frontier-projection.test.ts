@@ -13,7 +13,7 @@ import {
   Stream,
 } from "effect";
 import { TestClock } from "effect/testing";
-import { DurableState, StorageFault, Streamsy } from "@streamsy/core";
+import { DurableState, StorageFault, Streamsy, Frontier } from "@streamsy/core";
 import { Protocol, Streams, StreamsWriter } from "@streamsy/core/protocol";
 import { CheckpointStore, Projection, ProjectionFault } from "@streamsy/projection";
 import { layerSqlite } from "./support/sqlite.ts";
@@ -30,7 +30,7 @@ class UserFrontier extends Streamsy.state<UserFrontier>()(
   "users/:user/wake",
   {
     params: { user: Schema.String },
-    collections: Streamsy.frontierStreamCollections,
+    collections: Frontier.collections,
   },
 ) {}
 

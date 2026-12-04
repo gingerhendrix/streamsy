@@ -3,7 +3,7 @@ title: Command streams
 description: Append deduplicated commands to a stream, execute them in a transactional process projection, and wait for a frontier receipt.
 ---
 
-A command stream decouples callers from workers: callers append typed requests to a stream, an attached `Projection.process` performs each request in the background, and a [frontier stream](/docs/projections/frontier) publishes receipts so callers can wait for completion with `Streamsy.awaitFrontier`.
+A command stream decouples callers from workers: callers append typed requests to a stream, an attached `Projection.process` performs each request in the background, and a [frontier stream](/docs/projections/frontier) publishes receipts so callers can wait for completion with `Frontier.await`.
 
 Use this pattern when callers and workers run independently, retries are expected, and callers need confirmation that their request has been processed.
 
@@ -13,12 +13,12 @@ The pattern combines three pieces over a `Commands` stream and a `CommandFrontie
 
 1. **Deduplicate on submit:** A small `Projection.fold` tracks submitted caller keys, and `Projection.decide` appends a new request only if its key is absent. Repeated submissions append nothing and return the stream's offset so the caller still waits for completion.
 2. **Execute atomically:** A `Projection.process` with `transaction: true` and `frontier: CommandFrontier` writes the local SQL effect, checkpoint, and frontier receipt in one transaction.
-3. **Wait for the receipt:** After `Projection.decide`, the caller waits on `Streamsy.awaitFrontier` with a timeout.
+3. **Wait for the receipt:** After `Projection.decide`, the caller waits on `Frontier.await` with a timeout.
 
 ```ts
 import { Array, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { Streamsy } from "@streamsy/core";
+import { Streamsy, Frontier } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
 
 const Request = Schema.Struct({ key: Schema.String, text: Schema.String });
@@ -28,7 +28,7 @@ class Commands extends Streamsy.json<Commands>()("Cmd/Requests", "commands", {
   schema: Request,
 }) {}
 
-class CommandFrontier extends Streamsy.frontierStream<CommandFrontier>()(
+class CommandFrontier extends Frontier.stream<CommandFrontier>()(
   "Cmd/Frontier",
   "command-frontier",
 ) {}
@@ -69,7 +69,7 @@ export const submit = (request: Request) =>
         }),
     });
 
-    yield* Streamsy.awaitFrontier((yield* CommandFrontier).singleton, {
+    yield* Frontier.await((yield* CommandFrontier).singleton, {
       stream: Commands.address().id,
       offset: receipt.offset,
     }).pipe(Effect.timeout("5 seconds"));
@@ -92,9 +92,9 @@ When a worker needs to discover existing parameterized command streams on startu
 
 ## Wait for completion
 
-`Streamsy.awaitFrontier` waits until the frontier row reaches or exceeds `receipt.offset` under core `compare`, catching up with stream history first. Always wrap the call in `Effect.timeout`, because a stopped or failing worker publishes no receipt.
+`Frontier.await` waits until the frontier row reaches or exceeds `receipt.offset` under core `compare`, catching up with stream history first. Always wrap the call in `Effect.timeout`, because a stopped or failing worker publishes no receipt.
 
-By default, `awaitFrontier` scans the frontier stream from the beginning. On busy streams, pass a saved frontier cursor as `{ from: cursor }` in the third argument so callers inspect only newly arriving rows. When rebuilding the worker in a new generation, wrap `CommandFrontier` with `Projection.perGeneration` so old receipts never satisfy new waits.
+By default, `Frontier.await` scans the frontier stream from the beginning. On busy streams, pass a saved frontier cursor as `{ from: cursor }` in the third argument so callers inspect only newly arriving rows. When rebuilding the worker in a new generation, wrap `CommandFrontier` with `Projection.perGeneration` so old receipts never satisfy new waits.
 
 ## Next steps
 

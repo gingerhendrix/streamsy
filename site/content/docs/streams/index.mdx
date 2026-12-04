@@ -17,7 +17,7 @@ bun add @streamsy/core effect
 
 Five building blocks cover every stream workflow:
 
-- **Stream class:** A typed Effect service declared with one of the `Streamsy` factories (`json`, `bytes`, `state`, `frontierStream`, or `custom`). Each class owns a path template and an item codec. Read [Declare streams](/docs/streams/declare#factories) to choose the right factory.
+- **Stream class:** A typed Effect service declared with one of the `Streamsy` factories (`json`, `bytes`, `state`, or `custom`, or with `Frontier.stream`). Each class owns a path template and an item codec. Read [Declare streams](/docs/streams/declare#factories) to choose the right factory.
 - **Group:** A collection of stream classes built with `Streamsy.group(...)`. The group checks at startup that no two route templates overlap, and lets a single storage or remote Layer provide every stream service together.
 - **Stream handle:** The object that runs operations on one stream (`Streamsy.StreamHandle`). Yielding a singleton stream class returns a `Streamsy.StreamSingleton` whose `singleton` property is the handle. Yielding a parameterized stream class returns a `Streamsy.StreamFamily` whose `at(params)` method returns a handle for one concrete stream.
 - **Opaque offsets:** Every message has a branded string `Offset` that sorts in write order within its stream. Every read and write returns the current tail offset, which you pass back as `offset` to resume reading or as `expectedOffset` for optimistic concurrency.

@@ -1,6 +1,6 @@
 /* oxlint-disable typescript/no-explicit-any, typescript/no-unsafe-type-assertion, anti-slop/require-safety-comment-for-type-assertion, anti-slop/no-chained-type-assertions, effecttsgo/any-unknown-in-error-context -- The public signature checks the input, output and params; this module binds them through the erased kernel boundary, as the other constructors do. */
 import { Schema } from "effect";
-import { DurableState, StreamId, Streamsy } from "@streamsy/core";
+import { DurableState, StreamId, Frontier } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import { bindDeclaration } from "@streamsy/core/internal";
 import { CheckpointStore } from "./checkpoint-store.ts";
@@ -17,9 +17,9 @@ import {
 import { inputFrontier, rejectAccepted } from "./frontier.ts";
 import type { Range } from "./unit.ts";
 
-/** A Streamsy.frontierStream class. Use FrontierStream<{}> for a fixed-address trigger with no params. */
+/** A Frontier.stream class. Use FrontierStream<{}> for a fixed-address trigger with no params. */
 export type FrontierStream<P = any> = StreamDeclaration &
-  StreamRoute.StateRoute<P, Streamsy.FrontierStreamCollections> & {
+  StreamRoute.StateRoute<P, Frontier.Collections> & {
     readonly paramCodecs: StreamRoute.ParamCodecs;
   };
 
@@ -48,7 +48,7 @@ export type FrontierDeclaration<
   CheckpointStore
 >;
 
-type Change = DurableState.Change<Streamsy.FrontierStreamCollections>;
+type Change = DurableState.Change<Frontier.Collections>;
 
 /**
  * A frontier projection: one source stream gives one keyed row in one frontier stream.

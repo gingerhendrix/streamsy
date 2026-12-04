@@ -39,8 +39,8 @@ For guides, see [Browser sync](/docs/sync), [Effect UI](/docs/sync/effect-ui), a
 | `Sync.Tx`            | Type                         | Optimistic transaction overlay (`tx.at(State, params)`)                                        |
 | `Sync.CollectionTx`  | Type                         | Per-collection reads and writes inside `optimistic`                                            |
 | `Sync.Settled`       | Type                         | Result type (`void`) of a settled mutation                                                     |
-| `Sync.Token`         | Schema and type              | Re-export of [`Streamsy.Token`](/docs/reference/core/streamsy#streamsytoken-and-streamsytoken) |
-| `Sync.token`         | Function                     | Re-export of [`Streamsy.token`](/docs/reference/core/streamsy#streamsytoken-and-streamsytoken) |
+| `Sync.Token`         | Schema and type              | Re-export of [`Frontier.Token`](/docs/reference/core/frontier#frontiertoken-and-frontiertoken) |
+| `Sync.token`         | Function                     | Re-export of [`Frontier.token`](/docs/reference/core/frontier#frontiertoken-and-frontiertoken) |
 | `Sync.Txid`          | Schema (`TaggedStruct`)      | `txid` confirmation matching `headers.txid` on incoming State changes                          |
 | `Sync.Confirmation`  | Schema and type              | Union of `Sync.Token` and `Sync.Txid`                                                          |
 | `Sync.Status`        | Type                         | Engine connectivity, per-replica offsets, pending writes, and `lastFailure`                    |
@@ -169,18 +169,18 @@ same<CollectionTx<{ id: string }>, Sync.CollectionTx<{ id: string }>>(true);
 
 ```ts
 // ---cut-start---
-import { Streamsy } from "@streamsy/core";
+import { Frontier } from "@streamsy/core";
 import { Sync } from "@streamsy/sync";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 type Confirmation = Sync.Token | { readonly _tag: "Txid"; readonly txid: string };
 // ---cut-after---
-same<typeof Sync.Token, typeof Streamsy.Token>(true);
-same<typeof Sync.token, typeof Streamsy.token>(true);
+same<typeof Sync.Token, typeof Frontier.Token>(true);
+same<typeof Sync.token, typeof Frontier.token>(true);
 same<Confirmation, Sync.Confirmation>(true);
 ```
 
-`Sync.Token` and `Sync.token` re-export `Streamsy.Token` and `Streamsy.token` from `@streamsy/core`. `Sync.Txid` is `Schema.TaggedStruct("Txid", { txid: Schema.String })`. See [Confirm a write](/docs/sync/engine#confirm-a-write).
+`Sync.Token` and `Sync.token` re-export `Frontier.Token` and `Frontier.token` from `@streamsy/core`. `Sync.Txid` is `Schema.TaggedStruct("Txid", { txid: Schema.String })`. See [Confirm a write](/docs/sync/engine#confirm-a-write).
 
 ### `Sync.Status`, `Sync.Commit`, and `Sync.Failure`
 

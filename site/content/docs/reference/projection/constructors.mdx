@@ -94,7 +94,13 @@ Routed outputs appear in the handler's `outputs`. A bound projection's `streams`
 ```ts
 // ---cut-start---
 import { Schema, type Effect } from "effect";
-import { Streamsy, type DurableState, type StorageOwner, type StreamAddress } from "@streamsy/core";
+import {
+  Streamsy,
+  Frontier,
+  type DurableState,
+  type StorageOwner,
+  type StreamAddress,
+} from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import {
   Projection,
@@ -286,7 +292,7 @@ interface Executable<
   readonly inputs: I;
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
+  readonly accepted?: Streamsy.Address<Frontier.Event, OR>;
   readonly writePath: WritePath<Q>;
   readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
   readonly process: (
@@ -302,7 +308,7 @@ interface BoundState<A> {
   readonly initial: () => A;
 }
 type FrontierStream<P = any> = StreamDeclaration &
-  StreamRoute.StateRoute<P, Streamsy.FrontierStreamCollections> & {
+  StreamRoute.StateRoute<P, Frontier.Collections> & {
     readonly paramCodecs: StreamRoute.ParamCodecs;
   };
 type C0 = { readonly draftId: typeof Schema.String; readonly workspaceId: typeof Schema.String };
@@ -369,7 +375,13 @@ The process context includes `attempt`: `1` for a first binding run, increasing 
 ```ts
 // ---cut-start---
 import { Schema, type Effect } from "effect";
-import { Streamsy, type DurableState, type StorageOwner, type StreamAddress } from "@streamsy/core";
+import {
+  Streamsy,
+  Frontier,
+  type DurableState,
+  type StorageOwner,
+  type StreamAddress,
+} from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import {
   Projection,
@@ -569,7 +581,7 @@ interface Executable<
   readonly inputs: I;
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
+  readonly accepted?: Streamsy.Address<Frontier.Event, OR>;
   readonly writePath: WritePath<Q>;
   readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
   readonly process: (
@@ -585,7 +597,7 @@ interface BoundState<A> {
   readonly initial: () => A;
 }
 type FrontierStream<P = any> = StreamDeclaration &
-  StreamRoute.StateRoute<P, Streamsy.FrontierStreamCollections> & {
+  StreamRoute.StateRoute<P, Frontier.Collections> & {
     readonly paramCodecs: StreamRoute.ParamCodecs;
   };
 type C0 = { readonly draftId: typeof Schema.String; readonly workspaceId: typeof Schema.String };
@@ -785,7 +797,13 @@ Timers work on `Projection.process` with or without `transaction: true`. Other h
 ```ts
 // ---cut-start---
 import { Schema, type Effect } from "effect";
-import { Streamsy, type DurableState, type StorageOwner, type StreamAddress } from "@streamsy/core";
+import {
+  Streamsy,
+  Frontier,
+  type DurableState,
+  type StorageOwner,
+  type StreamAddress,
+} from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import {
   Projection,
@@ -961,7 +979,7 @@ interface Executable<
   readonly inputs: I;
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
+  readonly accepted?: Streamsy.Address<Frontier.Event, OR>;
   readonly writePath: WritePath<Q>;
   readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
   readonly process: (
@@ -977,7 +995,7 @@ interface BoundState<A> {
   readonly initial: () => A;
 }
 type FrontierStream<P = any> = StreamDeclaration &
-  StreamRoute.StateRoute<P, Streamsy.FrontierStreamCollections> & {
+  StreamRoute.StateRoute<P, Frontier.Collections> & {
     readonly paramCodecs: StreamRoute.ParamCodecs;
   };
 type C0 = { readonly draftId: typeof Schema.String; readonly workspaceId: typeof Schema.String };
@@ -1050,7 +1068,13 @@ The bound projection also has `streams`, which holds the address of each output 
 ```ts
 // ---cut-start---
 import { Schema, type Effect } from "effect";
-import { Streamsy, type DurableState, type StorageOwner, type StreamAddress } from "@streamsy/core";
+import {
+  Streamsy,
+  Frontier,
+  type DurableState,
+  type StorageOwner,
+  type StreamAddress,
+} from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import {
   Projection,
@@ -1241,7 +1265,7 @@ interface Executable<
   readonly inputs: I;
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
+  readonly accepted?: Streamsy.Address<Frontier.Event, OR>;
   readonly writePath: WritePath<Q>;
   readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
   readonly process: (
@@ -1257,7 +1281,7 @@ interface BoundState<A> {
   readonly initial: () => A;
 }
 type FrontierStream<P = any> = StreamDeclaration &
-  StreamRoute.StateRoute<P, Streamsy.FrontierStreamCollections> & {
+  StreamRoute.StateRoute<P, Frontier.Collections> & {
     readonly paramCodecs: StreamRoute.ParamCodecs;
   };
 type C0 = { readonly draftId: typeof Schema.String; readonly workspaceId: typeof Schema.String };
@@ -1326,7 +1350,13 @@ same<Flat<ReturnType<ShownTx>>, Flat<ReturnType<RealTx>>>(true);
 ```ts
 // ---cut-start---
 import { Schema, type Effect } from "effect";
-import { Streamsy, type DurableState, type StorageOwner, type StreamAddress } from "@streamsy/core";
+import {
+  Streamsy,
+  Frontier,
+  type DurableState,
+  type StorageOwner,
+  type StreamAddress,
+} from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import {
   Projection,
@@ -1516,7 +1546,7 @@ interface Executable<
   readonly inputs: I;
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
+  readonly accepted?: Streamsy.Address<Frontier.Event, OR>;
   readonly writePath: WritePath<Q>;
   readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
   readonly process: (
@@ -1532,7 +1562,7 @@ interface BoundState<A> {
   readonly initial: () => A;
 }
 type FrontierStream<P = any> = StreamDeclaration &
-  StreamRoute.StateRoute<P, Streamsy.FrontierStreamCollections> & {
+  StreamRoute.StateRoute<P, Frontier.Collections> & {
     readonly paramCodecs: StreamRoute.ParamCodecs;
   };
 type C0 = { readonly draftId: typeof Schema.String; readonly workspaceId: typeof Schema.String };
@@ -1621,7 +1651,7 @@ The rules of [`Projection.mapAccum`](#projectionmapaccum) apply. A unit can hold
 ```ts
 // ---cut-start---
 import { Schema, type Effect } from "effect";
-import { Streamsy, type StreamAddress } from "@streamsy/core";
+import { Streamsy, Frontier, type StreamAddress } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import {
   Projection,
@@ -1764,7 +1794,7 @@ interface Executable<
   readonly inputs: I;
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
+  readonly accepted?: Streamsy.Address<Frontier.Event, OR>;
   readonly writePath: WritePath<Q>;
   readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
   readonly process: (
@@ -1780,7 +1810,7 @@ interface BoundState<A> {
   readonly initial: () => A;
 }
 type FrontierStream<P = any> = StreamDeclaration &
-  StreamRoute.StateRoute<P, Streamsy.FrontierStreamCollections> & {
+  StreamRoute.StateRoute<P, Frontier.Collections> & {
     readonly paramCodecs: StreamRoute.ParamCodecs;
   };
 interface FrontierDefinition<C extends StreamRoute.ParamCodecs, I extends Input, O> {
@@ -1804,7 +1834,7 @@ type FrontierDeclaration<
   CheckpointStore
 >;
 type C0 = { readonly draftId: typeof Schema.String; readonly workspaceId: typeof Schema.String };
-class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
+class UserFrontier extends Frontier.stream<UserFrontier>()(
   "Check/UserFrontier",
   "users/:workspaceId/frontier",
   {
@@ -1824,7 +1854,7 @@ same<Flat<Parameters<Shown>[0]>, Flat<Parameters<Real>[0]>>(true);
 same<Flat<ReturnType<Shown>>, Flat<ReturnType<Real>>>(true);
 ```
 
-`frontier` declares a frontier projection, which writes one row to a frontier stream for each unit of a source stream. It is shorthand for the [`frontier` option](/docs/projections/frontier#projectionfrontier) on a projection with no handler, except that it deletes the row of a removed source and does not forward the frontier rows of a State source. `input` is the source, and `output` is a stream class from [`Streamsy.frontierStream`](/docs/reference/core/frontier#streamsyfrontierstream). Both must declare a subset of `params`.
+`frontier` declares a frontier projection, which writes one row to a frontier stream for each unit of a source stream. It is shorthand for the [`frontier` option](/docs/projections/frontier#projectionfrontier) on a projection with no handler, except that it deletes the row of a removed source and does not forward the frontier rows of a State source. `input` is the source, and `output` is a stream class from [`Frontier.stream`](/docs/reference/core/frontier#frontierstream). Both must declare a subset of `params`.
 
 - Each unit appends one upsert `{ stream, offset, closed? }` with pinned producer positions. Several source writes in one unit give one row, and the server answers a retry of the append with `Duplicate`.
 - `offset` is the `nextOffset` of the source slice. `closed` is `true` when the source is closed.
@@ -1835,12 +1865,12 @@ same<Flat<ReturnType<Shown>>, Flat<ReturnType<Real>>>(true);
 ```ts
 // @filename: streams.ts
 import { Schema } from "effect";
-import { Streamsy } from "@streamsy/core";
+import { Streamsy, Frontier } from "@streamsy/core";
 export class Files extends Streamsy.json<Files>()("Docs/Files", "users/:user/files", {
   params: { user: Schema.String },
   schema: Schema.String,
 }) {}
-export class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
+export class UserFrontier extends Frontier.stream<UserFrontier>()(
   "Docs/UserFrontier",
   "users/:user/frontier",
   {
@@ -1868,7 +1898,13 @@ The constructor signatures use these types. Apart from `FrontierStream`, `Output
 ```ts
 // ---cut-start---
 import { Schema, type Effect } from "effect";
-import { Streamsy, type DurableState, type StorageOwner, type StreamAddress } from "@streamsy/core";
+import {
+  Streamsy,
+  Frontier,
+  type DurableState,
+  type StorageOwner,
+  type StreamAddress,
+} from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import {
   Projection,
@@ -2143,7 +2179,7 @@ interface Executable<
   readonly inputs: I;
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
+  readonly accepted?: Streamsy.Address<Frontier.Event, OR>;
   readonly writePath: WritePath<Q>;
   readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;
   readonly process: (
@@ -2161,7 +2197,7 @@ interface BoundState<A> {
 
 // The definition and result of `Projection.frontier`.
 type FrontierStream<P = any> = StreamDeclaration &
-  StreamRoute.StateRoute<P, Streamsy.FrontierStreamCollections> & {
+  StreamRoute.StateRoute<P, Frontier.Collections> & {
     readonly paramCodecs: StreamRoute.ParamCodecs;
   };
 interface FrontierDefinition<C extends StreamRoute.ParamCodecs, I extends Input, O> {
@@ -2189,7 +2225,7 @@ type C0 = { readonly draftId: typeof Schema.String; readonly workspaceId: typeof
 type I0 = { readonly drafts: typeof Drafts; readonly notes: ReturnType<(typeof Notes)["address"]> };
 type O0 = { readonly workspace: typeof Workspace; readonly copies: typeof Notes };
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
-class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
+class UserFrontier extends Frontier.stream<UserFrontier>()(
   "Check/UserFrontier",
   "users/:workspaceId/frontier",
   {
@@ -2264,4 +2300,4 @@ same<
 | `Executable`, `BoundState`                                    | The bound projection shape (exported with defaults as `Projection.Bound`), and its state with `initial` bound to the params |
 | `FrontierStream`, `FrontierDefinition`, `FrontierDeclaration` | The output, definition, and result of `Projection.frontier`                                                                 |
 
-`FrontierStream<P>` is the exported type for a `Streamsy.frontierStream` class. Its type parameter is the decoded params. Omitting it accepts any frontier stream class. `FrontierStream<{}>` is the fixed-address variant used by `AttachOptions.triggers`.
+`FrontierStream<P>` is the exported type for a `Frontier.stream` class. Its type parameter is the decoded params. Omitting it accepts any frontier stream class. `FrontierStream<{}>` is the fixed-address variant used by `AttachOptions.triggers`.

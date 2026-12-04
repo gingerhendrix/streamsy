@@ -1,6 +1,6 @@
 ---
 title: Routing and frontiers
-description: Fan circuit output rows out to multiple streams with View.routed, and publish Streamsy.frontier progress rows for write confirmation.
+description: Fan circuit output rows out to multiple streams with View.routed, and publish Frontier.collection progress rows for write confirmation.
 ---
 
 By default, a `View.circuit` writes every derived row for a binding into one fixed output stream per declared output. Two circuit features extend that behavior: **routed outputs** fan rows out across multiple streams based on row values, and **frontier rows** publish source stream progress alongside derived rows so downstream readers can confirm writes.
@@ -72,8 +72,8 @@ Downstream readers—such as browser clients waiting for their own writes to app
 
 `View.circuit` supports two `frontier` modes:
 
-- **Inline on a fixed output (`frontier: true`):** Add a `Streamsy.frontier` collection to a fixed output State class, leave that collection out of `views`, and set `frontier: true`. Frontier rows are appended to the output stream right after the unit's derived rows in the same append and transaction.
-- **Separate frontier stream (`frontier: FrontierStream`):** Pass a [`Streamsy.frontierStream`](/docs/streams/frontier) class (or `Projection.perGeneration` of it) in place of `true` to write frontier rows to a dedicated frontier stream as part of the unit—useful when callers wait on completion with `Streamsy.awaitFrontier` or when the circuit uses routed outputs. See [Publish a frontier](/docs/projections/frontier).
+- **Inline on a fixed output (`frontier: true`):** Add a `Frontier.collection` collection to a fixed output State class, leave that collection out of `views`, and set `frontier: true`. Frontier rows are appended to the output stream right after the unit's derived rows in the same append and transaction.
+- **Separate frontier stream (`frontier: FrontierStream`):** Pass a [`Frontier.stream`](/docs/streams/frontier) class (or `Projection.perGeneration` of it) in place of `true` to write frontier rows to a dedicated frontier stream as part of the unit—useful when callers wait on completion with `Frontier.await` or when the circuit uses routed outputs. See [Publish a frontier](/docs/projections/frontier).
 
 Here is the inline `frontier: true` form:
 
@@ -83,7 +83,7 @@ export * from "./views-shop-streams.ts";
 // @filename: index.ts
 // ---cut---
 import { Schema } from "effect";
-import { Streamsy } from "@streamsy/core";
+import { Streamsy, Frontier } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
 import { View } from "@streamsy/views";
 import { Orders } from "./streams.ts";
@@ -101,7 +101,7 @@ class ShopSummary extends Streamsy.state<ShopSummary>()(
     params: { shopId: Schema.String, generation: Schema.FiniteFromString },
     collections: {
       customerTotals: { schema: CustomerTotal, key: "customerId" },
-      progress: Streamsy.frontier,
+      progress: Frontier.collection,
     },
   },
 ) {}
@@ -123,15 +123,15 @@ export const summaryCircuit = View.circuit({
 
 - **Appended with the unit:** Each unit records every advanced input's highest reflected offset in the same transaction. Under `frontier: true`, rows land in the same append right after the unit's derived rows—even when a unit advances an input without changing any view row.
 - **Closed and removed inputs:** An input that closes gets a frontier row with `closed: true` (even if its offset did not move). Under `frontier: true`, a closed input's row is upserted again with the same value on later units, so readers see no change. A removed or expired input gets no frontier row.
-- **Confirm by token, not `txid`:** Derived rows carry the circuit's `unit.idempotencyKey` as `headers.txid`, not the `txid` of the upstream write that produced the input. Use confirmation tokens (`Streamsy.token` / `Sync.token`) or `Streamsy.awaitFrontier` instead of `txid` matching when confirming writes through a Views circuit.
-- **Automatic forwarding:** When an input State class declares a `Streamsy.frontier` collection (for example from [Postgres CDC](/docs/postgres-cdc/frontiers-and-writes) or an upstream projection), the circuit forwards those upstream frontier positions automatically and keeps frontier rows out of the relational view engine.
-- **Constraints for `frontier: true`:** Requires at least one fixed output with a `Streamsy.frontier` collection, allows at most one frontier collection per output, and cannot be combined with routed outputs (pass a separate frontier stream class instead).
+- **Confirm by token, not `txid`:** Derived rows carry the circuit's `unit.idempotencyKey` as `headers.txid`, not the `txid` of the upstream write that produced the input. Use confirmation tokens (`Frontier.token` / `Sync.token`) or `Frontier.await` instead of `txid` matching when confirming writes through a Views circuit.
+- **Automatic forwarding:** When an input State class declares a `Frontier.collection` collection (for example from [Postgres CDC](/docs/postgres-cdc/frontiers-and-writes) or an upstream projection), the circuit forwards those upstream frontier positions automatically and keeps frontier rows out of the relational view engine.
+- **Constraints for `frontier: true`:** Requires at least one fixed output with a `Frontier.collection` collection, allows at most one frontier collection per output, and cannot be combined with routed outputs (pass a separate frontier stream class instead).
 
 See [Publish a frontier](/docs/projections/frontier) for full projection frontier rules, [Frontier rows](/docs/streams/durable-state#frontier-rows) for the wire format, and [Browser sync](/docs/sync) for how browser clients wait on frontier tokens.
 
 ## Next steps
 
 - [Declare and run a circuit](/docs/views/declare-and-run) — State classes, `View.circuit`, and running/attaching
-- [Publish a frontier](/docs/projections/frontier) — `frontier: true`, separate frontier streams, and `Streamsy.awaitFrontier`
+- [Publish a frontier](/docs/projections/frontier) — `frontier: true`, separate frontier streams, and `Frontier.await`
 - [Lifecycle and rebuilds](/docs/views/lifecycle) — rebuilding fixed and routed outputs with generations
 - [Frontiers and write confirmation (Postgres CDC)](/docs/postgres-cdc/frontiers-and-writes) — end-to-end frontier forwarding from Postgres

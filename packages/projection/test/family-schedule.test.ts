@@ -6,6 +6,7 @@ import {
   Offset,
   StorageFault,
   Streamsy,
+  Frontier,
   type StreamId,
   ZERO_OFFSET,
 } from "@streamsy/core";
@@ -32,13 +33,13 @@ class Source extends Streamsy.json<Source>()("Family/Source", "family/:id", {
   schema: Schema.String,
 }) {}
 
-class Frontier extends Streamsy.frontierStream<Frontier>()("Family/Frontier", "family-wake") {}
+class Wake extends Frontier.stream<Wake>()("Family/Frontier", "family-wake") {}
 
 const local = memoryHost();
 
 const host = Projection.Registry.layer.pipe(
   Layer.provideMerge(
-    Protocol.bind(local, Streamsy.group(Source, Frontier)).pipe(Layer.provideMerge(local)),
+    Protocol.bind(local, Streamsy.group(Source, Wake)).pipe(Layer.provideMerge(local)),
   ),
 );
 
@@ -71,12 +72,12 @@ const populate = (count: number) =>
 
 const populateWake = (count: number) =>
   Effect.gen(function* () {
-    const wake = (yield* Frontier).singleton;
+    const wake = (yield* Wake).singleton;
     yield* wake.create();
 
     return yield* wake.append(
       DurableState.changes(
-        Frontier.address({}),
+        Wake.address({}),
         Array.makeBy(count, (id) =>
           DurableState.upsert("stream", {
             stream: Source.address({ id }).id,
@@ -139,16 +140,16 @@ const it = {
         const initial = declaration("five-hundred", seen);
         const scope = yield* Scope.fork(yield* Scope.Scope);
         yield* Layer.build(
-          Projection.attach(initial, { durable, triggers: [Frontier], batch: 500 }),
+          Projection.attach(initial, { durable, triggers: [Wake], batch: 500 }),
         ).pipe(Scope.provide(scope));
         expect((yield* settled(500))[0]?.marks.sleeping).toBe(500);
         expect(seen).toHaveLength(500); // First attach reads from zero without rescan.
         yield* Scope.close(scope, Exit.void);
         seen.length = 0;
         const fixed = declaration(initial.id, seen, 2);
-        yield* Layer.build(Projection.attach(fixed, { durable, triggers: [Frontier], batch: 500 }));
+        yield* Layer.build(Projection.attach(fixed, { durable, triggers: [Wake], batch: 500 }));
         const registry = yield* Projection.Registry;
-        yield* registry.rescan(fixed, Frontier);
+        yield* registry.rescan(fixed, Wake);
         expect((yield* settled(500))[0]?.marks.sleeping).toBe(500);
         expect(
           yield* eventually(
@@ -184,7 +185,7 @@ const it = {
       yield* Layer.build(
         Projection.attach(projection, {
           durable: true,
-          triggers: [Frontier],
+          triggers: [Wake],
           batch: 500,
         }),
       ).pipe(Scope.provide(scope));
@@ -194,13 +195,11 @@ const it = {
       yield* (yield* Source).at({ id: 0 }).append(["hold this pass"]);
       yield* Deferred.await(entered);
       const registry = yield* Projection.Registry;
-      yield* registry.rescan(projection.id, Frontier.address({}).id);
+      yield* registry.rescan(projection.id, Wake.address({}).id);
       yield* Scope.close(scope, Exit.void);
       seen.length = 0;
       const fixed = declaration(projection.id, seen, 2);
-      yield* Layer.build(
-        Projection.attach(fixed, { durable: true, triggers: [Frontier], batch: 500 }),
-      );
+      yield* Layer.build(Projection.attach(fixed, { durable: true, triggers: [Wake], batch: 500 }));
       expect((yield* settled(500))[0]?.marks.sleeping).toBe(500);
       expect(
         yield* eventually(
@@ -239,11 +238,11 @@ const it = {
         ).toBe(1);
         yield* runner.run;
         expect(seen).toEqual([1]);
-        const unknown = yield* Effect.exit(registry.rescan(projection, Frontier));
+        const unknown = yield* Effect.exit(registry.rescan(projection, Wake));
         expect(Exit.isFailure(unknown) && String(unknown.cause)).toContain(
-          `Projection ${projection.id} has no trigger ${Frontier.address({}).id}`,
+          `Projection ${projection.id} has no trigger ${Wake.address({}).id}`,
         );
-        expect(yield* Effect.flip(registry.rescan("missing", Frontier))).toEqual(
+        expect(yield* Effect.flip(registry.rescan("missing", Wake))).toEqual(
           new NotAttached({ projection: "missing" }),
         );
       }),
@@ -263,7 +262,7 @@ const it = {
         const triggers = yield* triggersOf(
           "concurrent-rescan",
           1,
-          [Frontier],
+          [Wake],
           (id) => Option.some([id, id] as const),
           marks,
         ).pipe(
@@ -287,7 +286,7 @@ const it = {
 
         const pass = yield* triggers.read.pipe(Effect.forkChild);
         yield* Deferred.await(entered);
-        const rescan = yield* triggers.rescan(Frontier.address({}).id).pipe(Effect.forkChild);
+        const rescan = yield* triggers.rescan(Wake.address({}).id).pipe(Effect.forkChild);
         yield* Effect.yieldNow;
         expect(rescan.pollUnsafe()).toBeUndefined();
         yield* Deferred.succeed(release, undefined);
@@ -305,7 +304,7 @@ const it = {
         const restarted = yield* triggersOf(
           "concurrent-rescan",
           1,
-          [Frontier],
+          [Wake],
           (id) => Option.some([id, id] as const),
           marks,
         ).pipe(
@@ -323,7 +322,7 @@ const it = {
         );
 
         expect(yield* restarted.next).toBe(false);
-        const tail = yield* storage.record(Frontier.address({}).id);
+        const tail = yield* storage.record(Wake.address({}).id);
         expect(Option.isSome(tail) && saved).toBe(
           Option.isSome(tail) ? tail.value.currentOffset : undefined,
         );
@@ -394,13 +393,13 @@ const it = {
       const storage = yield* currentStorage;
       let broken = true;
 
-      const runner = yield* ProjectionWakeup.attach(projection, { triggers: [Frontier] }).pipe(
+      const runner = yield* ProjectionWakeup.attach(projection, { triggers: [Wake] }).pipe(
         withStorage({
           ...storage,
           messages: (id, options) =>
             storage.messages(id, options).pipe(
               Effect.map((messages) =>
-                broken && id === Frontier.address({}).id
+                broken && id === Wake.address({}).id
                   ? Array.map(messages, (message) => ({
                       offset: message.offset,
                       timestamp: message.timestamp,
@@ -415,12 +414,12 @@ const it = {
       const registry = yield* Projection.Registry;
       yield* runner.run;
       expect(Option.isSome((yield* registry.status)[0]!.triggers[0]!.failure)).toBe(true);
-      yield* registry.rescan(projection, Frontier);
+      yield* registry.rescan(projection, Wake);
       expect((yield* registry.status)[0]!.triggers[0]!.failure).toEqual(Option.none());
       yield* runner.run;
       expect(Option.isSome((yield* registry.status)[0]!.triggers[0]!.failure)).toBe(true);
       broken = false;
-      yield* registry.rescan(projection.id, Frontier.address({}).id);
+      yield* registry.rescan(projection.id, Wake.address({}).id);
       yield* runner.run;
       expect(seen).toEqual([0]);
       expect((yield* registry.status)[0]!.triggers[0]!.failure).toEqual(Option.none());
@@ -443,7 +442,7 @@ const it = {
       const triggers = yield* triggersOf(
         "rollback-rescan",
         1,
-        [Frontier],
+        [Wake],
         (id) => Option.some([id, id] as const),
         marks,
       ).pipe(
@@ -484,13 +483,11 @@ const it = {
       expect(yield* triggers.next).toBe(false);
       expect(reads).toBe(1);
       fail = true;
-      expect((yield* Effect.flip(triggers.rescan(Frontier.address({}).id))).message).toBe(
-        "rollback",
-      );
+      expect((yield* Effect.flip(triggers.rescan(Wake.address({}).id))).message).toBe("rollback");
       fail = false;
       expect(yield* triggers.next).toBe(false);
       expect(reads).toBe(2);
-      yield* triggers.rescan(Frontier.address({}).id);
+      yield* triggers.rescan(Wake.address({}).id);
       expect(yield* triggers.next).toBe(true);
     }),
   );
@@ -498,13 +495,13 @@ const it = {
     Effect.gen(function* () {
       yield* populateWake(1);
       const marks = yield* currentMarks;
-      const initial = yield* triggersOf("deadline-rescan", 1, [Frontier], match, marks);
+      const initial = yield* triggersOf("deadline-rescan", 1, [Wake], match, marks);
       yield* initial.read;
       const records = yield* currentRecords;
       const entered = yield* Deferred.make<void>();
       const release = yield* Deferred.make<void>();
 
-      const triggers = yield* triggersOf("deadline-rescan", 1, [Frontier], match, marks).pipe(
+      const triggers = yield* triggersOf("deadline-rescan", 1, [Wake], match, marks).pipe(
         withRecords({
           ...records,
           read: (key) =>
@@ -522,7 +519,7 @@ const it = {
 
       const check = yield* triggers.next.pipe(Effect.forkChild);
       yield* Deferred.await(entered);
-      const reset = yield* triggers.rescan(Frontier.address({}).id).pipe(Effect.forkChild);
+      const reset = yield* triggers.rescan(Wake.address({}).id).pipe(Effect.forkChild);
       yield* Effect.yieldNow;
       expect(reset.pollUnsafe()).toBeUndefined();
       yield* Deferred.succeed(release, undefined);

@@ -1,4 +1,4 @@
-import { Offset, Streamsy } from "@streamsy/core";
+import { Offset, Frontier } from "@streamsy/core";
 import { Context, Effect, Layer, Option, Schema, Stream } from "effect";
 import { HttpBody, HttpClient, HttpClientRequest } from "effect/http";
 import { Head, Version, VersionFromString } from "../server/domain.ts";
@@ -92,7 +92,7 @@ const makeRemote = (server: string, token?: string) =>
 
     /** One page of the frontier stream: one row for each folder stream that moved. */
     const wake = (offset: string, live: boolean) =>
-      pageAt(WAKE_STREAM_URL, Streamsy.FrontierMessage, offset, live);
+      pageAt(WAKE_STREAM_URL, Frontier.Message, offset, live);
 
     const tail = Effect.fn("SyncRemote.tail")(function* (folderId: string) {
       const response = yield* request(

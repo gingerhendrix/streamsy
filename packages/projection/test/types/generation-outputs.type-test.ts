@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect";
-import { Streamsy } from "@streamsy/core";
+import { Frontier } from "@streamsy/core";
 import { Projection, type Emits } from "@streamsy/projection";
 import {
   Accepted,
@@ -115,26 +115,22 @@ Projection.frontier({
   output: accepted,
 });
 
-class Frontier extends Streamsy.frontierStream<Frontier>()(
-  "G1Types/Frontier",
-  "g1/wake/:workspace",
-  {
-    params: declaration.params,
-  },
-) {}
+class Wake extends Frontier.stream<Wake>()("G1Types/Frontier", "g1/wake/:workspace", {
+  params: declaration.params,
+}) {}
 
 export const wake = Projection.frontier({
   id: "generation-wake",
   params: declaration.params,
   input: Facts,
-  output: Frontier,
+  output: Wake,
 });
 
 Projection.frontier({
   id: "generation-wake-accepted",
   params: declaration.params,
   input: Facts,
-  output: Frontier,
+  output: Wake,
   // @ts-expect-error Projection.frontier has no second frontier stream
   accepted,
 });

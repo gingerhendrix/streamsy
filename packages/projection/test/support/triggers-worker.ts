@@ -6,7 +6,14 @@ import type {
 } from "@cloudflare/workers-types";
 import { Effect, Layer, Option, Schema } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
-import { DurableState, Offset, StorageFault, Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import {
+  DurableState,
+  Offset,
+  StorageFault,
+  Streamsy,
+  Frontier,
+  ZERO_OFFSET,
+} from "@streamsy/core";
 import { CheckpointStore, Projection, ProjectionWakeup } from "@streamsy/projection";
 import { StreamsyObject } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
@@ -18,7 +25,7 @@ class Files extends Streamsy.json<Files>()("TriggersWorker/Files", "files/:folde
   schema: Schema.String,
 }) {}
 
-class Frontier extends Streamsy.frontierStream<Frontier>()("TriggersWorker/Frontier", "wake") {}
+class Wake extends Frontier.stream<Wake>()("TriggersWorker/Frontier", "wake") {}
 
 const indexed = (id: string) =>
   Projection.process({
@@ -54,14 +61,14 @@ const initialise = Layer.effectDiscard(
       }
     }
 
-    yield* (yield* Frontier).singleton.create();
+    yield* (yield* Wake).singleton.create();
   }).pipe(Effect.orDie),
 );
 
 const layer = (state: DurableObjectState) =>
   Layer.mergeAll(initialise, CheckpointStore.layer, Projection.Registry.layer).pipe(
     Layer.provideMerge(
-      DurableObjectStorage.layer(Streamsy.group(Files, Frontier), {
+      DurableObjectStorage.layer(Streamsy.group(Files, Wake), {
         client: { storage: state.storage },
       }),
     ),
@@ -70,8 +77,8 @@ const layer = (state: DurableObjectState) =>
 const requestRun = Effect.gen(function* () {
   const { folderId = "" } = yield* HttpRouter.params;
   const stream = Files.address({ folderId }).id;
-  yield* (yield* Frontier).singleton.append(
-    DurableState.changes(Frontier.address({}), [
+  yield* (yield* Wake).singleton.append(
+    DurableState.changes(Wake.address({}), [
       DurableState.upsert("stream", { stream, offset: Offset.make(ZERO_OFFSET) }),
     ]),
   );
@@ -91,7 +98,7 @@ const app = Layer.mergeAll(
       const records = yield* currentRecords;
       let cursorKey = "";
 
-      const runner = yield* ProjectionWakeup.attach(injected, { triggers: [Frontier] }).pipe(
+      const runner = yield* ProjectionWakeup.attach(injected, { triggers: [Wake] }).pipe(
         withRecords({
           ...records,
           write: (key, value) =>
@@ -149,7 +156,7 @@ export class TriggerObject extends StreamsyObject.make<
 >({
   app,
   layer,
-  wakeups: [ProjectionWakeup.attach(projection, { triggers: [Frontier] })],
+  wakeups: [ProjectionWakeup.attach(projection, { triggers: [Wake] })],
 }) {}
 
 export default {

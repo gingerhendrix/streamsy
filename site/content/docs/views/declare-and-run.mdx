@@ -88,7 +88,7 @@ export const shopCircuit = (generation: number, minimumTotal?: number) => {
 Key declaration options and rules:
 
 - **Single or multiple outputs:** Pass `output: Projection.perGeneration(StateClass, "generation")` to `View.circuit` for one output stream. For several, pass `outputs: { summary: ..., feed: ... }` with matching grouped `views: { summary: { ... }, feed: { ... } }` to `View.circuitOutputs`. Each has one signature, so the compiler reports a view that does not fit at that view's field.
-- **Exact collection coverage:** Supply one view for every collection on each output State class, except a reserved `Streamsy.frontier` collection when `frontier: true` is set. An unwrapped output, missing collections, unknown collection names, or duplicate output State classes throw `PlanCheckFailed`, with one line for each issue in its message.
+- **Exact collection coverage:** Supply one view for every collection on each output State class, except a reserved `Frontier.collection` collection when `frontier: true` is set. An unwrapped output, missing collections, unknown collection names, or duplicate output State classes throw `PlanCheckFailed`, with one line for each issue in its message.
 - **Automatic input discovery:** `View.circuit` discovers every input stream referenced via `View.from`. Each input stream's route parameters (and any output parameters not supplied by `generation` or `routeBy`) must be a subset of the circuit's `params` with matching decoded types.
 - **Generation:** Defaults to `1`. Raise `generation` whenever the view plan or a collection codec changes—see [Lifecycle and rebuilds](/docs/views/lifecycle).
 - **Binding parameters in expressions:** Pass `views: (params) => ({ ... })` to reference decoded JSON-valued binding parameters inside expressions—see [Binding parameter expressions](/docs/views/expressions#binding-parameter-expressions).
@@ -167,5 +167,5 @@ A circuit needs only the storage Layer. Its `StorageOwner` runs the circuit's tr
 
 - [Build relations](/docs/views/relations) — compose joins, filters, aggregates, top-N, unions, and closures
 - [Expressions and `View.fn`](/docs/views/expressions) — typed expressions, optionality helpers, pure functions, and binding parameters
-- [Routing and frontiers](/docs/views/routing-and-frontiers) — multi-stream `View.routed` outputs and `Streamsy.frontier` rows
+- [Routing and frontiers](/docs/views/routing-and-frontiers) — multi-stream `View.routed` outputs and `Frontier.collection` rows
 - [Lifecycle and rebuilds](/docs/views/lifecycle) — upgrade plans with generations and retire old streams

@@ -1,7 +1,7 @@
 /* oxlint-disable effecttsgo/async-function -- pg owns the database fixture. */
 import { expect, it } from "@effect/vitest";
 import { Client } from "pg";
-import { MemoryStorage, StreamAddress, Streamsy } from "@streamsy/core";
+import { MemoryStorage, StreamAddress, Frontier } from "@streamsy/core";
 import { Streams, StreamsReader } from "@streamsy/core/protocol";
 import {
   Array,
@@ -231,7 +231,7 @@ it.skipIf(!logicalUrl)(
             Option.some("frontier"),
           );
 
-          const frontier = yield* Schema.decodeUnknownEffect(Streamsy.Frontier)(
+          const frontier = yield* Schema.decodeUnknownEffect(Frontier.Row)(
             Option.getOrThrow(Array.last(frontiers)).value,
           );
 

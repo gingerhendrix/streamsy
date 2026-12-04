@@ -136,7 +136,7 @@ Because `FoldByKeyError` is a handler error rather than a `ProjectionFault`, `Pr
 
 ```ts
 import { Array, Effect, Schema } from "effect";
-import { Streamsy } from "@streamsy/core";
+import { Streamsy, Frontier } from "@streamsy/core";
 import { Projection, StateTable } from "@streamsy/projection";
 
 const Issue = Schema.Struct({ id: Schema.String, projectId: Schema.String, title: Schema.String });
@@ -155,7 +155,7 @@ class Synced extends Streamsy.state<Synced>()("Tracker/Synced", "synced/:workspa
   params: { workspaceId: Schema.String },
   collections: {
     issue: { schema: Issue, key: "id" },
-    progress: Streamsy.frontier,
+    progress: Frontier.collection,
   },
 }) {}
 
@@ -219,5 +219,5 @@ Remember that changing a fold's `id`, `generation`, or params resets its checkpo
 
 - [Operate State tables](/docs/projections/state-table-operations): Fix folds safely, clear retired streams, and check host key limits.
 - [State tables](/docs/projections/state-table): Configure `StateTable.migrate`, paged reads, `sync`, and startup order.
-- [Publish a frontier](/docs/projections/frontier): Forward frontier rows through chains and wait with `Streamsy.awaitFrontier`.
+- [Publish a frontier](/docs/projections/frontier): Forward frontier rows through chains and wait with `Frontier.await`.
 - [Views](/docs/views): Replace hand-written joins, aggregates, and top-N folds with declarative `View.circuit` projections.

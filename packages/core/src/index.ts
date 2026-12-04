@@ -68,3 +68,5 @@ export type {
 } from "./toolkit/streams.ts";
 
 export * as Streamsy from "./streamsy.ts";
+
+export * as Frontier from "./frontier.ts";

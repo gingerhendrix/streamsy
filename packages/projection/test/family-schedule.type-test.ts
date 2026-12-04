@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect";
-import { StorageFault, Streamsy } from "@streamsy/core";
+import { StorageFault, Streamsy, Frontier } from "@streamsy/core";
 import { InvalidBinding, NotAttached, Projection } from "@streamsy/projection";
 
 class Source extends Streamsy.json<Source>()("FamilyTypes/Source", "family-types/:id", {
@@ -7,10 +7,7 @@ class Source extends Streamsy.json<Source>()("FamilyTypes/Source", "family-types
   schema: Schema.String,
 }) {}
 
-class Frontier extends Streamsy.frontierStream<Frontier>()(
-  "FamilyTypes/Frontier",
-  "family-types-wake",
-) {}
+class Wake extends Frontier.stream<Wake>()("FamilyTypes/Frontier", "family-types-wake") {}
 
 const declaration = Projection.process({
   id: "family-types",
@@ -28,16 +25,16 @@ export const requests = Effect.gen(function* () {
 
   const rescan: Effect.Effect<void, NotAttached | StorageFault> = registry.rescan(
     declaration,
-    Frontier,
+    Wake,
   );
 
   yield* scheduled;
   yield* registry.schedule(bindings[0]);
   yield* registry.schedule([]);
   yield* rescan;
-  yield* registry.rescan(declaration.id, Frontier.address({}).id);
+  yield* registry.rescan(declaration.id, Wake.address({}).id);
   // @ts-expect-error Rescan targets a declaration or id, never a binding.
-  yield* registry.rescan(bindings[0], Frontier);
+  yield* registry.rescan(bindings[0], Wake);
   // @ts-expect-error Encoded binding params are strings.
   yield* registry.schedule([{ id: declaration.id, params: { id: 1 } }]);
 });

@@ -9,7 +9,7 @@
  */
 import { Effect, Schema } from "effect";
 
-import { Streamsy } from "@streamsy/core";
+import { Streamsy, Frontier } from "@streamsy/core";
 
 import { Projection, type InputMap } from "../src/index.ts";
 
@@ -28,7 +28,7 @@ class Files extends Streamsy.json<Files>()("Bound/Files", "files/:folderId", {
   schema: Schema.String,
 }) {}
 
-class Wake extends Streamsy.frontierStream<Wake>()("Bound/Wake", "wake") {}
+class Wake extends Frontier.stream<Wake>()("Bound/Wake", "wake") {}
 
 const total = Projection.fold({
   id: "bound-total",

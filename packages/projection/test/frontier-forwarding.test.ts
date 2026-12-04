@@ -1,6 +1,6 @@
 import { expect, layer } from "@effect/vitest";
 import { Effect, Schema } from "effect";
-import { DurableState, Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import { DurableState, Frontier, ZERO_OFFSET } from "@streamsy/core";
 import { Streams } from "@streamsy/core/protocol";
 import { Projection } from "@streamsy/projection";
 import { memoryHost } from "./support/memory-host.ts";
@@ -17,11 +17,11 @@ const events = Family.json("forward/events", {
 });
 
 const rows = Family.state("forward/rows", {
-  collections: { row: { schema: Row, key: "id" }, reflected: Streamsy.frontier },
+  collections: { row: { schema: Row, key: "id" }, reflected: Frontier.collection },
 });
 
 const view = Family.state("forward/view", {
-  collections: { view: { schema: Row, key: "id" }, position: Streamsy.frontier },
+  collections: { view: { schema: Row, key: "id" }, position: Frontier.collection },
 });
 
 const first = Projection.emit({

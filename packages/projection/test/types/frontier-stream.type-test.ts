@@ -1,18 +1,14 @@
 import { Effect, Schema } from "effect";
-import { Streamsy } from "@streamsy/core";
+import { Streamsy, Frontier } from "@streamsy/core";
 import { Projection, type AttachOptions, type FrontierStream } from "@streamsy/projection";
 
 class Source extends Streamsy.json<Source>()("AcceptedTypes/Source", "source", {
   schema: Schema.Finite,
 }) {}
 
-class Accepted extends Streamsy.frontierStream<Accepted>()(
-  "FrontierStreamTypes/Accepted",
-  "accepted/:id",
-  {
-    params: { id: Schema.String },
-  },
-) {}
+class Accepted extends Frontier.stream<Accepted>()("FrontierStreamTypes/Accepted", "accepted/:id", {
+  params: { id: Schema.String },
+}) {}
 
 const bound = Projection.fold({
   id: "types",
@@ -62,7 +58,7 @@ Projection.fold({
   fold: (state) => state,
 });
 
-class FixedFrontier extends Streamsy.frontierStream<FixedFrontier>()(
+class FixedFrontier extends Frontier.stream<FixedFrontier>()(
   "AcceptedTypes/FixedFrontier",
   "fixed-wake",
 ) {}

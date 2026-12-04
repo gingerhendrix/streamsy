@@ -134,7 +134,7 @@ Malformed messages or rows failing a declared collection schema fail the read wi
 
 ## Frontier rows
 
-A frontier row `{ stream, offset, closed? }` records how far a State stream reflects a source stream, with `closed: true` when the source is closed. Add `progress: Streamsy.frontier` (under any collection name) to `collections` to declare it. The row key is the source stream ID, and offsets for one source must be fixed-width strings sorting in write order (such as Streamsy offsets or 16-digit hexadecimal Postgres LSNs).
+A frontier row `{ stream, offset, closed? }` records how far a State stream reflects a source stream, with `closed: true` when the source is closed. Add `progress: Frontier.collection` (under any collection name) to `collections` to declare it. The row key is the source stream ID, and offsets for one source must be fixed-width strings sorting in write order (such as Streamsy offsets or 16-digit hexadecimal Postgres LSNs).
 
 Set [`frontier: true`](/docs/projections/outputs#frontier-rows) on a projection to publish frontier rows alongside its State output. Readers that track progress declare the frontier collection, while other readers keep their existing declarations and skip those rows automatically.
 

@@ -40,7 +40,7 @@ ALTER TABLE public.labels REPLICA IDENTITY FULL;
 
 On startup, the connector inspects the publication and compares it with your `Streamsy.state` declaration. It stops immediately with `PublicationMismatch` if:
 
-- A declared collection (other than a `Streamsy.frontier` collection) has no matching published table, or a published table has no declared collection.
+- A declared collection (other than a `Frontier.collection` collection) has no matching published table, or a published table has no declared collection.
 - The publication defines a row filter (`WHERE`) or column list.
 - The publication does not publish all four operations (`INSERT`, `UPDATE`, `DELETE`, and `TRUNCATE`).
 - An existing replication slot with the configured `slot` name uses an output plugin other than `pgoutput`.
@@ -93,7 +93,7 @@ export const connector = PostgresCdc.layer({
 
 - **`table`** accepts `"name"` (defaults to `public`) or `"schema.name"`.
 - **`map`** receives the raw JSON object (one key per column) and returns the JSON object passed to your collection schema. When `map` renames the key field, the connector verifies on every decoded row—snapshot rows, upserts, and `old` rows under `REPLICA IDENTITY FULL`—that the mapped key still equals the Postgres primary key, stopping with `UnsupportedKey` if they diverge. A `map` function that throws stops the connector with `RowDecodeFailed`.
-- **Frontier collection:** A collection declared with `Streamsy.frontier` does not map to a Postgres table and must not appear in `tables`; it enables [frontier rows](/docs/postgres-cdc/frontiers-and-writes#frontier-rows). You may declare at most one frontier collection.
+- **Frontier collection:** A collection declared with `Frontier.collection` does not map to a Postgres table and must not appear in `tables`; it enables [frontier rows](/docs/postgres-cdc/frontiers-and-writes#frontier-rows). You may declare at most one frontier collection.
 
 Invalid configuration is treated as a programming defect: `PostgresCdc.run` and `Service.await` die with a `RangeError` if `publication`/`slot` fail the identifier pattern, `tables` references an unknown or frontier collection or a malformed table name, any collection lacks a string `key`, the declaration has no table collections, two collections map to the same table, or `pageSize` / `maxTransactionChanges` are out of range.
 

@@ -2,7 +2,14 @@ import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Context, Effect, Exit, Layer, Option, Schedule, Schema, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import { DurableState, Offset, StorageFault, Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import {
+  DurableState,
+  Offset,
+  StorageFault,
+  Streamsy,
+  Frontier,
+  ZERO_OFFSET,
+} from "@streamsy/core";
 import { Protocol, StreamsWriter } from "@streamsy/core/protocol";
 import { BunStorage } from "@streamsy/storage/bun";
 import {
@@ -27,14 +34,11 @@ class Files extends Streamsy.json<Files>()("Stops/Files", "files/:id", {
   schema: Schema.String,
 }) {}
 
-class Frontier extends Streamsy.frontierStream<Frontier>()("Stops/Frontier", "wake") {}
+class Wake extends Frontier.stream<Wake>()("Stops/Frontier", "wake") {}
 
-class OtherFrontier extends Streamsy.frontierStream<OtherFrontier>()(
-  "Stops/OtherFrontier",
-  "other-wake",
-) {}
+class OtherFrontier extends Frontier.stream<OtherFrontier>()("Stops/OtherFrontier", "other-wake") {}
 
-const group = Streamsy.group(Files, Frontier, OtherFrontier);
+const group = Streamsy.group(Files, Wake, OtherFrontier);
 
 for (const [storageName, local] of [
   ["memory", memoryHost()],
@@ -53,7 +57,7 @@ for (const [storageName, local] of [
     for (const alarm of [false, true]) {
       // Both adapters use the same storage graph; the alarm adapter exercises makeWakeups.
       const launch = <
-        const T extends ReadonlyArray<typeof Frontier | typeof OtherFrontier> = readonly [],
+        const T extends ReadonlyArray<typeof Wake | typeof OtherFrontier> = readonly [],
       >(
         declaration: Attachable<
           Executable<
@@ -207,16 +211,16 @@ for (const [storageName, local] of [
                 yield* files.at({ id }).append(["one"]);
               }
 
-              yield* (yield* Frontier).singleton.create();
+              yield* (yield* Wake).singleton.create();
               yield* (yield* OtherFrontier).singleton.create();
 
               const { tick } = yield* launch(declaration, {
                 durable,
-                triggers: [Frontier, OtherFrontier],
+                triggers: [Wake, OtherFrontier],
               });
 
               const writer = yield* StreamsWriter;
-              yield* writer.append(Frontier.address({}).id, {
+              yield* writer.append(Wake.address({}).id, {
                 data: new TextEncoder().encode('[{"hello":"world"}]'),
                 contentType: "application/json",
               });
@@ -240,7 +244,7 @@ for (const [storageName, local] of [
                 failures: 0,
                 triggers: [
                   {
-                    stream: Frontier.address({}).id,
+                    stream: Wake.address({}).id,
                     failure: Option.some({
                       at: 0,
                       isRetryable: false,
@@ -267,7 +271,7 @@ for (const [storageName, local] of [
                   "streamsy.projection.trigger.v1",
                   declaration.id,
                   String(declaration.generation),
-                  Frontier.address({}).id,
+                  Wake.address({}).id,
                 ]),
               );
 

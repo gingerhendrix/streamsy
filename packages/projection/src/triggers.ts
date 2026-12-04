@@ -20,7 +20,7 @@ import {
   StorageOwner,
   StreamId,
   type StreamsFault,
-  Streamsy,
+  Frontier,
   StreamsyOffset,
   ZERO_OFFSET,
 } from "@streamsy/core";
@@ -36,7 +36,7 @@ import type { FrontierStream } from "./frontier-projection.ts";
 
 const DEFAULT_LIMIT = 1_000;
 
-const decodeFrontierMessage = Schema.decodeEffect(Schema.fromJsonString(Streamsy.FrontierMessage));
+const decodeFrontierMessage = Schema.decodeEffect(Schema.fromJsonString(Frontier.Message));
 
 const decoder = new TextDecoder();
 

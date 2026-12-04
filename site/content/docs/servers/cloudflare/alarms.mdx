@@ -356,7 +356,7 @@ In an Alchemy object in shared mode, `Alchemy.makeCallback` is the other choice 
 
 ```ts
 import { Layer, Schema } from "effect";
-import { Streamsy } from "@streamsy/core";
+import { Streamsy, Frontier } from "@streamsy/core";
 import { CheckpointStore, Projection, ProjectionWakeup } from "@streamsy/projection";
 import { StreamsyObject } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
@@ -366,7 +366,7 @@ class Files extends Streamsy.json<Files>()("Docs/Files", "users/:user/folders/:f
   schema: Schema.String,
 }) {}
 
-class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
+class UserFrontier extends Frontier.stream<UserFrontier>()(
   "Docs/UserFrontier",
   "users/:user/frontier",
   { params: { user: Schema.String } },

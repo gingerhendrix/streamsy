@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { SqlClient } from "effect/sql";
-import { Streamsy, StorageFault } from "@streamsy/core";
+import { Streamsy, Frontier, StorageFault } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import {
   CheckpointStore,
@@ -21,7 +21,7 @@ class Input extends Streamsy.json<Input>()("timers/Input", "timers/input", {
   schema: Schema.Finite,
 }) {}
 
-class Accepted extends Streamsy.frontierStream<Accepted>()("timers/Accepted", "timers/accepted") {}
+class Accepted extends Frontier.stream<Accepted>()("timers/Accepted", "timers/accepted") {}
 
 const definition = { id: "timer", params: {}, inputs: { input: Input } };
 

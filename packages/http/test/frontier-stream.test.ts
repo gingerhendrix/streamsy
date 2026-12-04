@@ -1,7 +1,7 @@
 import { expect, it as baseIt } from "@effect/vitest";
 import { Array, Effect, Layer, Schema } from "effect";
 import { HttpRouter } from "effect/http";
-import { MemoryStorage, Offset, StreamId, Streamsy } from "@streamsy/core";
+import { MemoryStorage, Offset, StreamId, Streamsy, Frontier } from "@streamsy/core";
 import { Http } from "../src/index.ts";
 
 class Files extends Streamsy.json<Files>()(
@@ -13,7 +13,7 @@ class Files extends Streamsy.json<Files>()(
   },
 ) {}
 
-class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
+class UserFrontier extends Frontier.stream<UserFrontier>()(
   "FrontierStream/UserFrontier",
   "users/:user/wake",
   {

@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { Streamsy } from "@streamsy/core";
+import { Streamsy, Frontier } from "@streamsy/core";
 import { View, type TypedExpression } from "@streamsy/views";
 
 // Copied from @streamsy/issue-tracker-demo-contract/state-schema (not on npm), as in the B1 spike.
@@ -83,7 +83,7 @@ export class Workspaces extends Streamsy.state<Workspaces>()(
       project: { schema: Project, key: "id" },
       issue: { schema: Issue, key: "id" },
       comment: { schema: Comment, key: "id" },
-      frontier: Streamsy.frontier,
+      frontier: Frontier.collection,
     },
   },
 ) {}

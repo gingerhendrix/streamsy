@@ -1,7 +1,7 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- This executable example composes its complete local host. */
 import { Array, Effect, Layer, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { Streamsy } from "@streamsy/core";
+import { Streamsy, Frontier } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import { Projection } from "@streamsy/projection";
 import { CommandFrontier, CommandChanges, Commands, type Request } from "./streams.ts";
@@ -49,7 +49,7 @@ export const submit = (request: Request) =>
         }),
     });
 
-    yield* Streamsy.awaitFrontier((yield* CommandFrontier).singleton, {
+    yield* Frontier.await((yield* CommandFrontier).singleton, {
       stream: Commands.address().id,
       offset: receipt.offset,
     }).pipe(Effect.timeout("5 seconds"));

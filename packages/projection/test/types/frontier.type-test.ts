@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect";
-import { DurableState, Streamsy } from "@streamsy/core";
+import { DurableState, Streamsy, Frontier } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
 
 class Source extends Streamsy.json<Source>()("FrontierTypes/Source", "source", {
@@ -9,7 +9,7 @@ class Source extends Streamsy.json<Source>()("FrontierTypes/Source", "source", {
 class Rows extends Streamsy.state<Rows>()("FrontierTypes/Rows", "rows", {
   collections: {
     row: { schema: Schema.Struct({ id: Schema.String }), key: "id" },
-    progress: Streamsy.frontier,
+    progress: Frontier.collection,
   },
 }) {}
 

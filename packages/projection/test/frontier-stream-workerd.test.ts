@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { expect, test } from "vitest";
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Streamsy } from "@streamsy/core";
+import { Frontier } from "@streamsy/core";
 import { CheckpointStore, Projection } from "@streamsy/projection";
 import { readSlice } from "../src/read.ts";
 import { RemoteStreams } from "@streamsy/http";
@@ -50,7 +50,7 @@ test("ProjectionWakeup commits accepted rows which a remote writer can await", a
         yield* source.at({ id: "one" }).create();
         yield* (yield* Accepted).at({ id: "one" }).create();
         const receipt = yield* source.at({ id: "one" }).append([5]);
-        yield* Streamsy.awaitFrontier((yield* Accepted).at({ id: "one" }), {
+        yield* Frontier.await((yield* Accepted).at({ id: "one" }), {
           stream: Source.address({ id: "one" }).id,
           offset: receipt.offset,
         }).pipe(Effect.timeout("10 seconds"));

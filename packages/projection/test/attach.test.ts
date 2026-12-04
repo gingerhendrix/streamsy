@@ -1,7 +1,7 @@
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Array, Deferred, Effect, Layer, Option, Schedule, Schema } from "effect";
-import { DurableState, Streamsy } from "@streamsy/core";
+import { DurableState, Streamsy, Frontier } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import { Projection, ProjectionWakeup } from "@streamsy/projection";
 import { TestClock } from "effect/testing";
@@ -13,9 +13,9 @@ class Files extends Streamsy.json<Files>()("Attach/Files", "folders/:folderId/fi
   schema: Schema.String,
 }) {}
 
-class Frontier extends Streamsy.frontierStream<Frontier>()("Attach/Frontier", "wake") {}
+class Wake extends Frontier.stream<Wake>()("Attach/Frontier", "wake") {}
 
-class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
+class UserFrontier extends Frontier.stream<UserFrontier>()(
   "Attach/UserFrontier",
   "users/:user/wake",
   {
@@ -27,7 +27,7 @@ const filesFrontier = Projection.frontier({
   id: "files-wake",
   params: { folderId: Schema.String },
   input: Files,
-  output: Frontier,
+  output: Wake,
 });
 
 /** `Files` does not give `user`, so a write cannot pick one binding. */
@@ -46,14 +46,14 @@ const notes = { folderId: "notes" };
 const host = () => {
   const local = memoryHost({ readLimit: 1 });
 
-  return Protocol.bind(local, Streamsy.group(Files, Frontier, UserFrontier)).pipe(
+  return Protocol.bind(local, Streamsy.group(Files, Wake, UserFrontier)).pipe(
     Layer.provideMerge(local),
   );
 };
 
 /** The frontier rows as `[operation, key]`, in order. */
 const rows = Effect.gen(function* () {
-  const { items } = yield* (yield* Frontier).singleton.collect();
+  const { items } = yield* (yield* Wake).singleton.collect();
 
   return Array.flatMap(items, (item) =>
     DurableState.isChange(item) ? [[item.headers.operation, item.key] as const] : [],

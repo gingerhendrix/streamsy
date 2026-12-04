@@ -3,7 +3,7 @@
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Array, Effect, Exit, Layer, Option, Schema, Scope } from "effect";
-import { DurableState, MemoryStorage, type StorageShape, Streamsy } from "@streamsy/core";
+import { DurableState, MemoryStorage, type StorageShape, Streamsy, Frontier } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import type { Wakeup } from "@streamsy/cloudflare";
 import { Projection, ProjectionWakeup } from "@streamsy/projection";
@@ -15,7 +15,7 @@ class Files extends Streamsy.json<Files>()("Wakeup/Files", "users/:user/folders/
   schema: Schema.String,
 }) {}
 
-class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
+class UserFrontier extends Frontier.stream<UserFrontier>()(
   "Wakeup/UserFrontier",
   "users/:user/wake",
   {
@@ -151,7 +151,7 @@ layer(host())((it) => {
   );
 });
 
-class RemoteFrontier extends Streamsy.frontierStream<RemoteFrontier>()(
+class RemoteFrontier extends Frontier.stream<RemoteFrontier>()(
   "Wakeup/RemoteFrontier",
   "remote-wake",
 ) {}

@@ -133,52 +133,6 @@ The rules for `name`, `template`, and `params` are the same as for [`Streamsy.js
 
 Reads skip well-formed changes to undeclared collections and advance their offsets over those changes. Set `strict: true` to fail such reads with `DecodeFault`. See [Read and fold rows](/docs/streams/durable-state#read-and-fold-rows).
 
-## `Streamsy.Frontier` and `Streamsy.frontier`
-
-```ts
-// ---cut-start---
-import { Schema } from "effect";
-import { Streamsy } from "@streamsy/core";
-import { same } from "./reference-check.ts";
-// ---cut-end---
-const Frontier = Schema.Struct({
-  stream: Schema.String,
-  offset: Schema.String,
-  closed: Schema.optionalKey(Schema.Literal(true)),
-});
-type Frontier = typeof Frontier.Type;
-const frontier = { schema: Frontier, key: "stream" } as const;
-// ---cut-after---
-same<typeof Frontier, typeof Streamsy.Frontier>(true);
-same<Frontier, Streamsy.Frontier>(true);
-same<typeof frontier, typeof Streamsy.frontier>(true);
-```
-
-`Frontier` is the schema and type of a row that records the source position a State stream reflects. `closed` is `true` when the source is closed. A row for an open source leaves it out. `frontier` is its collection declaration, keyed by `stream`. Use it under any collection name. Compare fixed-width `offset` strings from the same source. See [Frontier rows](/docs/streams/durable-state#frontier-rows).
-
-## `Streamsy.Token` and `Streamsy.token`
-
-```ts
-// ---cut-start---
-import { Schema } from "effect";
-import { Streamsy } from "@streamsy/core";
-import type { AppendResult } from "@streamsy/core";
-import { same } from "./reference-check.ts";
-// ---cut-end---
-const Token = Schema.Struct({ stream: Schema.String, offset: Schema.String });
-type Token = typeof Token.Type;
-declare function token(
-  address: { readonly id: string },
-  appended: Pick<AppendResult, "offset">,
-): Token;
-// ---cut-after---
-same<typeof Token, typeof Streamsy.Token>(true);
-same<Token, Streamsy.Token>(true);
-same<typeof token, typeof Streamsy.token>(true);
-```
-
-`Token` is the schema and type of a confirmation token: a reader sees the write once it reflects `stream` up to `offset`. `token(address, appendResult)` builds one from the address that was appended to and the append's result. A server answers a token after a write, and `@streamsy/sync` re-exports both as `Sync.Token` and `Sync.token`. `Token` is a separate schema object from `Frontier`, so a collection declared with it is not a frontier collection. See [Confirming writes](/docs/sync#confirming-writes).
-
 ## `Streamsy.custom`
 
 ```ts
@@ -462,7 +416,7 @@ export const program = Effect.gen(function* () {
 });
 ```
 
-The service itself has no stream methods. A helper that takes a `StreamHandle`, such as [`awaitFrontier`](/docs/reference/core/frontier), takes `(yield* Notes).singleton`.
+The service itself has no stream methods. A helper that takes a `StreamHandle`, such as [`Frontier.await`](/docs/reference/core/frontier), takes `(yield* Notes).singleton`.
 
 ## `Streamsy.StreamFamily`
 

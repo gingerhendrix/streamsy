@@ -1,7 +1,7 @@
 import { layer } from "@effect/vitest";
 import { expect, test } from "vitest";
 import { Effect, Fiber, Option, Schema, Stream } from "effect";
-import { DurableState, Streamsy, ZERO_OFFSET, StorageFault } from "@streamsy/core";
+import { DurableState, Streamsy, Frontier, ZERO_OFFSET, StorageFault } from "@streamsy/core";
 import {
   CheckpointStore,
   Projection,
@@ -132,7 +132,7 @@ for (const transaction of [true, undefined] as const) {
         yield* Projection.run(one);
         yield* Projection.createOutputs(two);
 
-        const waiting = yield* Streamsy.awaitFrontier((yield* Accepted).at(next), {
+        const waiting = yield* Frontier.await((yield* Accepted).at(next), {
           stream,
           offset: firstWrite.offset,
         }).pipe(Effect.forkChild({ startImmediately: true }));

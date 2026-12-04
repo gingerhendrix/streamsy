@@ -2,7 +2,7 @@
  * The output declaration and the connector options. `app_projects` and `app_tasks` are
  * published as `app_changes`, and replicate into one State stream, `pg/app`.
  */
-import { DurableState, Streamsy } from "@streamsy/core";
+import { DurableState, Streamsy, Frontier } from "@streamsy/core";
 import { PostgresCdc } from "@streamsy/postgres-cdc";
 import { Array, Effect, Record, Redacted, Schema } from "effect";
 
@@ -15,7 +15,7 @@ export class AppDb extends Streamsy.state<AppDb>()("Example/AppDb", "pg/app", {
   collections: {
     projects: { schema: Project, key: "id" },
     tasks: { schema: Task, key: "id" },
-    frontier: Streamsy.frontier,
+    frontier: Frontier.collection,
   },
 }) {}
 

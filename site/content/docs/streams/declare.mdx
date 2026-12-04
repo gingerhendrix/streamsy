@@ -29,13 +29,13 @@ The first argument is a global Effect service key, so prefix it with an applicat
 
 Pick the factory that matches the data you store:
 
-| Factory                   | Payload                                  | Guide                                                |
-| ------------------------- | ---------------------------------------- | ---------------------------------------------------- |
-| `Streamsy.bytes`          | Raw `Uint8Array` chunks                  | [Byte streams](#byte-streams)                        |
-| `Streamsy.json`           | Schema-validated JSON items              | [JSON streams](#json-streams)                        |
-| `Streamsy.state`          | Durable State change events and controls | [Durable State streams](/docs/streams/durable-state) |
-| `Streamsy.frontierStream` | `Frontier` change events and controls    | [Frontier streams](/docs/streams/frontier)           |
-| `Streamsy.custom`         | Items of the custom `StreamAddress`      | [Custom streams](/docs/streams/custom)               |
+| Factory           | Payload                                  | Guide                                                |
+| ----------------- | ---------------------------------------- | ---------------------------------------------------- |
+| `Streamsy.bytes`  | Raw `Uint8Array` chunks                  | [Byte streams](#byte-streams)                        |
+| `Streamsy.json`   | Schema-validated JSON items              | [JSON streams](#json-streams)                        |
+| `Streamsy.state`  | Durable State change events and controls | [Durable State streams](/docs/streams/durable-state) |
+| `Frontier.stream` | `Frontier` change events and controls    | [Frontier streams](/docs/streams/frontier)           |
+| `Streamsy.custom` | Items of the custom `StreamAddress`      | [Custom streams](/docs/streams/custom)               |
 
 ### Byte streams
 
@@ -61,7 +61,7 @@ Durable State streams store keyed row upserts, deletes, and control messages acr
 
 ### Frontier streams
 
-`Streamsy.frontierStream<Self>()(name, template, { params? })`
+`Frontier.stream<Self>()(name, template, { params? })`
 
 Frontier streams are Durable State streams with a single `stream` collection recording the latest offset of each source stream in a family. The third argument is optional for singleton streams. Read [Frontier streams](/docs/streams/frontier) for writing and following frontiers.
 
@@ -113,7 +113,7 @@ Every template and resolved stream ID enforces four path rules:
 
 ## Singleton streams
 
-A template without `:name` segments (such as `"notes"`) declares a **singleton stream** representing one fixed stream ID. Singleton streams omit `params` (though `params: {}` is accepted), and `Streamsy.bytes` and `Streamsy.frontierStream` omit the entire options object when no other options are set:
+A template without `:name` segments (such as `"notes"`) declares a **singleton stream** representing one fixed stream ID. Singleton streams omit `params` (though `params: {}` is accepted), and `Streamsy.bytes` and `Frontier.stream` omit the entire options object when no other options are set:
 
 ```ts
 import { Streamsy } from "@streamsy/core";

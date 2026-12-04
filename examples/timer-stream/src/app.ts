@@ -1,7 +1,7 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- This executable example composes its complete local host. */
 import { Array, Clock, Cron, Effect, Layer, Option, Schedule } from "effect";
 import { SqlClient } from "effect/sql";
-import { DurableState, Streamsy } from "@streamsy/core";
+import { DurableState, Streamsy, Frontier } from "@streamsy/core";
 import { Protocol, Streams } from "@streamsy/core/protocol";
 import { Projection } from "@streamsy/projection";
 import { TimerFrontier, Fired, Timers } from "./streams.ts";
@@ -92,7 +92,7 @@ const flow = Effect.gen(function* () {
     DurableState.changes(Timers, [DurableState.remove("timer", "cancelled")]),
   );
 
-  yield* Streamsy.awaitFrontier((yield* TimerFrontier).singleton, {
+  yield* Frontier.await((yield* TimerFrontier).singleton, {
     stream: Timers.address().id,
     offset: cancelled.offset,
   });

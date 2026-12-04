@@ -40,7 +40,7 @@ The signatures use internal constraint and extraction types such as `Runnable` a
 ```ts
 // ---cut-start---
 import { Schema, type Effect } from "effect";
-import type { StorageOwner, Streamsy } from "@streamsy/core";
+import type { StorageOwner, Streamsy, Frontier } from "@streamsy/core";
 import {
   Projection,
   type CheckpointStore,
@@ -73,7 +73,7 @@ interface Runnable extends Identity {
   readonly inputs: InputMap;
   readonly state?: BoundState<any> | undefined;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, unknown>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, unknown>;
+  readonly accepted?: Streamsy.Address<Frontier.Event, unknown>;
   readonly writePath: WritePath<unknown>;
   readonly prepare?: (...args: never) => Effect.Effect<unknown, unknown, unknown>;
   readonly process: (...args: never) => Effect.Effect<unknown, unknown, unknown>;
@@ -102,7 +102,7 @@ type StreamServices<B> = B extends { readonly streams?: infer M }
     : never
   : never;
 type AcceptedServices<B> = B extends { readonly accepted?: infer A }
-  ? A extends Streamsy.Address<Streamsy.FrontierEvent, infer OR>
+  ? A extends Streamsy.Address<Frontier.Event, infer OR>
     ? OR
     : never
   : never;
@@ -149,7 +149,7 @@ same<typeof pass<StatelessBound>, typeof Projection.pass<StatelessBound>>(true);
 ```ts
 // ---cut-start---
 import { Schema, type Effect } from "effect";
-import type { StorageOwner, Streamsy } from "@streamsy/core";
+import type { StorageOwner, Streamsy, Frontier } from "@streamsy/core";
 import {
   Projection,
   type CheckpointStore,
@@ -183,7 +183,7 @@ interface Runnable extends Identity {
   readonly inputs: InputMap;
   readonly state?: BoundState<any> | undefined;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, unknown>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, unknown>;
+  readonly accepted?: Streamsy.Address<Frontier.Event, unknown>;
   readonly writePath: WritePath<unknown>;
   readonly prepare?: (...args: never) => Effect.Effect<unknown, unknown, unknown>;
   readonly process: (...args: never) => Effect.Effect<unknown, unknown, unknown>;
@@ -219,7 +219,7 @@ type StreamServices<B> = B extends { readonly streams?: infer M }
     : never
   : never;
 type AcceptedServices<B> = B extends { readonly accepted?: infer A }
-  ? A extends Streamsy.Address<Streamsy.FrontierEvent, infer OR>
+  ? A extends Streamsy.Address<Frontier.Event, infer OR>
     ? OR
     : never
   : never;
@@ -270,7 +270,7 @@ same<typeof run<StatelessBound>, typeof Projection.run<StatelessBound>>(true);
 ```ts
 // ---cut-start---
 import { Schema, type Effect, type Stream } from "effect";
-import type { StorageOwner, Streamsy } from "@streamsy/core";
+import type { StorageOwner, Streamsy, Frontier } from "@streamsy/core";
 import {
   Projection,
   type CheckpointStore,
@@ -304,7 +304,7 @@ interface Runnable extends Identity {
   readonly inputs: InputMap;
   readonly state?: BoundState<any> | undefined;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, unknown>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, unknown>;
+  readonly accepted?: Streamsy.Address<Frontier.Event, unknown>;
   readonly writePath: WritePath<unknown>;
   readonly prepare?: (...args: never) => Effect.Effect<unknown, unknown, unknown>;
   readonly process: (...args: never) => Effect.Effect<unknown, unknown, unknown>;
@@ -340,7 +340,7 @@ type StreamServices<B> = B extends { readonly streams?: infer M }
     : never
   : never;
 type AcceptedServices<B> = B extends { readonly accepted?: infer A }
-  ? A extends Streamsy.Address<Streamsy.FrontierEvent, infer OR>
+  ? A extends Streamsy.Address<Frontier.Event, infer OR>
     ? OR
     : never
   : never;
@@ -392,7 +392,7 @@ same<typeof follow<StatelessBound>, typeof Projection.follow<StatelessBound>>(tr
 ```ts
 // ---cut-start---
 import { Schema, type Effect, type Layer } from "effect";
-import type { StorageOwner, Streamsy } from "@streamsy/core";
+import type { StorageOwner, Streamsy, Frontier } from "@streamsy/core";
 import {
   Projection,
   type AttachOptions,
@@ -428,7 +428,7 @@ interface Runnable extends Identity {
   readonly inputs: InputMap;
   readonly state?: BoundState<any> | undefined;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, unknown>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, unknown>;
+  readonly accepted?: Streamsy.Address<Frontier.Event, unknown>;
   readonly writePath: WritePath<unknown>;
   readonly prepare?: (...args: never) => Effect.Effect<unknown, unknown, unknown>;
   readonly process: (...args: never) => Effect.Effect<unknown, unknown, unknown>;
@@ -446,7 +446,7 @@ type StreamServices<B> = B extends { readonly streams?: infer M }
     : never
   : never;
 type AcceptedServices<B> = B extends { readonly accepted?: infer A }
-  ? A extends Streamsy.Address<Streamsy.FrontierEvent, infer OR>
+  ? A extends Streamsy.Address<Frontier.Event, infer OR>
     ? OR
     : never
   : never;
@@ -618,7 +618,7 @@ Do not also run an attached binding under `follow`.
 ```ts
 // ---cut-start---
 import { Schema, type Cause, type Effect, type Option, type Schedule, type Scope } from "effect";
-import type { StorageOwner, StorageFault, Streamsy } from "@streamsy/core";
+import type { StorageOwner, StorageFault, Streamsy, Frontier } from "@streamsy/core";
 import type * as Real from "@streamsy/projection";
 import {
   Projection,
@@ -655,7 +655,7 @@ interface Runnable extends Identity {
   readonly inputs: InputMap;
   readonly state?: BoundState<any> | undefined;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, unknown>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, unknown>;
+  readonly accepted?: Streamsy.Address<Frontier.Event, unknown>;
   readonly writePath: WritePath<unknown>;
   readonly prepare?: (...args: never) => Effect.Effect<unknown, unknown, unknown>;
   readonly process: (...args: never) => Effect.Effect<unknown, unknown, unknown>;
@@ -673,7 +673,7 @@ type StreamServices<B> = B extends { readonly streams?: infer M }
     : never
   : never;
 type AcceptedServices<B> = B extends { readonly accepted?: infer A }
-  ? A extends Streamsy.Address<Streamsy.FrontierEvent, infer OR>
+  ? A extends Streamsy.Address<Frontier.Event, infer OR>
     ? OR
     : never
   : never;
@@ -1108,7 +1108,7 @@ The runner signatures use these types. The package does not export them.
 ```ts
 // ---cut-start---
 import { Schema, type Effect } from "effect";
-import type { StorageOwner, Streamsy } from "@streamsy/core";
+import type { StorageOwner, Streamsy, Frontier } from "@streamsy/core";
 import {
   Projection,
   type Attachable,
@@ -1153,7 +1153,7 @@ interface Runnable extends Identity {
   readonly inputs: InputMap;
   readonly state?: BoundState<any> | undefined;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, unknown>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, unknown>;
+  readonly accepted?: Streamsy.Address<Frontier.Event, unknown>;
   readonly writePath: WritePath<unknown>;
   readonly prepare?: (...args: never) => Effect.Effect<unknown, unknown, unknown>;
   readonly process: (...args: never) => Effect.Effect<unknown, unknown, unknown>;
@@ -1191,7 +1191,7 @@ type StreamServices<B> = B extends { readonly streams?: infer M }
     : never
   : never;
 type AcceptedServices<B> = B extends { readonly accepted?: infer A }
-  ? A extends Streamsy.Address<Streamsy.FrontierEvent, infer OR>
+  ? A extends Streamsy.Address<Frontier.Event, infer OR>
     ? OR
     : never
   : never;

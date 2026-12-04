@@ -1,28 +1,25 @@
 import { expect, layer } from "@effect/vitest";
 import { Array, Effect, Layer, Schema } from "effect";
-import { DurableState, MemoryStorage, Streamsy } from "@streamsy/core";
+import { DurableState, MemoryStorage, Streamsy, Frontier } from "@streamsy/core";
 import { Streams } from "@streamsy/core/protocol";
 import { CheckpointStore, Projection, StateTable } from "@streamsy/projection";
 import * as Family from "./support/families.ts";
 
 const row = { schema: Schema.Struct({ id: Schema.String }), key: "id" } as const;
 
-class Progress extends Streamsy.frontierStream<Progress>()(
-  "FrontierOption/Progress",
-  "option/progress",
-) {}
+class Progress extends Frontier.stream<Progress>()("FrontierOption/Progress", "option/progress") {}
 
 class Rows extends Streamsy.state<Rows>()("FrontierOption/Rows", "option/rows", {
   collections: { row },
 }) {}
 
 class Table extends Streamsy.state<Table>()("FrontierOption/Table", "option/table", {
-  collections: { row, reflected: Streamsy.frontier },
+  collections: { row, reflected: Frontier.collection },
 }) {}
 
 const upsert = (id: string) => DurableState.upsert("row", { id });
 
-const frontierRow = (type: string, value: Streamsy.Frontier) => ({
+const frontierRow = (type: string, value: Frontier.Row) => ({
   type,
   key: value.stream,
   value,
@@ -83,7 +80,7 @@ layer(host)((it) => {
         const b = Family.json("option/closed-b", { schema: Schema.String });
 
         const output = Family.state("option/closed-output", {
-          collections: { row, progress: Streamsy.frontier },
+          collections: { row, progress: Frontier.collection },
         });
 
         const projection = Projection.emit({
@@ -122,7 +119,7 @@ for (const form of ["collection", "stream"] as const) {
         const b = Family.json(`option/gone-${form}-b`, { schema: Schema.String });
 
         const output = Family.state(`option/gone-${form}-output`, {
-          collections: { row, progress: Streamsy.frontier },
+          collections: { row, progress: Frontier.collection },
         });
 
         const common = {
@@ -209,7 +206,7 @@ layer(host)((it) => {
         frontierRow("stream", upstream),
         frontierRow("stream", { stream: Table.address().id, offset: tail.offset }),
       ]);
-      yield* Streamsy.awaitFrontier((yield* Progress).singleton, upstream);
+      yield* Frontier.await((yield* Progress).singleton, upstream);
     }),
   );
 });

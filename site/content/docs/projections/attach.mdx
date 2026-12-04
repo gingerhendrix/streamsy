@@ -79,11 +79,11 @@ Keep four operational rules in mind when using timers:
 
 ## Trigger streams
 
-Pass `triggers: [FolderFrontier]` when a projection's inputs live on another storage owner, or when a newly started runner needs to discover existing bindings from a [frontier stream](/docs/streams/frontier). Each class in `triggers` must be a fixed-address `Streamsy.frontierStream` without parameters (typed as `FrontierStream<{}>`), and its owner must create the stream before writers append to it.
+Pass `triggers: [FolderFrontier]` when a projection's inputs live on another storage owner, or when a newly started runner needs to discover existing bindings from a [frontier stream](/docs/streams/frontier). Each class in `triggers` must be a fixed-address `Frontier.stream` without parameters (typed as `FrontierStream<{}>`), and its owner must create the stream before writers append to it.
 
 ```ts
 import { Schema } from "effect";
-import { Streamsy } from "@streamsy/core";
+import { Streamsy, Frontier } from "@streamsy/core";
 import { Projection, ProjectionWakeup } from "@streamsy/projection";
 
 class Files extends Streamsy.json<Files>()("TriggerDemo/Files", "folders/:folderId/files", {
@@ -91,7 +91,7 @@ class Files extends Streamsy.json<Files>()("TriggerDemo/Files", "folders/:folder
   schema: Schema.String,
 }) {}
 
-class FolderFrontier extends Streamsy.frontierStream<FolderFrontier>()(
+class FolderFrontier extends Frontier.stream<FolderFrontier>()(
   "TriggerDemo/Frontier",
   "frontier",
 ) {}
@@ -126,10 +126,10 @@ Each drain pass ingests local trigger messages before running bindings, then rea
 
 ### Hand-written trigger rows
 
-`Projection.frontier` already publishes truthful source tails across owners with producer deduplication, as shown in the [folder-sync example](/docs/examples/folder-sync). If you append rows to a trigger stream by hand, every row must include an `offset` so it decodes as `Streamsy.Frontier`:
+`Projection.frontier` already publishes truthful source tails across owners with producer deduplication, as shown in the [folder-sync example](/docs/examples/folder-sync). If you append rows to a trigger stream by hand, every row must include an `offset` so it decodes as `Frontier.Row`:
 
-- **Served index streams:** Read the source head and write its real tail offset so `followFrontier` readers stay accurate.
-- **Trigger-only streams:** Write `0000000000000000_0000000000000000`. It schedules a run, though a `followFrontier` reader comparing saved offsets may not report it as dirty.
+- **Served index streams:** Read the source head and write its real tail offset so `Frontier.follow` readers stay accurate.
+- **Trigger-only streams:** Write `0000000000000000_0000000000000000`. It schedules a run, though a `Frontier.follow` reader comparing saved offsets may not report it as dirty.
 
 ## Next steps
 

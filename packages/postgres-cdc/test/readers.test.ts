@@ -1,6 +1,13 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each test provides its own memory host and test feed. */
 import { expect, it } from "@effect/vitest";
-import { DecodeFault, DurableState, MemoryStorage, StreamAddress, Streamsy } from "@streamsy/core";
+import {
+  DecodeFault,
+  DurableState,
+  MemoryStorage,
+  StreamAddress,
+  Streamsy,
+  Frontier,
+} from "@streamsy/core";
 import { Protocol, Streams, StreamsReader } from "@streamsy/core/protocol";
 import { CheckpointStore, Projection } from "@streamsy/projection";
 import { Array, Effect, Fiber, Layer, Queue, Schema } from "effect";
@@ -16,7 +23,7 @@ class SourceDb extends Streamsy.state<SourceDb>()("PostgresCdcTest/ReadersDb", "
   collections: {
     projects: { schema: Row, key: "id" },
     labels: { schema: Row, key: "id" },
-    progress: Streamsy.frontier,
+    progress: Frontier.collection,
   },
 }) {}
 
@@ -29,7 +36,7 @@ class ProjectsOnly extends Streamsy.state<ProjectsOnly>()(
 
 /** A projection output that mirrors `projects` and publishes frontier rows. */
 class Mirror extends Streamsy.state<Mirror>()("PostgresCdcTest/Mirror", "pg/readers-mirror", {
-  collections: { project: { schema: Row, key: "id" }, reflected: Streamsy.frontier },
+  collections: { project: { schema: Row, key: "id" }, reflected: Frontier.collection },
 }) {}
 
 const source = "app-db";

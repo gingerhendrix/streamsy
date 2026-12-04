@@ -1,7 +1,7 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each test allocates an isolated memory owner. */
 import { expect, it } from "@effect/vitest";
 import { Array, Effect, Option, Schema } from "effect";
-import { DurableState, Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import { DurableState, Streamsy, Frontier, ZERO_OFFSET } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
 import { View } from "../../src/index.ts";
 import { memoryDump, memoryHost } from "../support/memory.ts";
@@ -20,7 +20,7 @@ class Events extends Streamsy.json<Events>()("Views/FrontierEvents", "views/fron
 }) {}
 
 class Rows extends Streamsy.state<Rows>()("Views/FrontierRows", "views/frontier/rows", {
-  collections: { row: rowCollection, reflected: Streamsy.frontier },
+  collections: { row: rowCollection, reflected: Frontier.collection },
 }) {}
 
 class Results extends Streamsy.state<Results>()(
@@ -28,7 +28,7 @@ class Results extends Streamsy.state<Results>()(
   "views/frontier/results/:generation",
   {
     params,
-    collections: { row: rowCollection, position: Streamsy.frontier },
+    collections: { row: rowCollection, position: Frontier.collection },
   },
 ) {}
 
@@ -46,7 +46,7 @@ class Duplicate extends Streamsy.state<Duplicate>()(
   "views/frontier/duplicate/:generation",
   {
     params,
-    collections: { row: rowCollection, position: Streamsy.frontier, extra: Streamsy.frontier },
+    collections: { row: rowCollection, position: Frontier.collection, extra: Frontier.collection },
   },
 ) {}
 
@@ -55,7 +55,7 @@ class Routed extends Streamsy.state<Routed>()(
   "views/frontier/routed/:id/:generation",
   {
     params: { ...params, id: Schema.String },
-    collections: { row: rowCollection, position: Streamsy.frontier },
+    collections: { row: rowCollection, position: Frontier.collection },
   },
 ) {}
 
@@ -349,7 +349,7 @@ it.live("keeps ordinary circuit output and the relation plan hash when the optio
   }).pipe(Effect.provide(host)),
 );
 
-class Progress extends Streamsy.frontierStream<Progress>()(
+class Progress extends Frontier.stream<Progress>()(
   "Views/FrontierProgress",
   "views/frontier/progress",
 ) {}

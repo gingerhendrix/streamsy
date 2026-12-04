@@ -1,7 +1,7 @@
 /** Singleton streams and the stream handle: optional `params`, `address()`, `singleton` and `at(params)`. */
 import { Array, Effect, Schema, Stream } from "effect";
 
-import { DurableState, Offset, Streamsy } from "../../src/index.ts";
+import { DurableState, Offset, Streamsy, Frontier } from "../../src/index.ts";
 
 import type { InvalidStreamParams } from "../../src/fault.ts";
 
@@ -31,10 +31,10 @@ class TypedBlob extends Streamsy.bytes<TypedBlob>()("Singleton/TypedBlob", "type
   contentType: "text/plain",
 }) {}
 
-class Frontiers extends Streamsy.frontierStream<Frontiers>()("Singleton/Frontiers", "frontiers") {}
+class Frontiers extends Frontier.stream<Frontiers>()("Singleton/Frontiers", "frontiers") {}
 
 // An empty options argument stays legal on a singleton frontier stream.
-class EmptyFrontiers extends Streamsy.frontierStream<EmptyFrontiers>()(
+class EmptyFrontiers extends Frontier.stream<EmptyFrontiers>()(
   "Singleton/EmptyFrontiers",
   "empty-frontiers",
   {},
@@ -43,7 +43,7 @@ class EmptyFrontiers extends Streamsy.frontierStream<EmptyFrontiers>()(
 export const emptyFrontiers = EmptyFrontiers.address();
 
 // @ts-expect-error a frontier stream with params needs its options
-Streamsy.frontierStream<Frontiers>()("Singleton/UserFrontiers", "frontiers/:user");
+Frontier.stream<Frontiers>()("Singleton/UserFrontiers", "frontiers/:user");
 
 // `params: {}` stays legal.
 class Legacy extends Streamsy.json<Legacy>()("Singleton/Legacy", "legacy", {
@@ -146,7 +146,7 @@ export class WidenedState extends Streamsy.state<WidenedState>()(
   },
 ) {}
 
-export class WidenedFrontier extends Streamsy.frontierStream<WidenedFrontier>()(
+export class WidenedFrontier extends Frontier.stream<WidenedFrontier>()(
   "Singleton/WidenedFrontier",
   // @ts-expect-error a widened `string` template is rejected
   runtimeId,
@@ -398,9 +398,9 @@ export const genericErrors: Equal<
 export const frontier = Effect.gen(function* () {
   const frontiers = (yield* Frontiers).singleton;
 
-  yield* Streamsy.awaitFrontier(frontiers, { stream: "a", offset: "1" });
+  yield* Frontier.await(frontiers, { stream: "a", offset: "1" });
 
-  return Streamsy.followFrontier(frontiers, { cursors: new Map() });
+  return Frontier.follow(frontiers, { cursors: new Map() });
 });
 
 // ---------- the internal binding helper ----------

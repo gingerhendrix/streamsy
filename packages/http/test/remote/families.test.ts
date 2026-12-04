@@ -1,7 +1,7 @@
 import { expect, it as baseIt } from "@effect/vitest";
 import { Array, Context, Effect, Layer, Option, Schema, Stream } from "effect";
 import { FetchHttpClient, HttpClient, HttpRouter } from "effect/http";
-import { DecodeFault, DurableState, MemoryStorage, Streamsy } from "@streamsy/core";
+import { DecodeFault, DurableState, MemoryStorage, Streamsy, Frontier } from "@streamsy/core";
 import { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import { Http, RemoteStreams } from "../../src/index.ts";
 
@@ -79,7 +79,7 @@ baseIt.live("one application program runs unchanged on memory and remote streams
 const note = { schema: Schema.Struct({ id: Schema.String }), key: "id" } as const;
 
 class StateWriter extends Streamsy.state<StateWriter>()("FetchState/Writer", "notes/state", {
-  collections: { note, reflected: Streamsy.frontier },
+  collections: { note, reflected: Frontier.collection },
 }) {}
 
 class StateReader extends Streamsy.state<StateReader>()("FetchState/Reader", "notes/state", {

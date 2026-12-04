@@ -1,4 +1,4 @@
-import { Offset, Streamsy } from "@streamsy/core";
+import { Offset, Frontier } from "@streamsy/core";
 import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
@@ -17,7 +17,7 @@ const offset = (n: number) =>
 /** One wake page: a row for each folder at its tail. */
 const frontierPage = (rows: ReadonlyArray<readonly [string, string]>, cursor: string) =>
   Effect.gen(function* () {
-    const messages = yield* Schema.decodeUnknownEffect(Schema.Array(Streamsy.FrontierMessage))(
+    const messages = yield* Schema.decodeUnknownEffect(Schema.Array(Frontier.Message))(
       Array.map(rows, ([folderId, tail]) => {
         const stream = Files.address({ folderId }).id;
 

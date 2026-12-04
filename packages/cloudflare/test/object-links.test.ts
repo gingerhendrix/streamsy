@@ -2,7 +2,7 @@
 import { expect, it as baseIt } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, Layer, Option, Schema } from "effect";
 import { HttpRouter } from "effect/http";
-import { MemoryStorage, Streamsy } from "@streamsy/core";
+import { MemoryStorage, Streamsy, Frontier } from "@streamsy/core";
 import { withLinks } from "../src/links.ts";
 import { ObjectLink } from "../src/object-link.ts";
 import {
@@ -18,7 +18,7 @@ class Notes extends Streamsy.json<Notes>()("ObjectLinks/Notes", "notes/:user", {
   schema: Schema.String,
 }) {}
 
-class Inbox extends Streamsy.frontierStream<Inbox>()("ObjectLinks/Inbox", "inbox/:user", {
+class Inbox extends Frontier.stream<Inbox>()("ObjectLinks/Inbox", "inbox/:user", {
   params: { user: Schema.String },
 }) {}
 

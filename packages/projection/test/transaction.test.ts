@@ -16,7 +16,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { SqlClient } from "effect/sql";
-import { MemoryStorage, type OwnerId, Streamsy, StorageOwner } from "@streamsy/core";
+import { MemoryStorage, type OwnerId, Streamsy, Frontier, StorageOwner } from "@streamsy/core";
 import { buildStorageOwner, CurrentOwner, newOwnerId, ownerParts } from "@streamsy/core/internal";
 import { Protocol, Streams, StreamsWriter } from "@streamsy/core/protocol";
 import { BunStorage } from "@streamsy/storage/bun";
@@ -38,13 +38,9 @@ class Routed extends Streamsy.json<Routed>()("owner/Routed", "owner/routed/:buck
   schema: Schema.Finite,
 }) {}
 
-class Accepted extends Streamsy.frontierStream<Accepted>()(
-  "owner/Accepted",
-  "owner/accepted/:generation",
-  {
-    params: { generation: Schema.FiniteFromString },
-  },
-) {}
+class Accepted extends Frontier.stream<Accepted>()("owner/Accepted", "owner/accepted/:generation", {
+  params: { generation: Schema.FiniteFromString },
+}) {}
 
 const services = CheckpointStore.layer;
 

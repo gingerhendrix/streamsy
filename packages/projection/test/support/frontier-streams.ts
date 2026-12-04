@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { Streamsy } from "@streamsy/core";
+import { Streamsy, Frontier } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
 
 /** The streams of the workerd object pair. The folder owns `Files`; the user owns `UserFrontier`. */
@@ -12,7 +12,7 @@ export class Files extends Streamsy.json<Files>()(
   },
 ) {}
 
-export class UserFrontier extends Streamsy.frontierStream<UserFrontier>()(
+export class UserFrontier extends Frontier.stream<UserFrontier>()(
   "FrontierPair/UserFrontier",
   "users/:user/wake",
   {

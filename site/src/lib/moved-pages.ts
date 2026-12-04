@@ -245,40 +245,31 @@ export const movedSectionEntries: ReadonlyArray<readonly [string, string]> = [
   ],
   ["reference/views#viewbackend", "reference/views#operator-storage"],
   // reference/core/wake
-  ["reference/core/frontier#streamsywake", "reference/core/frontier#streamsyfrontierstream"],
-  ["reference/core/frontier#streamsyfollowwake", "reference/core/frontier#streamsyfollowfrontier"],
-  ["reference/core/frontier#streamsyawaitwake", "reference/core/frontier#streamsyawaitfrontier"],
-  [
-    "reference/core/frontier#streamsywakeactions",
-    "reference/core/frontier#streamsyfrontieractions",
-  ],
+  ["reference/core/frontier#streamsywake", "reference/core/frontier#frontierstream"],
+  ["reference/core/frontier#streamsyfollowwake", "reference/core/frontier#frontierfollow"],
+  ["reference/core/frontier#streamsyawaitwake", "reference/core/frontier#frontierawait"],
+  ["reference/core/frontier#streamsywakeactions", "reference/core/frontier#frontieractions"],
   [
     "reference/core/frontier#streamsywakecollections",
-    "reference/core/frontier#streamsyfrontierstreamcollections",
+    "reference/core/frontier#frontiercollections",
   ],
   [
     "reference/core/frontier#streamsywakecollections-1",
-    "reference/core/frontier#streamsyfrontierstreamcollections-1",
+    "reference/core/frontier#frontiercollections-1",
   ],
-  ["reference/core/frontier#streamsywakeevent", "reference/core/frontier#streamsyfrontierevent"],
-  [
-    "reference/core/frontier#streamsywakemessage",
-    "reference/core/frontier#streamsyfrontiermessage",
-  ],
-  ["reference/core/frontier#streamsywakeitem", "reference/core/frontier#streamsyfrontieritem"],
-  ["reference/core/frontier#streamsywakebatch", "reference/core/frontier#streamsyfrontierbatch"],
+  ["reference/core/frontier#streamsywakeevent", "reference/core/frontier#frontierevent"],
+  ["reference/core/frontier#streamsywakemessage", "reference/core/frontier#frontiermessage"],
+  ["reference/core/frontier#streamsywakeitem", "reference/core/frontier#frontieritem"],
+  ["reference/core/frontier#streamsywakebatch", "reference/core/frontier#frontierbatch"],
   [
     "reference/core/frontier#streamsyfollowwakeoptions",
-    "reference/core/frontier#streamsyfollowfrontieroptions",
+    "reference/core/frontier#frontierfollowoptions",
   ],
   [
     "reference/core/frontier#streamsywakeactionsoptions",
-    "reference/core/frontier#streamsyfrontieractionsoptions",
+    "reference/core/frontier#frontieractionsoptions",
   ],
-  [
-    "reference/core/frontier#streamsywakeactions-1",
-    "reference/core/frontier#streamsyfrontieractions-1",
-  ],
+  ["reference/core/frontier#streamsywakeactions-1", "reference/core/frontier#frontieractions-1"],
   // Headings that named wake streams
   [
     "examples/folder-sync#streams-and-wake-projection",
@@ -506,6 +497,43 @@ export const movedSectionEntries: ReadonlyArray<readonly [string, string]> = [
   ["servers#pick-a-guide", "servers#next-steps"],
   ["servers/process#timeouts", "servers/process#timeouts-and-host-limits"],
   ["servers/process#hosts", "servers/process#timeouts-and-host-limits"],
+  // The frontier members of Streamsy moved to the Frontier namespace
+  [
+    "reference/core/frontier#streamsyfrontierstreamcollections-1",
+    "reference/core/frontier#frontiercollections-1",
+  ],
+  [
+    "reference/core/frontier#streamsyfrontierstreamcollections",
+    "reference/core/frontier#frontiercollections",
+  ],
+  ["reference/core/frontier#streamsyfrontierstream", "reference/core/frontier#frontierstream"],
+  [
+    "reference/core/frontier#streamsyfollowfrontieroptions",
+    "reference/core/frontier#frontierfollowoptions",
+  ],
+  ["reference/core/frontier#streamsyfollowfrontier", "reference/core/frontier#frontierfollow"],
+  ["reference/core/frontier#streamsyawaitfrontier", "reference/core/frontier#frontierawait"],
+  [
+    "reference/core/frontier#streamsyfrontieractionsoptions",
+    "reference/core/frontier#frontieractionsoptions",
+  ],
+  [
+    "reference/core/frontier#streamsyfrontieractions-1",
+    "reference/core/frontier#frontieractions-1",
+  ],
+  ["reference/core/frontier#streamsyfrontieractions", "reference/core/frontier#frontieractions"],
+  ["reference/core/frontier#streamsyfrontierevent", "reference/core/frontier#frontierevent"],
+  ["reference/core/frontier#streamsyfrontiermessage", "reference/core/frontier#frontiermessage"],
+  ["reference/core/frontier#streamsyfrontieritem", "reference/core/frontier#frontieritem"],
+  ["reference/core/frontier#streamsyfrontierbatch", "reference/core/frontier#frontierbatch"],
+  [
+    "reference/core/streamsy#streamsyfrontier-and-streamsyfrontier",
+    "reference/core/frontier#frontierrow-and-frontiercollection",
+  ],
+  [
+    "reference/core/streamsy#streamsytoken-and-streamsytoken",
+    "reference/core/frontier#frontiertoken-and-frontiertoken",
+  ],
 ];
 
 export const movedSections = uniqueMap("movedSections", movedSectionEntries);

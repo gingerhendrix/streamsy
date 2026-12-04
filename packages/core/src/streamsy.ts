@@ -22,23 +22,3 @@ export {
   type Services,
   type Host,
 } from "./toolkit/streamsy.ts";
-
-export {
-  frontierStream,
-  followFrontier,
-  awaitFrontier,
-  frontierActions,
-  FrontierMessage,
-  frontierStreamCollections,
-  type FrontierBatch,
-  type FrontierStreamCollections,
-  type FrontierStreamOptions,
-  type FrontierEvent,
-  FrontierItem,
-  type FollowFrontierOptions,
-  type AwaitFrontierOptions,
-  type FrontierActions,
-  type FrontierActionsOptions,
-} from "./toolkit/frontier-stream.ts";
-
-export { Frontier, frontier, Token, token } from "./toolkit/frontier.ts";

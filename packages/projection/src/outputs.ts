@@ -6,6 +6,7 @@ import {
   type Producer,
   type StreamAddress,
   type Streamsy,
+  type Frontier,
 } from "@streamsy/core";
 import {
   isDeclaration,
@@ -182,7 +183,7 @@ export const createOutput = (
 
 export interface BoundOutputs<R> extends GenerationOutputBindings, RoutedOutputBindings<R> {
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, R>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, R>;
+  readonly accepted?: Streamsy.Address<Frontier.Event, R>;
 }
 
 export const boundOutputs = <R>(bound: BoundOutputs<R>) =>

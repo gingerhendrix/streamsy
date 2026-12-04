@@ -1,5 +1,5 @@
 import type { Effect } from "effect";
-import type { Streamsy } from "@streamsy/core";
+import type { Streamsy, Frontier } from "@streamsy/core";
 import type { InputMap, Slices } from "./batch.ts";
 import type { Identity } from "./checkpoint-store.ts";
 import type { BoundState } from "./state.ts";
@@ -13,7 +13,7 @@ export interface Executable<I extends InputMap, E, R, Q, Result, S = unknown, OR
   readonly inputs: I;
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
-  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, OR>;
+  readonly accepted?: Streamsy.Address<Frontier.Event, OR>;
   /** How each unit lands. `Q` is its services: `CheckpointStore`, or `StorageOwner` in a transaction. */
   readonly writePath: WritePath<Q>;
   readonly prepare?: (batch: Slices<I>, unit: Unit) => Effect.Effect<unknown, E, Q>;

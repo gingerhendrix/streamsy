@@ -3,7 +3,7 @@ title: Publish a frontier
 description: Publish committed input offsets as frontier rows in State outputs or dedicated frontier streams, compare lag, and wait across storage owners.
 ---
 
-A frontier row reports how far a derived stream or projection reflects a source stream. Each row is a [`Streamsy.Frontier`](/docs/reference/core/streamsy#streamsyfrontier-and-streamsyfrontier) (`{ stream, offset, closed? }`) keyed by the source stream ID. Frontier rows live either in a frontier collection beside data rows or in a dedicated [frontier stream](/docs/streams/frontier).
+A frontier row reports how far a derived stream or projection reflects a source stream. Each row is a [`Frontier.Row`](/docs/reference/core/frontier#frontierrow-and-frontiercollection) (`{ stream, offset, closed? }`) keyed by the source stream ID. Frontier rows live either in a frontier collection beside data rows or in a dedicated [frontier stream](/docs/streams/frontier).
 
 Set the `frontier` option on a projection declaration so every unit publishes the committed input offset for each input that moved.
 
@@ -30,13 +30,13 @@ For `frontier: true` output rules and a complete example, read [Frontier rows](/
 
 ## Declare a frontier stream
 
-Pass a `Streamsy.frontierStream` class to `frontier` on any projection declaration:
+Pass a `Frontier.stream` class to `frontier` on any projection declaration:
 
 ```ts include frontier-example
 // @filename: frontier.ts
 // ---cut---
 import { Schema } from "effect";
-import { Streamsy } from "@streamsy/core";
+import { Streamsy, Frontier } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
 
 export class Events extends Streamsy.json<Events>()("Frontier/Events", "events/:id", {
@@ -44,7 +44,7 @@ export class Events extends Streamsy.json<Events>()("Frontier/Events", "events/:
   schema: Schema.Finite,
 }) {}
 
-export class TotalsFrontier extends Streamsy.frontierStream<TotalsFrontier>()(
+export class TotalsFrontier extends Frontier.stream<TotalsFrontier>()(
   "Frontier/Totals",
   "totals/:id/frontier",
   { params: { id: Schema.String } },
@@ -74,7 +74,7 @@ On `emit`, `mapAccum`, and `mapAccumBatch`, you can list a frontier stream as an
 // @filename: both.ts
 // ---cut---
 import { Schema } from "effect";
-import { DurableState, Streamsy } from "@streamsy/core";
+import { DurableState, Streamsy, Frontier } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
 import { Events } from "./frontier.ts";
 
@@ -82,11 +82,11 @@ class Doubled extends Streamsy.state<Doubled>()("Frontier/Doubled", "doubled/:id
   params: { id: Schema.String },
   collections: {
     value: { schema: Schema.Struct({ key: Schema.String, value: Schema.Finite }), key: "key" },
-    progress: Streamsy.frontier,
+    progress: Frontier.collection,
   },
 }) {}
 
-class DoubledFrontier extends Streamsy.frontierStream<DoubledFrontier>()(
+class DoubledFrontier extends Frontier.stream<DoubledFrontier>()(
   "Frontier/DoubledFrontier",
   "doubled/:id/frontier",
   { params: { id: Schema.String } },
@@ -112,29 +112,29 @@ You cannot set both `frontier: true` and `frontier: X` on the same declaration, 
 
 ## Wait across owners
 
-After appending to a source stream, call `Streamsy.awaitFrontier` on the projection's frontier stream handle to wait until that offset has been committed:
+After appending to a source stream, call `Frontier.await` on the projection's frontier stream handle to wait until that offset has been committed:
 
 ```ts
 // @include: frontier-example
 // @filename: wait.ts
 // ---cut---
 import { Effect } from "effect";
-import { Streamsy } from "@streamsy/core";
+import { Frontier } from "@streamsy/core";
 import { Events, TotalsFrontier } from "./frontier.ts";
 
 export const writeAndWait = Effect.gen(function* () {
   const params = { id: "one" };
   const receipt = yield* (yield* Events).at(params).append([5]);
-  yield* Streamsy.awaitFrontier((yield* TotalsFrontier).at(params), {
+  yield* Frontier.await((yield* TotalsFrontier).at(params), {
     stream: Events.address(params).id,
     offset: receipt.offset,
   }).pipe(Effect.timeout("10 seconds"));
 });
 ```
 
-`awaitFrontier` catches up with stream history before answering (so a later `reset` or delete overrides older rows) and resolves once the source's row reaches or passes `offset` under core `compare`. It works over local storage and `RemoteStreams.layer`, and also accepts any State stream containing a single `Streamsy.frontier` collection (reading and skipping data rows, which makes a dedicated frontier stream cheaper for large outputs).
+`Frontier.await` catches up with stream history before answering (so a later `reset` or delete overrides older rows) and resolves once the source's row reaches or passes `offset` under core `compare`. It works over local storage and `RemoteStreams.layer`, and also accepts any State stream containing a single `Frontier.collection` collection (reading and skipping data rows, which makes a dedicated frontier stream cheaper for large outputs).
 
-Without options, `awaitFrontier` reads from the beginning of the stream. Pass `{ from: savedCursor }` as the third argument to inspect only rows arriving after a saved cursor, alongside any `followFrontier` options ([Frontier streams](/docs/streams/frontier), [Remote clients](/docs/servers/remote)).
+Without options, `Frontier.await` reads from the beginning of the stream. Pass `{ from: savedCursor }` as the third argument to inspect only rows arriving after a saved cursor, alongside any `Frontier.follow` options ([Frontier streams](/docs/streams/frontier), [Remote clients](/docs/servers/remote)).
 
 ## Compare lag
 
@@ -154,7 +154,7 @@ Because `Projection.frontier` and `frontier: X` both key rows by source stream I
 
 ## Next steps
 
-- [Command streams](/docs/projections/command-streams): Combine `Projection.decide`, transactional workers, and `Streamsy.awaitFrontier` receipts.
-- [Frontier streams](/docs/streams/frontier): Follow frontier streams with `Streamsy.followFrontier` and wire `Projection.frontier`.
+- [Command streams](/docs/projections/command-streams): Combine `Projection.decide`, transactional workers, and `Frontier.await` receipts.
+- [Frontier streams](/docs/streams/frontier): Follow frontier streams with `Frontier.follow` and wire `Projection.frontier`.
 - [Attach a projection](/docs/projections/attach#trigger-streams): Drive cross-owner projections from frontier trigger streams.
 - [Browser sync](/docs/sync): Confirm optimistic client mutations using `Sync.token` and frontier rows.

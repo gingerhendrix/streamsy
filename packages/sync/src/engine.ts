@@ -462,7 +462,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
             reason:
               `Mutation ${tx.mutation} answered a token for ${Array.join(missing, ", ")}, ` +
               `which ${replica.id} cannot confirm: State ${replica.source.state.key} ` +
-              `declares no Streamsy.frontier collection`,
+              `declares no Frontier.collection`,
           });
 
           lastFailure = failure;

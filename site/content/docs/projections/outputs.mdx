@@ -115,21 +115,21 @@ Avoid storing large read models inside checkpoint state, because every unit deco
 
 ### Frontier rows
 
-Add a `Streamsy.frontier` collection to a fixed State output and set `frontier: true` on `Projection.emit`, `Projection.mapAccum`, or `Projection.mapAccumBatch` so readers can confirm when source writes are reflected:
+Add a `Frontier.collection` collection to a fixed State output and set `frontier: true` on `Projection.emit`, `Projection.mapAccum`, or `Projection.mapAccumBatch` so readers can confirm when source writes are reflected:
 
 ```ts
 // @include: projections-tripled
 // @filename: frontier.ts
 // ---cut---
 import { Schema } from "effect";
-import { DurableState, Streamsy } from "@streamsy/core";
+import { DurableState, Streamsy, Frontier } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
 import { Numbers } from "./minimal.ts";
 
 class DoubledRows extends Streamsy.state<DoubledRows>()("Outputs/DoubledRows", "doubled-rows", {
   collections: {
     result: { schema: Schema.Struct({ id: Schema.String, value: Schema.Finite }), key: "id" },
-    progress: Streamsy.frontier,
+    progress: Frontier.collection,
   },
 }) {}
 
@@ -145,7 +145,7 @@ export const doubledRows = Projection.emit({
 });
 ```
 
-The kernel writes frontier upserts **after the handler's rows in the same append**, even for units where the handler emitted no rows. This works with or without `transaction: true`. Declare exactly one `Streamsy.frontier` collection on at least one fixed State output (not on routed outputs), and read [Publish a frontier](/docs/projections/frontier) for forwarding chains, dedicated frontier streams, and `Streamsy.awaitFrontier`.
+The kernel writes frontier upserts **after the handler's rows in the same append**, even for units where the handler emitted no rows. This works with or without `transaction: true`. Declare exactly one `Frontier.collection` collection on at least one fixed State output (not on routed outputs), and read [Publish a frontier](/docs/projections/frontier) for forwarding chains, dedicated frontier streams, and `Frontier.await`.
 
 ## Keep state while emitting
 

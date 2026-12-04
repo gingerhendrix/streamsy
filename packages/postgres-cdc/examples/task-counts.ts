@@ -1,4 +1,4 @@
-import { Streamsy } from "@streamsy/core";
+import { Streamsy, Frontier } from "@streamsy/core";
 import { View } from "@streamsy/views";
 import { Effect, type Redacted, Schema, Stream } from "effect";
 import { PostgresCdc } from "@streamsy/postgres-cdc";
@@ -17,7 +17,7 @@ export class AppDb extends Streamsy.state<AppDb>()("Example/AppDb", "pg/app", {
     projects: { schema: Project, key: "id" },
     tasks: { schema: Task, key: "id" },
     // Optional. Turns on frontier rows. A View reads only the collections it names.
-    frontier: Streamsy.frontier,
+    frontier: Frontier.collection,
   },
 }) {}
 

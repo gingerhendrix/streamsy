@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { expect } from "vitest";
 import { Array, Effect, Exit, Layer, Option, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
-import { DurableState, Streamsy } from "@streamsy/core";
+import { DurableState, Streamsy, Frontier } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import { BunStorage } from "@streamsy/storage/bun";
 import { CheckpointStore, Projection, ProjectionWakeup } from "@streamsy/projection";
@@ -18,13 +18,13 @@ class Files extends Streamsy.json<Files>()("Durable/Files", "folders/:folderId/f
   schema: Schema.String,
 }) {}
 
-class Frontier extends Streamsy.frontierStream<Frontier>()("Durable/Frontier", "wake") {}
+class Wake extends Frontier.stream<Wake>()("Durable/Frontier", "wake") {}
 
 const filesFrontier = Projection.frontier({
   id: "durable-files-wake",
   params: { folderId: Schema.String },
   input: Files,
-  output: Frontier,
+  output: Wake,
 });
 
 const docs = { folderId: "docs" };
@@ -36,7 +36,7 @@ const ParamsJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Str
 /** The canonical params of a one-param binding. */
 const keyOf = Schema.encodeSync(ParamsJson);
 
-const group = Streamsy.group(Files, Frontier);
+const group = Streamsy.group(Files, Wake);
 
 const memory = () => {
   const local = memoryHost({ readLimit: 1 });
@@ -56,7 +56,7 @@ const scratchFile = () => join(tmpdir(), `streamsy-durable-${crypto.randomUUID()
 
 /** The frontier rows as `[operation, key]`, in order. */
 const rows = Effect.gen(function* () {
-  const { items } = yield* (yield* Frontier).singleton.collect();
+  const { items } = yield* (yield* Wake).singleton.collect();
 
   return Array.flatMap(items, (item) =>
     DurableState.isChange(item) ? [[item.headers.operation, item.key] as const] : [],

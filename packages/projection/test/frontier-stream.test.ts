@@ -2,7 +2,7 @@ import { failCheckpointWrites } from "./support/owner-parts.ts";
 import { layer } from "@effect/vitest";
 import { describe, expect, test } from "vitest";
 import { Effect, Layer, Schema, Stream } from "effect";
-import { DurableState, Streamsy, StorageFault } from "@streamsy/core";
+import { DurableState, Streamsy, Frontier, StorageFault } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import { CheckpointStore, Projection, ProjectionFault, StateTable } from "@streamsy/projection";
 import { layerSqlite } from "./support/sqlite.ts";
@@ -12,13 +12,9 @@ class Input extends Streamsy.json<Input>()("Accepted/Input", "accepted/input/:id
   schema: Schema.Finite,
 }) {}
 
-class Accepted extends Streamsy.frontierStream<Accepted>()(
-  "FrontierStream/Accepted",
-  "accepted/wake/:id",
-  {
-    params: { id: Schema.String },
-  },
-) {}
+class Accepted extends Frontier.stream<Accepted>()("FrontierStream/Accepted", "accepted/wake/:id", {
+  params: { id: Schema.String },
+}) {}
 
 class Rows extends Streamsy.state<Rows>()("Accepted/Rows", "accepted/rows/:id", {
   params: { id: Schema.String },
@@ -118,7 +114,7 @@ layer(host)((it) => {
       const params = { id: "case-3" };
       const tail = yield* seed(params);
       yield* Projection.follow(folded.at(params)).pipe(Stream.take(1), Stream.runDrain);
-      yield* Streamsy.awaitFrontier((yield* Accepted).at(params), {
+      yield* Frontier.await((yield* Accepted).at(params), {
         stream: Input.address(params).id,
         offset: tail.offset,
       });
@@ -132,7 +128,7 @@ layer(host)((it) => {
       const input = yield* Input;
       yield* input.at(params).create();
       const tail = yield* input.at(params).append([3]);
-      yield* Streamsy.awaitFrontier((yield* Accepted).at(params), {
+      yield* Frontier.await((yield* Accepted).at(params), {
         stream: Input.address(params).id,
         offset: tail.offset,
       }).pipe(Effect.timeout("2 seconds"));
@@ -158,7 +154,7 @@ layer(host)((it) => {
 
       yield* Projection.run(process.at(params));
       expect(count).toBe(2);
-      yield* Streamsy.awaitFrontier((yield* Accepted).at(params), {
+      yield* Frontier.await((yield* Accepted).at(params), {
         stream: Input.address(params).id,
         offset: tail.offset,
       });
@@ -179,7 +175,7 @@ layer(host)((it) => {
 
       yield* Projection.run(table);
       expect((yield* table.get("row", "a")).value).toEqual({ id: "a" });
-      yield* Streamsy.awaitFrontier((yield* Accepted).at(params), {
+      yield* Frontier.await((yield* Accepted).at(params), {
         stream: Rows.address(params).id,
         offset: tail.offset,
       });

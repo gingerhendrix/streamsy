@@ -10,6 +10,7 @@ import {
   StorageOwner,
   StreamAddress,
   type Streamsy,
+  type Frontier,
   type StreamNotFound,
   type StreamsFault,
   ZERO_OFFSET,
@@ -281,7 +282,7 @@ export interface Bound<C extends DurableState.Collections, R> {
   /** The State stream, read as stored JSON text. */
   readonly inputs: { readonly state: Streamsy.Address<string, R> };
   /** The frontier stream from `define`'s `frontier` option, if any. */
-  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, R>;
+  readonly accepted?: Streamsy.Address<Frontier.Event, R>;
   /** A `process` path in the storage owner's transaction. */
   readonly writePath: WritePath<StorageOwner>;
   readonly process: (

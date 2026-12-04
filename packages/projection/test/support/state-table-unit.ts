@@ -1,6 +1,6 @@
 import { Array, Effect, Schema } from "effect";
 import type { SqlError } from "effect/sql";
-import { type StorageOwner, Streamsy } from "@streamsy/core";
+import { type StorageOwner, Streamsy, Frontier } from "@streamsy/core";
 import { Projection, type ProjectionFault, StateTable } from "@streamsy/projection";
 
 // The fields are out of alphabetical order, one is optional and one is an array, so that a
@@ -33,7 +33,7 @@ export class Notes extends Streamsy.state<Notes>()("Unit/Notes", "unit-notes/:wo
   params: { workspace: Schema.String },
   collections: {
     note: { schema: Note, key: "id" },
-    progress: Streamsy.frontier,
+    progress: Frontier.collection,
   },
 }) {}
 

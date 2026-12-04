@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { Streamsy } from "@streamsy/core";
+import { Streamsy, Frontier } from "@streamsy/core";
 
 export const Timer = Schema.Struct({
   id: Schema.String,
@@ -15,7 +15,7 @@ export class Fired extends Streamsy.json<Fired>()("Timers/Fired", "timer-fired",
   schema: Schema.Struct({ id: Schema.String, dueAt: Schema.Finite, firedAt: Schema.Finite }),
 }) {}
 
-export class TimerFrontier extends Streamsy.frontierStream<TimerFrontier>()(
+export class TimerFrontier extends Frontier.stream<TimerFrontier>()(
   "Timers/TimerFrontier",
   "timer-accepted",
 ) {}

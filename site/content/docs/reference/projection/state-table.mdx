@@ -125,7 +125,7 @@ A runner, `Projection.attach` and `ProjectionWakeup.attach` take the declaration
 // ---cut-start---
 import type { Effect, Schema } from "effect";
 import type { SqlError } from "effect/sql";
-import type { DurableState, StorageOwner, Streamsy } from "@streamsy/core";
+import type { DurableState, StorageOwner, Streamsy, Frontier } from "@streamsy/core";
 import {
   Projection,
   type InputOffset,
@@ -185,7 +185,7 @@ interface Bound<C extends DurableState.Collections, R> {
   readonly sync: () => Effect.Effect<void, ProjectionFault, StorageOwner | R>;
   // The members that make it a bound projection.
   readonly inputs: { readonly state: Streamsy.Address<string, R> };
-  readonly accepted?: Streamsy.Address<Streamsy.FrontierEvent, R>;
+  readonly accepted?: Streamsy.Address<Frontier.Event, R>;
   readonly writePath: WritePath<StorageOwner>;
   readonly process: (
     batch: Slices<{ readonly state: Streamsy.Address<string, R> }>,

@@ -1,6 +1,6 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each test provides its own memory host and test feed. */
 import { expect, it } from "@effect/vitest";
-import { MemoryStorage, StreamAddress, Streamsy } from "@streamsy/core";
+import { MemoryStorage, StreamAddress, Streamsy, Frontier } from "@streamsy/core";
 import { Streams, StreamsReader } from "@streamsy/core/protocol";
 import { Effect, Fiber, Layer, Queue, Schema, Stream } from "effect";
 import { consume, type ConsumeOptions } from "../src/consume.ts";
@@ -25,7 +25,7 @@ class FrontierDb extends Streamsy.state<FrontierDb>()("PostgresCdcTest/FrontierD
   collections: {
     projects: { schema: Row, key: "id" },
     labels: { schema: Row, key: "id" },
-    progress: Streamsy.frontier,
+    progress: Frontier.collection,
   },
 }) {}
 
