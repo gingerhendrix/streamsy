@@ -7,6 +7,7 @@ import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { Database } from "bun:sqlite";
 import { Cause, Effect, Layer, Option, Result, Schema } from "effect";
 import { sharedSqlClientLayer } from "./boundary.ts";
+import { isSqliteBusy } from "./sqlite-busy.ts";
 import * as SqliteFile from "./sqlite-file.ts";
 import {
   hostOver,
@@ -33,9 +34,6 @@ type SqliteOpenError = typeof SqliteOpenError.Type;
 
 const decodeSqliteOpenError = Schema.decodeUnknownOption(SqliteOpenError);
 
-const isBusy = ({ code, errno }: SqliteOpenError): boolean =>
-  code === "SQLITE_BUSY" || code === "SQLITE_LOCKED" || errno === 5 || errno === 6;
-
 const isSqliteOperationalError = ({ code, errno }: SqliteOpenError): boolean =>
   (code?.startsWith("SQLITE_") ?? false) || errno !== undefined;
 
@@ -43,7 +41,7 @@ const openFault = (error: SqliteOpenError, rendered: string) =>
   new StorageFault({
     operation: "migration.open",
     message: rendered,
-    isRetryable: isBusy(error),
+    isRetryable: isSqliteBusy(error),
   });
 
 const normalizeSqliteDefect = <A, R>(
