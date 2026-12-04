@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 800" width="920" height="800" role="img" aria-labelledby="title desc">
   <title id="title">Issue tracker, Foldkit variant architecture</title>
-  <desc id="desc">In the browser, the Foldkit runtime runs one loop. The view turns a click or a key press into a Message. The pure update function takes the Model and the Message and returns a new Model and Commands. Commands make the stamp and post the write with a txid, and they return a result Message. A subscription reads the workspace State stream with the Durable Streams client and turns each batch into a ReceivedStateBatch Message. Vite with the Foldkit plugin serves the page and proxies /api and /streams to the base app's Bun server. There, the HttpApi handler calls IssueTracker.mutate, which appends to the workspace stream, and Serve.mount serves the stream read-only.</desc>
+  <desc id="desc">In the browser, the Foldkit runtime runs one loop. The view turns a click or a key press into a Message. The pure update function takes the Model and the Message and returns a new Model and Commands. Commands make the stamp and post the write with a txid, and they return a result Message. A subscription reads the workspace State stream with the Durable Streams client and turns each batch into a ReceivedStateBatch Message. Vite with the Foldkit plugin serves the page and proxies /api and /streams to the base app's Bun server. There, the HttpApi handler calls IssueTracker.mutate, which appends to the workspace stream, and Http.mount serves the stream read-only.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/>
@@ -78,7 +78,7 @@
   <text class="node-subtitle" x="570" y="560" text-anchor="middle">POST /api/w/:ws/…</text>
 
   <rect class="node" x="700" y="504" width="180" height="84" rx="14"/>
-  <text class="node-title" x="790" y="540" text-anchor="middle">Serve.mount</text>
+  <text class="node-title" x="790" y="540" text-anchor="middle">Http.mount</text>
   <text class="node-subtitle" x="790" y="560" text-anchor="middle">GET, HEAD only</text>
 
   <rect class="stream" x="260" y="616" width="620" height="64" rx="14"/>

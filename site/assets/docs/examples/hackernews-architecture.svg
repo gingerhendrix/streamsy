@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 680" width="980" height="680" role="img" aria-labelledby="title desc">
   <title id="title">Hacker News newest demo architecture</title>
-  <desc id="desc">One Durable State stream, hackernews/newest, holds the story changes. A checkpointed fold, newestRows, folds the stream into rows. The poller fetches Hacker News, folds the projection in memory, diffs the rows against the fetch and appends the changes with expectedOffset. On OffsetMismatch it retries the pass up to three times. Serve.state publishes the stream at /state/newest. In the browser, createStreamDB replays the stream into TanStack DB and React renders it with useLiveQuery. SQLite stores the stream. This demo has no follower and folds the retained history in memory without saving checkpoints.</desc>
+  <desc id="desc">One Durable State stream, hackernews/newest, holds the story changes. A checkpointed fold, newestRows, folds the stream into rows. The poller fetches Hacker News, folds the projection in memory, diffs the rows against the fetch and appends the changes with expectedOffset. On OffsetMismatch it retries the pass up to three times. Http.mount publishes the stream at /state/newest. In the browser, createStreamDB replays the stream into TanStack DB and React renders it with useLiveQuery. SQLite stores the stream. This demo has no follower and folds the retained history in memory without saving checkpoints.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/>
@@ -45,7 +45,7 @@
   <text class="node-subtitle" x="568" y="206" text-anchor="middle">hackernews/newest</text>
 
   <rect class="node" x="748" y="150" width="180" height="84" rx="14"/>
-  <text class="node-title" x="838" y="186" text-anchor="middle">Serve.state</text>
+  <text class="node-title" x="838" y="186" text-anchor="middle">Http.mount</text>
   <text class="node-subtitle" x="838" y="206" text-anchor="middle">/state/newest</text>
 
   <!-- Retry loop on the poller -->

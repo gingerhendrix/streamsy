@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 690" width="920" height="690" role="img" aria-labelledby="title desc">
   <title id="title">Bugsy architecture</title>
-  <desc id="desc">A client posts a command to the API route. transact reads and folds the issue events stream, then appends one fact with expectedOffset. Five input streams hold issue facts, label facts and three catalogs. The issueRows projection writes SQLite application tables. The tracker projection writes three output streams and a private state value. Only the watchers run both projections after startup. Commands fold a value view in memory. Serve routes publish the output streams, the summary and the read-only input streams to clients.</desc>
+  <desc id="desc">A client posts a command to the API route. transact reads and folds the issue events stream, then appends one fact with expectedOffset. Five input streams hold issue facts, label facts and three catalogs. The issueRows projection writes SQLite application tables. The tracker projection writes three output streams and a private state value. Only the watchers run both projections after startup. Commands fold a value view in memory. Http routes publish the output streams, the summary and the read-only input streams to clients.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/>
@@ -71,7 +71,7 @@
   <text class="node-subtitle" x="130" y="565" text-anchor="middle">curl, scripts</text>
 
   <rect class="node" x="480" y="505" width="180" height="90" rx="14"/>
-  <text class="node-title" x="570" y="545" text-anchor="middle">Serve routes</text>
+  <text class="node-title" x="570" y="545" text-anchor="middle">Http routes</text>
   <text class="node-subtitle" x="570" y="565" text-anchor="middle">read-only</text>
 
   <!-- Flows -->
