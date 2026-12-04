@@ -1,0 +1,459 @@
+## @streamsy/http@0.18.0
+
+### HTTP package and @streamsy/serve removal
+
+#### Remove `@streamsy/serve` and move HTTP to `@streamsy/http`
+
+`@streamsy/http` is a new package for every HTTP part of Streamsy: the protocol routes, the single-stream routes from `@streamsy/serve`, the draining server runner, the Bun, Node and Deno listeners, and the remote client. `@streamsy/core` no longer imports `effect/http`.
+
+**Breaking change:** `@streamsy/serve` is removed. 0.17.0 is its last release, and it will be deprecated on npm. Its exports move to `@streamsy/http`, `@streamsy/cloudflare`, `@streamsy/alchemy` and `@streamsy/storage/deno`, and its contract protocol is deleted. Remove `@streamsy/serve` from your `package.json` and install the packages that replace the imports you use.
+
+**Breaking change:** `@streamsy/core` no longer exports `Http`, and its `@streamsy/core/http` and `@streamsy/core/remote` entry points are removed. `routes` is removed from `@streamsy/core/protocol`. Install `@streamsy/http` and change the imports.
+
+**Breaking change:** The host parts of `Http` move to the new `@streamsy/http/adapter` entry point, with each name at the top level: `app`, `routes`, `securityHeaders`, `HttpOptions`, `streamPath`, `checkReadOptions`, `ShutdownSignal`, `layerShutdownSignal`, `ShutdownSignalService`, the live socket helpers (`LIVE_SOCKET_PROTOCOL`, `LIVE_PING`, `LIVE_PONG`, `LiveCloseCode`, `openFrame`, `controlFrame`, `nextCursor`, `closeCodeForStatus`, `isLiveUpgrade`, `upgradeRequired` and their types) and `HttpLiveMode`. `Http` keeps `routes`, `RoutesOptions`, `Access`, `read`, `ReadOptions` and `securityHeaders` (with `Http.read` changed as described below).
+
+**Breaking change:** The `Serve` namespace of `@streamsy/serve` merges into `Http` from `@streamsy/http`. `Serve.route` becomes `Http.get` (because `Http.route` beside `Http.routes` would differ by one letter) and `Serve.layer` / `Serve.LayerOptions` become `Http.serve` / `Http.ServeOptions` (after the `HttpRouter.serve` that it wraps with the drain). `Serve.mount`, `Serve.params`, `Serve.value`, `Serve.teardown`, `Serve.ValueOptions` and `Serve.InvalidParams` move onto `Http` with the same names. The trace span names of the routes change from `Serve.*` to `Http.*`.
+
+**Breaking change:** The Bun, Node and Deno listeners move from `@streamsy/serve/bun`, `/node` and `/deno` to `@streamsy/http/bun`, `/node` and `/deno`. `@effect/platform-bun`, `@effect/platform-node` and `@effect/platform-deno` are optional peer dependencies of `@streamsy/http`, as they were of `@streamsy/serve`.
+
+**Breaking change:** `nodeSqliteCompat` moves from `@streamsy/serve/deno` to the new `@streamsy/storage/deno` entry point, beside the storage that opens the database. It behaves as before. `@streamsy/http/deno` exports only the Deno listener, its options and its defaults. The root of `@streamsy/storage` still never loads `node:sqlite`.
+
+From a Streamsy checkout, run `bun scripts/codemods/0.18-http.ts <path>` to rewrite the HTTP imports, `Serve.x` to `Http.x`, `Serve.stream`/`Serve.state` to `Http.read`, and `nodeSqliteCompat` to `@streamsy/storage/deno`. It adds `@streamsy/http` (and `@streamsy/storage` when rewriting `nodeSqliteCompat`) to `package.json`, and removes `@streamsy/serve` once nothing in that folder imports `@streamsy/serve` or `@streamsy/serve/contract` (it does not rewrite `@streamsy/serve/cloudflare` or `@streamsy/serve/alchemy`, so migrate those imports too). It prints a warning for each spot it cannot rewrite.
+
+| Before                                                                      | After                                                                                                            |
+| --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `"@streamsy/serve": "^0.17.0"` in `dependencies`                            | `"@streamsy/http"`, `"@streamsy/cloudflare"` or `"@streamsy/alchemy"` at `^0.18.0`                               |
+| `bun add @streamsy/core`, for HTTP routes or the remote client              | `bun add @streamsy/http @streamsy/core`                                                                          |
+| `import { Http } from "@streamsy/core"`                                     | `import { Http } from "@streamsy/http"`                                                                          |
+| `import { Serve } from "@streamsy/serve"`                                   | `import { Http } from "@streamsy/http"`                                                                          |
+| `import { RemoteStreams } from "@streamsy/core/remote"`                     | `import { RemoteStreams } from "@streamsy/http"`                                                                 |
+| `import { routes } from "@streamsy/core/protocol"`                          | `import { routes } from "@streamsy/http/adapter"`                                                                |
+| `import { ShutdownSignal, streamPath } from "@streamsy/core/http"`          | `import { ShutdownSignal, streamPath } from "@streamsy/http/adapter"`                                            |
+| `Http.app`, `Http.ShutdownSignal`, `Http.layerShutdownSignal`               | `app`, `ShutdownSignal`, `layerShutdownSignal` from `@streamsy/http/adapter`                                     |
+| `Http.openFrame`, `Http.LiveCloseCode` and the other live frame helpers     | The same names from `@streamsy/http/adapter`                                                                     |
+| `Serve.mount`, `Serve.params`, `Serve.value`, `Serve.teardown`              | `Http.mount`, `Http.params`, `Http.value`, `Http.teardown`                                                       |
+| `Serve.route(path, handler)`                                                | `Http.get(path, handler)`                                                                                        |
+| `Serve.layer(routes, options)`, `Serve.LayerOptions`                        | `Http.serve(routes, options)`, `Http.ServeOptions`                                                               |
+| `Serve.InvalidParams`, `Serve.ValueOptions`                                 | `Http.InvalidParams`, `Http.ValueOptions`                                                                        |
+| `Http.routes`, `Http.securityHeaders`                                       | Unchanged, from `@streamsy/http`                                                                                 |
+| `import { listener } from "@streamsy/serve/bun"` (or `/node`, `/deno`)      | `import { listener } from "@streamsy/http/bun"` (or `/node`, `/deno`)                                            |
+| `import { listener, nodeSqliteCompat } from "@streamsy/serve/deno"`         | `import { listener } from "@streamsy/http/deno"` and `import { nodeSqliteCompat } from "@streamsy/storage/deno"` |
+| `Deno.nodeSqliteCompat`, for `import * as Deno from "@streamsy/serve/deno"` | `nodeSqliteCompat` from `@streamsy/storage/deno`                                                                 |
+
+See [Expose streams over HTTP](https://streamsy.dev/docs/servers/http), [`Http` reference](https://streamsy.dev/docs/reference/http/http) and [Deno reference](https://streamsy.dev/docs/reference/http/deno).
+
+#### Delete the contract protocol and merge `Serve.stream` and `Serve.state` into `Http.read`
+
+**Breaking change:** The contract fingerprint protocol is deleted. `Http.mount`, `Http.read` and `Http.value` no longer send the `x-streamsy-*-contract` and `x-streamsy-*-version` headers, and no longer check them on a request. The `contract` option, the five error classes `ProtocolVersionUnsupported`, `ResumeRejected`, `ContractChanged`, `TransportUnavailable` and `WireEncodeFailed`, the `ServeError` union, `PublicErrorSchema`, and the `@streamsy/serve/contract` subpath are deleted. No client in the repository read them. To tell clients that a route's meaning changed, put a version or the projection generation in its URL. `Http.value` keeps its ETag, so a changed value still invalidates a cached one.
+
+**Breaking change:** `Serve.stream(address)` and `Serve.state(address)` merge into `Http.read(address, options?)`, with `Http.ReadOptions` in place of `Serve.ReadOptions`. Without the fingerprint the two were the same read. `Http.read` answers every read failure itself, as `Http.routes` answers it, so its error type is `never`. The `Http.read(id, options)` of 0.17, which read an already resolved id and required `StreamsReader`, becomes internal. Read by address with the new `Http.read`, or serve the protocol with `Http.routes`.
+
+`Http.InvalidParams` stays, and a bad path param still answers 400 with a JSON body.
+
+What changes on the wire for `mount` and `read` routes:
+
+| Case                                                         | Before                                                                  | After                                |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------- | ------------------------------------ |
+| Every response                                               | Carries `x-streamsy-*-contract` and `x-streamsy-*-version`              | Durable Streams headers only         |
+| Request with a stale fingerprint or another version          | 409 `ResumeRejected`, `ContractChanged` or `ProtocolVersionUnsupported` | No such check                        |
+| `GET` at an offset on an absent or removed stream            | 409 `ResumeRejected`, `history-unavailable`                             | 404 or 410, as `Http.routes` answers |
+| Invalid offset                                               | 409 `ResumeRejected`, `invalid-offset`                                  | 400, as `Http.routes` answers        |
+| `x-streamsy-state-reset: snapshot`                           | 400                                                                     | Header ignored                       |
+| Storage failure                                              | 503 JSON `TransportUnavailable`                                         | 500, as `Http.routes` answers        |
+| `Http.value` result that cannot be encoded                   | 500 JSON `WireEncodeFailed`                                             | 500 with a text body                 |
+| The `contract` option on `mount`, `stream`, `state`, `value` | Changes the fingerprint                                                 | Removed                              |
+
+| Before                                                                                                                            | After                                             |
+| --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| `Serve.stream(address, options)`, `Serve.state(address, options)`, `Serve.ReadOptions`                                            | `Http.read(address, options)`, `Http.ReadOptions` |
+| `Serve.mount(Stream, path, { contract })`, `Serve.value(s, e, { contract })`                                                      | Drop `contract`. Put a version in the URL         |
+| `Http.read(id, options)` with `StreamsReader`                                                                                     | `Http.read(address, options)`, or `Http.routes`   |
+| `Serve.ResumeRejected`, `ContractChanged`, `ProtocolVersionUnsupported`, `TransportUnavailable`, `WireEncodeFailed`, `ServeError` | Deleted. Read the response status                 |
+| `PublicErrorSchema`, `@streamsy/serve/contract`                                                                                   | Deleted                                           |
+| `headers: { "x-streamsy-state-version": "1" }` in a browser client                                                                | Drop the header                                   |
+
+### Cloudflare, Alchemy and alarms
+
+#### Move the Cloudflare host to `@streamsy/cloudflare` and the Alchemy adapter to `@streamsy/alchemy`
+
+**Breaking change:** `@streamsy/serve/cloudflare` is removed. Its exports move to the new `@streamsy/cloudflare` package. Install `@streamsy/cloudflare` and change the import path. One export is also renamed: `alarmSlotLayer` becomes `AlarmSlot.native`, as described below.
+
+**Breaking change:** `@streamsy/serve/alchemy` is removed. The Alchemy adapter moves to `@streamsy/alchemy/cloudflare` in the new `@streamsy/alchemy` package, which has no root entry. It exports only `router`, `objectFetch`, `objectHandlers` and `ObjectHandlers`. It no longer re-exports `Wakeup`, `Wakeups`, `alarmSlotLayer`, `Placement`, `rule`, `ObjectStreams`, `ObjectLink` or their types. Import those from `@streamsy/cloudflare/portable`, described below, with `alarmSlotLayer` renamed to `AlarmSlot.native`.
+
+`@streamsy/alchemy` names `alchemy` and `@alchemy.run/cloudflare` as required peer dependencies at exactly `2.0.0-beta.87`. `@streamsy/cloudflare` does not name them.
+
+The Effect service keys of the Cloudflare host change from `@streamsy/serve/cloudflare/...` to `@streamsy/cloudflare/...`, for example `@streamsy/cloudflare/AlarmSlot` and `@streamsy/cloudflare/Wakeups`. They exist only in memory, so no stored data changes.
+
+`@streamsy/cloudflare/portable` is a new entry point. It exports everything in the `@streamsy/cloudflare` root except `StreamsyObject` and its types, and it does not load `cloudflare:workers`. Alchemy imports the Worker module in Node when it plans or deploys a stack, and the root fails to load there. In an Alchemy stack, import `Placement`, `rule`, `Wakeup`, `Wakeups`, `AlarmSlot`, `ObjectStreams`, `ObjectLink` and their types from `@streamsy/cloudflare/portable`.
+
+`@streamsy/cloudflare/host` is a new entry point for host authors. It exports the object runtime that `StreamsyObject.make` and the Alchemy adapter share: `acquireObject`, `providedApp`, `unavailable`, `ObjectApp`, `withLinks`, `isReserved`, `resolvePlacement`, `Placement`, `objectTransportError` and `AlarmSlot`. It does not load `cloudflare:workers`.
+
+| Before                                                                 | After                                                                                                        |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `import { StreamsyObject, router } from "@streamsy/serve/cloudflare"`  | `import { StreamsyObject, router } from "@streamsy/cloudflare"`                                              |
+| `import * as Host from "@streamsy/serve/alchemy"`                      | `import * as Host from "@streamsy/alchemy/cloudflare"`                                                       |
+| `Host.router`, `Host.objectFetch`, `Host.objectHandlers`               | Unchanged, from `@streamsy/alchemy/cloudflare`                                                               |
+| `Host.Placement`, `Host.rule`                                          | `Placement`, `rule` from `@streamsy/cloudflare/portable`                                                     |
+| `Host.Wakeup`, `Host.Wakeups`, `Host.ObjectStreams`, `Host.ObjectLink` | `Wakeup`, `Wakeups`, `ObjectStreams`, `ObjectLink` from `@streamsy/cloudflare/portable`                      |
+| `bun add @streamsy/serve`, for a Cloudflare host                       | `bun add @streamsy/cloudflare`                                                                               |
+| `bun add @streamsy/serve alchemy @alchemy.run/cloudflare`, for Alchemy | `bun add @streamsy/alchemy @streamsy/cloudflare alchemy@2.0.0-beta.87 @alchemy.run/cloudflare@2.0.0-beta.87` |
+
+See [Cloudflare reference](https://streamsy.dev/docs/reference/cloudflare) and [Alchemy reference](https://streamsy.dev/docs/reference/alchemy/cloudflare).
+
+#### Export the alarm scheduler from `@streamsy/cloudflare`
+
+**Breaking change:** `alarmSlotLayer(storage)` is removed. Use `AlarmSlot.native(storage)`. There is no alias. `AlarmSlot` is exported from the `@streamsy/cloudflare` root, `@streamsy/cloudflare/portable` and `@streamsy/cloudflare/host`. In an Alchemy object, delete the call or move it to the new `alarm` option, as described below.
+
+`AlarmSlot.native` takes an `AlarmStorage`, a structural type with `getAlarm`, `setAlarm` and `deleteAlarm`. `state.storage` satisfies it, and the signature names no `@cloudflare/workers-types` type.
+
+`Wakeups.make(wakeups)` is new. It runs the given wakeups over the `AlarmSlot` in context and returns `{ alarm, wakeups }`, so a hand-written Durable Object class can run app wakeups without `StreamsyObject`. It adds no built-in wakeup. `StreamsyObject.make` and `objectHandlers` still add `streamsy/expiry` themselves. The `streamsy/` wakeup name prefix is reserved for Streamsy.
+
+In an object that runs wakeups, the scheduler is the only writer of the alarm. Raw `setAlarm` and `deleteAlarm` are not supported there. Put deadline work into a `Wakeup`, and keep jobs with a payload in a table that one wakeup drives. See [Schedule work with alarms](https://streamsy.dev/docs/servers/cloudflare/alarms).
+
+| Before                                                        | After                                                                                                              |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `import { alarmSlotLayer } from "@streamsy/serve/cloudflare"` | `import { AlarmSlot } from "@streamsy/cloudflare"`, or `/portable` in an Alchemy stack                             |
+| No scheduler for a hand-written Durable Object class          | `Wakeups.make([...]).pipe(Effect.provide(AlarmSlot.native(ctx.storage)))`, then `alarm` from the class's `alarm()` |
+
+#### Alchemy objects share their alarm with Alchemy callbacks
+
+**Breaking change:** `objectHandlers` from `@streamsy/alchemy/cloudflare` now books the object's wakeups through one Alchemy callback named `streamsy/wakeups`. `layer` no longer provides `AlarmSlot`. The object can register its own callbacks with `Alchemy.makeCallback` beside it. The object's `alarm` handler runs the wakeup pass, as before. A slot left in `layer` is replaced by the callback slot, so remove it.
+
+The name `streamsy/wakeups` is stored with each pending job. It is fixed from this release on. Do not register an app callback with that name.
+
+To keep Streamsy as the only owner of the native alarm, pass `alarm: AlarmSlot.native(state.raw.storage)`. In that exclusive mode the host registers no callback, and the object must not call `Alchemy.makeCallback` or `scheduleEvent`. An object that moves from exclusive to shared mode keeps its pending wakeups: its next native alarm runs the pass, which books the callback job.
+
+**Breaking change:** `objectHandlers` now also requires Alchemy's `RuntimeContext`. Call it in the object's per-instance Effect, which provides it.
+
+Import `AlarmSlot` from `@streamsy/cloudflare/portable` in an Alchemy stack. See [Alchemy objects](https://streamsy.dev/docs/servers/cloudflare/alarms#alchemy-objects).
+
+| Before                                                                                       | After                                                                                  |
+| -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `layer: Layer.mergeAll(storage, Host.alarmSlotLayer(state.raw.storage))` in `objectHandlers` | `layer: storage`. Shared mode, through the `streamsy/wakeups` callback                 |
+| Streamsy as the only owner of the native alarm                                               | `layer: storage, alarm: AlarmSlot.native(state.raw.storage)`                           |
+| `Alchemy.makeCallback` in a Streamsy object: not supported                                   | Supported in shared mode                                                               |
+| `objectHandlers(...)`: `Effect<ObjectHandlers, never, Scope>`                                | `Effect<ObjectHandlers, never, Scope \| RuntimeContext>`, from the per-instance Effect |
+
+### Projection transactions, renames and runners
+
+#### Replace `commit:` with `transaction: true`
+
+**Breaking change:** The `commit` field of the projection constructors and the `Commit` namespace are removed from `@streamsy/projection`, with no alias. A projection says `transaction: true` when its unit must land in the storage owner's transaction. Without it, the constructor decides how the unit lands:
+
+| Constructor                         | Without `transaction`                                                                                                                      | With `transaction: true`                                                                     |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| `fold`                              | State and offsets are saved in one compare-and-set                                                                                         | State and offsets are saved in the owner's transaction                                       |
+| `emit`, `mapAccum`, `mapAccumBatch` | The input range and the output producer positions are pinned before the append. A retry appends no item twice                              | Output appends and the checkpoint commit together. Every output must be on the storage owner |
+| `process`                           | At least once. The range is pinned, the handler runs, then the offsets are saved. A crash between the two repeats the handler on the range | Handler writes through the owner's client commit with the checkpoint                         |
+
+A `fold` or `process` with a frontier stream (`frontier: Stream`) pins its producer positions on the default path, as the emit kinds do.
+
+`transaction` accepts only `true`, so `false` and a computed boolean are type errors. A projection with `transaction: true` requires `StorageOwner`. One without it requires `CheckpointStore`. `cleanup`, `prepare` and the outputs of `process` require `transaction: true`. They are type errors without it, and `build` throws a `RangeError` for JavaScript callers. A definition that still has a `commit` property throws `RangeError("Projection <id>: commit was removed. Use transaction: true, or delete the field.")`.
+
+`cleanup` runs in the owner's transaction on `Projection.forget` and `Projection.retire`, on every constructor with `transaction: true`. It replaces `Commit.transactionWithCleanup`.
+
+`Commit.withCompensation` and `Commit.make` are removed with no replacement. For storage that Streamsy does not ship, build a `CheckpointStore` with `fromStore` from `@streamsy/projection/checkpoint`. The root exports `HandlerFailed`, `Folded`, `Emitted`, `Accumulated` and `OutputBatch` are removed. A bound projection has `writePath` in place of `commit`.
+
+Stored records do not change. A 0.17 checkpoint, its pending unit and its producer positions load unchanged, and producer ids keep their `/v1` suffix. A record with a pending unit cannot be resumed by a declaration that does not pin, so let a binding finish its pending unit before you add `transaction: true` to it. Otherwise the next pass fails with `InvalidRecord` in phase `load`.
+
+| Before                                                      | After                                               |
+| ----------------------------------------------------------- | --------------------------------------------------- |
+| `commit: Commit.transaction`                                | `transaction: true`                                 |
+| `commit: Commit.checkpoint`, or no `commit` on `fold`       | Delete the line                                     |
+| `commit: Commit.producer`                                   | Delete the line                                     |
+| `commit: Commit.atLeastOnce`                                | Delete the line                                     |
+| `commit: Commit.transactionWithCleanup(f)`                  | `transaction: true, cleanup: f`                     |
+| `Commit.withCompensation(c, f)`                             | Removed                                             |
+| `Commit.make({ ... })`                                      | A `CheckpointStore` from `fromStore`                |
+| `import { Commit, Projection } from "@streamsy/projection"` | `import { Projection } from "@streamsy/projection"` |
+| `binding.commit`                                            | `binding.writePath`                                 |
+
+```ts
+import { Projection } from "@streamsy/projection";
+
+// Before
+const tripled = Projection.emit({
+  id: "tripled",
+  inputs: { numbers: Numbers },
+  outputs: { tripled: Tripled },
+  commit: Commit.producer,
+  emit: ({ item }) => ({ tripled: [item * 3] }),
+});
+
+const issueRows = Projection.process({
+  id: "issue-rows",
+  inputs: { events: Events },
+  commit: Commit.transactionWithCleanup((key) => clearRows(key)),
+  process: Projection.each((entry) => applyRow(entry)),
+});
+
+// After
+const tripled = Projection.emit({
+  id: "tripled",
+  inputs: { numbers: Numbers },
+  outputs: { tripled: Tripled },
+  emit: ({ item }) => ({ tripled: [item * 3] }),
+});
+
+const issueRows = Projection.process({
+  id: "issue-rows",
+  inputs: { events: Events },
+  transaction: true,
+  cleanup: (key) => clearRows(key),
+  process: Projection.each((entry) => applyRow(entry)),
+});
+```
+
+A definition object built before the call widens `transaction: true` to `boolean`. Write `transaction: true as const` there, or pass the object literal to the constructor.
+
+See [Guarantees and transactions](https://streamsy.dev/docs/projections/guarantees) and [Constructors](https://streamsy.dev/docs/reference/projection/constructors).
+
+#### Rename `Projection.read` to `Projection.saved` and four colliding names
+
+**Breaking change:** `Projection.read` is now `Projection.saved`, with no alias. Its span is `Projection.saved`. It still returns the `state` and `offsets` of the last saved checkpoint. Before the first run it returns the declared initial state and the start of each input. It does not move until a runner commits a unit. To fold the inputs' tail now, use `Projection.current`.
+
+**Breaking change:** Four names in `@streamsy/projection` change, with no aliases.
+
+- `unit.key` is now `unit.idempotencyKey`. It is the same value, stable across retries of one unit. The new name keeps it apart from `Projection.key(bound)`, which returns the projection's identity.
+- The `PassResult` status `"progress"` is now `"committed"`. A pass returns it when it committed one unit. `"caught-up"` and `"source-closed"` do not change.
+- The declaration field `retry` is now `bindingRetry`, on the five constructors, `View.circuit` and `View.circuitOutputs`. Its `schedule`, `maxAttempts` and `onExhausted` do not change. A declaration that still has a `retry` property throws `RangeError("Projection <id>: retry was renamed to bindingRetry.")`. The `retry` options of `Projection.follow`, `Projection.decide` and `View.live`, and the `ProjectionRetry` reference, keep their names.
+- The `ProjectionFault` phase `"process"` is now `"handler"`. The other phases, `"load"`, `"read"`, `"pin"` and `"checkpoint"`, do not change. The `process` constructor, its `process` field and the `process` method of a bound projection keep their names.
+
+Stored records do not change.
+
+| Before                                                   | After                                                           |
+| -------------------------------------------------------- | --------------------------------------------------------------- |
+| `Projection.read(bound)`                                 | `Projection.saved(bound)`                                       |
+| Span name `Projection.read`                              | Span name `Projection.saved`                                    |
+| `unit.key`                                               | `unit.idempotencyKey`                                           |
+| `result.status === "progress"`                           | `result.status === "committed"`                                 |
+| `Projection.process({ ..., retry: { maxAttempts: 3 } })` | `Projection.process({ ..., bindingRetry: { maxAttempts: 3 } })` |
+| `fault.phase === "process"`                              | `fault.phase === "handler"`                                     |
+| `new ProjectionFault({ phase: "process", reason })`      | `new ProjectionFault({ phase: "handler", reason })`             |
+
+```ts
+// Before
+const { state } = yield * Projection.read(total);
+const rows = Projection.process({
+  id: "rows",
+  inputs: { events: Events },
+  retry: { maxAttempts: 3 },
+  process: Projection.each((entry, unit) => applyRow(entry, unit.key)),
+});
+
+// After
+const { state } = yield * Projection.saved(total);
+const rows = Projection.process({
+  id: "rows",
+  inputs: { events: Events },
+  bindingRetry: { maxAttempts: 3 },
+  process: Projection.each((entry, unit) => applyRow(entry, unit.idempotencyKey)),
+});
+```
+
+#### Stop a binding on any failure whose `isRetryable` is `false`
+
+**Breaking change:** An attached runner now stops a binding when its handler fails with any error whose `isRetryable` is the boolean `false`, as core's `isRetryableFault` reads it. Before, only a `ProjectionFault`, a `StorageFault` or an error that carried the `NonRetryable` marker stopped it. Any other error retried with backoff and no attempt limit.
+
+A handler error that already has `isRetryable: false` therefore stops its binding on the first failure, where it retried in 0.17. To keep retrying it, remove the field or make it `true`. A stopped binding resumes after `registry.retry` or a restart, as before.
+
+The `NonRetryable` marker stays exported and still stops a binding. A binding stopped by the marker or by a custom error's `isRetryable: false` flag stores the reason `NonRetryableHandler` and is not counted as exhausted, so `onExhausted` does not run. A non-retryable `ProjectionFault` keeps its own reason tag, and a non-retryable `StorageFault` stores `None` as its reason.
+
+| Before                                                          | After                                                          |
+| --------------------------------------------------------------- | -------------------------------------------------------------- |
+| A handler error with `isRetryable: false` retries without limit | It stops the binding, with stored reason `NonRetryableHandler` |
+| A handler error with `[NonRetryable]: true` stops the binding   | No change                                                      |
+
+```ts
+import { Schema } from "effect";
+
+class Rejected extends Schema.TaggedError<Rejected>()("Rejected", {
+  message: Schema.String,
+}) {
+  // Stops the binding under Projection.attach. No NonRetryable marker is needed.
+  readonly isRetryable = false;
+}
+```
+
+#### Runners are generic over the binding, and `Projection.Bound` is exported
+
+**Breaking change:** `Projection.run`, `pass`, `follow`, `saved` and `current` now take the bound projection as one type parameter, `<B>(bound: B)`, and compute the state, offsets, error and services from `B`. `Projection.attach` and `ProjectionWakeup.attach` take the declaration the same way. Calls with a value infer the same types as before. Code that passed explicit type arguments to a runner, such as `Projection.run<I, E, R, Q, Result, S>(bound)`, must drop them or pass the binding's type instead.
+
+The new `Projection.Bound` type accepts any bound projection: `declaration.singleton`, `declaration.at(params)` or a `View.circuit` binding. A declaration is not a `Bound`. Use it to write a helper that takes any bound projection. The helper keeps the binding's types, because the runner reads them from `B`. `Projection.current` takes only `fold` bindings, as before.
+
+| Before                                                      | After                                                   |
+| ----------------------------------------------------------- | ------------------------------------------------------- |
+| No exported type for a bound projection                     | `Projection.Bound`                                      |
+| `Projection.run<I, E, R, Q, Result, S, OR>(bound, options)` | `Projection.run(bound, options)` or `Projection.run<B>` |
+
+```ts
+const runLogged = <B extends Projection.Bound>(bound: B) =>
+  Projection.run(bound).pipe(Effect.tap(Effect.log));
+
+// state is number, and offsets has one key per input of `total`.
+const { state, offsets } = yield * runLogged(total.singleton);
+```
+
+See [Runners](https://streamsy.dev/docs/reference/projection/runners) and [Faults](https://streamsy.dev/docs/reference/projection/faults).
+
+### Typed offsets in projections, sync and live frames
+
+#### Projection and `View.live` offsets carry the opaque `Offset` type
+
+**Breaking change (types):** Projection positions are typed with core's opaque `Offset` instead of `string`. An input that a binding has not read yet is at `"-1"`, the protocol's read start, instead of the Streamsy zero offset. The new type `InputOffset` from `@streamsy/projection` is `Offset | "-1"`.
+
+Projections now work against any Durable Streams server. They no longer check offsets against the Streamsy offset format, and they no longer start a read at the Streamsy zero offset.
+
+| Before                                                                      | After                                                          |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `Offsets<Inputs>` (`Snapshot.offsets`, `Progress.offsets`) maps to `string` | Maps to `InputOffset`                                          |
+| `Slice.from` and `Slice.nextOffset` are `string`                            | `InputOffset`                                                  |
+| `Slice.offsets` and `Entry.offset` are `string`                             | `Offset`                                                       |
+| `unit.ranges` `from` and `nextOffset` are `string`                          | `InputOffset`                                                  |
+| `InputLag.committed` is `Offset`                                            | `InputOffset`                                                  |
+| `registry.awaitOffset(binding, input, offset)` takes a `string`             | Takes an `InputOffset`. `"-1"` is reached at once              |
+| StateTable `get`, `getMany`, `list` and `offset` return a `string` offset   | Return an `InputOffset`. A table with no rows yet is at `"-1"` |
+| `View.live` snapshot `offsets` are `Offset`                                 | `InputOffset`. An input that no unit has read is at `"-1"`     |
+| `Projection.saved` before the first unit gives the zero offset              | Gives `"-1"`                                                   |
+
+```ts
+// 0.17
+Projection.decide(folderView.at({ folderId }), {
+  input: "files",
+  decide: ({ state, offsets }) =>
+    Effect.succeed({
+      value: state,
+      items: DurableState.changes(Files, changes, { offset: Offset.make(offsets.files) }),
+    }),
+});
+
+// 0.18
+Projection.decide(folderView.at({ folderId }), {
+  input: "files",
+  decide: ({ state, offsets }) =>
+    Effect.succeed({
+      value: state,
+      items: DurableState.changes(Files, changes, { offset: offsets.files }),
+    }),
+});
+```
+
+Drop `Offset.make` around projection offsets: they are typed already, and an option that takes a start offset accepts `"-1"` as well as an `Offset`. Code that compares a projection offset with `ZERO_OFFSET` to detect the start should compare with `"-1"`. Do not order `"-1"` against an offset with `compare`. A plain `string` no longer type-checks where a projection offset goes. Offsets are opaque, so compare them and do not parse them.
+
+An empty input still makes an empty pass. It commits nothing, so the input stays at `"-1"` until a unit commits. That unit saves the input's real offset with the others, and it gives the input no range in `unit.ranges` and no frontier row. `Projection.lag` and `Projection.caughtUp` read an input at `"-1"` once from the start to tell whether it is empty.
+
+Stored records do not change. Checkpoints, pinned units, producer positions and StateTable heads keep their offsets as strings and decode them at load. A 0.17 record that holds the zero offset loads and resumes from it. A record that 0.18 saves can hold `"-1"`, which 0.17 cannot load, so do not roll back once a binding has run on 0.18. See [Checkpoints and faults](https://streamsy.dev/docs/projections/checkpoints).
+
+#### Sync positions carry `Sync.ReplicaOffset`, empty streams catch up on any server, and live frames type offsets
+
+**Breaking change (types):** Sync replica positions are typed with core's opaque `Offset` instead of `string`. A replica that has not read its stream is at `"-1"`. The new type `Sync.ReplicaOffset` from `@streamsy/sync` is `Offset | "-1"`, the same union as projection's `InputOffset`.
+
+| Before                                                      | After                         |
+| ----------------------------------------------------------- | ----------------------------- |
+| `Sync.StreamStatus.offset` (`engine.status`) is `string`    | `Sync.ReplicaOffset`          |
+| `Sync.Commit.offsets` (`engine.commits`) maps to `string`   | Maps to `Sync.ReplicaOffset`  |
+| The effect-ui `Status` query decodes `offset` as any string | Decodes `"-1"` or an `Offset` |
+
+Code that reads these fields keeps working, because `Sync.ReplicaOffset` is a subtype of `string`. Code that builds a `Sync.StreamStatus` or a `Sync.Commit`, such as a test fake, needs `Offset.make(...)` or `"-1"`. Offsets are opaque, so compare them with `compare` and do not parse them. Do not order `"-1"` against an offset with `compare`.
+
+**Behaviour change:** A replica of an empty stream now becomes caught up on any Durable Streams server. Sync used to mark an empty replica ready only when `head` returned the Streamsy zero offset, so against a server with another offset format the replica stayed `caughtUp: false`, and `settled` waited, until a message arrived. Sync now marks the replica caught up from its first catch-up read, when that read returns no messages and is up to date, at the read's `nextOffset`. It sends no extra request. Against a Streamsy server, an empty replica now becomes caught up after that read instead of after `head`.
+
+The `@streamsy/http/adapter` live frame types carry offsets too: `openFrame` and `LiveOpenFrame.streamNextOffset` take an `Offset`, and `LiveBatch.nextOffset` and `LiveControlFrame.streamNextOffset` are a `StartOffset`. The Cloudflare live socket fails a catch-up read that has no `stream-next-offset` header instead of reading on at the empty offset. Its stored socket state does not change, so sockets that 0.17 accepted keep their position across a deploy.
+
+See [Sync reference](https://streamsy.dev/docs/reference/sync) and [Protocol reference](https://streamsy.dev/docs/reference/http/protocol).
+
+### Views errors and single-output View.circuit
+
+#### Views errors say what happened and where
+
+`PlanCheckFailed` now has a message, with one line for each issue: the circuit output and view, the operator, the path, the message and the code. Before, its message was empty.
+
+**Breaking change:** Every declaration mistake now throws `PlanCheckFailed`, in place of `RangeError` or `ViewFault`. This covers `View.from`, `View.fn`, `View.circuit`, `View.circuitOutputs`, `View.live` and `View.local`. The new issue codes are `missing-parameter`, `unwrapped-output`, `duplicate-output-state`, `missing-output-view`, `unknown-output`, `unknown-output-collection`, `frontier-collection-target`, `no-output`, `routed-view-mismatch`, `invalid-option` and `unknown-collection` (plus `routed-output-read` for `View.saved`). `unsupported-sql-plan` splits into `non-equality-join` and `conflicting-source`. A `PlanIssue` is located as `ViewDataFault` locates a row: in place of `nodeId` it has `output` (the circuit output route, absent for live and local views), `view` (the view name, where it was the JSON plan name of a circuit view, such as `["output","top"]`) and `operator` (such as `top/0`, or `source`). `path` is the field within the operator, such as `orderBy`, in place of the plan index `nodes[1].orderBy`. `view` and `operator` are absent for an issue of the declaration as a whole. The `unstable-top-order` message says to end with `View.key.asc()`, and names the source key field when only `where` calls sit between the source and `top`. The `RangeError`s that `@streamsy/projection` throws for removed options (`version`, `commit`, `retry`) or a `frontier` mistake are unchanged.
+
+**Breaking change:** `View.circuit` takes only `output` and has one signature, so the compiler reports a wrong view at its own field, for example `Property '"view row does not fit the output collection"' is missing`, in place of "No overload matches this call" at `output`. A circuit with several outputs uses `View.circuitOutputs`, with the same definition as before.
+
+**Breaking change:** `PlanChanged` is renamed `ViewPlanChanged`, the name of its tag. In place of `namespace` it has the circuit `id`, the `generation` and the encoded `params`.
+
+**Breaking change:** `ViewDataFault.reason` is a tagged error, one of `AbsentValue`, `TypeMismatch`, `NumericOverflow`, `KeyMismatch`, `InvalidKey`, `DuplicateOutputKey`, `AffectedKeysExceeded` (with `limit`), `UnroutableRow`, `FunctionFailed` (with `fn`, `version` and `cause`) and `AliasShadowsField` (with `alias`). Narrow it with `Effect.catchReason("ViewDataFault", tag, ...)`. In place of `node` the fault has `output` (the circuit output route, absent for live and local views), `view` and `operator`, such as `project/0` or `source`. A `View.fn` that throws now fails with `FunctionFailed`, which stops an attached binding; before, a throw other than `TypeError` was a retryable `ViewFault` with no location.
+
+**Breaking change:** `ViewFault` is removed. A call on a closed local circuit or host fails with `ViewClosed { id }`. Params that do not re-encode, an operator store outside the owner transaction, an unsupported SQL dialect and any other engine error are defects, and a local call no longer turns a defect into a failure. `View.migrate` fails with `SqlError | StorageFault`: a stored layout newer than this release is a `StorageFault` that is not retryable, and a MySQL migration lock not acquired in 30 seconds is a retryable one. `CircuitError` is `ViewPlanChanged | ViewDataFault | ProjectionFault`. `View.live` readers fail with `LiveError`, `ViewDataFault | ProjectionFault`, and `View.local` calls with `LocalError`, `ViewDataFault | ViewClosed`.
+
+**Breaking change:** `ViewPlanChanged`, `ViewDataFault`, `ViewClosed` and `PlanCheckFailed` have an `isRetryable` getter that returns `false`, so `isRetryableFault` reads them. The views errors no longer carry `[NonRetryable]: true`. An attached binding still stops on them without a retry, because projection now stops a binding on any failure whose `isRetryable` is `false`. Read `error.isRetryable` or `isRetryableFault(error)` in place of `error[NonRetryable]`.
+
+`@streamsy/sync` catches `ViewClosed` and `ViewDataFault`, and also a defect, for each query: the query gets a `Sync.Failure` (tag `"SyncFailure"`) and the other queries keep running.
+
+| Before                                                                  | After                                                                        |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `instanceof PlanChanged`, `fault.namespace`                             | `instanceof ViewPlanChanged`, `fault.id`, `fault.generation`, `fault.params` |
+| `Effect.catchTag("ViewPlanChanged", ...)`                               | Unchanged                                                                    |
+| `fault.reason === "duplicate output key"`, `fault.reason.includes(...)` | `Effect.catchReason("ViewDataFault", "DuplicateOutputKey", ...)`             |
+| `fault.node`, `fault.view === '["output","row"]'`                       | `fault.operator`, `fault.output === "output"`, `fault.view === "row"`        |
+| `Effect.catchTag("ViewFault", ...)` on a local call                     | `Effect.catchTag("ViewClosed", ...)`                                         |
+| `Effect.catchTag("ViewFault", ...)` on a circuit or `View.migrate`      | `ViewDataFault`, `StorageFault`, or a defect                                 |
+| `expect(declare).toThrow(RangeError)`                                   | `expect(declare).toThrow(PlanCheckFailed)`                                   |
+| `View.circuit({ outputs: { a, b }, views: { a: {...}, b: {...} } })`    | `View.circuitOutputs({ outputs: { a, b }, views: { a: {...}, b: {...} } })`  |
+| `View.migrate`: `Effect<void, SqlError \| ViewFault, StorageOwner>`     | `Effect<void, SqlError \| StorageFault, StorageOwner>`                       |
+| `View.live` reader error `CircuitError`                                 | `LiveError`                                                                  |
+| `fault[NonRetryable] === true` on a views error                         | `fault.isRetryable === false`                                                |
+
+```ts
+import { Effect } from "effect";
+import { View } from "@streamsy/views";
+
+// Before
+const circuit = View.circuit({ id: "shop", params, outputs: { summary, feed }, views });
+const recovered = run.pipe(
+  Effect.catchTag("ViewDataFault", (fault) =>
+    fault.reason.startsWith("maxAffectedKeys") ? Effect.void : Effect.fail(fault),
+  ),
+);
+
+// After
+const circuit = View.circuitOutputs({ id: "shop", params, outputs: { summary, feed }, views });
+const recovered = run.pipe(
+  Effect.catchReason("ViewDataFault", "AffectedKeysExceeded", () => Effect.void),
+);
+```
+
+See [Faults](https://streamsy.dev/docs/reference/views#faults) and [`View.circuit`](https://streamsy.dev/docs/reference/views#viewcircuit-and-viewcircuitoutputs).
+
+### Local views changes and automatic transactions
+
+#### Typed `View.local` changes and an automatic transaction
+
+`View.upsert(state, collection, value)` and `View.remove(state, collection, key)` build the input changes of a local circuit. The compiler checks the collection name (and for `View.upsert`, the value) against the State class. `View.upsert` takes the collection schema's encoded row, does not encode or check it, and takes the key from the collection's key field, so it cannot fail. A seed can now mix rows of several State classes. `LocalSeedRow`, the upsert form of `LocalInputChange` that `open` takes in `seed`, is now exported. `LocalInputChange` keeps its shape.
+
+**Breaking change:** `open`, `apply` and `close` of a local circuit now join the host transaction open on the calling fiber, or start one and commit it when none is open. A call outside `host.transaction` no longer fails with `ViewFault` ("Local Views require the active host transaction on this fiber"). Code that wraps each call in `host.transaction` keeps working, and one `host.transaction` around several calls still commits or rolls them back together. A local call from a fiber forked inside `host.transaction`, or inside the transaction of another host, is now a defect instead of a `ViewFault`.
+
+`View.local` now takes `params` as any schema record (`LocalParams`), such as `Schema.Finite` or a `Schema.Struct`, not only string codecs. Views reads only each schema's `Type`, to type the parameter expressions and the values `open` takes. Nothing decodes or encodes the params. `LocalParamValues` and `LocalParameterExpressions` are exported for code that wraps `View.local`. `LocalDefinition` and `LocalOpenArgs` take a `LocalParams` record, which every `StreamRoute.ParamCodecs` record still satisfies.
+
+`@streamsy/sync` passes `Sync.query` args to `View.local` as they are, and its `SeedRow` is `LocalSeedRow`.
+
+| Before                                                                                                        | After                                                                |
+| ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `{ state: Orders.key, collection: "order", kind: "upsert", key: "o1", value } satisfies LocalInputChange`     | `View.upsert(Orders, "order", value)`                                |
+| `{ state: Orders.key, collection: "order", kind: "delete", key: "o1" } satisfies LocalInputChange`            | `View.remove(Orders, "order", "o1")`                                 |
+| `Extract<LocalInputChange, { readonly kind: "upsert" }>`                                                      | `LocalSeedRow`                                                       |
+| `yield* host.transaction(circuit.apply(changes))`, and a bare `circuit.apply(changes)` fails with `ViewFault` | `yield* circuit.apply(changes)` commits on its own                   |
+| A local call from a fiber forked inside a transaction or on another host fails with `ViewFault`               | It is a defect                                                       |
+| `params` needs string codecs, such as `{ minimum: Schema.FiniteFromString }`                                  | `params: { minimum: Schema.Finite }`, or any schema with that `Type` |
+
+```ts
+import { View, type LocalInputChange } from "@streamsy/views";
+
+// Before
+const order = {
+  state: Orders.key,
+  collection: "order",
+  kind: "upsert",
+  key: "o1",
+  value: { orderId: "o1", customerId: "c1", total: 12 },
+} satisfies LocalInputChange;
+const apply = host.transaction(circuit.apply([order]));
+
+// After
+const order = View.upsert(Orders, "order", { orderId: "o1", customerId: "c1", total: 12 });
+const apply = circuit.apply([order]);
+```
+
+See [Maintain local views](https://streamsy.dev/docs/views/local) and [`View.local`](https://streamsy.dev/docs/reference/views#viewlocal).
