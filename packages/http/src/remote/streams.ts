@@ -7,13 +7,13 @@ import { NotSupported } from "@streamsy/core";
 import { validateCreateOptions } from "@streamsy/core/internal";
 import { TransportFault } from "@streamsy/core";
 import { StreamsReader, StreamsWriter, type Reader, type Writer } from "@streamsy/core/protocol";
-import { requests, type Options } from "./request.ts";
+import { capabilities, requests, type Options } from "./request.ts";
 import * as Response from "./response.ts";
 import { batches, sseContentType } from "./sse-response.ts";
 import { sseReadNext } from "./sse.ts";
 import { contentType, failure, header, type HttpResponse } from "./wire.ts";
 
-export type { Options } from "./request.ts";
+export type { Capabilities, Options } from "./request.ts";
 
 export { TransportFault } from "@streamsy/core";
 
@@ -25,6 +25,7 @@ export const layerProtocol = (options: Options) =>
     Effect.gen(function* () {
       const client = HttpClient.withScope(yield* HttpClient.HttpClient);
       const owner = yield* Scope.Scope;
+      const enabled = capabilities(options);
 
       const request = yield* Effect.try({
         try: () => requests(options),
@@ -171,11 +172,23 @@ export const layerProtocol = (options: Options) =>
             ),
           ),
         append: (id, input) => {
-          if (input.expectedOffset !== undefined && options.capabilities?.expectedOffset !== true)
-            return Effect.fail(new NotSupported({ id, feature: "expected-offset" }));
+          if (input.expectedOffset !== undefined && !enabled.expectedOffset)
+            return Effect.fail(
+              new NotSupported({
+                id,
+                feature: "expected-offset",
+                hint: 'Set capabilities: "streamsy" or capabilities.expectedOffset on RemoteStreams when the server enforces it',
+              }),
+            );
 
-          if (input.producer !== undefined && options.capabilities?.producer !== true)
-            return Effect.fail(new NotSupported({ id, feature: "producer" }));
+          if (input.producer !== undefined && !enabled.producer)
+            return Effect.fail(
+              new NotSupported({
+                id,
+                feature: "producer",
+                hint: 'Set capabilities: "streamsy" or capabilities.producer on RemoteStreams when the server enforces it',
+              }),
+            );
 
           return execute(
             "append",

@@ -734,6 +734,77 @@ baseIt.live("unknown CAS and producer support fail before any HTTP request", () 
   }),
 );
 
+baseIt.live("the remote NotSupported names the capability that turns the feature on", () =>
+  Effect.gen(function* () {
+    const transport = RemoteStreams.layerProtocol({
+      baseUrl: "http://localhost/streams",
+      capabilities: { producer: true },
+    }).pipe(Layer.provide(mock(() => new Response(null))));
+
+    const error = yield* Effect.gen(function* () {
+      const writer = yield* StreamsWriter;
+
+      return yield* Effect.flip(
+        writer.append(id, {
+          data: bytes,
+          contentType: "application/json",
+          expectedOffset: ZERO_OFFSET,
+        }),
+      );
+    }).pipe(Effect.provideContext(yield* Layer.build(transport)));
+
+    expect(error).toMatchObject({ _tag: "NotSupported", feature: "expected-offset" });
+    expect(error.message).toBe(
+      `Stream ${id} does not support expected-offset. Set capabilities: "streamsy" or capabilities.expectedOffset on RemoteStreams when the server enforces it`,
+    );
+  }),
+);
+
+baseIt.live('capabilities: "streamsy" sends expected-offset and producer headers', () =>
+  Effect.gen(function* () {
+    const sent: Array<Record<string, string>> = [];
+
+    const capture = Layer.succeed(
+      HttpClient.HttpClient,
+      HttpClient.make((request) =>
+        Effect.sync(() => {
+          sent.push({ ...request.headers });
+
+          return HttpClientResponse.fromWeb(request, new Response("Unavailable", { status: 503 }));
+        }),
+      ),
+    );
+
+    const transport = RemoteStreams.layerProtocol({
+      baseUrl: "http://localhost/streams",
+      capabilities: "streamsy",
+    }).pipe(Layer.provide(capture));
+
+    yield* Effect.gen(function* () {
+      const writer = yield* StreamsWriter;
+
+      for (const input of [
+        { expectedOffset: ZERO_OFFSET },
+        { producer: { producerId: "p", producerEpoch: 0, producerSeq: 0 } },
+      ]) {
+        const error = yield* Effect.flip(
+          writer.append(id, { data: bytes, contentType: "application/json", ...input }),
+        );
+
+        expect(error._tag).not.toBe("NotSupported");
+      }
+    }).pipe(Effect.provideContext(yield* Layer.build(transport)));
+
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).toMatchObject({ "stream-expected-offset": ZERO_OFFSET });
+    expect(sent[1]).toMatchObject({
+      "producer-id": "p",
+      "producer-epoch": "0",
+      "producer-seq": "0",
+    });
+  }),
+);
+
 baseIt.live("connection failure stays in the typed fault channel", () =>
   Effect.gen(function* () {
     const server = yield* Effect.acquireRelease(

@@ -77,7 +77,7 @@ same<typeof layerProtocol, typeof RemoteStreams.layerProtocol>(true);
 - An operation fails with a `TransportFault` whose `reason` is `configuration` when the stream id is not a canonical relative path, for example when it has an empty segment, `..`, `%`, `?`, `#`, or `\`.
 - An operation fails with a `TransportFault` whose `reason` is `request` when the HTTP request fails.
 - A `create` or `fork` fails with [`InvalidCreateRequest`](/docs/reference/core/errors#invalidcreaterequest) before sending a request when both expiry options are set, or when `DateTime.make` cannot parse `expiresAt`. A `ttlSeconds` of 0 still counts as set.
-- An append with `expectedOffset` fails with `NotSupported` unless `capabilities.expectedOffset` is `true`. An append with `producer` fails with `NotSupported` unless `capabilities.producer` is `true`. The writer sends no request in these cases.
+- An append with `expectedOffset` fails with `NotSupported` unless `capabilities` is `"streamsy"` or `capabilities.expectedOffset` is `true`. An append with `producer` fails with `NotSupported` unless `capabilities` is `"streamsy"` or `capabilities.producer` is `true`. The writer sends no request in these cases, and the error's [`hint`](/docs/reference/core/errors#notsupported) names the option that turns the feature on.
 
 A create HTTP 400 response without `stream-not-supported` becomes `InvalidCreateRequest` for a plain create and [`InvalidForkRequest`](/docs/reference/core/errors#invalidforkrequest) for a fork. A 400 response with `stream-not-supported` becomes `NotSupported` instead.
 
@@ -94,10 +94,12 @@ interface Options {
   readonly baseUrl: string;
   readonly headers?: Readonly<Record<string, string>>;
   readonly live?: "long-poll" | "sse";
-  readonly capabilities?: {
-    readonly expectedOffset?: boolean;
-    readonly producer?: boolean;
-  };
+  readonly capabilities?:
+    | "streamsy"
+    | {
+        readonly expectedOffset?: boolean;
+        readonly producer?: boolean;
+      };
 }
 // ---cut-after---
 same<Options, RemoteStreams.Options>(true);
@@ -105,15 +107,16 @@ same<Options, RemoteStreams.Options>(true);
 
 `Options` holds the options of `layer` and `layerProtocol`.
 
-| Option                        | Meaning                                                             |
-| ----------------------------- | ------------------------------------------------------------------- |
-| `baseUrl`                     | The protocol prefix of the host, for example `https://host/streams` |
-| `headers`                     | The headers to send with each request, for example `authorization`  |
-| `live`                        | Live transport for `readNext`. Defaults to `"long-poll"`            |
-| `capabilities.expectedOffset` | `true` when the host supports `Stream-Expected-Offset`              |
-| `capabilities.producer`       | `true` when the host supports the producer headers                  |
+| Option                        | Meaning                                                              |
+| ----------------------------- | -------------------------------------------------------------------- |
+| `baseUrl`                     | The protocol prefix of the host, for example `https://host/streams`  |
+| `headers`                     | The headers to send with each request, for example `authorization`   |
+| `live`                        | Live transport for `readNext`. Defaults to `"long-poll"`             |
+| `capabilities`                | `"streamsy"` when the host is a Streamsy server. Turns on both flags |
+| `capabilities.expectedOffset` | `true` when the host supports `Stream-Expected-Offset`               |
+| `capabilities.producer`       | `true` when the host supports the producer headers                   |
 
-The capabilities state what the host supports. The Layer does not discover them, and it does not infer them from a successful append.
+The capabilities state what the host supports. The Layer does not discover them, and it does not infer them from a successful append. Both flags default to off.
 
 With `live: "sse"`, each `readNext` returns one batch through its control event. An empty control produces an empty result, including the initial control at the tail. The Layer serializes calls for the same stream id and reuses the connection when the requested offset matches its position and any supplied cursor matches its cursor. An ended connection is reopened from the requested offset and cursor. Connections belong to the Layer scope and expire after 30 seconds with no active or queued read.
 

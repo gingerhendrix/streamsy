@@ -91,7 +91,7 @@ export class FolderObject extends StreamsyObject.make<Env, Files | CheckpointSto
 
 The third type parameter of `StreamsyObject.make` lists the services supplied by `links`. The host provides link services both beside `layer` and into `layer`, so startup logic in `layer` can access linked streams.
 
-The caller link only forwards requests matching `group` under `prefix`, rejects unmatched paths with 404 without calling any object, and enables both `expectedOffset` and `producer` capabilities automatically because the owner is always a Streamsy mount.
+The caller link only forwards requests matching `group` under `prefix`, rejects unmatched paths with 404 without calling any object, and sets `capabilities: "streamsy"`, which enables both `expectedOffset` and `producer`, because the owner is always a Streamsy mount.
 
 The owner creates each remote frontier stream before the first producer append. Use `access: "append"` when callers only append, or `access: "full"` when trusted callers also create or remove streams.
 

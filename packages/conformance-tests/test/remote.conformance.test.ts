@@ -23,7 +23,7 @@ describe("Official conformance through RemoteStreams", () => {
         gateway = yield* testHost({
           layer: RemoteStreams.layerProtocol({
             baseUrl: new URL("/streams", backend.url).href,
-            capabilities: { expectedOffset: true, producer: true },
+            capabilities: "streamsy",
           }).pipe(Layer.provide(FetchHttpClient.layer)),
           port: 0,
         });

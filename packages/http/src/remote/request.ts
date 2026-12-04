@@ -7,9 +7,28 @@ export interface Options {
   readonly headers?: Readonly<Record<string, string>>;
   /** Transport for live reads. Defaults to long-poll. */
   readonly live?: "long-poll" | "sse";
-  /** Explicit deployment contract, never inferred from a successful append. */
-  readonly capabilities?: { readonly expectedOffset?: boolean; readonly producer?: boolean };
+  /**
+   * Explicit deployment contract, never inferred from a successful append.
+   * `"streamsy"` states that the server is a Streamsy server and turns on
+   * both `expectedOffset` and `producer`. Defaults to neither.
+   */
+  readonly capabilities?: "streamsy" | Capabilities;
 }
+
+/** Append features that the server enforces. */
+export interface Capabilities {
+  readonly expectedOffset?: boolean;
+  readonly producer?: boolean;
+}
+
+/** The capabilities that `options.capabilities` turns on. */
+export const capabilities = (options: Options): Required<Capabilities> =>
+  options.capabilities === "streamsy"
+    ? { expectedOffset: true, producer: true }
+    : {
+        expectedOffset: options.capabilities?.expectedOffset === true,
+        producer: options.capabilities?.producer === true,
+      };
 
 interface ReadQuery {
   offset: string;

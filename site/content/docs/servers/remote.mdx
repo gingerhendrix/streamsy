@@ -48,6 +48,7 @@ Each stream call maps to HTTP requests beneath `baseUrl`, so `Orders` targets `h
 | `baseUrl`                     | Server protocol prefix. Must be an HTTP or HTTPS URL without query, fragment, or credentials |
 | `headers`                     | Headers sent on every request, such as `authorization`                                       |
 | `live`                        | Live read transport: `"long-poll"` (default) or `"sse"`                                      |
+| `capabilities`                | `"streamsy"` when the server is a Streamsy server. Turns on both flags below                 |
 | `capabilities.expectedOffset` | Set `true` when the server supports `Stream-Expected-Offset`                                 |
 | `capabilities.producer`       | Set `true` when the server supports producer fencing headers                                 |
 
@@ -63,7 +64,25 @@ The client reuses an open SSE connection across sequential reads at the same off
 
 Capabilities declare what the upstream server supports. `RemoteStreams` does not auto-detect them, and both default to `false`.
 
-Without `capabilities.expectedOffset`, an append passing `expectedOffset` fails locally with `NotSupported` before sending a request. Without `capabilities.producer`, an append passing `producer` fails the same way. Enable these flags against a Streamsy server, and leave them off for third-party servers that ignore the headers.
+Without `capabilities.expectedOffset`, an append passing `expectedOffset` fails locally with `NotSupported` before sending a request. Without `capabilities.producer`, an append passing `producer` fails the same way. The error's message names the option that turns the feature on.
+
+Against a Streamsy server, set `capabilities: "streamsy"`. It turns on both `expectedOffset` and `producer`:
+
+```ts
+import { FetchHttpClient } from "effect/http";
+import { Layer } from "effect";
+import { Streamsy } from "@streamsy/core";
+import { RemoteStreams } from "@streamsy/http";
+
+declare const shop: Streamsy.Group;
+
+const remote = RemoteStreams.layer(shop, {
+  baseUrl: "https://streams.example.com/streams",
+  capabilities: "streamsy",
+}).pipe(Layer.provide(FetchHttpClient.layer));
+```
+
+Leave the capabilities off for a third-party Durable Streams server that ignores the headers. Such a server would accept a fenced append without the fence. Use the object form, for example `capabilities: { producer: true }`, for a server that supports only some of the headers.
 
 ## Host access
 

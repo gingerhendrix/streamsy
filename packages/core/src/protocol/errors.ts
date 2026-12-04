@@ -119,9 +119,13 @@ export class InvalidForkRequest extends Schema.TaggedError<InvalidForkRequest>()
 export class NotSupported extends Schema.TaggedError<NotSupported>()("NotSupported", {
   id: StreamId,
   feature: Schema.String,
+  /** How to turn the feature on, when the caller can. Appended to the message. */
+  hint: Schema.optionalKey(Schema.String),
 }) {
   override get message(): string {
-    return `Stream ${this.id} does not support ${this.feature}`;
+    const base = `Stream ${this.id} does not support ${this.feature}`;
+
+    return this.hint === undefined ? base : `${base}. ${this.hint}`;
   }
 }
 

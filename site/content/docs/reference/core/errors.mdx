@@ -304,12 +304,15 @@ interface NotSupported {
   readonly _tag: "NotSupported";
   readonly id: StreamId;
   readonly feature: string;
+  readonly hint?: string;
 }
 // ---cut-after---
 same<NotSupported, Fields<Core.NotSupported>>(true);
 ```
 
 An operation fails with `NotSupported` when the host or the remote client does not support `feature`, for example `fork`, `producer`, or `expected-offset`. An append on the memory host or a storage host never fails with `NotSupported`.
+
+`hint`, when present, says how to turn the feature on, and the error's `message` ends with it. The `RemoteStreams` writer sets it when its `capabilities` refuse an append.
 
 ### `InvalidReadRequest`
 

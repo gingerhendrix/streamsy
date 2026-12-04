@@ -515,4 +515,4 @@ A successful append answers with `stream-next-offset`, plus `stream-closed: true
 
 The 409 response headers identify the rejection: `StreamClosed` sets `stream-closed: true` and `stream-next-offset`, `OffsetMismatch` sets `stream-next-offset`, `ProducerGap` sets `producer-expected-seq` and `producer-received-seq`, and `AppendConflict` sets `stream-conflict-reason` to `sequence` or `content-type`.
 
-The remote Layer sends `expectedOffset` and `producer` only when its `capabilities` allow them. Without the capability, the append fails locally with `NotSupported` (`feature: "expected-offset"` or `"producer"`) before sending a request ([Connect to a remote server](/docs/servers/remote)).
+The remote Layer sends `expectedOffset` and `producer` only when its `capabilities` allow them, either `capabilities: "streamsy"` or the matching flag. Without the capability, the append fails locally with `NotSupported` (`feature: "expected-offset"` or `"producer"`) before sending a request, and the error's `hint` names the option to set ([Connect to a remote server](/docs/servers/remote#capabilities)).
