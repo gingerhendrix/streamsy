@@ -96,18 +96,27 @@ export const storageDialectSuite = (dialect: SqlDialect): void => {
     return;
   }
 
-  test(`${dialect.name}: nested boundaries on separate databases commit independently`, () =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const host = (url: string) =>
-          Layer.build(storageLayer({}).pipe(Layer.provideMerge(dialectClient(dialect, url))));
+  // The test migrates two fresh databases. The MySQL migration lock is a named
+  // lock, and named locks are server-wide, so the test waits behind the
+  // migrations of every other dialect test file that starts at the same time.
+  // That wait took close to 5 s, the Vitest default, so it has its own limit,
+  // the migration lock timeout.
+  test(
+    `${dialect.name}: nested boundaries on separate databases commit independently`,
+    () =>
+      Effect.runPromise(
+        Effect.gen(function* () {
+          const host = (url: string) =>
+            Layer.build(storageLayer({}).pipe(Layer.provideMerge(dialectClient(dialect, url))));
 
-        const leftUrl = yield* freshDatabase(dialect, baseUrl);
-        const rightUrl = yield* freshDatabase(dialect, baseUrl);
+          const leftUrl = yield* freshDatabase(dialect, baseUrl);
+          const rightUrl = yield* freshDatabase(dialect, baseUrl);
 
-        yield* checkForeignTransaction(yield* host(leftUrl), yield* host(rightUrl));
-      }).pipe(Effect.scoped),
-    ));
+          yield* checkForeignTransaction(yield* host(leftUrl), yield* host(rightUrl));
+        }).pipe(Effect.scoped),
+      ),
+    30_000,
+  );
 
   // One database per test file. Each case starts from empty tables.
   let scope: Scope.Closeable | undefined;
