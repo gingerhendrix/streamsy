@@ -17,7 +17,7 @@ Each section lists what an application on the previous release changes. The rele
 
 ### Run the codemod
 
-From a Streamsy checkout, run `bun scripts/codemods/0.18-http.ts <path>` on your project. It covers the [HTTP](#http) table and the [contract](#the-contract-protocol-is-deleted) renames: it rewrites the imports, `Serve.x` to `Http.x`, and `Http.stream` and `Http.state` to `Http.read`. It adds `@streamsy/http` to each `package.json` beside a file it rewrote, and removes `@streamsy/serve` once nothing in that folder imports it. It prints a `warn` line for each spot it cannot rewrite, such as a `contract` option or a contract header. It is safe to run again.
+From a Streamsy checkout, run `bun scripts/codemods/0.18-http.ts <path>` on your project. It covers the [HTTP](#http) import and namespace renames and the [contract](#the-contract-protocol-is-deleted) renames: it rewrites the imports, `Serve.x` to `Http.x`, and `Http.stream` and `Http.state` to `Http.read` (it does not rewrite `Http.read(id, options)` calls that used `StreamsReader`). It adds `@streamsy/http` (and `@streamsy/storage` when rewriting `nodeSqliteCompat`) to each `package.json` beside a file it rewrote, and removes `@streamsy/serve` once nothing in that folder imports `@streamsy/serve` or `@streamsy/serve/contract` (so migrate any `@streamsy/serve/cloudflare` or `@streamsy/serve/alchemy` imports too). It prints a `warn` line for each spot it cannot rewrite, such as a `contract` option or a contract header. It is safe to run again.
 
 The codemod does not change the [Cloudflare and Alchemy](#cloudflare-and-alchemy) imports, the alarm calls or `CdcHost`. Change those by hand from the tables below.
 

@@ -51,7 +51,7 @@ same<typeof routes, typeof Http.routes>(true);
 
 - `routes` answers 404 to a request for an id that no class owns.
 - `routes` answers 405, with an `allow` header, to a method that the access of the class does not allow.
-- `routes` answers 400 to a request for the bare prefix.
+- `routes` answers 400 to a request for the bare prefix on a `Wildcard` group, or 404 on a typed group.
 - `routes` removes one trailing `/` from `prefix`, so `/streams/` is the same as `/streams`.
 
 `routes` throws a `RangeError` when `prefix` does not start with `/`, or contains `?`, `:`, `#`, `*`, or `//`. It also throws for the same groups as [`Streamsy.group`](/docs/reference/core/streamsy#streamsygroup), and when `sseDeadlineMs` is not a positive finite number.

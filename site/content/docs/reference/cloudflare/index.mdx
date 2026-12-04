@@ -51,7 +51,7 @@ same<
 
 When the acquisition fails, `fetch` answers 503 with `Retry-After: 1`, and the next fetch or alarm acquires again. The host closes the scope of the failed acquisition first. When the acquisition fails during an alarm, the alarm Promise rejects, so the platform retries the alarm.
 
-The host reconciles the wakeup due times after the acquisition, and after every PUT, POST, and DELETE request, rejected requests included. It also reconciles after a request that calls `Wakeups.touch`. When a route dies, the object answers 500 with the protocol security headers. The object does not log requests.
+The host reconciles the wakeup due times after the acquisition, and after every PUT, POST, and DELETE request, rejected requests included. It also reconciles after a request that calls `Wakeups.touch`. When a route dies, the object answers 500 with the protocol security headers.
 
 ### `Cloudflare.ObjectConfiguration`
 
@@ -164,7 +164,7 @@ interface LiveConfiguration {
 same<LiveConfiguration, Cloudflare.LiveConfiguration>(true);
 ```
 
-`Cloudflare.LiveConfiguration` turns on live sockets for an object class. `true` uses the default options. `StreamsyObject.make` throws a `RangeError` when an option is out of range.
+`Cloudflare.LiveConfiguration` turns on live sockets for an object class. `true` uses the default options. Constructing an instance of the class throws a `RangeError` when an option is out of range.
 
 With `live` set, `fetch` takes a `GET` with `Upgrade: websocket` and `live=websocket` to a stream under `prefix`. It reads the stream through the object's routes, as a catch-up `GET` at the same URL. When that read does not answer 200, the upgrade gets the read's answer. A missing `offset` gets 400. Otherwise the object answers 101, sends the catch-up frames, and keeps the socket's offset in the socket attachment.
 
@@ -401,7 +401,7 @@ same<typeof Wakeup, typeof Cloudflare.Wakeup>(true);
 
 The host runs stream expiry first, and then the other wakeups in declaration order. Two wakeups with the same name fail the acquisition. When one wakeup fails in `next` or `run`, the others still run.
 
-Without `retry`, the backoff after each failure doubles from 1 second, up to 1 hour. A run that reports no more work also backs off when work that was due before it started is still due. When a finite `retry` schedule ends or its step dies, the host stops retrying. A dying step is logged. A `isRetryable` predicate returning `false`, or a `next` failure with `StorageFault.isRetryable: false`, also stops automatic retries without stepping the schedule. `WakeupHost.retry` or a new acquisition resumes the wakeup. A run that makes progress resets the failure count. The backoff state is in memory, so an eviction clears it.
+Without `retry`, the backoff after each failure doubles from 1 second, up to 1 hour. A run that reports no more work also backs off when work that was due before it started is still due. When a finite `retry` schedule ends or its step dies, the host stops retrying. A dying step is logged. A `retryable` predicate returning `false`, or a `next` failure with `StorageFault.isRetryable: false`, also stops automatic retries without stepping the schedule. `WakeupHost.retry` or a new acquisition resumes the wakeup. A run that makes progress resets the failure count. The backoff state is in memory, so an eviction clears it.
 
 ### `Cloudflare.WakeupHost`
 

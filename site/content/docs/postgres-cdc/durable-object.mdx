@@ -116,7 +116,7 @@ export class CdcObject {
 
 Route requests to one named object, for example `env.CDC.get(env.CDC.idFromName("cdc"))`. Two objects with the same slot name would compete for the slot. Check the caller before you forward a request: these routes start and stop replication, and `stop` can drop the slot.
 
-[`examples/postgres-cdc-durable-object`](https://github.com/gingerhendrix/streamsy/tree/effect/examples/postgres-cdc-durable-object) is a complete Worker with this host. It checks a bearer token on every request, and its README covers a local run, a deploy and the slot drop. The CI test in local workerd runs that Worker.
+[`examples/postgres-cdc-durable-object`](https://github.com/gingerhendrix/streamsy/tree/main/examples/postgres-cdc-durable-object) is a complete Worker with this host. It checks a bearer token on every request, and its README covers a local run, a deploy and the slot drop. The CI test in local workerd runs that Worker.
 
 ## What the host does
 
@@ -134,7 +134,7 @@ A Durable Object has one alarm, and `Wakeups` writes it. The host never calls `s
 
 The watchdog is named `streamsy/postgres-cdc/<key>`, so two hosts in one object need different `key` options. Its run builds the connector when this instance has none. The scheduler runs due wakeups one after another, so a slow build delays the other wakeups that are due in the same pass, such as stream expiry.
 
-`resume`, `start`, `stop`, the watchdog run and `status` each run in a span named `CdcHost.resume`, `CdcHost.start`, `CdcHost.stop`, `CdcHost.wakeup` and `CdcHost.status`. The span includes the wait for the host's lock, because one member runs at a time. The slot drop in `stop` runs in the span `PostgresCdc.dropSlot`.
+`resume`, `start`, `stop`, the watchdog run and `status` each run in a span named `CdcHost.resume`, `CdcHost.start`, `CdcHost.stop`, `CdcHost.wakeup` and `CdcHost.status`. The `resume`, `start`, `stop` and `wakeup` spans include the wait for the host's lock, because those members run one at a time (`status` does not wait for the lock). The slot drop in `stop` runs in the span `PostgresCdc.dropSlot`.
 
 When the connector layer fails to build, `start`, `resume` and the watchdog log the failure and leave the flag set. The next watchdog run tries again. The watchdog does not restart a connector in state `failed`, including one whose fiber died with a defect, because a [failure that stops the connector](/docs/postgres-cdc/recovery#failures-that-stop-the-connector) needs a change first. Call `start` after you make that change. A new instance of the object also starts a failed connector again, because the flag is still set.
 

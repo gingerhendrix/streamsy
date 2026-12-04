@@ -59,9 +59,7 @@ socket.onmessage = (event) => {
   }
 
   const frame = JSON.parse(event.data);
-  if (frame.type === "open") {
-    nextOffset = frame.streamNextOffset;
-  } else if (frame.type === "control") {
+  if (frame.type === "control") {
     if (pendingBatch !== null) {
       handleBatch(JSON.parse(pendingBatch));
       pendingBatch = null;
@@ -120,7 +118,7 @@ Use HTTP for initial catch-up so caches and ETags can serve historical pages, an
 | `maxCatchUpBytes` | 4 MiB   | Connect sends a final `control` frame and closes with `4100`                           |
 | `maxPushBytes`    | 1 MiB   | Push closes the socket with `4100`                                                     |
 
-- **Configuration and URL limits:** Invalid limits throw `RangeError` when constructing the object class. A stream URL whose serialized socket attachment exceeds 12 KiB returns 414 on upgrade.
+- **Configuration and URL limits:** Invalid limits throw `RangeError` when constructing an object instance. A stream URL whose serialized socket attachment exceeds 12 KiB returns 414 on upgrade.
 - **No per-push request headers:** Pushes execute internal `GET` requests without the client's original HTTP headers. Do not enable live sockets on routes whose read authorization depends on per-read request headers.
 - **Push timing:** The object pushes before the committing event returns (`PUT`, `POST`, `DELETE`, link requests, and alarm turns), reading each stream once per distinct offset. Separate requests produce separate frames because coalescing across requests would require a timer and prevent hibernation. Commits made inside a streamed response body after the handler returns are pushed at the end of the next event.
 
