@@ -103,10 +103,10 @@ BunRuntime.runMain(Layer.launch(Server.pipe(Layer.provide(Listener))), {
 Because storage is one `Layer`, keeping streams across restarts is a one-line swap from `MemoryStorage.layer` to `BunStorage.layer`:
 
 ```diff
--import { Http } from "@streamsy/http";
-import { MemoryStorage, Streamsy } from "@streamsy/core";
+ import { Http } from "@streamsy/http";
+-import { MemoryStorage, Streamsy } from "@streamsy/core";
 +import { Streamsy } from "@streamsy/core";
- +import * as BunStorage from "@streamsy/storage/bun";
++import { BunStorage } from "@streamsy/storage/bun";
  import { Layer } from "effect";
 
  const streams = Streamsy.group(Streamsy.Wildcard);

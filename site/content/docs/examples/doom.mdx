@@ -267,10 +267,13 @@ if (snapshot?.resume) replay([snapshot.resume.frames]);
 if (engine.tic < state.tic) {
   const readFrom = snapshot?.resume ? { offset: snapshot.resume.offset } : undefined;
   yield *
-    (yield * Sessions).read({ id }, readFrom).pipe(
-      Stream.takeUntil(() => engine.tic >= state.tic),
-      Stream.runForEach((batch) => Effect.sync(() => replay(batch.items))),
-    );
+    (yield * Sessions)
+      .at({ id })
+      .read(readFrom)
+      .pipe(
+        Stream.takeUntil(() => engine.tic >= state.tic),
+        Stream.runForEach((batch) => Effect.sync(() => replay(batch.items))),
+      );
 }
 ```
 

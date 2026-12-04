@@ -118,16 +118,16 @@ A mutation is a non-empty ordered list of `Create`, `Append`, and `Delete` opera
 
 Check every precondition before the mutation, in the same transaction. On the first failure, write nothing and answer `MutationRejected { index, reason, record }`.
 
-| Reason             | When                                                     |
-| ------------------ | -------------------------------------------------------- |
-| `offset`           | The tail is not `expectedOffset`                         |
-| `closed`           | The stream is closed, or `expectedClosed` does not match |
-| `producer`         | The stored producer state is not the expected one        |
-| `exists`           | A create found an existing stream                        |
-| `not-found`        | An append or delete named a missing stream               |
-| `gone`             | The stream was removed                                   |
-| `fork-source-gone` | A create named a removed fork source                     |
-| `expiry-mismatch`  | An expiry delete found a renewed deadline                |
+| Reason             | When                                                      |
+| ------------------ | --------------------------------------------------------- |
+| `offset`           | The tail is not `expectedOffset`                          |
+| `closed`           | `expectedClosed` does not match the stream's closed state |
+| `producer`         | The stored producer state is not the expected one         |
+| `exists`           | A create found an existing stream                         |
+| `not-found`        | An append or delete named a missing stream                |
+| `gone`             | The stream was removed                                    |
+| `fork-source-gone` | A create named a removed fork source                      |
+| `expiry-mismatch`  | An expiry delete found a renewed deadline                 |
 
 The protocol maps each reason to a typed error. An I/O failure is `StorageFault`, with `isRetryable`.
 

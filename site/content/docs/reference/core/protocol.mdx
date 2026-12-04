@@ -13,7 +13,6 @@ import {
 } from "@streamsy/core/protocol";
 import type { StorageFault, StorageOwner, StreamId, StreamsFault, Streamsy } from "@streamsy/core";
 import type { Effect, Layer } from "effect";
-import type { HttpRouter } from "effect/http";
 ```
 
 The protocol tier reads and writes any stream id, with no codec and no stream class. Storage adapters, protocol tests, and HTTP internals use it. See [Protocol tier](/docs/storage/adapter#protocol-tier).

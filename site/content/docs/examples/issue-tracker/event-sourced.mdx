@@ -21,14 +21,14 @@ Open `http://localhost:1338`. Set `ISSUE_TRACKER_DB=./tracker.sqlite` to persist
 
 ## What changes from the base app
 
-| Concern            | Base app                                  | This variant                                                                 |
-| ------------------ | ----------------------------------------- | ---------------------------------------------------------------------------- |
-| Source of truth    | Durable State stream of full rows         | Private JSON stream of domain events (`workspace-events/:workspaceId`)       |
-| Write payload      | One whole-row upsert                      | One or more granular events (e.g., `IssueRenamed` + `IssueStatusChanged`)    |
-| Rule validation    | `Workspaces.decide` folding the State log | `Projection.decide` over a `commandView` fold                                |
-| Browser stream     | Written directly by API handlers          | Written by `readModel` (`Projection.mapAccumBatch` with `transaction: true`) |
-| Dynamic workspaces | Created on demand as streams              | Tracked in a registry stream so each workspace gets a watcher fiber          |
-| Browser UI         | `src/`, `public/index.html`               | Imported directly from `issue-tracker-demo` (no copied files)                |
+| Concern            | Base app                                          | This variant                                                                 |
+| ------------------ | ------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Source of truth    | Durable State stream of full rows                 | Private JSON stream of domain events (`workspace-events/:workspaceId`)       |
+| Write payload      | One whole-row upsert                              | One or more granular events (e.g., `IssueRenamed` + `IssueStatusChanged`)    |
+| Rule validation    | `workspaces.at(...).decide` folding the State log | `Projection.decide` over a `commandView` fold                                |
+| Browser stream     | Written directly by API handlers                  | Written by `readModel` (`Projection.mapAccumBatch` with `transaction: true`) |
+| Dynamic workspaces | Created on demand as streams                      | Tracked in a registry stream so each workspace gets a watcher fiber          |
+| Browser UI         | `src/`, `public/index.html`                       | Imported directly from `issue-tracker-demo` (no copied files)                |
 
 HTTP routes, schemas, and error codes (`422` for WIP limit, `409` on lost write races) stay identical.
 
