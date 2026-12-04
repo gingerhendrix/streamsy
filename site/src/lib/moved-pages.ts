@@ -72,7 +72,7 @@ export const movedPageEntries: ReadonlyArray<readonly [string, string]> = [
   ["servers/serve", "servers/http"],
   ["reference/serve/serve", "reference/http/http"],
   ["reference/serve/serve-errors", "reference/http/http"],
-  ["reference/serve/contract", "upgrading"],
+  ["reference/serve/contract", "reference/http/http"],
   ["reference/serve/bun", "reference/http/bun"],
   ["reference/serve/node", "reference/http/node"],
   ["reference/serve/deno", "reference/http/deno"],

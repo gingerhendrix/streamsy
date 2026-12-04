@@ -42,7 +42,7 @@ From a Streamsy checkout, run `bun scripts/codemods/0.18-http.ts <path>` to rewr
 | `import { listener, nodeSqliteCompat } from "@streamsy/serve/deno"`         | `import { listener } from "@streamsy/http/deno"` and `import { nodeSqliteCompat } from "@streamsy/storage/deno"` |
 | `Deno.nodeSqliteCompat`, for `import * as Deno from "@streamsy/serve/deno"` | `nodeSqliteCompat` from `@streamsy/storage/deno`                                                                 |
 
-See the [upgrade guide](https://streamsy.dev/docs/upgrading#017-to-018) (for HTTP, Cloudflare, Alchemy and CDC migration tables), [Expose streams over HTTP](https://streamsy.dev/docs/servers/http), [`Http` reference](https://streamsy.dev/docs/reference/http/http) and [Deno reference](https://streamsy.dev/docs/reference/http/deno).
+See [Expose streams over HTTP](https://streamsy.dev/docs/servers/http), [`Http` reference](https://streamsy.dev/docs/reference/http/http) and [Deno reference](https://streamsy.dev/docs/reference/http/deno).
 
 ## Delete the contract protocol and merge `Serve.stream` and `Serve.state` into `Http.read`
 
