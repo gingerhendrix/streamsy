@@ -75,7 +75,7 @@ import { same } from "./reference-check.ts";
 declare function bind<A, E, R, const Keys extends ReadonlyArray<Streamsy.Any>>(
   graph: Layer.Layer<A | StreamsReader | StreamsWriter, E, R>,
   streams: Streamsy.Group<Keys>,
-): Layer.Layer<Streamsy.Host<Streamsy.Group<Keys>>, E, R>;
+): Layer.Layer<Streamsy.Services<Streamsy.Group<Keys>>, E, R>;
 // ---cut-after---
 same<typeof bind, typeof Protocol.bind>(true);
 ```

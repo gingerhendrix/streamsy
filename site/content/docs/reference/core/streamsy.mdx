@@ -714,10 +714,48 @@ same<Services<G>, Streamsy.Wildcard>(true);
 import { Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-type Host<G extends Streamsy.Group> = Streamsy.Services<G>;
+type Host<G extends Streamsy.Group> =
+  | Streamsy.Services<G>
+  | (Streamsy.Services<G> extends infer S
+      ? S extends unknown
+        ? Streamsy.Owned<S>
+        : never
+      : never);
 // ---cut-after---
 type G = Streamsy.Group<readonly [typeof Streamsy.Wildcard]>;
 same<Host<G>, Streamsy.Host<G>>(true);
+same<Host<G>, Streamsy.Wildcard | Streamsy.Owned<Streamsy.Wildcard>>(true);
 ```
 
-`Host<G>` is what a host Layer provides for the group `G`: the services of its stream classes. `MemoryStorage.layer(group)` and the other storage Layers provide `Host<typeof group>`.
+`Host<G>` is what a local host Layer provides for the group `G`: the services of its stream classes, and a [`Streamsy.Owned`](#streamsyowned) marker for each. `MemoryStorage.layer(group)`, `BunStorage.layer`, `SqlStorage.layer` and `DurableObjectStorage.layer` provide `Host<typeof group>`. `RemoteStreams.layer`, `Protocol.bind` and Cloudflare object links provide only `Services<typeof group>`.
+
+## `Streamsy.Owned`
+
+```ts
+// ---cut-start---
+import { Streamsy } from "@streamsy/core";
+// ---cut-end---
+declare const OwnedTypeId: unique symbol;
+
+interface Owned<S> {
+  readonly [OwnedTypeId]: (_: S) => S;
+}
+// ---cut-after---
+declare const notes: Streamsy.Owned<"notes">;
+// @ts-expect-error The markers of two streams are different types.
+export const totals: Streamsy.Owned<"totals"> = notes;
+```
+
+`Owned<S>` is a type with no runtime value. It says that the stream service `S` is on the storage owner of the context. A local host Layer gives one for each stream of its group, through [`Host`](#streamsyhost). A remote layer gives none.
+
+Three wirings need a stream on the projection's own storage owner, so they require `Owned` for it. A wiring that provides the stream from `RemoteStreams.layer`, `Protocol.bind` or an object link is then a compile error that names the missing `Owned<S>`:
+
+| Wiring                                                                                         | Requires                        |
+| ---------------------------------------------------------------------------------------------- | ------------------------------- |
+| A named output or the frontier stream of a `transaction: true` projection, or of a State table | `Owned<S>` for each such stream |
+| A routed output of `Projection.process`                                                        | `Owned<S>` for the routed class |
+| A trigger of [`ProjectionWakeup.attach`](/docs/servers/cloudflare/alarms#projections)          | `Owned<S>` for each trigger     |
+
+A trigger of `Projection.attach` needs no marker: the process host follows a trigger on another owner over its wire.
+
+The types cannot reject `Layer.merge` of two local hosts, which gives one `StorageOwner` and the markers of both. So the projection runtime still checks each such stream's owner when the layer builds or the unit opens the stream, and dies with the same message as before. A test that binds streams by hand over a local owner can add the markers with [`asOwned`](/docs/reference/core/testing#asowned).

@@ -238,6 +238,15 @@ const aliasService = (service: (typeof Workspaces)["Service"]) => {
   return alias as (typeof CircuitWorkspaces)["Service"];
 };
 
+/**
+ * Give the circuit's output the `Owned` marker of a local stream. Its service is the Workspaces
+ * service of the host, so it is on the host's owner; a hand-provided alias carries no marker.
+ */
+const ownedAlias = <A, E, R>(stream: Stream.Stream<A, E, R>) =>
+  // SAFETY: the marker has no runtime value, and the alias is the local Workspaces service.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion, effecttsgo/unsafe-effect-type-assertion -- The marker is phantom; see SAFETY.
+  stream as Stream.Stream<A, E, Exclude<R, Streamsy.Owned<CircuitWorkspaces>>>;
+
 export const startReadModelServer = Effect.fn("SyncBench.startServer")(function* (
   scope: Scope.Scope,
   model: ReadModel,
@@ -316,8 +325,10 @@ export const startReadModelServer = Effect.fn("SyncBench.startServer")(function*
       );
       // The circuit creates its generation output (the Workspaces stream) in its first unit.
       yield* run(
-        Projection.follow(workspaceCircuit(generation).at({ workspaceId })).pipe(
-          Stream.provideService(CircuitWorkspaces, timedAppend(circuitOut, probe.appends)),
+        ownedAlias(
+          Projection.follow(workspaceCircuit(generation).at({ workspaceId })).pipe(
+            Stream.provideService(CircuitWorkspaces, timedAppend(circuitOut, probe.appends)),
+          ),
         ),
       );
     }).pipe(Effect.orDie);

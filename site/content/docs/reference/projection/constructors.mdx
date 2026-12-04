@@ -49,7 +49,7 @@ Every constructor accepts `transaction: true` to land each unit in the host's `S
 
 Without `transaction`, the constructor chooses the default write path and the binding requires `CheckpointStore`. With `transaction: true`, the binding requires `StorageOwner` instead of `CheckpointStore`, and reads and writes its checkpoints through that owner under the same record keys as [`CheckpointStore.layer`](/docs/reference/projection/checkpoint-store#checkpointstore). See [Guarantees and transactions](/docs/projections/guarantees).
 
-- Every declared output must be on the transaction's `StorageOwner`. When one is not, `Projection.attach` dies at layer build and a direct `Projection.run` dies in the call. The defect names the projection, the output, and both owner ids.
+- Every declared output, routed output and frontier stream must be on the transaction's `StorageOwner`. The binding requires [`Streamsy.Owned<S>`](/docs/reference/core/streamsy#streamsyowned) for each of them, beside `StorageOwner`. A local storage layer such as `MemoryStorage.layer` gives the markers; `RemoteStreams.layer`, `Protocol.bind` and object links do not, so such a wiring is a compile error. When the types pass but an output is on another owner, as with two local hosts merged into one context, `Projection.attach` dies at layer build and a direct `Projection.run` dies in the call. The defect names the projection, the output, and both owner ids.
 - A direct stream write in the handler to a stream on another owner fails with phase `handler` and reason `UnsupportedComposition`.
 - When the checkpoint changed after the runner read it, the unit fails with phase `checkpoint` and reason `TokenConflict`.
 - An output append failure has phase `handler`: a storage or transport fault is the reason itself, a busy output uses `StreamBusy`, an encoding failure uses `EncodeFault`, and other rejections use `OutputRejected`.
@@ -214,7 +214,16 @@ interface TransactionOption<T, CR = never> {
     ? (key: ProjectionKey) => Effect.Effect<void, ProjectionFault, CR>
     : undefined;
 }
-type WriteRequirements<T, CR = never> = [T] extends [true] ? StorageOwner | CR : CheckpointStore;
+type WriteRequirements<T, CR = never, Owned = never> = [T] extends [true]
+  ? StorageOwner | CR | Owned
+  : CheckpointStore;
+// One `Streamsy.Owned` marker for each output and the frontier stream of a transaction.
+type OwnedOutputs<O extends RoutedMap, W = undefined> =
+  Services<O> | FrontierServices<W> extends infer S
+  ? S extends unknown
+    ? Streamsy.Owned<S>
+    : never
+  : never;
 type Within<C extends StreamRoute.ParamCodecs, I extends Inputs> = {
   readonly [K in keyof I]: InvalidInput<C, I[K]> extends never ? I[K] : never;
 };
@@ -344,7 +353,7 @@ declare function fold<
   E,
   R,
   Folded<A>,
-  WriteRequirements<T, CR>,
+  WriteRequirements<T, CR, OwnedOutputs<{}, W>>,
   FrontierServices<W>,
   HE,
   HR
@@ -477,6 +486,13 @@ type HandlerOutputs<O extends RoutedMap> = {
 };
 type FrontierOutput = FrontierStream | Projection.PerGeneration<FrontierStream, string>;
 type FrontierServices<W> = W extends FrontierOutput ? Services<{ frontier: W }> : never;
+// One `Streamsy.Owned` marker for each output and the frontier stream of a transaction.
+type OwnedOutputs<O extends RoutedMap, W = undefined> =
+  Services<O> | FrontierServices<W> extends infer S
+  ? S extends unknown
+    ? Streamsy.Owned<S>
+    : never
+  : never;
 type FrontierResult<Result, W> = W extends FrontierOutput
   ? Result extends Folded<infer A>
     ? Accumulated<A, {}>
@@ -682,7 +698,7 @@ declare function process<
       E | PE,
       R,
       FrontierResult<TimerResult<A>, W>,
-      StorageOwner | CR | PR,
+      StorageOwner | CR | PR | OwnedOutputs<{}, W>,
       never,
       FrontierServices<W>,
       HE,
@@ -696,7 +712,7 @@ declare function process<
         E | PE,
         R,
         FrontierResult<TimerResult<A>, W>,
-        StorageOwner | CR | PR,
+        StorageOwner | CR | PR | OwnedOutputs<O, W>,
         never,
         FrontierServices<W>
       >,
@@ -901,7 +917,16 @@ interface TransactionOption<T, CR = never> {
     ? (key: ProjectionKey) => Effect.Effect<void, ProjectionFault, CR>
     : undefined;
 }
-type WriteRequirements<T, CR = never> = [T] extends [true] ? StorageOwner | CR : CheckpointStore;
+type WriteRequirements<T, CR = never, Owned = never> = [T] extends [true]
+  ? StorageOwner | CR | Owned
+  : CheckpointStore;
+// One `Streamsy.Owned` marker for each output and the frontier stream of a transaction.
+type OwnedOutputs<O extends RoutedMap, W = undefined> =
+  Services<O> | FrontierServices<W> extends infer S
+  ? S extends unknown
+    ? Streamsy.Owned<S>
+    : never
+  : never;
 type Within<C extends StreamRoute.ParamCodecs, I extends Inputs> = {
   readonly [K in keyof I]: InvalidInput<C, I[K]> extends never ? I[K] : never;
 };
@@ -1034,7 +1059,7 @@ declare function emit<
   E,
   R,
   Emitted<O>,
-  WriteRequirements<T, CR>,
+  WriteRequirements<T, CR, OwnedOutputs<O, W>>,
   never,
   FrontierServices<W>,
   HE,
@@ -1175,7 +1200,16 @@ interface TransactionOption<T, CR = never> {
     ? (key: ProjectionKey) => Effect.Effect<void, ProjectionFault, CR>
     : undefined;
 }
-type WriteRequirements<T, CR = never> = [T] extends [true] ? StorageOwner | CR : CheckpointStore;
+type WriteRequirements<T, CR = never, Owned = never> = [T] extends [true]
+  ? StorageOwner | CR | Owned
+  : CheckpointStore;
+// One `Streamsy.Owned` marker for each output and the frontier stream of a transaction.
+type OwnedOutputs<O extends RoutedMap, W = undefined> =
+  Services<O> | FrontierServices<W> extends infer S
+  ? S extends unknown
+    ? Streamsy.Owned<S>
+    : never
+  : never;
 type Within<C extends StreamRoute.ParamCodecs, I extends Inputs> = {
   readonly [K in keyof I]: InvalidInput<C, I[K]> extends never ? I[K] : never;
 };
@@ -1318,7 +1352,18 @@ declare function mapAccum<
           ? unknown
           : { readonly undeclaredOutput: Exclude<keyof X, keyof O> });
     },
-): AccumulatingDeclaration<C, I, O, A, E, R, WriteRequirements<T, CR>, FrontierServices<W>, HE, HR>;
+): AccumulatingDeclaration<
+  C,
+  I,
+  O,
+  A,
+  E,
+  R,
+  WriteRequirements<T, CR, OwnedOutputs<O, W>>,
+  FrontierServices<W>,
+  HE,
+  HR
+>;
 // ---cut-after---
 type ShownDefault = typeof mapAccum<C0, I0, O0, number, string, Emits<O0>, Oops, Notes>;
 type RealDefault = typeof Projection.mapAccum<C0, I0, O0, number, string, Emits<O0>, Oops, Notes>;
@@ -1456,7 +1501,16 @@ interface TransactionOption<T, CR = never> {
     ? (key: ProjectionKey) => Effect.Effect<void, ProjectionFault, CR>
     : undefined;
 }
-type WriteRequirements<T, CR = never> = [T] extends [true] ? StorageOwner | CR : CheckpointStore;
+type WriteRequirements<T, CR = never, Owned = never> = [T] extends [true]
+  ? StorageOwner | CR | Owned
+  : CheckpointStore;
+// One `Streamsy.Owned` marker for each output and the frontier stream of a transaction.
+type OwnedOutputs<O extends RoutedMap, W = undefined> =
+  Services<O> | FrontierServices<W> extends infer S
+  ? S extends unknown
+    ? Streamsy.Owned<S>
+    : never
+  : never;
 type Within<C extends StreamRoute.ParamCodecs, I extends Inputs> = {
   readonly [K in keyof I]: InvalidInput<C, I[K]> extends never ? I[K] : never;
 };
@@ -1599,7 +1653,18 @@ declare function mapAccumBatch<
           ? unknown
           : { readonly undeclaredOutput: Exclude<keyof X, keyof O> });
     },
-): AccumulatingDeclaration<C, I, O, A, E, R, WriteRequirements<T, CR>, FrontierServices<W>, HE, HR>;
+): AccumulatingDeclaration<
+  C,
+  I,
+  O,
+  A,
+  E,
+  R,
+  WriteRequirements<T, CR, OwnedOutputs<O, W>>,
+  FrontierServices<W>,
+  HE,
+  HR
+>;
 // ---cut-after---
 type ShownDefault = typeof mapAccumBatch<C0, I0, O0, number, string, Emits<O0>, Oops, Notes>;
 type RealDefault = typeof Projection.mapAccumBatch<
@@ -2052,7 +2117,16 @@ interface TransactionOption<T, CR = never> {
     ? (key: ProjectionKey) => Effect.Effect<void, ProjectionFault, CR>
     : undefined;
 }
-type WriteRequirements<T, CR = never> = [T] extends [true] ? StorageOwner | CR : CheckpointStore;
+type WriteRequirements<T, CR = never, Owned = never> = [T] extends [true]
+  ? StorageOwner | CR | Owned
+  : CheckpointStore;
+// One `Streamsy.Owned` marker for each output and the frontier stream of a transaction.
+type OwnedOutputs<O extends RoutedMap, W = undefined> =
+  Services<O> | FrontierServices<W> extends infer S
+  ? S extends unknown
+    ? Streamsy.Owned<S>
+    : never
+  : never;
 type Within<C extends StreamRoute.ParamCodecs, I extends Inputs> = {
   readonly [K in keyof I]: InvalidInput<C, I[K]> extends never ? I[K] : never;
 };
@@ -2261,7 +2335,7 @@ declare function fold<
   E,
   R,
   Folded<A>,
-  WriteRequirements<T, CR>,
+  WriteRequirements<T, CR, OwnedOutputs<{}, W>>,
   FrontierServices<W>,
   HE,
   HR
@@ -2283,21 +2357,22 @@ same<
 >(true);
 ```
 
-| Type                                                          | Meaning                                                                                                                     |
-| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `Kind`, `WritePath`                                           | The constructor kind and internal write path carried on every bound projection                                              |
-| `Folded`, `Emitted`, `Accumulated`, `OutputBatch`             | Internal handler results carried by bound projection types                                                                  |
-| `Input`, `Inputs`                                             | A stream declaration or a fixed address, and a record of them by name                                                       |
-| `RoutedOutput`, `RoutedMap`, `StaticOutputMap`                | Output stream declarations, fixed addresses, or `Projection.PerGeneration` wrappers, by name                                |
-| `AddressOf`, `Addresses`, `HandlerOutputs`                    | The bound addresses or routed handles of inputs or outputs after `at` binds the params                                      |
-| `Common`, `TransactionOption`, `WriteRequirements`            | The shared declaration fields, the `transaction` and `cleanup` options, and their required services                         |
-| `Within`, `OneWithin`                                         | Check that each input route param is a projection param of the same type                                                    |
-| `OutputsWithin`, `OneOutputWithin`                            | Apply the param check to output routes, accounting for the parameter supplied by `Projection.perGeneration`                 |
-| `FrontierOutput`                                              | A frontier stream class or a frontier stream class wrapped with `Projection.perGeneration`                                  |
-| `Item`, `Services`                                            | The item type of one output, and the stream services of all outputs                                                         |
-| `RunningDeclaration`, `StatefulDeclaration`                   | The declarations that `fold` and `process` return                                                                           |
-| `OutputDeclaration`, `AccumulatingDeclaration`                | The declarations with outputs. Their bound projection also has `streams`                                                    |
-| `Executable`, `BoundState`                                    | The bound projection shape (exported with defaults as `Projection.Bound`), and its state with `initial` bound to the params |
-| `FrontierStream`, `FrontierDefinition`, `FrontierDeclaration` | The output, definition, and result of `Projection.frontier`                                                                 |
+| Type                                                          | Meaning                                                                                                                                                         |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Kind`, `WritePath`                                           | The constructor kind and internal write path carried on every bound projection                                                                                  |
+| `Folded`, `Emitted`, `Accumulated`, `OutputBatch`             | Internal handler results carried by bound projection types                                                                                                      |
+| `Input`, `Inputs`                                             | A stream declaration or a fixed address, and a record of them by name                                                                                           |
+| `RoutedOutput`, `RoutedMap`, `StaticOutputMap`                | Output stream declarations, fixed addresses, or `Projection.PerGeneration` wrappers, by name                                                                    |
+| `AddressOf`, `Addresses`, `HandlerOutputs`                    | The bound addresses or routed handles of inputs or outputs after `at` binds the params                                                                          |
+| `Common`, `TransactionOption`, `WriteRequirements`            | The shared declaration fields, the `transaction` and `cleanup` options, and their required services                                                             |
+| `OwnedOutputs`                                                | The [`Streamsy.Owned`](/docs/reference/core/streamsy#streamsyowned) markers that a transaction requires: one for each output, routed output and frontier stream |
+| `Within`, `OneWithin`                                         | Check that each input route param is a projection param of the same type                                                                                        |
+| `OutputsWithin`, `OneOutputWithin`                            | Apply the param check to output routes, accounting for the parameter supplied by `Projection.perGeneration`                                                     |
+| `FrontierOutput`                                              | A frontier stream class or a frontier stream class wrapped with `Projection.perGeneration`                                                                      |
+| `Item`, `Services`                                            | The item type of one output, and the stream services of all outputs                                                                                             |
+| `RunningDeclaration`, `StatefulDeclaration`                   | The declarations that `fold` and `process` return                                                                                                               |
+| `OutputDeclaration`, `AccumulatingDeclaration`                | The declarations with outputs. Their bound projection also has `streams`                                                                                        |
+| `Executable`, `BoundState`                                    | The bound projection shape (exported with defaults as `Projection.Bound`), and its state with `initial` bound to the params                                     |
+| `FrontierStream`, `FrontierDefinition`, `FrontierDeclaration` | The output, definition, and result of `Projection.frontier`                                                                                                     |
 
 `FrontierStream<P>` is the exported type for a `Frontier.stream` class. Its type parameter is the decoded params. Omitting it accepts any frontier stream class. `FrontierStream<{}>` is the fixed-address variant used by `AttachOptions.triggers`.

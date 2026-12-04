@@ -18,6 +18,7 @@ import {
   type OutputBound,
   type Declaration,
   type OutputsWithin,
+  type OwnedOutputs,
 } from "./declaration.ts";
 import type { RoutedMap } from "./outputs.ts";
 import type { WakeAt } from "./wake-at.ts";
@@ -146,7 +147,7 @@ export function process<
       E | PE,
       R,
       FrontierResult<TimerResult<A>, W>,
-      StorageOwner | CR | PR,
+      StorageOwner | CR | PR | OwnedOutputs<{}, W>,
       never,
       FrontierServices<W>,
       HE,
@@ -160,7 +161,7 @@ export function process<
         E | PE,
         R,
         FrontierResult<TimerResult<A>, W>,
-        StorageOwner | CR | PR,
+        StorageOwner | CR | PR | OwnedOutputs<O, W>,
         never,
         FrontierServices<W>
       >,

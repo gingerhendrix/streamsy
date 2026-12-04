@@ -25,7 +25,10 @@ const hidden: Equal<
 
 void [union, hidden];
 
-const memoryExact: Equal<Layer.Success<typeof memory>, StorageOwner | A | B> = true;
+const memoryExact: Equal<
+  Layer.Success<typeof memory>,
+  StorageOwner | A | B | Streamsy.Owned<A> | Streamsy.Owned<B>
+> = true;
 
 const memoryRequirements: Equal<Layer.Services<typeof memory>, never> = true;
 

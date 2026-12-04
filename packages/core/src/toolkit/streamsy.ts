@@ -617,8 +617,24 @@ export interface Group<Keys extends ReadonlyArray<Any> = ReadonlyArray<Any>> {
 
 export type Services<G extends Group> = G["streams"][number]["Identifier"];
 
-/** What every host Layer gives for a group: its stream services. */
-export type Host<G extends Group> = Services<G>;
+declare const OwnedTypeId: unique symbol;
+
+/**
+ * A marker with no runtime value: the stream service `S` is on the storage owner of the
+ * context. A local storage layer gives one for each stream of its group, through `Host`.
+ * `RemoteStreams.layer`, `Protocol.bind` and object links give none. A transactional
+ * projection output, a routed output and a `ProjectionWakeup.attach` trigger require it,
+ * so a wiring that puts one of them on another owner is a compile error.
+ */
+export interface Owned<S> {
+  readonly [OwnedTypeId]: (_: S) => S;
+}
+
+/** One `Owned` marker for each service in the union `S`. */
+export type OwnedEach<S> = S extends unknown ? Owned<S> : never;
+
+/** What every local host Layer gives for a group: its stream services and their `Owned` markers. */
+export type Host<G extends Group> = Services<G> | OwnedEach<Services<G>>;
 
 export function group<const Keys extends ReadonlyArray<Any>>(...keys: Keys): Group<Keys> {
   checkStreams(keys);

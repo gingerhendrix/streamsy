@@ -93,7 +93,7 @@ See [Declare streams](/docs/streams/declare) and [Publish a frontier](/docs/proj
 `fire` is a `Projection.process` declaration with `inputs: { timers: Timers }`, `outputs: { fired: Fired }`, `frontier: TimerFrontier`, and `transaction: true`. Each pass does three things on the transaction's `SqlClient`:
 
 1. Applies incoming `Timers` events to `due_timers`, including Durable State control messages (`reset`, `snapshot-start`, and `snapshot-end` using the `seen` column to drop rows absent from a snapshot).
-2. If `unit.due` is `Option.some`, queries all rows due through `unit.due.value`, appends their fired facts to `outputs.fired`, deletes one-shots, and advances cron rows strictly past `now`.
+2. If `unit.due` is `Option.some`, queries all rows due through `unit.due.value`, appends their fired facts to `Fired`, deletes one-shots, and advances cron rows strictly past `now`.
 3. Queries `MIN(due_at)` and returns `Projection.wakeAt(min)` (or `undefined` if no timers remain).
 
 ```ts title="src/app.ts"
@@ -103,9 +103,10 @@ export const fire = Projection.process({
   outputs: { fired: Fired },
   frontier: TimerFrontier,
   transaction: true,
-  process: (batch, unit, { outputs }) =>
+  process: (batch, unit) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
+      const fired = (yield* Fired).singleton;
 
       for (const event of batch.timers.items) {
         if (!("type" in event)) {
@@ -132,7 +133,7 @@ export const fire = Projection.process({
         SELECT id, due_at, cron FROM due_timers WHERE due_at <= ${unit.due.value} ORDER BY due_at, id`;
 
         for (const row of rows) {
-          yield* Streams.append(outputs.fired, [{ id: row.id, dueAt: row.due_at, firedAt: now }]);
+          yield* fired.append([{ id: row.id, dueAt: row.due_at, firedAt: now }]);
 
           if (row.cron === null) {
             yield* sql`DELETE FROM due_timers WHERE id = ${row.id}`;
@@ -151,7 +152,7 @@ export const fire = Projection.process({
 });
 ```
 
-Keep all SQL queries inside the handler's fiber on the supplied `SqlClient` so they run inside the checkpoint transaction. Using `outputs.fired` with `Streams.append` likewise commits the emitted facts in that same transaction.
+Keep all SQL queries inside the handler's fiber on the supplied `SqlClient` so they run inside the checkpoint transaction. `Fired` is a declared output on the same storage owner, so its appends commit in that same transaction too.
 
 ### Scheduling, cancelling, and waiting
 
@@ -188,17 +189,13 @@ Waiting on `TimerFrontier` confirms that `fire` has processed both appends and u
 
 ### Wiring the host
 
-`src/host.ts` is one `BunStorage.layerProtocol` SQLite connection. Its `StorageOwner` holds the checkpoint of `fire` and runs each unit in one transaction, so streams, checkpoints, and `due_timers` commit together. `src/app.ts` binds the stream group, attaches `fire` with `durable: true`, and merges `Projection.Registry.layer` beside the attachment:
+`src/host.ts` is one `BunStorage.layer` SQLite connection for the group of `Timers`, `Fired` and `TimerFrontier`. Its `StorageOwner` holds the checkpoint of `fire` and runs each unit in one transaction, so streams, checkpoints, and `due_timers` commit together. Because the layer is local, it gives the `Streamsy.Owned` markers that the `transaction: true` outputs of `fire` require. `src/app.ts` attaches `fire` with `durable: true` and merges `Projection.Registry.layer` beside the attachment:
 
 ```ts title="src/app.ts"
-const local = Protocol.bind(Storage, Streamsy.group(Timers, Fired, TimerFrontier)).pipe(
-  Layer.provideMerge(Storage),
-);
-
 const host = Layer.merge(
   Projection.attach(fire, { durable: true }),
   Projection.Registry.layer,
-).pipe(Layer.provideMerge(local));
+).pipe(Layer.provideMerge(Storage));
 ```
 
 ## Going further

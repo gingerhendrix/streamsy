@@ -85,7 +85,12 @@ type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 type Assert<T extends true> = T;
 
 export type Checks = [
-  Assert<Same<Effect.Services<typeof minimalRun>, Numbers | Doubled | StorageOwner>>,
+  Assert<
+    Same<
+      Effect.Services<typeof minimalRun>,
+      Numbers | Doubled | StorageOwner | Streamsy.Owned<Doubled>
+    >
+  >,
   Assert<Same<Effect.Error<typeof trackerRun>, CatalogMismatch | ProjectionFault>>,
 ];
 

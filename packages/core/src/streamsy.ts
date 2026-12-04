@@ -21,4 +21,5 @@ export {
   type Group,
   type Services,
   type Host,
+  type Owned,
 } from "./toolkit/streamsy.ts";

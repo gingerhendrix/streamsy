@@ -1,4 +1,4 @@
-import type { StorageOwner } from "@streamsy/core";
+import type { StorageOwner, Streamsy } from "@streamsy/core";
 import { Effect, Schema } from "effect";
 import {
   FoldByKey,
@@ -102,7 +102,12 @@ export type ErrorChecks = [
   Assert<Same<Effect.Success<ReturnType<typeof handler>>, void>>,
   // The error class has one public path.
   Assert<"FoldByKeyError" extends keyof typeof FoldByKey ? false : true>,
-  Assert<Same<Effect.Services<typeof namedRun>, StorageOwner | Facts | Workspace>>,
+  Assert<
+    Same<
+      Effect.Services<typeof namedRun>,
+      StorageOwner | Facts | Workspace | Streamsy.Owned<Workspace>
+    >
+  >,
 ];
 
 Projection.process({

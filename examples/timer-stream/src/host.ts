@@ -1,8 +1,12 @@
 import { BunFileSystem } from "@effect/platform-bun";
 import { Effect, FileSystem, Layer } from "effect";
+import { Streamsy } from "@streamsy/core";
 import { BunStorage } from "@streamsy/storage/bun";
+import { Fired, TimerFrontier, Timers } from "./streams.ts";
 
-/** Scope cleanup closes SQLite before removing its temporary directory. */
+const streams = Streamsy.group(Timers, Fired, TimerFrontier);
+
+/** The stream group on one SQLite file. Scope cleanup closes SQLite before removing its temporary directory. */
 export const Storage = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -10,6 +14,6 @@ export const Storage = Layer.unwrap(
     yield* fs.makeDirectory(parent, { recursive: true });
     const directory = yield* fs.makeTempDirectoryScoped({ directory: parent, prefix: "run-" });
 
-    return BunStorage.layerProtocol({ client: { filename: `${directory}/streams.sqlite` } });
+    return BunStorage.layer(streams, { client: { filename: `${directory}/streams.sqlite` } });
   }),
 ).pipe(Layer.provide(BunFileSystem.layer));

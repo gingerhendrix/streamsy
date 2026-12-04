@@ -1,8 +1,7 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- This executable example composes its complete local host. */
 import { Array, Clock, Cron, Effect, Layer, Option, Schedule } from "effect";
 import { SqlClient } from "effect/sql";
-import { DurableState, Streamsy, Frontier } from "@streamsy/core";
-import { Protocol, Streams } from "@streamsy/core/protocol";
+import { DurableState, Frontier } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
 import { TimerFrontier, Fired, Timers } from "./streams.ts";
 import { Storage } from "./host.ts";
@@ -13,9 +12,10 @@ export const fire = Projection.process({
   outputs: { fired: Fired },
   frontier: TimerFrontier,
   transaction: true,
-  process: (batch, unit, { outputs }) =>
+  process: (batch, unit) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
+      const fired = (yield* Fired).singleton;
 
       for (const event of batch.timers.items) {
         if (!("type" in event)) {
@@ -42,7 +42,7 @@ export const fire = Projection.process({
         SELECT id, due_at, cron FROM due_timers WHERE due_at <= ${unit.due.value} ORDER BY due_at, id`;
 
         for (const row of rows) {
-          yield* Streams.append(outputs.fired, [{ id: row.id, dueAt: row.due_at, firedAt: now }]);
+          yield* fired.append([{ id: row.id, dueAt: row.due_at, firedAt: now }]);
 
           if (row.cron === null) {
             yield* sql`DELETE FROM due_timers WHERE id = ${row.id}`;
@@ -60,14 +60,10 @@ export const fire = Projection.process({
     }),
 });
 
-const local = Protocol.bind(Storage, Streamsy.group(Timers, Fired, TimerFrontier)).pipe(
-  Layer.provideMerge(Storage),
-);
-
 const host = Layer.merge(
   Projection.attach(fire, { durable: true }),
   Projection.Registry.layer,
-).pipe(Layer.provideMerge(local));
+).pipe(Layer.provideMerge(Storage));
 
 const flow = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;

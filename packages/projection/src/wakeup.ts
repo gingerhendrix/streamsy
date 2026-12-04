@@ -6,7 +6,7 @@ import { runnerOf, type Attachable } from "./runner.ts";
 import { retryable } from "./failure.ts";
 import { ProjectionRetry } from "./retry.ts";
 import {
-  requireTriggers,
+  requireOwnedTriggers,
   type AnyAttachable,
   type AttachBinding,
   type AttachOptions,
@@ -55,8 +55,8 @@ const attachDeclaration = <
   const runner = runnerOf(projection, options, true, "wakeup");
 
   return Effect.gen(function* () {
-    // Each trigger class is a requirement; the runner then checks it is on this owner.
-    yield* requireTriggers(options.triggers);
+    // Each trigger class and its Owned marker are requirements; the runner then checks the owner.
+    yield* requireOwnedTriggers(options.triggers);
 
     const { next, drain, deferred, status, schedule, rescan, retry, failed } = yield* runner;
     let host: WakeupHost | undefined;

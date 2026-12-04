@@ -62,7 +62,7 @@ for (const kind of ["emit", "mapAccum", "mapAccumBatch"] as const) {
         const run: Effect.Effect<
           { readonly units: number; readonly items: number },
           ProjectionFault,
-          StorageOwner | Streamsy.Wildcard
+          StorageOwner | Streamsy.Wildcard | Streamsy.Owned<Streamsy.Wildcard>
         > = Match.value(kind).pipe(
           Match.when("emit", () =>
             Projection.run(

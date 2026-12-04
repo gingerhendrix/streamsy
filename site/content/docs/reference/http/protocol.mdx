@@ -40,7 +40,7 @@ declare function routes<const Keys extends ReadonlyArray<Streamsy.Any>>(
   | HttpRouter.HttpRouter
   | HttpRouter.Request.From<
       "Requires",
-      Exclude<Streamsy.Host<Streamsy.Group<Keys>>, HttpRouter.Provided>
+      Exclude<Streamsy.Services<Streamsy.Group<Keys>>, HttpRouter.Provided>
     >
 >;
 // ---cut-after---

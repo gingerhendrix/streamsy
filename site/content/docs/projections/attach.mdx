@@ -113,7 +113,7 @@ const wakeup = ProjectionWakeup.attach(index, { triggers: [FolderFrontier] });
 Listing a trigger class adds it to the attachment's required services, so omitting its Layer is a compile error. At Layer build time, the runner compares the trigger service's owner against the attachment's `StorageOwner`:
 
 - **Local trigger (`service.owner === owner.id`):** Uses the local storage path and wakes automatically through `StorageOwner.committed` (or the Durable Object append route's alarm reconciliation).
-- **Remote trigger (process hosts only):** Provide the trigger class through a remote Layer such as `Protocol.bind(RemoteStreams.layerProtocol(...), Streamsy.group(FolderFrontier))`. A scoped fiber follows the remote stream with `wire.readNext` from the saved cursor and signals the runner when new data arrives, retrying read errors on its own `passRetry` steps. `ProjectionWakeup.attach` accepts only local triggers and dies with a `RangeError` for a remote trigger.
+- **Remote trigger (process hosts only):** Provide the trigger class through a remote Layer such as `Protocol.bind(RemoteStreams.layerProtocol(...), Streamsy.group(FolderFrontier))`. A scoped fiber follows the remote stream with `wire.readNext` from the saved cursor and signals the runner when new data arrives, retrying read errors on its own `passRetry` steps. `ProjectionWakeup.attach` accepts only local triggers: it requires [`Streamsy.Owned`](/docs/reference/core/streamsy#streamsyowned) for each trigger class, which a remote Layer does not give, so a remote trigger is a compile error. A remote trigger that reaches it anyway dies with a `RangeError`. `Projection.attach` requires no marker.
 
 ### Ingestion, errors, and rescan
 

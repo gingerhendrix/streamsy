@@ -13,6 +13,7 @@ import {
   type OutputsWithin,
   type TransactionOption,
   type WriteRequirements,
+  type OwnedOutputs,
 } from "./declaration.ts";
 import type { StaticOutputMap } from "./outputs.ts";
 import type { Step, Emits } from "./step.ts";
@@ -58,7 +59,7 @@ export function emit<
   E,
   R,
   Emitted<O>,
-  WriteRequirements<T, CR>,
+  WriteRequirements<T, CR, OwnedOutputs<O, W>>,
   never,
   FrontierServices<W>,
   HE,

@@ -74,3 +74,6 @@ export { isStreamsyOffset, isValid as isValidOffset } from "../offset/index.ts";
 
 /** The memory `StorageOwner` layer, without the protocol layer on top. */
 export { layer as memoryStorageLayer, type MemoryOptions } from "../storage/memory/layer.ts";
+
+/** One `Streamsy.Owned` marker for each service of a union. */
+export type { OwnedEach } from "../toolkit/streamsy.ts";

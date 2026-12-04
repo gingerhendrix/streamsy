@@ -12,6 +12,7 @@ import {
   type OutputsWithin,
   type TransactionOption,
   type WriteRequirements,
+  type OwnedOutputs,
 } from "./declaration.ts";
 import type { StaticOutputMap } from "./outputs.ts";
 import type { StateDefinition } from "./state.ts";
@@ -69,7 +70,18 @@ export function mapAccum<
         ? unknown
         : { readonly undeclaredOutput: Exclude<keyof X, keyof O> });
   },
-): AccumulatingDeclaration<C, I, O, A, E, R, WriteRequirements<T, CR>, FrontierServices<W>, HE, HR>;
+): AccumulatingDeclaration<
+  C,
+  I,
+  O,
+  A,
+  E,
+  R,
+  WriteRequirements<T, CR, OwnedOutputs<O, W>>,
+  FrontierServices<W>,
+  HE,
+  HR
+>;
 export function mapAccum(definition: Parameters<typeof build>[1]): unknown {
   return build("mapAccum", definition);
 }
@@ -108,7 +120,18 @@ export function mapAccumBatch<
         ? unknown
         : { readonly undeclaredOutput: Exclude<keyof X, keyof O> });
   },
-): AccumulatingDeclaration<C, I, O, A, E, R, WriteRequirements<T, CR>, FrontierServices<W>, HE, HR>;
+): AccumulatingDeclaration<
+  C,
+  I,
+  O,
+  A,
+  E,
+  R,
+  WriteRequirements<T, CR, OwnedOutputs<O, W>>,
+  FrontierServices<W>,
+  HE,
+  HR
+>;
 export function mapAccumBatch(definition: Parameters<typeof build>[1]): unknown {
   return build("mapAccumBatch", definition);
 }

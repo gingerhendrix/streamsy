@@ -41,7 +41,11 @@ export const r2Blobs = (env: Env) =>
   );
 
 /** Each object owns only the streams in `group`. */
-export const objectStorage = (state: DurableObjectState, env: Env, group: Streamsy.Group) =>
+export const objectStorage = <const Keys extends ReadonlyArray<Streamsy.Any>>(
+  state: DurableObjectState,
+  env: Env,
+  group: Streamsy.Group<Keys>,
+) =>
   Layer.mergeAll(CheckpointStore.layer, r2Blobs(env)).pipe(
     Layer.provideMerge(DurableObjectStorage.layer(group, { client: { storage: state.storage } })),
     Layer.provideMerge(webCrypto),

@@ -1,4 +1,5 @@
 import { layer } from "@effect/vitest";
+import { asOwned } from "@streamsy/core/testing";
 import { expect } from "vitest";
 import { Context, Effect, Exit, Layer, Option, Schedule, Schema, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
@@ -50,7 +51,7 @@ for (const [storageName, local] of [
   ],
 ] as const) {
   const host = Projection.Registry.layer.pipe(
-    Layer.provideMerge(Protocol.bind(local, group).pipe(Layer.provideMerge(local))),
+    Layer.provideMerge(asOwned(Protocol.bind(local, group).pipe(Layer.provideMerge(local)))),
   );
 
   layer(host)((it) => {

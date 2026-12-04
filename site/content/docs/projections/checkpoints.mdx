@@ -120,7 +120,7 @@ To replay cleanly into fresh output streams after forgetting or after a gone inp
 
 A projection can read inputs from any storage host, including `RemoteStreams.layer`. Output placement depends on `transaction`:
 
-- With `transaction: true`, every declared output must live on the transaction's `StorageOwner`. A foreign output dies as a wiring defect at `Projection.attach` Layer build or on `Projection.run`.
+- With `transaction: true`, every declared output and the frontier stream must live on the transaction's `StorageOwner`. The binding requires [`Streamsy.Owned`](/docs/reference/core/streamsy#streamsyowned) for each of them, which only a local storage layer gives, so an output from `RemoteStreams.layer` or `Protocol.bind` is a compile error. Two local hosts merged into one context pass the types, so a foreign output still dies as a wiring defect at `Projection.attach` Layer build or on `Projection.run`.
 - Without `transaction: true`, the producer path accepts outputs on another owner as long as those streams already exist before the first append.
 
 To write to sinks with different owners or guarantees, chain separate projections through a stream.

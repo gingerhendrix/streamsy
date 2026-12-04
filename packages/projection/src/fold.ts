@@ -12,6 +12,7 @@ import {
   type StatefulDeclaration,
   type TransactionOption,
   type WriteRequirements,
+  type OwnedOutputs,
 } from "./declaration.ts";
 import type { StateDefinition } from "./state.ts";
 import type { Step } from "./step.ts";
@@ -53,7 +54,7 @@ export function fold<
   E,
   R,
   Folded<A>,
-  WriteRequirements<T, CR>,
+  WriteRequirements<T, CR, OwnedOutputs<{}, W>>,
   FrontierServices<W>,
   HE,
   HR

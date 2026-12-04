@@ -1,4 +1,5 @@
 import { layer } from "@effect/vitest";
+import { asOwned } from "@streamsy/core/testing";
 import { expect, test } from "vitest";
 import { Array, Cause, Effect, Exit, Layer, Option, Schema, Schedule } from "effect";
 import { TestClock } from "effect/testing";
@@ -22,8 +23,8 @@ import { failCheckpointWrites } from "./support/owner-parts.ts";
 const host = (readLimit = 1000) => {
   const local = layerSqlite(readLimit);
 
-  const streams = Protocol.bind(local, Streamsy.group(Facts, Workspace)).pipe(
-    Layer.provideMerge(local),
+  const streams = asOwned(
+    Protocol.bind(local, Streamsy.group(Facts, Workspace)).pipe(Layer.provideMerge(local)),
   );
 
   return Layer.effectDiscard(StateTable.migrate).pipe(Layer.provideMerge(streams));

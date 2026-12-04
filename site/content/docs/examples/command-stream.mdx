@@ -166,7 +166,7 @@ export const commandChanges = Projection.frontier({
 
 ### Wiring storage and background runners
 
-`src/host.ts` sets up a single Bun SQLite protocol layer. Its `StorageOwner` runs the `transaction: true` units of `perform`, so streams, checkpoints, and application SQL share one database connection. `CheckpointStore.layer` sits on top for `commandChanges`, whose producer write path reads a `CheckpointStore`:
+`src/host.ts` sets up a single Bun SQLite host for the three stream classes. Its `StorageOwner` runs the `transaction: true` units of `perform`, so streams, checkpoints, and application SQL share one database connection. `CheckpointStore.layer` sits on top for `commandChanges`, whose producer write path reads a `CheckpointStore`:
 
 ```ts title="src/host.ts"
 export const Storage = Layer.unwrap(
@@ -178,26 +178,21 @@ export const Storage = Layer.unwrap(
 
     return CheckpointStore.layer.pipe(
       Layer.provideMerge(
-        BunStorage.layerProtocol({ client: { filename: `${directory}/streams.sqlite` } }),
+        BunStorage.layer(streams, { client: { filename: `${directory}/streams.sqlite` } }),
       ),
     );
   }),
 ).pipe(Layer.provide(BunFileSystem.layer));
 ```
 
-`src/app.ts` binds the three stream classes to that storage layer, then merges both attached projections with `Projection.Registry.layer`. The registry can sit in any position in the merge:
+`BunStorage.layer` is a local host, so it gives the `Streamsy.Owned` marker that the frontier stream of the `transaction: true` projection `perform` requires. `src/app.ts` merges both attached projections with `Projection.Registry.layer` over that storage layer. The registry can sit in any position in the merge:
 
 ```ts title="src/app.ts"
-const local = Protocol.bind(
-  Storage,
-  Streamsy.group(Commands, CommandChanges, CommandFrontier),
-).pipe(Layer.provideMerge(Storage));
-
 const host = Layer.mergeAll(
   Projection.attach(commandChanges, { durable: true }),
   Projection.attach(perform, { durable: true, triggers: [CommandChanges] }),
   Projection.Registry.layer,
-).pipe(Layer.provideMerge(local));
+).pipe(Layer.provideMerge(Storage));
 ```
 
 Finally, the flow creates the `results` table and all three streams before submitting the same key twice and checking that the duplicate did not append a second command, effect, or receipt:

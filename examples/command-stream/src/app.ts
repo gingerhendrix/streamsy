@@ -1,8 +1,7 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- This executable example composes its complete local host. */
 import { Array, Effect, Layer, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { Streamsy, Frontier } from "@streamsy/core";
-import { Protocol } from "@streamsy/core/protocol";
+import { Frontier } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
 import { CommandFrontier, CommandChanges, Commands, type Request } from "./streams.ts";
 import { Storage } from "./host.ts";
@@ -57,16 +56,11 @@ export const submit = (request: Request) =>
     return receipt;
   });
 
-const local = Protocol.bind(
-  Storage,
-  Streamsy.group(Commands, CommandChanges, CommandFrontier),
-).pipe(Layer.provideMerge(Storage));
-
 const host = Layer.mergeAll(
   Projection.attach(commandChanges, { durable: true }),
   Projection.attach(perform, { durable: true, triggers: [CommandChanges] }),
   Projection.Registry.layer,
-).pipe(Layer.provideMerge(local));
+).pipe(Layer.provideMerge(Storage));
 
 const flow = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;

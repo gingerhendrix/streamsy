@@ -162,6 +162,8 @@ Read [`Projection.key`](/docs/reference/projection/runners#projectionkey) and [`
 
 ## Validation rules
 
+With `transaction: true`, each output, routed output and frontier stream must be on the projection's storage owner. The binding requires [`Streamsy.Owned`](/docs/reference/core/streamsy#streamsyowned) for each of them. A local storage layer such as `MemoryStorage.layer(group)` gives the markers for its group, and `RemoteStreams.layer` does not, so providing such a stream from a remote layer is a compile error. The runtime check stays for a context that merges two local hosts.
+
 Even when a declaration type-checks, runtime checks throw a `RangeError` for invalid wiring:
 
 - Passing a removed `commit` or `retry` field, a non-`true` `transaction` value, or `prepare`, `cleanup`, or `process` `outputs` without `transaction: true` throws a `RangeError` from unchecked callers.

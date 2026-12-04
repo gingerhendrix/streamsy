@@ -1,4 +1,5 @@
 import { failCheckpointWrites } from "./support/owner-parts.ts";
+import { asOwned } from "@streamsy/core/testing";
 import { layer } from "@effect/vitest";
 import { describe, expect, test } from "vitest";
 import { Effect, Layer, Schema, Stream } from "effect";
@@ -36,8 +37,8 @@ const folded = Projection.fold({ ...definition, transaction: true });
 
 const graph = layerSqlite(1);
 
-const host = Protocol.bind(graph, Streamsy.group(Input, Accepted, Rows)).pipe(
-  Layer.provideMerge(graph),
+const host = asOwned(
+  Protocol.bind(graph, Streamsy.group(Input, Accepted, Rows)).pipe(Layer.provideMerge(graph)),
 );
 
 const changes = (params: { id: string }) =>

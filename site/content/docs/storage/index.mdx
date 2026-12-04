@@ -28,7 +28,7 @@ const head = await Effect.runPromise(program.pipe(Effect.provide(MemoryStorage.l
 
 ## Choose a backend
 
-Every storage `Layer` also provides a `StorageOwner`, which projections, `StateTable`, and `Views` build on so checkpoints, derived state, and stream writes commit together. `Streamsy.Host<typeof group>` names the stream services of a group so one type fits every backend.
+Every storage `Layer` also provides a `StorageOwner`, which projections, `StateTable`, and `Views` build on so checkpoints, derived state, and stream writes commit together. `Streamsy.Host<typeof group>` names the stream services of a group and their [`Streamsy.Owned`](/docs/reference/core/streamsy#streamsyowned) markers, so one type fits every local backend. A remote layer gives only `Streamsy.Services<typeof group>`.
 
 | Backend         | Layer                                  | Best for                                                      | Guide                                            |
 | --------------- | -------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------ |

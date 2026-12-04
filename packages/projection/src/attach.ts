@@ -1,5 +1,6 @@
 import { Clock, Duration, Effect, Exit, Layer, Option, Pull, Schedule, Schema } from "effect";
 import { type StorageFault, StorageOwner } from "@streamsy/core";
+import type { OwnedEach } from "@streamsy/core/internal";
 import type { InputMap, InputServices } from "./batch.ts";
 import type { DecodedParams } from "./declaration.ts";
 import type { Executable } from "./executable.ts";
@@ -14,6 +15,19 @@ export type { Attachable } from "./runner.ts";
 
 /** The stream services of the trigger classes in `triggers`. */
 export type TriggerServices<T extends ReadonlyArray<FrontierStream<{}>>> = T[number]["Identifier"];
+
+/** The `Streamsy.Owned` markers of the trigger classes, which `ProjectionWakeup.attach` requires. */
+export type OwnedTriggers<T extends ReadonlyArray<FrontierStream<{}>>> = OwnedEach<
+  TriggerServices<T>
+>;
+
+/**
+ * Look up each trigger class's service, with each class and its `Owned` marker in the
+ * requirements. The wakeup host follows no trigger over a wire, so each must be on its owner.
+ */
+export const requireOwnedTriggers = <T extends ReadonlyArray<FrontierStream<{}>>>(
+  triggers: T | undefined,
+): Effect.Effect<void, never, TriggerServices<T> | OwnedTriggers<T>> => requireTriggers(triggers);
 
 /** Look up each trigger class's service, with each class in the requirements. */
 export const requireTriggers = <T extends ReadonlyArray<FrontierStream<{}>>>(

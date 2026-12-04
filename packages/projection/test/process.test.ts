@@ -1,5 +1,6 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- Tests own the SQLite runtime and transaction instrumentation. */
 import { expect, test } from "vitest";
+import { asOwned } from "@streamsy/core/testing";
 import { Array, Cause, Effect, Exit, Schema } from "effect";
 import { Protocol, Streams, StreamsWriter } from "@streamsy/core/protocol";
 import { Streamsy, MemoryStorage, StorageOwner } from "@streamsy/core";
@@ -50,7 +51,9 @@ test("process and prepare receive bound outputs; only the handler appends", () =
       yield* Projection.run(projection);
       expect((yield* sink.at({ id: "a" }).collect()).items).toEqual([2, 3]);
     }).pipe(
-      Effect.provide(Protocol.bind(host, Streamsy.group(Sink)).pipe(Layer.provideMerge(host))),
+      Effect.provide(
+        asOwned(Protocol.bind(host, Streamsy.group(Sink)).pipe(Layer.provideMerge(host))),
+      ),
     ),
   ));
 
@@ -78,8 +81,13 @@ test("process checks a declared output on another owner before invoking the hand
       expect(called).toBe(false);
       expect((yield* (yield* CheckpointStore).load(projection)).token).toBe("0");
     }).pipe(
+      // The types reject an output from another owner. `asOwned` stands for the two-host merge
+      // that they cannot see, so the runtime check runs.
       Effect.provide(
-        Layer.merge(host, Protocol.bind(MemoryStorage.layerProtocol(), Streamsy.group(Sink))),
+        Layer.merge(
+          host,
+          asOwned(Protocol.bind(MemoryStorage.layerProtocol(), Streamsy.group(Sink))),
+        ),
       ),
     ),
   ));

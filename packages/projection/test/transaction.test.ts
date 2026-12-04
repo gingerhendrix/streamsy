@@ -554,8 +554,11 @@ layer(sqlite)((it) => {
 
         const run = Projection.run(projection).pipe(
           Effect.updateContext(
-            (context: Context.Context<CheckpointStore | StorageOwner | Input | Sink>) =>
-              Context.omit(SqlClient.SqlClient)(context),
+            (
+              context: Context.Context<
+                CheckpointStore | StorageOwner | Input | Sink | Streamsy.Owned<Sink>
+              >,
+            ) => Context.omit(SqlClient.SqlClient)(context),
           ),
         );
 

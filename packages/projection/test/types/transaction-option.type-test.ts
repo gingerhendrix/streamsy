@@ -155,13 +155,20 @@ export type RequirementChecks = [
   Assert<Same<Effect.Services<typeof foldedRun>, Input | Audit | CheckpointStore>>,
   Assert<Same<Effect.Services<typeof foldedTxRun>, Input | StorageOwner>>,
   Assert<Same<Effect.Services<typeof emittedRun>, Input | Result | CheckpointStore>>,
-  Assert<Same<Effect.Services<typeof emittedTxRun>, Input | Result | StorageOwner>>,
+  Assert<
+    Same<
+      Effect.Services<typeof emittedTxRun>,
+      Input | Result | StorageOwner | Streamsy.Owned<Result>
+    >
+  >,
   Assert<Same<Effect.Services<typeof accumulatedRun>, Input | Result | CheckpointStore>>,
   Assert<Same<Effect.Services<typeof processedRun>, Input | Audit | CheckpointStore>>,
   Assert<
     Same<Effect.Services<typeof processedTxRun>, Input | Audit | SqlClient.SqlClient | StorageOwner>
   >,
-  Assert<Same<Effect.Services<typeof routedRun>, Input | Rows | StorageOwner>>,
+  Assert<
+    Same<Effect.Services<typeof routedRun>, Input | Rows | StorageOwner | Streamsy.Owned<Rows>>
+  >,
 ];
 
 // 2. Each misuse is a type error.
@@ -274,6 +281,11 @@ const cleanedEmitRun = Projection.run(cleanedEmit.at({ id: "a" }));
 const cleanedFoldRun = Projection.run(cleanedFold.singleton);
 
 export type CleanupChecks = [
-  Assert<Same<Effect.Services<typeof cleanedEmitRun>, Input | Result | Audit | StorageOwner>>,
+  Assert<
+    Same<
+      Effect.Services<typeof cleanedEmitRun>,
+      Input | Result | Audit | StorageOwner | Streamsy.Owned<Result>
+    >
+  >,
   Assert<Same<Effect.Services<typeof cleanedFoldRun>, Input | Audit | StorageOwner>>,
 ];

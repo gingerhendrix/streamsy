@@ -23,7 +23,9 @@ type Assert<T extends true> = T;
 
 export type CircuitBackendChecks = [
   Assert<Same<Effect.Services<ReturnType<typeof binding.process>>, StorageOwner | Results>>,
-  Assert<Same<Effect.Services<typeof run>, StorageOwner | Shop | Results>>,
+  Assert<
+    Same<Effect.Services<typeof run>, StorageOwner | Shop | Results | Streamsy.Owned<Results>>
+  >,
   Assert<Same<typeof viaHelper, typeof run>>,
 ];
 

@@ -56,7 +56,7 @@ type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 
 type Assert<T extends true> = T;
 
-type MemoryRequirements = Input | Output | StorageOwner;
+type MemoryRequirements = Input | Output | StorageOwner | Streamsy.Owned<Output>;
 
 export type TransactionCommitChecks = [
   Assert<Same<Effect.Services<typeof transactionRun>, MemoryRequirements>>,

@@ -2,6 +2,7 @@ import { Protocol } from "@streamsy/core/protocol";
 import { Effect, Layer } from "effect";
 import { type DurableState, StreamAddress, Streamsy } from "@streamsy/core";
 import { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
+import { asOwned } from "@streamsy/core/testing";
 
 /** Protocol-focused fixtures use one explicit catch-all stream. */
 export const json = <A, I>(
@@ -20,8 +21,11 @@ export const withFamilies = <A, E, R, const Keys extends ReadonlyArray<Streamsy.
   layer: Layer.Layer<A | StreamsReader | StreamsWriter, E, R>,
   ...streams: Keys
 ) =>
-  Protocol.bind(layer, Streamsy.group(...streams, Streamsy.Wildcard)).pipe(
-    Layer.provideMerge(layer),
+  // A local binding over the layer's owner, so it gives the `Owned` markers of a local host.
+  asOwned(
+    Protocol.bind(layer, Streamsy.group(...streams, Streamsy.Wildcard)).pipe(
+      Layer.provideMerge(layer),
+    ),
   );
 
 /** Fault injection updates the same scoped wire that projection internals use. */

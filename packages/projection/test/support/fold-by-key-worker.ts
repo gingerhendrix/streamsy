@@ -1,4 +1,5 @@
 import type { DurableObjectState } from "@cloudflare/workers-types";
+import { asOwned } from "@streamsy/core/testing";
 import { Array, Effect, Layer, Stream } from "effect";
 import { Streamsy } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
@@ -35,8 +36,8 @@ export class FoldObject {
       ),
     );
 
-    const host = Protocol.bind(local, Streamsy.group(Facts, Workspace)).pipe(
-      Layer.provideMerge(local),
+    const host = asOwned(
+      Protocol.bind(local, Streamsy.group(Facts, Workspace)).pipe(Layer.provideMerge(local)),
     );
 
     return Effect.runPromise(

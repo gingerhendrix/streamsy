@@ -63,11 +63,12 @@ import { Orders, ShopViews, shopCircuit } from "./streams.ts";
 
 const shopViews = shopCircuit(1);
 const ShopViewsTable = StateTable.define(ShopViews);
+const shop = Streamsy.group(Orders, ShopViews);
 
-export class ShopObject extends StreamsyObject.make<unknown, Orders | ShopViews>({
+export class ShopObject extends StreamsyObject.make<unknown, Streamsy.Host<typeof shop>>({
   app: Layer.empty,
   layer: (state) => {
-    const storage = DurableObjectStorage.layer(Streamsy.group(Orders, ShopViews), {
+    const storage = DurableObjectStorage.layer(shop, {
       client: { storage: state.storage },
     });
     const migrate = Layer.mergeAll(

@@ -428,7 +428,7 @@ Pass `durable: false` to keep pending marks, backoff, and stops in private memor
 
 A [frontier stream](/docs/streams/frontier) and an alarm serve different roles: a frontier stream is a Durable State stream announcing changed source streams, whereas the alarm is this object's local scheduler. Under `ProjectionWakeup.attach`, a `Projection.frontier` binding writes frontier rows during alarm turns.
 
-Pass `triggers: [LocalFrontier]` to `ProjectionWakeup.attach` to schedule bindings from frontier rows on the same object. Each trigger class is a required service in `layer`, and providing a trigger belonging to another `StorageOwner` fails acquisition with a `RangeError` (use a process host with `Projection.attach` to follow remote trigger streams).
+Pass `triggers: [LocalFrontier]` to `ProjectionWakeup.attach` to schedule bindings from frontier rows on the same object. Each trigger class and its [`Streamsy.Owned`](/docs/reference/core/streamsy#streamsyowned) marker are required services in `layer`. The object's storage layer gives the marker for each stream of its group, and an object link or remote layer does not, so a trigger on another object is a compile error. Use a process host with `Projection.attach` to follow remote trigger streams. If the types pass but the trigger belongs to another `StorageOwner`, acquisition fails with a `RangeError`.
 
 With durability enabled, trigger ingestion commits the trigger cursor and pending marks together, and unread trigger rows arm the alarm after eviction. Poison trigger rows stop only that trigger stream, leaving local commits and other triggers running ([Trigger streams](/docs/projections/attach#trigger-streams)).
 

@@ -55,7 +55,10 @@ type Equal<A, B> = Assignability<A> extends Assignability<B> ? true : false;
 
 type HostOutputs = StorageOwner | SqlClient.SqlClient;
 
-const bunExact: Equal<Layer.Success<typeof bun>, HostOutputs | Notes> = true;
+const bunExact: Equal<
+  Layer.Success<typeof bun>,
+  HostOutputs | Notes | Streamsy.Owned<Notes>
+> = true;
 
 const bunRequirements: Equal<Layer.Services<typeof bun>, never> = true;
 
@@ -63,7 +66,10 @@ const bunErrors: Equal<Layer.Error<typeof bun>, StorageFault> = true;
 
 const rawSql = SqlStorage.layer(group, { client: SqliteClient.make({ filename: ":memory:" }) });
 
-const sqlExact: Equal<Layer.Success<typeof rawSql>, HostOutputs | Notes> = true;
+const sqlExact: Equal<
+  Layer.Success<typeof rawSql>,
+  HostOutputs | Notes | Streamsy.Owned<Notes>
+> = true;
 
 const sqlRequirements: Equal<Layer.Services<typeof rawSql>, never> = true;
 
@@ -72,7 +78,10 @@ const sqlErrors: Equal<Layer.Error<typeof rawSql>, StorageFault | SqlError.SqlEr
 function exactDurable(durableOptions: DurableObjectStorage.Options) {
   const host = DurableObjectStorage.layer(group, durableOptions);
 
-  const outputs: Equal<Layer.Success<typeof host>, HostOutputs | Notes> = true;
+  const outputs: Equal<
+    Layer.Success<typeof host>,
+    HostOutputs | Notes | Streamsy.Owned<Notes>
+  > = true;
 
   const requirements: Equal<Layer.Services<typeof host>, never> = true;
   const errors: Equal<Layer.Error<typeof host>, StorageFault> = true;

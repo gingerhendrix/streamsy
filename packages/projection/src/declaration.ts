@@ -7,6 +7,7 @@ import {
   resolveParams,
   throwInvalidStreamParams,
   type Bindable,
+  type OwnedEach,
 } from "@streamsy/core/internal";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import { resolveOutputs, type RoutedMap, type Services } from "./outputs.ts";
@@ -444,10 +445,21 @@ export interface TransactionOption<T, CR = never> {
     : undefined;
 }
 
-/** The services of a write path: the storage owner in a transaction, a checkpoint store otherwise. */
-export type WriteRequirements<T, CR = never> = [T] extends [true]
-  ? StorageOwner | CR
+/**
+ * The services of a write path: the storage owner in a transaction, a checkpoint store otherwise.
+ * In a transaction it also requires `Owned`, the `Streamsy.Owned` markers of the outputs.
+ */
+export type WriteRequirements<T, CR = never, Owned = never> = [T] extends [true]
+  ? StorageOwner | CR | Owned
   : CheckpointStore;
+
+/**
+ * The `Streamsy.Owned` markers that a transactional unit requires: one for each output stream,
+ * routed outputs included, and one for the frontier stream. A local storage layer gives them.
+ */
+export type OwnedOutputs<O extends RoutedMap, W = undefined> = OwnedEach<
+  Services<O> | FrontierServices<W>
+>;
 
 /** The bound value of a running declaration. */
 export type RunningBound<I extends Inputs, E, R, Result, Q, S = never, OR = never> = Omit<

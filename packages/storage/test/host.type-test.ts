@@ -14,7 +14,7 @@ type Assignability<To> = <From>(value: From) => From extends To ? 1 : 2;
 
 type Equal<A, B> = Assignability<A> extends Assignability<B> ? true : false;
 
-const services: Equal<Streamsy.Host<typeof group>, Notes> = true;
+const services: Equal<Streamsy.Host<typeof group>, Notes | Streamsy.Owned<Notes>> = true;
 
 /** One annotation covers a memory host and a SQLite host for the same group. */
 const host = (
@@ -30,11 +30,18 @@ const bunOptions: BunStorage.Options = { client: { filename: ":memory:" }, longP
 // @ts-expect-error BunStorage.Options requires a client.
 const missingClient: BunStorage.Options = {};
 
-/** A remote layer provides the same stream services. */
+/** A remote layer provides the same stream services, without the `Owned` markers. */
 const remote: Layer.Layer<
+  Streamsy.Services<typeof group>,
+  TransportFault,
+  HttpClient.HttpClient
+> = RemoteStreams.layer(group, { baseUrl: "http://localhost" });
+
+// @ts-expect-error A remote layer gives no Owned<Notes>: its streams are on another owner.
+const remoteHost: Layer.Layer<
   Streamsy.Host<typeof group>,
   TransportFault,
   HttpClient.HttpClient
 > = RemoteStreams.layer(group, { baseUrl: "http://localhost" });
 
-void [services, host, bunOptions, missingClient, remote];
+void [services, host, bunOptions, missingClient, remote, remoteHost];

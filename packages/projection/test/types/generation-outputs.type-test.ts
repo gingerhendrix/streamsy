@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect";
-import { Frontier } from "@streamsy/core";
+import { Frontier, type Streamsy } from "@streamsy/core";
 import { Projection, type Emits } from "@streamsy/projection";
 import {
   Accepted,
@@ -140,7 +140,13 @@ export const retirement = Projection.retire(process, { workspace: "one" }, { gen
 export type RetirementServices = Assert<
   Same<
     Effect.Services<typeof retirement>,
-    Numbers | Rows | Accepted | import("@streamsy/core").StorageOwner
+    | Numbers
+    | Rows
+    | Accepted
+    | import("@streamsy/core").StorageOwner
+    | Streamsy.Owned<Numbers>
+    | Streamsy.Owned<Rows>
+    | Streamsy.Owned<Accepted>
   >
 >;
 

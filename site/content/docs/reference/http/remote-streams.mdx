@@ -27,7 +27,7 @@ declare function layer<const Keys extends ReadonlyArray<Streamsy.Any>>(
   group: Streamsy.Group<Keys>,
   options: RemoteStreams.Options,
 ): Layer.Layer<
-  Streamsy.Host<Streamsy.Group<Keys>>,
+  Streamsy.Services<Streamsy.Group<Keys>>,
   RemoteStreams.TransportFault,
   HttpClient.HttpClient
 >;

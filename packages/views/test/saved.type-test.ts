@@ -72,7 +72,7 @@ export type SingleChecks = [
   >,
   Assert<Same<SingleRows["total"][number]["revenue"], number>>,
   Assert<Same<Effect.Error<typeof singleSaved>, ProjectionFault | ReadFailure>>,
-  Assert<Same<Effect.Services<typeof singleSaved>, StorageOwner | Totals>>,
+  Assert<Same<Effect.Services<typeof singleSaved>, StorageOwner | Totals | Streamsy.Owned<Totals>>>,
 ];
 
 // ---------- View.circuitOutputs: by output, then by view, without routed outputs ----------
