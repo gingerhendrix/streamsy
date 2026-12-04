@@ -18,7 +18,7 @@ This guide covers operational procedures for [State tables](/docs/projections/st
 
 ## Rebuild, clear, and reset
 
-`StateTable.rebuild`, `StateTable.clear`, and `StateTable.reset` operate on a bound table inside its storage owner's transaction:
+`StateTable.rebuild` and `StateTable.clear` operate on a bound table inside its storage owner's transaction, while `StateTable.reset` appends a `reset` control message to the table's State stream:
 
 ```ts
 // @filename: streams.ts
@@ -77,7 +77,7 @@ Streamsy does not enforce this sequence, and running steps out of order corrupts
 
 ## Fold identity
 
-A fold's `id`, `generation`, and encoded binding params identify its checkpoint. Changing any of them creates a fresh checkpoint at offset zero and folds the entire input history on top of existing rows.
+A fold's `id`, `generation`, and encoded binding params identify its checkpoint. Changing any of them creates a fresh checkpoint at `"-1"` and folds the entire input history on top of existing rows.
 
 **Treat any fold rename or source split as a fold fix.** Follow [Fix a fold](#fix-a-fold) with the new IDs in step 3, and assert fold IDs in a unit test so accidental renames fail CI.
 

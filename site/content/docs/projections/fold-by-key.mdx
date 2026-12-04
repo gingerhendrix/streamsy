@@ -213,7 +213,7 @@ If you need custom transactional behavior inside `Projection.process` without `F
 
 Give each collection on a State stream a single writer: one fold, one custom projection, or one external writer. Multiple projections can share one State stream when they write disjoint collections, as `agentDeclared` and `agentStatus` do above. Streamsy does not enforce this rule at runtime, so two writers on the same collection interleave silently.
 
-Remember that changing a fold's `id`, `generation`, or params resets its checkpoint to zero and replays history over existing rows. Treat any fold bug fix or rename as a [fold fix](/docs/projections/state-table-operations#fix-a-fold).
+Remember that changing a fold's `id`, `generation`, or params resets its checkpoint to `"-1"` and replays history over existing rows. Treat any fold bug fix or rename as a [fold fix](/docs/projections/state-table-operations#fix-a-fold).
 
 ## Next steps
 

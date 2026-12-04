@@ -396,7 +396,7 @@ same<UnitRows<C1>, StateTable.UnitRows<C1>>(true);
 
 `upsert` reads the key from the key field of the row. It encodes the row with the collection schema and compares the canonical JSON that the table would store. The rows stay as the table holds them: the unit's own changes reach the table in the next unit's `sync`.
 
-The failures are `ProjectionFault`s with phase `handler`. A read that fails with `SqlError` fails with reason `StorageFault`. Only a SQL owner fails this way. A stored row that does not decode fails with `InvalidRecord`. A row that does not encode fails with `OutputRejected`. Unlike `FoldByKey.process`, `StateTable.unit`'s `upsert` does not pre-check Postgres or MySQL key limits before appending, so callers on those dialects must keep collection names and keys within [dialect limits](/docs/projections/state-table-operations#supported-hosts).
+The failures are `ProjectionFault`s with phase `handler`. A read that fails with `SqlError` fails with reason `StorageFault`. Only a SQL owner fails this way. A stored row that does not decode fails with `InvalidRecord`. A row that does not encode fails with `EncodeFault`. Unlike `FoldByKey.process`, `StateTable.unit`'s `upsert` does not pre-check Postgres or MySQL key limits before appending, so callers on those dialects must keep collection names and keys within [dialect limits](/docs/projections/state-table-operations#supported-hosts).
 
 ## Row storage
 
@@ -612,15 +612,16 @@ The handler fails with:
 | `E`                                 | A `fold` Effect fails. The error passes through unchanged                                   |
 | `ProjectionFault`                   | `sync` faults, or the handler cannot read the rows or write the output. See the table below |
 
-| Cause                                                                                              | `phase`   | `reason`         |
-| -------------------------------------------------------------------------------------------------- | --------- | ---------------- |
-| A storage or transport fault on the create or the append                                           | `handler` | `StorageFault`   |
-| The output is busy                                                                                 | `handler` | `StreamBusy`     |
-| The output otherwise refuses the create or the append                                              | `handler` | `OutputRejected` |
-| The read of the stored rows fails                                                                  | `handler` | `StorageFault`   |
-| A stored row does not decode with the collection schema                                            | `handler` | `InvalidRecord`  |
-| A folded row does not encode with the collection schema, or its key violates Postgres/MySQL limits | `handler` | `OutputRejected` |
-| A `Projection.perGeneration` output stream is missing when `sync` runs                             | `handler` | `OutputRejected` |
+| Cause                                                                  | `phase`   | `reason`                           |
+| ---------------------------------------------------------------------- | --------- | ---------------------------------- |
+| A storage or transport fault on the create or the append               | `handler` | `StorageFault` or `TransportFault` |
+| The output is busy                                                     | `handler` | `StreamBusy`                       |
+| The output otherwise refuses the create or the append                  | `handler` | `OutputRejected`                   |
+| The read of the stored rows fails                                      | `handler` | `StorageFault`                     |
+| A stored row does not decode with the collection schema                | `handler` | `InvalidRecord`                    |
+| A folded row does not encode with the collection schema                | `handler` | `EncodeFault`                      |
+| A row key violates Postgres/MySQL limits                               | `handler` | `OutputRejected`                   |
+| A `Projection.perGeneration` output stream is missing when `sync` runs | `handler` | `OutputRejected`                   |
 
 A `records`, `key` or `fold` callback that throws is a defect, as in every other handler kind. The handler does not catch it.
 

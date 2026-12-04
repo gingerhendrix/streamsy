@@ -67,7 +67,7 @@ same<typeof Real.CheckpointStore, typeof Checkpoint.CheckpointStore>(true);
 | `CheckpointStore.layer`       | The `StorageOwner` of a storage host | On the storage owner, in its transaction |
 | `CheckpointStore.layerMemory` | Nothing                              | In the process, apart from any stream    |
 
-Every storage host provides `StorageOwner`, including `MemoryStorage.layer`. With `CheckpointStore.layer`, the checkpoints and the streams on that owner commit in one transaction, and the producer write path can create a missing output on that owner. A SQL host keeps the records in its `streamsy_owner_records` table.
+Every storage host provides `StorageOwner`, including `MemoryStorage.layer`. With `CheckpointStore.layer`, checkpoints are stored on that owner (in its `streamsy_owner_records` table on a SQL host), and the producer write path can create a missing output on that owner.
 
 Projections with `transaction: true` do not use this service. They read and write their checkpoints through the `StorageOwner`, under the same record keys as `CheckpointStore.layer`. Non-transactional projections with `CheckpointStore.layer` and `transaction: true` projections on one host keep their checkpoints in one place. Add `CheckpointStore.layer` only for projections without `transaction: true`, or code that reads `CheckpointStore`.
 
