@@ -11,9 +11,9 @@ The methods available on a `TypedExpression<T>` follow the TypeScript type `T`:
 
 | Value type                   | Available methods                                                                              |
 | ---------------------------- | ---------------------------------------------------------------------------------------------- |
-| All types                    | `eq(other)`, `ne(other)`, `in(values)`                                                         |
+| All types                    | `eq(other)`, `ne(other)`, `in(...values)`                                                      |
 | Ordered (`number \| string`) | `gt(other)`, `gte(other)`, `lt(other)`, `lte(other)`, plus `asc()` and `desc()` for sort terms |
-| `boolean`                    | `and(other)`, `or(other)`, `not()`                                                             |
+| `boolean`                    | `and(...right)`, `or(...right)`, `not()`                                                       |
 | `number`                     | `add(other)`                                                                                   |
 | Optional (`T \| undefined`)  | `isPresent()`, `orElse(fallback)`, `unwrap()`                                                  |
 

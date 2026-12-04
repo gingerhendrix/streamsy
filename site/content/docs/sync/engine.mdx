@@ -52,7 +52,7 @@ export const watchNotes = (notebook: string) =>
   Stream.unwrap(Effect.map(Sync.Engine, (engine) => engine.watch(listNotes, { notebook })));
 ```
 
-- **Arguments:** Arguments matching an input State template's parameter names address that stream; all arguments are also available as View parameter expressions. `Sync.query` returns an opaque `Sync.Query` whose `name` and `args` are public.
+- **Arguments:** Arguments matching an input State template's parameter names address that stream; JSON-valued arguments are also available as View parameter expressions. `Sync.query` returns an opaque `Sync.Query` whose `name` and `args` are public.
 - **`engine.watch(query, args)`** — emits the first `Result` (`rows`, `offsets` keyed by stream ID, and `pending`) once all input streams catch up, and releases its handle when the stream scope closes.
 - **`engine.entry(query, args)`** — acquires a shared `EntryHandle` with `key`, `results`, `current` (`Effect<Option<Result>>`), and an idempotent `release` effect. Matching queries share one underlying local circuit. Fails with `Sync.Failure` if the query reads a State missing from `Sync.layer`.
 

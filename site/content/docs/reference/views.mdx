@@ -185,8 +185,12 @@ Passing a `RoutedView` to a non-routed circuit output, to `View.live`, or to `Vi
 ```ts no-twoslash
 declare function circuit<
   C extends StreamRoute.ParamCodecs = {},
-  const V extends Views,
-  O extends Projection.PerGeneration<Input, string, string>,
+  const V extends Views = Views,
+  O extends Projection.PerGeneration<Input, string, string> = Projection.PerGeneration<
+    Input,
+    string,
+    string
+  >,
   HE = never,
   HR = never,
   W extends Projection.FrontierOutput | true | undefined = undefined,
@@ -218,8 +222,9 @@ declare function circuit<
 
 declare function circuitOutputs<
   C extends StreamRoute.ParamCodecs = {},
-  const V extends ViewMap,
-  const O extends Readonly<Record<string, Projection.PerGeneration<Input, string, string>>>,
+  const V extends ViewMap = ViewMap,
+  const O extends Readonly<Record<string, Projection.PerGeneration<Input, string, string>>> =
+    Readonly<Record<string, Projection.PerGeneration<Input, string, string>>>,
   HE = never,
   HR = never,
   W extends Projection.FrontierOutput | true | undefined = undefined,
@@ -314,7 +319,7 @@ The result has no input offsets. A unit can commit between a read of the checkpo
 
 `LocalError` is `ViewClosed | ViewDataFault`. `open`, `apply`, and `close` each join the host transaction open on the calling fiber, or start one and commit it when none is open. A row that fails in a view fails the call with `ViewDataFault`. A defect in a call stays a defect.
 
-A `LocalInputChange` contains `state`, `collection`, `kind`, and a string `key`. `state` is the key of the declaration passed to `View.from`. `View.upsert(state, collection, value)` builds the upsert, a `LocalSeedRow`. `value` has the collection schema's `Encoded` type. `View.upsert` does not encode or check it, so it cannot fail, and its `key` is `String(value[keyField])`. `View.remove(state, collection, key)` builds the delete. Both check the collection name and the value against the State class at compile time. A `LocalOutputChange` contains `view`, `kind`, and a `key` that is a string, finite number, boolean, or a read-only array of those values. For both types, an upsert has a JSON object `value` and a delete omits it.
+A `LocalInputChange` contains `state`, `collection`, `kind`, and a string `key`. `state` is the key of the declaration passed to `View.from`. `View.upsert(state, collection, value)` builds the upsert, a `LocalSeedRow`. `value` has the collection schema's `Encoded` type. `View.upsert` does not encode or check it, so it cannot fail, and its `key` is `String(value[keyField])`. `View.remove(state, collection, key)` builds the delete, accepting a `string | number` key. Both check the collection name against the State class at compile time, and `View.upsert` also checks `value`. A `LocalOutputChange` contains `view`, `kind`, and a `key` that is a string, finite number, boolean, or a read-only array of those values. For both types, an upsert has a JSON object `value` and a delete omits it.
 
 ### `View.localHost`
 
