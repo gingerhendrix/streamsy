@@ -1,6 +1,7 @@
 ---
+subject: Saved circuit rows
 packages:
-  "group:streamsy": minor
+  "@streamsy/views": minor
 ---
 
 ## Read a circuit's saved rows with `View.saved`
@@ -19,3 +20,5 @@ Routed outputs are not read. A `View.circuitOutputs` binding leaves them out of 
 | ------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
 | `DurableState.materialize(DurableState.materialized(Out), (yield* out.at({ ...params, generation: 1 }).collect()).items)` | `yield* View.saved(circuit.at(params))`  |
 | `result.rows.goldOrder` (a `Map` by State key)                                                                            | `rows.goldOrder` (an array in key order) |
+
+See [`View.saved`](https://streamsy.dev/docs/reference/views#viewsaved).
