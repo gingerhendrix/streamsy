@@ -185,7 +185,7 @@ import { Effect, Schedule } from "effect";
 import { isRetryableFault } from "@streamsy/core";
 import { Notes } from "./streams.ts";
 
-const all = Effect.flatMap(Notes, (notes) => notes.collect()).pipe(
+const all = Effect.flatMap(Notes, (notes) => notes.singleton.collect()).pipe(
   Effect.retry({ while: isRetryableFault, schedule: Schedule.recurs(3) }),
 );
 ```

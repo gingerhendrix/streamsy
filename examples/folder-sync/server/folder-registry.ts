@@ -23,7 +23,7 @@ export const registerFolder = Effect.fn("Folder.register")(function* <E = never,
   input: Registration,
   beforeAppend: Effect.Effect<void, E, R> = Effect.void,
 ) {
-  const folders = yield* Folders;
+  const folders = (yield* Folders).singleton;
   const boundary = yield* StorageOwner;
 
   return yield* boundary.withTransaction(

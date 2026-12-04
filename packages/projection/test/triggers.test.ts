@@ -47,9 +47,11 @@ const key = (folderId: string) => JSON.stringify({ folderId });
 
 const request = (folderId: string, wake: typeof Frontier | typeof OtherFrontier = Frontier) =>
   Effect.flatMap(
-    Effect.service<Frontier | OtherFrontier, Streamsy.StreamHandle<Streamsy.FrontierEvent>>(wake),
+    Effect.service<Frontier | OtherFrontier, Streamsy.StreamSingleton<Streamsy.FrontierEvent>>(
+      wake,
+    ),
     (service) =>
-      service.append(
+      service.singleton.append(
         DurableState.changes(wake.address({}), [
           DurableState.upsert("stream", {
             stream: Files.at({ folderId }).id,
@@ -110,7 +112,7 @@ for (const [name, host] of [
             const currentKey = encodeKey([prefix, projectionId, "2", stream]);
 
             yield* source("docs");
-            yield* (yield* Frontier).create();
+            yield* (yield* Frontier).singleton.create();
             const { offset } = yield* request("docs");
             const records = yield* currentRecords;
 
@@ -206,8 +208,8 @@ for (const [name, host] of [
       `${name}: trigger cursors are cached after reading and committing, then reload on restart`,
       () =>
         Effect.gen(function* () {
-          yield* (yield* Frontier).create();
-          yield* (yield* OtherFrontier).create();
+          yield* (yield* Frontier).singleton.create();
+          yield* (yield* OtherFrontier).singleton.create();
           const records = yield* currentRecords;
           const reads = new Map<string, number>();
           const marks = yield* currentMarks;
@@ -253,7 +255,7 @@ for (const [name, host] of [
   layer(bound)((it) =>
     it.effect(`${name}: interruption after trigger commit reloads the committed cursor`, () =>
       Effect.gen(function* () {
-        yield* (yield* Frontier).create();
+        yield* (yield* Frontier).singleton.create();
         yield* request("docs");
         const boundary = yield* currentOwner;
         const marks = yield* currentMarks;
@@ -285,8 +287,8 @@ for (const [name, host] of [
       Effect.gen(function* () {
         const { projection, runs } = counting("partial-trigger-read");
         yield* source("docs");
-        yield* (yield* Frontier).create();
-        yield* (yield* OtherFrontier).create();
+        yield* (yield* Frontier).singleton.create();
+        yield* (yield* OtherFrontier).singleton.create();
         yield* request("docs");
         const storage = yield* currentStorage;
         let broken = true;
@@ -327,7 +329,7 @@ for (const [name, host] of [
         Effect.gen(function* () {
           const { projection, runs } = counting("bun");
           yield* source("docs");
-          yield* (yield* Frontier).create();
+          yield* (yield* Frontier).singleton.create();
           yield* Layer.build(Projection.attach(projection, { ...options, durable }));
           // The runner is already waiting. Only the frontier row commits after attachment.
           yield* request("docs");
@@ -358,7 +360,7 @@ for (const [name, host] of [
 
             yield* source("docs");
             yield* source("later");
-            yield* (yield* Frontier).create();
+            yield* (yield* Frontier).singleton.create();
             yield* request("docs");
             const scope = yield* Scope.fork(yield* Scope.Scope);
 
@@ -402,10 +404,10 @@ for (const [name, host] of [
         Effect.gen(function* () {
           const { projection, runs } = counting("matching");
           yield* source("docs");
-          yield* (yield* Frontier).create();
-          yield* (yield* OtherFrontier).create();
+          yield* (yield* Frontier).singleton.create();
+          yield* (yield* OtherFrontier).singleton.create();
           const runner = yield* ProjectionWakeup.attach(projection, options);
-          yield* (yield* Frontier).append(
+          yield* (yield* Frontier).singleton.append(
             DurableState.changes(Frontier.address({}), [
               DurableState.upsert("stream", {
                 stream: StreamId.make("unmatched"),
@@ -434,7 +436,7 @@ for (const [name, host] of [
         );
 
         for (const folder of ["broken", "healthy", "later"]) yield* source(folder);
-        yield* (yield* Frontier).create();
+        yield* (yield* Frontier).singleton.create();
         const runner = yield* ProjectionWakeup.attach(projection, options);
         yield* request("broken");
         yield* request("healthy");
@@ -476,7 +478,7 @@ for (const [name, host] of [
 
         yield* source("broken");
         yield* source("healthy");
-        yield* (yield* Frontier).create();
+        yield* (yield* Frontier).singleton.create();
         const runner = yield* ProjectionWakeup.attach(projection, options);
         const pull = yield* Stream.toPull(registry.events);
 
@@ -507,7 +509,7 @@ for (const [name, host] of [
             Effect.gen(function* () {
               const { projection, runs } = counting("atomic");
               yield* source("docs");
-              yield* (yield* Frontier).create();
+              yield* (yield* Frontier).singleton.create();
               yield* request("docs");
               const records = yield* currentRecords;
               let failedKey = "";

@@ -105,7 +105,7 @@ integration("transaction ids and frontier rows from a real Postgres commit", () 
     // An empty snapshot: start, its frontier row and end. Then the commit: two rows and its frontier row.
     const items = await runtime.runPromise(
       Effect.gen(function* () {
-        const db = yield* TxidDb;
+        const db = (yield* TxidDb).singleton;
 
         return yield* Streams.collect(rawAddress).pipe(
           Effect.provideService(StreamsReader, db.wire),

@@ -77,7 +77,7 @@ const accepted = Projection.perGeneration(Accepted, "generation");
 const missing = { _tag: "StreamNotFound" };
 
 const seed = Effect.gen(function* () {
-  const input = yield* Input;
+  const input = (yield* Input).singleton;
   yield* input.create();
 
   return yield* input.append([1]);

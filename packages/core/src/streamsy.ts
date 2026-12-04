@@ -8,6 +8,7 @@ export {
   type StreamHandle,
   type ForkableStreamHandle,
   type StreamFamily,
+  type StreamSingleton,
   type StreamService,
   type Bindings,
   type Address,

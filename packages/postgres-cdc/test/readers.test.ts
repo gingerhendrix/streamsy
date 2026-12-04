@@ -41,7 +41,7 @@ const storage = MemoryStorage.layerProtocol();
 /** The connector host and the reader host share one memory store, each with its own group. */
 const host = Layer.unwrap(
   Effect.gen(function* () {
-    return outputLayer(resolved, yield* SourceDb, yield* Slots);
+    return outputLayer(resolved, (yield* SourceDb).singleton, yield* Slots);
   }),
 ).pipe(
   Layer.provideMerge(
@@ -90,7 +90,7 @@ it.effect("a reader that declares a subset of the collections reads only its own
   Effect.gen(function* () {
     yield* replicate;
 
-    const { items } = yield* (yield* ProjectsOnly).collect();
+    const { items } = yield* (yield* ProjectsOnly).singleton.collect();
 
     expect(
       Array.map(items, (item) =>
@@ -114,7 +114,7 @@ it.effect("a reader that declares a subset of the collections reads only its own
     });
 
     const failure = yield* Streams.collect(strict).pipe(
-      Effect.provideService(StreamsReader, (yield* SourceDb).wire),
+      Effect.provideService(StreamsReader, (yield* SourceDb).singleton.wire),
       Effect.flip,
     );
 
@@ -137,10 +137,10 @@ it.effect("a projection with frontier: true forwards the connector's frontier ro
           : {},
     }).singleton;
 
-    yield* (yield* Mirror).create();
+    yield* (yield* Mirror).singleton.create();
     yield* Projection.run(mirror);
 
-    const { items } = yield* (yield* Mirror).collect();
+    const { items } = yield* (yield* Mirror).singleton.collect();
     const state = DurableState.materialize(DurableState.materialized(Mirror.singleton), items);
 
     expect(state.rows.project.size).toBe(2);
@@ -152,7 +152,7 @@ it.effect("a projection with frontier: true forwards the connector's frontier ro
     // The projection's own row for its direct input, at the input's Streamsy offset.
     expect(state.rows.reflected.get(SourceDb.singleton.id)).toEqual({
       stream: SourceDb.singleton.id,
-      offset: (yield* (yield* SourceDb).head()).offset,
+      offset: (yield* (yield* SourceDb).singleton.head()).offset,
     });
   }).pipe(Effect.provide(host)),
 );

@@ -27,7 +27,7 @@ const definition = { id: "timer", params: {}, inputs: { input: Input } };
 
 const seed = Effect.gen(function* () {
   yield* TestClock.setTime(0);
-  const input = yield* Input;
+  const input = (yield* Input).singleton;
   yield* input.create();
   yield* input.append([1]);
 });
@@ -125,7 +125,7 @@ layer(Protocol.bind(memory, Streamsy.group(Input)).pipe(Layer.provideMerge(memor
           }),
       }).singleton;
 
-      const input = yield* Input;
+      const input = (yield* Input).singleton;
       yield* Projection.run(timer);
       yield* TestClock.adjust(50);
       yield* input.append([2]);
@@ -171,7 +171,7 @@ layer(Protocol.bind(memory, Streamsy.group(Input)).pipe(Layer.provideMerge(memor
       expect(pinned.wakeAt).toBe(100);
       expect(pinned.pending).toEqual({ ranges: {}, due: 100 });
       yield* TestClock.adjust(400);
-      yield* (yield* Input).append([2]);
+      yield* (yield* Input).singleton.append([2]);
       fail = false;
       const replay = yield* Projection.run(timer, { limit: 1 });
       expect(replay).toMatchObject({ units: 1, items: 0 });
@@ -212,7 +212,7 @@ layer(Protocol.bind(memory, Streamsy.group(Input)).pipe(Layer.provideMerge(memor
   it.effect("input units remain eligible after the cycle's empty due unit", () =>
     Effect.gen(function* () {
       yield* seed;
-      const input = yield* Input;
+      const input = (yield* Input).singleton;
       const seen: Array<ReadonlyArray<number>> = [];
 
       const timer = Projection.process({
@@ -253,7 +253,7 @@ layer(Protocol.bind(memory, Streamsy.group(Input)).pipe(Layer.provideMerge(memor
           }),
       }).singleton;
 
-      yield* (yield* Input).append([], { close: true });
+      yield* (yield* Input).singleton.append([], { close: true });
       expect((yield* Projection.run(timer)).status).toBe("source-closed");
       yield* TestClock.adjust(100);
       const due = yield* Projection.run(timer);
@@ -366,7 +366,7 @@ layer(Protocol.bind(sqlite, Streamsy.group(Input, Accepted)).pipe(Layer.provideM
         yield* seed;
         const sql = yield* SqlClient.SqlClient;
         yield* sql.unsafe("CREATE TABLE wake_effects (n INTEGER NOT NULL)");
-        const accepted = yield* Accepted;
+        const accepted = (yield* Accepted).singleton;
         yield* accepted.create();
         const before = yield* accepted.head();
         let time = -1;
@@ -407,7 +407,7 @@ layer(Protocol.bind(sqlite, Streamsy.group(Input, Accepted)).pipe(Layer.provideM
       () =>
         Effect.gen(function* () {
           yield* seed;
-          const accepted = yield* Accepted;
+          const accepted = (yield* Accepted).singleton;
           yield* accepted.create();
 
           const timer = Projection.process({

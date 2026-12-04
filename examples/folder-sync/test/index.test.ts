@@ -98,7 +98,7 @@ layer(graph, { excludeTestServices: true })((it) => {
         parent: null,
       });
       yield* until(index.list({ folder: "deleted-index" }), (rows) => rows.length === 1);
-      const wake = yield* FolderFrontier;
+      const wake = (yield* FolderFrontier).singleton;
 
       const present = wake
         .collect()

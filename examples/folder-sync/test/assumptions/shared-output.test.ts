@@ -16,7 +16,7 @@ layer(BunServices.layer)((it) => {
           const context = yield* Layer.build(host(filename));
           yield* Effect.gen(function* () {
             const files = yield* Files;
-            const shared = yield* Shared;
+            const shared = (yield* Shared).singleton;
             yield* shared.create();
 
             for (const folderId of ["a", "b"]) {
@@ -59,7 +59,7 @@ layer(BunServices.layer)((it) => {
           yield* Effect.gen(function* () {
             yield* Projection.run(emitted.at({ folderId: "a" }));
             yield* Projection.run(emitted.at({ folderId: "b" }));
-            const shared = yield* Shared;
+            const shared = (yield* Shared).singleton;
             expect((yield* shared.collect()).items).toEqual([
               { folderId: "a", text: "a" },
               { folderId: "b", text: "b" },

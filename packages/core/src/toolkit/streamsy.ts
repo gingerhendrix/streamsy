@@ -247,10 +247,17 @@ export interface StreamFamily<P, A, RD = never, RE = never> {
   readonly at: (params: P) => ForkableStreamHandle<P, A, RD, RE>;
 }
 
-/** The service of a stream: a handle for a singleton stream, `at(params)` otherwise. */
+/** The service of a singleton stream. `singleton` is the handle of its one stream. */
+export interface StreamSingleton<A, RD = never, RE = never> {
+  readonly owner: OwnerId;
+  readonly wire: Reader<StreamsFault> & Writer<StreamsFault>;
+  readonly singleton: StreamHandle<A, never, RD, RE>;
+}
+
+/** The service of a stream: `singleton` for a singleton stream, `at(params)` otherwise. */
 export type StreamService<P, A, RD, RE, Template extends string> =
   Route.IsSingleton<Template> extends true
-    ? StreamHandle<A, never, RD, RE>
+    ? StreamSingleton<A, RD, RE>
     : StreamFamily<P, A, RD, RE>;
 
 /** An address names one stream. It holds no data. It is not an Effect `Ref`. */
@@ -339,7 +346,12 @@ function define<Self>() {
 
       return Option.match(singleton, {
         onNone: () => wireFamily(route, wired, at),
-        onSome: (address) => wireHandle(wired, Effect.succeed(address)),
+        onSome: (address) =>
+          ({
+            owner: wired.owner,
+            wire: wired.wire,
+            singleton: wireHandle(wired, Effect.succeed(address)),
+          }) satisfies StreamSingleton<A, RD, RE>,
       });
     };
 

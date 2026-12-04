@@ -25,7 +25,7 @@ const app = Streamsy.group(Words);
 const host = CheckpointStore.layer.pipe(Layer.provideMerge(MemoryStorage.layer(app)));
 
 const program = Effect.gen(function* () {
-  const words = yield* Words;
+  const words = (yield* Words).singleton;
   yield* words.create();
   yield* words.append(["a", "bb", "ccc"]);
   const { state } = yield* Projection.run(length.singleton);

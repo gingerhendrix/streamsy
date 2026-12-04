@@ -32,7 +32,7 @@ const definition = { id: "host-timer", params: {}, inputs: { input: Input } };
 
 const seed = Effect.gen(function* () {
   yield* TestClock.setTime(0);
-  const input = yield* Input;
+  const input = (yield* Input).singleton;
   yield* input.create();
   yield* input.append([100]);
 });
@@ -112,7 +112,7 @@ for (const [storage, local] of [
           });
           expect((yield* events).at(-1)).toMatchObject({ _tag: "Ran", wakeAt: Option.some(100) });
           yield* TestClock.adjust(50);
-          const input = yield* Input;
+          const input = (yield* Input).singleton;
           yield* input.append([200]);
           yield* settle(tick);
           expect((yield* registry.status)[0]!.marks.nextDueAt).toEqual(Option.some(200));
@@ -146,7 +146,8 @@ for (const [storage, local] of [
                 Effect.gen(function* () {
                   seen.push([...batch.input.items]);
 
-                  if (batch.input.items.includes(100)) yield* (yield* Input).append([101]);
+                  if (batch.input.items.includes(100))
+                    yield* (yield* Input).singleton.append([101]);
 
                   if (Option.isSome(unit.due)) {
                     confirmations += 1;
@@ -194,7 +195,7 @@ for (const [storage, local] of [
 
           for (let n = 0; n < 3; n += 1) {
             yield* TestClock.adjust(500);
-            yield* (yield* Input).append([n]);
+            yield* (yield* Input).singleton.append([n]);
             expect((yield* settle(tick)).marks.nextDueAt).toEqual(Option.some(1_500 + n * 500));
           }
 
@@ -276,7 +277,7 @@ for (const [storage, local] of [
               yield* settle(tick);
               yield* TestClock.adjust(50);
               broken = true;
-              yield* (yield* Input).append([2]);
+              yield* (yield* Input).singleton.append([2]);
               expect((yield* settle(tick)).marks).toMatchObject({
                 sleeping: 0,
                 backingOff: stop ? 0 : 1,
@@ -326,7 +327,7 @@ for (const [storage, local] of [
             expect(wakes).toBe(durable ? 1 : 0);
 
             if (!durable) {
-              yield* (yield* Input).append([2]);
+              yield* (yield* Input).singleton.append([2]);
               yield* settle(second.tick);
               expect(wakes).toBe(1);
             }
@@ -360,7 +361,7 @@ layer(sqlHost)((it) => {
             const daily = Cron.parseUnsafe("0 0 * * *", "UTC");
             const day = 86_400_000;
             const first = policy === "one-shot" ? 100 : day;
-            const fired = yield* Fired;
+            const fired = (yield* Fired).singleton;
             yield* fired.create();
 
             const timer = Projection.process({
@@ -432,14 +433,14 @@ layer(sqlHost)((it) => {
             );
 
             const tick = launched.tick.pipe(Effect.provideService(Clock.Clock, clock));
-            yield* (yield* Input).append([first]);
+            yield* (yield* Input).singleton.append([first]);
             yield* (yield* Projection.Registry).schedule(timer.singleton);
             expect((yield* settle(tick)).marks.nextDueAt).toEqual(Option.some(first));
 
             if (policy === "one-shot") {
               wall = 50;
               yield* TestClock.adjust(50);
-              yield* (yield* Input).append([200]);
+              yield* (yield* Input).singleton.append([200]);
               expect((yield* settle(tick)).marks.nextDueAt).toEqual(Option.some(200));
               wall = 200;
               yield* TestClock.adjust(150);

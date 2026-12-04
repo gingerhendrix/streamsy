@@ -116,7 +116,7 @@ export const submit = (request: Request) =>
         }),
     });
 
-    yield* Streamsy.awaitFrontier(yield* CommandFrontier, {
+    yield* Streamsy.awaitFrontier((yield* CommandFrontier).singleton, {
       stream: Commands.singleton.id,
       offset: receipt.offset,
     }).pipe(Effect.timeout("5 seconds"));
@@ -206,14 +206,14 @@ Finally, the flow creates the `results` table and all three streams before submi
 const flow = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`CREATE TABLE results (request_key TEXT PRIMARY KEY, result TEXT NOT NULL)`;
-  yield* (yield* Commands).create();
-  yield* (yield* CommandChanges).create();
-  yield* (yield* CommandFrontier).create();
+  yield* (yield* Commands).singleton.create();
+  yield* (yield* CommandChanges).singleton.create();
+  yield* (yield* CommandFrontier).singleton.create();
   const first = yield* submit({ key: "caller-1/request-1", text: "hello" });
   const repeated = yield* submit({ key: "caller-1/request-1", text: "hello" });
   const results = yield* sql<{ request_key: string; result: string }>`SELECT * FROM results`;
-  const requests = (yield* (yield* Commands).collect()).items;
-  const receipts = (yield* (yield* CommandFrontier).collect()).items;
+  const requests = (yield* (yield* Commands).singleton.collect()).items;
+  const receipts = (yield* (yield* CommandFrontier).singleton.collect()).items;
   // ...
 });
 ```

@@ -86,7 +86,7 @@ export const continueConfirm = Projection.process({
   process: (batch, unit) =>
     Effect.gen(function* () {
       if (batch.input.items.includes("continue")) {
-        yield* (yield* Continue).append(["confirm"]);
+        yield* (yield* Continue).singleton.append(["confirm"]);
       }
       if (Option.isSome(unit.due)) return;
       return Projection.wakeAt((yield* Clock.currentTimeMillis) + 1_000);

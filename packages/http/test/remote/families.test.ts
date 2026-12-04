@@ -121,9 +121,9 @@ baseIt.live("typed remote State reads skip undeclared changes and deliver their 
     ).pipe(Layer.provide(FetchHttpClient.layer));
 
     yield* Effect.gen(function* () {
-      const writer = yield* StateWriter;
-      const reader = yield* StateReader;
-      const strict = yield* StrictReader;
+      const writer = (yield* StateWriter).singleton;
+      const reader = (yield* StateReader).singleton;
+      const strict = (yield* StrictReader).singleton;
       yield* writer.create();
 
       const [visible] = DurableState.changes(StateWriter, [

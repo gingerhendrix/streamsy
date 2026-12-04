@@ -15,7 +15,7 @@ import { MemoryStorage } from "@streamsy/core";
 import { Orders, shop } from "./streams.ts";
 
 const program = Effect.gen(function* () {
-  const orders = yield* Orders;
+  const orders = (yield* Orders).singleton;
   yield* orders.create();
   yield* orders.append([{ orderId: "o-17", amount: 40 }]);
   return yield* orders.head();
@@ -51,7 +51,7 @@ export * from "./shop-streams.ts";
 import { Effect } from "effect";
 import { Orders } from "./streams.ts";
 export const program = Effect.gen(function* () {
-  const orders = yield* Orders;
+  const orders = (yield* Orders).singleton;
   yield* orders.create();
   yield* orders.append([{ orderId: "o-17", amount: 40 }]);
   return yield* orders.head();
@@ -97,7 +97,7 @@ export * from "./shop-streams.ts";
 import { Effect } from "effect";
 import { Orders } from "./streams.ts";
 export const write = Effect.gen(function* () {
-  const orders = yield* Orders;
+  const orders = (yield* Orders).singleton;
   yield* orders.create();
   return (yield* orders.append([{ orderId: "o-17", amount: 40 }])).offset;
 });
@@ -142,7 +142,7 @@ export const layer = Layer.merge(
 import { Effect, Stream } from "effect";
 const program = Effect.gen(function* () {
   const drafts = yield* Drafts;
-  const journal = yield* Journal;
+  const journal = (yield* Journal).singleton;
   yield* drafts.at({ draftId: "a" }).create();
   yield* journal.append(["x"]);
   return yield* journal.read().pipe(Stream.runCollect);

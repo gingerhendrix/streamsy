@@ -72,10 +72,10 @@ const host = Layer.merge(
 const flow = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`CREATE TABLE due_timers (id TEXT PRIMARY KEY, due_at INTEGER NOT NULL, cron TEXT, seen INTEGER NOT NULL)`;
-  const timers = yield* Timers;
+  const timers = (yield* Timers).singleton;
   yield* timers.create();
-  yield* (yield* Fired).create();
-  yield* (yield* TimerFrontier).create();
+  yield* (yield* Fired).singleton.create();
+  yield* (yield* TimerFrontier).singleton.create();
   const now = yield* Clock.currentTimeMillis;
   const onceAt = now + 1_000;
   const expression = "* * * * * *";
@@ -92,7 +92,7 @@ const flow = Effect.gen(function* () {
     DurableState.changes(Timers, [DurableState.remove("timer", "cancelled")]),
   );
 
-  yield* Streamsy.awaitFrontier(yield* TimerFrontier, {
+  yield* Streamsy.awaitFrontier((yield* TimerFrontier).singleton, {
     stream: Timers.singleton.id,
     offset: cancelled.offset,
   });
@@ -112,7 +112,7 @@ const flow = Effect.gen(function* () {
 
   if (pending[0]?.count !== 2 || pending[0].at !== onceAt)
     return yield* Effect.die(new Error("Due table mismatch"));
-  const fired = yield* Fired;
+  const fired = (yield* Fired).singleton;
 
   const facts = yield* fired.collect().pipe(
     Effect.repeat({

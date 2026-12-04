@@ -34,7 +34,7 @@ class Produced extends Streamsy.json<Produced>()("Layout/Produced", "layout/prod
 const host = withFamilies(layerSqlite(), Source, Routed, Produced);
 
 const seed = Effect.gen(function* () {
-  const source = yield* Source;
+  const source = (yield* Source).singleton;
   yield* source.create();
   yield* source.append([42]);
 });

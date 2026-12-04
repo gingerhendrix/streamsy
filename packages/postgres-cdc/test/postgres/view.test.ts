@@ -94,7 +94,7 @@ it.skipIf(!logicalUrl)(
     );
 
     const stored = Effect.gen(function* () {
-      const db = yield* AppDb;
+      const db = (yield* AppDb).singleton;
 
       return yield* Streams.collect(rawAddress).pipe(
         Effect.provideService(StreamsReader, db.wire),

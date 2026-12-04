@@ -12,7 +12,7 @@ class Input extends Streamsy.json<Input>()("atLeastOnce/Input", "at-least-once/i
 const host = Protocol.bind(MemoryStorage.layerProtocol(), Streamsy.group(Input));
 
 const seed = Effect.gen(function* () {
-  const input = yield* Input;
+  const input = (yield* Input).singleton;
   yield* input.create();
   yield* input.append([1]);
 });
@@ -71,7 +71,7 @@ for (const failHandler of [true, false]) {
           const pinned = Option.getOrThrow((yield* store.load(projection)).record);
           expect(pinned.pending).toBeDefined();
           expect(pinned.pending?.seqs).toBeUndefined();
-          yield* (yield* Input).append([2]);
+          yield* (yield* Input).singleton.append([2]);
           yield* Projection.pass(projection);
           expect(keys[1]).toBe(keys[0]);
           expect(batches).toEqual([[1], [1]]);
@@ -166,7 +166,7 @@ layer(Layer.merge(host, CheckpointStore.layerMemory))((it) => {
             Effect.result,
           ))._tag,
         ).toBe("Failure");
-        yield* (yield* Input).remove();
+        yield* (yield* Input).singleton.remove();
         const result = yield* Projection.run(bound).pipe(Effect.result);
         expect(result._tag === "Failure" && result.failure.reason._tag).toBe("RangeUnreproducible");
         expect(seen).toEqual([{ items: [1], gone: false }]);

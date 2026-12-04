@@ -59,15 +59,15 @@ layer(host)((it) => {
       }).singleton;
 
       yield* Streams.create(input);
-      yield* (yield* Rows).create();
-      yield* (yield* Progress).create();
+      yield* (yield* Rows).singleton.create();
+      yield* (yield* Progress).singleton.create();
       const tail = yield* Streams.append(input, ["a"]);
       yield* Projection.run(projection);
 
-      expect((yield* (yield* Progress).collect()).items).toEqual([
+      expect((yield* (yield* Progress).singleton.collect()).items).toEqual([
         frontierRow("stream", { stream: input.id, offset: tail.offset }),
       ]);
-      expect((yield* (yield* Rows).collect()).items).toEqual(
+      expect((yield* (yield* Rows).singleton.collect()).items).toEqual(
         DurableState.changes(Rows, [upsert("a")]),
       );
     }),
@@ -145,7 +145,7 @@ for (const form of ["collection", "stream"] as const) {
         yield* Streams.create(a);
         yield* Streams.create(b);
         yield* Streams.create(output);
-        yield* (yield* Progress).create();
+        yield* (yield* Progress).singleton.create();
         yield* Streams.append(a, ["x"]);
         yield* Projection.run(projection);
         const before = values((yield* read).items, form === "collection" ? "progress" : "stream");
@@ -174,9 +174,9 @@ layer(host)((it) => {
         emit: () => ({}),
       }).singleton;
 
-      const table = yield* Table;
+      const table = (yield* Table).singleton;
       yield* table.create();
-      yield* (yield* Progress).create();
+      yield* (yield* Progress).singleton.create();
 
       const tail = yield* table.append(
         DurableState.changes(Table, [upsert("a"), DurableState.upsert("reflected", upstream)]),
@@ -184,7 +184,7 @@ layer(host)((it) => {
 
       yield* Projection.run(projection);
 
-      expect((yield* (yield* Progress).collect()).items).toEqual([
+      expect((yield* (yield* Progress).singleton.collect()).items).toEqual([
         frontierRow("stream", upstream),
         frontierRow("stream", { stream: Table.singleton.id, offset: tail.offset }),
       ]);
@@ -195,8 +195,8 @@ layer(host)((it) => {
     Effect.gen(function* () {
       const upstream = { stream: "postgres", offset: "00000000000000F2" };
       const bound = StateTable.define(Table, { frontier: Progress }).singleton;
-      const table = yield* Table;
-      const progress = yield* Progress;
+      const table = (yield* Table).singleton;
+      const progress = (yield* Progress).singleton;
       const before = (yield* progress.collect()).items.length;
 
       const tail = yield* table.append(
@@ -209,7 +209,7 @@ layer(host)((it) => {
         frontierRow("stream", upstream),
         frontierRow("stream", { stream: Table.singleton.id, offset: tail.offset }),
       ]);
-      yield* Streamsy.awaitFrontier(yield* Progress, upstream);
+      yield* Streamsy.awaitFrontier((yield* Progress).singleton, upstream);
     }),
   );
 });

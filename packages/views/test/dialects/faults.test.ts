@@ -43,7 +43,7 @@ for (const fixture of serverFixtures) {
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           yield* migrateBackend(sql);
-          const source = yield* Input;
+          const source = (yield* Input).singleton;
           yield* source.create();
           const own = kind === "owner output key";
           const row = View.from(Input, "row");
@@ -117,7 +117,7 @@ for (const fixture of serverFixtures) {
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* migrateBackend(sql);
-        const source = yield* WideSource;
+        const source = (yield* WideSource).singleton;
         yield* source.create();
         yield* source.append(
           DurableState.changes(WideSource, [DurableState.upsert("row", { id: "a", target: "b" })]),

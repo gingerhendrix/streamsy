@@ -677,7 +677,7 @@ export function registerLifecycle(fixture: Fixture) {
     return Effect.gen(function* () {
       yield* migrateViews;
       yield* migrateReader;
-      const input = yield* Numeric;
+      const input = (yield* Numeric).singleton;
       yield* input.create();
 
       const append = (
@@ -723,7 +723,7 @@ export function registerLifecycle(fixture: Fixture) {
     Effect.gen(function* () {
       yield* migrateViews;
       yield* migrateReader;
-      const input = yield* Numeric;
+      const input = (yield* Numeric).singleton;
       yield* input.create();
 
       const binding = View.circuit({
@@ -812,7 +812,7 @@ export function registerLifecycle(fixture: Fixture) {
 
       return Effect.gen(function* () {
         yield* migrateViews;
-        const input = yield* WireInput;
+        const input = (yield* WireInput).singleton;
         yield* input.create();
         yield* input.append(
           DurableState.changes(WireInput, [DurableState.upsert("row", { id: "one", target: 1 })]),

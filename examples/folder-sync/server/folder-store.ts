@@ -314,9 +314,9 @@ export const FolderStoreLive = Layer.effect(FolderStore, make);
 
 export const Initialise = Layer.effectDiscard(
   Effect.gen(function* () {
-    const folders = yield* Folders;
+    const folders = (yield* Folders).singleton;
     yield* folders.create();
     // Create the empty frontier stream, so that a reader gets an empty stream and not 404.
-    yield* (yield* FolderFrontier).create();
+    yield* (yield* FolderFrontier).singleton.create();
   }),
 );

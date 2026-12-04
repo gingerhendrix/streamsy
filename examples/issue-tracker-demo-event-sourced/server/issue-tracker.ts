@@ -114,7 +114,7 @@ export const IssueTrackerLive = Layer.effect(
   Effect.gen(function* () {
     const events = yield* WorkspaceEvents;
     const rows = yield* Workspaces;
-    const registry = yield* WorkspaceRegistry;
+    const registry = (yield* WorkspaceRegistry).singleton;
     const watchers = yield* ProjectionWatchers;
     const crypto = yield* SecureRandom.SecureRandom;
     // The projection runners need the storage services at each call.

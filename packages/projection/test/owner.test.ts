@@ -35,7 +35,7 @@ const host = Layer.merge(
 ).pipe(Layer.provideMerge(local));
 
 const seed = Effect.gen(function* () {
-  const input = yield* Input;
+  const input = (yield* Input).singleton;
   yield* input.create();
   yield* input.append([1]);
 });

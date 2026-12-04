@@ -36,7 +36,7 @@ for (const [index, host] of [
           const context = yield* Effect.context<StorageOwner | Notes>();
           expect(Option.isNone(Context.getOption(context, StreamsReader))).toBe(true);
           expect(Option.isNone(Context.getOption(context, StreamsWriter))).toBe(true);
-          const notes = yield* Notes;
+          const notes = (yield* Notes).singleton;
           yield* notes.create();
           yield* notes.append(["hello"]);
 

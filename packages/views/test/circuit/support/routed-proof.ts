@@ -62,7 +62,7 @@ function compare<A>(actual: A, expected: NoInfer<A>, message: string) {
 export const routedProof = Effect.fn("ViewsTest.routedProof")(function* (wakeup: boolean) {
   const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
   yield* View.migrate;
-  const input = yield* RoutedFacts;
+  const input = (yield* RoutedFacts).singleton;
   const output = yield* RoutedRows;
   const spec = routedDeclaration();
   const binding = spec.singleton;

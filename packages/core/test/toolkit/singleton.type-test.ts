@@ -201,7 +201,7 @@ export class MissingState extends Streamsy.state<MissingState>()(
 // ---------- services ----------
 
 export const singletonService = Effect.gen(function* () {
-  const events = yield* Events;
+  const events = (yield* Events).singleton;
 
   yield* events.create();
 
@@ -273,14 +273,34 @@ declare const journalService: Effect.Success<typeof Journal>;
 
 const adaHandle = journalService.at({ user: "ada" });
 
-// @ts-expect-error a singleton service method takes no params argument
-export const singletonParams = eventsService.append({}, ["hello"]);
+// The service of a singleton stream is a `StreamSingleton`: its handle is `singleton`.
+export const singletonServiceType: Equal<
+  typeof eventsService,
+  Streamsy.StreamSingleton<string>
+> = true;
+
+export const singletonHandleType: Equal<
+  typeof eventsService.singleton,
+  Streamsy.StreamHandle<string>
+> = true;
+
+// The service keeps `owner` and `wire` for `Streamsy.bind` and the HTTP routes.
+export const singletonServiceWire = [eventsService.owner, eventsService.wire] as const;
+
+// @ts-expect-error the singleton service is not a handle: use `singleton`
+eventsService.append(["hello"]);
+
+// @ts-expect-error a singleton handle method takes no params argument
+export const singletonParams = eventsService.singleton.append({}, ["hello"]);
 
 // @ts-expect-error a singleton handle has no `fork`
-eventsService.fork({});
+eventsService.singleton.fork({});
 
 // @ts-expect-error a singleton service has no `at`
 eventsService.at({});
+
+// @ts-expect-error the service of a stream with params has no `singleton`
+export const familySingleton = journalService.singleton;
 
 // @ts-expect-error the handle's methods take no params argument
 export const handleParams = adaHandle.append({ user: "ada" }, [1]);
@@ -333,11 +353,11 @@ const count = <A, E, RD, RE>(stream: Streamsy.StreamHandle<A, E, RD, RE>) =>
 export const generic = Effect.gen(function* () {
   const sum = yield* total((yield* Journal).at({ user: "ada" }));
 
-  const n = yield* count(yield* Events);
+  const n = yield* count((yield* Events).singleton);
 
-  const legacy = yield* total(yield* Legacy);
+  const legacy = yield* total((yield* Legacy).singleton);
 
-  const counters = yield* count(yield* Counters);
+  const counters = yield* count((yield* Counters).singleton);
 
   return sum + n + legacy + counters;
 });
@@ -350,7 +370,7 @@ export const genericErrors: Equal<
 // ---------- frontier helpers take a handle ----------
 
 export const frontier = Effect.gen(function* () {
-  const frontiers = yield* Frontiers;
+  const frontiers = (yield* Frontiers).singleton;
 
   yield* Streamsy.awaitFrontier(frontiers, { stream: "a", offset: "1" });
 

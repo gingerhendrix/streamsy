@@ -20,7 +20,7 @@ import { Effect } from "effect";
 import { Notes } from "./streams.ts";
 
 const ensure = Effect.gen(function* () {
-  const notes = yield* Notes;
+  const notes = (yield* Notes).singleton;
   const result = yield* notes.create({ ttlSeconds: 3600 });
   return result.offset;
 });

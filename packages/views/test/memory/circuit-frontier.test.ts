@@ -106,8 +106,8 @@ const definition = {
 const circuit = View.circuit({ ...definition, frontier: true }).singleton;
 
 const create = Effect.gen(function* () {
-  yield* (yield* Events).create();
-  yield* (yield* Rows).create();
+  yield* (yield* Events).singleton.create();
+  yield* (yield* Rows).singleton.create();
   yield* (yield* Results).at({ generation: 1 }).create();
 });
 
@@ -116,9 +116,13 @@ it.live(
   () =>
     Effect.gen(function* () {
       yield* create;
-      const { offset } = yield* (yield* Events).append([{ action: "set", id: "a", score: 3 }]);
+
+      const { offset } = yield* (yield* Events).singleton.append([
+        { action: "set", id: "a", score: 3 },
+      ]);
+
       yield* Projection.run(first);
-      const head = yield* (yield* Rows).head();
+      const head = yield* (yield* Rows).singleton.head();
       const output = yield* Results;
       let appends = 0;
 
@@ -165,7 +169,7 @@ it.live(
       const lower = { stream: higher.stream, offset: "0000000000000010" };
       const other = { stream: "input-b", offset: "0000000000000001" };
 
-      const tail = yield* (yield* Rows).append(
+      const tail = yield* (yield* Rows).singleton.append(
         DurableState.changes(rows, [
           DurableState.upsert("reflected", higher),
           DurableState.upsert("reflected", other),
@@ -226,7 +230,7 @@ it.live("publishes the rows covered by every forwarded frontier in a seeded chai
         const action = actions[Math.floor(random() * actions.length)] ?? "noop";
         const id = `row-${Math.floor(random() * 12)}`;
         const score = Math.floor(random() * 100);
-        const receipt = yield* (yield* Events).append([{ action, id, score }]);
+        const receipt = yield* (yield* Events).singleton.append([{ action, id, score }]);
 
         if (action === "set") expected.set(id, { id, score: score * 2 });
 
@@ -262,7 +266,9 @@ it.live("publishes the rows covered by every forwarded frontier in a seeded chai
 
     expect(forwarded).toBeGreaterThan(1);
     expect(lastForwarded).toBe(lastWrite);
-    expect(folded.rows.position.get(rows.id)?.offset).toBe((yield* (yield* Rows).head()).offset);
+    expect(folded.rows.position.get(rows.id)?.offset).toBe(
+      (yield* (yield* Rows).singleton.head()).offset,
+    );
   }).pipe(Effect.provide(host)),
 );
 
@@ -313,7 +319,7 @@ it.live("keeps ordinary circuit output and the relation plan hash when the optio
   Effect.gen(function* () {
     yield* create;
     yield* (yield* Plain).at({ generation: 1 }).create();
-    yield* (yield* Events).append([{ action: "set", id: "a", score: 3 }]);
+    yield* (yield* Events).singleton.append([{ action: "set", id: "a", score: 3 }]);
     yield* Projection.run(first);
 
     const ordinary = View.circuit({
@@ -358,10 +364,14 @@ const value = (stream: string, at: string) => ({
 it.live("writes forwarded and direct frontier rows to a frontier stream", () =>
   Effect.gen(function* () {
     yield* create;
-    yield* (yield* Progress).create();
-    const { offset } = yield* (yield* Events).append([{ action: "set", id: "a", score: 3 }]);
+    yield* (yield* Progress).singleton.create();
+
+    const { offset } = yield* (yield* Events).singleton.append([
+      { action: "set", id: "a", score: 3 },
+    ]);
+
     yield* Projection.run(first);
-    const head = yield* (yield* Rows).head();
+    const head = yield* (yield* Rows).singleton.head();
 
     const bound = View.circuit({
       ...definition,
@@ -373,7 +383,7 @@ it.live("writes forwarded and direct frontier rows to a frontier stream", () =>
     yield* (yield* Plain).at({ generation: 1 }).create();
     yield* Projection.run(bound);
 
-    expect((yield* (yield* Progress).collect()).items).toEqual([
+    expect((yield* (yield* Progress).singleton.collect()).items).toEqual([
       value(events.id, offset),
       value(rows.id, head.offset),
     ]);

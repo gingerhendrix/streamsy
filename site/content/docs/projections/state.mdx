@@ -24,7 +24,7 @@ const revenue = Projection.fold({
 });
 
 const program = Effect.gen(function* () {
-  const orders = yield* Orders;
+  const orders = (yield* Orders).singleton;
   yield* orders.create();
   yield* orders.append([
     { orderId: "o1", amount: 5 },

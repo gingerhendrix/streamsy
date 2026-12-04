@@ -418,7 +418,7 @@ layer(
 )((it) => {
   it.effect("attaches a standalone memory CheckpointStore and accepts an explicit singleton", () =>
     Effect.gen(function* () {
-      const source = yield* Singleton;
+      const source = (yield* Singleton).singleton;
       yield* source.create();
       yield* source.append([1]);
       const seen = yield* Deferred.make<void>();
@@ -447,7 +447,7 @@ layer(
 layer(withFamilies(layerSqlite(), Singleton))((it) => {
   it.effect("replays a singleton's history without a checkpoint inventory entry", () =>
     Effect.gen(function* () {
-      const source = yield* Singleton;
+      const source = (yield* Singleton).singleton;
       yield* source.create();
       yield* source.append([3, 5]);
 

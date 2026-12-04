@@ -17,9 +17,9 @@ export * from "./notes-streams.ts";
 import { Effect } from "effect";
 import { Notes } from "./streams.ts";
 
-const write = Effect.flatMap(Notes, (notes) => notes.append([{ id: "n1", text: "hello" }])).pipe(
-  Effect.catchTag("StreamClosed", (error) => Effect.succeed(error.offset)),
-);
+const write = Effect.flatMap(Notes, (notes) =>
+  notes.singleton.append([{ id: "n1", text: "hello" }]),
+).pipe(Effect.catchTag("StreamClosed", (error) => Effect.succeed(error.offset)));
 ```
 
 Each block below shows the `_tag` and the fields of an error. Every error also has `message`, `name`, and `stack`. The `id` field is a [`StreamId`](/docs/reference/core/ids-and-offsets#streamid), which is a branded `string`.

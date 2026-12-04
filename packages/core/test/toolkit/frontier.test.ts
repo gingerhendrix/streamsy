@@ -61,7 +61,7 @@ baseIt("builds the token of an append from its address and result", () => {
 layer(MemoryStorage.layer(Streamsy.group(Rows)))((it) => {
   it.effect("round trips a frontier at a caller-chosen collection name", () =>
     Effect.gen(function* () {
-      const rows = yield* Rows;
+      const rows = (yield* Rows).singleton;
       const value: Streamsy.Frontier = { stream, offset: lsn };
 
       const change = DurableState.changes(Rows, [DurableState.upsert("reflected", value)]);

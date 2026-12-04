@@ -30,7 +30,7 @@ import { Orders, shop } from "./streams.ts";
 const storage = BunStorage.layer(shop, { client: { filename: "./data/shop.sqlite" } });
 
 const program = Effect.gen(function* () {
-  const orders = yield* Orders;
+  const orders = (yield* Orders).singleton;
   yield* orders.create();
   yield* orders.append([{ orderId: "o-17", amount: 40 }]);
   const { items } = yield* orders.collect();
@@ -98,7 +98,7 @@ const placeOrder = (orderId: string, amount: number, expectedOffset: Offset) =>
   Effect.gen(function* () {
     const owner = yield* StorageOwner;
     const sql = yield* SqlClient.SqlClient;
-    const orders = yield* Orders;
+    const orders = (yield* Orders).singleton;
 
     return yield* owner.withTransaction(
       Effect.gen(function* () {

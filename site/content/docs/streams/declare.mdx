@@ -123,10 +123,10 @@ export class Avatar extends Streamsy.bytes<Avatar>()("Notes/Avatar", "avatar") {
 
 Singleton and parameterized classes expose different binding APIs, and the compiler rejects calling `at` or `resolve` on a singleton or reading `singleton` on a parameterized class:
 
-| Context            | Singleton stream                 | Parameterized stream                        |
-| ------------------ | -------------------------------- | ------------------------------------------- |
-| Class address      | `Notes.singleton` (cached)       | `Blobs.at(params)`, `Blobs.resolve(params)` |
-| Service (`yield*`) | [Stream handle](#stream-handles) | `StreamFamily` with `at(params)`            |
+| Context            | Singleton stream                   | Parameterized stream                        |
+| ------------------ | ---------------------------------- | ------------------------------------------- |
+| Class address      | `Notes.singleton` (cached)         | `Blobs.at(params)`, `Blobs.resolve(params)` |
+| Service (`yield*`) | `StreamSingleton` with `singleton` | `StreamFamily` with `at(params)`            |
 
 Higher-level declarations follow the same convention: parameterless [projections](/docs/projections/define), [State tables](/docs/projections/state-table), and [View circuits](/docs/views/declare-and-run) expose a cached `.singleton` property instead of `.at(params)`, and [`@streamsy/sync`](/docs/sync/engine) transactions bind singleton State streams with `tx.at(State)`. A parameterless [`View.live`](/docs/sync/live) declaration (`LiveReaders`) also omits `params`, and opens a reader with `open()` instead of `open(params)` because each run starts a new reader.
 
@@ -166,7 +166,7 @@ export const notesApp = Streamsy.group(Notes, Blobs);
 
 Yield a stream class to access its service. Every stream operation runs on a [`Streamsy.StreamHandle`](/docs/reference/core/streamsy#streamsystreamhandle) targeting a single stream:
 
-- **Singleton classes:** `yield* Notes` returns the handle directly (`notes.append(items)`).
+- **Singleton classes:** `yield* Notes` returns a [`Streamsy.StreamSingleton`](/docs/reference/core/streamsy#streamsystreamsingleton), and its `singleton` property is the handle (`(yield* Notes).singleton`). It never fails with `InvalidStreamParams`.
 - **Parameterized classes:** `yield* Blobs` returns a [`Streamsy.StreamFamily`](/docs/reference/core/streamsy#streamsystreamfamily), and `blobs.at(params)` returns a handle without throwing. If a parameter cannot form a valid stream ID (such as an empty string or a value containing `/`), every handle method and `handle.address` fail with [`InvalidStreamParams`](/docs/reference/core/faults#invalidstreamparams).
 
 ```ts
@@ -177,7 +177,7 @@ import { Effect } from "effect";
 import { Blobs, Notes } from "./streams.ts";
 
 const program = Effect.gen(function* () {
-  const notes = yield* Notes;
+  const notes = (yield* Notes).singleton;
   yield* notes.append([{ id: "n1", text: "hello" }]);
 
   const blob = (yield* Blobs).at({ blobId: "b1" });
@@ -219,7 +219,7 @@ import { Effect } from "effect";
 import { Notes } from "./streams.ts";
 
 const tolerant = Effect.flatMap(Notes, (notes) =>
-  notes.append([{ id: "n2", text: "again" }]).pipe(
+  notes.singleton.append([{ id: "n2", text: "again" }]).pipe(
     Effect.catchTags({
       StreamNotFound: () => Effect.succeed(undefined),
       StreamClosed: (error) => Effect.logWarning(`closed at ${error.offset}`),

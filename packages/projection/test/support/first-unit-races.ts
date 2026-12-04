@@ -154,7 +154,7 @@ const fixture = (level: (typeof levels)[number], baseUrl: string) =>
     const right = yield* Layer.build(hostLayer(level.dialect, url));
     const sql = Context.get(left, SqlClient.SqlClient);
     yield* sql`CREATE TABLE unit_rows (id INTEGER NOT NULL PRIMARY KEY)`;
-    const source = Context.get(left, Source);
+    const source = Context.get(left, Source).singleton;
     yield* source.create();
     yield* source.append([1]);
 

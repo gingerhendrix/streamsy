@@ -207,8 +207,8 @@ for (const [storageName, local] of [
                 yield* files.at({ id }).append(["one"]);
               }
 
-              yield* (yield* Frontier).create();
-              yield* (yield* OtherFrontier).create();
+              yield* (yield* Frontier).singleton.create();
+              yield* (yield* OtherFrontier).singleton.create();
 
               const { tick } = yield* launch(declaration, {
                 durable,
@@ -220,7 +220,7 @@ for (const [storageName, local] of [
                 data: new TextEncoder().encode('[{"hello":"world"}]'),
                 contentType: "application/json",
               });
-              yield* (yield* OtherFrontier).append(
+              yield* (yield* OtherFrontier).singleton.append(
                 DurableState.changes(OtherFrontier.address({}), [
                   DurableState.upsert("stream", {
                     stream: Files.at({ id: "triggered" }).id,

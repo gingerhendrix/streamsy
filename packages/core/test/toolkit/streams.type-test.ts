@@ -101,7 +101,7 @@ class Events extends Streamsy.json<Events>()("StreamsTypes/Events", "events", {
 }) {}
 
 export const service = Effect.gen(function* () {
-  const events = yield* Events;
+  const events = (yield* Events).singleton;
   const serviceCreated = events.create();
 
   const validationError: Equal<
@@ -173,7 +173,7 @@ export const wrongDecision = Streams.decide(address, {
 
 // The service `decide` has the same types and provides the wires.
 export const serviceDecide = Effect.gen(function* () {
-  const events = yield* Events;
+  const events = (yield* Events).singleton;
 
   const result = events.decide({
     initial: () => 0,

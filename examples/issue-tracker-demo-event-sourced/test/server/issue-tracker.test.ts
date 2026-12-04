@@ -216,7 +216,7 @@ it.live("a new workspace is registered, starts with its project and gets a watch
         const { items } = yield* (yield* WorkspaceEvents).at({ workspaceId }).collect();
 
         const registered = yield* Effect.flatMap(WorkspaceRegistry, (registry) =>
-          registry.collect(),
+          registry.singleton.collect(),
         );
 
         return {

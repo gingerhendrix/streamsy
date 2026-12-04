@@ -19,7 +19,7 @@ import { RemoteStreams } from "@streamsy/http";
 import { Orders, shop } from "./streams.ts";
 
 const program = Effect.gen(function* () {
-  const orders = yield* Orders;
+  const orders = (yield* Orders).singleton;
   yield* orders.create();
   yield* orders.append([{ orderId: "o-17", amount: 40 }]);
   return yield* orders.head();

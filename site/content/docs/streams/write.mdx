@@ -3,7 +3,7 @@ title: Write
 description: Append items as one atomic write, close a stream, retry safely with a producer position, and fence writers conditionally with decide or expectedOffset.
 ---
 
-A stream handle writes to the single stream it targets: yield a singleton class directly or call `at(params)` on a parameterized class. Every `append` encodes its items with the class codec and writes them as one atomic operation. For full method signatures and option types, check [`Streamsy.StreamHandle`](/docs/reference/core/streamsy#streamsystreamhandle) and [`AppendCallOptions`](/docs/reference/core/options-and-results#appendcalloptions).
+A stream handle writes to the single stream it targets: read `singleton` from the service of a singleton class, or call `at(params)` on the service of a parameterized class. Every `append` encodes its items with the class codec and writes them as one atomic operation. For full method signatures and option types, check [`Streamsy.StreamHandle`](/docs/reference/core/streamsy#streamsystreamhandle) and [`AppendCallOptions`](/docs/reference/core/options-and-results#appendcalloptions).
 
 ## Append
 
@@ -16,7 +16,7 @@ import { Effect } from "effect";
 import { Drafts, Notes } from "./streams.ts";
 
 const write = Effect.gen(function* () {
-  const notes = yield* Notes;
+  const notes = (yield* Notes).singleton;
   const noteResult = yield* notes.append([{ id: "n1", text: "hello" }]);
 
   const draft = (yield* Drafts).at({ draftId: "d1" });
@@ -55,7 +55,7 @@ export * from "./notes-streams.ts";
 import { Effect } from "effect";
 import { Notes } from "./streams.ts";
 
-const close = Effect.flatMap(Notes, (notes) => notes.append([], { close: true }));
+const close = Effect.flatMap(Notes, (notes) => notes.singleton.append([], { close: true }));
 ```
 
 Passing `close: true` with an empty array closes the stream without writing messages. Passing items alongside `close: true` writes the final items and closes the stream atomically. Repeating a close-only append on an already closed stream succeeds with `Appended`.
@@ -77,7 +77,7 @@ import { Notes } from "./streams.ts";
 
 const importOne = (position: Producer.Position) =>
   Effect.gen(function* () {
-    const notes = yield* Notes;
+    const notes = (yield* Notes).singleton;
     const result = yield* notes.append([{ id: "n3", text: "retried" }], {
       producer: position,
     });
@@ -135,7 +135,7 @@ import { Orders, apply, initial } from "./orders.ts";
 
 const reserve = (sku: string) =>
   Effect.gen(function* () {
-    const orders = yield* Orders;
+    const orders = (yield* Orders).singleton;
     return yield* orders.decide({
       initial: () => initial,
       fold: apply,
@@ -174,7 +174,7 @@ import { Orders, apply, initial } from "./orders.ts";
 
 const reserveManual = (sku: string) =>
   Effect.gen(function* () {
-    const orders = yield* Orders;
+    const orders = (yield* Orders).singleton;
     const { state, offset } = yield* orders.fold(() => initial, apply);
     if (state.reserved.has(sku)) return { status: "rejected" as const, offset };
     const appended = yield* orders.append([{ type: "reserved", sku }], {

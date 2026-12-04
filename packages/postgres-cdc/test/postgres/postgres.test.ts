@@ -91,12 +91,12 @@ const start = (filename: string) =>
 
 /** The output stream's decoded items. */
 const collect = Effect.gen(function* () {
-  return (yield* (yield* Slice1).collect()).items;
+  return (yield* (yield* Slice1).singleton.collect()).items;
 });
 
 /** The output stream's items as stored JSON. */
 const collectRaw = Effect.gen(function* () {
-  const db = yield* Slice1;
+  const db = (yield* Slice1).singleton;
 
   return (yield* Streams.collect(rawAddress).pipe(Effect.provideService(StreamsReader, db.wire)))
     .items;
@@ -125,7 +125,7 @@ integration("real Postgres snapshot, live changes, persistent restart and reconn
   const waitForCount = (current: ReturnType<typeof start>, count: number) =>
     current.runPromise(
       Effect.gen(function* () {
-        const db = yield* Slice1;
+        const db = (yield* Slice1).singleton;
 
         yield* db.follow().pipe(Batch.items, Stream.take(count), Stream.runDrain);
       }).pipe(Effect.timeout("20 seconds")),
@@ -510,7 +510,7 @@ integration("HTTP redelivery of a commit that Postgres sends again", () => {
       }).pipe(Effect.timeout("20 seconds"));
 
       const items = Effect.gen(function* () {
-        return (yield* (yield* Redelivery).collect()).items;
+        return (yield* (yield* Redelivery).singleton.collect()).items;
       });
 
       const waitForItems = (count: number) =>

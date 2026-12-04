@@ -28,23 +28,24 @@ const totals = Projection.fold({
 }).singleton;
 
 const seed = Effect.gen(function* () {
-  const numbers = yield* Numbers;
-  const words = yield* Words;
+  const numbers = (yield* Numbers).singleton;
+  const words = (yield* Words).singleton;
   yield* numbers.create();
   yield* words.create();
   yield* numbers.append([2, 3]);
   yield* words.append(["a"]);
 });
 
-const tailOf = (stream: typeof Numbers.Service | typeof Words.Service) =>
-  stream.head().pipe(Effect.map((head) => head.offset));
+const tailOf = (
+  stream: (typeof Numbers.Service)["singleton"] | (typeof Words.Service)["singleton"],
+) => stream.head().pipe(Effect.map((head) => head.offset));
 
 layer(Layer.merge(host, CheckpointStore.layerMemory))((it) => {
   it.effect("decide appends to the named input with that input's offset", () =>
     Effect.gen(function* () {
       yield* seed;
-      const numbers = yield* Numbers;
-      const words = yield* Words;
+      const numbers = (yield* Numbers).singleton;
+      const words = (yield* Words).singleton;
       const expected: Array<string | undefined> = [];
       const wordsTail = yield* tailOf(words);
       const numbersTail = yield* tailOf(numbers);
@@ -55,7 +56,8 @@ layer(Layer.merge(host, CheckpointStore.layerMemory))((it) => {
           Effect.succeed({ value: offsets, items: [`sum ${state.sum}`] }),
       }).pipe(
         Effect.provideService(Words, {
-          ...words,
+          owner: words.owner,
+          singleton: words,
           wire: {
             ...words.wire,
             append: (id, options) => {
@@ -81,7 +83,7 @@ layer(Layer.merge(host, CheckpointStore.layerMemory))((it) => {
   it.effect("decide with no items does not append", () =>
     Effect.gen(function* () {
       yield* seed;
-      const words = yield* Words;
+      const words = (yield* Words).singleton;
       const tail = yield* tailOf(words);
 
       const decided = yield* Projection.decide(totals, {
@@ -99,7 +101,7 @@ layer(Layer.merge(host, CheckpointStore.layerMemory))((it) => {
   it.effect("decide folds and decides again after a lost race", () =>
     Effect.gen(function* () {
       yield* seed;
-      const numbers = yield* Numbers;
+      const numbers = (yield* Numbers).singleton;
       const seen: Array<number> = [];
 
       const decided = yield* Projection.decide(totals, {
@@ -128,7 +130,7 @@ layer(Layer.merge(host, CheckpointStore.layerMemory))((it) => {
   it.effect("decide fails with the last OffsetMismatch when the schedule ends", () =>
     Effect.gen(function* () {
       yield* seed;
-      const numbers = yield* Numbers;
+      const numbers = (yield* Numbers).singleton;
       let decisions = 0;
 
       const failure = yield* Effect.flip(
@@ -155,7 +157,7 @@ layer(Layer.merge(host, CheckpointStore.layerMemory))((it) => {
   it.effect("decide does not retry an OffsetMismatch that its own decide raises", () =>
     Effect.gen(function* () {
       yield* seed;
-      const numbers = yield* Numbers;
+      const numbers = (yield* Numbers).singleton;
       const tail = yield* tailOf(numbers);
 
       const own = new OffsetMismatch({

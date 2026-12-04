@@ -27,12 +27,14 @@ export async function demoHarness(readLimit = 1000) {
     ) =>
       runtime.runPromise(
         Effect.flatMap(HackerNewsStories, (stories) =>
-          stories.append(DurableState.changes(storiesAddress, changes, { offset: ZERO_OFFSET })),
+          stories.singleton.append(
+            DurableState.changes(storiesAddress, changes, { offset: ZERO_OFFSET }),
+          ),
         ),
       ),
     read: () =>
       runtime.runPromise(
-        Stream.unwrap(Effect.map(HackerNewsStories, (stories) => stories.read())).pipe(
+        Stream.unwrap(Effect.map(HackerNewsStories, (stories) => stories.singleton.read())).pipe(
           Stream.flatMap((batch) => Stream.fromIterable(batch.items)),
           Stream.runCollect,
         ),

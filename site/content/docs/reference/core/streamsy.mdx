@@ -295,11 +295,11 @@ same<
 
 `Class` is the type of every stream class. The template of the route `R` decides its service and its binding statics. A template without a `:name` declares one stream, a [singleton stream](/docs/streams/declare#singleton-streams). A template with one declares a stream for each value of its params.
 
-| Part              | Singleton stream: a template without a `:name`                   | Template with a `:name`                                          |
-| ----------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------- |
-| An Effect service | `yield* Notes` returns a [`StreamHandle`](#streamsystreamhandle) | `yield* Notes` returns a [`StreamFamily`](#streamsystreamfamily) |
-| The route `R`     | `template`, `match(id)`, and `parse(id)`                         | `template`, `match(id)`, and `parse(id)`                         |
-| Binding statics   | `singleton`: the address of the stream, one cached object        | `at(params)` and `resolve(params)`: the address of one stream    |
+| Part              | Singleton stream: a template without a `:name`                         | Template with a `:name`                                          |
+| ----------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| An Effect service | `yield* Notes` returns a [`StreamSingleton`](#streamsystreamsingleton) | `yield* Notes` returns a [`StreamFamily`](#streamsystreamfamily) |
+| The route `R`     | `template`, `match(id)`, and `parse(id)`                               | `template`, `match(id)`, and `parse(id)`                         |
+| Binding statics   | `singleton`: the address of the stream, one cached object              | `at(params)` and `resolve(params)`: the address of one stream    |
 
 `Streamsy.StreamService<P, A, RD, RE, Template>` picks the service type, and `Streamsy.Bindings<Self, P, A, RD, RE, R>` picks the statics, both from the template.
 
@@ -385,7 +385,7 @@ same<
 >(true);
 ```
 
-`StreamHandle` is the handle of one stream. It is the service of a stream class whose template has no `:name`, and the result of [`StreamFamily.at(params)`](#streamsystreamfamily). No method takes params: the handle already names its stream. Each method works only on the ids of its own class. A call with an id outside the class dies with a `RangeError`.
+`StreamHandle` is the handle of one stream. It is the `singleton` of a [`StreamSingleton`](#streamsystreamsingleton), the service of a stream class whose template has no `:name`, and the result of [`StreamFamily.at(params)`](#streamsystreamfamily). No method takes params: the handle already names its stream. Each method works only on the ids of its own class. A call with an id outside the class dies with a `RangeError`.
 
 | Method     | Does                                                                               | Guide                                                      |
 | ---------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------- |
@@ -402,9 +402,49 @@ same<
 
 `append` takes a non-empty list of items, unless `options` has `close: true`. Its error type lists only the rejections that `options` make possible. See [`AppendErrorFor`](/docs/reference/core/errors#appenderrorfor).
 
-`E` is added to the error channel of every method and of `address`. It is `never` on the service of a stream without params, and `InvalidStreamParams` on a handle from `at(params)`. `address` gives the address of the stream. `head` and `remove` do not decode items, so their error types have no `DecodeFault`.
+`E` is added to the error channel of every method and of `address`. It is `never` on the `singleton` handle of a stream without params, and `InvalidStreamParams` on a handle from `at(params)`. `address` gives the address of the stream. `head` and `remove` do not decode items, so their error types have no `DecodeFault`.
 
 Projection, `@streamsy/http`, and the storage hosts use `owner` and `wire`. An application uses only the methods. `owner` is the [`OwnerId`](/docs/reference/core/storage#ownerid) of the storage owner that stores the stream, so `stream.owner === owner.id` tests ownership.
+
+## `Streamsy.StreamSingleton`
+
+```ts
+// ---cut-start---
+import type { OwnerId, StreamsFault } from "@streamsy/core";
+import { Streamsy } from "@streamsy/core";
+import type { Reader, Writer } from "@streamsy/core/protocol";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+interface StreamSingleton<A, RD = never, RE = never> {
+  readonly owner: OwnerId;
+  readonly wire: Reader<StreamsFault> & Writer<StreamsFault>;
+  readonly singleton: Streamsy.StreamHandle<A, never, RD, RE>;
+}
+// ---cut-after---
+interface Item {
+  readonly id: string;
+}
+same<StreamSingleton<Item>, Streamsy.StreamSingleton<Item>>(true);
+```
+
+`StreamSingleton` is the service of a stream class whose template has no `:name`. `singleton` is the handle of its one stream, a [`StreamHandle`](#streamsystreamhandle) with `E = never`:
+
+```ts
+import { Effect, Schema } from "effect";
+import { Streamsy } from "@streamsy/core";
+
+class Notes extends Streamsy.json<Notes>()("Notes/Notes", "notes", {
+  schema: Schema.Struct({ id: Schema.String, text: Schema.String }),
+}) {}
+
+export const program = Effect.gen(function* () {
+  const notes = (yield* Notes).singleton;
+  yield* notes.append([{ id: "n1", text: "hello" }]);
+  return yield* notes.collect();
+});
+```
+
+The service itself has no stream methods. A helper that takes a `StreamHandle`, such as [`awaitFrontier`](/docs/reference/core/frontier), takes `(yield* Notes).singleton`.
 
 ## `Streamsy.StreamFamily`
 

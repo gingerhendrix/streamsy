@@ -70,7 +70,7 @@ baseIt.effect("Alchemy links retain the caller context and trace through ObjectS
       app: HttpRouter.add(
         "POST",
         "/probe",
-        Effect.flatMap(LinkedNotes, (notes) => notes.create()).pipe(
+        Effect.flatMap(LinkedNotes, (notes) => notes.singleton.create()).pipe(
           Effect.as(HttpServerResponse.empty({ status: 204 })),
           Effect.orDie,
         ),

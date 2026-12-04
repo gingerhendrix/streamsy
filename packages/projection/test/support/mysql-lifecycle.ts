@@ -117,7 +117,7 @@ export const registerMysqlLifecycle = () => {
           const sql = Context.get(reader, SqlClient.SqlClient);
           const boundary = Context.get(reader, StorageOwner);
           const store = Context.get(writer, CheckpointStore);
-          const source = Context.get(writer, Source);
+          const source = Context.get(writer, Source).singleton;
           const binding = routed(1).at({ tenant: "late-checkpoint" });
           const writerSql = Context.get(writer, SqlClient.SqlClient);
 
@@ -165,7 +165,7 @@ export const registerMysqlLifecycle = () => {
           const fresh = yield* freshDatabase(dialect, url);
           const writer = yield* Layer.build(projectionHost(fresh));
           const reader = yield* Layer.build(projectionHost(fresh));
-          const source = Context.get(writer, Source);
+          const source = Context.get(writer, Source).singleton;
           const boundary = Context.get(reader, StorageOwner);
           const sql = Context.get(reader, SqlClient.SqlClient);
           const projection = routed(1);
@@ -209,7 +209,7 @@ export const registerMysqlLifecycle = () => {
             const first = routed(1).at(params);
             const second = routed(2).at(params);
             const neighbour = routed(1).at({ tenant: common + "two" });
-            const source = yield* Source;
+            const source = (yield* Source).singleton;
             const output = yield* Output;
             const store = yield* CheckpointStore;
             const routes = store.routes!;
@@ -277,7 +277,7 @@ export const registerMysqlLifecycle = () => {
 
           const params = { tenant: "race" };
           const binding = spec.at(params);
-          const source = Context.get(unitHost, Source);
+          const source = Context.get(unitHost, Source).singleton;
           const store = Context.get(retireHost, CheckpointStore);
           const output = Context.get(retireHost, Output);
           const route = { route: "one", generation: 1 };
@@ -355,7 +355,7 @@ export const registerMysqlLifecycle = () => {
           const fresh = yield* freshDatabase(dialect, url);
           const ctx = yield* Layer.build(projectionHost(fresh));
           const sql = Context.get(ctx, SqlClient.SqlClient);
-          const source = Context.get(ctx, Source);
+          const source = Context.get(ctx, Source).singleton;
           const store = Context.get(ctx, CheckpointStore);
           const spec = routed(1);
           const params = { tenant: "x".repeat(600) };

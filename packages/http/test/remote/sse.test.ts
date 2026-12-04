@@ -65,7 +65,7 @@ for (const live of ["long-poll", "sse"] as const) {
       );
 
       yield* Effect.gen(function* () {
-        const notes = yield* Notes;
+        const notes = (yield* Notes).singleton;
         yield* notes.create();
         const first = yield* notes.append(["catch-up"]);
 
@@ -118,8 +118,8 @@ for (const live of ["long-poll", "sse"] as const) {
       ).pipe(Layer.provide(FetchHttpClient.layer));
 
       yield* Effect.gen(function* () {
-        const writer = yield* StateWriter;
-        const reader = yield* StateReader;
+        const writer = (yield* StateWriter).singleton;
+        const reader = (yield* StateReader).singleton;
         yield* writer.create();
         const address = StateWriter.singleton;
 
@@ -184,7 +184,7 @@ it.live("resumes follow at the last delivered offset after the SSE deadline", ()
     );
 
     yield* Effect.gen(function* () {
-      const notes = yield* Notes;
+      const notes = (yield* Notes).singleton;
       yield* notes.create();
       const first = yield* notes.append(["catch-up"]);
       const offsets = [first.offset];

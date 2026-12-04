@@ -611,7 +611,7 @@ layer(host())((it) => {
 
   it.effect("Date values remain stored JSON and invalid current rows fail only when read", () =>
     Effect.gen(function* () {
-      const stream = yield* Dates;
+      const stream = (yield* Dates).singleton;
       const table = DateTable.singleton;
       yield* stream.create();
       const date = yield* Schema.decodeEffect(Schema.DateFromString)("2026-11-09T00:00:00.000Z");
@@ -665,7 +665,7 @@ layer(host())((it) => {
   it.effect("an unmodified producer emit drives a table attached on the owner", () =>
     Effect.gen(function* () {
       yield* Layer.build(Projection.attach(WorkspaceTable, { durable: true }));
-      const facts = yield* Facts;
+      const facts = (yield* Facts).singleton;
       const params = { id: "producer" };
       const table = WorkspaceTable.at(params);
       const output = Workspace.at(params);

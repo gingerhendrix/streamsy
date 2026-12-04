@@ -54,7 +54,7 @@ const initialise = Layer.effectDiscard(
       }
     }
 
-    yield* (yield* Frontier).create();
+    yield* (yield* Frontier).singleton.create();
   }).pipe(Effect.orDie),
 );
 
@@ -70,7 +70,7 @@ const layer = (state: DurableObjectState) =>
 const requestRun = Effect.gen(function* () {
   const { folderId = "" } = yield* HttpRouter.params;
   const stream = Files.at({ folderId }).id;
-  yield* (yield* Frontier).append(
+  yield* (yield* Frontier).singleton.append(
     DurableState.changes(Frontier.address({}), [
       DurableState.upsert("stream", { stream, offset: Offset.make(ZERO_OFFSET) }),
     ]),

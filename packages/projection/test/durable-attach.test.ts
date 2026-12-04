@@ -56,7 +56,7 @@ const scratchFile = () => join(tmpdir(), `streamsy-durable-${crypto.randomUUID()
 
 /** The frontier rows as `[operation, key]`, in order. */
 const rows = Effect.gen(function* () {
-  const { items } = yield* (yield* Frontier).collect();
+  const { items } = yield* (yield* Frontier).singleton.collect();
 
   return Array.flatMap(items, (item) =>
     DurableState.isChange(item) ? [[item.headers.operation, item.key] as const] : [],

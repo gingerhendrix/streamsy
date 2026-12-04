@@ -49,7 +49,7 @@ for (const durable of [false, true]) {
           yield* source.at({ id }).append(["one"]);
         }
 
-        const wake = yield* FamilyFrontier;
+        const wake = (yield* FamilyFrontier).singleton;
         yield* wake.create();
         const seen: Array<string> = [];
 

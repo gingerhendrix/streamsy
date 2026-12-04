@@ -37,7 +37,7 @@ class Events extends Streamsy.json<Events>()("Readme/Events", "events", {
   schema: Schema.String,
 }) {}
 const program = Effect.gen(function* () {
-  const events = yield* Events;
+  const events = (yield* Events).singleton;
   yield* events.create();
   yield* events.append(["hello"]);
   return yield* events.collect();

@@ -98,7 +98,7 @@ const app = Layer.mergeAll(
     "/snooze/:at",
     Effect.gen(function* () {
       const at = Number((yield* HttpRouter.params).at);
-      const input = yield* Input;
+      const input = (yield* Input).singleton;
       yield* input.create();
       yield* input.append([at]);
       yield* (yield* Projection.Registry).schedule(timer.singleton);

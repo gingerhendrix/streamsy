@@ -37,13 +37,13 @@ const withFrontier: ConsumeOptions = { maxTransactionChanges: 100000, frontier: 
 
 const frontierOutput = Layer.unwrap(
   Effect.gen(function* () {
-    return outputLayer(resolved, yield* FrontierDb, yield* Slots);
+    return outputLayer(resolved, (yield* FrontierDb).singleton, yield* Slots);
   }),
 ).pipe(Layer.provideMerge(MemoryStorage.layer(Streamsy.group(FrontierDb, Slots))));
 
 /** The frontier output stream's items as stored JSON. */
 const frontierWire = Effect.gen(function* () {
-  const db = yield* FrontierDb;
+  const db = (yield* FrontierDb).singleton;
 
   return (yield* Streams.collect(
     StreamAddress.json(FrontierDb.singleton.id, { schema: Schema.Json }),

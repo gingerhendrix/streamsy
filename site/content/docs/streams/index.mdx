@@ -19,7 +19,7 @@ Five building blocks cover every stream workflow:
 
 - **Stream class:** A typed Effect service declared with one of the `Streamsy` factories (`json`, `bytes`, `state`, `frontierStream`, or `custom`). Each class owns a path template and an item codec. Read [Declare streams](/docs/streams/declare#factories) to choose the right factory.
 - **Group:** A collection of stream classes built with `Streamsy.group(...)`. The group checks at startup that no two route templates overlap, and lets a single storage or remote Layer provide every stream service together.
-- **Stream handle:** The object that runs operations on one stream (`Streamsy.StreamHandle`). Yielding a singleton stream class returns its handle directly. Yielding a parameterized stream class returns a `Streamsy.StreamFamily` whose `at(params)` method returns a handle for one concrete stream.
+- **Stream handle:** The object that runs operations on one stream (`Streamsy.StreamHandle`). Yielding a singleton stream class returns a `Streamsy.StreamSingleton` whose `singleton` property is the handle. Yielding a parameterized stream class returns a `Streamsy.StreamFamily` whose `at(params)` method returns a handle for one concrete stream.
 - **Opaque offsets:** Every message has a branded string `Offset` that sorts in write order within its stream. Every read and write returns the current tail offset, which you pass back as `offset` to resume reading or as `expectedOffset` for optimistic concurrency.
 - **Typed rejections and faults:** Expected protocol rejections (such as `StreamNotFound`, `StreamClosed`, or `OffsetMismatch`) fail the Effect with a tagged error scoped to the options you passed. Infrastructure or codec failures (`StorageFault`, `TransportFault`, `EncodeFault`, `DecodeFault`, and `InvalidStreamParams`) fail as faults.
 
@@ -45,7 +45,7 @@ class Drafts extends Streamsy.json<Drafts>()("App/Drafts", "drafts/:draftId", {
 const app = Streamsy.group(Notes, Drafts);
 
 const program = Effect.gen(function* () {
-  const notes = yield* Notes;
+  const notes = (yield* Notes).singleton;
   yield* notes.create();
   const written = yield* notes.append([{ id: "n1", text: "hello" }]);
   const collected = yield* notes.collect();

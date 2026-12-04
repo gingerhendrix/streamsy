@@ -3,7 +3,7 @@ title: Read
 description: Read stored batches after an offset, follow a stream for live updates, and fold items into values.
 ---
 
-A stream handle reads from the single stream it targets: yield a singleton class directly or call `at(params)` on a parameterized class. Every read starts strictly after an offset, never includes the message at that offset, and decodes items through the class codec. For full signatures, check [`Streamsy.StreamHandle`](/docs/reference/core/streamsy#streamsystreamhandle) and [`Streams`](/docs/reference/core/streams).
+A stream handle reads from the single stream it targets: read `singleton` from the service of a singleton class, or call `at(params)` on the service of a parameterized class. Every read starts strictly after an offset, never includes the message at that offset, and decodes items through the class codec. For full signatures, check [`Streamsy.StreamHandle`](/docs/reference/core/streamsy#streamsystreamhandle) and [`Streams`](/docs/reference/core/streams).
 
 | Method                          | Returns                 | Ends                                     |
 | ------------------------------- | ----------------------- | ---------------------------------------- |
@@ -41,7 +41,7 @@ import { Effect } from "effect";
 import { Drafts, Notes } from "./streams.ts";
 
 const readNotesAndDraft = Effect.gen(function* () {
-  const notes = yield* Notes;
+  const notes = (yield* Notes).singleton;
   const first = yield* notes.collect();
   const next = yield* notes.collect({ offset: first.offset });
 
@@ -67,7 +67,7 @@ import { Effect } from "effect";
 import { Notes } from "./streams.ts";
 
 const count = Effect.flatMap(Notes, (notes) =>
-  notes.fold(
+  notes.singleton.fold(
     () => 0,
     (total) => total + 1,
   ),
@@ -89,7 +89,7 @@ import { Effect, Stream } from "effect";
 import { Notes } from "./streams.ts";
 
 const sizes = Effect.flatMap(Notes, (notes) =>
-  notes.read().pipe(
+  notes.singleton.read().pipe(
     Stream.map((batch) => batch.items.length),
     Stream.runCollect,
   ),
@@ -118,7 +118,7 @@ import { Batch } from "@streamsy/core";
 import { Notes } from "./streams.ts";
 
 const live = Effect.flatMap(Notes, (notes) =>
-  notes.follow().pipe(
+  notes.singleton.follow().pipe(
     Batch.items,
     Stream.runForEach((note) => Effect.log(note.text)),
   ),
@@ -153,7 +153,7 @@ import { Batch } from "@streamsy/core";
 import { Notes } from "./streams.ts";
 
 const liveTotal = Effect.flatMap(Notes, (notes) =>
-  notes.follow().pipe(
+  notes.singleton.follow().pipe(
     Batch.items,
     Stream.runFold(
       () => 0,
@@ -176,16 +176,16 @@ import { Effect } from "effect";
 import type { LiveBatch, Offset } from "@streamsy/core";
 import { Note, Notes } from "./streams.ts";
 
-const first = Effect.flatMap(Notes, (notes) => notes.readNext({ offset: "-1" }));
+const first = Effect.flatMap(Notes, (notes) => notes.singleton.readNext({ offset: "-1" }));
 
 const next = (previous: LiveBatch<typeof Note.Type>) =>
   Effect.flatMap(Notes, (notes) =>
-    notes.readNext({ offset: previous.offset, cursor: previous.cursor }),
+    notes.singleton.readNext({ offset: previous.offset, cursor: previous.cursor }),
   );
 
 const nextWithDeadline = (offset: Offset) =>
   Effect.flatMap(Notes, (notes) =>
-    notes.readNext({ offset }).pipe(Effect.timeoutOption("10 seconds")),
+    notes.singleton.readNext({ offset }).pipe(Effect.timeoutOption("10 seconds")),
   );
 ```
 

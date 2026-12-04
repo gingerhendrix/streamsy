@@ -176,7 +176,7 @@ const flow = Effect.gen(function* () {
     DurableState.changes(Timers, [DurableState.remove("timer", "cancelled")]),
   );
 
-  yield* Streamsy.awaitFrontier(yield* TimerFrontier, {
+  yield* Streamsy.awaitFrontier((yield* TimerFrontier).singleton, {
     stream: Timers.singleton.id,
     offset: cancelled.offset,
   });

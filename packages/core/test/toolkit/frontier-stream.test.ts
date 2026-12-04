@@ -494,7 +494,7 @@ class Plain extends Streamsy.state<Plain>()("FrontierStream/Plain", "plain", {
 baseIt.effect("awaitFrontier dies on a State class without one frontier collection", () =>
   Effect.gen(function* () {
     const exit = yield* Effect.exit(
-      Streamsy.awaitFrontier(yield* Plain, { stream: "slot", offset: "1" }),
+      Streamsy.awaitFrontier((yield* Plain).singleton, { stream: "slot", offset: "1" }),
     );
 
     expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toEqual(

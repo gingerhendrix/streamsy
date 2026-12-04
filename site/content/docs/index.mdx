@@ -31,7 +31,7 @@ class Notes extends Streamsy.json<Notes>()("App/Notes", "notes", {
 }) {}
 
 const program = Effect.gen(function* () {
-  const notes = yield* Notes;
+  const notes = (yield* Notes).singleton;
   yield* notes.create();
   yield* notes.append([{ text: "hello" }]);
   const { items } = yield* notes.collect();

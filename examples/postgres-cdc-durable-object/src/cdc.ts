@@ -44,7 +44,7 @@ export const connectorOptions = (url: string, slot: string) =>
  * exist, and every table is empty.
  */
 export const rows = Effect.gen(function* () {
-  const items = yield* (yield* AppDb).collect().pipe(
+  const items = yield* (yield* AppDb).singleton.collect().pipe(
     Effect.map((read) => read.items),
     Effect.catchTag("StreamNotFound", () => Effect.succeed([])),
   );

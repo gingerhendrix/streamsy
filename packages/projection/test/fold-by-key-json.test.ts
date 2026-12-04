@@ -36,7 +36,7 @@ layer(host)((it) => {
         const values = { workspace: "fixed" };
         const stream = yield* Output;
         const table = Table.at(values);
-        const source = yield* Facts;
+        const source = (yield* Facts).singleton;
         const date = yield* Schema.decodeEffect(Schema.DateFromString)("2026-11-09T00:00:00.000Z");
         yield* stream.at(values).create();
         // Both "05" and "5" decode to 5. Only comparison against stored JSON sees the change.

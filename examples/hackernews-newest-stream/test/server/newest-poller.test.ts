@@ -116,7 +116,7 @@ for (const exhaust of [false, true]) {
               expectedOffsets.push(options.expectedOffset);
 
               if (exhaust || appends === 1) {
-                yield* service
+                yield* service.singleton
                   .append(
                     DurableState.changes(storiesAddress, [DurableState.upsert("hn-story", b)], {
                       offset: ZERO_OFFSET,

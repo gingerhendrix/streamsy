@@ -48,18 +48,18 @@ export const storage = MemoryStorage.layer(Streamsy.group(TestDb, Slots));
 /** The connector output over memory storage. The bound services stay exposed. */
 export const memoryOutput = Layer.unwrap(
   Effect.gen(function* () {
-    return outputLayer(resolved, yield* TestDb, yield* Slots);
+    return outputLayer(resolved, (yield* TestDb).singleton, yield* Slots);
   }),
 ).pipe(Layer.provideMerge(storage));
 
 /** The output stream's decoded events. */
 export const events = Effect.gen(function* () {
-  return (yield* (yield* TestDb).collect()).items;
+  return (yield* (yield* TestDb).singleton.collect()).items;
 });
 
 /** The output stream's items as stored JSON. */
 export const wire = Effect.gen(function* () {
-  const db = yield* TestDb;
+  const db = (yield* TestDb).singleton;
 
   return (yield* Streams.collect(StreamAddress.json(output.id, { schema: Schema.Json })).pipe(
     Effect.provideService(StreamsReader, db.wire),

@@ -71,10 +71,10 @@ const request = (id: string, wake: typeof Frontier | typeof OtherFrontier = Fron
   Effect.gen(function* () {
     const service = yield* Effect.service<
       Frontier | OtherFrontier,
-      Streamsy.StreamHandle<Streamsy.FrontierEvent>
+      Streamsy.StreamSingleton<Streamsy.FrontierEvent>
     >(wake);
 
-    return yield* service.append(
+    return yield* service.singleton.append(
       DurableState.changes(wake.address({}), [
         DurableState.upsert("stream", {
           stream: Source.at({ id }).id,
@@ -166,7 +166,7 @@ for (const [label, local] of [
         Effect.gen(function* () {
           yield* source("first");
           yield* source("second");
-          const wake = yield* Frontier;
+          const wake = (yield* Frontier).singleton;
           yield* wake.create();
           const seen: Array<string> = [];
           const projection = declaration(`restart-${durable}`, seen);
@@ -177,7 +177,8 @@ for (const [label, local] of [
           yield* Layer.build(Projection.attach(projection, { durable, triggers: [Frontier] })).pipe(
             Scope.provide(firstScope),
             Effect.provideService(Frontier, {
-              ...wake,
+              owner: wake.owner,
+              singleton: wake,
               wire: {
                 ...wake.wire,
                 readNext: (id, options) =>
@@ -212,7 +213,8 @@ for (const [label, local] of [
           yield* Layer.build(Projection.attach(projection, { durable, triggers: [Frontier] })).pipe(
             Scope.provide(secondScope),
             Effect.provideService(Frontier, {
-              ...wake,
+              owner: wake.owner,
+              singleton: wake,
               wire: {
                 ...wake.wire,
                 read: (id, options) => {
@@ -266,7 +268,7 @@ for (const [label, local] of [
 
   it.effect(`${label}: process attachment drains all remote pages into bindings`, () =>
     Effect.gen(function* () {
-      yield* (yield* Frontier).create();
+      yield* (yield* Frontier).singleton.create();
 
       for (const id of ["one", "two", "three"]) {
         yield* source(id);
@@ -289,7 +291,7 @@ for (const [label, local] of [
 
   it.effect(`${label}: rescan waits for an in-flight remote page and persists zero`, () =>
     Effect.gen(function* () {
-      const wake = yield* Frontier;
+      const wake = (yield* Frontier).singleton;
       yield* wake.create();
       yield* request("one");
       const entered = yield* Deferred.make<void>();
@@ -297,7 +299,8 @@ for (const [label, local] of [
 
       const triggers = yield* triggersOf("race", 1, [Frontier], match, yield* currentMarks).pipe(
         Effect.provideService(Frontier, {
-          ...wake,
+          owner: wake.owner,
+          singleton: wake,
           wire: {
             ...wake.wire,
             read: (id, options) =>
@@ -333,7 +336,7 @@ for (const [label, local] of [
     `${label}: remote pages use page cursors outside the local transaction; next reads no network`,
     () =>
       Effect.gen(function* () {
-        const wake = yield* Frontier;
+        const wake = (yield* Frontier).singleton;
         yield* wake.create();
         const offsets: Array<string> = [];
 
@@ -345,7 +348,8 @@ for (const [label, local] of [
 
         const triggers = yield* triggersOf("pages", 1, [Frontier], match, marks).pipe(
           Effect.provideService(Frontier, {
-            ...wake,
+            owner: wake.owner,
+            singleton: wake,
             wire: {
               ...wake.wire,
               read: (id, options) => {
@@ -390,7 +394,7 @@ for (const [label, local] of [
 
   it.effect(`${label}: a failed cursor commit rolls back remote marks and reloads the cursor`, () =>
     Effect.gen(function* () {
-      const wake = yield* Frontier;
+      const wake = (yield* Frontier).singleton;
       yield* wake.create();
       const appended = yield* request("atomic");
       const records = yield* currentRecords;
@@ -445,7 +449,7 @@ const it = {
     "B unavailable fails the pass after local bindings run, retries without a commit, and recovers",
     () =>
       Effect.gen(function* () {
-        const wake = yield* Frontier;
+        const wake = (yield* Frontier).singleton;
         yield* wake.create();
         yield* source("remote");
         yield* request("remote");
@@ -462,7 +466,8 @@ const it = {
           }),
         ).pipe(
           Effect.provideService(Frontier, {
-            ...wake,
+            owner: wake.owner,
+            singleton: wake,
             wire: {
               ...wake.wire,
               read: (id, options) =>
@@ -524,7 +529,7 @@ const it = {
         Option.isSome((yield* eventually(status, (s) => Option.isSome(s.lastPassAt))).lastPassAt),
       ).toBe(true);
       expect((yield* status).failures).toBe(0);
-      yield* (yield* Frontier).create();
+      yield* (yield* Frontier).singleton.create();
       yield* request("new");
       yield* TestClock.adjust("10 millis");
       expect(
@@ -541,9 +546,9 @@ const it = {
       `${fault} faults stop only that remote trigger; rescan and retry clear the stop`,
       () =>
         Effect.gen(function* () {
-          const wake = yield* Frontier;
+          const wake = (yield* Frontier).singleton;
           yield* wake.create();
-          yield* (yield* OtherFrontier).create();
+          yield* (yield* OtherFrontier).singleton.create();
           yield* source("broken");
           yield* source("healthy");
           yield* request("broken");
@@ -555,7 +560,8 @@ const it = {
             Projection.attach(projection, { durable: true, triggers: [Frontier, OtherFrontier] }),
           ).pipe(
             Effect.provideService(Frontier, {
-              ...wake,
+              owner: wake.owner,
+              singleton: wake,
               wire: {
                 ...wake.wire,
                 read: (id, options) =>
@@ -619,9 +625,9 @@ const it = {
     "a failing remote still attempts later remote pages; gone streams keep their cursor",
     () =>
       Effect.gen(function* () {
-        const wake = yield* Frontier;
+        const wake = (yield* Frontier).singleton;
         yield* wake.create();
-        yield* (yield* OtherFrontier).create();
+        yield* (yield* OtherFrontier).singleton.create();
         yield* request("one");
         yield* request("two", OtherFrontier);
         const marks = yield* currentMarks;
@@ -634,7 +640,8 @@ const it = {
           marks,
         ).pipe(
           Effect.provideService(Frontier, {
-            ...wake,
+            owner: wake.owner,
+            singleton: wake,
             wire: { ...wake.wire, read: () => Effect.fail(offline) },
           }),
         );
@@ -645,7 +652,8 @@ const it = {
 
         const gone = yield* triggersOf("gone", 1, [Frontier], match, marks).pipe(
           Effect.provideService(Frontier, {
-            ...wake,
+            owner: wake.owner,
+            singleton: wake,
             wire: { ...wake.wire, read: (id) => Effect.fail(new StreamGone({ id })) },
           }),
         );

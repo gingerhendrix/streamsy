@@ -71,7 +71,7 @@ const populate = (count: number) =>
 
 const populateWake = (count: number) =>
   Effect.gen(function* () {
-    const wake = yield* Frontier;
+    const wake = (yield* Frontier).singleton;
     yield* wake.create();
 
     return yield* wake.append(

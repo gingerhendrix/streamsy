@@ -34,8 +34,8 @@ layer(host)((it) => {
         Effect.gen(function* () {
           yield* TestClock.setTime(0);
           let appends = 0;
-          const output = yield* Output;
-          const source = yield* Input;
+          const output = (yield* Output).singleton;
+          const source = (yield* Input).singleton;
           yield* source.create();
           yield* source.append(["one"]);
           yield* output.create();
@@ -48,7 +48,8 @@ layer(host)((it) => {
           });
 
           const patched = {
-            ...output,
+            owner: output.owner,
+            singleton: output,
             wire: {
               ...output.wire,
               append: (...args: Parameters<typeof output.wire.append>) =>

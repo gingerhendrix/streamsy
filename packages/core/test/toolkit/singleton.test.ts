@@ -34,9 +34,21 @@ baseIt("the runtime picks singleton from the compiled template", () => {
 });
 
 layer(MemoryStorage.layer(Streamsy.group(Events, Blob, Journal)))((it) => {
-  it.effect("a singleton service takes no params argument", () =>
+  it.effect("the singleton service holds the handle as singleton", () =>
     Effect.gen(function* () {
-      const events = yield* Events;
+      const service = yield* Events;
+
+      expect(service).not.toHaveProperty("append");
+      expect(service).not.toHaveProperty("create");
+      expect(service.singleton.owner).toBe(service.owner);
+      expect(service.singleton.wire).toBe(service.wire);
+      expect((yield* service.singleton.address).id).toBe("events");
+    }),
+  );
+
+  it.effect("a singleton handle takes no params argument", () =>
+    Effect.gen(function* () {
+      const events = (yield* Events).singleton;
 
       yield* events.create();
       yield* events.append(["hello", "world"]);

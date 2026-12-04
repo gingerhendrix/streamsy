@@ -69,7 +69,7 @@ export const submit = (request: Request) =>
         }),
     });
 
-    yield* Streamsy.awaitFrontier(yield* CommandFrontier, {
+    yield* Streamsy.awaitFrontier((yield* CommandFrontier).singleton, {
       stream: Commands.singleton.id,
       offset: receipt.offset,
     }).pipe(Effect.timeout("5 seconds"));
