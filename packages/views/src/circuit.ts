@@ -16,15 +16,17 @@ import {
   ProjectionFault,
   TokenConflict,
   UnsupportedComposition,
-  isFrontierCollection,
-  unitFrontiers,
-  validateFrontier,
   type ProjectionKey,
   type Declaration,
   type Slices,
   type Unit,
   type WakeAt,
 } from "@streamsy/projection";
+import {
+  isFrontierCollection,
+  unitFrontiers,
+  validateFrontier,
+} from "@streamsy/projection/internal";
 import type { SqlError } from "effect/sql";
 import { bindDeclaration, OwnerBackend, ownerParts } from "@streamsy/core/internal";
 import {
