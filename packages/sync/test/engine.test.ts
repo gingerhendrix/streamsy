@@ -1,8 +1,7 @@
-import { DurableState } from "@streamsy/core";
+import { DurableState, type Frontier } from "@streamsy/core";
 import { Array, Config, Effect, Exit, Option, Order, Record, Scope } from "effect";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { Offset } from "@streamsy/core";
-import type { Token } from "../src/confirm.ts";
 import { type Change, Optimistic } from "./support/recorded.ts";
 import { type Committed, makeEngineSource } from "./support/engine-source.ts";
 import { projectionStats } from "./support/projection.ts";
@@ -58,7 +57,7 @@ const run = <A, E>(effect: Effect.Effect<A, E, Scope.Scope | Workspaces>) =>
 
 type Rows = Committed["rows"];
 
-const reachedIn = (frontier: ReadonlyMap<string, string>, token: Token) => {
+const reachedIn = (frontier: ReadonlyMap<string, string>, token: Frontier.Token) => {
   const at = frontier.get(token.stream);
 
   return at !== undefined && Offset.compare(at, token.offset) >= 0;

@@ -3,7 +3,7 @@
 // frontier, a mutation whose caller is interrupted after send started, and
 // (extra) one mutation over two replicas with a segment for each.
 
-import { DurableState } from "@streamsy/core";
+import { DurableState, Frontier } from "@streamsy/core";
 import {
   Array,
   Config,
@@ -177,7 +177,7 @@ const StartIssue: Sync.Mutation<
   {
     readonly workspaceId: string;
     readonly id: string;
-    readonly control: Deferred.Deferred<Sync.Token, IssueRejected>;
+    readonly control: Deferred.Deferred<Frontier.Token, IssueRejected>;
   },
   IssueRejected
 > = {
@@ -213,7 +213,7 @@ test("16: replay reverts early when another client takes the last WIP slot", () 
         ]),
       );
 
-      const control = yield* Deferred.make<Sync.Token, IssueRejected>();
+      const control = yield* Deferred.make<Frontier.Token, IssueRejected>();
       const started = yield* s.engine.start(StartIssue, { workspaceId: "n16", id: "i1", control });
       expect(s.rows("n16").statusCounts["p1/in_progress"]).toBe(3);
       expect(s.rows("n16").issues).toContain("i1:i1:in_progress");
@@ -339,7 +339,7 @@ const DirectRename: Sync.Mutation<
         .pipe(Effect.orDie);
 
       // The token names the State stream itself: the implicit frontier entry confirms it.
-      return Sync.token(address, appended);
+      return Frontier.token(address, appended);
     }),
 };
 

@@ -1,9 +1,14 @@
 import { Command } from "effect/ui";
 import { type Context, Effect, Schema, type Layer, type Scope } from "effect";
-import { Engine } from "../engine.ts";
-import { Failure } from "../failure.ts";
-import { mutation, type Answer, type Tx } from "../mutation.ts";
-import type { ArgCodecs, Args } from "../query.ts";
+import {
+  Engine,
+  Failure,
+  mutation,
+  type Answer,
+  type ArgCodecs,
+  type Args,
+  type Tx,
+} from "../sync.ts";
 import { cacheFailure } from "./failure.ts";
 
 type Send<A, E, R> = (args: A, context: { readonly txid: string }) => Effect.Effect<Answer, E, R>;
@@ -34,7 +39,6 @@ export const Mutation =
     const base = Command.Service<Self>()(name, { args: options.args, success: Schema.Void, error });
     const commandLayer = base.toLayer.bind(base);
     const isRefusal = Schema.is(options.error);
-    const isFailure = Schema.is(Failure);
 
     const toLayer = <SE, R, LE, LR>(send: Send<A, SE, R> | Effect.Effect<Send<A, SE, R>, LE, LR>) =>
       commandLayer(
@@ -43,7 +47,7 @@ export const Mutation =
           const context = yield* Effect.context<R>();
           const run = Effect.isEffect(send) ? yield* send : send;
 
-          const definition = mutation<C, SE, R>({
+          const definition = mutation<C, E, R>({
             name,
             args: options.args,
             error: options.error,
@@ -60,15 +64,8 @@ export const Mutation =
             // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Effect UI's generic args type is conditional.
             engine.mutate(definition, args as Args<C>).pipe(
               Effect.provideContext(context),
-              Effect.mapError((cause) => {
-                if (isRefusal(cause)) return cause;
-
-                return cacheFailure(
-                  isFailure(cause)
-                    ? cause
-                    : new Failure({ reason: `Mutation ${name} failed`, cause }),
-                );
-              }),
+              // A refusal passes through. Everything else is already a Failure.
+              Effect.mapError((cause) => (isRefusal(cause) ? cause : cacheFailure(cause))),
             );
         }),
       );

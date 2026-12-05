@@ -2,11 +2,29 @@ export { Failure } from "./failure.ts";
 
 export { Engine, layer, type Commit, type Options } from "./engine.ts";
 
-export { Confirmation, Token, Txid, token } from "./confirm.ts";
+export { Confirmation, Txid } from "./confirm.ts";
 
-export { mutation, type CollectionTx, type Mutation, type Settled, type Tx } from "./mutation.ts";
+export {
+  mutation,
+  type Answer,
+  type Collections,
+  type CollectionTx,
+  type Mutation,
+  type Tx,
+  type TxParams,
+} from "./mutation.ts";
 
-export { query, type Query, type Result } from "./query.ts";
+export {
+  query,
+  type ArgCodecs,
+  type Args,
+  type Query,
+  type ReaderView,
+  type Result,
+  type Rows,
+  type Views,
+  type ViewSpec,
+} from "./query.ts";
 
 export type { EntryHandle } from "./circuit.ts";
 

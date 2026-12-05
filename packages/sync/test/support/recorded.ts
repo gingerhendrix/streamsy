@@ -1,3 +1,4 @@
+import type { Frontier } from "@streamsy/core";
 import { Array, Deferred, Option, Predicate, Record } from "effect";
 import { Sync } from "../../src/index.ts";
 import type { CollectionTx } from "../../src/mutation.ts";
@@ -18,7 +19,7 @@ export const Recorded: Sync.Mutation<
   {
     readonly workspaceId: string;
     readonly changes: ReadonlyArray<Change>;
-    readonly control: Deferred.Deferred<Sync.Token, IssueRejected>;
+    readonly control: Deferred.Deferred<Frontier.Token, IssueRejected>;
   },
   IssueRejected
 > = {

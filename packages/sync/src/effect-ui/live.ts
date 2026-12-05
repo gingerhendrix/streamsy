@@ -1,4 +1,4 @@
-export { Query, type Result } from "./query.ts";
+export { Query } from "./query.ts";
 
 export { layer, type Options, type Provided, type Registration } from "./layer.ts";
 

@@ -8,6 +8,7 @@ import {
   Streamsy,
   TransportFault,
   ZERO_OFFSET,
+  Frontier,
 } from "@streamsy/core";
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
 import { View } from "@streamsy/views";
@@ -116,7 +117,7 @@ test("layerMemory shares the append service and marks an empty stream caught up"
       expect((yield* engine.status).streams).toEqual([{ id, offset: ZERO_OFFSET, caughtUp: true }]);
 
       const appended = yield* put(4);
-      expect(Sync.token(Items.address(params), appended)).toEqual({
+      expect(Frontier.token(Items.address(params), appended)).toEqual({
         stream: id,
         offset: appended.offset,
       });
@@ -200,7 +201,7 @@ test("retries transport faults with one txid and leaves the optimistic row visib
 
             if (attempts.length === 1) return yield* new Transport();
 
-            return Sync.token(Items.address(params), yield* put(4, txid));
+            return Frontier.token(Items.address(params), yield* put(4, txid));
           }),
       });
 
@@ -277,7 +278,7 @@ test("optimistic can open a replica and replay after its first catch-up", () =>
           Effect.gen(function* () {
             yield* Deferred.await(gate);
 
-            return Sync.token(Items.address(params), yield* put(4, txid));
+            return Frontier.token(Items.address(params), yield* put(4, txid));
           }),
       });
 
@@ -486,7 +487,7 @@ test("reports offline during retries and confirms a pending write on recovery", 
         error: Schema.Never,
         optimistic: (tx) => tx.at(Items, params).item.upsert({ id: "i1", total: 2 }),
         send: (_args, { txid }) =>
-          Effect.map(put(2, txid), (appended) => Sync.token(Items.address(params), appended)),
+          Effect.map(put(2, txid), (appended) => Frontier.token(Items.address(params), appended)),
       });
 
       const caller = yield* engine.mutate(write, {}).pipe(Effect.forkChild);
@@ -644,7 +645,7 @@ test("a refresh reuses unchanged rows and publishes new rows after a row change"
         optimistic: (tx) => tx.at(Items, params).item.upsert({ id: "i1", total: 1 }),
         send: (_args, { txid }) =>
           Effect.andThen(Deferred.await(gate), put(1, txid)).pipe(
-            Effect.map((appended) => Sync.token(Items.address(params), appended)),
+            Effect.map((appended) => Frontier.token(Items.address(params), appended)),
           ),
       });
 

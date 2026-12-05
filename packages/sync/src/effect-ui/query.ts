@@ -1,8 +1,8 @@
 import { Query as UiQuery } from "effect/ui";
 import { Effect, Schema, Stream, type Duration, type Layer } from "effect";
-import { Engine } from "../engine.ts";
-import { Failure } from "../failure.ts";
 import {
+  Engine,
+  Failure,
   query,
   type Args,
   type Query as SyncQuery,
@@ -11,10 +11,8 @@ import {
   type Rows,
   type ViewSpec,
   type Views,
-} from "../query.ts";
+} from "../sync.ts";
 import { cacheFailure } from "./failure.ts";
-
-export type Result<Row> = SyncResult<ReadonlyArray<Row>>;
 
 type Codecs = Readonly<Record<string, UiQuery.Service.NoServices>>;
 

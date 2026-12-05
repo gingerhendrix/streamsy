@@ -34,7 +34,7 @@ import { SecureRandom } from "effect/crypto";
 import { type Entry, type EntryHandle, createEntry } from "./circuit.ts";
 import { type Confirmation, reached, unknowable } from "./confirm.ts";
 import { Failure } from "./failure.ts";
-import type { Answer, Mutation, Settled } from "./mutation.ts";
+import type { Answer, Mutation } from "./mutation.ts";
 import { difference, type Pending, replay } from "./overlay.ts";
 import { type Query, QueryInternals, type Result } from "./query.ts";
 import { Replica, type ReplicaSource } from "./replica.ts";
@@ -78,7 +78,7 @@ interface EngineService {
   readonly mutate: <A, E, R>(
     mutation: Mutation<A, E, R>,
     args: A,
-  ) => Effect.Effect<Settled, E | Failure, R>;
+  ) => Effect.Effect<void, E | Failure, R>;
   readonly status: Effect.Effect<Status>;
   readonly commits: Stream.Stream<Commit>;
   readonly settled: Effect.Effect<void>;
@@ -876,13 +876,15 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
     mutation: Mutation<A, E, R>,
     args: A,
     tx: Pending,
-    done: Deferred.Deferred<Settled, E | Failure>,
+    done: Deferred.Deferred<void, E | Failure>,
   ) => {
     const fail = (failure: Failure) =>
       transition(events.Failed({ tx, failure, settle: Deferred.fail(done, failure) }));
 
     const accepts = Schema.is(mutation.error);
 
+    // `send` may fail with anything. Only a refusal keeps its type, and the rest becomes a Failure.
+    // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- The send error is untyped by design.
     const attempt = Effect.suspend(() => mutation.send(args, { txid: tx.txid })).pipe(
       Effect.tapError((error) =>
         accepts(error) ? Effect.void : transition(events.Unknown({ tx })),
@@ -891,6 +893,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
     );
 
     return Effect.uninterruptibleMask((restore) =>
+      // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- Exit.match handles every send error below.
       restore(attempt).pipe(
         Effect.exit,
         Effect.flatMap(
@@ -923,7 +926,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
     args: A,
     txid = SecureRandom.uuidV4Unsafe(),
   ) {
-    const done = yield* Deferred.make<Settled, E | Failure>();
+    const done = yield* Deferred.make<void, E | Failure>();
 
     const tx: Pending = {
       txid,

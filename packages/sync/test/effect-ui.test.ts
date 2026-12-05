@@ -4,7 +4,14 @@ import { Command, Component, Query, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story, TestHost } from "effect/ui/testing";
-import { DurableState, MemoryStorage, Streamsy, TransportFault } from "@streamsy/core";
+import {
+  DurableState,
+  Frontier,
+  MemoryStorage,
+  Offset,
+  Streamsy,
+  TransportFault,
+} from "@streamsy/core";
 import { View } from "@streamsy/views";
 import {
   Array,
@@ -201,7 +208,7 @@ const mount = (transport?: "refuse" | "retry" | "offline") =>
         const state = yield* Items;
         received++;
 
-        return Sync.token(address, yield* append(state, args.id, txid));
+        return Frontier.token(address, yield* append(state, args.id, txid));
       }),
     );
 
@@ -414,7 +421,7 @@ test("Story can resolve a Live mutation and Scene can supply decoded rows", () =
         .loaded("board", {
           rows: [{ id: "from-scene", board: props.board }],
           pending: false,
-          offsets: { [address.id]: "offset" },
+          offsets: { [address.id]: Offset.make("offset") },
         })
         .expect(Locator.text("{from-scene}"))
         .toExist();

@@ -2,17 +2,12 @@ import { Frontier, Offset } from "@streamsy/core";
 import { Predicate, Schema } from "effect";
 import type { Replica } from "./replica.ts";
 
-/** `Frontier.Token` from `@streamsy/core`, so a server can answer one without this package. */
-export const Token = Frontier.Token;
-
-export type Token = Frontier.Token;
-
-/** `Frontier.token` from `@streamsy/core`. */
-export const token = Frontier.token;
-
 export const Txid = Schema.TaggedStruct("Txid", { txid: Schema.String });
 
-export const Confirmation = Schema.Union([Token, Txid]);
+export type Txid = typeof Txid.Type;
+
+/** A `Frontier.Token` from `@streamsy/core`, or a `Txid`. */
+export const Confirmation = Schema.Union([Frontier.Token, Txid]);
 
 export type Confirmation = typeof Confirmation.Type;
 

@@ -1,10 +1,10 @@
+import { Frontier } from "@streamsy/core";
 import { Comment, Issue, Project } from "@streamsy/issue-tracker-demo-contract/state-schema";
 import type {
   CommentInput,
   IssueInput,
   ProjectInput,
 } from "@streamsy/issue-tracker-demo-contract/api-schema";
-import { Sync } from "@streamsy/sync";
 import { Live } from "@streamsy/sync/effect-ui";
 import { Effect, Schema, Struct } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
@@ -18,7 +18,7 @@ export class WriteRefused extends Schema.TaggedError<
 
 const ErrorBody = Schema.Struct({ error: Schema.String });
 
-const Written = Schema.Struct({ token: Sync.Token });
+const Written = Schema.Struct({ token: Frontier.Token });
 
 const apiUrl = (workspaceId: string, path: string) =>
   `/api/w/${encodeURIComponent(workspaceId)}${path}`;

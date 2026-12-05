@@ -1,5 +1,5 @@
 import { Equal } from "effect";
-import type { Failure } from "../failure.ts";
+import type { Failure } from "../sync.ts";
 
 const known = new WeakMap<Failure, Failure>();
 

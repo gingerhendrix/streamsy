@@ -1,6 +1,6 @@
 import type { Streamsy } from "@streamsy/core";
 import { Array, Layer } from "effect";
-import { layer as engineLayer, type Engine, type Options as EngineOptions } from "../engine.ts";
+import { layer as engineLayer, type Engine, type Options as EngineOptions } from "../sync.ts";
 import { Status } from "./status.ts";
 
 export interface Registration<Q = never> {

@@ -1,7 +1,6 @@
 import type { Streamsy } from "@streamsy/core";
 import { Layer } from "effect";
-import type { Engine } from "../engine.ts";
-import { layerMemory as engineLayer } from "../testing-sync.ts";
+import { layerMemory as engineLayer, type Engine } from "../testing-sync.ts";
 import { adapter, type Options, type Provided, type Registration } from "./layer.ts";
 import type { Status } from "./status.ts";
 

@@ -25,29 +25,35 @@ For guides, see [Browser sync](/docs/sync), [Effect UI](/docs/sync/effect-ui), a
 
 ## `Sync` (`@streamsy/sync`)
 
-| Member               | Kind                         | Purpose                                                                                        |
-| -------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------- |
-| `Sync.Engine`        | Service                      | Sync engine service (`"@streamsy/sync/Engine"`)                                                |
-| `Sync.layer`         | Function                     | Build a `Sync.Engine` layer from a `Streamsy.group` of State services                          |
-| `Sync.Options`       | Type                         | Options for `Sync.layer` and `Sync.layerMemory`                                                |
-| `Sync.query`         | Function                     | Declare a reactive query backed by `View.local`                                                |
-| `Sync.Query`         | Type                         | Opaque query declaration returned by `Sync.query`                                              |
-| `Sync.Result`        | Type                         | Committed query result (`rows`, `pending`, `offsets`)                                          |
-| `Sync.EntryHandle`   | Type                         | Shared query handle (`key`, `results`, `current`, `release`)                                   |
-| `Sync.mutation`      | Function                     | Declare an optimistic mutation with `error`, `optimistic`, and `send`                          |
-| `Sync.Mutation`      | Type                         | Mutation declaration passed to `engine.mutate`                                                 |
-| `Sync.Tx`            | Type                         | Optimistic transaction overlay (`tx.at(State, params)`)                                        |
-| `Sync.CollectionTx`  | Type                         | Per-collection reads and writes inside `optimistic`                                            |
-| `Sync.Settled`       | Type                         | Result type (`void`) of a settled mutation                                                     |
-| `Sync.Token`         | Schema and type              | Re-export of [`Frontier.Token`](/docs/reference/core/frontier#frontiertoken-and-frontiertoken) |
-| `Sync.token`         | Function                     | Re-export of [`Frontier.token`](/docs/reference/core/frontier#frontiertoken-and-frontiertoken) |
-| `Sync.Txid`          | Schema (`TaggedStruct`)      | `txid` confirmation matching `headers.txid` on incoming State changes                          |
-| `Sync.Confirmation`  | Schema and type              | Union of `Sync.Token` and `Sync.Txid`                                                          |
-| `Sync.Status`        | Type                         | Engine connectivity, per-replica offsets, pending writes, and `lastFailure`                    |
-| `Sync.StreamStatus`  | Type                         | One replica's `id`, `offset`, and `caughtUp` flag                                              |
-| `Sync.PendingStatus` | Type                         | One pending mutation's `txid`, `mutation`, `state`, and `age`                                  |
-| `Sync.Commit`        | Type                         | Published engine commit (`seq`, `changed`, `pending`, `offsets`)                               |
-| `Sync.Failure`       | Class (`Schema.TaggedError`) | Terminal sync failure (`_tag: "SyncFailure"`, `reason`, optional `cause`)                      |
+| Member               | Kind                         | Purpose                                                                                                    |
+| -------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `Sync.Engine`        | Service                      | Sync engine service (`"@streamsy/sync/Engine"`)                                                            |
+| `Sync.layer`         | Function                     | Build a `Sync.Engine` layer from a `Streamsy.group` of State services                                      |
+| `Sync.Options`       | Type                         | Options for `Sync.layer` and `Sync.layerMemory`                                                            |
+| `Sync.query`         | Function                     | Declare a reactive query backed by `View.local`                                                            |
+| `Sync.Query`         | Type                         | Opaque query declaration returned by `Sync.query`                                                          |
+| `Sync.Result`        | Type                         | Committed query result (`rows`, `pending`, `offsets`)                                                      |
+| `Sync.ArgCodecs`     | Type                         | Record of argument schemas that `Sync.query` and `Sync.mutation` take as `args`                            |
+| `Sync.Args`          | Type                         | Decoded argument record for an `ArgCodecs` record                                                          |
+| `Sync.ReaderView`    | Type                         | A view with no `routing`, which a query can read                                                           |
+| `Sync.Views`         | Type                         | Record of named `ReaderView`s for `Sync.query({ views })`                                                  |
+| `Sync.Rows`          | Type                         | Row arrays for a `Views` record, the `rows` of a multi-view result                                         |
+| `Sync.ViewSpec`      | Type                         | A view, a record of views, or a function of the argument expressions that returns one                      |
+| `Sync.EntryHandle`   | Type                         | Shared query handle (`key`, `results`, `current`, `release`)                                               |
+| `Sync.mutation`      | Function                     | Declare an optimistic mutation with `error`, `optimistic`, and `send`                                      |
+| `Sync.Mutation`      | Type                         | Mutation declaration passed to `engine.mutate`. Its `E` is the refusal type                                |
+| `Sync.Tx`            | Type                         | Optimistic transaction overlay (`tx.at(State, params)`)                                                    |
+| `Sync.TxParams`      | Type                         | The params argument of `tx.at`, optional for a singleton State stream                                      |
+| `Sync.Collections`   | Type                         | The `CollectionTx` record that `tx.at` returns for a State stream                                          |
+| `Sync.CollectionTx`  | Type                         | Per-collection reads and writes inside `optimistic`                                                        |
+| `Sync.Answer`        | Type                         | What `send` succeeds with: a confirmation, an array of confirmations, or `void`                            |
+| `Sync.Txid`          | Schema and type              | `txid` confirmation matching `headers.txid` on incoming State changes                                      |
+| `Sync.Confirmation`  | Schema and type              | Union of [`Frontier.Token`](/docs/reference/core/frontier#frontiertoken-and-frontiertoken) and `Sync.Txid` |
+| `Sync.Status`        | Type                         | Engine connectivity, per-replica offsets, pending writes, and `lastFailure`                                |
+| `Sync.StreamStatus`  | Type                         | One replica's `id`, `offset`, and `caughtUp` flag                                                          |
+| `Sync.PendingStatus` | Type                         | One pending mutation's `txid`, `mutation`, `state`, and `age`                                              |
+| `Sync.Commit`        | Type                         | Published engine commit (`seq`, `changed`, `pending`, `offsets`)                                           |
+| `Sync.Failure`       | Class (`Schema.TaggedError`) | Terminal sync failure (`_tag: "SyncFailure"`, `reason`, optional `cause`)                                  |
 
 ### `Sync.Engine`
 
@@ -70,7 +76,7 @@ interface EngineService {
   readonly mutate: <A, E, R>(
     mutation: Sync.Mutation<A, E, R>,
     args: A,
-  ) => Effect.Effect<Sync.Settled, E | Sync.Failure, R>;
+  ) => Effect.Effect<void, E | Sync.Failure, R>;
   readonly status: Effect.Effect<Sync.Status>;
   readonly commits: Stream.Stream<Sync.Commit>;
   readonly settled: Effect.Effect<void>;
@@ -83,7 +89,7 @@ same<EngineService, Sync.Engine["Service"]>(true);
 
 - **`watch`** — streams `Sync.Result` once all input streams catch up, and releases its entry handle when the stream scope closes.
 - **`entry`** — acquires a ref-counted `Sync.EntryHandle` sharing one local circuit per matching `(query, args)`.
-- **`mutate`** — applies `optimistic`, runs `send` on an engine-owned fiber, and completes once every optimistic segment reconciles or reverts.
+- **`mutate`** — applies `optimistic`, runs `send` on an engine-owned fiber, and completes once every optimistic segment reconciles or reverts. It fails with the mutation's refusal type `E` or with `Sync.Failure`. Other `send` errors never reach it as themselves: the engine retries them and then fails with a `Sync.Failure`.
 - **`status`** — reads the current `Sync.Status`.
 - **`commits`** — emits a `Sync.Commit` when results, connectivity, pending transactions or their states, offsets, or `lastFailure` change. A transition that changes none of them emits nothing.
 - **`settled`** — waits for running and queued transitions. On `Sync.layerMemory` it also waits for active streams to catch up to the memory host's tails, and for each open entry whose streams have caught up to have its first result or its failure.
@@ -120,6 +126,7 @@ same<typeof layer, typeof Sync.layer>(true);
 
 ```ts
 // ---cut-start---
+import type { InputOffset } from "@streamsy/core";
 import type { Sync } from "@streamsy/sync";
 import type { Effect, Option, Stream } from "effect";
 import { same } from "./reference-check.ts";
@@ -127,7 +134,7 @@ import { same } from "./reference-check.ts";
 interface Result<A> {
   readonly rows: A;
   readonly pending: boolean;
-  readonly offsets: Readonly<Record<string, string>>;
+  readonly offsets: Readonly<Record<string, InputOffset>>;
 }
 
 interface EntryHandle<A> {
@@ -141,6 +148,8 @@ same<Result<string>, Sync.Result<string>>(true);
 same<EntryHandle<string>, Sync.EntryHandle<string>>(true);
 ```
 
+`Result.offsets` is keyed by stream id and has the offset type of `Commit.offsets` and `StreamStatus.offset`.
+
 `Sync.query({ name, args, view })` declares a single-relation query whose `Result.rows` is an array of output rows; `Sync.query({ name, args, views })` declares a record of named relations whose `Result.rows` is a matching record of row arrays. `view` and `views` also accept a function `(params) => ...` receiving View parameter expressions for `args`. See [Queries](/docs/sync/engine#queries).
 
 ### `Sync.mutation`, `Sync.Tx`, and `Sync.CollectionTx`
@@ -148,8 +157,22 @@ same<EntryHandle<string>, Sync.EntryHandle<string>>(true);
 ```ts
 // ---cut-start---
 import type { Sync } from "@streamsy/sync";
+import type { Effect, Schema } from "effect";
 import { same } from "./reference-check.ts";
 // ---cut-end---
+interface Mutation<A, E = never, R = never> {
+  readonly name: string;
+  readonly args?: Sync.ArgCodecs;
+  readonly error: Schema.Schema<E>;
+  readonly optimistic: (tx: Sync.Tx, args: A) => void;
+  readonly send: (
+    args: A,
+    context: { readonly txid: string },
+  ) => Effect.Effect<Sync.Answer, unknown, R>;
+}
+
+type Answer = Sync.Confirmation | ReadonlyArray<Sync.Confirmation> | void;
+
 interface CollectionTx<Row> {
   readonly get: (key: string) => Row | undefined;
   readonly getMany: (keys: Iterable<string>) => Map<string, Row>;
@@ -159,29 +182,35 @@ interface CollectionTx<Row> {
   readonly delete: (key: string) => void;
 }
 // ---cut-after---
+same<Mutation<{ id: string }, string, number>, Sync.Mutation<{ id: string }, string, number>>(true);
+same<Answer, Sync.Answer>(true);
 same<CollectionTx<{ id: string }>, Sync.CollectionTx<{ id: string }>>(true);
 ```
 
 Keys are strings. `upsert` takes the key from the row's key field, which must be a non-empty string or a finite number; `NaN`, `Infinity` and `""` throw `TypeError`. `update` on a missing row writes nothing. A patch field set to `undefined` removes that field, and a patch that changes the key field to another value throws `TypeError`.
 
-`Sync.mutation({ name, args?, error, optimistic, send })` returns a `Sync.Mutation`. `error` is the schema of server refusals (`Schema.Never` for none). `optimistic(tx, args)` is synchronous and pure, accessing collections via `tx.at(State, params)`. `send(args, { txid })` returns an Effect yielding a `Sync.Confirmation`, an array of confirmations, or `void`. See [Mutations](/docs/sync/engine#mutations).
+`Sync.mutation({ name, args?, error, optimistic, send })` returns a `Sync.Mutation<Args, E, R>`. `error` is the schema of server refusals (`Schema.Never` for none), and `E` is its type. `optimistic(tx, args)` is synchronous and pure, accessing collections via `tx.at(State, params)`. `send(args, { txid })` returns an Effect yielding a `Sync.Answer`: a `Sync.Confirmation`, an array of confirmations, or `void`. `send` may fail with any error. A failure that `error` accepts is a refusal and reaches `mutate` as itself. The engine retries every other failure and then fails `mutate` with a `Sync.Failure`. See [Mutations](/docs/sync/engine#mutations).
 
-### `Sync.Token`, `Sync.token`, `Sync.Txid`, and `Sync.Confirmation`
+### `Sync.Txid` and `Sync.Confirmation`
 
 ```ts
 // ---cut-start---
-import { Frontier } from "@streamsy/core";
-import { Sync } from "@streamsy/sync";
+import type { Frontier } from "@streamsy/core";
+import type { Sync } from "@streamsy/sync";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-type Confirmation = Sync.Token | { readonly _tag: "Txid"; readonly txid: string };
+interface Txid {
+  readonly _tag: "Txid";
+  readonly txid: string;
+}
+
+type Confirmation = Frontier.Token | Sync.Txid;
 // ---cut-after---
-same<typeof Sync.Token, typeof Frontier.Token>(true);
-same<typeof Sync.token, typeof Frontier.token>(true);
+same<Txid, Sync.Txid>(true);
 same<Confirmation, Sync.Confirmation>(true);
 ```
 
-`Sync.Token` and `Sync.token` re-export `Frontier.Token` and `Frontier.token` from `@streamsy/core`. `Sync.Txid` is `Schema.TaggedStruct("Txid", { txid: Schema.String })`. See [Confirm a write](/docs/sync/engine#confirm-a-write).
+`Sync.Txid` is `Schema.TaggedStruct("Txid", { txid: Schema.String })` and its type. `Sync.Confirmation` is the schema `Schema.Union([Frontier.Token, Sync.Txid])` and its type. Build a token with [`Frontier.token`](/docs/reference/core/frontier#frontiertoken-and-frontiertoken) from `@streamsy/core`. See [Confirm a write](/docs/sync/engine#confirm-a-write).
 
 ### `Sync.Status`, `Sync.Commit`, and `Sync.Failure`
 
@@ -257,7 +286,6 @@ same<typeof layerMemory, typeof Sync.layerMemory>(true);
 | `Live.Mutation`     | Service factory       | Declare an Effect UI `Command.Service` with optimistic overlay and reconciliation  |
 | `Live.Status`       | `Query.StreamService` | Zero-argument stream query (`"@streamsy/sync/effect-ui/Status"`) for `Sync.Status` |
 | `Live.layer`        | Function              | Provide `Sync.Engine`, `Live.Status`, and all registered `Live.Query` services     |
-| `Live.Result`       | Type                  | `Sync.Result<ReadonlyArray<Row>>` shorthand for single-view query results          |
 | `Live.Options`      | Type                  | `Sync.Options<G>` plus `{ readonly queries: Q }`                                   |
 | `Live.Registration` | Type                  | Shape satisfied by every `Live.Query` class passed to `Live.layer`                 |
 | `Live.Provided`     | Type                  | Union of query service types registered in `queries`                               |

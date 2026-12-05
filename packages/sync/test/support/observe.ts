@@ -1,4 +1,4 @@
-import { Offset } from "@streamsy/core";
+import { Offset, type Frontier } from "@streamsy/core";
 import { Array, Effect, Option, Predicate, Stream, SubscriptionRef } from "effect";
 import {
   // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- This fixture instruments the same engine as the public layer.
@@ -9,7 +9,6 @@ import {
   type TransitionStat,
 } from "../../src/engine.ts";
 import type { Query } from "../../src/query.ts";
-import type { Token } from "../../src/confirm.ts";
 import type { Streamsy } from "@streamsy/core";
 import { Workspaces } from "./schema.ts";
 
@@ -69,7 +68,7 @@ export const observeEngine = Effect.fn("SyncTest.observeEngine")(function* <
     return frontier;
   };
 
-  const reached = (params: { readonly workspaceId: string }, token: Token) => {
+  const reached = (params: { readonly workspaceId: string }, token: Frontier.Token) => {
     const offset = replica(params).frontierOffset(token.stream);
 
     return offset !== undefined && Offset.compare(offset, token.offset) >= 0;

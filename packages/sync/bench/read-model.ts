@@ -4,9 +4,8 @@
 //
 // One model per process, so each run starts from a fresh in-memory SQLite host. All three
 // models run on that host. Test 11 itself (test/engine.test.ts) runs the table read model.
-import { DurableState, Offset } from "@streamsy/core";
+import { DurableState, Offset, type Frontier } from "@streamsy/core";
 import { Array, Effect, Exit, Option, Order, Record, Schema, Scope, Stream } from "effect";
-import type { Token } from "../src/confirm.ts";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- The bench drives the same test source as test 11.
 import { makeEngineSource } from "../test/support/engine-source.ts";
 import { issue, issueEntry, project } from "../test/support/fixtures.ts";
@@ -41,7 +40,7 @@ const med = (xs: ReadonlyArray<number>) =>
 const upsertIssue = (i: Issue, txid: string) =>
   DurableState.upsert("issue", i, { headers: { txid } });
 
-const reachedIn = (frontier: ReadonlyMap<string, string>, token: Token) => {
+const reachedIn = (frontier: ReadonlyMap<string, string>, token: Frontier.Token) => {
   const at = frontier.get(token.stream);
 
   return at !== undefined && Offset.compare(at, token.offset) >= 0;
@@ -175,8 +174,8 @@ const bench = (server: Effect.Success<ReturnType<typeof startReadModelServer>>) 
     /** Time a server write through to the client, keeping the timeline marks. */
     const traced = <A, E>(
       kind: string,
-      write: Effect.Effect<{ readonly token: Token }>,
-      then: (token: Token) => Effect.Effect<A, E>,
+      write: Effect.Effect<{ readonly token: Frontier.Token }>,
+      then: (token: Frontier.Token) => Effect.Effect<A, E>,
     ) =>
       Effect.gen(function* () {
         const start = performance.now();
@@ -194,7 +193,7 @@ const bench = (server: Effect.Success<ReturnType<typeof startReadModelServer>>) 
         });
       });
 
-    const until = (token: Token) => source.until((c) => reachedIn(c.frontier, token));
+    const until = (token: Frontier.Token) => source.until((c) => reachedIn(c.frontier, token));
 
     for (let k = 0; k < samples; k++) {
       const row = issue(`n${k}`, "p1");

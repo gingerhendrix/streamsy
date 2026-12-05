@@ -34,26 +34,35 @@ export interface Tx {
 
 export type Answer = Confirmation | ReadonlyArray<Confirmation> | void;
 
-export interface Mutation<A, E, R = never> {
+/** `E` is the refusal type, the only `send` error that `mutate` passes through. */
+export interface Mutation<A, E = never, R = never> {
   readonly name: string;
   readonly args?: ArgCodecs;
   /**
    * The schema of a refusal. A failure that it accepts reverts the rows at once. The engine
    * retries every other failure with the same txid. Use `Schema.Never` when nothing is a refusal.
    */
-  readonly error: Schema.Top;
+  readonly error: Schema.Schema<E>;
   readonly optimistic: (tx: Tx, args: A) => void;
-  readonly send: (args: A, context: { readonly txid: string }) => Effect.Effect<Answer, E, R>;
+  /** May fail with anything. Only a failure that `error` accepts reaches `mutate` as itself. */
+  readonly send: (args: A, context: { readonly txid: string }) => Effect.Effect<Answer, unknown, R>;
 }
 
 export function mutation<
   // oxlint-disable-next-line typescript/no-generated-empty-object-type -- A mutation can omit the argument codecs.
   const C extends ArgCodecs = Record<never, never>,
-  E = never,
+  E extends Schema.Top = typeof Schema.Never,
   R = never,
->(definition: Mutation<Args<NoInfer<C>>, E, R> & { readonly args?: C }): Mutation<Args<C>, E, R> {
+>(definition: {
+  readonly name: string;
+  readonly args?: C;
+  /** The schema of a refusal. `Schema.Never` when the server never refuses. */
+  readonly error: E;
+  readonly optimistic: (tx: Tx, args: Args<NoInfer<C>>) => void;
+  readonly send: (
+    args: Args<NoInfer<C>>,
+    context: { readonly txid: string },
+  ) => Effect.Effect<Answer, unknown, R>;
+}): Mutation<Args<C>, E["Type"], R> {
   return definition;
 }
-
-/** A mutation has left the overlay and its commit has been published. */
-export type Settled = void;

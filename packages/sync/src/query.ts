@@ -1,3 +1,4 @@
+import type { InputOffset } from "@streamsy/core";
 import { View, type Input, type LocalParameterExpressions } from "@streamsy/views";
 import { Effect, Predicate, Record, type Schema } from "effect";
 import type { LocalCircuit, LocalHost, ViewClosed, ViewDataFault } from "@streamsy/views";
@@ -19,8 +20,10 @@ export type Args<C extends ArgCodecs> = { readonly [K in keyof C]: C[K]["Type"] 
 
 export interface Result<A> {
   readonly rows: A;
+  /** True when a pending mutation writes to a collection that the query reads. */
   readonly pending: boolean;
-  readonly offsets: Readonly<Record<string, string>>;
+  /** Keyed by stream id. The same type as `Commit.offsets` and `StreamStatus.offset`. */
+  readonly offsets: Readonly<Record<string, InputOffset>>;
 }
 
 export interface QueryCircuit<A> extends Pick<LocalCircuit<Views>, "apply" | "close" | "seeded"> {

@@ -5,8 +5,7 @@ import { BunServices } from "@effect/platform-bun";
 import { Component } from "effect/ui";
 import { HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
-import { Offset } from "@streamsy/core";
-import { Sync } from "@streamsy/sync";
+import { Offset, Frontier } from "@streamsy/core";
 import { Written as ContractWritten } from "@streamsy/issue-tracker-demo-contract/api-schema";
 import {
   decodeStateEvents,
@@ -46,7 +45,7 @@ import {
 import { nth, platformTest, props, stamp, status, withClasses } from "./support.ts";
 
 // The base server always returns the token that the shared contract leaves optional.
-const Written = Schema.Struct({ ...ContractWritten.fields, token: Sync.Token });
+const Written = Schema.Struct({ ...ContractWritten.fields, token: Frontier.Token });
 
 type Written = typeof Written.Type;
 

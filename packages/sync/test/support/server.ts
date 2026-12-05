@@ -1,7 +1,7 @@
 import { Array, Context, Effect, Layer, Predicate, Schema, type Scope, Stream } from "effect";
 import { HttpServer } from "effect/http";
 import { Http } from "@streamsy/http";
-import { DurableState, Streamsy } from "@streamsy/core";
+import { DurableState, Streamsy, Frontier } from "@streamsy/core";
 import { CheckpointStore, Projection } from "@streamsy/projection";
 import { listener } from "@streamsy/http/bun";
 import { BunStorage } from "@streamsy/storage/bun";
@@ -20,10 +20,8 @@ export class IssueRejected extends Schema.TaggedError<
   reason: Schema.String,
 }) {}
 
-import { Sync } from "../../src/index.ts";
-
 export interface Written {
-  readonly token: Sync.Token;
+  readonly token: Frontier.Token;
 }
 
 type Entry = DurableState.Entry<typeof Workspaces.collections>;
@@ -83,7 +81,7 @@ export const startServer = Effect.fn("Spike.startServer")(function* (scope: Scop
       .append([event])
       .pipe(
         Effect.map((appended): Written => ({
-          token: Sync.token(Events.address({ workspaceId }), appended),
+          token: Frontier.token(Events.address({ workspaceId }), appended),
         })),
         Effect.orDie,
       );
@@ -103,7 +101,7 @@ export const startServer = Effect.fn("Spike.startServer")(function* (scope: Scop
       .at({ workspaceId })
       .head()
       .pipe(
-        Effect.map((h): Sync.Token => ({
+        Effect.map((h): Frontier.Token => ({
           stream: Events.address({ workspaceId }).id,
           offset: h.offset,
         })),

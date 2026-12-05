@@ -1,8 +1,7 @@
 import { Query } from "effect/ui";
 import { Offset } from "@streamsy/core";
 import { Effect, Schema, Stream } from "effect";
-import { Engine } from "../engine.ts";
-import { Failure } from "../failure.ts";
+import { Engine, Failure } from "../sync.ts";
 import { cacheFailure } from "./failure.ts";
 
 const StatusValue = Schema.Struct({

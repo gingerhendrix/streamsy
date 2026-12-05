@@ -1,4 +1,4 @@
-import { DurableState, Offset } from "@streamsy/core";
+import { DurableState, Offset, type Frontier } from "@streamsy/core";
 import { Array, Deferred, Effect, Option, Order, Record, Scope, Schema, Stream } from "effect";
 import { Sync } from "../src/index.ts";
 import type { TransitionStat } from "../src/engine.ts";
@@ -151,7 +151,7 @@ const measure = Effect.fn("SyncBench.measure")(function* (
   if (Array.some(boards, (board) => board.rows().board.length !== rows / projectCount))
     return yield* Effect.die(new Error("Unexpected seed size"));
 
-  const reached = (token: Sync.Token) =>
+  const reached = (token: Frontier.Token) =>
     engine.until(() => engine.reached(params, token)).pipe(Effect.andThen(engine.settled));
 
   const waitForOffset = (offset: string) =>
@@ -162,7 +162,7 @@ const measure = Effect.fn("SyncBench.measure")(function* (
   const readDuringReplay = (mode: "list" | "key") =>
     Effect.gen(function* () {
       const from = engine.stats.transitions.length;
-      const response = yield* Deferred.make<Sync.Token, IssueRejected>();
+      const response = yield* Deferred.make<Frontier.Token, IssueRejected>();
 
       const mutation = Sync.mutation({
         name: mode,
@@ -221,7 +221,7 @@ const measure = Effect.fn("SyncBench.measure")(function* (
   for (let index = 0; index < samples; index++) {
     const row = issue(`n${index}`, "p0");
     const txid = `apply-${index}`;
-    const control = yield* Deferred.make<Sync.Token, IssueRejected>();
+    const control = yield* Deferred.make<Frontier.Token, IssueRejected>();
 
     const apply = yield* timed(
       Effect.gen(function* () {
@@ -285,7 +285,7 @@ const measure = Effect.fn("SyncBench.measure")(function* (
       observations.push(other.wall);
     }
 
-    const refusal = yield* Deferred.make<Sync.Token, IssueRejected>();
+    const refusal = yield* Deferred.make<Frontier.Token, IssueRejected>();
 
     const pending = yield* engine.start(Recorded, {
       workspaceId,

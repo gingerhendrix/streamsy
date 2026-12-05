@@ -23,7 +23,6 @@ import { decorateOwner, ownerParts } from "@streamsy/core/internal";
 import { CheckpointStore, Projection } from "@streamsy/projection";
 import { BunStorage } from "@streamsy/storage/bun";
 import { View } from "@streamsy/views";
-import { Sync } from "../../src/index.ts";
 import { checkpointProjection } from "./checkpoint-projection.ts";
 import { migrateReadModel, projectionStats, workspaceProjection } from "./projection.ts";
 import {
@@ -339,7 +338,7 @@ export const startReadModelServer = Effect.fn("SyncBench.startServer")(function*
       .append([event])
       .pipe(
         Effect.map((appended) => ({
-          token: Sync.token(Events.address({ workspaceId }), appended),
+          token: Frontier.token(Events.address({ workspaceId }), appended),
         })),
         Effect.orDie,
       );

@@ -1,5 +1,5 @@
 // Adapt recorded source scenarios to replay, preserving their commit and table assertions.
-import { Streamsy } from "@streamsy/core";
+import { Streamsy, type Frontier } from "@streamsy/core";
 import { Array, Deferred, Effect, Exit, Schema } from "effect";
 import { Sync } from "../../src/index.ts";
 import type { CommitDiagnostics as Commit, Instrumentation } from "../../src/engine.ts";
@@ -97,7 +97,7 @@ export const makeEngineSource = Effect.fn("SyncTest.makeEngineSource")(function*
   const controls = new Map<
     string,
     {
-      readonly control: Deferred.Deferred<Sync.Token, IssueRejected>;
+      readonly control: Deferred.Deferred<Frontier.Token, IssueRejected>;
       readonly settled: Effect.Effect<void, IssueRejected | Sync.Failure>;
     }
   >();
@@ -120,11 +120,11 @@ export const makeEngineSource = Effect.fn("SyncTest.makeEngineSource")(function*
     until,
     apply: (txid: string, changes: ReadonlyArray<Change>) =>
       Effect.gen(function* () {
-        const control = yield* Deferred.make<Sync.Token, IssueRejected>();
+        const control = yield* Deferred.make<Frontier.Token, IssueRejected>();
         const started = yield* engine.start(Recorded, { workspaceId, changes, control }, txid);
         controls.set(txid, { control, settled: started.settled });
       }),
-    accepted: (txid: string, token: Sync.Token) =>
+    accepted: (txid: string, token: Frontier.Token) =>
       Effect.gen(function* () {
         const c = controls.get(txid)!;
         yield* Deferred.succeed(c.control, token);
