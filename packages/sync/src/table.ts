@@ -90,7 +90,7 @@ export class Table {
           cleared = true;
         } else if (control === "snapshot-start") {
           this.#snapshot = new Set();
-        } else if (this.#snapshot !== undefined) {
+        } else if (control === "snapshot-end" && this.#snapshot !== undefined) {
           for (const [type, table] of this.#rows)
             for (const key of table.keys())
               if (!this.#snapshot.has(collectionKey(type, key))) table.delete(key);
@@ -99,6 +99,7 @@ export class Table {
           cleared = true;
         }
 
+        // A `snapshot-end` without a `snapshot-start`, or an unknown control, changes no rows.
         continue;
       }
 

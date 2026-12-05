@@ -1,5 +1,5 @@
 import type { Input } from "@streamsy/views";
-import { Predicate, Record, type Effect } from "effect";
+import { Equal, Predicate, Record, type Effect } from "effect";
 import type { Confirmation } from "./confirm.ts";
 import type { Failure } from "./failure.ts";
 import type { CollectionTx, Tx } from "./mutation.ts";
@@ -27,6 +27,10 @@ export interface Pending {
   /** The value that `optimistic` threw in the last replay. */
   thrown: { readonly cause: unknown } | undefined;
 }
+
+/** A State key: a non-empty string, or a finite number that the engine stores as a string. */
+const isKey = (key: Row[string] | undefined): key is string | number =>
+  (Predicate.isString(key) && key !== "") || (Predicate.isNumber(key) && Number.isFinite(key));
 
 type LocateReplica = (state: Input, params: Readonly<Record<string, unknown>>) => Replica;
 
@@ -102,12 +106,19 @@ export function replay(tx: Pending, layers: ReadonlyArray<Pending>, locate: Loca
     upsert: (row) => {
       const key = row[field];
 
-      if ((!Predicate.isString(key) && !Predicate.isNumber(key)) || key === "")
-        throw new TypeError(`Invalid state key for collection "${type}"`);
+      if (!isKey(key)) throw new TypeError(`Invalid state key for collection "${type}"`);
 
       write(replica, type, String(key), row);
     },
     update: (key, patch) => {
+      // A patch may repeat the row's key, but it cannot move the row to another key.
+      if (Record.has(patch, field)) {
+        const value = patch[field];
+
+        if (!isKey(value) || String(value) !== key)
+          throw new TypeError(`An update cannot change the key field "${field}" of "${type}"`);
+      }
+
       reads.add(replica.id);
       const row = below(replica, type, key);
 
@@ -115,6 +126,7 @@ export function replay(tx: Pending, layers: ReadonlyArray<Pending>, locate: Loca
       else {
         const next = { ...row };
 
+        // `undefined` has no JSON form, so a patch field set to `undefined` removes the field.
         for (const [name, value] of Record.toEntries(patch)) {
           if (value === undefined) delete next[name];
           else next[name] = value;
@@ -157,9 +169,8 @@ export function replay(tx: Pending, layers: ReadonlyArray<Pending>, locate: Loca
   tx.thrown = thrown;
 }
 
-const same = (a: Row | undefined, b: Row | undefined) =>
-  // oxlint-disable-next-line effecttsgo/prefer-schema-over-json -- Compare the ordered JSON representation of State rows as in the replay prototype.
-  a === b || (a !== undefined && b !== undefined && JSON.stringify(a) === JSON.stringify(b));
+// Rows are JSON values, so a structural comparison ignores key order.
+const same = (a: Row | undefined, b: Row | undefined) => a === b || Equal.equals(a, b);
 
 /** Rebuild the overlay and emit only rows whose visible value changed. */
 export function difference(
