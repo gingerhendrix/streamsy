@@ -1,9 +1,11 @@
+/* oxlint-disable effecttsgo/strict-effect-provide -- Each test owns a complete in-memory host. */
 import { DurableState, MemoryStorage, Offset, Streamsy } from "@streamsy/core";
 import { View } from "@streamsy/views";
 import { Deferred, Effect, Fiber, Layer, Option, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { expect, test } from "vitest";
 import { type Instrumentation, makeEngine, type TransitionStat } from "../src/engine.ts";
+import type { Replica } from "../src/replica.ts";
 import { Table } from "../src/table.ts";
 import { Sync } from "../src/testing.ts";
 
@@ -16,6 +18,7 @@ class Items extends Streamsy.state<Items>()("SyncFixes/Items", "items/:workspace
 
 class Counters extends Streamsy.state<Counters>()("SyncFixes/Counters", "counters/:workspace", {
   params: { workspace: Schema.String },
+  // oxlint-disable-next-line effecttsgo/schema-number -- The test writes non-finite keys on purpose.
   collections: { counter: { schema: Schema.Struct({ n: Schema.Number }), key: "n" } },
 }) {}
 
@@ -118,12 +121,13 @@ test("a query whose circuit failed is never reused: a new entry gets a new key a
     { linger: 100 },
   ));
 
-test("engine.settled on layerMemory waits for the entry's first result", async () => {
-  let none = 0;
+test("engine.settled on layerMemory waits for the entry's first result", () =>
+  Effect.gen(function* () {
+    let none = 0;
 
-  for (let i = 0; i < 20; i++)
-    await withMemory(
-      Effect.gen(function* () {
+    // The review's probe saw no result after settled in 20 of 20 runs.
+    for (let i = 0; i < 20; i++)
+      yield* Effect.gen(function* () {
         const engine = yield* Sync.Engine;
         yield* (yield* Items).at(params).create();
         yield* put(1);
@@ -133,11 +137,10 @@ test("engine.settled on layerMemory waits for the entry's first result", async (
         if (Option.isNone(yield* entry.current)) none++;
 
         yield* entry.release;
-      }),
-    );
+      }).pipe(Effect.provide(Layer.merge(Sync.layerMemory({ streams }), TestClock.layer())));
 
-  expect(none).toBe(0);
-});
+    expect(none).toBe(0);
+  }).pipe(Effect.runPromise));
 
 test("a replica stops one linger after its last entry is released", () =>
   withMemory(
@@ -158,6 +161,8 @@ test("a replica stops one linger after its last entry is released", () =>
     { linger: 100 },
   ));
 
+const seenOf = (replica: Replica | undefined) => [...(replica?.seen.keys() ?? [])];
+
 test("seen holds a txid only while a pending transaction can still match it", () =>
   withEngine(({ service: engine, start, inspect }) =>
     Effect.gen(function* () {
@@ -174,30 +179,29 @@ test("seen holds a txid only while a pending transaction can still match it", ()
       });
 
       const started = yield* start(write, {});
-      const seen = () => [...(inspect(id)?.seen.keys() ?? [])];
 
       // No answer yet, so any txid might be the one the answer names.
       yield* put(1, "before-answer", "other");
       yield* engine.settled;
-      expect(seen()).toEqual(["before-answer"]);
+      expect(seenOf(inspect(id))).toEqual(["before-answer"]);
 
       // The answer names "mine", so the engine forgets the other txid.
       yield* Deferred.succeed(gate, undefined);
       yield* Effect.yieldNow;
       yield* engine.settled;
       expect((yield* engine.status).pending).toMatchObject([{ state: "sent" }]);
-      expect(seen()).toEqual([]);
+      expect(seenOf(inspect(id))).toEqual([]);
 
       // Every pending transaction has its answer, so an unrelated txid is not recorded.
       yield* put(1, "unrelated", "other");
       yield* engine.settled;
-      expect(seen()).toEqual([]);
+      expect(seenOf(inspect(id))).toEqual([]);
 
       yield* put(2, "mine");
       yield* started.settled;
       yield* engine.settled;
       expect((yield* engine.status).pending).toEqual([]);
-      expect(seen()).toEqual([]);
+      expect(seenOf(inspect(id))).toEqual([]);
       yield* entry.release;
     }),
   ));
@@ -215,9 +219,11 @@ test("Table.apply: a snapshot-end without a snapshot-start and an unknown contro
 
   table.apply([upsertEvent(row)], Offset.make("1"));
 
-  // SAFETY: A newer server may send a control this package does not know.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Build a control name outside ControlName.
-  const unknown = { headers: { control: "compact" } } as unknown as DurableState.Control;
+  const unknown: DurableState.Control = {
+    // SAFETY: A newer server may send a control this package does not know.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Build a control name outside ControlName.
+    headers: { control: "compact" as DurableState.Control["headers"]["control"] },
+  };
 
   expect(table.apply([DurableState.snapshotEnd()], Offset.make("2"))).toEqual({
     changes: [],
