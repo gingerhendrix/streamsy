@@ -167,12 +167,12 @@ Snapshots are not shared across forks. The child's `DoomReplay` object replays t
 
 ```ts title="apps/host-cloudflare/topology.ts"
 export const placement = Placement.byRoute([
-  rule({ stream: Sessions, owner: gameObjectOf }),
-  rule({ stream: Batches, owner: gameObjectOf }),
-  rule({ stream: ReplayWake, owner: replayObjectOf }),
-  rule({ stream: Game, owner: replayObjectOf }),
-  rule({ stream: Leaderboard, owner: lobbyObject }),
-  rule({ stream: Entries, owner: lobbyObject }),
+  Placement.rule({ stream: Sessions, owner: gameObjectOf }),
+  Placement.rule({ stream: Batches, owner: gameObjectOf }),
+  Placement.rule({ stream: ReplayWake, owner: replayObjectOf }),
+  Placement.rule({ stream: Game, owner: replayObjectOf }),
+  Placement.rule({ stream: Leaderboard, owner: lobbyObject }),
+  Placement.rule({ stream: Entries, owner: lobbyObject }),
 ]);
 ```
 

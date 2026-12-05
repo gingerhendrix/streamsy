@@ -39,8 +39,12 @@ test("the portable entry loads in Bun and exports every root value except Stream
     "Wakeup",
     "Wakeups",
     "router",
-    "rule",
   ]);
+});
+
+test("rule is Placement.rule, not a bare export", async () => {
+  const portable = await import("@streamsy/cloudflare/portable");
+  expect(Record.keys(portable.Placement)).toContain("rule");
 });
 
 test("the root re-exports every portable value", async () => {

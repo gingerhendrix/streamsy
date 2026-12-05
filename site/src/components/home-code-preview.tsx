@@ -299,7 +299,7 @@ export const watchGoldOrders = (shopId: string) =>
 import { Layer } from "effect";
 import { Streamsy } from "@streamsy/core";
 import { CheckpointStore, ProjectionWakeup } from "@streamsy/projection";
-import { Placement, StreamsyObject, router, rule } from "@streamsy/cloudflare";
+import { Placement, router, StreamsyObject } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import { View } from "@streamsy/views";
 import { ordersProjection } from "./projection.ts";
@@ -328,10 +328,10 @@ export default router<Env>({
   prefix: "/streams",
   namespace: (env) => env.SHOP,
   placement: Placement.byRoute([
-    rule({ stream: OrderEvents, owner: ({ shopId }) => shopId }),
-    rule({ stream: Orders, owner: ({ shopId }) => shopId }),
-    rule({ stream: Customers, owner: ({ shopId }) => shopId }),
-    rule({ stream: ShopViews, owner: ({ shopId }) => shopId }),
+    Placement.rule({ stream: OrderEvents, owner: ({ shopId }) => shopId }),
+    Placement.rule({ stream: Orders, owner: ({ shopId }) => shopId }),
+    Placement.rule({ stream: Customers, owner: ({ shopId }) => shopId }),
+    Placement.rule({ stream: ShopViews, owner: ({ shopId }) => shopId }),
   ]),
 });`,
   },

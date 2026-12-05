@@ -10,7 +10,7 @@ import { HttpRouter, HttpServerResponse } from "effect/http";
 import { Http } from "@streamsy/http";
 import { Streamsy } from "@streamsy/core";
 import { CheckpointStore, ProjectionWakeup } from "@streamsy/projection";
-import { ObjectLink, Placement, rule, StreamsyObject } from "@streamsy/cloudflare";
+import { ObjectLink, Placement, StreamsyObject } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import { Files, filesFrontier, UserFrontier } from "./frontier-streams.ts";
 
@@ -48,7 +48,9 @@ const folderAlarm = (state: DurableObjectState) =>
 const frontierLink = ObjectLink.make({
   group: Streamsy.group(UserFrontier),
   prefix: "/__wake",
-  placement: Placement.byRoute([rule({ stream: UserFrontier, owner: ({ user }) => user })]),
+  placement: Placement.byRoute([
+    Placement.rule({ stream: UserFrontier, owner: ({ user }) => user }),
+  ]),
   // The user object creates each frontier stream; folder objects only append.
   access: "append",
 });

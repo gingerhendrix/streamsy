@@ -11,7 +11,7 @@ import {
   objectTransportError,
   type ObjectFetch,
 } from "../src/object-streams.ts";
-import { Placement, rule } from "../src/placement.ts";
+import { Placement } from "../src/placement.ts";
 
 class Notes extends Streamsy.json<Notes>()("ObjectLinks/Notes", "notes/:user", {
   params: { user: Schema.String },
@@ -30,8 +30,8 @@ class Other extends Streamsy.json<Other>()("ObjectLinks/Other", "other/:user", {
 const notes = Streamsy.group(Notes);
 
 const placement = Placement.byRoute([
-  rule({ stream: Notes, owner: ({ user }) => `user-${user}` }),
-  rule({ stream: Inbox, owner: ({ user }) => `user-${user}` }),
+  Placement.rule({ stream: Notes, owner: ({ user }) => `user-${user}` }),
+  Placement.rule({ stream: Inbox, owner: ({ user }) => `user-${user}` }),
 ]);
 
 const link = ObjectLink.make({

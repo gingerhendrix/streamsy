@@ -170,10 +170,10 @@ All four document streams map to the same owner name, and `DocumentObject` mount
 
 ```ts title="worker/placement.ts"
 export const placement = Placement.byRoute([
-  rule({ stream: Updates, owner: ({ document }) => document }),
-  rule({ stream: Snapshots, owner: ({ document }) => document }),
-  rule({ stream: Awareness, owner: ({ document }) => document }),
-  rule({ stream: AwarenessIndex, owner: ({ document }) => document }),
+  Placement.rule({ stream: Updates, owner: ({ document }) => document }),
+  Placement.rule({ stream: Snapshots, owner: ({ document }) => document }),
+  Placement.rule({ stream: Awareness, owner: ({ document }) => document }),
+  Placement.rule({ stream: AwarenessIndex, owner: ({ document }) => document }),
 ]);
 ```
 

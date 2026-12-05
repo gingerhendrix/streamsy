@@ -239,36 +239,6 @@ Authenticate the caller before you pass the request to the router. The router se
 
 A fork source and its child must live on the same object. Do not change the placement of an object that holds data.
 
-### `Cloudflare.rule`
-
-```ts
-// ---cut-start---
-import * as Cloudflare from "@streamsy/cloudflare";
-import type * as Workers from "@cloudflare/workers-types";
-import { Context, type Effect, type Layer, type Option, type Schedule, type Scope } from "effect";
-import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/http";
-import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
-import { same } from "./reference-check.ts";
-// ---cut-end---
-declare function rule<Params>(spec: OwnerRule<Params>): ErasedOwnerRule;
-
-// These rule shapes have no exported names. OwnerRule keeps the type of the
-// decoded params. ErasedOwnerRule hides it, so one byRoute table can hold rules
-// with different params.
-interface OwnerRule<Params> {
-  readonly stream: { parse(id: string): Option.Option<Params> };
-  owner(params: Params): string;
-}
-interface ErasedOwnerRule {
-  readonly stream: { parse(id: string): Option.Option<unknown> };
-  owner(params: never): string;
-}
-// ---cut-after---
-same<typeof rule, typeof Cloudflare.rule>(true);
-```
-
-`Cloudflare.rule` returns `spec` with `owner` typed to take the decoded params of `stream`. Pass the result to `Placement.byRoute`. `owner` has method syntax, so the compiler still infers the params of each `owner`, and one table can hold rules with different params.
-
 ### `Cloudflare.Placement`
 
 ```ts
@@ -285,12 +255,19 @@ interface Placement {
 }
 
 declare const Placement: {
+  readonly rule: <Params>(spec: OwnerRule<Params>) => ErasedOwnerRule;
   readonly byStream: () => Cloudflare.Placement;
   readonly byKey: (key: (streamPath: string) => string) => Cloudflare.Placement;
   readonly byRoute: (rules: ReadonlyArray<ErasedOwnerRule>) => Cloudflare.Placement;
 };
 
-// ErasedOwnerRule has no exported name. Build these values with rule.
+// These rule shapes have no exported names. OwnerRule keeps the type of the
+// decoded params. ErasedOwnerRule hides it, so one byRoute table can hold rules
+// with different params. Build these values with Placement.rule.
+interface OwnerRule<Params> {
+  readonly stream: { parse(id: string): Option.Option<Params> };
+  owner(params: Params): string;
+}
 interface ErasedOwnerRule {
   readonly stream: { parse(id: string): Option.Option<unknown> };
   owner(params: never): string;
@@ -309,6 +286,8 @@ same<typeof Placement, typeof Cloudflare.Placement>(true);
 | `byRoute(rules)` | The `owner` result of the first rule whose stream parses the path |
 
 When the stream of a rule cannot decode a segment, `byRoute` tries the next rule. When no rule matches, `byRoute` returns an empty string, and the router answers 400.
+
+`Placement.rule(spec)` builds one rule for `byRoute`. It returns `spec` with `owner` typed to take the decoded params of `stream`. `owner` has method syntax, so the compiler still infers the params of each `owner`, and one table can hold rules with different params.
 
 ### `Cloudflare.RouterOptions`
 

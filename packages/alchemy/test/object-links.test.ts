@@ -5,13 +5,7 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { MemoryStorage, Streamsy, Frontier } from "@streamsy/core";
 // The @streamsy/cloudflare root loads `cloudflare:workers`, which Bun cannot
 // load. The portable entry does not.
-import {
-  AlarmSlot,
-  ObjectLink,
-  Placement,
-  rule,
-  type ObjectFetch,
-} from "@streamsy/cloudflare/portable";
+import { AlarmSlot, type ObjectFetch, ObjectLink, Placement } from "@streamsy/cloudflare/portable";
 import { objectTransportError } from "@streamsy/cloudflare/host";
 import { objectHandlers } from "../src/cloudflare.ts";
 import { noCallbacks } from "./support/runtime.ts";
@@ -31,8 +25,8 @@ class Other extends Streamsy.json<Other>()("ObjectLinks/Other", "other/:user", {
 }) {}
 
 const placement = Placement.byRoute([
-  rule({ stream: Notes, owner: ({ user }) => `user-${user}` }),
-  rule({ stream: Inbox, owner: ({ user }) => `user-${user}` }),
+  Placement.rule({ stream: Notes, owner: ({ user }) => `user-${user}` }),
+  Placement.rule({ stream: Inbox, owner: ({ user }) => `user-${user}` }),
 ]);
 
 const link = ObjectLink.make({

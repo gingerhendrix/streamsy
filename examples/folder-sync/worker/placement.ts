@@ -1,10 +1,10 @@
-import { Placement, rule } from "@streamsy/cloudflare";
+import { Placement } from "@streamsy/cloudflare";
 import { Files } from "../server/streams.ts";
 import type { Env } from "./env.ts";
 
 /** Placement decodes the hex URL segment. Object names use the opaque folder id. */
 export const placement = Placement.byRoute([
-  rule({ stream: Files, owner: ({ folderId }) => folderId }),
+  Placement.rule({ stream: Files, owner: ({ folderId }) => folderId }),
 ]);
 
 export const folderOwner = (folderId: string) => placement.name(Files.address({ folderId }).id);

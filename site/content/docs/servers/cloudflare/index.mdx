@@ -65,11 +65,11 @@ Each stream lives on the single Durable Object that owns it. Forks and transacti
 
 The Worker router resolves every stream path to one Durable Object name. Keep placement stable so a stream always routes to the same object while its data exists.
 
-| Placement                                      | Object name                                                             |
-| ---------------------------------------------- | ----------------------------------------------------------------------- |
-| `Placement.byStream()`                         | One object per stream path (default)                                    |
-| `Placement.byKey(fn)`                          | The name returned by `fn(streamPath)`                                   |
-| `Placement.byRoute([rule({ stream, owner })])` | The name returned by the first matching stream's `owner(decodedParams)` |
+| Placement                                                | Object name                                                             |
+| -------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `Placement.byStream()`                                   | One object per stream path (default)                                    |
+| `Placement.byKey(fn)`                                    | The name returned by `fn(streamPath)`                                   |
+| `Placement.byRoute([Placement.rule({ stream, owner })])` | The name returned by the first matching stream's `owner(decodedParams)` |
 
 The router rejects requests with 400 when no path follows `prefix`, when a rule returns an empty name, or when no rule matches. It returns 500 if a placement function throws, and 404 when the first path segment starts with `__`.
 
@@ -80,16 +80,16 @@ The router rejects requests with 400 when no path follows `prefix`, when a rule 
 export * from "./shop-streams.ts";
 // @filename: index.ts
 // ---cut---
-import { Placement, rule } from "@streamsy/cloudflare";
+import { Placement } from "@streamsy/cloudflare";
 import { Drafts, OrderEvents } from "./streams.ts";
 
 const placement = Placement.byRoute([
-  rule({ stream: OrderEvents, owner: ({ orderId }) => `order:${orderId}` }),
-  rule({ stream: Drafts, owner: ({ draftId }) => `draft:${draftId}` }),
+  Placement.rule({ stream: OrderEvents, owner: ({ orderId }) => `order:${orderId}` }),
+  Placement.rule({ stream: Drafts, owner: ({ draftId }) => `draft:${draftId}` }),
 ]);
 ```
 
-`rule` types `owner` with the stream's decoded parameters, and falls through to the next rule when a path does not decode. When routing generation-addressed projection outputs with `Placement.byRoute`, omit the generation parameter from the object name so every generation of a binding stays on the same Durable Object as its checkpoint ([Generation-addressed outputs](/docs/projections/outputs#generation-addressed-outputs)).
+`Placement.rule` types `owner` with the stream's decoded parameters, and falls through to the next rule when a path does not decode. When routing generation-addressed projection outputs with `Placement.byRoute`, omit the generation parameter from the object name so every generation of a binding stays on the same Durable Object as its checkpoint ([Generation-addressed outputs](/docs/projections/outputs#generation-addressed-outputs)).
 
 ## Forward requests
 
@@ -189,7 +189,7 @@ export class Streams extends Cloudflare.DurableObject<Streams>()(
 
 By default the object runs in shared mode. Streamsy books its alarm through one Alchemy callback named `streamsy/wakeups`, so your object can register its own callbacks with `Alchemy.makeCallback` beside it. To let Streamsy own the native alarm instead, pass `alarm: AlarmSlot.native(state.raw.storage)`. In that exclusive mode the object must not call `Alchemy.makeCallback` or `scheduleEvent`.
 
-Alchemy imports your Worker module in Node when it plans or deploys a stack, and the `@streamsy/cloudflare` root loads `cloudflare:workers`, which Node cannot load. In an Alchemy stack, import `Placement`, `rule`, `Wakeup`, `Wakeups`, `AlarmSlot`, `ObjectStreams`, `ObjectLink` and their types from `@streamsy/cloudflare/portable`. It exports everything in the root except `StreamsyObject`.
+Alchemy imports your Worker module in Node when it plans or deploys a stack, and the `@streamsy/cloudflare` root loads `cloudflare:workers`, which Node cannot load. In an Alchemy stack, import `Placement`, `Wakeup`, `Wakeups`, `AlarmSlot`, `ObjectStreams`, `ObjectLink` and their types from `@streamsy/cloudflare/portable`. It exports everything in the root except `StreamsyObject`.
 
 In your Worker, `Host.router({ objects, prefix: "/streams", placement })` returns an `HttpEffect` so authentication can run before it in the same Effect. Run locally with `alchemy dev` and deploy with `alchemy deploy` ([`@streamsy/alchemy/cloudflare` reference](/docs/reference/alchemy/cloudflare)).
 

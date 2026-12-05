@@ -33,15 +33,14 @@ interface ErasedOwnerRule {
   owner(params: never): string;
 }
 
-/**
- * Declare one placement rule with its stream's parameters in scope.
- *
- * The helper exists so the owner parameter is typed and checked. A rule passed
- * to `Placement.byRoute` without it would see the erased parameter set instead.
- */
-export const rule = <Params>(spec: OwnerRule<Params>): ErasedOwnerRule => spec;
-
 export const Placement = {
+  /**
+   * Declare one placement rule with its stream's parameters in scope.
+   *
+   * The helper exists so the owner parameter is typed and checked. A rule passed
+   * to `Placement.byRoute` without it would see the erased parameter set instead.
+   */
+  rule: <Params>(spec: OwnerRule<Params>): ErasedOwnerRule => spec,
   byStream: (): Placement => ({ name: (streamPath) => streamPath }),
   byKey: (key: (streamPath: string) => string): Placement => ({ name: key }),
   /**

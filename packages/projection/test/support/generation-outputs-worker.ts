@@ -9,7 +9,7 @@ import { HttpRouter, HttpServerResponse } from "effect/http";
 import { Http } from "@streamsy/http";
 import { StreamBusy, Streamsy } from "@streamsy/core";
 import { CheckpointStore, Projection, StateTable } from "@streamsy/projection";
-import { Placement, router, rule, StreamsyObject } from "@streamsy/cloudflare";
+import { Placement, router, StreamsyObject } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import {
   Accepted,
@@ -36,10 +36,10 @@ const streams = router<Env>({
   namespace: (env) => env.OBJECT,
   prefix: "/streams",
   placement: Placement.byRoute([
-    rule({ stream: Facts, owner }),
-    rule({ stream: Numbers, owner }),
-    rule({ stream: Rows, owner }),
-    rule({ stream: Accepted, owner }),
+    Placement.rule({ stream: Facts, owner }),
+    Placement.rule({ stream: Numbers, owner }),
+    Placement.rule({ stream: Rows, owner }),
+    Placement.rule({ stream: Accepted, owner }),
   ]),
 });
 

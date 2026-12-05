@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import type { DurableObjectNamespace, ExportedHandler } from "@cloudflare/workers-types";
 import { Schema } from "effect";
 import { StreamRoute } from "@streamsy/core/protocol";
-import { Placement, rule } from "../src/placement.ts";
+import { Placement } from "../src/placement.ts";
 import { router } from "../src/router.ts";
 
 type FakeNamespace = DurableObjectNamespace & {
@@ -164,8 +164,8 @@ test("byRoute names the object from the route parameters", async () => {
   const handler = router({
     namespace: () => namespace,
     placement: Placement.byRoute([
-      rule({ stream: journal, owner: ({ user }) => `user/${user}` }),
-      rule({ stream: totals, owner: ({ user }) => `user/${user}` }),
+      Placement.rule({ stream: journal, owner: ({ user }) => `user/${user}` }),
+      Placement.rule({ stream: totals, owner: ({ user }) => `user/${user}` }),
     ]),
   });
 
@@ -188,7 +188,7 @@ test("a constrained codec reaches the owner as its decoded type", async () => {
   const handler = router({
     namespace: () => namespace,
     placement: Placement.byRoute([
-      rule({ stream: orders, owner: ({ orderId }) => `order/${orderId}` }),
+      Placement.rule({ stream: orders, owner: ({ orderId }) => `order/${orderId}` }),
     ]),
   });
 
@@ -207,7 +207,7 @@ test("an unmatched path is 400 and a throwing owner is 500", async () => {
 
   const unmatched = router({
     namespace: () => namespace,
-    placement: Placement.byRoute([rule({ stream: journal, owner: ({ user }) => user })]),
+    placement: Placement.byRoute([Placement.rule({ stream: journal, owner: ({ user }) => user })]),
   });
 
   const missing = await invoke(unmatched, new Request("https://streams.test/drafts/ann"));
@@ -218,7 +218,7 @@ test("an unmatched path is 400 and a throwing owner is 500", async () => {
   const throwing = router({
     namespace: () => namespace,
     placement: Placement.byRoute([
-      rule({
+      Placement.rule({
         stream: journal,
         owner: () => {
           throw new Error("defect");
@@ -236,7 +236,9 @@ test("byRoute routes a fork to the child's stream object", async () => {
 
   const handler = router({
     namespace: () => namespace,
-    placement: Placement.byRoute([rule({ stream: journal, owner: ({ user }) => `user/${user}` })]),
+    placement: Placement.byRoute([
+      Placement.rule({ stream: journal, owner: ({ user }) => `user/${user}` }),
+    ]),
   });
 
   const response = await invoke(

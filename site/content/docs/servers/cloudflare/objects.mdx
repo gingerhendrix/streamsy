@@ -15,7 +15,7 @@ import { Layer, Schema } from "effect";
 import { Streamsy, Frontier } from "@streamsy/core";
 import { CheckpointStore, Projection, ProjectionWakeup } from "@streamsy/projection";
 import { Http } from "@streamsy/http";
-import { ObjectLink, Placement, rule, StreamsyObject } from "@streamsy/cloudflare";
+import { ObjectLink, Placement, StreamsyObject } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 
 export class Files extends Streamsy.json<Files>()(
@@ -47,7 +47,9 @@ interface Env {
 export const frontierLink = ObjectLink.make({
   group: Streamsy.group(UserFrontier),
   prefix: "/__frontier",
-  placement: Placement.byRoute([rule({ stream: UserFrontier, owner: ({ user }) => user })]),
+  placement: Placement.byRoute([
+    Placement.rule({ stream: UserFrontier, owner: ({ user }) => user }),
+  ]),
   access: "append",
 });
 
@@ -124,14 +126,16 @@ To read or write streams that another object already exposes on a public protoco
 // ---cut---
 import type { DurableObjectNamespace } from "@cloudflare/workers-types";
 import { Streamsy } from "@streamsy/core";
-import { ObjectStreams, Placement, rule } from "@streamsy/cloudflare";
+import { ObjectStreams, Placement } from "@streamsy/cloudflare";
 import { Files } from "./links.ts";
 
 interface Env {
   readonly FOLDERS: DurableObjectNamespace;
 }
 
-const placement = Placement.byRoute([rule({ stream: Files, owner: ({ folderId }) => folderId })]);
+const placement = Placement.byRoute([
+  Placement.rule({ stream: Files, owner: ({ folderId }) => folderId }),
+]);
 
 export const folderFiles = (env: Env) =>
   ObjectStreams.layer(Streamsy.group(Files), {

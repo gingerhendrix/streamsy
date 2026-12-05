@@ -4,7 +4,7 @@ import { HttpServerError, HttpServerRequest, HttpServerResponse } from "effect/h
 import { StreamRoute } from "@streamsy/core/protocol";
 // The @streamsy/cloudflare root loads `cloudflare:workers`, which Bun cannot
 // load. The portable entry does not.
-import { Placement, rule } from "@streamsy/cloudflare/portable";
+import { Placement } from "@streamsy/cloudflare/portable";
 import * as Host from "@streamsy/alchemy/cloudflare";
 
 const request = (path: string) =>
@@ -73,7 +73,9 @@ baseIt.effect("Alchemy router shares prefix and placement failures without forwa
       },
       {
         path: "/streams/other/a",
-        placement: Placement.byRoute([rule({ stream: route, owner: ({ user }) => user })]),
+        placement: Placement.byRoute([
+          Placement.rule({ stream: route, owner: ({ user }) => user }),
+        ]),
         status: 400,
       },
     ];

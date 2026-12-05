@@ -194,4 +194,4 @@ same<ObjectHandlers, Alchemy.ObjectHandlers>(true);
 
 ## Cloudflare exports
 
-`@streamsy/alchemy/cloudflare` exports only the handlers above. Import `Placement`, `rule`, `Wakeup`, `Wakeups`, `AlarmSlot`, `ObjectStreams`, `ObjectLink` and their types from `@streamsy/cloudflare/portable`, which holds every [`@streamsy/cloudflare`](/docs/reference/cloudflare) export except `StreamsyObject`. Alchemy imports the Worker module in Node when it plans or deploys a stack, and the `@streamsy/cloudflare` root loads `cloudflare:workers`, which Node cannot load.
+`@streamsy/alchemy/cloudflare` exports only the handlers above. Import `Placement`, `Wakeup`, `Wakeups`, `AlarmSlot`, `ObjectStreams`, `ObjectLink` and their types from `@streamsy/cloudflare/portable`, which holds every [`@streamsy/cloudflare`](/docs/reference/cloudflare) export except `StreamsyObject`. Alchemy imports the Worker module in Node when it plans or deploys a stack, and the `@streamsy/cloudflare` root loads `cloudflare:workers`, which Node cannot load.
