@@ -57,7 +57,7 @@ Define an optimistic write with `Live.Mutation` and attach its `send` handler wi
 // ---cut---
 import { Effect, Schema } from "effect";
 import { HttpBody, HttpClient, HttpClientResponse } from "effect/http";
-import { Sync } from "@streamsy/sync";
+import { Frontier } from "@streamsy/core";
 import { Live } from "@streamsy/sync/effect-ui";
 import { Notes } from "./streams.ts";
 
@@ -73,13 +73,13 @@ export class SaveNote extends Live.Mutation<SaveNote>()("Notes/Save", {
       body: HttpBody.jsonUnsafe({ id, text, txid }),
     }).pipe(
       Effect.flatMap(HttpClientResponse.filterStatusOk),
-      Effect.flatMap(HttpClientResponse.schemaBodyJson(Sync.Token)),
+      Effect.flatMap(HttpClientResponse.schemaBodyJson(Frontier.Token)),
     ),
   );
 }
 ```
 
-`Live.Mutation` declares the Effect UI command's arguments, refusal schema, and optimistic overlay. `this.toLayer(...)` pairs that declaration with your `send` handler (either a `(args, { txid }) => Effect` function directly, or an Effect that resolves services once and returns it) to produce the Effect `Layer` you provide to your component tree. Here `send` posts to your server's write API and decodes the [`Sync.Token`](/docs/reference/core/frontier#frontiertoken-and-frontiertoken) returned by the server after appending to `Notes`.
+`Live.Mutation` declares the Effect UI command's arguments, refusal schema, and optimistic overlay. `this.toLayer(...)` pairs that declaration with your `send` handler (either a `(args, { txid }) => Effect` function directly, or an Effect that resolves services once and returns it) to produce the Effect `Layer` you provide to your component tree. Here `send` posts to your server's write API and decodes the [`Frontier.Token`](/docs/reference/core/frontier#frontiertoken-and-frontiertoken) returned by the server after appending to `Notes`.
 
 ### Optimistic updates
 
@@ -94,7 +94,7 @@ The synchronous `optimistic` callback runs against a local overlay and may be re
 
 Your `toLayer` handler receives `{ txid }` (use it as your write API's idempotency key) and returns a confirmation so the engine knows when to remove the optimistic rows:
 
-- **Confirmation token (`Sync.token`):** Recommended. Return `{ stream, offset }` (built on the server with [`Frontier.token`](/docs/reference/core/frontier#frontiertoken-and-frontiertoken) and decoded with `Sync.Token`). Works for direct State streams as well as derived streams fed by [projections](/docs/projections/frontier) or [`View.circuit`](/docs/views/routing-and-frontiers#publish-frontier-rows) with `frontier: true`.
+- **Confirmation token (`Frontier.Token`):** Recommended. Return `{ stream, offset }` (built on the server with [`Frontier.token`](/docs/reference/core/frontier#frontiertoken-and-frontiertoken) and decoded with `Frontier.Token`, both from `@streamsy/core`). Works for direct State streams as well as derived streams fed by [projections](/docs/projections/frontier) or [`View.circuit`](/docs/views/routing-and-frontiers#publish-frontier-rows) with `frontier: true`.
 - **Transaction ID (`Sync.Txid`):** Return `Sync.Txid.make({ txid })` to match incoming `headers.txid` on direct State streams or [`@streamsy/postgres-cdc`](/docs/postgres-cdc/frontiers-and-writes#confirm-a-write) outputs (does not match through a `View.circuit`).
 - **Immediate (`void`):** Releases optimistic rows at once—use only when the write is already reflected on the replica.
 
@@ -102,7 +102,7 @@ Your `toLayer` handler receives `{ txid }` (use it as your write API's idempoten
 
 - **Refusals:** Any typed error matching the mutation's `error` schema rolls back optimistic rows immediately and fails the Command without setting `status.lastFailure`. Use `Schema.Never` if the server never refuses.
 - **Transient failures:** Other typed failures retry with the same `txid` while keeping optimistic rows visible, and continue running even if the calling Command unmounts.
-- **Error channel:** `Live.Mutation` automatically widens the Command error schema to `Schema.Union([options.error, Sync.Failure])`, so `Command.match` `onFailure` receives either a refusal or a `Sync.Failure`.
+- **Error channel:** `Live.Mutation` automatically widens the Command error schema to `Schema.Union([options.error, Sync.Failure])`, so `Command.match` `onFailure` receives either a refusal or a `Sync.Failure`. Any other error from `send` is retried and then becomes a `Sync.Failure`.
 
 ## Mount in a component
 

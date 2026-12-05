@@ -197,7 +197,7 @@ same<Token, Frontier.Token>(true);
 same<typeof token, typeof Frontier.token>(true);
 ```
 
-`Frontier.Token` is the schema and type of a confirmation token: a reader sees the write once it reflects `stream` up to `offset`. `Frontier.token(address, appendResult)` builds one from the address that was appended to and the append's result. A server answers a token after a write, and `@streamsy/sync` re-exports both as `Sync.Token` and `Sync.token`. `Frontier.Token` is a separate schema object from `Frontier.Row`, so a collection declared with it is not a frontier collection. See [Confirming writes](/docs/sync#confirming-writes).
+`Frontier.Token` is the schema and type of a confirmation token: a reader sees the write once it reflects `stream` up to `offset`. `Frontier.token(address, appendResult)` builds one from the address that was appended to and the append's result. A server answers a token after a write, and an `@streamsy/sync` mutation decodes it with `Frontier.Token`. `Frontier.Token` is a separate schema object from `Frontier.Row`, so a collection declared with it is not a frontier collection. See [Confirming writes](/docs/sync#confirming-writes).
 
 ### `Frontier.collections`
 
