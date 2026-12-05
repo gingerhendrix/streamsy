@@ -408,11 +408,11 @@ for (const stopAt of ["intent", "drop", "export", "exported-status"] as const) {
               { headers: { control: "snapshot-start" } },
               {
                 value: fixture[0],
-                headers: { txid: expect.stringMatching(/^000004-0000000000000010-0-/) },
+                headers: { txid: expect.stringMatching(/^000004-0000000000000010-0-[0-9a-f]{8}$/) },
               },
               {
                 value: fixture[1],
-                headers: { txid: expect.stringMatching(/^000004-0000000000000010-0-/) },
+                headers: { txid: expect.stringMatching(/^000004-0000000000000010-0-[0-9a-f]{8}$/) },
               },
               { headers: { control: "snapshot-end" } },
             ]);

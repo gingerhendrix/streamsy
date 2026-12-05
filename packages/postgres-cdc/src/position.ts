@@ -20,8 +20,8 @@ const hex = (value: number, width: number) => {
 };
 
 /**
- * A source position. It is the `Stream-Seq` of the append and the prefix of the default txid
- * `<position>:<index>` of each change in it.
+ * A source position. It is the `Stream-Seq` of the append and the txid of each snapshot or
+ * frontier row in it.
  */
 export const encodePosition = (position: Position): string =>
   `${hex(position.generation, 6)}-${lsnValue(position.lsn).toString(16).padStart(16, "0")}-${position.phase}-${hex(position.page ?? 0, 8)}`;

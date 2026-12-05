@@ -25,7 +25,7 @@ DurableState.changes(
     DurableState.remove("note", 1, { oldValue: { noteId: 1, text: "t" } }),
     DurableState.remove("entry", "a"),
   ],
-  { position: "0" },
+  { txid: "0" },
 );
 
 DurableState.changes(workspace, [DurableState.upsert("note", { noteId: 2, text: "u" })]);
@@ -47,16 +47,21 @@ StreamAddress.state("entries", { collections: { entry: { schema: Entry, key: "me
 StreamAddress.state("entries", { collections: { note: { schema: Note, key: "id" } } });
 
 // @ts-expect-error the change type must be a declared collection
-DurableState.changes(workspace, [DurableState.upsert("comment", { id: "c" })], { position: "0" });
+DurableState.changes(workspace, [DurableState.upsert("comment", { id: "c" })], { txid: "0" });
 
 const noteWithoutFields = DurableState.upsert("note", { id: "a" });
 
 // @ts-expect-error the value must match the named collection's schema
-DurableState.changes(workspace, [noteWithoutFields], { position: "0" });
+DurableState.changes(workspace, [noteWithoutFields], { txid: "0" });
 
 DurableState.changes(workspace, [DurableState.upsert("note", { noteId: 1, text: "t" })], {
-  // @ts-expect-error `changes` takes a `position`. It writes no `offset` header.
+  // @ts-expect-error `changes` takes a `txid`. It writes no `offset` header.
   offset: "0",
+});
+
+DurableState.changes(workspace, [DurableState.upsert("note", { noteId: 1, text: "t" })], {
+  // @ts-expect-error `position` became `txid`.
+  position: "0",
 });
 
 // @ts-expect-error a change has no `from` header.
@@ -129,7 +134,7 @@ const mixed: ReadonlyArray<DurableState.CollectionsEvent<typeof workspace.collec
       DurableState.snapshotStart({ offset: Offset.make("0") }),
       DurableState.snapshotEnd(),
     ],
-    { position: "0" },
+    { txid: "0" },
   );
 
 export const entries: ReadonlyArray<DurableState.Entry<typeof workspace.collections>> = [

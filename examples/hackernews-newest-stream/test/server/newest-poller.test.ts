@@ -119,7 +119,7 @@ for (const exhaust of [false, true]) {
                 yield* service.singleton
                   .append(
                     DurableState.changes(storiesAddress, [DurableState.upsert("hn-story", b)], {
-                      position: ZERO_OFFSET,
+                      txid: ZERO_OFFSET,
                     }),
                   )
                   .pipe(Effect.orDie);
@@ -175,7 +175,7 @@ for (const exhaust of [false, true]) {
             ["102", "delete"],
             ["101", "upsert"],
           ]);
-          expect(events[1]?.headers.txid?.startsWith(`${expectedOffsets[1]}:`)).toBe(true);
+          expect(events[1]?.headers.txid).toBe(expectedOffsets[1]);
           await h.runtime.runPromise(Projection.run(newestRows));
           expect((await h.runtime.runPromise(Projection.saved(newestRows))).state).toEqual({
             "101": a,

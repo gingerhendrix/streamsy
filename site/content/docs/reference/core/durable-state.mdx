@@ -59,12 +59,12 @@ import { same } from "./reference-check.ts";
 declare function changes<C extends DurableState.Collections>(
   source: { readonly collections: C },
   entries: Array.NonEmptyReadonlyArray<DurableState.Entry<C>>,
-  options?: { readonly position?: string },
+  options?: { readonly txid?: string },
 ): Array.NonEmptyReadonlyArray<DurableState.CollectionsEvent<C>>;
 declare function changes<C extends DurableState.Collections>(
   source: { readonly collections: C },
   entries: ReadonlyArray<DurableState.Entry<C>>,
-  options?: { readonly position?: string },
+  options?: { readonly txid?: string },
 ): ReadonlyArray<DurableState.CollectionsEvent<C>>;
 // ---cut-after---
 same<typeof changes, typeof DurableState.changes>(true);
@@ -75,10 +75,10 @@ same<typeof changes, typeof DurableState.changes>(true);
 For each change, `changes` does three things:
 
 - It sets `key` from the key field of an upserted value, or from the key passed to `remove`.
-- It sets `headers.txid` to `${position}:${index}`, unless the change sets its own `txid`. `position` is any string that names where the batch came from, such as an input offset or a database log position. Without `options.position`, the event has no default `txid`.
+- It sets `headers.txid` to `options.txid`, unless the change sets its own `txid`. Every change in the batch that has no `txid` of its own gets the same value, so a reader can wait on it with `awaitTxId`. Without `options.txid`, or with `txid: ""`, the event has no default `txid`.
 - It copies `timestamp` from the headers of the change.
 
-`changes` writes the position nowhere else. A change that sets its own `txid` does not carry the position. The events have no `headers.offset`. The upstream `@durable-streams/state` client reads that header as the event's own offset in its stream.
+`changes` writes `options.txid` nowhere else. A change that sets its own `txid` does not carry it. The events have no `headers.offset`. The upstream `@durable-streams/state` client reads that header as the event's own offset in its stream.
 
 A control message in `entries`, such as `DurableState.reset()`, passes through unchanged.
 

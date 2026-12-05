@@ -110,7 +110,7 @@ const makeOutput = (resolved: Resolved, data: Bound, slots: Bound): typeof CdcOu
       yield* Streams.append(
         recordAddress,
         DurableState.changes(recordAddress, [DurableState.upsert("slot", record)], {
-          position: seq,
+          txid: seq,
         }),
         { seq },
       ).pipe(

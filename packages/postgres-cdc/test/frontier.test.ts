@@ -80,7 +80,7 @@ it.effect("the frontier row is the last entry of each commit append, at the comm
         type: "progress",
         key: "app-db",
         value: { stream: "app-db", offset: "0000000000000120" },
-        headers: { operation: "upsert", txid: `${seq}:1` },
+        headers: { operation: "upsert", txid: seq },
       },
     ]);
   }).pipe(Effect.provide(frontierOutput)),
@@ -93,11 +93,11 @@ it.effect("a commit with no mapped change still appends its frontier row", () =>
       withFrontier,
     );
     expect(yield* frontierWire).toMatchObject([
-      { type: "progress", value: { offset: "0000000000000120" }, headers: { txid: `${seq}:0` } },
+      { type: "progress", value: { offset: "0000000000000120" }, headers: { txid: seq } },
       {
         type: "progress",
         value: { offset: "00000000000001a0" },
-        headers: { txid: `${encodePosition({ generation: 1, lsn: "0/1A0", phase: 1 })}:0` },
+        headers: { txid: encodePosition({ generation: 1, lsn: "0/1A0", phase: 1 }) },
       },
     ]);
   }).pipe(Effect.provide(frontierOutput)),
@@ -153,10 +153,10 @@ it.effect("the snapshot bracket ends with the frontier row and snapshot-end in o
           type: "progress",
           key: "app-db",
           value: { stream: "app-db", offset: "0000000000000010" },
-          headers: { operation: "upsert", txid: `${end}:0` },
+          headers: { operation: "upsert", txid: end },
         },
         { headers: { control: "snapshot-end" } },
-        { type: "progress", value: { offset: "0000000000000120" }, headers: { txid: `${seq}:0` } },
+        { type: "progress", value: { offset: "0000000000000120" }, headers: { txid: seq } },
       ]);
       expect(items).toHaveLength(5);
     }),

@@ -18,7 +18,7 @@ const slugs = StreamAddress.state("slugs", {
 });
 
 layer(MemoryStorage.layerProtocol())((it) => {
-  it.effect("state changes round trip with Durable State wire fields and a position txid", () =>
+  it.effect("state changes round trip with Durable State wire fields and a batch txid", () =>
     Effect.gen(function* () {
       const first = { id: 7, title: "first" };
       const second = { id: 8, title: "second" };
@@ -29,7 +29,7 @@ layer(MemoryStorage.layerProtocol())((it) => {
           DurableState.upsert("story", first),
           DurableState.remove("story", second.id, { oldValue: second }),
         ],
-        { position: "source:4" },
+        { txid: "source:4" },
       );
 
       yield* Streams.create(stories);
@@ -37,8 +37,8 @@ layer(MemoryStorage.layerProtocol())((it) => {
 
       expect(yield* Streams.read(stories).pipe(Batch.items, Stream.runCollect)).toEqual([...facts]);
       expect(Array.map(facts, (fact) => fact.headers)).toEqual([
-        { operation: "upsert", txid: "source:4:0" },
-        { operation: "delete", txid: "source:4:1" },
+        { operation: "upsert", txid: "source:4" },
+        { operation: "delete", txid: "source:4" },
       ]);
 
       const raw = yield* Streams.read(StreamAddress.bytes("stories")).pipe(
@@ -47,8 +47,8 @@ layer(MemoryStorage.layerProtocol())((it) => {
       );
 
       expect(Array.map(raw, (item) => new TextDecoder().decode(item))).toEqual([
-        '{"type":"story","key":"7","value":{"id":7,"title":"first"},"headers":{"operation":"upsert","txid":"source:4:0"}}',
-        '{"type":"story","key":"8","old_value":{"id":8,"title":"second"},"headers":{"operation":"delete","txid":"source:4:1"}}',
+        '{"type":"story","key":"7","value":{"id":7,"title":"first"},"headers":{"operation":"upsert","txid":"source:4"}}',
+        '{"type":"story","key":"8","old_value":{"id":8,"title":"second"},"headers":{"operation":"delete","txid":"source:4"}}',
       ]);
     }),
   );
@@ -78,19 +78,19 @@ baseIt("encodes the row with the collection codec and a string key", () => {
 baseIt("supports string keys and keeps an empty derived key for append to reject", () => {
   expect(
     DurableState.changes(slugs, [DurableState.upsert("slug", { slug: "a", title: "A" })], {
-      position: "source:5",
+      txid: "source:5",
     }),
   ).toEqual([
     {
       type: "slug",
       key: "a",
       value: { slug: "a", title: "A" },
-      headers: { operation: "upsert", txid: "source:5:0" },
+      headers: { operation: "upsert", txid: "source:5" },
     },
   ]);
   expect(
     DurableState.changes(slugs, [DurableState.upsert("slug", { slug: "", title: "empty" })], {
-      position: "source:6",
+      txid: "source:6",
     })[0],
   ).toMatchObject({ type: "slug", key: "" });
 });
@@ -133,7 +133,7 @@ baseIt("keeps an omitted optional key empty for append to reject", () => {
 
   expect(
     DurableState.changes(optionalSlugs, [DurableState.upsert("slug", { title: "missing" })], {
-      position: "source:7",
+      txid: "source:7",
     })[0],
   ).toMatchObject({ key: "" });
   expect(() =>
@@ -143,7 +143,7 @@ baseIt("keeps an omitted optional key empty for append to reject", () => {
   ).toThrow('Invalid state key for type "slug"');
 });
 
-baseIt("lets a change override the position txid and add a timestamp", () => {
+baseIt("lets a change override the batch txid and add a timestamp", () => {
   const facts = DurableState.changes(
     stories,
     [
@@ -156,7 +156,7 @@ baseIt("lets a change override the position txid and add a timestamp", () => {
       ),
       DurableState.upsert("story", { id: 8, title: "second" }),
     ],
-    { position: "source:8" },
+    { txid: "source:8" },
   );
 
   expect(Array.map(facts, (fact) => fact.headers)).toEqual([
@@ -165,14 +165,14 @@ baseIt("lets a change override the position txid and add a timestamp", () => {
       txid: "client-uuid",
       timestamp: "2026-09-20T10:00:00Z",
     },
-    { operation: "upsert", txid: "source:8:1" },
+    { operation: "upsert", txid: "source:8" },
   ]);
   const encoded = Schema.encodeSync(stories.codec)(facts[0]);
   const encodedText = Schema.decodeUnknownSync(Schema.String)(encoded);
   expect(JSON.parse(encodedText).headers).toEqual(facts[0].headers);
 });
 
-baseIt("stamps no default txid when the batch has no position", () => {
+baseIt("stamps no default txid when the batch has no txid", () => {
   const facts = DurableState.changes(stories, [
     DurableState.upsert("story", { id: 7, title: "first" }),
     DurableState.upsert("story", { id: 8, title: "second" }, { headers: { txid: "client-uuid" } }),
@@ -193,6 +193,26 @@ baseIt("stamps no default txid when the batch has no position", () => {
       headers: { operation: "upsert", txid: "client-uuid" },
     },
     { type: "story", key: "9", headers: { operation: "delete" } },
+  ]);
+});
+
+baseIt("treats an empty batch txid as omitted", () => {
+  const facts = DurableState.changes(
+    stories,
+    [
+      DurableState.upsert("story", { id: 7, title: "first" }),
+      DurableState.upsert(
+        "story",
+        { id: 8, title: "second" },
+        { headers: { txid: "client-uuid" } },
+      ),
+    ],
+    { txid: "" },
+  );
+
+  expect(Array.map(facts, (fact) => fact.headers)).toEqual([
+    { operation: "upsert" },
+    { operation: "upsert", txid: "client-uuid" },
   ]);
 });
 
@@ -227,7 +247,7 @@ layer(MemoryStorage.layerProtocol())((it) => {
           DurableState.upsert("story", { id: 7, title: "first" }),
           DurableState.remove("project", "p1"),
         ],
-        { position: "source:9" },
+        { txid: "source:9" },
       );
 
       const changes = Array.filter(facts, DurableState.isChange);

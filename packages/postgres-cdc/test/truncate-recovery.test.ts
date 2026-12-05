@@ -64,7 +64,7 @@ for (const boundary of ["reset", "marker", "reset-ack", "snapshot-start", "page"
               DurableState.upsert("projects", fixture.projects[0]),
               DurableState.upsert("labels", { id: 1, name: "truncated" }),
             ],
-            { position: seed },
+            { txid: seed },
           ),
         );
         yield* output.writeRecord(streaming);
@@ -178,7 +178,7 @@ for (const boundary of ["reset", "marker", "reset-ack", "snapshot-start", "page"
         // Every record write is a valid slot record. Its Stream-Seq order matches the write order.
         const records = yield* slotRecords;
 
-        // Each record is the only change of its append, so its txid is `<Stream-Seq>:0`.
+        // Each record write passes its Stream-Seq as the txid.
         const positions = Array.map(
           Array.filter(records, DurableState.isChange),
           (record) => record.headers.txid ?? "",
@@ -198,7 +198,7 @@ for (const boundary of ["reset", "marker", "reset-ack", "snapshot-start", "page"
           { headers: { control: "snapshot-start" } },
           { headers: { control: "snapshot-end" } },
         ]);
-        // The snapshot rows carry the new generation's position in their default txid.
+        // The snapshot rows carry a position of the new generation as their txid.
         const snapshot = encodePosition({ generation: saved.generation, lsn: "0/200", phase: 0 });
         const prefix = snapshot.slice(0, -"00000000".length);
         expect(

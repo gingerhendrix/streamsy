@@ -46,7 +46,7 @@ const produce = Effect.gen(function* () {
       DurableState.changes(
         ref,
         [DurableState.upsert("label", label), DurableState.upsert("label", removed)],
-        { position: ZERO_OFFSET },
+        { txid: ZERO_OFFSET },
       ),
     );
   yield* Projection.run(tracker.at({ workspaceId: "live" }));

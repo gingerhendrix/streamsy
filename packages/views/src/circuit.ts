@@ -986,7 +986,6 @@ function declare<C extends StreamRoute.ParamCodecs, HE, HR>(
             throw new Error(`Missing output for view ${change.view}`);
           const { collection, route, routeBy } = target;
           const output = outputs[route];
-          const options = { headers: { txid: unit.idempotencyKey } };
           let key = String(change.key);
           let value = change.kind === "upsert" ? change.value : undefined;
           let address: Address;
@@ -1033,8 +1032,8 @@ function declare<C extends StreamRoute.ParamCodecs, HE, HR>(
 
           const entry =
             value === undefined
-              ? DurableState.remove(collection, key, options)
-              : DurableState.upsert(collection, value, options);
+              ? DurableState.remove(collection, key)
+              : DurableState.upsert(collection, value);
 
           const pending = entriesByStream.get(address.id);
 
@@ -1048,8 +1047,6 @@ function declare<C extends StreamRoute.ParamCodecs, HE, HR>(
           const rows = unitFrontiers(addresses, unit, batch);
 
           if (rows.length > 0) {
-            const options = { headers: { txid: unit.idempotencyKey } };
-
             for (const [route, collection] of frontiers) {
               const address = outputs[route];
 
@@ -1063,8 +1060,7 @@ function declare<C extends StreamRoute.ParamCodecs, HE, HR>(
                 entriesByStream.set(address.id, pending);
               }
 
-              for (const row of rows)
-                pending.entries.push(DurableState.upsert(collection, row, options));
+              for (const row of rows) pending.entries.push(DurableState.upsert(collection, row));
             }
           }
         }
@@ -1088,7 +1084,10 @@ function declare<C extends StreamRoute.ParamCodecs, HE, HR>(
           > = output.stream;
 
           const { wire } = yield* service;
-          yield* Streams.append(output, DurableState.changes(output, entries)).pipe(
+          // Every change of the unit shares its idempotency key as txid.
+          const events = DurableState.changes(output, entries, { txid: unit.idempotencyKey });
+
+          yield* Streams.append(output, events).pipe(
             Effect.provideService(StreamsWriter, wire),
             Effect.mapError(
               (cause) =>

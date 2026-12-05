@@ -127,10 +127,10 @@ integration("transaction ids and frontier rows from a real Postgres commit", () 
     expect(snapshotFrontier).toMatchObject({ type: "frontier", key: slot });
     expect(frontier).toMatchObject({ type: "frontier", key: slot, value: { stream: slot } });
 
-    // The frontier row has the default txid `<position>:<index>`, and no offset header.
+    // The frontier row has the commit's source position as its txid, and no offset header.
     // Its row offset is the commit end LSN: after the snapshot's consistent point,
     // and at or before the insert LSN read after COMMIT.
-    expect(frontier?.headers.txid).toMatch(/^[0-9a-f]{6}-[0-9a-f]{16}-1-[0-9a-f]{8}:2$/);
+    expect(frontier?.headers.txid).toMatch(/^[0-9a-f]{6}-[0-9a-f]{16}-1-[0-9a-f]{8}$/);
     expect(frontier?.headers).not.toHaveProperty("offset");
     const { offset } = Schema.decodeUnknownSync(Frontier.Row)(frontier?.value);
     const { offset: start } = Schema.decodeUnknownSync(Frontier.Row)(snapshotFrontier?.value);

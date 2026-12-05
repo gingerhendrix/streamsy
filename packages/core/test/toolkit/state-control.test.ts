@@ -75,7 +75,7 @@ baseIt("passes controls through DurableState.changes unchanged", () => {
       DurableState.snapshotStart({ offset: Offset.make("own") }),
       DurableState.remove("story", 2),
     ],
-    { position: "source:3" },
+    { txid: "source:3" },
   );
 
   expect(events).toEqual([
@@ -84,13 +84,13 @@ baseIt("passes controls through DurableState.changes unchanged", () => {
       type: "story",
       key: "1",
       value: { id: 1, title: "a" },
-      headers: { operation: "upsert", txid: "source:3:1" },
+      headers: { operation: "upsert", txid: "source:3" },
     },
     { headers: { control: "snapshot-start", offset: "own" } },
     {
       type: "story",
       key: "2",
-      headers: { operation: "delete", txid: "source:3:3" },
+      headers: { operation: "delete", txid: "source:3" },
     },
   ]);
 

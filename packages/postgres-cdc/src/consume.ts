@@ -76,14 +76,14 @@ export const consume = Effect.fn("PostgresCdc.consume")(function* (
     const changed = Array.map(pending, (change) => withHeaders(change, { txid: xid, timestamp }));
 
     // A reset stands alone: the stream has no frontier until the new snapshot ends.
-    // Otherwise the frontier row is last, with the default txid, even with no change.
+    // Otherwise the frontier row is last, with the position as txid, even with no change.
     const entries: ReadonlyArray<DurableState.Entry<Collections>> = truncated
       ? [DurableState.reset()]
       : options.frontier
         ? [...changed, frontierRow(options.frontier, lsn)]
         : changed;
 
-    const events = DurableState.changes(output.address, entries, { position });
+    const events = DurableState.changes(output.address, entries, { txid: position });
 
     // Without a frontier collection, a commit with no mapped change appends nothing.
     if (Array.isReadonlyArrayNonEmpty(events)) yield* output.append(position, events);

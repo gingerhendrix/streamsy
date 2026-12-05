@@ -31,13 +31,13 @@ export type WorkspaceEvent = DurableState.CollectionsEvent<typeof Workspaces.col
 
 /**
  * Stamp changes for one workspace. The tracker writes its own events, so the
- * head that the recipe read is the position of their default txids.
+ * head that the recipe read is their shared txid.
  */
 export const workspaceEvents = (
   workspaceId: string,
   sourceOffset: Offset,
   changes: Array.NonEmptyReadonlyArray<WorkspaceChange>,
-) => DurableState.changes(Workspaces, changes, { position: sourceOffset });
+) => DurableState.changes(Workspaces, changes, { txid: sourceOffset });
 
 /** SQLite when `ISSUE_TRACKER_DB` is set, otherwise a process-local memory store. */
 export const StorageLive = Layer.unwrap(

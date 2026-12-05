@@ -227,37 +227,36 @@ const readKey = <A>(field: Key<A>, value: A): string => String(value[field] ?? "
 /**
  * Stamp Durable State changes with their key and headers. `source` gives the
  * collections: a `Streamsy.state` class, a bound State address, or a
- * `StreamAddress.state` address. With a `position`, each change without its own
- * txid gets the default txid `<position>:<index>`. The position is written
- * nowhere else. A control entry passes through unchanged.
+ * `StreamAddress.state` address. With a `txid`, each change without its own
+ * txid gets that value verbatim, so the whole batch shares one transaction id.
+ * An empty `txid` counts as omitted. A control entry passes through unchanged.
  */
 export function changes<C extends Collections>(
   source: { readonly collections: C },
   entries: Array.NonEmptyReadonlyArray<Entry<C>>,
-  options?: { readonly position?: string },
+  options?: { readonly txid?: string },
 ): Array.NonEmptyReadonlyArray<CollectionsEvent<C>>;
 export function changes<C extends Collections>(
   source: { readonly collections: C },
   entries: ReadonlyArray<Entry<C>>,
-  options?: { readonly position?: string },
+  options?: { readonly txid?: string },
 ): ReadonlyArray<CollectionsEvent<C>>;
 export function changes<C extends Collections>(
   source: { readonly collections: C },
   entries: ReadonlyArray<Entry<C>>,
-  options: { readonly position?: string } = {},
+  options: { readonly txid?: string } = {},
 ): ReadonlyArray<CollectionsEvent<C>> {
-  const { position } = options;
+  const txid = options.txid === "" ? undefined : options.txid;
 
-  return Array.map(entries, (entry, index): CollectionsEvent<C> =>
-    isOperation(entry) ? stampChange(source.collections, entry, position, index) : entry,
+  return Array.map(entries, (entry): CollectionsEvent<C> =>
+    isOperation(entry) ? stampChange(source.collections, entry, txid) : entry,
   );
 }
 
 const stampChange = <C extends Collections>(
   collections: C,
   entry: Change<C>,
-  position: string | undefined,
-  index: number,
+  batchTxid: string | undefined,
 ): CollectionsChange<C> => {
   const collection = Record.has(collections, entry.type) ? collections[entry.type] : undefined;
 
@@ -265,7 +264,7 @@ const stampChange = <C extends Collections>(
   // Only the two overridable fields are read from the entry, so a wider
   // value cannot add `offset` and an explicit `undefined` cannot drop `txid`.
   const override = entry.headers ?? {};
-  const txid = override.txid ?? (position === undefined ? undefined : `${position}:${index}`);
+  const txid = override.txid ?? batchTxid;
   const headers: Types.Mutable<Omit<EventHeaders, "operation">> = {};
 
   if (txid !== undefined) headers.txid = txid;

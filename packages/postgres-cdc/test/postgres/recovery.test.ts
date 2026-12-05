@@ -74,12 +74,12 @@ const brackets = (items: ReadonlyArray<Event>) =>
   ).length;
 
 /**
- * The source position of the last change stamped with the default txid `<position>:<index>`.
+ * The source position of the last change whose txid is a source position.
  * Snapshot rows carry it. Streamed changes carry the Postgres xid instead, and controls carry none.
  */
 const lastPosition = (items: ReadonlyArray<Event>) =>
   Array.findLast(Array.filter(items, DurableState.isChange), (event) =>
-    /^[0-9a-f]{6}-[0-9a-f]{16}-[01]-[0-9a-f]{8}:[0-9]+$/.test(event.headers.txid ?? ""),
+    /^[0-9a-f]{6}-[0-9a-f]{16}-[01]-[0-9a-f]{8}$/.test(event.headers.txid ?? ""),
   ).pipe(
     Option.map((event) => event.headers.txid ?? ""),
     Option.getOrElse(() => ""),

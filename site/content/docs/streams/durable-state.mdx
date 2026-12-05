@@ -58,22 +58,22 @@ import { Effect } from "effect";
 import { DurableState } from "@streamsy/core";
 import { Workspace } from "./streams.ts";
 
-const createIssue = (position: string, issue: { id: string; projectId: string; title: string }) =>
+const createIssue = (txid: string, issue: { id: string; projectId: string; title: string }) =>
   Effect.gen(function* () {
     const workspace = yield* Workspace;
     const facts = DurableState.changes(Workspace, [DurableState.upsert("issue", issue)], {
-      position,
+      txid,
     });
     yield* workspace.at({ workspaceId: "main" }).append(facts);
   });
 ```
 
-| Stamped field | Value                                                                             |
-| ------------- | --------------------------------------------------------------------------------- |
-| `key`         | The collection's key field on upserts, or the key passed to `remove`              |
-| `txid`        | `${position}:${index}` when `position` is set and the change omits its own `txid` |
+| Stamped field | Value                                                                |
+| ------------- | -------------------------------------------------------------------- |
+| `key`         | The collection's key field on upserts, or the key passed to `remove` |
+| `txid`        | `options.txid` when it is set and the change omits its own `txid`    |
 
-The `position` option is any string that identifies where the batch came from, such as the offset of the input that a handler read. `changes` writes it only into the default `txid`. Use `DurableState.remove("issue", id)` to delete by key, optionally passing `{ oldValue }` to populate `old_value`. Both `upsert` and `remove` accept `{ headers: { txid, timestamp } }`. TypeScript rejects undeclared collection names and values that do not match the collection schema ([`DurableState`](/docs/reference/core/durable-state)).
+The `txid` option names the transaction that the batch belongs to, such as the offset of the input that a handler read. `changes` writes it verbatim on every change that has no `txid` of its own, so readers can wait for the whole batch with one id. An empty `txid` counts as omitted. Use `DurableState.remove("issue", id)` to delete by key, optionally passing `{ oldValue }` to populate `old_value`. Both `upsert` and `remove` accept `{ headers: { txid, timestamp } }`. TypeScript rejects undeclared collection names and values that do not match the collection schema ([`DurableState`](/docs/reference/core/durable-state)).
 
 ### Control messages
 
@@ -99,11 +99,11 @@ const replaceIssues = (issues: ReadonlyArray<{ id: string; projectId: string; ti
   });
 ```
 
-`changes` passes controls through unchanged. They never receive a `txid`, though they increment the `index` used for default `txid` values on following changes in the same array.
+`changes` passes controls through unchanged. They never receive a `txid`.
 
 ## Conditional writes
 
-Durable State handles support `expectedOffset` and `decide` just like JSON streams ([Conditional writes](/docs/streams/write#conditional-writes)). Pass the folded `offset` to `DurableState.changes` as its `position` as well, so each default `txid` records the tail checked by the append, as shown in the [issue tracker example](/docs/examples/issue-tracker#conditional-writes-with-decide).
+Durable State handles support `expectedOffset` and `decide` just like JSON streams ([Conditional writes](/docs/streams/write#conditional-writes)). Pass the folded `offset` to `DurableState.changes` as its `txid` as well, so the batch's `txid` records the tail checked by the append, as shown in the [issue tracker example](/docs/examples/issue-tracker#conditional-writes-with-decide).
 
 ## Read and fold rows
 
