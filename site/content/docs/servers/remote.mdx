@@ -48,9 +48,8 @@ Each stream call maps to HTTP requests beneath `baseUrl`, so `Orders` targets `h
 | `baseUrl`                     | Server protocol prefix. Must be an HTTP or HTTPS URL without query, fragment, or credentials |
 | `headers`                     | Headers sent on every request, such as `authorization`                                       |
 | `live`                        | Live read transport: `"long-poll"` (default) or `"sse"`                                      |
-| `capabilities`                | `"streamsy"` when the server is a Streamsy server. Turns on both flags below                 |
-| `capabilities.expectedOffset` | Set `true` when the server supports `Stream-Expected-Offset`                                 |
-| `capabilities.producer`       | Set `true` when the server supports producer fencing headers                                 |
+| `capabilities.expectedOffset` | Defaults to `true`. Set `false` when the server ignores `Stream-Expected-Offset`             |
+| `capabilities.producer`       | Defaults to `true`. Set `false` when the server ignores the producer fencing headers         |
 
 An invalid `baseUrl` fails the Layer build with `TransportFault` (`reason: "configuration"`). A stream ID that is not a canonical URL-safe path fails before any request with the same fault, and network failures raise `TransportFault` (`reason: "request"`).
 
@@ -62,11 +61,9 @@ The client reuses an open SSE connection across sequential reads at the same off
 
 ## Capabilities
 
-Capabilities declare what the upstream server supports. `RemoteStreams` does not auto-detect them, and both default to `false`.
+Capabilities declare what the upstream server supports. `RemoteStreams` does not auto-detect them. Both `expectedOffset` and `producer` default to `true`, because the expected server is a Streamsy server, which enforces both. Against a Streamsy server, leave `capabilities` unset.
 
-Without `capabilities.expectedOffset`, an append passing `expectedOffset` fails locally with `NotSupported` before sending a request. Without `capabilities.producer`, an append passing `producer` fails the same way. The error's message names the option that turns the feature on.
-
-Against a Streamsy server, set `capabilities: "streamsy"`. It turns on both `expectedOffset` and `producer`:
+A third-party Durable Streams server can ignore the `Stream-Expected-Offset` or producer headers. Such a server accepts a fenced append without the fence. Set the flag to `false` for each header that the server ignores:
 
 ```ts
 import { FetchHttpClient } from "effect/http";
@@ -78,11 +75,11 @@ declare const shop: Streamsy.Group;
 
 const remote = RemoteStreams.layer(shop, {
   baseUrl: "https://streams.example.com/streams",
-  capabilities: "streamsy",
+  capabilities: { expectedOffset: false, producer: false },
 }).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
-Leave the capabilities off for a third-party Durable Streams server that ignores the headers. Such a server would accept a fenced append without the fence. Use the object form, for example `capabilities: { producer: true }`, for a server that supports only some of the headers.
+With `capabilities.expectedOffset` set to `false`, an append passing `expectedOffset` fails locally with `NotSupported` before sending a request. With `capabilities.producer` set to `false`, an append passing `producer` fails the same way. The error's message names the flag that is `false`.
 
 ## Host access
 

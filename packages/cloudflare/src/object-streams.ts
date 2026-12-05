@@ -92,7 +92,8 @@ export const objectRouter = (
 /**
  * A `RemoteStreams` layer whose requests go to the object that owns each
  * stream, and never to the network. The owner side is always a Streamsy
- * `Http.routes` mount, so the client sets `capabilities: "streamsy"`.
+ * `Http.routes` mount, so it keeps the default capabilities, with
+ * `expectedOffset` and `producer` on.
  */
 function layer<const Keys extends ReadonlyArray<Streamsy.Any>>(
   group: Streamsy.Group<Keys>,
@@ -102,7 +103,6 @@ function layer(group: Streamsy.Group, options: ObjectStreamsOptions) {
   return RemoteStreams.layer(group, {
     baseUrl: `${base}${options.prefix}`,
     headers: options.headers ?? {},
-    capabilities: "streamsy",
   }).pipe(Layer.provide(stubClient(objectRouter(group, options))), Layer.orDie);
 }
 

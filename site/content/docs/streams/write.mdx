@@ -188,21 +188,21 @@ const reserveManual = (sku: string) =>
 
 `append` fails with `AppendFailure<O>` scoped to its options `O`: `OffsetMismatch` appears only when `expectedOffset` is passed, and `StaleEpoch` and `ProducerGap` appear only when `producer` is passed. `decide` fails with `ReadFailure`, `AppendFailure<{ expectedOffset: Offset }>`, or any error from `spec.decide`.
 
-| `_tag`                | Cause                                                                                                                                     |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `StreamNotFound`      | No stream exists for the ID, or the stream expired                                                                                        |
-| `StreamGone`          | The stream was removed while forks still reference it                                                                                     |
-| `StreamClosed`        | The stream is closed (`offset` is its tail)                                                                                               |
-| `AppendConflict`      | The stream uses another content type, or `seq` does not sort after the last one                                                           |
-| `StreamBusy`          | Local storage lost 64 concurrent attempts in a row, or the remote server answered 503                                                     |
-| `NotSupported`        | Remote Layer only: `capabilities` disallow the option, or the server refused it. Set `capabilities: "streamsy"` against a Streamsy server |
-| `OffsetMismatch`      | With `expectedOffset` only: the tail does not equal `expectedOffset`                                                                      |
-| `StaleEpoch`          | With `producer` only: `producerEpoch` is below the current epoch                                                                          |
-| `ProducerGap`         | With `producer` only: `producerSeq` skipped a sequence number                                                                             |
-| `EncodeFault`         | An item failed to encode with the class codec (nothing was written)                                                                       |
-| `StorageFault`        | A local storage engine failed                                                                                                             |
-| `TransportFault`      | The remote Layer could not send a request or read the response                                                                            |
-| `InvalidStreamParams` | Parameterized handles only: a parameter value cannot form a valid stream ID                                                               |
+| `_tag`                | Cause                                                                                        |
+| --------------------- | -------------------------------------------------------------------------------------------- |
+| `StreamNotFound`      | No stream exists for the ID, or the stream expired                                           |
+| `StreamGone`          | The stream was removed while forks still reference it                                        |
+| `StreamClosed`        | The stream is closed (`offset` is its tail)                                                  |
+| `AppendConflict`      | The stream uses another content type, or `seq` does not sort after the last one              |
+| `StreamBusy`          | Local storage lost 64 concurrent attempts in a row, or the remote server answered 503        |
+| `NotSupported`        | Remote Layer only: a `capabilities` flag is `false` for the option, or the server refused it |
+| `OffsetMismatch`      | With `expectedOffset` only: the tail does not equal `expectedOffset`                         |
+| `StaleEpoch`          | With `producer` only: `producerEpoch` is below the current epoch                             |
+| `ProducerGap`         | With `producer` only: `producerSeq` skipped a sequence number                                |
+| `EncodeFault`         | An item failed to encode with the class codec (nothing was written)                          |
+| `StorageFault`        | A local storage engine failed                                                                |
+| `TransportFault`      | The remote Layer could not send a request or read the response                               |
+| `InvalidStreamParams` | Parameterized handles only: a parameter value cannot form a valid stream ID                  |
 
 Because typed handles send the class's content type, a content-type `AppendConflict` indicates an untyped writer created the stream with another content type ([What the server checks](/docs/servers/http#what-the-server-checks)).
 

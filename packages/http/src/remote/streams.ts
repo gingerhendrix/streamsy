@@ -177,7 +177,7 @@ export const layerProtocol = (options: Options) =>
               new NotSupported({
                 id,
                 feature: "expected-offset",
-                hint: 'Set capabilities: "streamsy" or capabilities.expectedOffset on RemoteStreams when the server enforces it',
+                hint: "capabilities.expectedOffset is false on RemoteStreams. Remove it or set it to true when the server enforces it",
               }),
             );
 
@@ -186,7 +186,7 @@ export const layerProtocol = (options: Options) =>
               new NotSupported({
                 id,
                 feature: "producer",
-                hint: 'Set capabilities: "streamsy" or capabilities.producer on RemoteStreams when the server enforces it',
+                hint: "capabilities.producer is false on RemoteStreams. Remove it or set it to true when the server enforces it",
               }),
             );
 

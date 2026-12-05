@@ -140,7 +140,6 @@ baseIt.live("every operation stream returns the direct results over local HTTP",
 
     const remote = RemoteStreams.layerProtocol({
       baseUrl: `${server.url.href}streams`,
-      capabilities: { expectedOffset: true, producer: true },
     }).pipe(Layer.provide(FetchHttpClient.layer));
 
     const json = Schema.fromJsonString(Schema.Array(Schema.Unknown));
@@ -208,8 +207,8 @@ function mock(response: () => Response) {
   );
 }
 
-const against = (response: () => Response, capabilities: { readonly producer?: boolean } = {}) =>
-  RemoteStreams.layerProtocol({ baseUrl: "http://localhost/streams", capabilities }).pipe(
+const against = (response: () => Response) =>
+  RemoteStreams.layerProtocol({ baseUrl: "http://localhost/streams" }).pipe(
     Layer.provide(mock(response)),
   );
 
@@ -639,9 +638,7 @@ baseIt.live("keeps a bare append 400 generic without classifying its wording", (
       Effect.flip,
       Effect.provideContext(
         yield* Layer.build(
-          against(() => new Response("New epoch must start at seq=0", { status: 400 }), {
-            producer: true,
-          }),
+          against(() => new Response("New epoch must start at seq=0", { status: 400 })),
         ),
       ),
     );
@@ -695,11 +692,14 @@ baseIt.live("sends no Streamsy-specific request headers", () =>
   }),
 );
 
-baseIt.live("unknown CAS and producer support fail before any HTTP request", () =>
+baseIt.live("capabilities set to false fail before any HTTP request and name the flag", () =>
   Effect.gen(function* () {
     let requests = 0;
 
-    const transport = RemoteStreams.layerProtocol({ baseUrl: "http://localhost/streams" }).pipe(
+    const transport = RemoteStreams.layerProtocol({
+      baseUrl: "http://localhost/streams",
+      capabilities: { expectedOffset: false, producer: false },
+    }).pipe(
       Layer.provide(
         mock(() => {
           requests++;
@@ -709,9 +709,10 @@ baseIt.live("unknown CAS and producer support fail before any HTTP request", () 
       ),
     );
 
-    yield* Effect.gen(function* () {
+    const [fenced, produced] = yield* Effect.gen(function* () {
       const writer = yield* StreamsWriter;
-      expect(
+
+      return [
         yield* Effect.flip(
           writer.append(id, {
             data: bytes,
@@ -719,8 +720,6 @@ baseIt.live("unknown CAS and producer support fail before any HTTP request", () 
             expectedOffset: ZERO_OFFSET,
           }),
         ),
-      ).toMatchObject({ _tag: "NotSupported", feature: "expected-offset" });
-      expect(
         yield* Effect.flip(
           writer.append(id, {
             data: bytes,
@@ -728,65 +727,50 @@ baseIt.live("unknown CAS and producer support fail before any HTTP request", () 
             producer: { producerId: "p", producerEpoch: 0, producerSeq: 0 },
           }),
         ),
-      ).toMatchObject({ _tag: "NotSupported", feature: "producer" });
+      ] as const;
     }).pipe(Effect.provideContext(yield* Layer.build(transport)));
+
     expect(requests).toBe(0);
-  }),
-);
-
-baseIt.live("the remote NotSupported names the capability that turns the feature on", () =>
-  Effect.gen(function* () {
-    const transport = RemoteStreams.layerProtocol({
-      baseUrl: "http://localhost/streams",
-      capabilities: { producer: true },
-    }).pipe(Layer.provide(mock(() => new Response(null))));
-
-    const error = yield* Effect.gen(function* () {
-      const writer = yield* StreamsWriter;
-
-      return yield* Effect.flip(
-        writer.append(id, {
-          data: bytes,
-          contentType: "application/json",
-          expectedOffset: ZERO_OFFSET,
-        }),
-      );
-    }).pipe(Effect.provideContext(yield* Layer.build(transport)));
-
-    expect(error).toMatchObject({ _tag: "NotSupported", feature: "expected-offset" });
-    expect(error.message).toBe(
-      `Stream ${id} does not support expected-offset. Set capabilities: "streamsy" or capabilities.expectedOffset on RemoteStreams when the server enforces it`,
+    expect(fenced).toMatchObject({ _tag: "NotSupported", feature: "expected-offset" });
+    expect(fenced.message).toBe(
+      `Stream ${id} does not support expected-offset. capabilities.expectedOffset is false on RemoteStreams. Remove it or set it to true when the server enforces it`,
+    );
+    expect(produced).toMatchObject({ _tag: "NotSupported", feature: "producer" });
+    expect(produced.message).toBe(
+      `Stream ${id} does not support producer. capabilities.producer is false on RemoteStreams. Remove it or set it to true when the server enforces it`,
     );
   }),
 );
 
-baseIt.live('capabilities: "streamsy" sends expected-offset and producer headers', () =>
+const captureHeaders = (sent: Array<Record<string, string>>) =>
+  Layer.succeed(
+    HttpClient.HttpClient,
+    HttpClient.make((request) =>
+      Effect.sync(() => {
+        sent.push({ ...request.headers });
+
+        return HttpClientResponse.fromWeb(request, new Response("Unavailable", { status: 503 }));
+      }),
+    ),
+  );
+
+const fencedAndProduced = [
+  { expectedOffset: ZERO_OFFSET },
+  { producer: { producerId: "p", producerEpoch: 0, producerSeq: 0 } },
+] as const;
+
+baseIt.live("default capabilities send expected-offset and producer headers", () =>
   Effect.gen(function* () {
     const sent: Array<Record<string, string>> = [];
 
-    const capture = Layer.succeed(
-      HttpClient.HttpClient,
-      HttpClient.make((request) =>
-        Effect.sync(() => {
-          sent.push({ ...request.headers });
-
-          return HttpClientResponse.fromWeb(request, new Response("Unavailable", { status: 503 }));
-        }),
-      ),
+    const transport = RemoteStreams.layerProtocol({ baseUrl: "http://localhost/streams" }).pipe(
+      Layer.provide(captureHeaders(sent)),
     );
-
-    const transport = RemoteStreams.layerProtocol({
-      baseUrl: "http://localhost/streams",
-      capabilities: "streamsy",
-    }).pipe(Layer.provide(capture));
 
     yield* Effect.gen(function* () {
       const writer = yield* StreamsWriter;
 
-      for (const input of [
-        { expectedOffset: ZERO_OFFSET },
-        { producer: { producerId: "p", producerEpoch: 0, producerSeq: 0 } },
-      ]) {
+      for (const input of fencedAndProduced) {
         const error = yield* Effect.flip(
           writer.append(id, { data: bytes, contentType: "application/json", ...input }),
         );
@@ -802,6 +786,30 @@ baseIt.live('capabilities: "streamsy" sends expected-offset and producer headers
       "producer-epoch": "0",
       "producer-seq": "0",
     });
+  }),
+);
+
+baseIt.live("one capability set to false leaves the other on", () =>
+  Effect.gen(function* () {
+    const sent: Array<Record<string, string>> = [];
+
+    const transport = RemoteStreams.layerProtocol({
+      baseUrl: "http://localhost/streams",
+      capabilities: { producer: false },
+    }).pipe(Layer.provide(captureHeaders(sent)));
+
+    const [fenced, produced] = yield* Effect.gen(function* () {
+      const writer = yield* StreamsWriter;
+
+      return yield* Effect.forEach(fencedAndProduced, (input) =>
+        Effect.flip(writer.append(id, { data: bytes, contentType: "application/json", ...input })),
+      );
+    }).pipe(Effect.provideContext(yield* Layer.build(transport)));
+
+    expect(fenced?._tag).not.toBe("NotSupported");
+    expect(produced).toMatchObject({ _tag: "NotSupported", feature: "producer" });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ "stream-expected-offset": ZERO_OFFSET });
   }),
 );
 
@@ -1120,7 +1128,6 @@ for (const retry of [false, true]) {
 
         const remote = RemoteStreams.layerProtocol({
           baseUrl: server.url.href,
-          capabilities: { producer: true },
         }).pipe(Layer.provide(FetchHttpClient.layer));
 
         yield* Effect.gen(function* () {
