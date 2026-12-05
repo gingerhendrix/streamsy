@@ -234,7 +234,7 @@ export class Streams extends Cloudflare.DurableObject<Streams>()(
 ) {}
 ```
 
-In exclusive mode the object must not call `Alchemy.makeCallback` or `scheduleEvent`. Once the object has a callback, Alchemy's dispatch clears a native alarm for which it has no job, and the scheduler's alarm is lost. Pass the slot in `alarm`, not in `layer`: a slot in `layer` typechecks, but the host's callback slot replaces it and the object runs in shared mode.
+In exclusive mode the object must not call `Alchemy.makeCallback` or `scheduleEvent`. Once the object has a callback, Alchemy's dispatch clears a native alarm for which it has no job, and the scheduler's alarm is lost. Pass the slot in `alarm`, not in `layer`. The host's callback slot would replace a slot in `layer`, so `objectHandlers` rejects that `layer` at compile time with the message `Pass AlarmSlot as the alarm option, not in layer`.
 
 ### Switch modes
 

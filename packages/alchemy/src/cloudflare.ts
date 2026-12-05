@@ -137,6 +137,14 @@ const sharedSlot = Effect.gen(function* () {
 });
 
 /**
+ * Rejects a `layer` that provides `AlarmSlot`. In 0.17 the slot went in `layer`; now it is the
+ * `alarm` option, and a slot in `layer` would leave the object in shared mode without notice.
+ */
+type AlarmSlotInLayer<R> = [AlarmSlot] extends [R]
+  ? { readonly "Pass AlarmSlot as the alarm option, not in layer": never }
+  : unknown;
+
+/**
  * The fetch and alarm handlers of an Alchemy Durable Object. Call it in the
  * object's per-instance Effect.
  *
@@ -149,7 +157,7 @@ const sharedSlot = Effect.gen(function* () {
  */
 export function objectHandlers<R = never, L = never>(options: {
   readonly app: ObjectApp<R | L>;
-  readonly layer: Layer.Layer<StorageOwner | R, StorageFault, L>;
+  readonly layer: Layer.Layer<StorageOwner | R, StorageFault, L> & AlarmSlotInLayer<R>;
   readonly wakeups?: ReadonlyArray<WakeupSource<StorageOwner | R | L>>;
   /** Streams that live on other objects, through `link.client(objectFetch(binding))`. */
   readonly links?: ReadonlyArray<LinkClient<L>>;

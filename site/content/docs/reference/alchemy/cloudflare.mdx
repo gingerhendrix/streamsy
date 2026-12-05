@@ -112,11 +112,16 @@ import { same } from "./reference-check.ts";
 // ---cut-end---
 declare function objectHandlers<R = never, L = never>(options: {
   readonly app: ObjectApp<R | L>;
-  readonly layer: Layer.Layer<StorageOwner | R, StorageFault, L>;
+  readonly layer: Layer.Layer<StorageOwner | R, StorageFault, L> & AlarmSlotInLayer<R>;
   readonly wakeups?: ReadonlyArray<Cloudflare.WakeupSource<StorageOwner | R | L>>;
   readonly links?: ReadonlyArray<Cloudflare.LinkClient<L>>;
   readonly alarm?: Layer.Layer<AlarmSlot>;
 }): Effect.Effect<Alchemy.ObjectHandlers, never, Scope.Scope | RuntimeContext>;
+
+// A layer that provides AlarmSlot does not compile. The type has no exported name.
+type AlarmSlotInLayer<R> = [AlarmSlot] extends [R]
+  ? { readonly "Pass AlarmSlot as the alarm option, not in layer": never }
+  : unknown;
 
 // ObjectApp is the route Layer that the object hosts accept. @streamsy/cloudflare/host exports it.
 type ObjectApp<R = never> = Layer.Layer<
@@ -145,14 +150,14 @@ same<typeof objectHandlers, typeof Alchemy.objectHandlers>(true);
 | Option    | Meaning                                                                                              |
 | --------- | ---------------------------------------------------------------------------------------------------- |
 | `app`     | The route Layer. It can use the local and the linked services                                        |
-| `layer`   | The Layer of local services and storage                                                              |
+| `layer`   | The Layer of local services and storage. It must not provide `AlarmSlot`                             |
 | `wakeups` | More wakeups. They run after stream expiry                                                           |
 | `links`   | The clients of streams on other objects, as an array                                                 |
 | `alarm`   | Exclusive mode: the slot that owns the native alarm, `AlarmSlot.native(state.raw.storage)`. Optional |
 
 With no `alarm` option, the object runs in shared mode. The host registers one Alchemy callback named `streamsy/wakeups`, and the wakeup scheduler arms, reads and cancels its job `next`. The callback's handler does nothing. The object's `alarm` handler runs the wakeup pass, and Alchemy calls it after it dispatches the callbacks that are due. The object can register its own callbacks with `Alchemy.makeCallback`. The name `streamsy/wakeups` is stored with each pending job and does not change between releases.
 
-With `alarm`, the object runs in exclusive mode. The host registers no callback, and the wakeup scheduler writes the native alarm through the slot. The object must not call `Alchemy.makeCallback` or `scheduleEvent`, because Alchemy then clears a native alarm for which it has no job.
+With `alarm`, the object runs in exclusive mode. The host registers no callback, and the wakeup scheduler writes the native alarm through the slot. A `layer` that provides `AlarmSlot` is a compile error that names the `alarm` option, because the host's callback slot would replace it. The check needs the type of `layer` to be inferred: a call with explicit type arguments skips it. The object must not call `Alchemy.makeCallback` or `scheduleEvent`, because Alchemy then clears a native alarm for which it has no job.
 
 In both modes `alarm` runs the wakeup pass. An object that switches from exclusive to shared mode keeps its native alarm, and that alarm's pass books the callback job.
 
