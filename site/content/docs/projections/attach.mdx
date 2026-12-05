@@ -36,7 +36,7 @@ const host = CheckpointStore.layer.pipe(Layer.provideMerge(MemoryStorage.layer(s
 const attached = Projection.attach(orderTotals, { durable: true }).pipe(Layer.provideMerge(host));
 ```
 
-Build the attach Layer before your application begins writing, because commits made before the subscription exists do not trigger a run. Only commits through this process's `StorageOwner` wake local inputs. A second process writing the same database does not notify this runner, and inputs on another owner require a [trigger stream](#trigger-streams).
+Build the attach Layer before the first write (see [Build order](#build-order)). Only commits through this process's `StorageOwner` wake local inputs. A second process writing the same database does not notify this runner, and inputs on another owner require a [trigger stream](#trigger-streams).
 
 Every input stream class must declare all projection parameters so one stream ID resolves to a single binding. `Projection.attach` throws a `RangeError` if an input template omits a parameter, or if `limit` or `batch` is not a positive safe integer.
 
@@ -49,6 +49,109 @@ Every input stream class must declare all projection parameters so one stream ID
 | `batch`     | `25`              | Maximum due marks read in a single pass                                                              |
 
 See [`AttachOptions`](/docs/reference/projection/units#attachoptions) for the full option type, including startup `bindings` discovery for [rebuilds](/docs/projections/rebuild#choose-the-binding-inventory).
+
+### Build order
+
+Build the attach Layer before the first write. `Projection.attach` subscribes to `StorageOwner.committed` while its Layer builds. That feed is in-process, best effort, and has no replay. A commit made before the subscription exists never wakes the runner.
+
+Setting `durable: true` does not close this window because the same Layer build registers the `beforeCommit` hook. Startup replay does not close it either because startup discovery skips bindings that already have a checkpoint at the current generation.
+
+A missed commit loses no data. The binding stays behind until the next commit to one of its inputs, a `registry.schedule` call, or a trigger row arrives. That later run reads from the saved checkpoint and processes the missed entries too. A parameterized binding that has never run has no checkpoint. Only a later write, a `registry.schedule` call, a trigger row, or an explicit `bindings` option finds it. A caller waiting on `registry.awaitOffset` for the missed write waits with no timeout until that later run commits.
+
+Registering HTTP routes writes nothing. The hazard is a write that runs before the attach Layer finishes building, either from a request served early or from application code that writes during Layer construction. `Layer.mergeAll` builds its members concurrently.
+
+Two Layer shapes prevent early writes:
+
+- Provide `Projection.attach(...)` underneath the routes Layer with `Layer.provide`, as in [the todo example](/docs/examples/todo#storage-checkpoints-and-projectionattach). The attachment finishes building before the routes Layer builds.
+- Merge routes and `Projection.attach(...)` with `Layer.mergeAll` inside `Http.serve(...)` when the routes Layer writes nothing during construction. `Http.serve` finishes building the merged Layer before the server accepts requests.
+
+```ts
+// @filename: streams.ts
+export * from "./shop-streams.ts";
+// @filename: order-totals.ts
+import { Projection } from "@streamsy/projection";
+import { Orders, OrderTotals } from "./streams.ts";
+
+export const orderTotals = Projection.emit({
+  id: "order-totals",
+  inputs: { input: Orders },
+  outputs: { totals: OrderTotals },
+  emit: ({ item }) => ({ totals: [{ orderId: item.orderId, total: item.amount }] }),
+});
+// @filename: index.ts
+import { Effect, Layer } from "effect";
+import { HttpRouter, HttpServerResponse } from "effect/http";
+import { MemoryStorage } from "@streamsy/core";
+import { Http } from "@streamsy/http";
+import { CheckpointStore, Projection } from "@streamsy/projection";
+import { orderTotals } from "./order-totals.ts";
+import { shop } from "./streams.ts";
+
+const host = CheckpointStore.layer.pipe(Layer.provideMerge(MemoryStorage.layer(shop)));
+const routes = HttpRouter.add("GET", "/health", Effect.succeed(HttpServerResponse.empty()));
+// ---cut---
+// Safe: Layer.provide builds the attachment before routes.
+const providedApp = routes.pipe(
+  Layer.provide(Projection.attach(orderTotals, { durable: true })),
+  Layer.provide(host),
+);
+const providedServer = Http.serve(providedApp);
+
+// Safe: Http.serve builds the merged Layer before serving requests.
+const mergedApp = Layer.mergeAll(routes, Projection.attach(orderTotals, { durable: true })).pipe(
+  Layer.provide(host),
+);
+const mergedServer = Http.serve(mergedApp);
+```
+
+Two shapes are unsafe because `Layer.mergeAll` builds its members concurrently:
+
+- Merging a Layer that writes during construction (such as a seeding Layer) beside `Projection.attach(...)`. Provide `Projection.attach(...)` underneath the writing Layer with `Layer.provide` instead.
+- Merging a server Layer that starts serving (such as `Http.serve(routes)`) beside `Projection.attach(...)` instead of over it.
+
+```ts
+// @filename: streams.ts
+export * from "./shop-streams.ts";
+// @filename: order-totals.ts
+import { Projection } from "@streamsy/projection";
+import { Orders, OrderTotals } from "./streams.ts";
+
+export const orderTotals = Projection.emit({
+  id: "order-totals",
+  inputs: { input: Orders },
+  outputs: { totals: OrderTotals },
+  emit: ({ item }) => ({ totals: [{ orderId: item.orderId, total: item.amount }] }),
+});
+// @filename: index.ts
+import { Effect, Layer } from "effect";
+import { HttpRouter, HttpServerResponse } from "effect/http";
+import { MemoryStorage } from "@streamsy/core";
+import { Http } from "@streamsy/http";
+import { CheckpointStore, Projection } from "@streamsy/projection";
+import { orderTotals } from "./order-totals.ts";
+import { Orders, shop } from "./streams.ts";
+
+const host = CheckpointStore.layer.pipe(Layer.provideMerge(MemoryStorage.layer(shop)));
+const routes = HttpRouter.add("GET", "/health", Effect.succeed(HttpServerResponse.empty()));
+const seed = Layer.effectDiscard(
+  Effect.flatMap(Orders, (orders) =>
+    orders.singleton
+      .create()
+      .pipe(Effect.andThen(orders.singleton.append([{ orderId: "o-1", amount: 10 }]))),
+  ),
+);
+// ---cut---
+// Unsafe: seed writes during Layer construction beside Projection.attach.
+const racySeed = Layer.mergeAll(seed, Projection.attach(orderTotals, { durable: true })).pipe(
+  Layer.provide(host),
+);
+
+// Unsafe: Http.serve can serve requests while Projection.attach is still building.
+const racyServer = Layer.mergeAll(
+  Http.serve(routes),
+  Projection.attach(orderTotals, { durable: true }),
+).pipe(Layer.provide(host));
+```
 
 ## Durability and backoff
 

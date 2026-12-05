@@ -506,7 +506,7 @@ same<typeof attach<FoldDecl, Oops, Notes>, typeof Projection.attach<FoldDecl, Oo
 
 `attach` returns a Layer that runs a projection whenever a local commit writes one of its inputs. It takes the declaration, not a bound projection. Use it on long-lived hosts, such as Bun and Node. On a Cloudflare object, use [`ProjectionWakeup`](#projectionwakeup).
 
-- The Layer subscribes to `StorageOwner.committed` when it is built. Build it over the storage Layer, before the app writes.
+- The Layer subscribes to `StorageOwner.committed` when it builds. Build it over the storage Layer and before the first write, because commits made before the subscription exists never wake the runner. See [Build order](/docs/projections/attach#build-order).
 - The Layer always registers its runner in the [registry](#projectionregistry) of its storage owner.
 - The runner can also queue startup replays from checkpoint inventory or an explicit `bindings` Effect. See [Rebuild a projection](/docs/projections/rebuild).
 - For each stream id that a commit writes, the `parse` method of the declaration returns the params, and the runner runs `Projection.run(projection.at(params), { limit })`.

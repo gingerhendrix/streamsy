@@ -100,7 +100,7 @@ export const projections = Layer.mergeAll(
 );
 ```
 
-Keep `totals-2` as the projection ID if you continue serving it, because changing the ID selects a new checkpoint key. To roll back after Deploy 2 (before retirement), reattach `totalsV1`, schedule its bindings to catch up, and point readers back once ready.
+Keep `totals-2` as the projection ID if you continue serving it, because changing the ID selects a new checkpoint key. To roll back after Deploy 2 (before retirement), reattach `totalsV1`, schedule its bindings to catch up, and point readers back once ready. Build the merged `projections` Layer before the server serves requests or application code writes ([Build order](/docs/projections/attach#build-order)).
 
 ## Check replay progress
 

@@ -86,7 +86,7 @@ const observeTotals = Effect.gen(function* () {
 });
 ```
 
-Run startup checks such as `drained` inside the application scope after the attach Layers finish building.
+Run startup checks such as `drained` inside the application scope after the attach Layers finish building. Build `app` before the server starts serving or any startup code writes ([Build order](/docs/projections/attach#build-order)).
 
 ## Status and health checks
 

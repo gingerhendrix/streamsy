@@ -287,6 +287,11 @@ export type ExhaustedServices<D> = D extends { readonly bindingRetry?: infer Ret
  * );
  * ```
  *
+ * `Layer.mergeAll` builds its members concurrently. Merging `Api` beside
+ * `Projection.attach` is safe only when `Api` writes nothing during Layer
+ * construction and `app` finishes building before serving (see the "Build
+ * order" section of the attach docs).
+ *
  * The layer's requirements come from the declaration `D` and its binding.
  */
 export const attach: <

@@ -342,8 +342,9 @@ export const sqliteHost = (filename: string) =>
   );
 
 /**
- * The routes over a host. `Layer.provide` builds the attached runner before the
- * routes, so it subscribes to commits before the first write.
+ * The routes over a host. An attached runner must build before the first write.
+ * `Layer.provide` builds it before `Routes`, so its commit subscription exists
+ * before `Http.serve` serves any request.
  */
 export const app = <E>(host: Layer.Layer<Layer.Success<typeof MemoryHost>, E>) =>
   Routes.pipe(

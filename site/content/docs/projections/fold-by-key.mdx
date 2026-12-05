@@ -91,7 +91,7 @@ const attached = Layer.mergeAll(
 );
 ```
 
-Because each fold owns a different collection, both projections safely share the `Agents` stream. Attach folds with `durable: true` (default on `ProjectionWakeup.attach`) over the output's `StorageOwner`, and run the table once at startup before attaching folds ([Start order](/docs/projections/state-table#start-order)).
+Because each fold owns a different collection, both projections safely share the `Agents` stream. Attach folds with `durable: true` (default on `ProjectionWakeup.attach`) over the output's `StorageOwner`, and run the table once at startup before attaching folds ([Start order](/docs/projections/state-table#start-order)). Build `attached` before the server starts serving or application code writes ([Build order](/docs/projections/attach#build-order)).
 
 ## Spec
 

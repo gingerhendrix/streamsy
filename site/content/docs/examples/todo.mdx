@@ -255,7 +255,7 @@ export const sqliteHost = (filename: string) =>
   );
 ```
 
-`app(host)` layers `Projection.attach(todoList, { durable: true })` underneath `Routes` so the attachment subscribes to commits before the first request arrives. Because `app` is parameterized by `host`, the test suite runs the exact same routes against `MemoryHost` in process.
+`app(host)` provides `Projection.attach(todoList, { durable: true })` underneath `Routes` so the attachment finishes building before `Http.serve` serves the first request and before any write lands ([Build order](/docs/projections/attach#build-order)). Because `app` is parameterized by `host`, the test suite runs the exact same routes against `MemoryHost` in process.
 
 ```ts title="server.ts"
 export const app = <E>(host: Layer.Layer<Layer.Success<typeof MemoryHost>, E>) =>
