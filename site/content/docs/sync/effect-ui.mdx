@@ -86,7 +86,8 @@ export class SaveNote extends Live.Mutation<SaveNote>()("Notes/Save", {
 The synchronous `optimistic` callback runs against a local overlay and may be replayed whenever new server rows arrive:
 
 - Call `tx.at(State, params)` (or `tx.at(State)` for a singleton State stream) to read (`get`, `getMany`, `list`) or write (`upsert`, `update`, `delete`). Reads see confirmed rows, earlier pending mutations, and the current run's writes.
-- Calling `update` on a missing row is a no-op.
+- Calling `update` on a missing row is a no-op. A patch field set to `undefined` removes the field, and a patch that changes the key field to another value throws `TypeError`.
+- `upsert` reads the key from the row's key field: a non-empty string or a finite number. `NaN` and `Infinity` throw `TypeError`.
 - If `optimistic` throws, it writes nothing, records a `Sync.Failure` in `status.lastFailure`, and still runs `send`.
 
 ### Confirm a write
@@ -172,7 +173,7 @@ export const NotesApp = (baseUrl: string) =>
 
 ## Retries, retention, and limits
 
-- **Cache retention:** Effect UI closes a query stream once `idleTimeToLive` elapses after its last watcher leaves (5 minutes by default), releasing the underlying engine entry. Set `linger` on `Live.layer` to keep entries warm beyond that for fast remounts.
+- **Cache retention:** Effect UI closes a query stream once `idleTimeToLive` elapses after its last watcher leaves (5 minutes by default), releasing the underlying engine entry. Set `linger` on `Live.layer` to keep entries warm beyond that for fast remounts. `linger` is the only engine wait: an unused replica stops in the transition that closes its last entry, so a replica lives for `idleTimeToLive + linger` after its last watcher leaves.
 - **Retry schedules:** Customize `retry.send` (default: 5 exponential retries from `100 ms`) and `retry.follow` (default: unbounded jittered backoff from `200 ms` to `30 s`) on `Live.layer` or `Live.layerMemory`.
 - **Offline and lost followers:** During follower retries, `Live.Status` reports `online: false` while existing query results remain rendered. A terminal follower error stores its `Sync.Failure` on the query and closes the stream; the next read (remount, `get`, or `invalidate`) opens a fresh replica.
 - **Limits:** Collection schemas must be JSON-identity (decoded values must equal their JSON representation—avoid transforms like `Date`). Replicas live in memory; SSR and hydration of `Live` queries are untested.

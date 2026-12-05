@@ -93,6 +93,7 @@ export const save = Effect.gen(function* () {
 
 - **Ownership:** `engine.mutate` completes once all optimistic segments settle. The engine owns the send fiber, so interrupting the caller leaves the write running.
 - **Optimistic overlay:** `optimistic` must be synchronous and pure. It replays whenever new rows arrive. Use `tx.at(State, params)` (or `tx.at(State)` for a singleton State stream) to read (`get`, `getMany`, `list`) or write (`upsert`, `update`, `delete`). If `optimistic` throws, it contributes no writes, records a `Sync.Failure` in `status.lastFailure` (naming the mutation, or the missing State if `tx.at` named a State absent from `Sync.layer`), and still executes `send`.
+- **Keys and patches:** Keys are strings. `upsert` reads the key from the row's key field, which must be a non-empty string or a finite number (`NaN` and `Infinity` throw `TypeError`). `update(key, patch)` on a missing row writes nothing. A patch field set to `undefined` removes the field, since `undefined` has no JSON form. A patch that changes the key field to another value throws `TypeError`.
 - **Refusals vs. retries:** A typed error matching `error` (`Schema.Never` for none) reverts optimistic rows immediately and fails `mutate` without updating `status.lastFailure`. Other typed errors retry with the same `txid` while the transaction stays `unknown`; exhausting retries reverts optimistic rows, records `status.lastFailure`, and fails `mutate` with `Sync.Failure`.
 
 ## Confirm a write
@@ -108,9 +109,11 @@ export const save = Effect.gen(function* () {
 
 Configure `Sync.layer({ streams, retry?, linger? })` with `retry.send` (default: 5 exponential retries from `100 ms`), `retry.follow` (default: unbounded jittered backoff from `200 ms` to `30 s`), and `linger` (default: `0`).
 
+- **`linger`** — an entry with no holder stays open for `linger`, then closes. A replica that no entry and no pending mutation uses stops its follower in that same transition, so `linger` is the only wait. A failed entry closes as soon as its last holder releases it.
 - **`status`** returns `Sync.Status`: `online`, `streams` (per-replica offsets and catch-up flags), `pending` (`txid`, `mutation`, `state` as `"sending" | "sent" | "unknown"`, `age`), and `lastFailure` (never cleared; compare by reference). Transient read errors set `online: false` while retaining results and pending writes.
 - **`commits` and `settled`** — `commits` emits a `Sync.Commit` (`seq`, `changed` entry keys, `pending` txids, `offsets`) whenever results, pending transactions/states, connectivity, offsets, or `lastFailure` change. `settled` waits for running or queued transitions.
 - **Terminal follower failures** fail affected entries and pending mutations holding segments on that replica; failed handles retain their error until released, while the next `entry` or `watch` opens a fresh replica.
+- **Circuit failures** fail only their own entry. A failed entry is never handed out again: the next `entry` or `watch` for the same query and arguments opens a new entry with a new key.
 
 ## Limits
 
@@ -118,7 +121,7 @@ Collection schemas must be JSON-identity (decoded values must equal raw JSON; av
 
 ## Test in memory
 
-Import `Sync` from `@streamsy/sync/testing` (free of `effect/ui`) and provide `Sync.layerMemory({ streams, retry?, linger? })`. It provides both `Sync.Engine` and your group's State services on one in-process memory host. With an entry open, `yield* engine.settled` waits for active streams to reach the memory host's tails before you inspect `entry.current`.
+Import `Sync` from `@streamsy/sync/testing` (free of `effect/ui`) and provide `Sync.layerMemory({ streams, retry?, linger? })`. It provides both `Sync.Engine` and your group's State services on one in-process memory host. With an entry open, `yield* engine.settled` waits for active streams to reach the memory host's tails, and for each open entry on caught-up streams to have its first result or failure, so `entry.current` holds a result unless the entry failed.
 
 ## Next steps
 

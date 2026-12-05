@@ -85,8 +85,8 @@ same<EngineService, Sync.Engine["Service"]>(true);
 - **`entry`** — acquires a ref-counted `Sync.EntryHandle` sharing one local circuit per matching `(query, args)`.
 - **`mutate`** — applies `optimistic`, runs `send` on an engine-owned fiber, and completes once every optimistic segment reconciles or reverts.
 - **`status`** — reads the current `Sync.Status`.
-- **`commits`** — emits a `Sync.Commit` after each state transition.
-- **`settled`** — waits for running and queued transitions (and, on `Sync.layerMemory`, for active streams to catch up to the memory host's tails).
+- **`commits`** — emits a `Sync.Commit` when results, connectivity, pending transactions or their states, offsets, or `lastFailure` change. A transition that changes none of them emits nothing.
+- **`settled`** — waits for running and queued transitions. On `Sync.layerMemory` it also waits for active streams to catch up to the memory host's tails, and for each open entry whose streams have caught up to have its first result or its failure.
 
 ### `Sync.layer` and `Sync.Options`
 
@@ -161,6 +161,8 @@ interface CollectionTx<Row> {
 // ---cut-after---
 same<CollectionTx<{ id: string }>, Sync.CollectionTx<{ id: string }>>(true);
 ```
+
+Keys are strings. `upsert` takes the key from the row's key field, which must be a non-empty string or a finite number; `NaN`, `Infinity` and `""` throw `TypeError`. `update` on a missing row writes nothing. A patch field set to `undefined` removes that field, and a patch that changes the key field to another value throws `TypeError`.
 
 `Sync.mutation({ name, args?, error, optimistic, send })` returns a `Sync.Mutation`. `error` is the schema of server refusals (`Schema.Never` for none). `optimistic(tx, args)` is synchronous and pure, accessing collections via `tx.at(State, params)`. `send(args, { txid })` returns an Effect yielding a `Sync.Confirmation`, an array of confirmations, or `void`. See [Mutations](/docs/sync/engine#mutations).
 
