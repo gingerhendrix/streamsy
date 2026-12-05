@@ -33,7 +33,7 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
               updatedAt: at,
             }),
           ],
-          { offset: ZERO_OFFSET },
+          { position: ZERO_OFFSET },
         ),
       );
       yield* (yield* Events).at({ workspaceId: "live" }).append([

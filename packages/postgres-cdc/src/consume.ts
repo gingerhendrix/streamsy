@@ -83,7 +83,7 @@ export const consume = Effect.fn("PostgresCdc.consume")(function* (
         ? [...changed, frontierRow(options.frontier, lsn)]
         : changed;
 
-    const events = DurableState.changes(output.address, entries, { offset: position });
+    const events = DurableState.changes(output.address, entries, { position });
 
     // Without a frontier collection, a commit with no mapped change appends nothing.
     if (Array.isReadonlyArrayNonEmpty(events)) yield* output.append(position, events);

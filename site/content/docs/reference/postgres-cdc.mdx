@@ -445,7 +445,7 @@ The failure of `run` and `await`. The `Streams` failures come from the output st
 
 ## Wire format and redelivery
 
-Each row in the table below is one atomic append to `options.output`. Every append sets `Stream-Seq`, and every item inside that append carries the same value in `headers.offset`.
+Each row in the table below is one atomic append to `options.output`. Every append sets `Stream-Seq`. A snapshot row or a frontier row carries it as the prefix of its default `txid`, `<Stream-Seq>:<index>`. A live change carries the transaction xid as its `txid` instead, and a control carries no position.
 
 | Postgres event                                   | Items in the append                                             | `Stream-Seq`                                 |
 | ------------------------------------------------ | --------------------------------------------------------------- | -------------------------------------------- |
@@ -470,7 +470,8 @@ Each row in the table below is one atomic append to `options.output`. Every appe
 | `operation` | `upsert` or `delete`                          | `upsert`                       |
 | `txid`      | Transaction xid as an unsigned decimal string | Default `<Stream-Seq>:<index>` |
 | `timestamp` | Commit time as ISO 8601 text                  | Not set                        |
-| `offset`    | The append's `Stream-Seq`                     | The append's `Stream-Seq`      |
+
+The connector writes no `headers.offset` on changes or controls. Streamsy 0.18 wrote the append's `Stream-Seq` there.
 
 ### Acknowledgement and redelivery
 

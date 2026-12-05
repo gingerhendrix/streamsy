@@ -41,7 +41,7 @@ Every item on a Durable State stream is either a change event or a control messa
 | Delete  | `type`, `key`, optional `old_value`, and `headers` with `operation: "delete"`                           |
 | Control | `headers` with `control` set to `"snapshot-start"`, `"snapshot-end"`, or `"reset"` (no `type` or `key`) |
 
-`type` is the collection name and `key` is the row key encoded as a string. Change headers may also carry `offset`, `txid`, `timestamp`, and `from`, while control headers may carry `offset`.
+`type` is the collection name and `key` is the row key encoded as a string. Change headers may also carry `txid` and `timestamp`, while control headers may carry `offset`. `operation: "upsert"` comes from the upstream `@durable-streams/state` client, not the State protocol text, which lists `insert`, `update` and `delete`.
 
 Narrow items with `DurableState.isChange`, `DurableState.isUpsert`, or `DurableState.isControl` before accessing `type` or `key`. Typed reads normalize external `"insert"` and `"update"` operations into `"upsert"` ([Events and controls](/docs/reference/core/durable-state#events-and-controls)).
 
@@ -55,26 +55,25 @@ export * from "./notes-streams.ts";
 // @filename: index.ts
 // ---cut---
 import { Effect } from "effect";
-import { DurableState, type Offset } from "@streamsy/core";
+import { DurableState } from "@streamsy/core";
 import { Workspace } from "./streams.ts";
 
-const createIssue = (offset: Offset, issue: { id: string; projectId: string; title: string }) =>
+const createIssue = (position: string, issue: { id: string; projectId: string; title: string }) =>
   Effect.gen(function* () {
     const workspace = yield* Workspace;
     const facts = DurableState.changes(Workspace, [DurableState.upsert("issue", issue)], {
-      offset,
+      position,
     });
     yield* workspace.at({ workspaceId: "main" }).append(facts);
   });
 ```
 
-| Stamped field | Value                                                                         |
-| ------------- | ----------------------------------------------------------------------------- |
-| `key`         | The collection's key field on upserts, or the key passed to `remove`          |
-| `offset`      | The `offset` option passed to `changes` (omitted if none is given)            |
-| `txid`        | `${offset}:${index}` when `offset` is set and the change omits its own `txid` |
+| Stamped field | Value                                                                             |
+| ------------- | --------------------------------------------------------------------------------- |
+| `key`         | The collection's key field on upserts, or the key passed to `remove`              |
+| `txid`        | `${position}:${index}` when `position` is set and the change omits its own `txid` |
 
-Use `DurableState.remove("issue", id)` to delete by key, optionally passing `{ oldValue }` to populate `old_value`. Both `upsert` and `remove` accept `{ headers: { txid, timestamp, from } }`. TypeScript rejects undeclared collection names and values that do not match the collection schema ([`DurableState`](/docs/reference/core/durable-state)).
+The `position` option is any string that identifies where the batch came from, such as the offset of the input that a handler read. `changes` writes it only into the default `txid`. Use `DurableState.remove("issue", id)` to delete by key, optionally passing `{ oldValue }` to populate `old_value`. Both `upsert` and `remove` accept `{ headers: { txid, timestamp } }`. TypeScript rejects undeclared collection names and values that do not match the collection schema ([`DurableState`](/docs/reference/core/durable-state)).
 
 ### Control messages
 
@@ -100,11 +99,11 @@ const replaceIssues = (issues: ReadonlyArray<{ id: string; projectId: string; ti
   });
 ```
 
-Controls inherit the `offset` option from `changes` only when they have no offset of their own. They never receive a `txid`, though they increment the `index` used for default `txid` values on following changes in the same array.
+`changes` passes controls through unchanged. They never receive a `txid`, though they increment the `index` used for default `txid` values on following changes in the same array.
 
 ## Conditional writes
 
-Durable State handles support `expectedOffset` and `decide` just like JSON streams ([Conditional writes](/docs/streams/write#conditional-writes)). Pass the folded `offset` to `DurableState.changes` as well so each emitted event records the tail checked by the append, as shown in the [issue tracker example](/docs/examples/issue-tracker#conditional-writes-with-decide).
+Durable State handles support `expectedOffset` and `decide` just like JSON streams ([Conditional writes](/docs/streams/write#conditional-writes)). Pass the folded `offset` to `DurableState.changes` as its `position` as well, so each default `txid` records the tail checked by the append, as shown in the [issue tracker example](/docs/examples/issue-tracker#conditional-writes-with-decide).
 
 ## Read and fold rows
 

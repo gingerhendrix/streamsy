@@ -96,7 +96,7 @@ See [Declare streams](/docs/streams/declare#durable-state-streams) and [Choose s
 
 ### Conditional writes with `decide`
 
-`IssueTracker.mutate` runs the read-fold-append loop through `workspaces.decide`, folding the stream into `@durable-streams/state`'s `MaterializedState` (the same materializer the browser uses). Each change records the read offset as its source offset and uses the same offset as `expectedOffset`; a domain error (like `TooManyInProgress`) returns `items: []` so nothing is appended:
+`IssueTracker.mutate` runs the read-fold-append loop through `workspaces.decide`, folding the stream into `@durable-streams/state`'s `MaterializedState` (the same materializer the browser uses). Each change records the read offset in its default `txid` and uses the same offset as `expectedOffset`; a domain error (like `TooManyInProgress`) returns `items: []` so nothing is appended:
 
 ```ts title="server/issue-tracker.ts"
 const mutate = <A, E>(
@@ -143,7 +143,7 @@ export const workspaceEvents = (
   workspaceId: string,
   sourceOffset: Offset,
   changes: Array.NonEmptyReadonlyArray<WorkspaceChange>,
-) => DurableState.changes(Workspaces, changes, { offset: sourceOffset });
+) => DurableState.changes(Workspaces, changes, { position: sourceOffset });
 ```
 
 ```ts title="server/state.ts"

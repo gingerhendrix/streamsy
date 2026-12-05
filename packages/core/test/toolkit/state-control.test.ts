@@ -66,7 +66,7 @@ baseIt("tells controls and changes apart", () => {
   expect(Array.map(items, DurableState.isUpsert)).toEqual([false, true, false, false]);
 });
 
-baseIt("passes controls through DurableState.changes and stamps a missing offset", () => {
+baseIt("passes controls through DurableState.changes unchanged", () => {
   const events = DurableState.changes(
     stories,
     [
@@ -75,22 +75,22 @@ baseIt("passes controls through DurableState.changes and stamps a missing offset
       DurableState.snapshotStart({ offset: Offset.make("own") }),
       DurableState.remove("story", 2),
     ],
-    { offset: Offset.make("source:3") },
+    { position: "source:3" },
   );
 
   expect(events).toEqual([
-    { headers: { control: "reset", offset: "source:3" } },
+    { headers: { control: "reset" } },
     {
       type: "story",
       key: "1",
       value: { id: 1, title: "a" },
-      headers: { operation: "upsert", offset: "source:3", txid: "source:3:1" },
+      headers: { operation: "upsert", txid: "source:3:1" },
     },
     { headers: { control: "snapshot-start", offset: "own" } },
     {
       type: "story",
       key: "2",
-      headers: { operation: "delete", offset: "source:3", txid: "source:3:3" },
+      headers: { operation: "delete", txid: "source:3:3" },
     },
   ]);
 

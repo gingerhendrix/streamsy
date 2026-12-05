@@ -110,7 +110,7 @@ the winner's issue and fails with 422. Project, issue, and comment changes share
 `Streamsy.state` declaration, `Workspaces`, whose collections type both reads
 and writes. `DurableState.changes` stamps each change for the append. Because
 the tracker appends its own events rather than projecting an upstream, each
-change records the workspace head that `decide` read as its source offset.
+change records the workspace head that `decide` read in its default `txid`.
 
 The server keeps no workspace cache. In the browser, `createStreamDB` follows
 the public workspace stream and exposes projects, issues, and comments as

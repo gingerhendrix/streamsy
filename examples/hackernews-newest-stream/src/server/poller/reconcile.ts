@@ -27,7 +27,7 @@ export const reconcileNewest = (
 
       // No change gives no events: `decide` then appends nothing and does not check the tail.
       const events = DurableState.changes(storiesAddress, changes, {
-        offset: offsets.input,
+        position: offsets.input,
       });
 
       return Effect.succeed({

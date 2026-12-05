@@ -138,11 +138,11 @@ for (const scenario of ["lost", "interrupted", "changed", "orphan"] as const) {
           );
           const items = yield* events;
           const generation = scenario === "orphan" ? "000001" : "000002";
-          expect(Array.map(items.slice(1), (event) => event.headers.offset?.slice(0, 6))).toEqual([
-            generation,
-            generation,
-            generation,
-          ]);
+          expect(
+            Array.map(Array.filter(items.slice(1), DurableState.isChange), (event) =>
+              event.headers.txid?.slice(0, 6),
+            ),
+          ).toEqual([generation]);
           expect([...(materialize(items).rows.projects?.values() ?? [])]).toEqual([
             { id: 2, name: "fresh" },
           ]);
@@ -405,17 +405,16 @@ for (const stopAt of ["intent", "drop", "export", "exported-status"] as const) {
             });
             const items = yield* events;
             expect(items.slice(1)).toMatchObject([
+              { headers: { control: "snapshot-start" } },
               {
-                headers: {
-                  control: "snapshot-start",
-                  offset: "000004-0000000000000010-0-00000000",
-                },
+                value: fixture[0],
+                headers: { txid: expect.stringMatching(/^000004-0000000000000010-0-/) },
               },
-              { value: fixture[0] },
-              { value: fixture[1] },
               {
-                headers: { control: "snapshot-end", offset: "000004-0000000000000010-0-ffffffff" },
+                value: fixture[1],
+                headers: { txid: expect.stringMatching(/^000004-0000000000000010-0-/) },
               },
+              { headers: { control: "snapshot-end" } },
             ]);
             const state = materialize(items);
             expect([...(state.rows.projects?.values() ?? [])]).toEqual([fixture[0]]);

@@ -2,7 +2,7 @@ import { expect, it as baseIt, layer } from "@effect/vitest";
 import { Array, Effect, Schema, Stream } from "effect";
 import * as DurableState from "../../src/toolkit/durable-state.ts";
 import * as StreamAddress from "../../src/toolkit/address.ts";
-import { Batch, DecodeFault, EncodeFault, MemoryStorage, Offset } from "../../src/index.ts";
+import { Batch, DecodeFault, EncodeFault, MemoryStorage } from "../../src/index.ts";
 import * as Streams from "../../src/toolkit/streams.ts";
 
 const Story = Schema.Struct({ id: Schema.Finite, title: Schema.String });
@@ -18,7 +18,7 @@ const slugs = StreamAddress.state("slugs", {
 });
 
 layer(MemoryStorage.layerProtocol())((it) => {
-  it.effect("state changes round trip with Durable State wire fields and source headers", () =>
+  it.effect("state changes round trip with Durable State wire fields and a position txid", () =>
     Effect.gen(function* () {
       const first = { id: 7, title: "first" };
       const second = { id: 8, title: "second" };
@@ -29,7 +29,7 @@ layer(MemoryStorage.layerProtocol())((it) => {
           DurableState.upsert("story", first),
           DurableState.remove("story", second.id, { oldValue: second }),
         ],
-        { offset: Offset.make("source:4") },
+        { position: "source:4" },
       );
 
       yield* Streams.create(stories);
@@ -37,8 +37,8 @@ layer(MemoryStorage.layerProtocol())((it) => {
 
       expect(yield* Streams.read(stories).pipe(Batch.items, Stream.runCollect)).toEqual([...facts]);
       expect(Array.map(facts, (fact) => fact.headers)).toEqual([
-        { operation: "upsert", offset: "source:4", txid: "source:4:0" },
-        { operation: "delete", offset: "source:4", txid: "source:4:1" },
+        { operation: "upsert", txid: "source:4:0" },
+        { operation: "delete", txid: "source:4:1" },
       ]);
 
       const raw = yield* Streams.read(StreamAddress.bytes("stories")).pipe(
@@ -47,8 +47,8 @@ layer(MemoryStorage.layerProtocol())((it) => {
       );
 
       expect(Array.map(raw, (item) => new TextDecoder().decode(item))).toEqual([
-        '{"type":"story","key":"7","value":{"id":7,"title":"first"},"headers":{"operation":"upsert","offset":"source:4","txid":"source:4:0"}}',
-        '{"type":"story","key":"8","old_value":{"id":8,"title":"second"},"headers":{"operation":"delete","offset":"source:4","txid":"source:4:1"}}',
+        '{"type":"story","key":"7","value":{"id":7,"title":"first"},"headers":{"operation":"upsert","txid":"source:4:0"}}',
+        '{"type":"story","key":"8","old_value":{"id":8,"title":"second"},"headers":{"operation":"delete","txid":"source:4:1"}}',
       ]);
     }),
   );
@@ -78,19 +78,19 @@ baseIt("encodes the row with the collection codec and a string key", () => {
 baseIt("supports string keys and keeps an empty derived key for append to reject", () => {
   expect(
     DurableState.changes(slugs, [DurableState.upsert("slug", { slug: "a", title: "A" })], {
-      offset: Offset.make("source:5"),
+      position: "source:5",
     }),
   ).toEqual([
     {
       type: "slug",
       key: "a",
       value: { slug: "a", title: "A" },
-      headers: { operation: "upsert", offset: "source:5", txid: "source:5:0" },
+      headers: { operation: "upsert", txid: "source:5:0" },
     },
   ]);
   expect(
     DurableState.changes(slugs, [DurableState.upsert("slug", { slug: "", title: "empty" })], {
-      offset: Offset.make("source:6"),
+      position: "source:6",
     })[0],
   ).toMatchObject({ type: "slug", key: "" });
 });
@@ -133,7 +133,7 @@ baseIt("keeps an omitted optional key empty for append to reject", () => {
 
   expect(
     DurableState.changes(optionalSlugs, [DurableState.upsert("slug", { title: "missing" })], {
-      offset: Offset.make("source:7"),
+      position: "source:7",
     })[0],
   ).toMatchObject({ key: "" });
   expect(() =>
@@ -143,7 +143,7 @@ baseIt("keeps an omitted optional key empty for append to reject", () => {
   ).toThrow('Invalid state key for type "slug"');
 });
 
-baseIt("lets a change override txid and add source headers without replacing offset", () => {
+baseIt("lets a change override the position txid and add a timestamp", () => {
   const facts = DurableState.changes(
     stories,
     [
@@ -156,24 +156,23 @@ baseIt("lets a change override txid and add source headers without replacing off
       ),
       DurableState.upsert("story", { id: 8, title: "second" }),
     ],
-    { offset: Offset.make("source:8") },
+    { position: "source:8" },
   );
 
   expect(Array.map(facts, (fact) => fact.headers)).toEqual([
     {
       operation: "upsert",
-      offset: "source:8",
       txid: "client-uuid",
       timestamp: "2026-09-20T10:00:00Z",
     },
-    { operation: "upsert", offset: "source:8", txid: "source:8:1" },
+    { operation: "upsert", txid: "source:8:1" },
   ]);
   const encoded = Schema.encodeSync(stories.codec)(facts[0]);
   const encodedText = Schema.decodeUnknownSync(Schema.String)(encoded);
   expect(JSON.parse(encodedText).headers).toEqual(facts[0].headers);
 });
 
-baseIt("stamps no offset and no default txid when the batch has no source offset", () => {
+baseIt("stamps no default txid when the batch has no position", () => {
   const facts = DurableState.changes(stories, [
     DurableState.upsert("story", { id: 7, title: "first" }),
     DurableState.upsert("story", { id: 8, title: "second" }, { headers: { txid: "client-uuid" } }),
@@ -228,7 +227,7 @@ layer(MemoryStorage.layerProtocol())((it) => {
           DurableState.upsert("story", { id: 7, title: "first" }),
           DurableState.remove("project", "p1"),
         ],
-        { offset: Offset.make("source:9") },
+        { position: "source:9" },
       );
 
       const changes = Array.filter(facts, DurableState.isChange);
@@ -343,7 +342,7 @@ baseIt.effect("decodes foreign-writer optional headers and delete null values", 
   Effect.gen(function* () {
     expect(
       yield* Schema.decodeEffect(stories.codec)(
-        '{"type":"story","key":"7","value":{"id":7,"title":"first"},"headers":{"operation":"upsert","timestamp":"2026-09-20T10:00:00Z","from":"source"}}',
+        '{"type":"story","key":"7","value":{"id":7,"title":"first"},"headers":{"operation":"upsert","offset":"0000000000000007","timestamp":"2026-09-20T10:00:00Z"}}',
       ),
     ).toEqual({
       type: "story",
@@ -351,8 +350,8 @@ baseIt.effect("decodes foreign-writer optional headers and delete null values", 
       value: { id: 7, title: "first" },
       headers: {
         operation: "upsert",
+        offset: "0000000000000007",
         timestamp: "2026-09-20T10:00:00Z",
-        from: "source",
       },
     });
     expect(
@@ -367,6 +366,40 @@ baseIt.effect("decodes foreign-writer optional headers and delete null values", 
     });
   }),
 );
+
+baseIt("decodes 0.18 events that carry the offset and from headers", () => {
+  // 0.18 wrote the source position to `headers.offset` and accepted `headers.from`.
+
+  const upsert = {
+    type: "story",
+    key: "7",
+    value: { id: 7, title: "first" },
+    headers: { operation: "upsert", offset: "source:4", txid: "source:4:0", from: "source" },
+  };
+
+  const remove = {
+    type: "story",
+    key: "8",
+    headers: { operation: "delete", offset: "source:4", txid: "source:4:1", from: "source" },
+  };
+
+  expect(Schema.decodeSync(stories.codec)(JSON.stringify(upsert))).toEqual({
+    type: "story",
+    key: "7",
+    value: { id: 7, title: "first" },
+    headers: { operation: "upsert", offset: "source:4", txid: "source:4:0" },
+  });
+  expect(Schema.decodeSync(stories.codec)(JSON.stringify(remove))).toEqual({
+    type: "story",
+    key: "8",
+    headers: { operation: "delete", offset: "source:4", txid: "source:4:1" },
+  });
+  expect(
+    Schema.decodeSync(stories.codec)(
+      JSON.stringify({ headers: { control: "snapshot-start", offset: "source:4" } }),
+    ),
+  ).toEqual({ headers: { control: "snapshot-start", offset: "source:4" } });
+});
 
 baseIt("decodes key-only deletes without inventing an old row", () => {
   const change = { type: "story", key: "8", headers: { operation: "delete" } } as const;

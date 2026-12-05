@@ -109,7 +109,9 @@ const makeOutput = (resolved: Resolved, data: Bound, slots: Bound): typeof CdcOu
 
       yield* Streams.append(
         recordAddress,
-        DurableState.changes(recordAddress, [DurableState.upsert("slot", record)], { offset: seq }),
+        DurableState.changes(recordAddress, [DurableState.upsert("slot", record)], {
+          position: seq,
+        }),
         { seq },
       ).pipe(
         // An accepted append whose reply was lost.

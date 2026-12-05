@@ -273,7 +273,9 @@ for (const [table, full] of [
           ]);
           const items = yield* events;
           expect(items).toHaveLength(3);
-          expect(items[1]?.headers.offset).toBe(items[2]?.headers.offset);
+          // The changes carry the Postgres xid as txid, so the source position is not on them.
+          expect(items[1]?.headers).not.toHaveProperty("offset");
+          expect(items[2]?.headers).not.toHaveProperty("offset");
 
           if (full) expect(items[1]).toMatchObject({ old_value: old });
           else expect(items[1]).not.toHaveProperty("old_value");
@@ -367,9 +369,7 @@ for (const failMarker of [false, true]) {
             yield* feed.offer(message);
           const exit = yield* Fiber.await(consumer);
           expect(markers).toBe(1);
-          expect(yield* events).toMatchObject([
-            { headers: { control: "reset", offset: "000001-0000000000000120-1-00000000" } },
-          ]);
+          expect(yield* events).toEqual([{ headers: { control: "reset" } }]);
           expect(yield* Queue.size(feed.acknowledgements)).toBe(failMarker ? 0 : 1);
 
           if (failMarker) failureOf(exit);

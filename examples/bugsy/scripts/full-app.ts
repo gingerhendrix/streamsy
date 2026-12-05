@@ -51,7 +51,7 @@ const produce = Effect.gen(function* () {
       Array.map(yield* nonEmpty(recording.catalog.projects), (row) =>
         DurableState.upsert("project", row),
       ),
-      { offset: ZERO_OFFSET },
+      { position: ZERO_OFFSET },
     ),
   );
   yield* (yield* Users).at({ workspaceId: "acme" }).append(
@@ -60,7 +60,7 @@ const produce = Effect.gen(function* () {
       Array.map(yield* nonEmpty(recording.catalog.users), (row) =>
         DurableState.upsert("user", row),
       ),
-      { offset: ZERO_OFFSET },
+      { position: ZERO_OFFSET },
     ),
   );
   yield* (yield* Labels).at({ workspaceId: "acme" }).append(
@@ -69,7 +69,7 @@ const produce = Effect.gen(function* () {
       Array.map(yield* nonEmpty(recording.catalog.labels), (row) =>
         DurableState.upsert("label", row),
       ),
-      { offset: ZERO_OFFSET },
+      { position: ZERO_OFFSET },
     ),
   );
   yield* Projection.run(issueRows.at({ workspaceId: "acme" }));

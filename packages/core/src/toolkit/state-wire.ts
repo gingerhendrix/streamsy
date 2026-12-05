@@ -6,11 +6,15 @@ const upsertOperation = Schema.Union([
   Schema.Literal("update").transform("upsert"),
 ]);
 
+/**
+ * Change headers. `offset` is the upstream field for the event's own stream offset. Streamsy
+ * does not write it but keeps it on decode. Unknown headers, such as the `from` that 0.18
+ * accepted, are dropped on decode.
+ */
 const headers = {
   offset: Schema.optionalKey(Schema.String),
   txid: Schema.optionalKey(Schema.String),
   timestamp: Schema.optionalKey(Schema.String),
-  from: Schema.optionalKey(Schema.String),
 };
 
 /**

@@ -26,7 +26,6 @@ import {
   Schedule,
   Schema,
   Stream,
-  String,
 } from "effect";
 import { FetchHttpClient, HttpClient, HttpServer } from "effect/http";
 import { PostgresCdc } from "../../src/index.ts";
@@ -262,7 +261,6 @@ integration("real Postgres snapshot, live changes, persistent restart and reconn
           headers: Schema.Struct({
             operation: Schema.String,
             txid: Schema.String,
-            offset: Schema.String,
             timestamp: Schema.String,
           }),
         }),
@@ -275,19 +273,15 @@ integration("real Postgres snapshot, live changes, persistent restart and reconn
         txid: row.headers.txid,
       })),
     ).toEqual(expected);
-    expect(Array.map(live, (row) => row.headers.offset)).toEqual(
-      Array.sort(
-        Array.map(live, (row) => row.headers.offset),
-        String.Order,
-      ),
-    );
+
+    // Streamed changes carry the xid as txid and no source position.
+    for (const row of raw.slice(5)) expect(row).not.toHaveProperty("headers.offset");
 
     for (const row of live)
       expect(new Date(row.headers.timestamp).toISOString()).toBe(row.headers.timestamp);
     expect(raw[7]).not.toHaveProperty("old_value");
     expect(raw[10]).toMatchObject({ old_value: { id: 3, name: "updated" } });
     // A second append with this same seq would be rejected. Both durable rows sharing it prove one transaction append.
-    expect(live[6]?.headers.offset).toBe(live[7]?.headers.offset);
     expect(live[6]?.headers.txid).toBe(live[7]?.headers.txid);
     expect(raw[11]).toMatchObject({ type: "projects", value: { id: 4 } });
     expect(raw[12]).toMatchObject({ type: "labels", value: { id: 4 } });

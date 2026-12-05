@@ -193,17 +193,23 @@ it.skipIf(!sourceUrl)(
         Streams.collect(address).pipe(
           Effect.repeat({
             while: (result) =>
+              // The second generation's snapshot ends after the TRUNCATE's reset.
               !Array.some(
                 result.items,
-                (item) =>
+                (item, index) =>
                   Schema.is(
                     Schema.Struct({
-                      headers: Schema.Struct({
-                        control: Schema.Literal("snapshot-end"),
-                        offset: Schema.String,
-                      }),
+                      headers: Schema.Struct({ control: Schema.Literal("snapshot-end") }),
                     }),
-                  )(item) && item.headers.offset.startsWith("000002-"),
+                  )(item) &&
+                  Array.some(
+                    result.items.slice(0, index),
+                    Schema.is(
+                      Schema.Struct({
+                        headers: Schema.Struct({ control: Schema.Literal("reset") }),
+                      }),
+                    ),
+                  ),
               ),
             schedule: Schedule.spaced("20 millis"),
           }),

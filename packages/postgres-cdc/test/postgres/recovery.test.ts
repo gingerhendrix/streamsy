@@ -73,6 +73,18 @@ const brackets = (items: ReadonlyArray<Event>) =>
     (event) => DurableState.isControl(event) && event.headers.control === "snapshot-end",
   ).length;
 
+/**
+ * The source position of the last change stamped with the default txid `<position>:<index>`.
+ * Snapshot rows carry it. Streamed changes carry the Postgres xid instead, and controls carry none.
+ */
+const lastPosition = (items: ReadonlyArray<Event>) =>
+  Array.findLast(Array.filter(items, DurableState.isChange), (event) =>
+    /^[0-9a-f]{6}-[0-9a-f]{16}-[01]-[0-9a-f]{8}:[0-9]+$/.test(event.headers.txid ?? ""),
+  ).pipe(
+    Option.map((event) => event.headers.txid ?? ""),
+    Option.getOrElse(() => ""),
+  );
+
 const until = <A>(read: () => Promise<A>, done: (value: A) => boolean) =>
   Effect.runPromise(
     Effect.promise(read).pipe(
@@ -340,10 +352,12 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
     const recovered = await compare(current);
     expect(brackets(recovered)).toBe(2);
     expect(
-      Array.map(Array.filter(recovered, DurableState.isControl).slice(-2), (event) =>
-        event.headers.offset?.slice(0, 6),
+      Array.map(
+        Array.filter(recovered, DurableState.isControl).slice(-2),
+        (event) => event.headers,
       ),
-    ).toEqual(["000002", "000002"]);
+    ).toEqual([{ control: "snapshot-start" }, { control: "snapshot-end" }]);
+    expect(lastPosition(recovered).slice(0, 6)).toBe("000002");
     await stop();
     await sql.query(
       "CREATE TABLE slice2_added (id int primary key, name text); INSERT INTO slice2_added VALUES (7, 'added')",
@@ -353,7 +367,7 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
     await status(current, "streaming");
     const changed = await compare(current, [...names, "slice2_added"]);
     expect(brackets(changed)).toBe(3);
-    expect(changed.at(-1)?.headers.offset?.startsWith("000003-")).toBe(true);
+    expect(lastPosition(changed).startsWith("000003-")).toBe(true);
   });
 
   it("stop after replacement slot export recovers rows written while the old slot was lost", async () => {
@@ -390,7 +404,7 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
     await status(current, "streaming");
     const recovered = await compare(current);
     expect(brackets(recovered)).toBe(2);
-    expect(recovered.at(-1)?.headers.offset?.startsWith("000003-")).toBe(true);
+    expect(lastPosition(recovered).startsWith("000003-")).toBe(true);
     expect(
       Array.some(recovered, (event) => DurableState.isUpsert(event) && event.value.id === 3),
     ).toBe(true);
@@ -419,7 +433,7 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
     await status(current, "streaming");
     const recovered = await compare(current);
     expect(brackets(recovered)).toBe(1);
-    expect(recovered.at(-1)?.headers.offset?.startsWith("000002-")).toBe(true);
+    expect(lastPosition(recovered).startsWith("000002-")).toBe(true);
     expect(
       Array.map(Array.filter(recovered, DurableState.isControl), (event) => event.headers.control),
     ).toEqual(["snapshot-start", "snapshot-start", "snapshot-end"]);
@@ -447,10 +461,9 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
     );
 
     expect(reset).toBeGreaterThan(0);
-    expect(recovered[reset]?.headers.offset).toMatch(/^000001-[0-9a-f]{16}-1-00000000$/);
-    expect(recovered[reset + 1]).toMatchObject({ headers: { control: "snapshot-start" } });
-    expect(recovered[reset + 1]?.headers.offset?.startsWith("000002-")).toBe(true);
-    expect(recovered[reset]!.headers.offset! < recovered[reset + 1]!.headers.offset!).toBe(true);
+    expect(recovered[reset]).toEqual({ headers: { control: "reset" } });
+    expect(recovered[reset + 1]).toEqual({ headers: { control: "snapshot-start" } });
+    expect(lastPosition(recovered.slice(reset)).startsWith("000002-")).toBe(true);
   });
 
   it("DEFAULT external TOAST fails typed; FULL replay supplies the unchanged large value", async () => {
@@ -520,7 +533,7 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
     await status(current, "streaming");
     const copied = await compare(current);
     expect(brackets(copied)).toBe(1);
-    expect(copied.at(-1)?.headers.offset?.startsWith("000001-")).toBe(true);
+    expect(lastPosition(copied).startsWith("000001-")).toBe(true);
   });
 
   it("live non-key column changes pass through and key renames stop with RelationChanged", async () => {
@@ -569,11 +582,10 @@ integration("Slice 2 recovery and Postgres edge cases", () => {
     );
     const replayed = await compare(current);
     expect(brackets(replayed)).toBe(1);
-    expect(Array.map(replayed.slice(-3), (event) => event.headers.offset)).toEqual([
-      replayed.at(-1)?.headers.offset,
-      replayed.at(-1)?.headers.offset,
-      replayed.at(-1)?.headers.offset,
-    ]);
+    // One transaction, one append: the three changes share the transaction's xid.
+    const last = Array.filter(replayed.slice(-3), DurableState.isChange);
+    expect(last).toHaveLength(3);
+    expect(new Set(Array.map(last, (event) => event.headers.txid)).size).toBe(1);
   });
 
   it("idle keepalive advances confirmed_flush_lsn for unpublished WAL without data appends", async () => {

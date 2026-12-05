@@ -52,19 +52,19 @@ same<typeof remove, typeof DurableState.remove>(true);
 
 ```ts
 // ---cut-start---
-import { DurableState, type StartOffset } from "@streamsy/core";
+import { DurableState } from "@streamsy/core";
 import type { Array } from "effect";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare function changes<C extends DurableState.Collections>(
   source: { readonly collections: C },
   entries: Array.NonEmptyReadonlyArray<DurableState.Entry<C>>,
-  options?: { readonly offset?: StartOffset },
+  options?: { readonly position?: string },
 ): Array.NonEmptyReadonlyArray<DurableState.CollectionsEvent<C>>;
 declare function changes<C extends DurableState.Collections>(
   source: { readonly collections: C },
   entries: ReadonlyArray<DurableState.Entry<C>>,
-  options?: { readonly offset?: StartOffset },
+  options?: { readonly position?: string },
 ): ReadonlyArray<DurableState.CollectionsEvent<C>>;
 // ---cut-after---
 same<typeof changes, typeof DurableState.changes>(true);
@@ -72,14 +72,15 @@ same<typeof changes, typeof DurableState.changes>(true);
 
 `changes` turns `entries` into the events that you append to a State stream, in the same order. `source` gives the collections: pass the `Streamsy.state` class, a bound address, or a `StreamAddress.state` address, because each has `collections`. When `entries` is a non-empty array, the result type is a non-empty array too.
 
-For each change, `changes` does four things:
+For each change, `changes` does three things:
 
 - It sets `key` from the key field of an upserted value, or from the key passed to `remove`.
-- It sets `headers.offset` to `options.offset`, when you pass one. `options.offset` is a `StartOffset`, as for `reset`, `snapshotStart` and `snapshotEnd`. To stamp a source position that you hold as a string, decode it with the [`Offset`](/docs/reference/core/ids-and-offsets#offset) schema first.
-- It sets `headers.txid` to `${offset}:${index}`, unless the change sets its own `txid`. Without `options.offset`, the event has no default `txid`.
-- It copies `timestamp` and `from` from the headers of the change.
+- It sets `headers.txid` to `${position}:${index}`, unless the change sets its own `txid`. `position` is any string that names where the batch came from, such as an input offset or a database log position. Without `options.position`, the event has no default `txid`.
+- It copies `timestamp` from the headers of the change.
 
-A control message in `entries`, such as `DurableState.reset()`, passes through unchanged, except that it gets `options.offset` when it has no offset of its own.
+`changes` writes the position nowhere else. A change that sets its own `txid` does not carry the position. The events have no `headers.offset`. The upstream `@durable-streams/state` client reads that header as the event's own offset in its stream.
+
+A control message in `entries`, such as `DurableState.reset()`, passes through unchanged.
 
 A change to a collection that `source` does not declare does not compile. `changes` does not throw on a key. A key that is `null`, `undefined`, or empty becomes `""`, which the State codec rejects when the change is encoded, so the `append` fails with [`EncodeFault`](/docs/reference/core/faults#encodefault).
 
@@ -150,13 +151,12 @@ import { same } from "./reference-check.ts";
 interface ChangeHeaders {
   readonly txid?: string;
   readonly timestamp?: string;
-  readonly from?: string;
 }
 // ---cut-after---
 same<ChangeHeaders, DurableState.ChangeHeaders>(true);
 ```
 
-`ChangeHeaders` holds the headers that a change can set for itself. `changes` sets `operation` and `offset`, and a change cannot override them.
+`ChangeHeaders` holds the headers that a change can set for itself. `changes` sets `operation`, and a change cannot override it.
 
 ### `DurableState.Upsert`
 
@@ -711,13 +711,16 @@ interface EventHeaders {
   readonly offset?: string;
   readonly txid?: string;
   readonly timestamp?: string;
-  readonly from?: string;
 }
 // ---cut-after---
 same<EventHeaders, DurableState.EventHeaders>(true);
 ```
 
-`EventHeaders` holds the headers of a change. When `offset` or `txid` has no value, leave its key out instead of setting it to `undefined`.
+`EventHeaders` holds the headers of a change. When a header has no value, leave its key out instead of setting it to `undefined`.
+
+- `operation: "upsert"` is an extension of the upstream `@durable-streams/state` client, which accepts it next to `insert` and `update`. The State protocol text lists only `insert`, `update` and `delete`. Streamsy writes `upsert` because it does not know whether a key exists when it stamps a change.
+- `offset` is the upstream client's field for the event's own offset in its stream. Streamsy never writes it on a change. A read keeps it when another writer, or Streamsy 0.18 and earlier, wrote it.
+- A read drops change headers that this type does not list, such as the `from` header that Streamsy 0.18 accepted.
 
 ### `DurableState.Control`
 

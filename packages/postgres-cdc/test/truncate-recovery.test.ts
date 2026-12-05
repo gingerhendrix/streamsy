@@ -64,7 +64,7 @@ for (const boundary of ["reset", "marker", "reset-ack", "snapshot-start", "page"
               DurableState.upsert("projects", fixture.projects[0]),
               DurableState.upsert("labels", { id: 1, name: "truncated" }),
             ],
-            { offset: seed },
+            { position: seed },
           ),
         );
         yield* output.writeRecord(streaming);
@@ -177,8 +177,14 @@ for (const boundary of ["reset", "marker", "reset-ack", "snapshot-start", "page"
         expect(writes.length).toBeGreaterThan(0);
         // Every record write is a valid slot record. Its Stream-Seq order matches the write order.
         const records = yield* slotRecords;
-        const offsets = Array.map(records, (record) => record.headers.offset ?? "");
-        expect(offsets).toEqual(Array.sort(offsets, String.Order));
+
+        // Each record is the only change of its append, so its txid is `<Stream-Seq>:0`.
+        const positions = Array.map(
+          Array.filter(records, DurableState.isChange),
+          (record) => record.headers.txid ?? "",
+        );
+
+        expect(positions).toEqual(Array.sort(positions, String.Order));
 
         const items = yield* events;
         const state = materialize(items);
@@ -188,25 +194,18 @@ for (const boundary of ["reset", "marker", "reset-ack", "snapshot-start", "page"
         expect(Array.filter(controls, (event) => event.headers.control === "reset")).toHaveLength(
           1,
         );
-        expect(controls.slice(-2)).toMatchObject([
-          {
-            headers: {
-              control: "snapshot-start",
-              offset: encodePosition({ generation: saved.generation, lsn: "0/200", phase: 0 }),
-            },
-          },
-          {
-            headers: {
-              control: "snapshot-end",
-              offset: encodePosition({
-                generation: saved.generation,
-                lsn: "0/200",
-                phase: 0,
-                page: 0xffffffff,
-              }),
-            },
-          },
+        expect(controls.slice(-2)).toEqual([
+          { headers: { control: "snapshot-start" } },
+          { headers: { control: "snapshot-end" } },
         ]);
+        // The snapshot rows carry the new generation's position in their default txid.
+        const snapshot = encodePosition({ generation: saved.generation, lsn: "0/200", phase: 0 });
+        const prefix = snapshot.slice(0, -"00000000".length);
+        expect(
+          Array.some(Array.filter(items, DurableState.isChange), (change) =>
+            (change.headers.txid ?? "").startsWith(prefix),
+          ),
+        ).toBe(true);
       }),
     ).pipe(
       Effect.provide(

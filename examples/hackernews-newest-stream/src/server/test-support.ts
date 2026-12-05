@@ -28,7 +28,7 @@ export async function demoHarness(readLimit = 1000) {
       runtime.runPromise(
         Effect.flatMap(HackerNewsStories, (stories) =>
           stories.singleton.append(
-            DurableState.changes(storiesAddress, changes, { offset: ZERO_OFFSET }),
+            DurableState.changes(storiesAddress, changes, { position: ZERO_OFFSET }),
           ),
         ),
       ),

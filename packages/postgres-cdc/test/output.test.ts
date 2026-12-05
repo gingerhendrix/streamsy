@@ -1,6 +1,6 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each test provides its own memory host. */
 import { expect, it } from "@effect/vitest";
-import { AppendConflict, DurableState, Offset, StreamId } from "@streamsy/core";
+import { AppendConflict, DurableState, StreamId } from "@streamsy/core";
 import { Effect, Option } from "effect";
 import { CdcOutput, isSequenceConflict, Slots, type SlotRecord } from "../src/output.ts";
 import { events, memoryOutput, options, slotRecords, wire } from "./support/fixtures.ts";
@@ -12,11 +12,11 @@ it.effect("the output writes upserts through the declaration's bound service", (
     const items = DurableState.changes(
       data.address,
       [DurableState.upsert("projects", { id: 1, name: "wire" })],
-      { offset: Offset.make("pos") },
+      { position: "pos" },
     );
 
     expect(yield* data.append("pos", items)).toBe("appended");
-    expect(yield* wire).toMatchObject([{ headers: { operation: "upsert", offset: "pos" } }]);
+    expect(yield* wire).toMatchObject([{ headers: { operation: "upsert", txid: "pos:0" } }]);
     expect(yield* events).toMatchObject([{ value: { id: 1, name: "wire" } }]);
   }).pipe(Effect.provide(memoryOutput)),
 );
@@ -28,7 +28,7 @@ it.effect("a repeated Stream-Seq is a duplicate because the conflict reason is s
     const items = DurableState.changes(
       data.address,
       [DurableState.upsert("projects", { id: 1, name: "wire" })],
-      { offset: Offset.make("pos") },
+      { position: "pos" },
     );
 
     expect(yield* data.append("pos", items)).toBe("appended");
@@ -89,10 +89,10 @@ it.effect("intent, exported point and streaming records stay ordered and idempot
     const items = yield* slotRecords;
     expect(items).toHaveLength(4);
     expect(items).toMatchObject([
-      { key: "changes_slot", headers: { offset: "000001-0000000000000fff-1-00000000" } },
-      { headers: { offset: "000002-0000000000000000-0-00000000" } },
-      { headers: { offset: "000002-0000000000000000-0-00000001" } },
-      { headers: { offset: "000002-0000000000000000-1-00000000" } },
+      { key: "changes_slot", headers: { txid: "000001-0000000000000fff-1-00000000:0" } },
+      { headers: { txid: "000002-0000000000000000-0-00000000:0" } },
+      { headers: { txid: "000002-0000000000000000-0-00000001:0" } },
+      { headers: { txid: "000002-0000000000000000-1-00000000:0" } },
     ]);
   }).pipe(Effect.provide(memoryOutput)),
 );

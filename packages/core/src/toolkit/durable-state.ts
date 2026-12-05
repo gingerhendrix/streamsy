@@ -2,13 +2,21 @@ import { Array, Data, Predicate, Record, Schema, type Types } from "effect";
 import type { StartOffset } from "../protocol/options.ts";
 import { wireChangeCodec, wireControlCodec } from "./state-wire.ts";
 
-/** Omit `offset` and `txid` rather than setting them to `undefined`. */
+/**
+ * The headers of a change. Omit optional headers rather than setting them to
+ * `undefined`.
+ *
+ * `operation: "upsert"` is an extension of the upstream `@durable-streams/state`
+ * client, which accepts it next to `insert` and `update`. The State protocol
+ * text lists only `insert`, `update` and `delete`. `offset` is the upstream
+ * field for the event's own stream offset. Streamsy never writes it, and
+ * decoding keeps it when another writer does.
+ */
 export interface EventHeaders {
   readonly operation: "upsert" | "delete";
   readonly offset?: string;
   readonly txid?: string;
   readonly timestamp?: string;
-  readonly from?: string;
 }
 
 export interface UpsertEvent<A, Type extends string = string> {
@@ -150,7 +158,6 @@ export const snapshotEnd = (options: { readonly offset?: StartOffset } = {}): Co
 export interface ChangeHeaders {
   readonly txid?: string;
   readonly timestamp?: string;
-  readonly from?: string;
 }
 
 type Operation<A, Type extends string> = Data.TaggedEnum<{
@@ -220,56 +227,50 @@ const readKey = <A>(field: Key<A>, value: A): string => String(value[field] ?? "
 /**
  * Stamp Durable State changes with their key and headers. `source` gives the
  * collections: a `Streamsy.state` class, a bound State address, or a
- * `StreamAddress.state` address. With an `offset`, each change gets that offset
- * and a default txid of `<offset>:<index>`. A control entry passes through. It
- * gets the `offset` only when it has none of its own.
+ * `StreamAddress.state` address. With a `position`, each change without its own
+ * txid gets the default txid `<position>:<index>`. The position is written
+ * nowhere else. A control entry passes through unchanged.
  */
 export function changes<C extends Collections>(
   source: { readonly collections: C },
   entries: Array.NonEmptyReadonlyArray<Entry<C>>,
-  options?: { readonly offset?: StartOffset },
+  options?: { readonly position?: string },
 ): Array.NonEmptyReadonlyArray<CollectionsEvent<C>>;
 export function changes<C extends Collections>(
   source: { readonly collections: C },
   entries: ReadonlyArray<Entry<C>>,
-  options?: { readonly offset?: StartOffset },
+  options?: { readonly position?: string },
 ): ReadonlyArray<CollectionsEvent<C>>;
 export function changes<C extends Collections>(
   source: { readonly collections: C },
   entries: ReadonlyArray<Entry<C>>,
-  options: { readonly offset?: StartOffset } = {},
+  options: { readonly position?: string } = {},
 ): ReadonlyArray<CollectionsEvent<C>> {
-  const { offset } = options;
+  const { position } = options;
 
   return Array.map(entries, (entry, index): CollectionsEvent<C> =>
-    isOperation(entry)
-      ? stampChange(source.collections, entry, offset, index)
-      : stampControl(entry, offset),
+    isOperation(entry) ? stampChange(source.collections, entry, position, index) : entry,
   );
 }
 
 const stampChange = <C extends Collections>(
   collections: C,
   entry: Change<C>,
-  offset: StartOffset | undefined,
+  position: string | undefined,
   index: number,
 ): CollectionsChange<C> => {
   const collection = Record.has(collections, entry.type) ? collections[entry.type] : undefined;
 
   if (collection === undefined) throw new TypeError(`Unknown state collection "${entry.type}"`);
-  // Only the three overridable fields are read from the entry, so a wider
-  // value cannot replace `offset` and an explicit `undefined` cannot drop `txid`.
+  // Only the two overridable fields are read from the entry, so a wider
+  // value cannot add `offset` and an explicit `undefined` cannot drop `txid`.
   const override = entry.headers ?? {};
-  const txid = override.txid ?? (offset === undefined ? undefined : `${offset}:${index}`);
+  const txid = override.txid ?? (position === undefined ? undefined : `${position}:${index}`);
   const headers: Types.Mutable<Omit<EventHeaders, "operation">> = {};
-
-  if (offset !== undefined) headers.offset = offset;
 
   if (txid !== undefined) headers.txid = txid;
 
   if (override.timestamp !== undefined) headers.timestamp = override.timestamp;
-
-  if (override.from !== undefined) headers.from = override.from;
 
   if (Predicate.isTagged(entry, "Upsert")) {
     const key = readKey(collection.key, entry.value);
@@ -293,11 +294,6 @@ const stampChange = <C extends Collections>(
         headers: { operation: "delete", ...headers },
       };
 };
-
-const stampControl = (entry: Control, offset: StartOffset | undefined): Control =>
-  offset === undefined || entry.headers.offset !== undefined
-    ? entry
-    : { headers: { control: entry.headers.control, offset } };
 
 /** The rows of one collection, by State key. */
 export type Rows<C extends Collections> = {

@@ -40,7 +40,6 @@ const Stored = Schema.Array(
     value: Schema.optionalKey(Schema.Unknown),
     headers: Schema.Struct({
       control: Schema.optionalKey(Schema.String),
-      offset: Schema.optionalKey(Schema.String),
     }),
   }),
 );
@@ -199,11 +198,15 @@ it.skipIf(!logicalUrl)(
           yield* stored.pipe(
             Effect.repeat({
               until: (items) =>
+                // The second generation's snapshot ends after the TRUNCATE's reset.
                 Array.some(
                   items,
-                  (item) =>
+                  (item, index) =>
                     item.headers.control === "snapshot-end" &&
-                    item.headers.offset?.startsWith("000002-") === true,
+                    Array.some(
+                      items.slice(0, index),
+                      (before) => before.headers.control === "reset",
+                    ),
                 ),
               schedule: Schedule.spaced("20 millis"),
             }),

@@ -125,7 +125,7 @@ export const pass = Effect.fn("PostgresCdc.pass")(function* (resolved: Resolved,
         const start = encodePosition({ generation, lsn: snapshot.lsn, phase: 0 });
         yield* data.append(
           start,
-          DurableState.changes(data.address, [DurableState.snapshotStart()], { offset: start }),
+          DurableState.changes(data.address, [DurableState.snapshotStart()]),
         );
         let page = 0;
         yield* snapshots.copy(
@@ -150,10 +150,7 @@ export const pass = Effect.fn("PostgresCdc.pass")(function* (resolved: Resolved,
             });
 
             if (!Array.isArrayNonEmpty(entries)) return;
-            yield* data.append(
-              position,
-              DurableState.changes(data.address, entries, { offset: position }),
-            );
+            yield* data.append(position, DurableState.changes(data.address, entries, { position }));
           }),
         );
 
@@ -169,7 +166,7 @@ export const pass = Effect.fn("PostgresCdc.pass")(function* (resolved: Resolved,
           ? [frontierRow(frontier, snapshot.lsn), DurableState.snapshotEnd()]
           : [DurableState.snapshotEnd()];
 
-        yield* data.append(end, DurableState.changes(data.address, closing, { offset: end }));
+        yield* data.append(end, DurableState.changes(data.address, closing, { position: end }));
         yield* sink((status) => ({ ...status, lsn: Option.some(lsnHex(snapshot.lsn)) }));
 
         return {
