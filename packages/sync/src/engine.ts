@@ -21,6 +21,7 @@ import {
   Exit,
   Layer,
   Option,
+  Predicate,
   PubSub,
   Record,
   Schedule,
@@ -151,7 +152,6 @@ type Event = Data.TaggedEnum<{
   Unknown: { readonly tx: Pending };
   Open: { readonly entry: Entry };
   Close: { readonly entry: Entry; readonly lease: number };
-  Idle: { readonly replica: Replica; readonly lease: number };
 }>;
 
 const events = Data.taggedEnum<Event>();
@@ -167,7 +167,6 @@ const causeOf = events.$match({
   Unknown: ({ tx }) => `unknown ${tx.txid}`,
   Open: () => "open",
   Close: () => "close",
-  Idle: () => "idle",
 });
 
 const defaultSendRetry = Schedule.max([Schedule.exponential("100 millis"), Schedule.recurs(5)]);
@@ -190,6 +189,20 @@ const missingState = (state: Input) =>
 
 const confirmationsOf = (answer: Answer): ReadonlyArray<Confirmation> =>
   answer === undefined ? [] : "stream" in answer || "txid" in answer ? [answer] : answer;
+
+// A transaction can match a seen txid only while it has no answer, or when its answer names
+// that txid, and only for a txid seen since it started.
+const matches = (tx: Pending, txid: string, stamp: number) =>
+  stamp >= tx.epoch &&
+  (tx.confirmations === undefined ||
+    Array.some(
+      tx.confirmations,
+      (confirmation) => Predicate.isTagged(confirmation, "Txid") && confirmation.txid === txid,
+    ));
+
+// An open entry whose replicas have caught up has its first result or its failure.
+const answered = (entry: Entry) =>
+  !entry.ready || entry.snapshot !== undefined || entry.failure !== undefined;
 
 const stop = (fiber: { readonly interruptUnsafe: () => void } | undefined) => {
   // Waiting for exit here would deadlock a fiber waiting for the transition lock.
@@ -313,6 +326,9 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
     return replica;
   };
 
+  const matchable = (txid: string, stamp: number) =>
+    Array.some(pending, (tx) => matches(tx, txid, stamp));
+
   const lockTransition = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     lock.withPermit(Effect.uninterruptible(effect));
 
@@ -367,22 +383,20 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
       yield* Effect.forkIn(transition(events.Open({ entry })), workers);
     }
 
-    for (const replica of replicas.values()) {
+    for (const replica of replicas.values())
       if (replica.follower === undefined)
         replica.follower = yield* Effect.forkIn(follow(replica), workers);
-
-      if (usingReplica(replica)) {
-        stop(replica.idle);
-        replica.idle = undefined;
-      } else if (replica.idle === undefined) {
-        const lease = ++replica.lease;
-        replica.idle = yield* Effect.forkIn(
-          Effect.andThen(waitForLinger, transition(events.Idle({ replica, lease }))),
-          workers,
-        );
-      }
-    }
   });
+
+  // The transition that removes a replica's last user also stops its follower. The entry's
+  // own `linger` is the only wait, so no second timer runs here.
+  const dropUnused = () => {
+    for (const replica of replicas.values())
+      if (!usingReplica(replica)) {
+        replicas.delete(replica.id);
+        stop(replica.follower);
+      }
+  };
 
   const perform = Effect.fnUntraced(function* (event: Event, queuedAt: number) {
     if (closed) return;
@@ -427,7 +441,11 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
 
       if (pending.length > 0)
         for (const item of batch.items)
-          if (DurableState.isChange(item) && item.headers.txid !== undefined)
+          if (
+            DurableState.isChange(item) &&
+            item.headers.txid !== undefined &&
+            matchable(item.headers.txid, stamp)
+          )
             replica.seen.set(item.headers.txid, stamp);
 
       for (const key of applied.changes)
@@ -545,13 +563,6 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
       if (event.entry.failure === undefined) opening = event.entry;
     } else if (events.$is("Close")(event)) {
       if (event.entry.refs === 0 && event.entry.lease === event.lease) closing = event.entry;
-    } else if (events.$is("Idle")(event)) {
-      const { replica, lease } = event;
-
-      if (replica.lease === lease && !usingReplica(replica)) {
-        replicas.delete(replica.id);
-        stop(replica.follower);
-      }
     }
 
     // 3. Replay starting at the first transaction affected by the event.
@@ -669,6 +680,8 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
 
     for (const entry of failedEntries) entry.snapshot = undefined;
 
+    dropUnused();
+
     // 6. Publish after the draft commits, before completing removed mutations.
     const changedEntries = Array.map([...updated, ...failedEntries], (entry) => entry.key);
     const after = offsets();
@@ -744,14 +757,11 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
 
     for (const settle of failed) yield* settle;
 
-    if (removed.length > 0 || failed.length > 0) {
-      let oldest = Number.POSITIVE_INFINITY;
-
-      for (const tx of pending) oldest = Math.min(oldest, tx.epoch);
-
+    // An answer or a settled transaction can leave a seen txid that no transaction can match.
+    if (removed.length > 0 || failed.length > 0 || events.$is("Answer")(event))
       for (const replica of replicas.values())
-        for (const [txid, seen] of replica.seen) if (seen < oldest) replica.seen.delete(txid);
-    }
+        for (const [txid, seen] of replica.seen)
+          if (!matchable(txid, seen)) replica.seen.delete(txid);
 
     yield* maintain;
 
@@ -776,8 +786,12 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
         for (const candidate of entries.values()) {
           if (candidate.identity !== query || !Equal.equals(values, candidate.args)) continue;
 
-          // An entry on a lost replica keeps its failure for the handles that hold it.
-          if (Array.some([...candidate.sources.keys()], (replica) => replica.failure !== undefined))
+          // A failed entry, or one on a lost replica, keeps its failure for the handles that
+          // hold it. A new caller gets a new entry with a new key.
+          if (
+            candidate.failure !== undefined ||
+            Array.some([...candidate.sources.keys()], (replica) => replica.failure !== undefined)
+          )
             continue;
 
           acquired = candidate;
@@ -824,6 +838,17 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
             if (selected.refs !== 0) return;
 
             const lease = ++selected.lease;
+
+            // No caller can reuse a failed entry, so it closes now, without `linger`.
+            if (selected.failure !== undefined) {
+              yield* perform(
+                events.Close({ entry: selected, lease }),
+                diagnostics === undefined ? 0 : performance.now(),
+              );
+
+              return;
+            }
+
             selected.timer = yield* Effect.forkIn(
               Effect.andThen(waitForLinger, transition(events.Close({ entry: selected, lease }))),
               workers,
@@ -972,23 +997,24 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
               Effect.map(Effect.option(replica.source.head), (head) => ({ replica, head })),
             );
 
-            const caughtUp = lock.withPermit(
+            const caughtUp = () =>
+              Array.every(
+                heads,
+                ({ replica, head }) =>
+                  Option.isNone(head) ||
+                  replicas.get(replica.id) !== replica ||
+                  replica.failure !== undefined ||
+                  (replica.caughtUp &&
+                    Offset.compare(replica.table.offset, head.value.offset) >= 0),
+              );
+
+            const done = lock.withPermit(
               Effect.sync(
-                () =>
-                  closed ||
-                  Array.every(
-                    heads,
-                    ({ replica, head }) =>
-                      Option.isNone(head) ||
-                      replicas.get(replica.id) !== replica ||
-                      replica.failure !== undefined ||
-                      (replica.caughtUp &&
-                        Offset.compare(replica.table.offset, head.value.offset) >= 0),
-                  ),
+                () => closed || (caughtUp() && Array.every([...entries.values()], answered)),
               ),
             );
 
-            while (!(yield* caughtUp)) yield* PubSub.take(changes);
+            while (!(yield* done)) yield* PubSub.take(changes);
           }),
         );
 

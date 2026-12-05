@@ -28,8 +28,6 @@ export class Replica {
   online = true;
   failure: Failure | undefined;
   follower: Fiber.Fiber<void> | undefined;
-  idle: Fiber.Fiber<void> | undefined;
-  lease = 0;
 
   constructor(readonly source: ReplicaSource) {
     const { state } = source;

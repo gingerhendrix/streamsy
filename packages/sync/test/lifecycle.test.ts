@@ -320,7 +320,7 @@ test("entry release is idempotent and reacquiring within linger reuses the circu
 
       expect(yield* firstHandle.current).toEqual(Option.none());
       expect(yield* Stream.runHead(firstHandle.results)).toEqual(Option.none());
-      yield* TestClock.adjust(100);
+      // The transition that closes the entry also stops the replica: one linger, not two.
       expect((yield* engine.status).streams).toEqual([]);
 
       const fresh = yield* engine.entry(all, params);
