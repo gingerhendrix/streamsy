@@ -11,5 +11,3 @@ export { query, type Query, type Result } from "./query.ts";
 export type { EntryHandle } from "./circuit.ts";
 
 export type { PendingStatus, Status, StreamStatus } from "./status.ts";
-
-export type { ReplicaOffset } from "./table.ts";

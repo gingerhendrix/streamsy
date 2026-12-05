@@ -1,11 +1,10 @@
 import { Effect, Schema } from "effect";
 import type { SqlError } from "effect/sql";
-import { Streamsy, type StorageOwner } from "@streamsy/core";
+import { type InputOffset, Streamsy, type StorageOwner } from "@streamsy/core";
 import {
   Projection,
   ProjectionWakeup,
   StateTable,
-  type InputOffset,
   type ProjectionFault,
 } from "@streamsy/projection";
 

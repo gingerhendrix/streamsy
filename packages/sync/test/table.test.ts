@@ -1,4 +1,4 @@
-import { compare, DurableState, type StorageOwner, ZERO_OFFSET } from "@streamsy/core";
+import { DurableState, Offset, type StorageOwner, ZERO_OFFSET } from "@streamsy/core";
 import { CheckpointStore, Projection, StateTable } from "@streamsy/projection";
 import { BunStorage } from "@streamsy/storage/bun";
 import {
@@ -100,7 +100,7 @@ const openSqlTable = (workspaceId: string) =>
       offset,
       until: (target: string) =>
         Effect.gen(function* () {
-          while (compare(yield* offset(), target) < 0) yield* tick;
+          while (Offset.compare(yield* offset(), target) < 0) yield* tick;
         }).pipe(Effect.timeout("20 seconds")),
       get: <K extends keyof C>(collection: K, key: string) => inHost(table.get(collection, key)),
       list: <K extends keyof C>(collection: K) => inHost(table.list(collection)),
@@ -143,7 +143,7 @@ const openMemory = (workspaceId: string) =>
 
     const until = (target: string) =>
       Effect.gen(function* () {
-        while (compare(table.offset, target) < 0) yield* tick;
+        while (Offset.compare(table.offset, target) < 0) yield* tick;
       }).pipe(Effect.timeout("20 seconds"));
 
     return { table, seen, until };

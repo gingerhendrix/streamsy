@@ -113,7 +113,7 @@ const titles = (ids: ReadonlyArray<string>) =>
   });
 ```
 
-Each read decodes values with the collection schema, failing with `SchemaError` if a stored row does not match (widen the schema to read historical shapes). Every read returns an [`InputOffset`](/docs/reference/projection/units#inputoffset) (`Offset | "-1"`), and an uninitialized table returns empty results and `"-1"`.
+Each read decodes values with the collection schema, failing with `SchemaError` if a stored row does not match (widen the schema to read historical shapes). Every read returns an [`InputOffset`](/docs/reference/core/ids-and-offsets#inputoffset) (`Offset | "-1"`), and an uninitialized table returns empty results and `"-1"`.
 
 ### Offsets
 

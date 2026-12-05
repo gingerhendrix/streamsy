@@ -10,7 +10,6 @@ import type {
   Entry,
   FollowOptions,
   InputMap,
-  InputOffset,
   ItemOf,
   Offsets,
   PassResult,
@@ -22,7 +21,7 @@ import type {
   Snapshot,
   Unit,
 } from "@streamsy/projection";
-import type { Offset, Streamsy, StreamAddress } from "@streamsy/core";
+import type { InputOffset, Offset, Streamsy, StreamAddress } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import type { Schedule } from "effect";
 ```
@@ -70,7 +69,7 @@ same<ItemOf<string>, Real.ItemOf<string>>(true);
 // ---cut-start---
 import type { Offset } from "@streamsy/core";
 import type * as Real from "@streamsy/projection";
-import type { InputOffset } from "@streamsy/projection";
+import type { InputOffset } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface Slice<A> {
@@ -195,7 +194,7 @@ A pinned write path (the emit kinds and `process` without `transaction: true`) r
 ```ts
 // ---cut-start---
 import type * as Real from "@streamsy/projection";
-import type { InputOffset } from "@streamsy/projection";
+import type { InputOffset } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 interface Range {
@@ -210,27 +209,13 @@ same<Range, Real.Range>(true);
 
 A `Range` is the part of an input that a unit read: from after `from` up to `nextOffset`. `closed` and `gone` record a close or a removal of the input. The root entry point exports only the type.
 
-### `InputOffset`
-
-```ts
-// ---cut-start---
-import type { Offset } from "@streamsy/core";
-import type * as Real from "@streamsy/projection";
-import { same } from "./reference-check.ts";
-// ---cut-end---
-type InputOffset = Offset | "-1";
-// ---cut-after---
-same<InputOffset, Real.InputOffset>(true);
-```
-
-`InputOffset` is the accepted position of one input: an opaque core [`Offset`](/docs/reference/core/ids-and-offsets#offset) returned by a reader, or `"-1"` (the protocol's start of stream) before the binding has read the input. Compare two real `Offset` values of one stream with `compare` from `@streamsy/core`. Do not pass `"-1"` to `compare` or parse offsets.
-
 ### `Offsets`
 
 ```ts
 // ---cut-start---
 import type * as Real from "@streamsy/projection";
-import type { InputMap, InputOffset } from "@streamsy/projection";
+import type { InputMap } from "@streamsy/projection";
+import type { InputOffset } from "@streamsy/core";
 import { Notes } from "./notes-streams.ts";
 import { same } from "./reference-check.ts";
 // ---cut-end---

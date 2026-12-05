@@ -10,7 +10,7 @@
  * Only compare positions in the same canonical source.
  */
 
-import { compare, Offset } from "@streamsy/core";
+import { Offset } from "@streamsy/core";
 import { BoardResponse } from "../../src/application/api.ts";
 import type { HttpCall } from "../demo/bot.ts";
 import { Schema } from "effect";
@@ -62,7 +62,7 @@ export function boardIncorporates(board: BoardWatermark, ack: CommandAckRef): bo
   if (!boardGame || boardGame !== ackGame) throw wrongStream(board, ack);
   if (board.sourceThroughOffset === null) return false;
   const position = Schema.decodeUnknownSync(Offset);
-  return compare(position(board.sourceThroughOffset), position(ack.sourceOffset)) >= 0;
+  return Offset.compare(position(board.sourceThroughOffset), position(ack.sourceOffset)) >= 0;
 }
 
 function wrongStream(board: BoardWatermark, ack: CommandAckRef): BoardSyncError {

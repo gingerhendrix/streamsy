@@ -125,10 +125,9 @@ A runner, `Projection.attach` and `ProjectionWakeup.attach` take the declaration
 // ---cut-start---
 import type { Effect, Schema } from "effect";
 import type { SqlError } from "effect/sql";
-import type { DurableState, StorageOwner, Streamsy, Frontier } from "@streamsy/core";
+import type { DurableState, InputOffset, StorageOwner, Streamsy, Frontier } from "@streamsy/core";
 import {
   Projection,
-  type InputOffset,
   type ProjectionFault,
   type ProjectionKey,
   type Slices,

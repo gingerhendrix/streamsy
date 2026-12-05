@@ -9,7 +9,7 @@ import {
   Schema,
   Semaphore,
 } from "effect";
-import { type OwnerId, StorageOwner, type StorageFault } from "@streamsy/core";
+import { InputOffset, type OwnerId, type StorageFault, StorageOwner } from "@streamsy/core";
 import { OWNER_RECORDS_LIST_UNSUPPORTED, ownerParts } from "@streamsy/core/internal";
 import type { InputMap, Slice } from "./batch.ts";
 import { inOwnerTransaction } from "./storage-fault.ts";
@@ -29,7 +29,7 @@ import {
   terminalOf,
   type Range,
 } from "./unit.ts";
-import { InputOffset, START } from "./stored-offset.ts";
+import { START } from "./stored-offset.ts";
 
 export const CheckpointRecord = Schema.Struct({
   identity: Schema.Struct({ inputs: Schema.Record(Schema.String, Schema.String) }),

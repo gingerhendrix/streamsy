@@ -1,5 +1,5 @@
+import { InputOffset } from "@streamsy/core";
 import { Array, Option, Order, Record, Schema } from "effect";
-import { InputOffset } from "./stored-offset.ts";
 
 /** Length-safe encoding of inert string components; no persistence decoding here. */
 export const encodeKey = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));

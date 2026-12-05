@@ -1,4 +1,4 @@
-import { compare } from "@streamsy/core";
+import { Offset } from "@streamsy/core";
 /* oxlint-disable effecttsgo/strict-effect-provide -- Test entry points supply the child process and HTTP services. */
 /* oxlint-disable effecttsgo/global-fetch -- The browser transport probes forward native requests and observe their abort signals. */
 import { BunServices } from "@effect/platform-bun";
@@ -411,7 +411,7 @@ test.each([
     });
 
     yield* matchesModel(model, (current) => {
-      expect(compare(current.offset, awaitOffset)).toBeGreaterThanOrEqual(0);
+      expect(Offset.compare(current.offset, awaitOffset)).toBeGreaterThanOrEqual(0);
       expect(current.pending).toHaveLength(0);
       assertShown(current, false);
     });

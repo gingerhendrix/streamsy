@@ -1,13 +1,14 @@
-import { type DurableState, MemoryStorage, StorageOwner, Streamsy } from "@streamsy/core";
+import {
+  type DurableState,
+  type InputOffset,
+  MemoryStorage,
+  StorageOwner,
+  Streamsy,
+} from "@streamsy/core";
 import { memoryEnlist } from "./memory/enlist.ts";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import { bindDeclaration, type Bindable } from "@streamsy/core/internal";
-import {
-  type InputOffset,
-  Projection,
-  ProjectionRetry,
-  type ProjectionFault,
-} from "@streamsy/projection";
+import { Projection, ProjectionRetry, type ProjectionFault } from "@streamsy/projection";
 import {
   Array,
   Cause,

@@ -1,4 +1,4 @@
-import { compare, Offset } from "@streamsy/core";
+import { Offset } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
 import { Config, Context, Effect, Layer, Schema } from "effect";
 import * as decoding from "lib0/decoding";
@@ -111,7 +111,7 @@ export const compaction = Projection.fold({
       if (
         state.snapshot !== undefined &&
         offset !== undefined &&
-        compare(offset, state.snapshot) <= 0
+        Offset.compare(offset, state.snapshot) <= 0
       )
         return { ...state, bytes };
       const pending = state.pending + item.length;

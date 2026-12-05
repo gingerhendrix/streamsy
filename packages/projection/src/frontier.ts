@@ -7,7 +7,7 @@
  * `frontier: X` writes them to the frontier stream `X` as part of the unit.
  */
 import { Array, Option, Predicate, Record, Schema } from "effect";
-import { compare, Streamsy, Frontier } from "@streamsy/core";
+import { Frontier, Offset, Streamsy } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import type { InputMap, Slices } from "./batch.ts";
 import { Accumulated, Emitted } from "./write/model.ts";
@@ -169,7 +169,8 @@ export const inputFrontier = (
 
   const closed = range.closed === true;
 
-  if (compare(range.nextOffset, range.from) <= 0 && (!closed || closedBefore)) return undefined;
+  if (Offset.compare(range.nextOffset, range.from) <= 0 && (!closed || closedBefore))
+    return undefined;
 
   return closed
     ? { stream, offset: range.nextOffset, closed: true }
@@ -227,7 +228,7 @@ export const unitFrontiers = (
       const row = item.value;
       const previous = rows.get(row.stream);
 
-      if (previous === undefined || compare(row.offset, previous.offset) > 0)
+      if (previous === undefined || Offset.compare(row.offset, previous.offset) > 0)
         rows.set(row.stream, row);
     }
   }
@@ -244,7 +245,7 @@ export const unitFrontiers = (
     rows.delete(row.stream);
     rows.set(
       row.stream,
-      previous !== undefined && compare(previous.offset, row.offset) > 0 ? previous : row,
+      previous !== undefined && Offset.compare(previous.offset, row.offset) > 0 ? previous : row,
     );
   }
 

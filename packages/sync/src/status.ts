@@ -1,10 +1,10 @@
 import type { Failure } from "./failure.ts";
-import type { ReplicaOffset } from "./table.ts";
+import type { InputOffset } from "@streamsy/core";
 
 export interface StreamStatus {
   readonly id: string;
   /** `"-1"` until the replica has read its stream. */
-  readonly offset: ReplicaOffset;
+  readonly offset: InputOffset;
   readonly caughtUp: boolean;
 }
 

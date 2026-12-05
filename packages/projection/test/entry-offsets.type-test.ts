@@ -1,5 +1,5 @@
-import type { Offset, Streamsy } from "@streamsy/core";
-import type { Entry, InputOffset, Slice } from "@streamsy/projection";
+import type { InputOffset, Offset, Streamsy } from "@streamsy/core";
+import type { Entry, Slice } from "@streamsy/projection";
 
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 

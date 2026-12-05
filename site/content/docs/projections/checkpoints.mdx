@@ -9,7 +9,7 @@ To start over from `"-1"` and replay into fresh output streams, raise `generatio
 
 ## Records
 
-Each checkpoint record is keyed by `{ id, generation, params }` (encoded via `recordKey` from `@streamsy/projection/checkpoint`). Changing `id`, `generation`, or binding parameters selects a new record starting at `"-1"`, the protocol's start of stream. Stored checkpoints keep offsets as plain strings and decode them at load into [`InputOffset`](/docs/reference/projection/units#inputoffset) (`Offset | "-1"`). A 0.17 record loads unchanged, while rolling back to 0.17 after 0.18 has saved a record is not safe because 0.18 can store `"-1"`.
+Each checkpoint record is keyed by `{ id, generation, params }` (encoded via `recordKey` from `@streamsy/projection/checkpoint`). Changing `id`, `generation`, or binding parameters selects a new record starting at `"-1"`, the protocol's start of stream. Stored checkpoints keep offsets as plain strings and decode them at load into [`InputOffset`](/docs/reference/core/ids-and-offsets#inputoffset) (`Offset | "-1"`). A 0.17 record loads unchanged, while rolling back to 0.17 after 0.18 has saved a record is not safe because 0.18 can store `"-1"`.
 
 Every record also stores each input's name, stream ID, and content type. If you add, remove, or rename an input, or change its stream ID or content type, the next pass fails at `load` with `IdentityMismatch`. Codec changes that keep the same content type are not detected automatically, so raise `generation` for incompatible schema changes as well ([Generations](/docs/projections/rebuild#generations)).
 

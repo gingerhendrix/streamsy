@@ -1,5 +1,4 @@
-import { compare, type Offset, type Streamsy } from "@streamsy/core";
-import type { InputOffset } from "@streamsy/projection";
+import { type InputOffset, Offset, type Streamsy } from "@streamsy/core";
 import { Array, Effect, PubSub, Record, Stream, type Exit, type Take } from "effect";
 import type { LiveError, LiveSnapshot, Views } from "./live.ts";
 import { deepFreeze } from "./relation.ts";
@@ -30,7 +29,7 @@ export const emptyInputs = <R>(
         const { wire } = yield* address.stream;
         const page = yield* wire.read(address.id, { offset: "-1" });
 
-        return page.messages.length === 0 && compare(page.nextOffset, tail.offset) >= 0
+        return page.messages.length === 0 && Offset.compare(page.nextOffset, tail.offset) >= 0
           ? [key]
           : [];
       }).pipe(Effect.orElseSucceed(() => []));
@@ -68,7 +67,7 @@ export const makeLiveOutputs = <V extends Views>(
         const offset = offsets[key] ?? "-1";
 
         // "-1" compares with no offset. An unread input is caught up only when it is empty.
-        return offset === "-1" ? emptyAtStart.has(key) : compare(offset, tail.offset) >= 0;
+        return offset === "-1" ? emptyAtStart.has(key) : Offset.compare(offset, tail.offset) >= 0;
       });
 
     const signal = () => {

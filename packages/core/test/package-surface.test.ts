@@ -54,6 +54,13 @@ test("Streamsy keeps declaration internals and wake classification private", () 
   }
 });
 
+test("offset ordering is Offset.compare, not a bare root export", () => {
+  expect(Record.keys(Root)).not.toContain("compare");
+  expect(Record.keys(Root)).toContain("InputOffset");
+  expect(Root.Offset.compare("1", "2")).toBe(-1);
+  expect(Root.Offset.is("1")).toBe(true);
+});
+
 test("read offset helpers are internal exports only", () => {
   for (const name of ["attachOffsets", "offsetsOf"]) {
     expect(Record.keys(Internal)).toContain(name);

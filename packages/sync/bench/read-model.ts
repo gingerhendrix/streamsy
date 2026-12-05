@@ -4,7 +4,7 @@
 //
 // One model per process, so each run starts from a fresh in-memory SQLite host. All three
 // models run on that host. Test 11 itself (test/engine.test.ts) runs the table read model.
-import { compare, DurableState } from "@streamsy/core";
+import { DurableState, Offset } from "@streamsy/core";
 import { Array, Effect, Exit, Option, Order, Record, Schema, Scope, Stream } from "effect";
 import type { Token } from "../src/confirm.ts";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- The bench drives the same test source as test 11.
@@ -44,7 +44,7 @@ const upsertIssue = (i: Issue, txid: string) =>
 const reachedIn = (frontier: ReadonlyMap<string, string>, token: Token) => {
   const at = frontier.get(token.stream);
 
-  return at !== undefined && compare(at, token.offset) >= 0;
+  return at !== undefined && Offset.compare(at, token.offset) >= 0;
 };
 
 interface Span {

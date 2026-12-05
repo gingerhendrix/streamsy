@@ -1,7 +1,7 @@
 import { DurableState } from "@streamsy/core";
 import { Array, Config, Effect, Exit, Option, Order, Record, Scope } from "effect";
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { compare } from "@streamsy/core";
+import { Offset } from "@streamsy/core";
 import type { Token } from "../src/confirm.ts";
 import { type Change, Optimistic } from "./support/recorded.ts";
 import { type Committed, makeEngineSource } from "./support/engine-source.ts";
@@ -61,7 +61,7 @@ type Rows = Committed["rows"];
 const reachedIn = (frontier: ReadonlyMap<string, string>, token: Token) => {
   const at = frontier.get(token.stream);
 
-  return at !== undefined && compare(at, token.offset) >= 0;
+  return at !== undefined && Offset.compare(at, token.offset) >= 0;
 };
 
 const summary = (rows: Rows) => ({
@@ -706,7 +706,7 @@ test("14: a reset or a snapshot on the server stream removes rows it does not na
           const changes = DurableState.changes(Workspaces, entries);
           const appended = yield* server.workspaces.at(params).append(changes);
 
-          return yield* s.source.until((c) => compare(c.offset, appended.offset) >= 0);
+          return yield* s.source.until((c) => Offset.compare(c.offset, appended.offset) >= 0);
         });
 
       // a. reset. i1 is not written again. A pending update of i1 is skipped; a pending insert of i3 stays.

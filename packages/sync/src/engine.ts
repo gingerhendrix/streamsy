@@ -1,8 +1,8 @@
 import {
-  compare,
   DurableState,
+  type InputOffset,
   isRetryableFault,
-  type Offset,
+  Offset,
   type Streamsy,
 } from "@streamsy/core";
 import { bindDeclaration } from "@streamsy/core/internal";
@@ -38,7 +38,7 @@ import { difference, type Pending, replay } from "./overlay.ts";
 import { type Query, QueryInternals, type Result } from "./query.ts";
 import { Replica, type ReplicaSource } from "./replica.ts";
 import type { Status } from "./status.ts";
-import { collectionKey, type KeyChange, type ReplicaOffset, type StateItem } from "./table.ts";
+import { collectionKey, type KeyChange, type StateItem } from "./table.ts";
 
 /** One published engine state. */
 export interface Commit {
@@ -48,7 +48,7 @@ export interface Commit {
   /** The txids of the pending transactions, in log order. */
   readonly pending: ReadonlyArray<string>;
   /** Each replica's applied offset, `"-1"` until it has read its stream. */
-  readonly offsets: Readonly<Record<string, ReplicaOffset>>;
+  readonly offsets: Readonly<Record<string, InputOffset>>;
 }
 
 /** A commit with the transition's diagnostics, for `Instrumentation.onCommit`. */
@@ -982,7 +982,8 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
                       Option.isNone(head) ||
                       replicas.get(replica.id) !== replica ||
                       replica.failure !== undefined ||
-                      (replica.caughtUp && compare(replica.table.offset, head.value.offset) >= 0),
+                      (replica.caughtUp &&
+                        Offset.compare(replica.table.offset, head.value.offset) >= 0),
                   ),
               ),
             );

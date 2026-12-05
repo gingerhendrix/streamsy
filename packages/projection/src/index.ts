@@ -30,8 +30,6 @@ export type { PassResult, Progress } from "./run.ts";
 
 export type { Offsets, Snapshot } from "./snapshot.ts";
 
-export type { InputOffset } from "./stored-offset.ts";
-
 export type { Step, Emits } from "./step.ts";
 
 export type { StateDefinition, StateSchema, Initial } from "./state.ts";

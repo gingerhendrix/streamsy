@@ -5,7 +5,7 @@ import { BunServices } from "@effect/platform-bun";
 import { Component } from "effect/ui";
 import { HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
-import { compare } from "@streamsy/core";
+import { Offset } from "@streamsy/core";
 import { Sync } from "@streamsy/sync";
 import { Written as ContractWritten } from "@streamsy/issue-tracker-demo-contract/api-schema";
 import {
@@ -171,7 +171,7 @@ test("replays the workspace and matches the original selectors after every API w
 
             return (
               result !== undefined &&
-              (offset === undefined || compare(result.offsets[stream], offset) >= 0)
+              (offset === undefined || Offset.compare(result.offsets[stream], offset) >= 0)
             );
           });
 
@@ -375,7 +375,7 @@ test.each([true, false])(
               receipt !== undefined &&
               result?.pending === true &&
               Array.some(result.rows.visibleIssues, (row) => row.id === id) &&
-              (responseFirst || compare(result.offsets[stream], receipt.token.offset) >= 0)
+              (responseFirst || Offset.compare(result.offsets[stream], receipt.token.offset) >= 0)
             );
           });
 
@@ -383,17 +383,19 @@ test.each([true, false])(
           expect(written.token).toEqual({ stream, offset: written.awaitOffset });
 
           if (responseFirst) {
-            expect(compare(current(page)!.offsets[stream], written.token.offset)).toBeLessThan(0);
+            expect(
+              Offset.compare(current(page)!.offsets[stream], written.token.offset),
+            ).toBeLessThan(0);
           } else {
             // Advance past the token while the mutation still awaits its response.
             const newer = yield* write("POST", "projects", { name: "Beyond the token" });
-            expect(compare(newer.token.offset, written.token.offset)).toBeGreaterThan(0);
+            expect(Offset.compare(newer.token.offset, written.token.offset)).toBeGreaterThan(0);
             yield* until("replica passed the token", () => {
               const result = current(page);
 
               return (
                 result?.pending === true &&
-                compare(result.offsets[stream], written.token.offset) > 0
+                Offset.compare(result.offsets[stream], written.token.offset) > 0
               );
             });
           }
@@ -404,7 +406,7 @@ test.each([true, false])(
             "confirmed token",
             () =>
               current(page)?.pending === false &&
-              compare(current(page)!.offsets[stream], written.token.offset) >= 0,
+              Offset.compare(current(page)!.offsets[stream], written.token.offset) >= 0,
           );
           expect(
             Array.filter(current(page)!.rows.visibleIssues, (row) => row.id === id),

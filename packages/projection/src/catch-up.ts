@@ -1,9 +1,9 @@
 import { Array, Effect, Record, Schedule, Schema } from "effect";
 import {
   DecodeFault,
+  type InputOffset,
   Offset,
   StreamId,
-  compare,
   type StreamsFault,
   type Streamsy,
 } from "@streamsy/core";
@@ -18,7 +18,7 @@ import {
 } from "./fault.ts";
 import type { Readable } from "./snapshot.ts";
 import { loader } from "./write/path.ts";
-import { isOffset, START, type InputOffset } from "./stored-offset.ts";
+import { isOffset, START } from "./stored-offset.ts";
 
 const Tail = Schema.Struct({ stream: StreamId, offset: Offset, closed: Schema.Boolean });
 
@@ -118,7 +118,7 @@ const unreadBehind = Effect.fn("Projection.catchUp.unread")(function* <R>(
     }),
   );
 
-  return result.messages.length > 0 || compare(result.nextOffset, target) < 0;
+  return result.messages.length > 0 || Offset.compare(result.nextOffset, target) < 0;
 });
 
 /** Capture each resolved input head once. The vector can be reused while producers keep writing. */
@@ -198,7 +198,7 @@ const measure = Effect.fnUntraced(function* <Inputs extends InputMap, Q>(
 
       if (verifyHeads) {
         const current = yield* head(name, address);
-        const order = compare(current.offset, target.offset);
+        const order = Offset.compare(current.offset, target.offset);
 
         if (order < 0 || (target.closed && (!current.closed || order !== 0)))
           return yield* historyUnavailable(
@@ -210,7 +210,7 @@ const measure = Effect.fnUntraced(function* <Inputs extends InputMap, Q>(
       const behind =
         (committed === START
           ? yield* unreadBehind(name, address, target.offset)
-          : compare(committed, target.offset) < 0) ||
+          : Offset.compare(committed, target.offset) < 0) ||
         (target.closed && record.closed?.[name] !== true) ||
         (record.pending !== undefined && Record.has(record.pending.ranges, name));
 

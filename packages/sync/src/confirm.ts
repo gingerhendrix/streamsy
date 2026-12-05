@@ -1,4 +1,4 @@
-import { compare, Frontier } from "@streamsy/core";
+import { Frontier, Offset } from "@streamsy/core";
 import { Predicate, Schema } from "effect";
 import type { Replica } from "./replica.ts";
 
@@ -55,7 +55,7 @@ export function reached(
 
       if (offset === undefined) continue;
 
-      if (compare(offset, confirmation.offset) < 0) return false;
+      if (Offset.compare(offset, confirmation.offset) < 0) return false;
 
       known = true;
     }

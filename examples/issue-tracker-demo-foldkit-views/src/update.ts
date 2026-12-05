@@ -1,4 +1,4 @@
-import { compare, ZERO_OFFSET } from "@streamsy/core";
+import { Offset, ZERO_OFFSET } from "@streamsy/core";
 import { Array, Option, Record, Schema } from "effect";
 import type { Update } from "foldkit";
 import { modifyFields } from "foldkit/struct";
@@ -78,7 +78,7 @@ export const update = (model: Model, message: Message) =>
         offset: () => offset,
         sync: (sync) => (caughtUp ? Sync.Live() : sync),
         pending: Array.filter(
-          ({ awaitOffset }) => awaitOffset === undefined || compare(offset, awaitOffset) < 0,
+          ({ awaitOffset }) => awaitOffset === undefined || Offset.compare(offset, awaitOffset) < 0,
         ),
       }),
     }),
@@ -210,7 +210,7 @@ export const update = (model: Model, message: Message) =>
     SucceededSendWrite: ({ txid, awaitOffset }) => ({
       model: modifyFields(model, {
         pending:
-          compare(model.offset, awaitOffset) >= 0
+          Offset.compare(model.offset, awaitOffset) >= 0
             ? Array.filter((write) => write.txid !== txid)
             : Array.map((write) => (write.txid === txid ? { ...write, awaitOffset } : write)),
       }),

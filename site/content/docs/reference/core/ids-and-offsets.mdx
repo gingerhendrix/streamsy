@@ -4,12 +4,19 @@ description: Reference for the id and offset exports in @streamsy/core. A stream
 ---
 
 ```ts
-import { Offset, ProducerId, StreamId, StreamsyOffset, ZERO_OFFSET, compare } from "@streamsy/core";
+import {
+  InputOffset,
+  Offset,
+  ProducerId,
+  StreamId,
+  StreamsyOffset,
+  ZERO_OFFSET,
+} from "@streamsy/core";
 import type { StartOffset } from "@streamsy/core";
 import type { Brand } from "effect";
 ```
 
-A stream id names a stream, and an offset is a position in a stream. `StreamId`, `Offset`, `StreamsyOffset`, and `ProducerId` each export a type and a value with the same name. The type is a branded `string`. The value is an Effect `Schema` that checks a string and brands it. See [Offsets](/docs/streams/declare#offsets).
+A stream id names a stream, and an offset is a position in a stream. `StreamId`, `Offset`, `StreamsyOffset`, `InputOffset`, and `ProducerId` each export a type and a value with the same name. The type is a branded `string`. The value is an Effect `Schema` that checks a string and brands it. See [Offsets](/docs/streams/declare#offsets).
 
 ## `ZERO_OFFSET`
 
@@ -25,20 +32,6 @@ same<typeof ZERO_OFFSET, typeof Core.ZERO_OFFSET>(true);
 ```
 
 `ZERO_OFFSET` is the position before the first message on a Streamsy server, `0000000000000000_0000000000000000`. A new Streamsy stream has this offset as its tail. Another Durable Streams server may start at another offset, so read from the start with the `-1` [start offset](#startoffset). When you pass it as `expectedOffset`, the append succeeds only on an empty stream. See [Conditional writes](/docs/streams/write#conditional-writes).
-
-## `compare`
-
-```ts
-// ---cut-start---
-import type * as Core from "@streamsy/core";
-import { same } from "./reference-check.ts";
-// ---cut-end---
-declare function compare(a: string, b: string): number;
-// ---cut-after---
-same<typeof compare, typeof Core.compare>(true);
-```
-
-`compare` returns `-1` when `a` is before `b`, `0` when they are equal, and `1` when `a` is after `b`. It compares the two strings by UTF-16 code unit. All offsets of one stream have the same width, so this order is the order of the messages in the stream. Offsets of two different streams have no defined order, so compare only offsets of the same stream.
 
 ## `StreamId`
 
@@ -78,7 +71,7 @@ same<Offset, Core.Offset>(true);
 
 `Offset` is a position in a stream, as any Durable Streams server issues it. The `Offset` schema accepts any non-empty string except the read sentinels `-1` and `now`. `Offset.make` throws for any other value.
 
-Every result types its position as an `Offset`, for example `Batch.offset`, `AppendResult.offset`, and `HeadResult.offset`. The `offset` read option and `expectedOffset` take one back. Treat an offset as an opaque value: compare offsets of one stream with [`compare`](#compare), but do not parse one or build one from parts.
+Every result types its position as an `Offset`, for example `Batch.offset`, `AppendResult.offset`, and `HeadResult.offset`. The `offset` read option and `expectedOffset` take one back. Treat an offset as an opaque value: compare offsets of one stream with [`Offset.compare`](#offsetcompare), but do not parse one or build one from parts.
 
 To pass a cursor that you stored as a string, decode it with the schema. The decode does not throw:
 
@@ -92,6 +85,43 @@ const cursor = Schema.decodeUnknownEffect(Offset)(stored);
 ```
 
 A Streamsy server answers an offset that it did not issue with `InvalidReadRequest` or a 400.
+
+### `Offset.compare`
+
+```ts
+// ---cut-start---
+import { Offset } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+declare function compare(a: string, b: string): number;
+// ---cut-after---
+same<typeof compare, typeof Offset.compare>(true);
+```
+
+`Offset.compare` returns `-1` when `a` is before `b`, `0` when they are equal, and `1` when `a` is after `b`. It compares the two strings by UTF-16 code unit. All offsets of one stream have the same width, so this order is the order of the messages in the stream. Offsets of two different streams have no defined order, so compare only offsets of the same stream.
+
+```ts
+import { Offset } from "@streamsy/core";
+
+declare const applied: Offset;
+declare const awaited: Offset;
+
+const reached = Offset.compare(applied, awaited) >= 0;
+```
+
+### `Offset.is`
+
+```ts
+// ---cut-start---
+import { Offset } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+declare function is(value: unknown): value is Offset;
+// ---cut-after---
+same<typeof is, typeof Offset.is>(true);
+```
+
+`Offset.is` returns `true` for a value that the `Offset` schema accepts: a non-empty string other than `-1` and `now`. It narrows the value to `Offset`.
 
 ## `StreamsyOffset`
 
@@ -122,6 +152,23 @@ same<StartOffset, Core.StartOffset>(true);
 ```
 
 `StartOffset` is where a read starts: `-1` for the start of the stream, `now` for its current tail, or an `Offset`. The `offset` option of `read`, `collect`, `fold`, `follow`, and `readNext` takes it. See [Start offset](/docs/streams/read#start-offset).
+
+## `InputOffset`
+
+```ts
+// ---cut-start---
+import type * as Core from "@streamsy/core";
+import type { Offset } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+type InputOffset = Offset | "-1";
+// ---cut-after---
+same<InputOffset, Core.InputOffset>(true);
+```
+
+`InputOffset` is the position that a reader has reached in one stream: an `Offset` that a reader returned, or `"-1"` (the protocol's start of stream) before the first read. A projection keeps one for each input, a live View snapshot one for each State input, and a sync replica one for its stream. Check for `"-1"` first, then compare two offsets of one stream with [`Offset.compare`](#offsetcompare). Do not parse them.
+
+The `InputOffset` schema decodes a stored string. It accepts `"-1"` and any value that the `Offset` schema accepts.
 
 ## `ProducerId`
 

@@ -1,5 +1,4 @@
 import {
-  compare,
   DecodeFault,
   DurableState,
   MemoryStorage,
@@ -127,7 +126,7 @@ test("layerMemory shares the append service and marks an empty stream caught up"
 
       const applied = yield* first(
         entry,
-        (result) => compare(result.offsets[id]!, appended.offset) >= 0,
+        (result) => Offset.compare(result.offsets[id]!, appended.offset) >= 0,
       );
 
       expect(applied.rows).toEqual([{ id: "i1", total: 4 }]);

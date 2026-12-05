@@ -2,11 +2,7 @@ import { Schema } from "effect";
 
 export const StreamId = Schema.String.pipe(Schema.brand("StreamId"));
 
-/**
- * A position in a stream, as any Durable Streams server issues it. Offsets are opaque: compare
- * them, but do not parse them. The read sentinels `-1` and `now` are not offsets.
- */
-export const Offset = Schema.String.pipe(
+const OffsetSchema = Schema.String.pipe(
   Schema.check(
     Schema.isNonEmpty({ expected: "a non-empty offset" }),
     Schema.makeFilter((value: string) => value !== "-1" && value !== "now", {
@@ -15,6 +11,32 @@ export const Offset = Schema.String.pipe(
   ),
   Schema.brand("Offset"),
 );
+
+/**
+ * A position in a stream, as any Durable Streams server issues it. Offsets are opaque: compare
+ * them, but do not parse them. The read sentinels `-1` and `now` are not offsets.
+ *
+ * `Offset` is a schema, and it has two helpers:
+ *
+ * - `Offset.compare(a, b)` orders two offsets of one stream. It returns a negative number, `0`
+ *   or a positive number. The Durable Streams protocol guarantees lexicographic order for the
+ *   offsets of one stream.
+ * - `Offset.is(value)` is `true` for a non-empty string that is not `-1` or `now`.
+ */
+export const Offset: typeof OffsetSchema & {
+  readonly compare: (a: string, b: string) => number;
+  readonly is: (value: unknown) => value is typeof OffsetSchema.Type;
+} = Object.assign(OffsetSchema, {
+  compare: (a: string, b: string): number => (a === b ? 0 : a < b ? -1 : 1),
+  is: Schema.is(OffsetSchema),
+});
+
+/**
+ * An offset that a reader can start from: an opaque `Offset`, or `"-1"` before the first
+ * read. Projections keep one for each input, and sync replicas one for each stream. Compare
+ * two real offsets of one stream with `Offset.compare`. Do not parse them.
+ */
+export const InputOffset = Schema.Union([Schema.Literal("-1"), Offset]);
 
 /** The offset format that Streamsy storage issues. Every `StreamsyOffset` is an `Offset`. */
 export const StreamsyOffset = Offset.pipe(
@@ -73,6 +95,8 @@ export const ChangeSnapshot = Schema.Struct({
 export type StreamId = typeof StreamId.Type;
 
 export type Offset = typeof Offset.Type;
+
+export type InputOffset = typeof InputOffset.Type;
 
 export type StreamsyOffset = typeof StreamsyOffset.Type;
 

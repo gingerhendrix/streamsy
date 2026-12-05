@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { Schema } from "effect";
-import { Offset, StreamsyOffset } from "../../src/schema/index.ts";
+import { Array, Schema } from "effect";
+import { InputOffset, Offset, StreamsyOffset } from "../../src/schema/index.ts";
 import { ZERO_OFFSET, next, isValid, isStreamsyOffset, compare } from "../../src/offset/index.ts";
 
 describe("fixed offsets", () => {
@@ -44,6 +44,30 @@ describe("fixed offsets", () => {
     expect(compare(ZERO_OFFSET, next(ZERO_OFFSET))).toBe(-1);
     expect(compare(next(ZERO_OFFSET), ZERO_OFFSET)).toBe(1);
     expect(compare(ZERO_OFFSET, ZERO_OFFSET)).toBe(0);
+  });
+  it("Offset.compare orders offsets lexically", () => {
+    expect(Offset.compare).toBe(compare);
+    expect(Offset.compare(ZERO_OFFSET, next(ZERO_OFFSET))).toBeLessThan(0);
+    expect(Offset.compare(next(ZERO_OFFSET), ZERO_OFFSET)).toBeGreaterThan(0);
+    expect(Offset.compare(ZERO_OFFSET, ZERO_OFFSET)).toBe(0);
+  });
+  it("Offset.is narrows unknown values to Offset", () => {
+    const offsets: ReadonlyArray<Offset> = Array.filter(["0/16B3748", 7, "-1"], Offset.is);
+    expect(offsets).toEqual(["0/16B3748"]);
+
+    for (const invalid of ["", "-1", "now", 7, undefined]) expect(Offset.is(invalid)).toBe(false);
+  });
+  it("Offset keeps working as a schema with its statics attached", () => {
+    expect(Schema.decodeSync(Schema.Record(Schema.String, Offset))({ a: "1" })).toEqual({ a: "1" });
+    expect(Schema.decodeSync(Schema.Union([Schema.Literal(0), Offset]))("1")).toBe("1");
+    expect(Schema.decodeSync(StreamsyOffset)(ZERO_OFFSET)).toBe(ZERO_OFFSET);
+  });
+  it("InputOffset accepts -1 and any Offset", () => {
+    for (const valid of ["-1", "1_0", ZERO_OFFSET])
+      expect(Schema.decodeSync(InputOffset)(valid)).toBe(valid);
+
+    for (const invalid of ["", "now"])
+      expect(() => Schema.decodeSync(InputOffset)(invalid)).toThrow();
   });
   it("advances beyond safe integer precision without duplicate offsets", () => {
     expect(next(StreamsyOffset.make("9007199254740992_0000000000000000"))).toBe(

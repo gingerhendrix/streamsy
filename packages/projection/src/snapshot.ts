@@ -7,7 +7,7 @@ import type { BoundState } from "./state.ts";
 import { decodeState } from "./state.ts";
 import type { WritePath } from "./write/model.ts";
 import { loader } from "./write/path.ts";
-import type { InputOffset } from "./stored-offset.ts";
+import type { InputOffset } from "@streamsy/core";
 import type { BoundInputs, BoundStateValue, WriteServices } from "./bound.ts";
 
 /**

@@ -1,3 +1,4 @@
+import { type InputOffset } from "@streamsy/core";
 import { ProjectionRetry } from "./retry.ts";
 import type { Executable } from "./executable.ts";
 import type { Runnable, BoundError, BoundInputs, BoundServices, BoundStateValue } from "./bound.ts";
@@ -8,7 +9,7 @@ import { InvalidSource, ProjectionFault, UnsupportedComposition } from "./fault.
 import { validateOptions, type RunOptions } from "./read.ts";
 import { catchUp, progressOf, type Cycle, type Progress } from "./run.ts";
 import type { Offsets, StateValue } from "./snapshot.ts";
-import { START, type InputOffset } from "./stored-offset.ts";
+import { START } from "./stored-offset.ts";
 
 export interface FollowOptions extends RunOptions {
   /** Upper bound on one wake wait; default 30000. */

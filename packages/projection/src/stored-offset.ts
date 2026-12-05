@@ -1,24 +1,11 @@
 import { Effect, Schema } from "effect";
-import { Offset } from "@streamsy/core";
+import { InputOffset, Offset } from "@streamsy/core";
 import { ProjectionFault, InvalidRecord } from "./fault.ts";
 
 /** The read start before a binding has read an input: the protocol's `-1`. */
 export const START = "-1";
 
-/**
- * The accepted offset of one input: an opaque `Offset` that a reader returned, or `"-1"`
- * before the binding has read the input. Compare two offsets of one stream with `compare`.
- * Do not parse them.
- */
-export type InputOffset = Offset | typeof START;
-
-/**
- * Decodes a stored input offset. Stored records keep plain strings, so a 0.17 record loads
- * unchanged. Any non-empty offset from any Durable Streams server passes.
- */
-export const InputOffset = Schema.Union([Schema.Literal(START), Offset]);
-
-export const isOffset = Schema.is(Offset);
+export const isOffset = Offset.is;
 
 /**
  * Projection tables can keep offsets as plain strings. Check one where it goes back into a

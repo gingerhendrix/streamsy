@@ -1,5 +1,5 @@
 /* oxlint-disable effecttsgo/async-function -- The Web API calls this Promise facade over one host-owned runtime. */
-import { AppendResult, compare } from "@streamsy/core";
+import { AppendResult, Offset } from "@streamsy/core";
 import { Array, Effect } from "effect";
 import { sha256Hex } from "../capabilities.ts";
 import type { CommandStore } from "../persistence/stores.ts";
@@ -146,7 +146,8 @@ export async function readCanonicalThrough(
 ): Promise<{ events: GameEvent[]; head: string }> {
   const history = await streams.runPromise(readHistory(gameIdFromStream(sourceStreamId)));
   const events = history.commands.flatMap(({ batch, offset }) =>
-    throughOffset === undefined || (throughOffset !== null && compare(offset, throughOffset) <= 0)
+    throughOffset === undefined ||
+    (throughOffset !== null && Offset.compare(offset, throughOffset) <= 0)
       ? batch.events
       : [],
   );

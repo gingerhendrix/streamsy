@@ -1,11 +1,11 @@
 import { Array, Effect, Option, Record } from "effect";
 import {
-  type Offset,
-  type StreamsFault,
-  compare,
+  type InputOffset,
+  Offset,
   type ReadMessage,
   type ReadResult,
   type StreamAddress,
+  type StreamsFault,
   type Streamsy,
 } from "@streamsy/core";
 import {
@@ -27,7 +27,7 @@ import {
   InvalidRecord,
   InvalidSource,
 } from "./fault.ts";
-import { isOffset, START, type InputOffset } from "./stored-offset.ts";
+import { isOffset, START } from "./stored-offset.ts";
 import { terminalOf, type PinnedRange } from "./unit.ts";
 
 export interface RunOptions {
@@ -92,7 +92,7 @@ export const readSlice = Effect.fn("Projection.readSlice")(function* <A, R>(
   // A read from the start has no earlier position to check against.
   if (
     from !== START &&
-    (compare(result.nextOffset, from) < 0 ||
+    (Offset.compare(result.nextOffset, from) < 0 ||
       (result.messages.length === 0 && result.nextOffset !== from))
   )
     return yield* historyUnavailable();
@@ -272,7 +272,7 @@ export const reproduce = Effect.fn("Projection.reproduce")(function* <A, R>(
     messages = messages.slice(0, range.count);
     offsets = offsets?.slice(0, range.count);
 
-    if (compare(cursor, range.nextOffset) < 0)
+    if (Offset.compare(cursor, range.nextOffset) < 0)
       return yield* unreproducible("the input is shorter than the pin");
   }
 

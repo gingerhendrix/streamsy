@@ -5,6 +5,7 @@ import {
   Frontier,
   StreamAddress,
   MemoryStorage,
+  type InputOffset,
   type StorageOwner,
 } from "@streamsy/core";
 import { type StreamsReader, type StreamsWriter } from "@streamsy/core/protocol";
@@ -12,7 +13,6 @@ import {
   CheckpointStore,
   Projection,
   StateTable,
-  type InputOffset,
   type ProjectionFault,
 } from "@streamsy/projection";
 

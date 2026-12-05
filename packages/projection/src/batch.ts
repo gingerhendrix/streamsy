@@ -1,6 +1,6 @@
 import { Record } from "effect";
 import type { Offset, StreamAddress, Streamsy } from "@streamsy/core";
-import type { InputOffset } from "./stored-offset.ts";
+import type { InputOffset } from "@streamsy/core";
 
 /** Declaration order of the map is the read and item order of every pass. */
 export type InputMap = Record<string, Streamsy.Address<unknown, unknown>>;

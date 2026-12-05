@@ -132,13 +132,13 @@ export const writeAndWait = Effect.gen(function* () {
 });
 ```
 
-`Frontier.await` catches up with stream history before answering (so a later `reset` or delete overrides older rows) and resolves once the source's row reaches or passes `offset` under core `compare`. It works over local storage and `RemoteStreams.layer`, and also accepts any State stream containing a single `Frontier.collection` collection (reading and skipping data rows, which makes a dedicated frontier stream cheaper for large outputs).
+`Frontier.await` catches up with stream history before answering (so a later `reset` or delete overrides older rows) and resolves once the source's row reaches or passes `offset` under `Offset.compare`. It works over local storage and `RemoteStreams.layer`, and also accepts any State stream containing a single `Frontier.collection` collection (reading and skipping data rows, which makes a dedicated frontier stream cheaper for large outputs).
 
 Without options, `Frontier.await` reads from the beginning of the stream. Pass `{ from: savedCursor }` as the third argument to inspect only rows arriving after a saved cursor, alongside any `Frontier.follow` options ([Frontier streams](/docs/streams/frontier), [Remote clients](/docs/servers/remote)).
 
 ## Compare lag
 
-Because `Projection.frontier` and `frontier: X` both key rows by source stream ID, you can materialize both streams with `DurableState.materialize` and compare offsets with core `compare`. Any source missing from the projection's frontier or holding a lower offset is behind. Failure reasons stay in [`Projection.Registry`](/docs/projections/registry).
+Because `Projection.frontier` and `frontier: X` both key rows by source stream ID, you can materialize both streams with `DurableState.materialize` and compare offsets with `Offset.compare`. Any source missing from the projection's frontier or holding a lower offset is behind. Failure reasons stay in [`Projection.Registry`](/docs/projections/registry).
 
 ## Limits
 

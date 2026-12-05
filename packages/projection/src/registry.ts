@@ -12,8 +12,8 @@ import {
   Stream,
   type Scope,
 } from "effect";
-import { compare, type StorageFault, StorageOwner } from "@streamsy/core";
-import { START, type InputOffset } from "./stored-offset.ts";
+import { type InputOffset, Offset, type StorageFault, StorageOwner } from "@streamsy/core";
+import { START } from "./stored-offset.ts";
 import {
   OwnerSlot,
   ownerParts,
@@ -248,7 +248,7 @@ const RegistrySlot = new OwnerSlot<Registration>(() => {
       // Every checkpoint is at or after "-1". A real offset is reached by an equal or later one.
       const reached = (value: InputOffset | undefined) =>
         value !== undefined &&
-        (offset === START || (value !== START && compare(value, offset) >= 0));
+        (offset === START || (value !== START && Offset.compare(value, offset) >= 0));
 
       return yield* Effect.scoped(
         Effect.gen(function* () {

@@ -1,4 +1,4 @@
-import { DurableState, type Offset } from "@streamsy/core";
+import { DurableState, type InputOffset, type Offset } from "@streamsy/core";
 import { Record } from "effect";
 import type { LocalSeedRow } from "@streamsy/views";
 
@@ -20,19 +20,12 @@ export type Row = SeedRow["value"];
 
 export type StateItem = DurableState.Event<Row>;
 
-/**
- * The applied offset of one replica: an opaque `Offset` that a reader returned, or `"-1"`
- * before the replica has read its stream. Compare two offsets of one stream with `compare`.
- * Do not parse them.
- */
-export type ReplicaOffset = Offset | "-1";
-
 export const collectionKey = (type: string, key: string) => `${type}\u0000${key}`;
 
 /** The confirmed rows of one State stream at its applied offset. */
 export class Table {
   readonly #rows = new Map<string, Map<string, Row>>();
-  #offset: ReplicaOffset = "-1";
+  #offset: InputOffset = "-1";
   #snapshot: Set<string> | undefined;
 
   constructor(
@@ -44,7 +37,7 @@ export class Table {
     for (const type of Record.keys(state.collections)) this.#rows.set(type, new Map());
   }
 
-  get offset(): ReplicaOffset {
+  get offset(): InputOffset {
     return this.#offset;
   }
 

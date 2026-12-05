@@ -4,15 +4,16 @@ import type { FrontierServices, OneWithin } from "./declaration.ts";
 import { Array, Effect, Option, Predicate, Schema } from "effect";
 import type { SqlError } from "effect/sql";
 import {
-  compare,
   DurableState,
   EncodeFault,
+  type Frontier,
+  type InputOffset,
+  Offset,
   StorageOwner,
   StreamAddress,
-  type Streamsy,
-  type Frontier,
   type StreamNotFound,
   type StreamsFault,
+  type Streamsy,
   ZERO_OFFSET,
 } from "@streamsy/core";
 import { Streams, StreamsWriter, type StreamRoute } from "@streamsy/core/protocol";
@@ -38,7 +39,7 @@ import {
   type ProjectionFaultReason,
 } from "./fault.ts";
 import { inOwnerTransaction, storageFault } from "./storage-fault.ts";
-import { START, storedOffset, type InputOffset } from "./stored-offset.ts";
+import { START, storedOffset } from "./stored-offset.ts";
 import { Change, message } from "./state-table-message.ts";
 import { decodeRow, encodeRow, storedValues } from "./state-table-rows.ts";
 import { currentStore, ownerStore } from "./state-table-owner.ts";
@@ -188,13 +189,16 @@ const synchronize = <R>(address: Raw<R>): Effect.Effect<void, ProjectionFault, S
 
     if (
       Option.isNone(stored) ||
-      (state.applied_offset !== START && compare(state.applied_offset, tail.offset) > 0)
+      (state.applied_offset !== START && Offset.compare(state.applied_offset, tail.offset) > 0)
     ) {
       yield* store.clearRows(address.id);
       state = empty;
     }
 
-    while (state.applied_offset === START || compare(state.applied_offset, tail.offset) < 0) {
+    while (
+      state.applied_offset === START ||
+      Offset.compare(state.applied_offset, tail.offset) < 0
+    ) {
       const start = yield* storedOffset(state.applied_offset, {
         phase: "read",
         what: `The applied offset of ${address.id}`,
@@ -215,7 +219,10 @@ const synchronize = <R>(address: Raw<R>): Effect.Effect<void, ProjectionFault, S
       );
 
       // A read that does not advance would loop for ever.
-      if (state.applied_offset !== START && compare(page.nextOffset, state.applied_offset) <= 0)
+      if (
+        state.applied_offset !== START &&
+        Offset.compare(page.nextOffset, state.applied_offset) <= 0
+      )
         return yield* unavailable();
 
       state = {

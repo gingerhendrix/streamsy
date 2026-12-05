@@ -67,7 +67,7 @@ Startup tail reads and live followers use your declaration's `retry` schedule (o
 
 ## Confirm a write
 
-To know when a write has reached the live reader, return the append offset from your write API and check `snapshot.offsets[StateClass.key]`. An input the reader has not read yet is at `"-1"`. Once `offset` is defined, not `"-1"`, and `compare(offset, awaitOffset) >= 0` (using `compare` from `@streamsy/core`), the snapshot includes the write:
+To know when a write has reached the live reader, return the append offset from your write API and check `snapshot.offsets[StateClass.key]`. An input the reader has not read yet is at `"-1"`. Once `offset` is defined, not `"-1"`, and `Offset.compare(offset, awaitOffset) >= 0`, the snapshot includes the write:
 
 - **Response arrives first:** Store `awaitOffset` on the pending write and check it on each incoming snapshot.
 - **Snapshot arrives first:** Compare the response's `awaitOffset` against the offset you already hold.

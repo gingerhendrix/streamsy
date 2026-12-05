@@ -92,7 +92,7 @@ When a worker needs to discover existing parameterized command streams on startu
 
 ## Wait for completion
 
-`Frontier.await` waits until the frontier row reaches or exceeds `receipt.offset` under core `compare`, catching up with stream history first. Always wrap the call in `Effect.timeout`, because a stopped or failing worker publishes no receipt.
+`Frontier.await` waits until the frontier row reaches or exceeds `receipt.offset` under `Offset.compare`, catching up with stream history first. Always wrap the call in `Effect.timeout`, because a stopped or failing worker publishes no receipt.
 
 By default, `Frontier.await` scans the frontier stream from the beginning. On busy streams, pass a saved frontier cursor as `{ from: cursor }` in the third argument so callers inspect only newly arriving rows. When rebuilding the worker in a new generation, wrap `CommandFrontier` with `Projection.perGeneration` so old receipts never satisfy new waits.
 

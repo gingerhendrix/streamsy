@@ -45,7 +45,6 @@ For guides, see [Browser sync](/docs/sync), [Effect UI](/docs/sync/effect-ui), a
 | `Sync.Confirmation`  | Schema and type              | Union of `Sync.Token` and `Sync.Txid`                                                          |
 | `Sync.Status`        | Type                         | Engine connectivity, per-replica offsets, pending writes, and `lastFailure`                    |
 | `Sync.StreamStatus`  | Type                         | One replica's `id`, `offset`, and `caughtUp` flag                                              |
-| `Sync.ReplicaOffset` | Type                         | A replica's applied offset: `Offset`, or `"-1"` before it has read its stream                  |
 | `Sync.PendingStatus` | Type                         | One pending mutation's `txid`, `mutation`, `state`, and `age`                                  |
 | `Sync.Commit`        | Type                         | Published engine commit (`seq`, `changed`, `pending`, `offsets`)                               |
 | `Sync.Failure`       | Class (`Schema.TaggedError`) | Terminal sync failure (`_tag: "SyncFailure"`, `reason`, optional `cause`)                      |
@@ -186,15 +185,13 @@ same<Confirmation, Sync.Confirmation>(true);
 
 ```ts
 // ---cut-start---
-import type { Offset } from "@streamsy/core";
+import type { InputOffset } from "@streamsy/core";
 import type { Sync } from "@streamsy/sync";
 import { same, type Fields, type Flat } from "./reference-check.ts";
 // ---cut-end---
-type ReplicaOffset = Offset | "-1";
-
 interface StreamStatus {
   readonly id: string;
-  readonly offset: Sync.ReplicaOffset;
+  readonly offset: InputOffset;
   readonly caughtUp: boolean;
 }
 
@@ -216,7 +213,7 @@ interface Commit {
   readonly seq: number;
   readonly changed: ReadonlyArray<string>;
   readonly pending: ReadonlyArray<string>;
-  readonly offsets: Readonly<Record<string, Sync.ReplicaOffset>>;
+  readonly offsets: Readonly<Record<string, InputOffset>>;
 }
 
 interface Failure {
@@ -225,7 +222,6 @@ interface Failure {
   readonly cause?: unknown;
 }
 // ---cut-after---
-same<ReplicaOffset, Sync.ReplicaOffset>(true);
 same<StreamStatus, Sync.StreamStatus>(true);
 same<PendingStatus, Sync.PendingStatus>(true);
 same<Status, Sync.Status>(true);

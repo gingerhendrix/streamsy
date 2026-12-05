@@ -1,7 +1,7 @@
 import type { Effect, Option } from "effect";
 import type { SqlError } from "effect/sql";
 import type { ProjectionFault } from "./fault.ts";
-import type { InputOffset } from "./stored-offset.ts";
+import type { InputOffset } from "@streamsy/core";
 
 /**
  * The head of one stream's rows: the offset they reflect, and snapshot state. Stored as text.

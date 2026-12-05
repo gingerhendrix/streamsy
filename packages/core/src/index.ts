@@ -1,6 +1,7 @@
 export {
   StreamId,
   Offset,
+  InputOffset,
   StreamsyOffset,
   ProducerId,
   StreamConfig,
@@ -24,7 +25,7 @@ export {
   InvalidStreamParams,
 } from "./fault.ts";
 
-export { ZERO_OFFSET, compare } from "./offset/index.ts";
+export { ZERO_OFFSET } from "./offset/index.ts";
 
 export * from "./storage/index.ts";
 

@@ -1,4 +1,4 @@
-import { compare, DurableState } from "@streamsy/core";
+import { DurableState, Offset } from "@streamsy/core";
 import { Array, Deferred, Effect, Option, Order, Record, Scope, Schema, Stream } from "effect";
 import { Sync } from "../src/index.ts";
 import type { TransitionStat } from "../src/engine.ts";
@@ -78,7 +78,7 @@ const seed = Effect.fn("SyncBench.seed")(function* (
             DurableState.isUpsert(change) &&
             change.type === "frontier" &&
             change.key === token.stream &&
-            compare(change.value.offset, token.offset) >= 0,
+            Offset.compare(change.value.offset, token.offset) >= 0,
         ),
       ),
       Stream.runHead,
@@ -156,7 +156,7 @@ const measure = Effect.fn("SyncBench.measure")(function* (
 
   const waitForOffset = (offset: string) =>
     engine
-      .until((commit) => compare(commit.offsets[address.id] ?? "-1", offset) >= 0)
+      .until((commit) => Offset.compare(commit.offsets[address.id] ?? "-1", offset) >= 0)
       .pipe(Effect.andThen(engine.settled));
 
   const readDuringReplay = (mode: "list" | "key") =>
