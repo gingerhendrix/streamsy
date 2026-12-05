@@ -1,3 +1,241 @@
+## @streamsy/sync@0.19.0
+
+### `objectHandlers` rejects an `AlarmSlot` in `layer`
+
+**Breaking change (types only):** in `@streamsy/alchemy/cloudflare`, `objectHandlers` no longer accepts a `layer` that provides `AlarmSlot`. That was the 0.17 way to run exclusive mode, with `alarmSlotLayer`. Since 0.18 the host's callback slot replaces it, so the object ran in shared mode without notice. Now it is a compile error:
+
+```text
+Property '"Pass AlarmSlot as the alarm option, not in layer"' is missing in type 'Layer<AlarmSlot | ...>'
+```
+
+```ts
+// 0.17 form: compiled, but ran in shared mode
+Host.objectHandlers({
+  app,
+  layer: Layer.mergeAll(DurableObjectStorage.layer(streams, options), AlarmSlot.native(storage)),
+});
+
+// Now
+Host.objectHandlers({
+  app,
+  layer: DurableObjectStorage.layer(streams, options),
+  alarm: AlarmSlot.native(storage),
+});
+```
+
+The check reads the type of `layer` that TypeScript infers, so a call that passes explicit type arguments to `objectHandlers` skips it. Runtime behaviour does not change.
+
+See [`Alchemy.objectHandlers`](https://streamsy.dev/docs/reference/alchemy/cloudflare#alchemyobjecthandlers) and [Alarms](https://streamsy.dev/docs/servers/cloudflare/alarms).
+
+### `DurableState.changes` takes a `position` and writes no `offset` header
+
+**Breaking change:** `DurableState.changes` writes only the headers of the State protocol and of the upstream `@durable-streams/state` client. A source position goes into the default `txid` and nowhere else.
+
+| 0.18.0                                                             | Now                                                                   |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| `changes(source, entries, { offset })`, with `offset: StartOffset` | `changes(source, entries, { position })`, with `position: string`     |
+| Each change gets `headers.offset` set to the option                | No `headers.offset`. The default `txid` is still `<position>:<index>` |
+| A control without its own `offset` gets the option as `offset`     | A control passes through unchanged                                    |
+| `upsert` and `remove` accept `headers.from`                        | `from` is gone from `ChangeHeaders` and `EventHeaders`                |
+
+The default `txid` values are byte-identical to 0.18, so readers that wait on `txid` need no change. A change that passes its own `txid` no longer carries the position at all.
+
+```ts
+// 0.18.0
+DurableState.changes(Workspaces, changes, { offset: offsets.input });
+
+// Now
+DurableState.changes(Workspaces, changes, { position: offsets.input });
+```
+
+Code that read `headers.offset` on a change to find its source position reads the prefix of `headers.txid` instead. Old events still decode: a read keeps `headers.offset`, which the upstream client defines as the event's own stream offset, and drops `headers.from`. `operation: "upsert"` stays. It is an extension of the upstream client, absent from the State protocol text.
+
+In `@streamsy/postgres-cdc`, change and control events carry no `headers.offset`. Snapshot rows and frontier rows carry the append's `Stream-Seq` as the prefix of their default `txid`. Live changes carry the transaction xid as `txid`, as before.
+
+See [`DurableState.changes`](https://streamsy.dev/docs/reference/core/durable-state#durablestatechanges) and [Wire format and redelivery](https://streamsy.dev/docs/reference/postgres-cdc#wire-format-and-redelivery).
+
+### The frontier exports move to a `Frontier` namespace
+
+**Breaking change:** the frontier members of `Streamsy` move to a new top-level `Frontier` namespace of `@streamsy/core`, without the repeated word. `Streamsy` keeps the stream declarations, `group`, `Wildcard` and the class types. There are no aliases, so each old name is a compile error with one fix.
+
+| 0.18.0                                | Now                                |
+| ------------------------------------- | ---------------------------------- |
+| `Streamsy.frontierStream`             | `Frontier.stream`                  |
+| `Streamsy.followFrontier`             | `Frontier.follow`                  |
+| `Streamsy.awaitFrontier`              | `Frontier.await`                   |
+| `Streamsy.frontierActions`            | `Frontier.actions`                 |
+| `Streamsy.FrontierMessage`            | `Frontier.Message`                 |
+| `Streamsy.frontierStreamCollections`  | `Frontier.collections`             |
+| `Streamsy.FrontierStreamCollections`  | `Frontier.Collections`             |
+| `Streamsy.FrontierStreamOptions`      | `Frontier.StreamOptions`           |
+| `Streamsy.FrontierEvent`              | `Frontier.Event`                   |
+| `Streamsy.FrontierItem`               | `Frontier.Item`                    |
+| `Streamsy.FrontierBatch`              | `Frontier.Batch`                   |
+| `Streamsy.FollowFrontierOptions`      | `Frontier.FollowOptions`           |
+| `Streamsy.AwaitFrontierOptions`       | `Frontier.AwaitOptions`            |
+| `Streamsy.FrontierActions`            | `Frontier.Actions`                 |
+| `Streamsy.FrontierActionsOptions`     | `Frontier.ActionsOptions`          |
+| `Streamsy.Frontier` (row schema/type) | `Frontier.Row`                     |
+| `Streamsy.frontier` (collection spec) | `Frontier.collection`              |
+| `Streamsy.Token`, `Streamsy.token`    | `Frontier.Token`, `Frontier.token` |
+
+Import the namespace next to `Streamsy`:
+
+```ts
+import { Frontier, Streamsy } from "@streamsy/core";
+
+class Wake extends Frontier.stream<Wake>()("App/Wake", "wake") {}
+
+class Notes extends Streamsy.state<Notes>()("App/Notes", "notes", {
+  collections: { note: { schema: Note, key: "id" }, frontier: Frontier.collection },
+}) {}
+```
+
+A file that declares its own `Frontier` class must rename it or import the namespace under another name. The `frontier` option of projections and views, `Projection.frontier` and the other APIs that use the word do not change. `Sync.Token` and `Sync.token` still re-export the token.
+
+See [Frontier](https://streamsy.dev/docs/reference/core/frontier).
+
+### `Offset.compare`, `Offset.is` and a core `InputOffset`
+
+**Breaking change:** the offset helpers move onto `Offset`, and the `Offset | "-1"` union has one name in `@streamsy/core`. There are no aliases, so each old name is a compile error with one fix.
+
+| 0.18.0                                                    | Now                                                 |
+| --------------------------------------------------------- | --------------------------------------------------- |
+| `import { compare } from "@streamsy/core"`                | `Offset.compare`                                    |
+| `Schema.is(Offset)`                                       | `Offset.is` (the schema check still works)          |
+| `import type { InputOffset } from "@streamsy/projection"` | `import type { InputOffset } from "@streamsy/core"` |
+| `Sync.ReplicaOffset` from `@streamsy/sync`                | `InputOffset` from `@streamsy/core`                 |
+
+```ts
+// 0.18.0
+import { compare, type Offset } from "@streamsy/core";
+import type { InputOffset } from "@streamsy/projection";
+
+const reached = (applied: InputOffset, awaited: Offset) =>
+  applied !== "-1" && compare(applied, awaited) >= 0;
+
+// Now
+import { type InputOffset, Offset } from "@streamsy/core";
+
+const reached = (applied: InputOffset, awaited: Offset) =>
+  applied !== "-1" && Offset.compare(applied, awaited) >= 0;
+```
+
+`Offset` is still the same branded schema, so `Schema.decodeUnknownEffect(Offset)`, `Offset.make` and its use inside other schemas do not change. `InputOffset` is also a schema: it decodes `"-1"` or any `Offset`. `ZERO_OFFSET` keeps its name.
+
+See [Ids and offsets](https://streamsy.dev/docs/reference/core/ids-and-offsets#offsetcompare).
+
+### `rule` is now `Placement.rule`
+
+**Breaking change:** the bare `rule` export of `@streamsy/cloudflare` and `@streamsy/cloudflare/portable` moves onto the `Placement` object, beside the `byRoute` that takes its result. There is no alias.
+
+```ts
+// 0.18.0
+import { Placement, rule } from "@streamsy/cloudflare";
+
+const placement = Placement.byRoute([rule({ stream: Files, owner: ({ folderId }) => folderId })]);
+
+// Now
+import { Placement } from "@streamsy/cloudflare";
+
+const placement = Placement.byRoute([
+  Placement.rule({ stream: Files, owner: ({ folderId }) => folderId }),
+]);
+```
+
+The rule's typing does not change. See [`Cloudflare.Placement`](https://streamsy.dev/docs/reference/cloudflare#cloudflareplacement).
+
+### The frontier helpers leave the `@streamsy/projection` root
+
+**Breaking change:** `isFrontierCollection`, `unitFrontiers` and `validateFrontier` are no longer exported from the root of `@streamsy/projection`. They were never documented. `@streamsy/views` uses them, so they move to a new `@streamsy/projection/internal` entry, which is not public API and can change in any release.
+
+```ts
+// 0.18.0
+import { isFrontierCollection } from "@streamsy/projection";
+
+// Now: no public replacement. The internal entry can change in any release.
+import { isFrontierCollection } from "@streamsy/projection/internal";
+```
+
+To publish frontier rows from a projection, use the `frontier` option or `Projection.frontier`. See [Publish a frontier](https://streamsy.dev/docs/projections/frontier).
+
+### `RemoteStreams` capabilities default to on
+
+**Breaking change:** `capabilities.expectedOffset` and `capabilities.producer` on `RemoteStreams.layer` and `RemoteStreams.layerProtocol` now default to `true`. The expected server is a Streamsy server, which enforces both. An append with `expectedOffset` or `producer` now sends its headers unless the matching flag is `false`.
+
+A caller that relied on the old default against a third-party Durable Streams server now sends the headers. Such a server can ignore them and accept a fenced append without the fence. To keep the old behavior, set both flags to `false`:
+
+```ts
+RemoteStreams.layer(group, { baseUrl, capabilities: { expectedOffset: false, producer: false } });
+```
+
+Against a Streamsy server, remove `capabilities: { expectedOffset: true, producer: true }`. It is now the default.
+
+When a flag is `false`, the append still fails with `NotSupported` before any request. The error now names the flag, for example `Stream orders does not support producer. capabilities.producer is false on RemoteStreams. Remove it or set it to true when the server enforces it`. `NotSupported` in `@streamsy/core` has a new optional `hint` field that holds this text. `feature` and the wire header do not change.
+
+`ObjectStreams.layer` in `@streamsy/cloudflare` no longer sets `capabilities`. It keeps the default, with both flags on, as before.
+
+See [Connect to a remote server](https://streamsy.dev/docs/servers/remote#capabilities).
+
+### The service of a singleton stream holds its handle as `singleton`
+
+**Breaking change:** `yield* Notes` on a singleton stream class no longer returns the stream handle. It returns a `Streamsy.StreamSingleton`, which has `owner`, `wire` and `singleton`. `singleton` is the `StreamHandle`. Add `.singleton` where you use the service as a handle. There is no alias.
+
+| 0.18.0                                     | Now                                                        |
+| ------------------------------------------ | ---------------------------------------------------------- |
+| `const notes = yield* Notes`               | `const notes = (yield* Notes).singleton`                   |
+| `Effect.flatMap(Notes, (n) => n.create())` | `Effect.flatMap(Notes, (n) => n.singleton.create())`       |
+| `Streamsy.awaitFrontier(yield* Wake, ...)` | `Streamsy.awaitFrontier((yield* Wake).singleton, ...)`     |
+| `Layer.succeed(Notes, handle)` in a test   | `Layer.succeed(Notes, { owner, wire, singleton: handle })` |
+
+The service of a stream with params does not change: `(yield* Drafts).at(params)` gives the handle. Both services now name the handle the same way, with `singleton` or `at(params)`. `Streamsy.StreamSingleton` is exported from `@streamsy/core`, and `Streamsy.StreamService` selects it for a template without a `:name`.
+
+See [Stream handles](https://streamsy.dev/docs/streams/declare#stream-handles) and [`Streamsy.StreamSingleton`](https://streamsy.dev/docs/reference/core/streamsy#streamsystreamsingleton).
+
+### A stream class has one address static, `address`
+
+**Breaking change:** the class statics `at`, `resolve` and `singleton` are removed from stream classes. Use `address`. There are no aliases.
+
+| 0.18.0                   | Now                                                                                   |
+| ------------------------ | ------------------------------------------------------------------------------------- |
+| `Drafts.at(params)`      | `Drafts.address(params)`                                                              |
+| `Notes.singleton`        | `Notes.address()`                                                                     |
+| `Drafts.resolve(params)` | `(yield* Drafts).at(params).address`, an Effect that fails with `InvalidStreamParams` |
+| `typeof Drafts.at`       | `typeof Drafts.address`                                                               |
+
+`address(params)` returns the address with the service key, which `Http.read`, `DurableState.changes`, `Streamsy.token` and projection inputs read. It throws a `RangeError` whose `cause` is the `InvalidStreamParams` when a param cannot form a stream id. On a singleton stream, `address()` takes no params and returns one cached object. `address({})` still compiles there.
+
+The route's own `address`, which returned the address without the service key, is replaced on the class by this one. Code that called `Notes.address({})` now gets the keyed address, which is a subtype of the old result.
+
+`StreamHandle.address` now has the type of the class's `address`, so the handle of a State stream keeps its `collections`. `StreamHandle`, `ForkableStreamHandle`, `StreamFamily`, `StreamSingleton` and `StreamService` take the address type as a new last type parameter, with the plain `StreamAddress` as its default.
+
+Projections, State tables, view circuits and `View.live` keep `singleton` and `at(params)`. On the stream service, `(yield* Notes).singleton` and `(yield* Drafts).at(params)` give handles. On the class, `address` gives addresses.
+
+See [Templates and addresses](https://streamsy.dev/docs/streams/declare#templates-and-addresses) and [`Streamsy.Class`](https://streamsy.dev/docs/reference/core/streamsy).
+
+### A stream that must share the projection's storage owner needs `Streamsy.Owned`
+
+**Breaking change (types only):** three projection wirings work only when a stream is on the projection's own storage owner. They now require a new marker type, `Streamsy.Owned<S>`, for that stream, so a wrong wiring is a compile error where it used to fail at run time:
+
+| Wiring                                                                                   | Requires                     | Before                                    |
+| ---------------------------------------------------------------------------------------- | ---------------------------- | ----------------------------------------- |
+| A named output or the frontier stream of a `transaction: true` projection or State table | `Streamsy.Owned<S>` for each | Defect at `Projection.attach` layer build |
+| A routed output of `Projection.process`                                                  | `Streamsy.Owned<S>`          | Defect in the first unit that opens it    |
+| A trigger of `ProjectionWakeup.attach`                                                   | `Streamsy.Owned<S>` for each | `RangeError` at attach                    |
+
+`Owned` has no runtime value. `Streamsy.Host<G>`, the output type of every local storage layer (`MemoryStorage.layer`, `BunStorage.layer`, `SqlStorage.layer`, `DurableObjectStorage.layer`), now includes `Streamsy.Owned<S>` for each stream of the group. `RemoteStreams.layer`, `Protocol.bind` and Cloudflare object links give none. Code that wires these streams through a local storage layer compiles unchanged. `Projection.attach` triggers need no marker.
+
+What you may need to change:
+
+- A context type that you list by hand, for example `Effect.context<StorageOwner | Workspaces>()` that you later provide to a transactional projection, needs `Streamsy.Owned<Workspaces>` too.
+- A layer that binds streams with `Protocol.bind` over a local storage layer gives no markers. Use the storage layer's own `layer(group)`, such as `BunStorage.layer(group, options)`, in place of `layerProtocol` and `Protocol.bind`.
+- A test that binds streams by hand over a local owner can add the markers with the new `asOwned(layer)` from `@streamsy/core/testing`.
+- A type annotation that spells out `Streamsy.Host<G>` for a remote layer now fails. Use `Streamsy.Services<G>`.
+
+The runtime checks stay. The types cannot reject `Layer.merge` of two local hosts, which gives one `StorageOwner` and the markers of both, so the projection still checks each stream's owner and dies with the same messages.
+
+See [`Streamsy.Owned`](https://streamsy.dev/docs/reference/core/streamsy#streamsyowned).
+
 ## @streamsy/sync@0.18.0
 
 ### HTTP package and @streamsy/serve removal

@@ -1,6 +1,6 @@
 {
   "name": "@streamsy/sync",
-  "version": "0.18.0",
+  "version": "0.19.0",
   "description": "Experimental optimistic sync over Streamsy State streams and local views.",
   "homepage": "https://github.com/gingerhendrix/streamsy/tree/main/packages/sync#readme",
   "bugs": {
