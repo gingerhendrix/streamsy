@@ -360,6 +360,48 @@ test("a lost replica fails Live.Query with its typed error and the next ask open
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.scoped, Effect.runPromise));
 
+test("a warm Live.Query emits its current result once, then one element per commit", () =>
+  Effect.gen(function* () {
+    const state = yield* Items;
+    yield* state.at(params).create();
+    yield* append(state, "confirmed");
+    const engine = yield* Sync.Engine;
+    const board = yield* Board;
+    const warm: Array<Sync.Result<unknown>> = [];
+    const elements: Array<Sync.Result<unknown>> = [];
+
+    const collect = (into: Array<Sync.Result<unknown>>) =>
+      board(props).pipe(
+        Stream.runForEach((result) => Effect.sync(() => void into.push(result))),
+        Effect.forkScoped,
+      );
+
+    const settle = Effect.gen(function* () {
+      yield* engine.settled;
+
+      for (let i = 0; i < 20; i++) yield* Effect.yieldNow;
+    });
+
+    // The first stream keeps the engine entry warm.
+    yield* collect(warm);
+    yield* settle;
+    expect(warm).toHaveLength(1);
+
+    yield* collect(elements);
+    yield* settle;
+    expect(elements).toHaveLength(1);
+    expect(elements[0]).toBe(warm[0]);
+
+    yield* append(state, "next");
+    yield* settle;
+    expect(elements).toHaveLength(2);
+    expect(elements[1]?.rows).toHaveLength(2);
+  }).pipe(
+    Effect.provide(Layer.merge(Live.layerMemory({ streams, queries: [Board] }), Query.layer())),
+    Effect.scoped,
+    Effect.runPromise,
+  ));
+
 test("Story can resolve a Live mutation and Scene can supply decoded rows", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -413,7 +455,10 @@ test("Play renders the optimistic row without flicker and releases the entry aft
         yield* TestClock.adjust(25);
         expect(app.play.root.entry(Board, props)).toBeUndefined();
         expect((yield* app.engine.status).streams).toHaveLength(1);
-        yield* TestClock.adjust(150);
+        // One linger (50) after the cache releases the entry, the entry and its replica close.
+        yield* TestClock.adjust(49);
+        expect((yield* app.engine.status).streams).toHaveLength(1);
+        yield* TestClock.adjust(1);
         expect((yield* app.engine.status).streams).toEqual([]);
       }),
     ),
