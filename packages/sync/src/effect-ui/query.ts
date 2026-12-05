@@ -1,5 +1,5 @@
 import { Query as UiQuery } from "effect/ui";
-import { Effect, Option, Schema, Stream, type Duration, type Layer } from "effect";
+import { Effect, Schema, Stream, type Duration, type Layer } from "effect";
 import { Engine } from "../engine.ts";
 import { Failure } from "../failure.ts";
 import {
@@ -56,19 +56,17 @@ const makeQuery =
       Effect.map(
         Engine,
         (engine) => (args) =>
+          // `results` emits the entry's current result first, then one result per commit.
           Stream.unwrap(
-            Effect.gen(function* () {
-              const handle = yield* Effect.acquireRelease(
+            Effect.map(
+              Effect.acquireRelease(
                 // SAFETY: Both services read the same decoded argument fields.
                 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Effect UI's generic args type is conditional.
                 engine.entry(definition, args as Args<C>),
                 (entry) => entry.release,
-              );
-
-              const current = yield* handle.current;
-
-              return Stream.concat(Stream.fromIterable(Option.toArray(current)), handle.results);
-            }),
+              ),
+              (handle) => handle.results,
+            ),
           ).pipe(Stream.mapError(cacheFailure)),
       ),
     );
