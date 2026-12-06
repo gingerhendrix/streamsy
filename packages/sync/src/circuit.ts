@@ -26,7 +26,6 @@ export interface EntryHandle<A> {
   readonly key: string;
   readonly results: Stream.Stream<Result<A>, ResultError>;
   readonly current: Effect.Effect<Option.Option<Result<A>>>;
-  readonly release: Effect.Effect<void>;
 }
 
 /** A result, the failure of the entry's results, nothing yet, or `null` once the entry closed. */
@@ -190,7 +189,7 @@ export class Entry {
     );
   }
 
-  handle(release: Effect.Effect<void>): EntryHandle<unknown> {
+  handle(): EntryHandle<unknown> {
     return {
       key: this.key,
       results: SubscriptionRef.changes(this.updates).pipe(
@@ -201,7 +200,6 @@ export class Entry {
         ),
       ),
       current: Effect.sync(() => Option.fromUndefinedOr(this.snapshot)),
-      release,
     };
   }
 }

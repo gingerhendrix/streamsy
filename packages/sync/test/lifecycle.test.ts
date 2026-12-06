@@ -39,6 +39,7 @@ import {
 } from "../src/engine.ts";
 import { QueryInternals } from "../src/query.ts";
 import { MutationOutcomeUnknown, Sync, SyncClosed, SyncStreamFault } from "../src/testing.ts";
+import { inScope } from "./support/scope.ts";
 
 const Item = Schema.Struct({ id: Schema.String, total: Schema.Finite });
 
@@ -74,10 +75,11 @@ class Transport extends Schema.TaggedError<Transport, { readonly brand: unique s
 }
 
 const withMemory = <A, E>(
-  program: Effect.Effect<A, E, Items | Sync.Engine>,
+  program: Effect.Effect<A, E, Items | Sync.Engine | Sync.MemoryHost | Scope.Scope>,
   options: Omit<Sync.Options<typeof streams>, "streams"> = {},
 ) =>
   program.pipe(
+    Effect.scoped,
     Effect.provide(Layer.merge(Sync.layerMemory({ streams, ...options }), TestClock.layer())),
     Effect.runPromise,
   );
@@ -130,7 +132,14 @@ test("layerMemory shares the append service and marks an empty stream caught up"
         offsets: { [id]: ZERO_OFFSET },
       });
       expect((yield* engine.status).streams).toEqual([
-        { id, offset: ZERO_OFFSET, caughtUp: true, closed: false },
+        {
+          id,
+          offset: ZERO_OFFSET,
+          caughtUp: true,
+          online: true,
+          closed: false,
+          failure: undefined,
+        },
       ]);
 
       const appended = yield* put(4);
@@ -139,7 +148,7 @@ test("layerMemory shares the append service and marks an empty stream caught up"
         offset: appended.offset,
       });
 
-      yield* engine.settled;
+      yield* Sync.settled;
       expect(Option.getOrThrow(yield* entry.current).offsets[id]).toBe(appended.offset);
 
       const applied = yield* first(
@@ -149,7 +158,6 @@ test("layerMemory shares the append service and marks an empty stream caught up"
 
       expect(applied.rows).toEqual([{ id: "i1", total: 4 }]);
       expect(yield* entry.current).toEqual(Option.some(applied));
-      yield* entry.release;
     }),
   ));
 
@@ -190,14 +198,13 @@ test("marks an empty stream caught up when the server's offsets are not in the S
       const entry = yield* engine.entry(all, params);
 
       // Nothing appends, so only the empty catch-up read can mark the replica caught up.
-      yield* engine.settled.pipe(Effect.timeout("2 seconds"));
+      yield* Sync.settled.pipe(Effect.timeout("2 seconds"));
 
       const offset = foreignOffset(ZERO_OFFSET);
       expect((yield* engine.status).streams).toEqual([
-        { id, offset, caughtUp: true, closed: false },
+        { id, offset, caughtUp: true, online: true, closed: false, failure: undefined },
       ]);
       expect(yield* first(entry)).toEqual({ rows: [], pending: false, offsets: { [id]: offset } });
-      yield* entry.release;
     }).pipe(Effect.provide(layerForMemory({ streams }).pipe(Layer.provideMerge(wire))));
   }).pipe(Effect.scoped, Effect.runPromise));
 
@@ -234,7 +241,6 @@ test("retries transport faults with one txid and leaves the optimistic row visib
 
       expect(attempts).toEqual([status.pending[0]?.txid, status.pending[0]?.txid]);
       expect(yield* first(entry)).toMatchObject({ rows: [{ id: "i1", total: 4 }], pending: false });
-      yield* entry.release;
     }),
   ));
 
@@ -276,7 +282,6 @@ test("exhaustion rolls back the unknown outcome and records MutationOutcomeUnkno
         lastFailure: { error: failure, query: undefined },
       });
       expect(yield* first(entry)).toMatchObject({ rows: [], pending: false });
-      yield* entry.release;
     }),
     { retry: { send: { schedule: Schedule.max([Schedule.spaced(50), Schedule.recurs(1)]) } } },
   ));
@@ -315,33 +320,32 @@ test("optimistic can open a replica and replay after its first catch-up", () =>
       yield* Deferred.succeed(gate, undefined);
       yield* Fiber.join(caller);
       expect(yield* first(entry)).toMatchObject({ rows: [{ id: "i1", total: 4 }], pending: false });
-      yield* entry.release;
     }),
   ));
 
-test("entry release is idempotent and reacquiring within linger reuses the circuit", () =>
+test("closing an entry's scope twice releases it once, and reacquiring within linger reuses the circuit", () =>
   withMemory(
     Effect.gen(function* () {
       yield* (yield* Items).at(params).create();
       const engine = yield* Sync.Engine;
-      const firstHandle = yield* engine.entry(all, params);
+      const [firstHandle, releaseFirst] = yield* inScope(engine.entry(all, params));
       const initial = yield* first(firstHandle);
-      const secondHandle = yield* engine.entry(all, { ...params });
+      const [secondHandle, releaseSecond] = yield* inScope(engine.entry(all, { ...params }));
       expect(Option.getOrThrow(yield* secondHandle.current)).toBe(initial);
 
-      yield* firstHandle.release;
-      yield* firstHandle.release;
+      yield* releaseFirst;
+      yield* releaseFirst;
       yield* TestClock.adjust(200);
       expect(Option.getOrThrow(yield* secondHandle.current)).toBe(initial);
 
-      yield* secondHandle.release;
+      yield* releaseSecond;
       yield* TestClock.adjust(50);
-      const reacquired = yield* engine.entry(all, params);
+      const [reacquired, releaseReacquired] = yield* inScope(engine.entry(all, params));
       expect(Option.getOrThrow(yield* reacquired.current)).toBe(initial);
       yield* TestClock.adjust(50);
-      yield* reacquired.release;
+      yield* releaseReacquired;
       yield* TestClock.adjust(100);
-      yield* engine.settled;
+      yield* Sync.settled;
 
       expect(yield* firstHandle.current).toEqual(Option.none());
       expect(yield* Stream.runHead(firstHandle.results)).toEqual(Option.none());
@@ -350,7 +354,6 @@ test("entry release is idempotent and reacquiring within linger reuses the circu
 
       const fresh = yield* engine.entry(all, params);
       expect(yield* first(fresh)).not.toBe(initial);
-      yield* fresh.release;
     }),
     { linger: 100 },
   ));
@@ -389,13 +392,12 @@ test("engine scope close interrupts lingering workers before the Views host is d
         },
       };
 
-      const entry = yield* engine.entry(tracked, params);
+      const [entry, release] = yield* inScope(engine.entry(tracked, params));
       yield* first(entry);
-      yield* entry.release;
+      yield* release;
       yield* Scope.close(scope, Exit.void);
 
       yield* TestClock.adjust(1_000);
-      yield* entry.release;
       expect(circuitCloses).toBe(0);
       expect(yield* Stream.runHead(entry.results)).toEqual(Option.none());
     }).pipe(Effect.provide(TestClock.layer())),
@@ -444,9 +446,6 @@ test("one circuit's apply or seed fault leaves a neighboring circuit live", () =
       expect((yield* first(good, (result) => result.rows[0]?.total === 6)).rows).toEqual([
         { id: "i1", total: 6 },
       ]);
-      yield* bad.release;
-      yield* good.release;
-      yield* seedFailure.release;
     }),
   ));
 
@@ -536,7 +535,6 @@ test("reports offline during retries and confirms a pending write on recovery", 
       expect(yield* engine.status).toMatchObject({ online: true, pending: [] });
       expect(yield* first(entry)).toMatchObject({ pending: false, rows: [{ id: "i1", total: 2 }] });
       expect(attemptedOffsets.slice(0, 2)).toEqual([initial.offset, initial.offset]);
-      yield* entry.release;
     }).pipe(
       Effect.provide(
         instrumented({ streams, retry: { follow: Schedule.spaced(50) } }, commits).pipe(
@@ -578,7 +576,6 @@ test("a retryable head fault ends the follower when its schedule is exhausted", 
         online: false,
         lastFailure: { error: failure },
       });
-      yield* entry.release;
     }).pipe(
       Effect.provide(
         instrumented(
@@ -655,9 +652,6 @@ test("a follower defect kills its pending writes and results, and the next acqui
         online: true,
         streams: [{ id, caughtUp: true }],
       });
-
-      yield* fresh.release;
-      yield* held.release;
     }).pipe(
       Effect.provide(Sync.layer({ streams }).pipe(Layer.provideMerge(wire))),
       Effect.provideService(Logger.CurrentLoggers, new Set([collect(logged)])),
@@ -742,7 +736,6 @@ test("a refresh reuses unchanged rows and publishes new rows after a row change"
       const changed = yield* first(entry, (result) => result.rows[0]?.total === 2);
       expect(changed.rows).not.toBe(initial.rows);
       expect(initial.rows).toEqual([{ id: "i1", total: 1 }]);
-      yield* entry.release;
     }),
   ));
 
@@ -769,7 +762,6 @@ test("strict decode failure ends its follower and entries and is reported in sta
         online: false,
         lastFailure: { error: failure },
       });
-      yield* entry.release;
     }),
   ));
 
@@ -813,7 +805,6 @@ for (const responseFirst of [false, true]) {
           rows: [{ id: "i1", total: 4 }],
           pending: false,
         });
-        yield* entry.release;
       }),
     ));
 }
@@ -844,8 +835,6 @@ test("a send defect is a defect on mutate and an interrupted send is SyncClosed"
         expect(yield* first(entry)).toMatchObject({ rows: [], pending: false });
         expect(yield* engine.status).toMatchObject({ pending: [], lastFailure: undefined });
       }
-
-      yield* entry.release;
     }),
   ));
 
@@ -894,8 +883,6 @@ test("a token that a written replica can never know is a defect and reverts its 
       yield* Deferred.succeed(gate, undefined);
       expect(Exit.isSuccess(yield* Fiber.await(caller))).toBe(true);
       expect(yield* first(entry)).toMatchObject({ rows: [{ id: "i1", total: 5 }], pending: false });
-
-      yield* entry.release;
     }),
   ));
 
@@ -953,8 +940,10 @@ test("a query joins two State streams and separates routing and view arguments",
       expect(result.rows).toEqual([
         { id: "i1", total: 4, label: { id: "i1", title: "Inventory" } },
       ]);
-      yield* entry.release;
-    }).pipe(Effect.provide(Sync.layerMemory({ streams: Streamsy.group(Items, Labels) }))),
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Sync.layerMemory({ streams: Streamsy.group(Items, Labels) })),
+    ),
   ));
 
 test("an optimistic that throws on its first run fails mutate and sends nothing", () =>
@@ -1022,7 +1011,6 @@ test("an optimistic that throws on its first run fails mutate and sends nothing"
       expect((yield* engine.status).streams).toEqual([
         expect.objectContaining({ id: Items.address(params).id }),
       ]);
-      yield* entry.release;
     }),
   ));
 
@@ -1035,7 +1023,11 @@ test("an optimistic that throws in replays contributes no writes and logs once",
       yield* (yield* Items).at(params).create();
       yield* put(1);
 
-      const { service: engine, start } = yield* makeEngine(
+      const {
+        service: engine,
+        start,
+        settled,
+      } = yield* makeEngine(
         { streams },
         { onOptimisticFailure: (event) => reported.push(event) },
         true,
@@ -1065,7 +1057,7 @@ test("an optimistic that throws in replays contributes no writes and logs once",
 
       for (const total of [2, 3, 4]) {
         yield* put(total);
-        yield* engine.settled;
+        yield* settled;
         expect(Option.getOrThrow(yield* entry.current)).toMatchObject({
           rows: [{ id: "i1", total }],
           pending: false,
@@ -1081,7 +1073,6 @@ test("an optimistic that throws in replays contributes no writes and logs once",
 
       yield* Deferred.succeed(gate, undefined);
       yield* started.settled;
-      yield* entry.release;
     }).pipe(
       Effect.provide(MemoryStorage.layer(streams)),
       Effect.provideService(Logger.CurrentLoggers, new Set([collect(logged)])),

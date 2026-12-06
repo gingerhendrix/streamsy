@@ -1,13 +1,14 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each test owns a complete in-memory host. */
 import { DurableState, MemoryStorage, Offset, Streamsy } from "@streamsy/core";
 import { View, ViewDataFault } from "@streamsy/views";
-import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Stream } from "effect";
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { expect, test } from "vitest";
 import { type Instrumentation, makeEngine, type TransitionStat } from "../src/engine.ts";
 import type { Replica } from "../src/replica.ts";
 import { Table } from "../src/table.ts";
 import { Sync } from "../src/testing.ts";
+import { inScope } from "./support/scope.ts";
 
 const Item = Schema.Struct({ id: Schema.String, total: Schema.Finite });
 
@@ -49,7 +50,7 @@ const put = Effect.fn("SyncFixes.put")(function* (total: number, txid?: string, 
 });
 
 const withMemory = <A, E>(
-  program: Effect.Effect<A, E, Items | Counters | Sync.Engine>,
+  program: Effect.Effect<A, E, Items | Counters | Sync.Engine | Sync.MemoryHost>,
   options: Omit<Sync.Options<typeof streams>, "streams"> = {},
 ) =>
   program.pipe(
@@ -61,7 +62,7 @@ const withMemory = <A, E>(
 const withEngine = <A, E>(
   program: (
     made: Effect.Success<ReturnType<typeof makeEngine<typeof streams>>>,
-  ) => Effect.Effect<A, E, Items | Counters>,
+  ) => Effect.Effect<A, E, Items | Counters | Scope.Scope>,
   diagnostics?: Instrumentation,
 ) =>
   Effect.gen(function* () {
@@ -93,7 +94,7 @@ test("a query whose circuit failed is never reused: a new entry gets a new key a
         view: items.select((item) => ({ total: requirePositive(item.total) })),
       });
 
-      const bad = yield* engine.entry(checked, params);
+      const [bad, releaseBad] = yield* inScope(engine.entry(checked, params));
       yield* first(bad);
       yield* put(-1);
       const failure = yield* Effect.flip(Stream.runLast(bad.results));
@@ -101,27 +102,27 @@ test("a query whose circuit failed is never reused: a new entry gets a new key a
 
       // The server row is repaired while the failed handle is still held.
       yield* put(5);
-      yield* engine.settled;
-      const again = yield* engine.entry(checked, params);
+      yield* Sync.settled;
+      const [again, releaseAgain] = yield* inScope(engine.entry(checked, params));
       expect(again.key).not.toBe(bad.key);
       expect((yield* first(again)).rows).toEqual([{ total: 5 }]);
 
       // The held handle keeps its failure.
       expect(yield* Effect.flip(Stream.runHead(bad.results))).toBe(failure);
 
-      yield* again.release;
+      yield* releaseAgain;
       yield* TestClock.adjust(100);
-      yield* engine.settled;
+      yield* Sync.settled;
       expect((yield* engine.status).streams).toHaveLength(1);
 
       // The failed entry closes with its last holder, with no linger, and frees its replica.
-      yield* bad.release;
+      yield* releaseBad;
       expect((yield* engine.status).streams).toEqual([]);
     }),
     { linger: 100 },
   ));
 
-test("engine.settled on layerMemory waits for the entry's first result", () =>
+test("Sync.settled on layerMemory waits for the entry's first result", () =>
   Effect.gen(function* () {
     let none = 0;
 
@@ -132,12 +133,13 @@ test("engine.settled on layerMemory waits for the entry's first result", () =>
         yield* (yield* Items).at(params).create();
         yield* put(1);
         const entry = yield* engine.entry(all, params);
-        yield* engine.settled;
+        yield* Sync.settled;
 
         if (Option.isNone(yield* entry.current)) none++;
-
-        yield* entry.release;
-      }).pipe(Effect.provide(Layer.merge(Sync.layerMemory({ streams }), TestClock.layer())));
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(Layer.merge(Sync.layerMemory({ streams }), TestClock.layer())),
+      );
 
     expect(none).toBe(0);
   }).pipe(Effect.runPromise));
@@ -147,15 +149,15 @@ test("a replica stops one linger after its last entry is released", () =>
     Effect.gen(function* () {
       const engine = yield* Sync.Engine;
       yield* (yield* Items).at(params).create();
-      const entry = yield* engine.entry(all, params);
+      const [entry, release] = yield* inScope(engine.entry(all, params));
       yield* first(entry);
-      yield* entry.release;
+      yield* release;
 
       yield* TestClock.adjust(99);
       expect((yield* engine.status).streams).toHaveLength(1);
 
       yield* TestClock.adjust(1);
-      yield* engine.settled;
+      yield* Sync.settled;
       expect((yield* engine.status).streams).toEqual([]);
     }),
     { linger: 100 },
@@ -164,7 +166,7 @@ test("a replica stops one linger after its last entry is released", () =>
 const seenOf = (replica: Replica | undefined) => [...(replica?.seen.keys() ?? [])];
 
 test("seen holds a txid only while a pending transaction can still match it", () =>
-  withEngine(({ service: engine, start, inspect }) =>
+  withEngine(({ service: engine, start, inspect, settled }) =>
     Effect.gen(function* () {
       yield* (yield* Items).at(params).create();
       const entry = yield* engine.entry(all, params);
@@ -182,27 +184,26 @@ test("seen holds a txid only while a pending transaction can still match it", ()
 
       // No answer yet, so any txid might be the one the answer names.
       yield* put(1, "before-answer", "other");
-      yield* engine.settled;
+      yield* settled;
       expect(seenOf(inspect(id))).toEqual(["before-answer"]);
 
       // The answer names "mine", so the engine forgets the other txid.
       yield* Deferred.succeed(gate, undefined);
       yield* Effect.yieldNow;
-      yield* engine.settled;
+      yield* settled;
       expect((yield* engine.status).pending).toMatchObject([{ state: "sent" }]);
       expect(seenOf(inspect(id))).toEqual([]);
 
       // Every pending transaction has its answer, so an unrelated txid is not recorded.
       yield* put(1, "unrelated", "other");
-      yield* engine.settled;
+      yield* settled;
       expect(seenOf(inspect(id))).toEqual([]);
 
       yield* put(2, "mine");
       yield* started.settled;
-      yield* engine.settled;
+      yield* settled;
       expect((yield* engine.status).pending).toEqual([]);
       expect(seenOf(inspect(id))).toEqual([]);
-      yield* entry.release;
     }),
   ));
 
@@ -293,7 +294,6 @@ test("upsert rejects a non-finite key and update rejects a patch that moves the 
       expect(Option.getOrThrow(yield* entry.current).rows).toEqual([{ id: "i1", total: 3 }]);
 
       yield* Deferred.succeed(gate, undefined);
-      yield* entry.release;
     }),
   ));
 
@@ -322,7 +322,6 @@ test("an optimistic row equal to the server row in another key order writes no i
 
         yield* Deferred.succeed(gate, undefined);
         yield* Fiber.join(yield* Effect.forkChild(started.settled));
-        yield* entry.release;
       }),
     { onTransition: (stat) => void stats.push(stat) },
   );

@@ -1,5 +1,16 @@
 import { DurableState, Offset, type Frontier } from "@streamsy/core";
-import { Array, Deferred, Effect, Option, Order, Record, Scope, Schema, Stream } from "effect";
+import {
+  Array,
+  Deferred,
+  Effect,
+  Exit,
+  Option,
+  Order,
+  Record,
+  Scope,
+  Schema,
+  Stream,
+} from "effect";
 import { Sync } from "../src/index.ts";
 import type { TransitionStat } from "../src/engine.ts";
 import { streams } from "../test/support/engine-source.ts";
@@ -131,7 +142,12 @@ const measure = Effect.fn("SyncBench.measure")(function* (
   ).pipe(Effect.provideService(Workspaces, server.workspaces));
 
   const startedAt = performance.now();
-  const warm = yield* engine.entry(Board, { workspaceId, projectId: "no-project" });
+  const warmScope = yield* Scope.make();
+
+  const warm = yield* engine
+    .entry(Board, { workspaceId, projectId: "no-project" })
+    .pipe(Scope.provide(warmScope));
+
   yield* Stream.runHead(warm.results);
   const catchUpMs = replicaReadyAt - startedAt;
   const before = heap();
@@ -141,7 +157,7 @@ const measure = Effect.fn("SyncBench.measure")(function* (
   for (let index = 1; index < entries; index++)
     boards.push(yield* engine.watch(Board, { workspaceId, projectId: `p${index}` }));
 
-  yield* warm.release;
+  yield* Scope.close(warmScope, Exit.void);
   yield* Stream.runDrain(warm.results);
   const after = heap();
   const heapKiBPerCircuit = +((after - before) / entries / 1024).toFixed(1);
@@ -206,7 +222,12 @@ const measure = Effect.fn("SyncBench.measure")(function* (
       ? { key: yield* readDuringReplay("key"), list: yield* readDuringReplay("list") }
       : undefined;
 
-  const firstEntry = yield* engine.entry(Board, { workspaceId, projectId: "p0" });
+  const firstScope = yield* Scope.make();
+
+  const firstEntry = yield* engine
+    .entry(Board, { workspaceId, projectId: "p0" })
+    .pipe(Scope.provide(firstScope));
+
   const start = engine.stats.transitions.length;
   const applyTrace: Array<{ wall: number; step: TransitionStat }> = [];
 
@@ -305,7 +326,7 @@ const measure = Effect.fn("SyncBench.measure")(function* (
     wall.refuse.push(refused.wall);
   }
 
-  yield* firstEntry.release;
+  yield* Scope.close(firstScope, Exit.void);
   const transitions = engine.stats.transitions.slice(start);
 
   return {

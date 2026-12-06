@@ -19,6 +19,7 @@ import { expect, test } from "vitest";
 import { type CommitDiagnostics, makeEngine } from "../src/engine.ts";
 import { StreamFaultReason } from "../src/errors.ts";
 import { MutationOutcomeUnknown, Sync, SyncClosed, SyncStreamFault } from "../src/testing.ts";
+import { inScope } from "./support/scope.ts";
 
 const Item = Schema.Struct({ id: Schema.String, total: Schema.Finite });
 
@@ -101,7 +102,7 @@ test("entry and watch fail with InvalidStreamParams for a value that the route r
       const engine = yield* Sync.Engine;
       const bad = { workspace: "a/b" };
 
-      const entered = yield* Effect.flip(engine.entry(all, bad));
+      const entered = yield* Effect.flip(Effect.scoped(engine.entry(all, bad)));
       expect(entered).toBeInstanceOf(InvalidStreamParams);
       expect(entered).toMatchObject({ stream: "items/:workspace", parameter: "workspace" });
 
@@ -134,9 +135,9 @@ test("engine close fails open results and waiting mutations, and later calls, wi
     // A held entry, and an entry whose last holder released it inside `linger`.
     const held = yield* engine.entry(all, params);
     yield* Stream.runHead(held.results);
-    const released = yield* engine.entry({ ...all, name: "released" }, params);
+    const [released, release] = yield* inScope(engine.entry({ ...all, name: "released" }, params));
     yield* Stream.runHead(released.results);
-    yield* released.release;
+    yield* release;
 
     const results = yield* Stream.runDrain(held.results).pipe(Effect.forkChild);
     const waiting = yield* engine.mutate(upsert, { ...params, total: 2 }).pipe(Effect.forkChild);
@@ -151,14 +152,14 @@ test("engine close fails open results and waiting mutations, and later calls, wi
     // An entry that closed because its holder left ends without an error.
     expect(Exit.isSuccess(yield* Effect.exit(Stream.runDrain(released.results)))).toBe(true);
 
-    expect(yield* Effect.flip(engine.entry(all, params))).toBeInstanceOf(SyncClosed);
+    expect(yield* Effect.flip(Effect.scoped(engine.entry(all, params)))).toBeInstanceOf(SyncClosed);
     expect(yield* Effect.flip(Stream.runDrain(engine.watch(all, params)))).toBeInstanceOf(
       SyncClosed,
     );
     expect(yield* Effect.flip(engine.mutate(upsert, { ...params, total: 3 }))).toBeInstanceOf(
       SyncClosed,
     );
-  }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise));
+  }).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise));
 
 class Transport extends Schema.TaggedError<Transport, { readonly brand: unique symbol }>()(
   "SyncErrorsTransport",

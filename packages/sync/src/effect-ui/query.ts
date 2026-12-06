@@ -59,18 +59,10 @@ const makeQuery =
       Effect.map(
         Engine,
         (engine) => (args) =>
-          // `results` emits the entry's current result first, then one result per commit.
-          Stream.unwrap(
-            Effect.map(
-              Effect.acquireRelease(
-                // SAFETY: Both services read the same decoded argument fields.
-                // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Effect UI's generic args type is conditional.
-                engine.entry(definition, args as Args<C>),
-                (entry) => entry.release,
-              ),
-              (handle) => handle.results,
-            ),
-          ).pipe(Stream.mapError(byReference)),
+          // `watch` emits the entry's current result first, then one result per commit.
+          // SAFETY: Both services read the same decoded argument fields.
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Effect UI's generic args type is conditional.
+          engine.watch(definition, args as Args<C>).pipe(Stream.mapError(byReference)),
       ),
     );
 

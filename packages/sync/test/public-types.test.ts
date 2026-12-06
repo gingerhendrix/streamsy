@@ -1,5 +1,12 @@
-/** The public types of `@streamsy/sync` after step 4 of the sync redesign. */
-import type { DurableState, Frontier, InputOffset, InvalidStreamParams } from "@streamsy/core";
+/* oxlint-disable effecttsgo/strict-effect-provide -- Type positions only: the test never runs the provided effects. */
+/** The public types of `@streamsy/sync` after step 5 of the sync redesign. */
+import {
+  type DurableState,
+  type Frontier,
+  type InputOffset,
+  type InvalidStreamParams,
+  Streamsy,
+} from "@streamsy/core";
 import type { Streams } from "@streamsy/core/protocol";
 import type { ViewDataFault } from "@streamsy/views";
 import {
@@ -23,6 +30,8 @@ import {
   SyncStreamFault,
 } from "../src/index.ts";
 import { Live } from "../src/effect-ui/index.ts";
+import { Live as LiveTesting } from "../src/effect-ui/testing.ts";
+import { Sync as Testing } from "../src/testing.ts";
 
 class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()("Refused", {
   why: Schema.String,
@@ -78,7 +87,7 @@ test("the error unions name the error classes", () => {
   >();
 
   expectTypeOf(() => engine.entry(listAll, {})).returns.toEqualTypeOf<
-    Effect.Effect<Sync.EntryHandle<ReadonlyArray<never>>, Sync.EntryError>
+    Effect.Effect<Sync.EntryHandle<ReadonlyArray<never>>, Sync.EntryError, Scope.Scope>
   >();
 
   expectTypeOf<Sync.EntryHandle<unknown>["results"]>().toEqualTypeOf<
@@ -181,6 +190,57 @@ test("names removed in the redesign do not compile", () => {
 
   // @ts-expect-error `Live.Result` is removed. Use `Sync.Result<ReadonlyArray<Row>>`.
   expectTypeOf<Live.Result<unknown>>().toBeObject();
+
+  // @ts-expect-error `EntryHandle.release` is removed. Close the scope of `entry`.
+  expectTypeOf<Sync.EntryHandle<unknown>["release"]>().toBeObject();
+
+  // @ts-expect-error `engine.settled` is removed. Use `Sync.settled` from `@streamsy/sync/testing`.
+  expectTypeOf<Sync.Engine["Service"]["settled"]>().toBeObject();
+
+  // @ts-expect-error `PendingStatus.age` is removed. Compute it from `startedAt`.
+  expectTypeOf<Sync.PendingStatus["age"]>().toBeNumber();
+
+  // @ts-expect-error `Sync.settled` is only in `@streamsy/sync/testing`.
+  expectTypeOf<typeof Sync.settled>().toBeObject();
+});
+
+test("the engine has statusChanges, and the status types match the design", () => {
+  expectTypeOf<Sync.Engine["Service"]["statusChanges"]>().toEqualTypeOf<
+    Stream.Stream<Sync.Status>
+  >();
+
+  expectTypeOf<Sync.StreamStatus>().toEqualTypeOf<{
+    readonly id: string;
+    readonly offset: InputOffset;
+    readonly caughtUp: boolean;
+    readonly online: boolean;
+    readonly closed: boolean;
+    readonly failure: SyncStreamFault | undefined;
+  }>();
+
+  expectTypeOf<Sync.PendingStatus>().toEqualTypeOf<{
+    readonly txid: string;
+    readonly mutation: string;
+    readonly state: "sending" | "sent" | "unknown";
+    readonly startedAt: number;
+    readonly sentAt: number | undefined;
+  }>();
+});
+
+test("Sync.settled needs MemoryHost, which only the memory layers provide", () => {
+  expectTypeOf(Testing.settled).toEqualTypeOf<Effect.Effect<void, never, Testing.MemoryHost>>();
+
+  const memory = Testing.layerMemory({ streams: Streamsy.group() });
+  const live = Sync.layer({ streams: Streamsy.group() });
+
+  expectTypeOf(Effect.provide(Testing.settled, memory)).toEqualTypeOf<Effect.Effect<void>>();
+
+  // @ts-expect-error `Sync.layer` provides no MemoryHost, so `Sync.settled` still needs it.
+  expectTypeOf(Effect.provide(Testing.settled, live)).toEqualTypeOf<Effect.Effect<void>>();
+
+  expectTypeOf(LiveTesting.layerMemory({ streams: Streamsy.group(), queries: [] })).toExtend<
+    Layer.Layer<Testing.MemoryHost>
+  >();
 });
 
 class Token extends Context.Service<Token, { readonly value: string }>()("PublicTypes/Token") {}

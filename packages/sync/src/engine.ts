@@ -46,7 +46,7 @@ import type { Answer, Mutation, SendRetry } from "./mutation.ts";
 import { difference, type Pending, replay } from "./overlay.ts";
 import { type Query, QueryInternals, type Result } from "./query.ts";
 import { Replica, type ReplicaSource } from "./replica.ts";
-import type { FailureRecord, Status } from "./status.ts";
+import type { FailureRecord, Status, StreamStatus } from "./status.ts";
 import { collectionKey, type KeyChange, type StateItem } from "./table.ts";
 
 /** One published engine state. */
@@ -82,17 +82,24 @@ interface EngineService {
   readonly entry: <A extends ArgValues, B>(
     query: Query<A, B>,
     args: A,
-  ) => Effect.Effect<EntryHandle<B>, EntryError>;
+  ) => Effect.Effect<EntryHandle<B>, EntryError, Scope.Scope>;
   readonly mutate: <A, E, R>(
     mutation: Mutation<A, E, R>,
     args: A,
   ) => Effect.Effect<void, E | MutateError, R>;
   readonly status: Effect.Effect<Status>;
+  /** The current status, then each status that differs from the last. */
+  readonly statusChanges: Stream.Stream<Status>;
   readonly commits: Stream.Stream<Commit>;
-  readonly settled: Effect.Effect<void>;
 }
 
 export class Engine extends Context.Service<Engine, EngineService>()("@streamsy/sync/Engine") {}
+
+/** Only the memory layers provide it, so `Sync.settled` does not compile against `Sync.layer`. */
+export class MemoryHost extends Context.Service<
+  MemoryHost,
+  { readonly settled: Effect.Effect<void> }
+>()("@streamsy/sync/testing/MemoryHost") {}
 
 export interface Options<G extends Streamsy.Group = Streamsy.Group> {
   readonly streams: G;
@@ -236,6 +243,21 @@ const answered = (entry: Entry) =>
 // The replicas on which a transaction still holds a segment.
 const held = (tx: Pending) => Array.filter([...tx.reads], (id) => !tx.dropped.has(id));
 
+const streamStatus = (replica: Replica): StreamStatus => {
+  // A defect that ended the follower is not a `SyncStreamFault`, so it leaves `failure` unset.
+  const failure =
+    replica.failure === undefined ? Option.none() : Cause.findErrorOption(replica.failure);
+
+  return {
+    id: replica.id,
+    offset: replica.table.offset,
+    caughtUp: replica.caughtUp,
+    online: replica.online,
+    closed: replica.closed,
+    failure: Option.getOrUndefined(failure),
+  };
+};
+
 const stop = (fiber: { readonly interruptUnsafe: () => void } | undefined) => {
   // Waiting for exit here would deadlock a fiber waiting for the transition lock.
   fiber?.interruptUnsafe();
@@ -255,6 +277,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
   const workers = yield* Scope.make("parallel");
   const lock = yield* Semaphore.make(1);
   const commits = yield* PubSub.unbounded<Commit>();
+  const statuses = yield* PubSub.unbounded<Status>();
   const progress = settleAtHead ? yield* PubSub.sliding<void>(1) : undefined;
   const linger = Duration.fromInputUnsafe(options.linger ?? 0);
   const waitForLinger = Duration.isZero(linger) ? Effect.yieldNow : Effect.sleep(linger);
@@ -287,6 +310,33 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
 
     return true;
   };
+
+  const readStatus = (): Status => ({
+    online: isOnline(),
+    streams: Array.map([...replicas.values()], streamStatus),
+    pending: Array.map(pending, (tx) => ({
+      txid: tx.txid,
+      mutation: tx.mutation,
+      state: tx.state,
+      startedAt: tx.started,
+      sentAt: tx.sentAt,
+    })),
+    lastFailure,
+  });
+
+  // The status that `status` returns. Only code that holds the transition lock replaces it, and
+  // only when it differs, so two reads between commits return the same value.
+  let current = readStatus();
+
+  const refreshStatus = Effect.suspend(() => {
+    const next = readStatus();
+
+    if (Equal.equals(next, current)) return Effect.void;
+
+    current = next;
+
+    return PubSub.publish(statuses, next);
+  });
 
   const setOnline = (replica: Replica, online: boolean) =>
     Effect.suspend(() =>
@@ -640,6 +690,8 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
       }
     } else if (events.$is("Connectivity")(event)) {
       event.replica.online = event.online;
+      // `StreamStatus.online` changes even when `Status.online` does not.
+      statusChanged = true;
 
       // An overdue transaction gets a new deadline once its replicas are back online.
       if (event.online)
@@ -849,6 +901,11 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
     if (recorded !== undefined)
       lastFailure = { seq: sequence + 1, at: yield* Clock.currentTimeMillis, ...recorded };
 
+    // Every field of the status is final here. Refresh it before anything publishes, so a reader
+    // that wakes on a result or a commit sees it. A transition without a commit can still change
+    // a stream's status, for example `caughtUp` on an empty batch.
+    yield* refreshStatus;
+
     for (const entry of updated) yield* entry.publish();
 
     for (const entry of failedEntries) yield* entry.publish();
@@ -929,7 +986,9 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
   });
 
   const entry: EngineService["entry"] = Effect.fn("Sync.entry")(function* (query, args) {
-    return yield* lockTransition(
+    type Rows = typeof query extends Query<infer _A, infer B> ? B : never;
+
+    const acquire = lockTransition(
       Effect.gen(function* () {
         if (closed) return yield* new SyncClosed();
 
@@ -990,50 +1049,49 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
         stop(selected.timer);
         selected.timer = undefined;
         yield* maintain;
-        let released = false;
+        // A new replica is a new stream in the status.
+        yield* refreshStatus;
 
-        const release = lockTransition(
-          Effect.gen(function* () {
-            if (released || closed) return;
-            released = true;
-            selected.refs--;
-
-            if (selected.refs !== 0) return;
-
-            const lease = ++selected.lease;
-
-            // No caller can reuse a failed entry, so it closes now, without `linger`.
-            if (selected.failure !== undefined) {
-              yield* perform(
-                events.Close({ entry: selected, lease }),
-                diagnostics === undefined ? 0 : performance.now(),
-              );
-
-              return;
-            }
-
-            selected.timer = yield* Effect.forkIn(
-              Effect.andThen(waitForLinger, transition(events.Close({ entry: selected, lease }))),
-              workers,
-            );
-          }),
-        );
-
-        type Rows = typeof query extends Query<infer _A, infer B> ? B : never;
-
-        // SAFETY: Entry sharing requires the same query object, so its result type matches.
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The registry erases heterogeneous result types.
-        return selected.handle(release) as EntryHandle<Rows>;
+        return selected;
       }),
     );
+
+    // The scope's finalizer releases the entry once.
+    const selected = yield* Effect.acquireRelease(acquire, (holding) =>
+      lockTransition(
+        Effect.gen(function* () {
+          if (closed) return;
+          holding.refs--;
+
+          if (holding.refs !== 0) return;
+
+          const lease = ++holding.lease;
+
+          // No caller can reuse a failed entry, so it closes now, without `linger`.
+          if (holding.failure !== undefined) {
+            yield* perform(
+              events.Close({ entry: holding, lease }),
+              diagnostics === undefined ? 0 : performance.now(),
+            );
+
+            return;
+          }
+
+          holding.timer = yield* Effect.forkIn(
+            Effect.andThen(waitForLinger, transition(events.Close({ entry: holding, lease }))),
+            workers,
+          );
+        }),
+      ),
+    );
+
+    // SAFETY: Entry sharing requires the same query object, so its result type matches.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The registry erases heterogeneous result types.
+    return selected.handle() as EntryHandle<Rows>;
   });
 
   const watch: EngineService["watch"] = (query, args) =>
-    Stream.unwrap(
-      Effect.acquireRelease(entry(query, args), (handle) => handle.release).pipe(
-        Effect.map((handle) => handle.results),
-      ),
-    );
+    Stream.unwrap(Effect.map(entry(query, args), (handle) => handle.results));
 
   const send = <A, E, R>(
     mutation: Mutation<A, E, R>,
@@ -1174,23 +1232,23 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
   const mutate: EngineService["mutate"] = (mutation, args) =>
     Effect.flatMap(start(mutation, args), (started) => started.settled);
 
-  const status = Effect.map(Clock.currentTimeMillis, (now): Status => ({
-    online: isOnline(),
-    streams: Array.map([...replicas.values()], (r) => ({
-      id: r.id,
-      offset: r.table.offset,
-      caughtUp: r.caughtUp,
-      closed: r.closed,
-    })),
-    pending: Array.map(pending, (t) => ({
-      txid: t.txid,
-      mutation: t.mutation,
-      state: t.state,
-      age: now - t.started,
-      sentAt: t.sentAt,
-    })),
-    lastFailure,
-  }));
+  const status = Effect.sync(() => current);
+
+  // Subscribe under the transition lock, so no status falls between the first element and the
+  // subscription. `refreshStatus` publishes only a status that differs from `current`, so each
+  // element differs from the one before it.
+  const statusChanges: Stream.Stream<Status> = Stream.unwrap(
+    Effect.map(
+      lockTransition(
+        Effect.map(PubSub.subscribe(statuses), (subscription) => ({
+          subscription,
+          first: current,
+        })),
+      ),
+      ({ subscription, first }) =>
+        Stream.concat(Stream.succeed(first), Stream.fromSubscription(subscription)),
+    ),
+  );
 
   // The in-process test host can see all appends at their committed tails,
   // even if a follower has yet to enqueue a transition for them.
@@ -1256,6 +1314,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
       replicas.clear();
       pending = [];
       yield* PubSub.shutdown(commits);
+      yield* PubSub.shutdown(statuses);
 
       if (progress !== undefined) yield* PubSub.shutdown(progress);
     }),
@@ -1267,10 +1326,12 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
       watch,
       mutate,
       status,
+      statusChanges,
       commits: Stream.fromPubSub(commits),
-      settled,
     }),
-    // Tests and the bench drive and inspect the engine through these. They stay off the service.
+    // `MemoryHost.settled` on the memory layers. Tests and the bench drive and inspect the engine
+    // through these. They stay off the service.
+    settled,
     start,
     latest: () => latest,
     inspect: (id: string) => replicas.get(id),
@@ -1289,8 +1350,11 @@ export const layer = <G extends Streamsy.Group>(
 
 export const layerForMemory = <G extends Streamsy.Group>(
   options: Options<G>,
-): Layer.Layer<Engine, never, Streamsy.Services<G>> =>
-  Layer.effect(
-    Engine,
-    Effect.map(makeEngine(options, undefined, true), (made) => made.service),
+): Layer.Layer<Engine | MemoryHost, never, Streamsy.Services<G>> =>
+  Layer.effectContext(
+    Effect.map(makeEngine(options, undefined, true), (made) =>
+      Context.make(Engine, made.service).pipe(
+        Context.add(MemoryHost, MemoryHost.of({ settled: made.settled })),
+      ),
+    ),
   );

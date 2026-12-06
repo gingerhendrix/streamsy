@@ -44,10 +44,7 @@ export const observeEngine = Effect.fn("SyncTest.observeEngine")(function* <
 
   const watch = <A extends Readonly<Record<string, unknown>>, B>(query: Query<A, B>, args: A) =>
     Effect.gen(function* () {
-      const handle = yield* Effect.acquireRelease(
-        engine.entry(query, args),
-        (entry) => entry.release,
-      );
+      const handle = yield* engine.entry(query, args);
 
       yield* Stream.runHead(handle.results);
 

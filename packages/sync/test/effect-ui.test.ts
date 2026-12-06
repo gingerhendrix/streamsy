@@ -189,7 +189,14 @@ const mount = (transport?: "refuse" | "retry" | "offline" | "unknown") =>
     let available = true;
     let attempts = 0;
     let received = 0;
-    let services: { engine: Sync.Engine["Service"]; state: Items["Service"] } | undefined;
+
+    let services:
+      | {
+          engine: Sync.Engine["Service"];
+          state: Items["Service"];
+          host: Option.Option<Sync.MemoryHost["Service"]>;
+        }
+      | undefined;
 
     const record = Layer.effectDiscard(
       Effect.gen(function* () {
@@ -197,7 +204,9 @@ const mount = (transport?: "refuse" | "retry" | "offline" | "unknown") =>
         const engine = yield* Sync.Engine;
         yield* state.at(params).create();
         yield* append(state, "confirmed");
-        services = { engine, state };
+        // Only the memory layer provides MemoryHost, so `Sync.settled` runs on it alone.
+        const host = yield* Effect.serviceOption(Sync.MemoryHost);
+        services = { engine, state, host };
       }).pipe(Effect.orDie),
     );
 
@@ -258,8 +267,14 @@ const mount = (transport?: "refuse" | "retry" | "offline" | "unknown") =>
 
     if (services === undefined) return yield* Effect.die(new Error("Test App did not build"));
 
+    const { host } = services;
+
     return {
       ...services,
+      settled: Option.match(host, {
+        onNone: () => Effect.die(new Error("Sync.settled needs Live.layerMemory")),
+        onSome: (memory) => Effect.provideService(Sync.settled, Sync.MemoryHost, memory),
+      }),
       play,
       send: Deferred.succeed(send, undefined).pipe(Effect.andThen(TestHost.settle)),
       failRead: Effect.sync(() => {
@@ -289,7 +304,7 @@ const run = <A, E>(effect: Effect.Effect<A, E, TestHost.TestHost>, flush?: TestH
 
 test("Live.layer and Live.layerMemory name each registered query service", () => {
   expectTypeOf(Live.layerMemory(options)).toEqualTypeOf<
-    Layer.Layer<Sync.Engine | Live.Status | Board | Counts | Items>
+    Layer.Layer<Sync.Engine | Sync.MemoryHost | Live.Status | Board | Counts | Items>
   >();
   expectTypeOf(Live.layer(options)).toEqualTypeOf<
     Layer.Layer<Sync.Engine | Live.Status | Board | Counts, never, Items>
@@ -393,7 +408,6 @@ test("a warm Live.Query emits its current result once, then one element per comm
     const state = yield* Items;
     yield* state.at(params).create();
     yield* append(state, "confirmed");
-    const engine = yield* Sync.Engine;
     const board = yield* Board;
     const warm: Array<Sync.Result<unknown>> = [];
     const elements: Array<Sync.Result<unknown>> = [];
@@ -405,7 +419,7 @@ test("a warm Live.Query emits its current result once, then one element per comm
       );
 
     const settle = Effect.gen(function* () {
-      yield* engine.settled;
+      yield* Sync.settled;
 
       for (let i = 0; i < 20; i++) yield* Effect.yieldNow;
     });
@@ -464,7 +478,7 @@ test("Play renders the optimistic row without flicker and releases the entry aft
         expect(app.play.root.text()).toContain("{optimistic}");
         expect(app.play.root.text()).toContain("[online:sending]");
         yield* app.send;
-        yield* app.engine.settled;
+        yield* app.settled;
 
         const frames = app.play.root.frames().slice(start);
 
@@ -537,7 +551,7 @@ test("Play confirms the write when its Command owner unmounts", () =>
         app.play.root.send(AppMessage.HideWriter());
         yield* TestHost.settle;
         yield* app.send;
-        yield* app.engine.settled;
+        yield* app.settled;
         expect(app.received()).toBe(1);
         expect(app.play.root.text()).toContain("{optimistic}");
         expect(app.play.root.text()).toContain("[online:clear]");
@@ -588,13 +602,13 @@ for (const flush of ["queued", "first", "last"] as const) {
           for (let k = 1; k <= 20; k++) {
             yield* append(app.state, `writer-${k}`);
             yield* TestHost.settle;
-            yield* app.engine.settled;
+            yield* app.settled;
             expect(app.play.root.text()).toContain(`{writer-${k}}`);
           }
 
           yield* app.play.click(add);
           yield* app.send;
-          yield* app.engine.settled;
+          yield* app.settled;
           const frames = app.play.root.frames().slice(start);
           let commitTears = 0;
           let valueTears = 0;
