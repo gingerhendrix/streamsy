@@ -63,10 +63,15 @@ class Refusal extends Schema.TaggedError<Refusal, { readonly brand: unique symbo
   },
 ) {}
 
+/** A transient fault: `isRetryableFault` accepts it, so the default `retry.while` retries it. */
 class Transport extends Schema.TaggedError<Transport, { readonly brand: unique symbol }>()(
   "SyncTestTransport",
   {},
-) {}
+) {
+  get isRetryable(): boolean {
+    return true;
+  }
+}
 
 const withMemory = <A, E>(
   program: Effect.Effect<A, E, Items | Sync.Engine>,
@@ -124,7 +129,9 @@ test("layerMemory shares the append service and marks an empty stream caught up"
         pending: false,
         offsets: { [id]: ZERO_OFFSET },
       });
-      expect((yield* engine.status).streams).toEqual([{ id, offset: ZERO_OFFSET, caughtUp: true }]);
+      expect((yield* engine.status).streams).toEqual([
+        { id, offset: ZERO_OFFSET, caughtUp: true, closed: false },
+      ]);
 
       const appended = yield* put(4);
       expect(Frontier.token(Items.address(params), appended)).toEqual({
@@ -186,7 +193,9 @@ test("marks an empty stream caught up when the server's offsets are not in the S
       yield* engine.settled.pipe(Effect.timeout("2 seconds"));
 
       const offset = foreignOffset(ZERO_OFFSET);
-      expect((yield* engine.status).streams).toEqual([{ id, offset, caughtUp: true }]);
+      expect((yield* engine.status).streams).toEqual([
+        { id, offset, caughtUp: true, closed: false },
+      ]);
       expect(yield* first(entry)).toEqual({ rows: [], pending: false, offsets: { [id]: offset } });
       yield* entry.release;
     }).pipe(Effect.provide(layerForMemory({ streams }).pipe(Layer.provideMerge(wire))));
@@ -269,7 +278,7 @@ test("exhaustion rolls back the unknown outcome and records MutationOutcomeUnkno
       expect(yield* first(entry)).toMatchObject({ rows: [], pending: false });
       yield* entry.release;
     }),
-    { retry: { send: Schedule.max([Schedule.spaced(50), Schedule.recurs(1)]) } },
+    { retry: { send: { schedule: Schedule.max([Schedule.spaced(50), Schedule.recurs(1)]) } } },
   ));
 
 test("optimistic can open a replica and replay after its first catch-up", () =>

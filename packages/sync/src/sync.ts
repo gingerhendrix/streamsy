@@ -10,6 +10,8 @@ export {
   type Collections,
   type CollectionTx,
   type Mutation,
+  type SendContext,
+  type SendRetry,
   type Tx,
   type TxParams,
 } from "./mutation.ts";

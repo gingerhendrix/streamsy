@@ -1,5 +1,13 @@
 import type { Input } from "@streamsy/views";
-import { Equal, Predicate, Record, type Cause, type Effect } from "effect";
+import {
+  Equal,
+  Predicate,
+  Record,
+  type Cause,
+  type Duration,
+  type Effect,
+  type Fiber,
+} from "effect";
 import type { Confirmation } from "./confirm.ts";
 import type { MutateError } from "./errors.ts";
 import type { CollectionTx, Tx } from "./mutation.ts";
@@ -19,6 +27,14 @@ export interface Pending {
   readonly shutdown: Effect.Effect<void>;
   readonly dropped: Set<string>;
   state: PendingStatus["state"];
+  /** Epoch milliseconds of the answer. */
+  sentAt: number | undefined;
+  /** The time a confirmation may take after the answer, counted while the replicas are online. */
+  readonly confirmTimeout: Duration.Duration;
+  /** The deadline's timer, from the answer until the deadline or the transaction ends. */
+  timer: Fiber.Fiber<void> | undefined;
+  /** The deadline passed while a held replica was offline. A new one starts when it is back. */
+  overdue: boolean;
   confirmations: ReadonlyArray<Confirmation> | undefined;
   writes: Map<string, Writes>;
   reads: Set<string>;

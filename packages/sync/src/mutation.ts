@@ -1,7 +1,7 @@
 import type { DurableState } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import type { Input } from "@streamsy/views";
-import type { Effect, Schema } from "effect";
+import type { Duration, Effect, Schedule, Schema, Scope } from "effect";
 import type { Args, ArgCodecs } from "./query.ts";
 import type { Confirmation } from "./confirm.ts";
 
@@ -34,18 +34,48 @@ export interface Tx {
 
 export type Answer = Confirmation | ReadonlyArray<Confirmation> | void;
 
+/** The second argument of `send`. */
+export interface SendContext {
+  /** The same value on every attempt. Use it as the server's idempotency key. */
+  readonly txid: string;
+  /** 1 for the first attempt. */
+  readonly attempt: number;
+}
+
+/** Which `send` errors the engine retries, and how often. */
+export interface SendRetry {
+  /**
+   * Which errors that are not refusals to retry. Default: `isRetryableFault` from
+   * `@streamsy/core`. Any other error ends the mutation with `MutationOutcomeUnknown`.
+   */
+  // oxlint-disable-next-line anti-slop/no-unknown-parameters -- A send error is untyped by design.
+  readonly while?: (error: unknown) => boolean;
+  /** Default: 5 exponential retries from 100 ms. */
+  readonly schedule?: Schedule.Schedule<unknown>;
+}
+
 /** `E` is the refusal type, the only `send` error that `mutate` passes through. */
 export interface Mutation<A, E = never, R = never> {
   readonly name: string;
   readonly args?: ArgCodecs;
   /**
-   * The schema of a refusal. A failure that it accepts reverts the rows at once. The engine
-   * retries every other failure with the same txid. Use `Schema.Never` when nothing is a refusal.
+   * The schema of a refusal. A failure that it accepts reverts the rows at once and is never
+   * retried. Use `Schema.Never` when nothing is a refusal.
    */
   readonly error: Schema.Schema<E>;
   readonly optimistic: (tx: Tx, args: A) => void;
-  /** May fail with anything. Only a failure that `error` accepts reaches `mutate` as itself. */
-  readonly send: (args: A, context: { readonly txid: string }) => Effect.Effect<Answer, unknown, R>;
+  /**
+   * May fail with anything. Only a failure that `error` accepts reaches `mutate` as itself. Each
+   * attempt runs in its own scope.
+   */
+  readonly send: (args: A, context: SendContext) => Effect.Effect<Answer, unknown, R | Scope.Scope>;
+  /** Default: `Options.retry.send`. */
+  readonly retry?: SendRetry;
+  /**
+   * How long to wait for the confirmation after the answer, counted while the written streams
+   * are online. Default: `Options.confirmTimeout`. `Duration.infinity` waits with no limit.
+   */
+  readonly confirmTimeout?: Duration.Input;
 }
 
 export function mutation<
@@ -61,8 +91,10 @@ export function mutation<
   readonly optimistic: (tx: Tx, args: Args<NoInfer<C>>) => void;
   readonly send: (
     args: Args<NoInfer<C>>,
-    context: { readonly txid: string },
-  ) => Effect.Effect<Answer, unknown, R>;
+    context: SendContext,
+  ) => Effect.Effect<Answer, unknown, R | Scope.Scope>;
+  readonly retry?: SendRetry;
+  readonly confirmTimeout?: Duration.Input;
 }): Mutation<Args<C>, E["Type"], R> {
   return definition;
 }

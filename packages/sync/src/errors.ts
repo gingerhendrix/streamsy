@@ -10,7 +10,7 @@ import {
   TransportFault,
 } from "@streamsy/core";
 import type { ViewDataFault } from "@streamsy/views";
-import { Schema } from "effect";
+import { Array, Schema } from "effect";
 
 /** The engine's scope closed. */
 export class SyncClosed extends Schema.TaggedError<SyncClosed, { readonly brand: unique symbol }>()(
@@ -83,6 +83,28 @@ export class MutationOutcomeUnknown extends Schema.TaggedError<
   }
 }
 
+/** The server accepted the write. Its confirmation did not reach `streams` in time, or cannot. */
+export class MutationUnconfirmed extends Schema.TaggedError<
+  MutationUnconfirmed,
+  { readonly brand: unique symbol }
+>()("MutationUnconfirmed", {
+  mutation: Schema.String,
+  txid: Schema.String,
+  streams: Schema.Array(Schema.String),
+}) {
+  override get message(): string {
+    return (
+      `Mutation ${this.mutation} (txid ${this.txid}) was accepted, ` +
+      `but its confirmation did not reach ${Array.join(this.streams, ", ")}`
+    );
+  }
+
+  /** The server accepted the write, so sending it again cannot help. */
+  get isRetryable(): boolean {
+    return false;
+  }
+}
+
 /** The errors of `engine.entry`. */
 export type EntryError = SyncClosed | InvalidStreamParams;
 
@@ -94,4 +116,5 @@ export type MutateError =
   | SyncClosed
   | InvalidStreamParams
   | SyncStreamFault
-  | MutationOutcomeUnknown;
+  | MutationOutcomeUnknown
+  | MutationUnconfirmed;

@@ -173,7 +173,7 @@ test("lastFailure.seq grows with each failure and is the seq of a published comm
       yield* (yield* Items).at(params).create();
 
       const { service: engine } = yield* makeEngine(
-        { streams, retry: { send: Schedule.recurs(0) } },
+        { streams, retry: { send: { schedule: Schedule.recurs(0) } } },
         { onCommit: (commit) => commits.push(commit) },
         true,
       );

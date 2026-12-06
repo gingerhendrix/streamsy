@@ -1,12 +1,28 @@
-/** The public types of `@streamsy/sync` after step 3 of the sync redesign. */
+/** The public types of `@streamsy/sync` after step 4 of the sync redesign. */
 import type { DurableState, Frontier, InputOffset, InvalidStreamParams } from "@streamsy/core";
 import type { Streams } from "@streamsy/core/protocol";
 import type { ViewDataFault } from "@streamsy/views";
-import { Effect, Schema, type Stream } from "effect";
+import {
+  Context,
+  Duration,
+  Effect,
+  type Layer,
+  type Predicate,
+  Schedule,
+  Schema,
+  Scope,
+  type Stream,
+} from "effect";
 import type { HttpClientError } from "effect/http";
 import { expectTypeOf, test } from "vitest";
-import { MutationOutcomeUnknown, Sync, SyncClosed, SyncStreamFault } from "../src/index.ts";
-import type { Live } from "../src/effect-ui/index.ts";
+import {
+  MutationOutcomeUnknown,
+  MutationUnconfirmed,
+  Sync,
+  SyncClosed,
+  SyncStreamFault,
+} from "../src/index.ts";
+import { Live } from "../src/effect-ui/index.ts";
 
 class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()("Refused", {
   why: Schema.String,
@@ -53,9 +69,12 @@ test("the error unions name the error classes", () => {
 
   expectTypeOf<Sync.ResultError>().toEqualTypeOf<SyncClosed | SyncStreamFault | ViewDataFault>();
 
-  // Step 4 adds MutationUnconfirmed.
   expectTypeOf<Sync.MutateError>().toEqualTypeOf<
-    SyncClosed | InvalidStreamParams | SyncStreamFault | MutationOutcomeUnknown
+    | SyncClosed
+    | InvalidStreamParams
+    | SyncStreamFault
+    | MutationOutcomeUnknown
+    | MutationUnconfirmed
   >();
 
   expectTypeOf(() => engine.entry(listAll, {})).returns.toEqualTypeOf<
@@ -75,6 +94,8 @@ test("the error classes are values with a tag, a message and isRetryable", () =>
   expectTypeOf<SyncClosed["_tag"]>().toEqualTypeOf<"SyncClosed">();
   expectTypeOf<SyncStreamFault["_tag"]>().toEqualTypeOf<"SyncStreamFault">();
   expectTypeOf<MutationOutcomeUnknown["_tag"]>().toEqualTypeOf<"MutationOutcomeUnknown">();
+  expectTypeOf<MutationUnconfirmed["_tag"]>().toEqualTypeOf<"MutationUnconfirmed">();
+  expectTypeOf<MutationUnconfirmed["streams"]>().toEqualTypeOf<ReadonlyArray<string>>();
 
   expectTypeOf<SyncClosed["message"]>().toBeString();
   expectTypeOf<SyncStreamFault["isRetryable"]>().toBeBoolean();
@@ -86,7 +107,7 @@ test("the error classes are values with a tag, a message and isRetryable", () =>
   >();
 
   expectTypeOf<Sync.FailureRecord["error"]>().toEqualTypeOf<
-    SyncStreamFault | MutationOutcomeUnknown | ViewDataFault
+    SyncStreamFault | MutationOutcomeUnknown | MutationUnconfirmed | ViewDataFault
   >();
 
   expectTypeOf<Sync.Status["lastFailure"]>().toEqualTypeOf<Sync.FailureRecord | undefined>();
@@ -160,4 +181,72 @@ test("names removed in the redesign do not compile", () => {
 
   // @ts-expect-error `Live.Result` is removed. Use `Sync.Result<ReadonlyArray<Row>>`.
   expectTypeOf<Live.Result<unknown>>().toBeObject();
+});
+
+class Token extends Context.Service<Token, { readonly value: string }>()("PublicTypes/Token") {}
+
+test("send gets a SendContext and may require Scope, which mutate does not", () => {
+  expectTypeOf<Sync.SendContext>().toEqualTypeOf<{
+    readonly txid: string;
+    readonly attempt: number;
+  }>();
+
+  const scoped = Sync.mutation({
+    name: "scoped",
+    error: Schema.Never,
+    optimistic: () => {},
+    send: (_args, context) =>
+      Effect.gen(function* () {
+        expectTypeOf(context).toEqualTypeOf<Sync.SendContext>();
+        yield* Scope.Scope;
+        yield* Token;
+      }),
+    retry: { while: () => true, schedule: Schedule.recurs(1) },
+    confirmTimeout: Duration.infinity,
+  });
+
+  expectTypeOf(() => engine.mutate(scoped, {})).returns.toEqualTypeOf<
+    Effect.Effect<void, Sync.MutateError, Token>
+  >();
+});
+
+test("retry.send takes a SendRetry, and a bare Schedule no longer compiles", () => {
+  expectTypeOf<NonNullable<Sync.Options["retry"]>["send"]>().toEqualTypeOf<
+    Sync.SendRetry | undefined
+  >();
+
+  expectTypeOf<Sync.SendRetry>().toEqualTypeOf<{
+    readonly while?: Predicate.Predicate<unknown>;
+    readonly schedule?: Schedule.Schedule<unknown>;
+  }>();
+
+  const retry: NonNullable<Sync.Options["retry"]> = {
+    // @ts-expect-error `retry.send` is `{ while, schedule }`. Wrap a bare Schedule as `{ schedule }`.
+    send: Schedule.recurs(1),
+  };
+
+  expectTypeOf(retry).toBeObject();
+});
+
+test("Live.Mutation takes retry and confirmTimeout, fails with MutationUnconfirmed, and lets send use Scope", () => {
+  class Save extends Live.Mutation<Save>()("PublicTypes/Save", {
+    args: { id: Schema.String },
+    error: Schema.Never,
+    retry: { while: () => true },
+    confirmTimeout: "10 seconds",
+    optimistic: () => {},
+  }) {}
+
+  type Errors = (typeof Save)["error"]["Type"];
+
+  expectTypeOf<Errors>().toEqualTypeOf<Sync.MutateError>();
+
+  const layer = Save.toLayer(() =>
+    Effect.gen(function* () {
+      yield* Scope.Scope;
+      yield* Token;
+    }),
+  );
+
+  expectTypeOf(layer).toEqualTypeOf<Layer.Layer<Save, never, Sync.Engine | Token>>();
 });

@@ -238,7 +238,9 @@ const mount = (transport?: "refuse" | "retry" | "offline" | "unknown") =>
 
     // An unknown outcome gives up after the first attempt.
     const memoryOptions =
-      transport === "unknown" ? { ...options, retry: { send: Schedule.recurs(0) } } : options;
+      transport === "unknown"
+        ? { ...options, retry: { send: { schedule: Schedule.recurs(0) } } }
+        : options;
 
     const layer =
       transport === "offline"

@@ -37,11 +37,12 @@ import {
   type EntryError,
   type MutateError,
   MutationOutcomeUnknown,
+  MutationUnconfirmed,
   type ResultError,
   SyncClosed,
   SyncStreamFault,
 } from "./errors.ts";
-import type { Answer, Mutation } from "./mutation.ts";
+import type { Answer, Mutation, SendRetry } from "./mutation.ts";
 import { difference, type Pending, replay } from "./overlay.ts";
 import { type Query, QueryInternals, type Result } from "./query.ts";
 import { Replica, type ReplicaSource } from "./replica.ts";
@@ -96,10 +97,17 @@ export class Engine extends Context.Service<Engine, EngineService>()("@streamsy/
 export interface Options<G extends Streamsy.Group = Streamsy.Group> {
   readonly streams: G;
   readonly retry?: {
-    readonly send?: Schedule.Schedule<unknown>;
+    /** The default for mutations that set no `retry`. */
+    readonly send?: SendRetry;
     readonly follow?: Schedule.Schedule<unknown>;
   };
   readonly linger?: Duration.Input;
+  /**
+   * How long a mutation waits for its confirmation after the answer, counted while the written
+   * streams are online. The default for mutations that set no `confirmTimeout`. Default 30
+   * seconds. `Duration.infinity` waits with no limit.
+   */
+  readonly confirmTimeout?: Duration.Input;
 }
 
 export interface TransitionStat {
@@ -153,6 +161,8 @@ type Event = Data.TaggedEnum<{
   Ready: { readonly replica: Replica; readonly offset: Offset };
   Connectivity: { readonly replica: Replica; readonly online: boolean };
   Lost: { readonly replica: Replica; readonly failure: Cause.Cause<SyncStreamFault> };
+  /** The follower ended without an error and without a closed batch. */
+  Ended: { readonly replica: Replica };
   Start: { readonly tx: Pending };
   Answer: { readonly tx: Pending; readonly confirmations: ReadonlyArray<Confirmation> };
   Failed: {
@@ -162,6 +172,8 @@ type Event = Data.TaggedEnum<{
     readonly failure?: MutationOutcomeUnknown;
   };
   Unknown: { readonly tx: Pending };
+  /** The confirmation deadline of a transaction passed. */
+  Expired: { readonly tx: Pending };
   Open: { readonly entry: Entry };
   Close: { readonly entry: Entry; readonly lease: number };
 }>;
@@ -173,15 +185,19 @@ const causeOf = events.$match({
   Ready: () => "empty stream",
   Connectivity: ({ online }) => (online ? "online" : "offline"),
   Lost: () => "follower failure",
+  Ended: () => "stream closed",
   Start: ({ tx }) => `apply ${tx.txid}`,
   Answer: ({ tx }) => `accepted ${tx.txid}`,
   Failed: ({ tx }) => `reject ${tx.txid}`,
   Unknown: ({ tx }) => `unknown ${tx.txid}`,
+  Expired: ({ tx }) => `unconfirmed ${tx.txid}`,
   Open: () => "open",
   Close: () => "close",
 });
 
 const defaultSendRetry = Schedule.max([Schedule.exponential("100 millis"), Schedule.recurs(5)]);
+
+const defaultConfirmTimeout = Duration.seconds(30);
 
 // Match the Streams.follow default for the initial head read as well.
 const capFollowDelay = Schedule.modifyDelay(({ duration }: { duration: Duration.Duration }) =>
@@ -217,6 +233,9 @@ const matches = (tx: Pending, txid: string, stamp: number) =>
 const answered = (entry: Entry) =>
   !entry.ready || entry.snapshot !== undefined || entry.failure !== undefined;
 
+// The replicas on which a transaction still holds a segment.
+const held = (tx: Pending) => Array.filter([...tx.reads], (id) => !tx.dropped.has(id));
+
 const stop = (fiber: { readonly interruptUnsafe: () => void } | undefined) => {
   // Waiting for exit here would deadlock a fiber waiting for the transition lock.
   fiber?.interruptUnsafe();
@@ -239,7 +258,8 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
   const progress = settleAtHead ? yield* PubSub.sliding<void>(1) : undefined;
   const linger = Duration.fromInputUnsafe(options.linger ?? 0);
   const waitForLinger = Duration.isZero(linger) ? Effect.yieldNow : Effect.sleep(linger);
-  const sendRetry = options.retry?.send ?? defaultSendRetry;
+  const sendRetry = options.retry?.send;
+  const confirmTimeout = Duration.fromInputUnsafe(options.confirmTimeout ?? defaultConfirmTimeout);
   const followRetry = options.retry?.follow ?? defaultFollowRetry;
   const wires = new Map<string, Streamsy.Any["Service"]>();
   const replicas = new Map<string, Replica>();
@@ -362,6 +382,10 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
       yield* (diagnostics?.follow?.(replica.source) ?? replica.source.follow).pipe(
         Stream.runForEach((batch) => transition(events.Server({ replica, batch }))),
       );
+
+      // `Streams.follow` ends after the closed batch, which closed the replica already. Any
+      // other end without an error comes from an `Instrumentation.follow` wrapper.
+      yield* transition(events.Ended({ replica }));
     }).pipe(
       Effect.catchCause((cause) => {
         if (Cause.hasInterruptsOnly(cause)) return Effect.void;
@@ -414,6 +438,22 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
       }
   };
 
+  const heldOffline = (tx: Pending) =>
+    Array.some(held(tx), (id) => replicas.get(id)?.online === false);
+
+  // A deadline starts at the answer, and again when an overdue transaction's replicas are back.
+  const startDeadline = (tx: Pending) =>
+    Effect.gen(function* () {
+      tx.overdue = false;
+
+      if (!Duration.isFinite(tx.confirmTimeout)) return;
+
+      tx.timer = yield* Effect.forkIn(
+        Effect.andThen(Effect.sleep(tx.confirmTimeout), transition(events.Expired({ tx }))),
+        workers,
+      );
+    });
+
   const perform = Effect.fnUntraced(function* (event: Event, queuedAt: number) {
     if (closed) return;
 
@@ -432,6 +472,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
 
     const before = offsets();
     const pendingBefore = Array.map(pending, (tx) => tx.txid);
+    const txsBefore = pending;
     const changed = new Map<string, KeyChange>();
     const failedEntries = new Set<Entry>();
     const removed: Pending[] = [];
@@ -452,6 +493,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
     let statusChanged = false;
     let opening: Entry | undefined;
     let closing: Entry | undefined;
+    let awaiting: Pending | undefined;
     const stamp = ++epoch;
 
     // 1. Apply confirmed changes. A frontier is only input to confirmation.
@@ -460,6 +502,13 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
       const applied = replica.table.apply(batch.items, batch.offset);
       cleared = applied.cleared;
       replica.caughtUp ||= batch.upToDate;
+
+      // The closed batch is the last. The replica holds the final rows, so it is caught up.
+      if (batch.closed && !replica.closed) {
+        replica.closed = true;
+        replica.caughtUp = true;
+        statusChanged = true;
+      }
 
       if (pending.length > 0)
         for (const item of batch.items)
@@ -479,6 +528,10 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
     } else if (events.$is("Ready")(event) && !event.replica.caughtUp) {
       event.replica.table.apply([], event.offset);
       event.replica.caughtUp = true;
+    } else if (events.$is("Ended")(event) && !event.replica.closed) {
+      event.replica.closed = true;
+      event.replica.caughtUp = true;
+      statusChanged = true;
     }
 
     // 2. Confirm existing segments, then apply the event's own edit.
@@ -530,6 +583,19 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
 
     pending = Array.filter(pending, confirm);
 
+    // The server accepted the write, and its confirmation did not reach the held replicas.
+    const unconfirmed = (tx: Pending, index: number) => {
+      const error = new MutationUnconfirmed({
+        mutation: tx.mutation,
+        txid: tx.txid,
+        streams: held(tx),
+      });
+
+      failed.push(tx.fail(Cause.fail(error)));
+      record(error);
+      replayFrom = Math.min(replayFrom, index);
+    };
+
     if (events.$is("Start")(event)) {
       // The first run, before the transaction joins the log. A throw adds nothing, and `start`
       // fails the mutation without sending it.
@@ -555,10 +621,12 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
       if (index >= 0) {
         if (events.$is("Answer")(event)) {
           event.tx.confirmations = event.confirmations;
-          statusChanged = event.tx.state !== "sent";
+          event.tx.sentAt = yield* Clock.currentTimeMillis;
+          statusChanged = true;
           event.tx.state = "sent";
 
-          if (!confirm(event.tx, index)) pending.splice(index, 1);
+          if (confirm(event.tx, index)) awaiting = event.tx;
+          else pending.splice(index, 1);
         } else if (events.$is("Unknown")(event)) {
           statusChanged = event.tx.state !== "unknown";
           event.tx.state = "unknown";
@@ -572,6 +640,24 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
       }
     } else if (events.$is("Connectivity")(event)) {
       event.replica.online = event.online;
+
+      // An overdue transaction gets a new deadline once its replicas are back online.
+      if (event.online)
+        for (const tx of pending)
+          if (tx.overdue && held(tx).includes(event.replica.id) && !heldOffline(tx))
+            yield* startDeadline(tx);
+    } else if (events.$is("Expired")(event)) {
+      const { tx } = event;
+      // This transition runs on the timer's own fiber, which must not interrupt itself.
+      tx.timer = undefined;
+      const index = pending.indexOf(tx);
+
+      // The deadline does not pass while a held replica is offline.
+      if (index >= 0 && heldOffline(tx)) tx.overdue = true;
+      else if (index >= 0) {
+        pending.splice(index, 1);
+        unconfirmed(tx, index);
+      }
     } else if (events.$is("Lost")(event)) {
       const { replica, failure } = event;
       replica.failure = failure;
@@ -601,6 +687,22 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
     } else if (events.$is("Close")(event)) {
       if (event.entry.refs === 0 && event.entry.lease === event.lease) closing = event.entry;
     }
+
+    // A segment on a closed replica can never confirm. A transaction that has its answer fails
+    // now. One still sending gets its confirmation pass when its answer arrives.
+    pending = Array.filter(pending, (tx, index) => {
+      if (
+        tx.confirmations === undefined ||
+        !Array.some(held(tx), (id) => replicas.get(id)?.closed === true)
+      )
+        return true;
+
+      unconfirmed(tx, index);
+
+      return false;
+    });
+
+    if (awaiting !== undefined && pending.includes(awaiting)) yield* startDeadline(awaiting);
 
     // 3. Replay starting at the first transaction affected by the event.
     const replayAt = diagnostics === undefined ? 0 : performance.now();
@@ -727,6 +829,13 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
     }
 
     dropUnused();
+
+    // A transaction that ended needs no deadline.
+    for (const tx of txsBefore)
+      if (tx.timer !== undefined && !pending.includes(tx)) {
+        stop(tx.timer);
+        tx.timer = undefined;
+      }
 
     // 6. Publish after the draft commits, before completing removed mutations.
     const changedEntries = Array.map([...updated, ...failedEntries], (entry) => entry.key);
@@ -938,19 +1047,24 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
       );
 
     const accepts = Schema.is(mutation.error);
+    const transient = mutation.retry?.while ?? sendRetry?.while ?? isRetryableFault;
+    const schedule = mutation.retry?.schedule ?? sendRetry?.schedule ?? defaultSendRetry;
+    // A refusal is never retried, whatever `while` says.
+    const retryable: Predicate.Predicate<unknown> = (error) => !accepts(error) && transient(error);
     let attempts = 0;
 
-    // `send` may fail with anything. Only a refusal keeps its type.
+    // `send` may fail with anything. Only a refusal keeps its type. Each attempt has its own
+    // scope, so a resource that `send` acquires lives for one attempt.
     const attempt = Effect.suspend(() => {
       attempts++;
 
       // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- The send error is untyped by design.
-      return mutation.send(args, { txid: tx.txid });
+      return Effect.scoped(mutation.send(args, { txid: tx.txid, attempt: attempts }));
     }).pipe(
       Effect.tapError((error) =>
-        accepts(error) ? Effect.void : transition(events.Unknown({ tx })),
+        retryable(error) ? transition(events.Unknown({ tx })) : Effect.void,
       ),
-      Effect.retry({ schedule: sendRetry, while: (error) => !accepts(error) }),
+      Effect.retry({ schedule, while: retryable }),
     );
 
     return Effect.uninterruptibleMask((restore) =>
@@ -1006,6 +1120,13 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
       shutdown: Effect.suspend(() => Deferred.fail(done, new SyncClosed())),
       dropped: new Set(),
       state: "sending",
+      sentAt: undefined,
+      confirmTimeout:
+        mutation.confirmTimeout === undefined
+          ? confirmTimeout
+          : Duration.fromInputUnsafe(mutation.confirmTimeout),
+      timer: undefined,
+      overdue: false,
       confirmations: undefined,
       writes: new Map(),
       reads: new Set(),
@@ -1059,12 +1180,14 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
       id: r.id,
       offset: r.table.offset,
       caughtUp: r.caughtUp,
+      closed: r.closed,
     })),
     pending: Array.map(pending, (t) => ({
       txid: t.txid,
       mutation: t.mutation,
       state: t.state,
       age: now - t.started,
+      sentAt: t.sentAt,
     })),
     lastFailure,
   }));

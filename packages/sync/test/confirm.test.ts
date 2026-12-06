@@ -1,0 +1,610 @@
+/* oxlint-disable effecttsgo/strict-effect-provide -- Each test owns a complete in-memory host. */
+import { DurableState, Frontier, MemoryStorage, Streamsy, TransportFault } from "@streamsy/core";
+import { View } from "@streamsy/views";
+import {
+  Array,
+  Clock,
+  Deferred,
+  Duration,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  Order,
+  Schedule,
+  Schema,
+  Stream,
+} from "effect";
+import { TestClock } from "effect/testing";
+import { expect, test } from "vitest";
+import { makeEngine } from "../src/engine.ts";
+import { MutationOutcomeUnknown, MutationUnconfirmed, Sync, SyncClosed } from "../src/testing.ts";
+
+const Item = Schema.Struct({ id: Schema.String, total: Schema.Finite });
+
+class Items extends Streamsy.state<Items>()("SyncConfirm/Items", "items/:workspace", {
+  params: { workspace: Schema.String },
+  collections: { item: { schema: Item, key: "id" } },
+}) {}
+
+const streams = Streamsy.group(Items);
+
+const params = { workspace: "a" };
+
+const id = Items.address(params).id;
+
+const all = Sync.query({
+  name: "all",
+  args: Items.paramCodecs,
+  view: View.from(Items, "item"),
+});
+
+class Refusal extends Schema.TaggedError<Refusal, { readonly brand: unique symbol }>()(
+  "SyncConfirmRefusal",
+  {},
+) {}
+
+/** A plain typed error with no `isRetryable`, as an `HttpClientError` is. */
+class Plain extends Schema.TaggedError<Plain, { readonly brand: unique symbol }>()(
+  "SyncConfirmPlain",
+  {},
+) {}
+
+const disconnected = new TransportFault({
+  operation: "read",
+  reason: "request",
+  message: "down",
+});
+
+const withMemory = <A, E>(
+  program: Effect.Effect<A, E, Items | Sync.Engine>,
+  options: Omit<Sync.Options<typeof streams>, "streams"> = {},
+) =>
+  program.pipe(
+    Effect.provide(Layer.merge(Sync.layerMemory({ streams, ...options }), TestClock.layer())),
+    Effect.runPromise,
+  );
+
+const put = Effect.fn("SyncConfirm.put")(function* (
+  item: string,
+  total: number,
+  options: { readonly txid?: string; readonly close?: boolean } = {},
+) {
+  const state = yield* Items;
+  const headers = options.txid === undefined ? {} : { headers: { txid: options.txid } };
+
+  return yield* state
+    .at(params)
+    .append(
+      DurableState.changes(Items.address(params), [
+        DurableState.upsert("item", { id: item, total }, headers),
+      ]),
+      options.close === true ? { close: true } : undefined,
+    );
+});
+
+const first = <A>(
+  entry: Sync.EntryHandle<A>,
+  when: (result: Sync.Result<A>) => boolean = () => true,
+) => entry.results.pipe(Stream.filter(when), Stream.runHead, Effect.map(Option.getOrThrow));
+
+const waitStatus = (engine: Sync.Engine["Service"], checks: (status: Sync.Status) => boolean) =>
+  Effect.gen(function* () {
+    let status = yield* engine.status;
+
+    while (!checks(status)) {
+      yield* Effect.yieldNow;
+      status = yield* engine.status;
+    }
+
+    return status;
+  });
+
+/** Answers a txid that no change carries. */
+const unstamped = (options: { readonly confirmTimeout?: Duration.Input } = {}) =>
+  Sync.mutation({
+    name: "unstamped",
+    error: Schema.Never,
+    optimistic: (tx) => tx.at(Items, params).item.upsert({ id: "x", total: 9 }),
+    send: (_args, { txid }) => Effect.succeed(Sync.Txid.make({ txid })),
+    ...options,
+  });
+
+const rowIds = (result: Sync.Result<ReadonlyArray<{ readonly id: string }>>) =>
+  Array.sort(
+    Array.map(result.rows, (row) => row.id),
+    Order.String,
+  );
+
+test("a confirmation that never arrives fails mutate with MutationUnconfirmed after confirmTimeout", () =>
+  withMemory(
+    Effect.gen(function* () {
+      yield* (yield* Items).at(params).create();
+      yield* put("i1", 1);
+      const engine = yield* Sync.Engine;
+      const entry = yield* engine.entry(all, params);
+      yield* first(entry);
+
+      const caller = yield* engine.mutate(unstamped(), {}).pipe(Effect.flip, Effect.forkChild);
+      const sent = yield* waitStatus(engine, (s) => s.pending[0]?.state === "sent");
+      expect(sent.pending[0]?.sentAt).toBe(yield* Clock.currentTimeMillis);
+      expect(rowIds(yield* first(entry))).toEqual(["i1", "x"]);
+
+      // The default is 30 seconds.
+      yield* TestClock.adjust(Duration.millis(29_999));
+      expect(caller.pollUnsafe()).toBeUndefined();
+
+      yield* TestClock.adjust(1);
+      const failure = yield* Fiber.join(caller);
+      expect(failure).toBeInstanceOf(MutationUnconfirmed);
+      expect(failure).toMatchObject({ mutation: "unstamped", streams: [id] });
+      expect(failure).toHaveProperty("isRetryable", false);
+
+      const status = yield* engine.status;
+      expect(status.pending).toEqual([]);
+      expect(status.lastFailure?.error).toBe(failure);
+      expect(yield* first(entry)).toMatchObject({
+        rows: [{ id: "i1" }],
+        pending: false,
+      });
+    }).pipe(Effect.scoped),
+  ));
+
+test("the deadline does not pass while the replica is offline, and restarts when it is back", () =>
+  Effect.gen(function* () {
+    let offline = false;
+    let cut = yield* Deferred.make<void>();
+
+    // Fail each read while offline. `cut` ends the long poll that is waiting when the link drops.
+    const gated =
+      <A, E>(read: Effect.Effect<A, E>) =>
+      (current: Deferred.Deferred<void>) =>
+        offline
+          ? Effect.fail(disconnected)
+          : Effect.raceFirst(
+              read,
+              Effect.andThen(Deferred.await(current), Effect.fail(disconnected)),
+            );
+
+    const wire = Layer.effect(
+      Items,
+      Effect.map(Items, (state) => {
+        return {
+          ...state,
+          wire: {
+            ...state.wire,
+            read: (stream, options) => gated(state.wire.read(stream, options))(cut),
+            readNext: (stream, options) => gated(state.wire.readNext(stream, options))(cut),
+          },
+        };
+      }),
+    ).pipe(Layer.provideMerge(MemoryStorage.layer(streams)));
+
+    yield* Effect.gen(function* () {
+      yield* (yield* Items).at(params).create();
+      yield* put("i1", 1);
+      const engine = yield* Sync.Engine;
+      const entry = yield* engine.entry(all, params);
+      yield* first(entry);
+
+      const caller = yield* engine.mutate(unstamped(), {}).pipe(Effect.flip, Effect.forkChild);
+      yield* waitStatus(engine, (s) => s.pending[0]?.state === "sent");
+
+      offline = true;
+      yield* Deferred.succeed(cut, undefined);
+      yield* waitStatus(engine, (s) => !s.online);
+
+      // The deadline arrives while the replica is offline. The mutation keeps waiting.
+      yield* TestClock.adjust("12 seconds");
+      expect(caller.pollUnsafe()).toBeUndefined();
+      expect((yield* engine.status).pending).toMatchObject([{ state: "sent" }]);
+
+      // Back online: a read returns the row that arrived meanwhile.
+      yield* put("i2", 2);
+      cut = yield* Deferred.make<void>();
+      offline = false;
+      yield* TestClock.adjust(50);
+      yield* waitStatus(engine, (s) => s.online);
+
+      yield* TestClock.adjust("9 seconds");
+      expect(caller.pollUnsafe()).toBeUndefined();
+
+      yield* TestClock.adjust("1 second");
+      const failure = yield* Fiber.join(caller);
+      expect(failure).toBeInstanceOf(MutationUnconfirmed);
+      expect((yield* engine.status).pending).toEqual([]);
+      expect(rowIds(yield* first(entry))).toEqual(["i1", "i2"]);
+    }).pipe(
+      Effect.provide(
+        Layer.effect(
+          Sync.Engine,
+          Effect.map(
+            makeEngine({
+              streams,
+              confirmTimeout: "10 seconds",
+              retry: { follow: Schedule.spaced(50) },
+            }),
+            (made) => made.service,
+          ),
+        ).pipe(Layer.provideMerge(wire)),
+      ),
+    );
+  }).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise));
+
+test("confirmTimeout: Duration.infinity waits until the confirmation arrives", () =>
+  withMemory(
+    Effect.gen(function* () {
+      yield* (yield* Items).at(params).create();
+      const engine = yield* Sync.Engine;
+      const entry = yield* engine.entry(all, params);
+      yield* first(entry);
+
+      const { txid, settled } = yield* Effect.gen(function* () {
+        const caller = yield* engine.mutate(unstamped(), {}).pipe(Effect.forkChild);
+        const sent = yield* waitStatus(engine, (s) => s.pending[0]?.state === "sent");
+
+        return { txid: sent.pending[0]?.txid ?? "", settled: caller };
+      });
+
+      yield* TestClock.adjust("1 hour");
+      expect(settled.pollUnsafe()).toBeUndefined();
+
+      yield* put("x", 9, { txid });
+      yield* Fiber.join(settled);
+      expect(yield* first(entry)).toMatchObject({
+        rows: [{ id: "x", total: 9 }],
+        pending: false,
+      });
+    }).pipe(Effect.scoped),
+    { confirmTimeout: Duration.infinity },
+  ));
+
+test("a mutation's confirmTimeout overrides the layer's", () =>
+  withMemory(
+    Effect.gen(function* () {
+      yield* (yield* Items).at(params).create();
+      const engine = yield* Sync.Engine;
+      const entry = yield* engine.entry(all, params);
+      yield* first(entry);
+
+      const short = yield* engine
+        .mutate(unstamped({ confirmTimeout: "5 seconds" }), {})
+        .pipe(Effect.flip, Effect.forkChild);
+
+      const endless = yield* engine
+        .mutate(unstamped({ confirmTimeout: Duration.infinity }), {})
+        .pipe(Effect.forkChild);
+
+      yield* waitStatus(
+        engine,
+        (s) => s.pending.length === 2 && Array.every(s.pending, (p) => p.state === "sent"),
+      );
+
+      yield* TestClock.adjust("5 seconds");
+      expect(yield* Fiber.join(short)).toBeInstanceOf(MutationUnconfirmed);
+
+      yield* TestClock.adjust("1 hour");
+      expect(endless.pollUnsafe()).toBeUndefined();
+      expect((yield* engine.status).pending).toHaveLength(1);
+    }).pipe(Effect.scoped),
+    { confirmTimeout: "1 minute" },
+  ));
+
+test("a stream that closes ends the mutations that wait on it and keeps the entry's rows", () =>
+  withMemory(
+    Effect.gen(function* () {
+      yield* (yield* Items).at(params).create();
+      yield* put("i1", 1);
+      const engine = yield* Sync.Engine;
+      const entry = yield* engine.entry(all, params);
+      yield* first(entry);
+      const answer = yield* Deferred.make<void>();
+
+      // One mutation has its answer at the close, one is still sending, and one is confirmed by
+      // the closed batch itself.
+      const waiting = yield* engine.mutate(unstamped(), {}).pipe(Effect.flip, Effect.forkChild);
+
+      const sending = yield* engine
+        .mutate(
+          Sync.mutation({
+            name: "slow",
+            error: Schema.Never,
+            optimistic: (tx) => tx.at(Items, params).item.upsert({ id: "y", total: 8 }),
+            send: (_args, { txid }) => Effect.as(Deferred.await(answer), Sync.Txid.make({ txid })),
+          }),
+          {},
+        )
+        .pipe(Effect.flip, Effect.forkChild);
+
+      let closing = "";
+
+      const confirmed = yield* engine
+        .mutate(
+          Sync.mutation({
+            name: "last",
+            error: Schema.Never,
+            optimistic: (tx) => tx.at(Items, params).item.upsert({ id: "z", total: 7 }),
+            send: (_args, { txid }) =>
+              Effect.sync(() => {
+                closing = txid;
+
+                return Sync.Txid.make({ txid });
+              }),
+          }),
+          {},
+        )
+        .pipe(Effect.forkChild);
+
+      yield* waitStatus(
+        engine,
+        (s) => Array.filter(s.pending, (p) => p.state === "sent").length === 2,
+      );
+
+      yield* put("z", 7, { txid: closing, close: true });
+      yield* Fiber.join(confirmed);
+
+      const failure = yield* Fiber.join(waiting);
+      expect(failure).toBeInstanceOf(MutationUnconfirmed);
+      expect(failure).toMatchObject({ mutation: "unstamped", streams: [id] });
+
+      // The sending mutation gets its confirmation pass when its answer arrives.
+      expect(sending.pollUnsafe()).toBeUndefined();
+      yield* Deferred.succeed(answer, undefined);
+      expect(yield* Fiber.join(sending)).toMatchObject({
+        _tag: "MutationUnconfirmed",
+      });
+
+      const status = yield* engine.status;
+      expect(status.streams).toMatchObject([{ id, closed: true, caughtUp: true }]);
+      expect(status.pending).toEqual([]);
+      const final = yield* first(entry);
+      expect(rowIds(final)).toEqual(["i1", "z"]);
+      expect(final.pending).toBe(false);
+    }).pipe(Effect.scoped),
+  ));
+
+test("a mutation that starts on a closed stream settles after one confirmation pass", () =>
+  withMemory(
+    Effect.gen(function* () {
+      yield* (yield* Items).at(params).create();
+      yield* put("i1", 1, { close: true });
+      const engine = yield* Sync.Engine;
+
+      // A closed stream counts as caught up for the first result.
+      const entry = yield* engine.entry(all, params);
+      expect(rowIds(yield* first(entry))).toEqual(["i1"]);
+      expect((yield* engine.status).streams).toMatchObject([{ closed: true, caughtUp: true }]);
+
+      const failure = yield* Effect.flip(engine.mutate(unstamped(), {}));
+      expect(failure).toBeInstanceOf(MutationUnconfirmed);
+      expect(failure).toMatchObject({ streams: [id] });
+
+      // A void answer needs no confirmation.
+      yield* engine.mutate(
+        Sync.mutation({
+          name: "void",
+          error: Schema.Never,
+          optimistic: (tx) => tx.at(Items, params).item.upsert({ id: "v", total: 0 }),
+          send: () => Effect.void,
+        }),
+        {},
+      );
+      expect(rowIds(yield* first(entry))).toEqual(["i1"]);
+    }).pipe(Effect.scoped),
+  ));
+
+test("a follower that ends without a closed batch closes the replica", () =>
+  Effect.gen(function* () {
+    const end = yield* Deferred.make<void>();
+
+    yield* Effect.gen(function* () {
+      yield* (yield* Items).at(params).create();
+      yield* put("i1", 1);
+
+      const { service: engine } = yield* makeEngine(
+        { streams },
+        {
+          follow: (source) =>
+            Stream.concat(
+              Stream.take(source.follow, 1),
+              Stream.drain(Stream.fromEffect(Deferred.await(end))),
+            ),
+        },
+      );
+
+      const entry = yield* engine.entry(all, params);
+      yield* first(entry);
+      const caller = yield* engine.mutate(unstamped(), {}).pipe(Effect.flip, Effect.forkChild);
+      yield* waitStatus(engine, (s) => s.pending[0]?.state === "sent");
+
+      yield* Deferred.succeed(end, undefined);
+      expect(yield* Fiber.join(caller)).toBeInstanceOf(MutationUnconfirmed);
+      expect((yield* engine.status).streams).toMatchObject([{ closed: true, caughtUp: true }]);
+      expect(rowIds(yield* first(entry))).toEqual(["i1"]);
+    }).pipe(Effect.provide(MemoryStorage.layer(streams)));
+  }).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise));
+
+test("a plain typed send error is not retried and ends with MutationOutcomeUnknown", () =>
+  withMemory(
+    Effect.gen(function* () {
+      yield* (yield* Items).at(params).create();
+      const engine = yield* Sync.Engine;
+      const entry = yield* engine.entry(all, params);
+      yield* first(entry);
+      const contexts: Sync.SendContext[] = [];
+      const states: string[] = [];
+
+      const failure = yield* engine
+        .mutate(
+          Sync.mutation({
+            name: "plain",
+            error: Schema.Never,
+            optimistic: (tx) => tx.at(Items, params).item.upsert({ id: "p", total: 1 }),
+            send: (_args, context) =>
+              Effect.suspend(() => {
+                contexts.push(context);
+
+                return Effect.fail(new Plain());
+              }),
+          }),
+          {},
+        )
+        .pipe(
+          Effect.flip,
+          Effect.tap(() =>
+            Effect.map(engine.status, (s) => states.push(...Array.map(s.pending, (p) => p.state))),
+          ),
+        );
+
+      expect(contexts).toEqual([
+        {
+          txid: Schema.is(MutationOutcomeUnknown)(failure) ? failure.txid : "",
+          attempt: 1,
+        },
+      ]);
+      expect(failure).toBeInstanceOf(MutationOutcomeUnknown);
+      expect(failure).toMatchObject({
+        mutation: "plain",
+        attempts: 1,
+        cause: new Plain(),
+      });
+      expect(states).toEqual([]);
+      expect(yield* first(entry)).toMatchObject({ rows: [], pending: false });
+    }).pipe(Effect.scoped),
+  ));
+
+test("retry.while retries with the same txid and the next attempt number", () =>
+  withMemory(
+    Effect.gen(function* () {
+      yield* (yield* Items).at(params).create();
+      const engine = yield* Sync.Engine;
+      const entry = yield* engine.entry(all, params);
+      yield* first(entry);
+      const contexts: Sync.SendContext[] = [];
+
+      const caller = yield* engine
+        .mutate(
+          Sync.mutation({
+            name: "transient",
+            error: Schema.Never,
+            optimistic: (tx) => tx.at(Items, params).item.upsert({ id: "t", total: 2 }),
+            send: (_args, context) =>
+              Effect.gen(function* () {
+                contexts.push(context);
+
+                if (context.attempt === 1) return yield* new Plain();
+
+                return Frontier.token(
+                  Items.address(params),
+                  yield* put("t", 2, { txid: context.txid }),
+                );
+              }),
+            retry: { while: Schema.is(Plain) },
+          }),
+          {},
+        )
+        .pipe(Effect.forkChild);
+
+      const unknown = yield* waitStatus(engine, (s) => s.pending[0]?.state === "unknown");
+      const txid = unknown.pending[0]?.txid;
+
+      yield* TestClock.adjust(100);
+      yield* Fiber.join(caller);
+      expect(contexts).toEqual([
+        { txid, attempt: 1 },
+        { txid, attempt: 2 },
+      ]);
+      expect(yield* first(entry)).toMatchObject({
+        rows: [{ id: "t", total: 2 }],
+        pending: false,
+      });
+    }).pipe(Effect.scoped),
+  ));
+
+test("a refusal is never retried, whatever retry.while says", () =>
+  withMemory(
+    Effect.gen(function* () {
+      yield* (yield* Items).at(params).create();
+      const engine = yield* Sync.Engine;
+      let attempts = 0;
+
+      const failure = yield* Effect.flip(
+        engine.mutate(
+          Sync.mutation({
+            name: "refused",
+            error: Refusal,
+            optimistic: (tx) => tx.at(Items, params).item.upsert({ id: "r", total: 3 }),
+            send: () =>
+              Effect.suspend(() => {
+                attempts++;
+
+                return Effect.fail(new Refusal());
+              }),
+            retry: { while: () => true },
+          }),
+          {},
+        ),
+      );
+
+      expect(failure).toBeInstanceOf(Refusal);
+      expect(attempts).toBe(1);
+      expect((yield* engine.status).lastFailure).toBeUndefined();
+    }).pipe(Effect.scoped),
+  ));
+
+test("each send attempt runs in its own scope, and Options.retry.send is the default policy", () =>
+  withMemory(
+    Effect.gen(function* () {
+      yield* (yield* Items).at(params).create();
+      const engine = yield* Sync.Engine;
+      const log: string[] = [];
+
+      const caller = yield* engine
+        .mutate(
+          Sync.mutation({
+            name: "scoped",
+            error: Schema.Never,
+            optimistic: (tx) => tx.at(Items, params).item.upsert({ id: "s", total: 4 }),
+            send: (_args, { attempt }) =>
+              Effect.gen(function* () {
+                yield* Effect.acquireRelease(
+                  Effect.sync(() => log.push(`acquire ${attempt}`)),
+                  () => Effect.sync(() => log.push(`release ${attempt}`)),
+                );
+
+                if (attempt === 1) return yield* new Plain();
+
+                return yield* Effect.sync(() => void log.push(`answer ${attempt}`));
+              }),
+          }),
+          {},
+        )
+        .pipe(Effect.forkChild);
+
+      yield* waitStatus(engine, (s) => s.pending[0]?.state === "unknown");
+      expect(log).toEqual(["acquire 1", "release 1"]);
+
+      yield* TestClock.adjust(10);
+      yield* Fiber.join(caller);
+      expect(log).toEqual(["acquire 1", "release 1", "acquire 2", "answer 2", "release 2"]);
+    }).pipe(Effect.scoped),
+    {
+      retry: {
+        send: { while: Schema.is(Plain), schedule: Schedule.spaced(10) },
+      },
+    },
+  ));
+
+test("a mutation waiting for its confirmation fails with SyncClosed when the engine closes", () =>
+  Effect.gen(function* () {
+    const caller = yield* Effect.gen(function* () {
+      yield* (yield* Items).at(params).create();
+      const engine = yield* Sync.Engine;
+      const fiber = yield* engine.mutate(unstamped(), {}).pipe(Effect.flip, Effect.forkDetach);
+      yield* waitStatus(engine, (s) => s.pending[0]?.state === "sent");
+
+      return fiber;
+    }).pipe(Effect.provide(Sync.layerMemory({ streams })));
+
+    expect(yield* Fiber.join(caller)).toBeInstanceOf(SyncClosed);
+  }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise));

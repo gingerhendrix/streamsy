@@ -35,6 +35,8 @@ export class Replica {
   overlay: Writes = new Map();
   caughtUp = false;
   online = true;
+  /** The stream is closed. The table holds its final rows. */
+  closed = false;
   /** How the follower ended: a `SyncStreamFault`, or a defect. */
   failure: Cause.Cause<SyncStreamFault> | undefined;
   follower: Fiber.Fiber<void> | undefined;

@@ -2,7 +2,7 @@ import { Query } from "effect/ui";
 import { Offset } from "@streamsy/core";
 import { ViewDataFault } from "@streamsy/views";
 import { Effect, Schema, Stream } from "effect";
-import { MutationOutcomeUnknown, SyncStreamFault } from "../errors.ts";
+import { MutationOutcomeUnknown, MutationUnconfirmed, SyncStreamFault } from "../errors.ts";
 import { Engine } from "../sync.ts";
 import { byReference } from "./errors.ts";
 
@@ -10,7 +10,12 @@ import { byReference } from "./errors.ts";
 const FailureRecord = Schema.Struct({
   seq: Schema.Int,
   at: Schema.Finite,
-  error: Schema.Union([SyncStreamFault, MutationOutcomeUnknown, ViewDataFault]),
+  error: Schema.Union([
+    SyncStreamFault,
+    MutationOutcomeUnknown,
+    MutationUnconfirmed,
+    ViewDataFault,
+  ]),
   query: Schema.UndefinedOr(Schema.String),
 });
 
@@ -21,6 +26,7 @@ const StatusValue = Schema.Struct({
       id: Schema.String,
       offset: Schema.Union([Schema.Literal("-1"), Offset]),
       caughtUp: Schema.Boolean,
+      closed: Schema.Boolean,
     }),
   ),
   pending: Schema.Array(
@@ -29,6 +35,7 @@ const StatusValue = Schema.Struct({
       mutation: Schema.String,
       state: Schema.Literals(["sending", "sent", "unknown"]),
       age: Schema.Finite,
+      sentAt: Schema.UndefinedOr(Schema.Finite),
     }),
   ),
   lastFailure: Schema.UndefinedOr(FailureRecord),
