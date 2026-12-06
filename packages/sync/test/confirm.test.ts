@@ -608,3 +608,184 @@ test("a mutation waiting for its confirmation fails with SyncClosed when the eng
 
     expect(yield* Fiber.join(caller)).toBeInstanceOf(SyncClosed);
   }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise));
+
+// Several confirmations (design 7.4): a transaction is confirmable when each confirmation is
+// reached on one or more of its replicas, and a written segment then drops once its own replica
+// reached one or more of them.
+
+const putAt = Effect.fn("SyncConfirm.putAt")(function* (
+  workspace: string,
+  item: string,
+  total: number,
+  options: { readonly txid?: string; readonly close?: boolean } = {},
+) {
+  const state = yield* Items;
+  const headers = options.txid === undefined ? {} : { headers: { txid: options.txid } };
+
+  return yield* state
+    .at({ workspace })
+    .append(
+      DurableState.changes(Items.address({ workspace }), [
+        DurableState.upsert("item", { id: item, total }, headers),
+      ]),
+      options.close === true ? { close: true } : undefined,
+    );
+});
+
+const offsetOf = (status: Sync.Status, stream: string) =>
+  Array.findFirst(status.streams, (s) => s.id === stream).pipe(
+    Option.map((s) => s.offset),
+    Option.getOrUndefined,
+  );
+
+test("two Txid values: one arriving keeps the mutation pending with both rows shown, and the second settles it", () =>
+  withMemory(
+    Effect.gen(function* () {
+      yield* (yield* Items).at(params).create();
+      const engine = yield* Sync.Engine;
+      const entry = yield* engine.entry(all, params);
+      yield* first(entry);
+
+      const caller = yield* engine
+        .mutate(
+          Sync.mutation({
+            name: "two-txids",
+            error: Schema.Never,
+            optimistic: (tx) => {
+              tx.at(Items, params).item.upsert({ id: "a", total: 1 });
+              tx.at(Items, params).item.upsert({ id: "b", total: 2 });
+            },
+            send: (_args, { txid }) =>
+              Effect.succeed([
+                Sync.Txid.make({ txid: `${txid}-a` }),
+                Sync.Txid.make({ txid: `${txid}-b` }),
+              ]),
+          }),
+          {},
+        )
+        .pipe(Effect.forkChild);
+
+      const sent = yield* waitStatus(engine, (s) => s.pending[0]?.state === "sent");
+      const txid = sent.pending[0]!.txid;
+      const before = offsetOf(sent, id);
+
+      // Only the change with the first txid arrives. Today's rule confirmed on it.
+      yield* put("a", 1, { txid: `${txid}-a` });
+      yield* waitStatus(engine, (s) => offsetOf(s, id) !== before);
+      expect(caller.pollUnsafe()).toBeUndefined();
+      expect((yield* engine.status).pending).toMatchObject([{ txid, state: "sent" }]);
+      const waiting = yield* first(entry);
+      expect(rowIds(waiting)).toEqual(["a", "b"]);
+      expect(waiting.pending).toBe(true);
+
+      yield* put("b", 2, { txid: `${txid}-b` });
+      yield* Fiber.join(caller);
+      expect((yield* engine.status).pending).toEqual([]);
+      expect(yield* first(entry)).toMatchObject({
+        rows: [{ id: "a" }, { id: "b" }],
+        pending: false,
+      });
+    }).pipe(Effect.scoped),
+  ));
+
+test("a confirmation that no replica of the transaction can reach ends in MutationUnconfirmed after confirmTimeout", () =>
+  withMemory(
+    Effect.gen(function* () {
+      yield* (yield* Items).at(params).create();
+      const engine = yield* Sync.Engine;
+      const entry = yield* engine.entry(all, params);
+      yield* first(entry);
+
+      // The Txid arrives on the written replica. The token names a stream that no replica of the
+      // transaction follows or has in a frontier. The old rule skipped it and confirmed on the
+      // Txid.
+      const caller = yield* engine
+        .mutate(
+          Sync.mutation({
+            name: "unreachable",
+            error: Schema.Never,
+            optimistic: (tx) => tx.at(Items, params).item.upsert({ id: "u", total: 3 }),
+            send: (_args, { txid }) =>
+              Effect.as(put("u", 3, { txid }), [
+                Sync.Txid.make({ txid }),
+                { stream: "events/elsewhere", offset: "0000000000000001" },
+              ]),
+          }),
+          {},
+        )
+        .pipe(Effect.flip, Effect.forkChild);
+
+      yield* waitStatus(
+        engine,
+        (s) => s.pending[0]?.state === "sent" && offsetOf(s, id) !== undefined,
+      );
+      yield* first(entry, (result) => result.pending && rowIds(result).includes("u"));
+
+      yield* TestClock.adjust(Duration.millis(29_999));
+      expect(caller.pollUnsafe()).toBeUndefined();
+
+      yield* TestClock.adjust(1);
+      const failure = yield* Fiber.join(caller);
+      expect(failure).toBeInstanceOf(MutationUnconfirmed);
+      expect(failure).toMatchObject({ mutation: "unreachable", streams: [id] });
+      // The change itself arrived, so the confirmed row stays.
+      expect(yield* first(entry)).toMatchObject({ rows: [{ id: "u", total: 3 }], pending: false });
+    }).pipe(Effect.scoped),
+  ));
+
+test("a closed replica that reached its confirmation waits for the transaction's other replica", () =>
+  withMemory(
+    Effect.gen(function* () {
+      const other = { workspace: "b" };
+      const otherId = Items.address(other).id;
+      yield* (yield* Items).at(params).create();
+      yield* (yield* Items).at(other).create();
+      const engine = yield* Sync.Engine;
+      const entryA = yield* engine.entry(all, params);
+      const entryB = yield* engine.entry(all, other);
+      yield* first(entryA);
+      yield* first(entryB);
+
+      const caller = yield* engine
+        .mutate(
+          Sync.mutation({
+            name: "both",
+            error: Schema.Never,
+            optimistic: (tx) => {
+              tx.at(Items, params).item.upsert({ id: "x", total: 1 });
+              tx.at(Items, other).item.upsert({ id: "y", total: 2 });
+            },
+            send: (_args, { txid }) =>
+              Effect.succeed([
+                Sync.Txid.make({ txid: `${txid}-a` }),
+                Sync.Txid.make({ txid: `${txid}-b` }),
+              ]),
+          }),
+          {},
+        )
+        .pipe(Effect.forkChild);
+
+      const sent = yield* waitStatus(engine, (s) => s.pending[0]?.state === "sent");
+      const txid = sent.pending[0]!.txid;
+
+      // a closes with its confirmation. b's has not arrived, so a keeps its segment and the
+      // mutation still waits.
+      yield* putAt("a", "x", 1, { txid: `${txid}-a`, close: true });
+      yield* waitStatus(engine, (s) => Array.some(s.streams, (stream) => stream.closed));
+      expect(caller.pollUnsafe()).toBeUndefined();
+      expect((yield* first(entryA)).pending).toBe(true);
+
+      yield* putAt("b", "y", 2, { txid: `${txid}-b` });
+      yield* Fiber.join(caller);
+      const status = yield* engine.status;
+      expect(status.pending).toEqual([]);
+      expect(
+        Array.sort(
+          Array.map(status.streams, (s) => s.id),
+          Order.String,
+        ),
+      ).toEqual(Array.sort([id, otherId], Order.String));
+      expect(yield* first(entryA)).toMatchObject({ rows: [{ id: "x" }], pending: false });
+      expect(yield* first(entryB)).toMatchObject({ rows: [{ id: "y" }], pending: false });
+    }).pipe(Effect.scoped),
+  ));
