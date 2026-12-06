@@ -130,7 +130,7 @@ export const save = Effect.gen(function* () {
 - **Ownership:** `engine.mutate` completes once all optimistic segments settle. The engine owns the send fiber, so interrupting the caller leaves the write running.
 - **Optimistic overlay:** `optimistic` must be synchronous and pure. It replays whenever new rows arrive. Use `tx.at(State, params)` (or `tx.at(State)` for a singleton State stream) to read (`get`, `getMany`, `list`) or write (`upsert`, `update`, `delete`).
 - **When `optimistic` throws:** `mutate` runs `optimistic` once before it adds the mutation. If that first run throws, the engine adds nothing and sends nothing. A `tx.at` params value that cannot form a stream id fails `mutate` with `InvalidStreamParams`. Any other throw, including a `tx.at` on a State missing from `Sync.layer`, is a defect on the `mutate` caller. A later replay that throws cannot stop the write, because the request has left: the run contributes no writes, and the engine logs the thrown value once for the mutation with `Effect.logError`. Neither case sets `status.lastFailure`.
-- **Keys and patches:** Keys are strings. `upsert` reads the key from the row's key field, which must be a non-empty string or a finite number (`NaN` and `Infinity` throw `TypeError`). `update(key, patch)` on a missing row writes nothing. A patch field set to `undefined` removes the field, since `undefined` has no JSON form. A patch that changes the key field to another value throws `TypeError`.
+- **Keys and patches:** Keys are strings. `upsert` reads the key from the row's key field, which must be a non-empty string or a finite number (`NaN`, `Infinity` and `""` throw `TypeError`). `update(key, patch)` on a missing row writes nothing. A patch field set to `undefined` removes the field, since `undefined` has no JSON form. A patch that changes the key field to another value throws `TypeError`.
 - **Error type:** `Sync.mutation` returns a `Sync.Mutation<Args, E, R>` whose `E` is the type of the `error` schema, and `engine.mutate` fails with `E | Sync.MutateError`. `Sync.MutateError` is `SyncClosed | InvalidStreamParams | SyncStreamFault | MutationOutcomeUnknown | MutationUnconfirmed`. `send` may fail with any error. Its error type does not reach `mutate`, because every error that is not a refusal ends as `MutationOutcomeUnknown`. In the example above, `saveNote` has `E = never`, so `save` fails with `Sync.MutateError` only.
 
 ### States
@@ -327,7 +327,7 @@ An entry that closes because its last holder's scope closed ends its `results` w
 
 ## Test in memory
 
-Import `Sync` from `@streamsy/sync/testing` (free of `effect/ui`) and provide `Sync.layerMemory({ streams, retry?, linger? })`. It provides `Sync.Engine`, `Sync.MemoryHost` and your group's State services on one in-process memory host.
+Import `Sync` from `@streamsy/sync/testing` (free of `effect/ui`) and provide `Sync.layerMemory({ streams, retry?, linger?, confirmTimeout? })`. It provides `Sync.Engine`, `Sync.MemoryHost` and your group's State services on one in-process memory host.
 
 `yield* Sync.settled` completes when no transition is queued or running, every replica has applied its stream up to the memory host's tail, and every open entry on caught-up streams has its first result or failure. After it, `entry.current` holds a result unless the entry failed:
 

@@ -100,7 +100,7 @@ The synchronous `optimistic` callback runs against a local overlay and may be re
 
 - Call `tx.at(State, params)` (or `tx.at(State)` for a singleton State stream) to read (`get`, `getMany`, `list`) or write (`upsert`, `update`, `delete`). Reads see confirmed rows, earlier pending mutations, and the current run's writes.
 - Calling `update` on a missing row is a no-op. A patch field set to `undefined` removes the field, and a patch that changes the key field to another value throws `TypeError`.
-- `upsert` reads the key from the row's key field: a non-empty string or a finite number. `NaN` and `Infinity` throw `TypeError`.
+- `upsert` reads the key from the row's key field: a non-empty string or a finite number. `NaN`, `Infinity` and `""` throw `TypeError`.
 - The engine runs `optimistic` once when the Command runs. If that run throws, nothing is sent: a `tx.at` params value that cannot form a stream id fails the Command with `InvalidStreamParams`, and any other throw is a defect. A later replay that throws writes nothing and is logged once with `Effect.logError`. Neither case sets `status.lastFailure`.
 
 ### Confirm a write
