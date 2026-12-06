@@ -14,7 +14,7 @@ import {
   type Slice,
   type Slices,
 } from "./batch.ts";
-import { adoptedStarts, advance, rangesOf, restore } from "./checkpoint-store.ts";
+import { adoptedStarts, advance, rangesOf, restore, type Identity } from "./checkpoint-store.ts";
 import { HandlerFailed, type Pending } from "./write/model.ts";
 import {
   withState as settled,
@@ -35,7 +35,7 @@ import {
   type Snapshot,
   type StateValue,
 } from "./snapshot.ts";
-import { unitOf, type Range, type Unit } from "./unit.ts";
+import { canonicalParams, unitOf, type Range, type Unit } from "./unit.ts";
 import { START } from "./stored-offset.ts";
 import { boundOutputs } from "./outputs.ts";
 import { GenerationOutputs } from "./per-generation.ts";
@@ -80,6 +80,35 @@ export interface RunContext {
   readonly unit: (unit: Unit | undefined) => void;
 }
 
+const ProjectionIdAttribute = "streamsy.projection.id";
+
+/**
+ * Internal: the pass span attributes known once the unit is chosen. Identity only, never
+ * items or state. `streamsy.stream.id` is set only when the pass reads exactly one stream.
+ */
+const unitAttributes = (projection: Identity): Record<string, unknown> => {
+  const inputs = Array.map(Record.values(projection.inputs), (address) => address.id);
+
+  const attributes: Record<string, unknown> = {
+    "streamsy.projection.inputs": inputs,
+    "streamsy.projection.generation": projection.generation,
+  };
+
+  if (!Record.isEmptyRecord(projection.params))
+    attributes["streamsy.projection.params"] = canonicalParams(projection.params);
+
+  if (inputs.length === 1) attributes["streamsy.stream.id"] = inputs[0];
+
+  return attributes;
+};
+
+/**
+ * Internal: one pass with every span in it, the pass span included, carrying the
+ * projection id. The stream id and inputs stay on the pass span: a child has its own stream.
+ */
+const traced = <A, E, R>(projection: Identity, pass: Effect.Effect<A, E, R>) =>
+  Effect.annotateSpans(pass, ProjectionIdAttribute, projection.id);
+
 /**
  * Internal: one pass that also returns the encoded state it committed, or the stored
  * state when it found no input.
@@ -97,6 +126,8 @@ const step = Effect.fn("Projection.pass")(function* <
   allowEmptyDue = true,
 ): Effect.fn.Return<Step<Inputs>, E | ProjectionFault, R | Q | OR | InputServices<Inputs>> {
   context?.unit(undefined);
+  yield* Effect.annotateCurrentSpan(ProjectionIdAttribute, projection.id);
+
   const before = yield* restore(projection, loader(projection.writePath));
 
   if (before.record.ended) {
@@ -211,6 +242,7 @@ const step = Effect.fn("Projection.pass")(function* <
   const unit = unitOf(projection.id, projection.generation, projection.params, ranges, due);
 
   context?.unit(unit);
+  yield* Effect.annotateCurrentSpan(unitAttributes(projection));
 
   const { pending: _pending, wakeAt: _wakeAt, ...record } = before.record;
   const closed = { ...record.closed };
@@ -355,7 +387,7 @@ const passBinding = <Inputs extends InputMap, E, R, Q, Result, OR = never>(
   projection: Executable<Inputs, E, R, Q, Result, unknown, OR>,
 ): Effect.Effect<PassResult<Inputs>, E | ProjectionFault, R | Q | OR | InputServices<Inputs>> =>
   Effect.map(
-    step(projection),
+    traced(projection, step(projection)),
     ({ encoded: _encoded, wakeAt: _wakeAt, dueOnly: _dueOnly, ...result }) => result,
   );
 
@@ -383,7 +415,7 @@ export const catchUp = Effect.fnUntraced(function* <
   let allowEmptyDue = true;
 
   do {
-    const result = yield* step(projection, context, allowEmptyDue);
+    const result = yield* traced(projection, step(projection, context, allowEmptyDue));
 
     if (result.dueOnly) allowEmptyDue = false;
     units += result.units;
