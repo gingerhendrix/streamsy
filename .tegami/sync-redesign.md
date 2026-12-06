@@ -195,6 +195,35 @@ class SaveNote extends Live.Mutation<SaveNote>()("Notes/Save", {
 }) {}
 ```
 
+### Several confirmations
+
+**Breaking change:** a mutation that answers several confirmations now waits for every one of them. No type changes. 0.18.0 confirmed early: with several `Sync.Txid` values the first change that carried any one of them confirmed the write, and a token whose stream had no frontier row on the replica was skipped. Now a mutation is confirmable when each confirmation is reached on one or more of the replicas it read or wrote, and a written replica's rows stay optimistic until then and until that replica reached one or more of the confirmations. A confirmation that no replica of the mutation can reach now ends in `MutationUnconfirmed` after `confirmTimeout`. A server must answer only tokens for streams that the client can observe.
+
+| 0.18.0                                                                                       | Now                                                                                                                   |
+| -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Answer `[Txid a, Txid b]`: the change with `a` confirms, and the optimistic row for `b` goes | The mutation stays pending with both rows shown until the change with `b` arrives                                     |
+| Two tokens over two replicas: each replica drops its rows when its own token is reached      | Each replica keeps its rows until both tokens are reached. The overlay row masks an identical confirmed row meanwhile |
+| A token for a stream that no replica of the mutation knows is skipped                        | The mutation waits for it and ends in `MutationUnconfirmed` after `confirmTimeout`                                    |
+| A segment that was only read drops at the answer                                             | It drops when the mutation is confirmable                                                                             |
+| One token or one `Txid`                                                                      | Unchanged                                                                                                             |
+
+```ts
+const move = Sync.mutation({
+  name: "move-card",
+  args: { card: Schema.String, from: Schema.String, to: Schema.String },
+  error: Schema.Never,
+  optimistic: (tx, { card, from, to }) => {
+    tx.at(Board, { board: from }).card.delete(card);
+    tx.at(Board, { board: to }).card.upsert({ id: card, board: to });
+  },
+  // 0.18.0 confirmed when the first of these changes arrived. Now it waits for both.
+  send: (args, { txid }) =>
+    post(args, txid).pipe(
+      Effect.as([Sync.Txid.make({ txid: `${txid}:from` }), Sync.Txid.make({ txid: `${txid}:to` })]),
+    ),
+});
+```
+
 ### Scoped `entry`, `settled` and status
 
 **Breaking change:** `engine.entry` now acquires the entry in the caller's scope, and its type requires `Scope.Scope`. The scope's finalizer releases the entry, once. `EntryHandle.release` is removed. `engine.watch` is `entry` and its `results` as one stream, and holds the entry for the stream's scope, as before.
