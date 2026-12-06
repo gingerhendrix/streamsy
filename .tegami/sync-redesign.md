@@ -62,15 +62,16 @@ const run: Effect.Effect<void, Sync.MutateError> = engine.mutate(save, args);
 
 - `SyncClosed`: the engine's scope closed.
 - `SyncStreamFault { stream, reason }`: a follower ended with a typed error. `reason` is the core error that ended it: `StreamNotFound`, `StreamGone`, `InvalidReadRequest`, `NotSupported`, `DecodeFault`, `StorageFault` or `TransportFault`. `isRetryable` is `isRetryableFault(reason)`.
-- `MutationOutcomeUnknown { mutation, txid, attempts, cause }`: `send` failed with an error that is not a refusal, and the retries ran out. `cause` is the last error. The server may have applied the write.
+- `MutationOutcomeUnknown { mutation, txid, attempts, cause }`: `send` failed with an error that is not a refusal, and `retry.while` rejected it or the retries ran out. `cause` is the last error. The server may have applied the write.
+- `MutationUnconfirmed { mutation, txid, streams }`: the server accepted the write, and its confirmation did not reach `streams` within `confirmTimeout`, or a stream in `streams` closed first. See "Confirmation lifecycle and `send` retry" below.
 
-`InvalidStreamParams` from `@streamsy/core` and `ViewDataFault` from `@streamsy/views` pass through. `MutationUnconfirmed`, for a confirmation that does not arrive in time or whose stream closes, joins `mutate`'s errors in this same release, so an exhaustive `catchTags` on `mutate` breaks once.
+`InvalidStreamParams` from `@streamsy/core` and `ViewDataFault` from `@streamsy/views` pass through.
 
 **Breaking change:** the engine's error types name the classes:
 
 - `engine.entry` fails with `Sync.EntryError`, `SyncClosed | InvalidStreamParams`. It used to succeed after the engine closed, with a handle whose `key` was `""`, and to die on an argument that cannot form a stream id, such as `"a/b"`.
 - `EntryHandle.results` fails with `Sync.ResultError`, `SyncClosed | SyncStreamFault | ViewDataFault`. `engine.watch` fails with both unions.
-- `engine.mutate` fails with `E | Sync.MutateError`, where `Sync.MutateError` is `SyncClosed | InvalidStreamParams | SyncStreamFault | MutationOutcomeUnknown`.
+- `engine.mutate` fails with `E | Sync.MutateError`, where `Sync.MutateError` is `SyncClosed | InvalidStreamParams | SyncStreamFault | MutationOutcomeUnknown | MutationUnconfirmed`.
 - `Live.Query` and `Live.Mutation` use the class unions as their Effect UI error schemas, and compare each error by reference.
 
 **Breaking change:** a State missing from `Sync.layer`, and a confirmation token that a written replica can never confirm, are defects. Only a code change fixes them.
@@ -79,7 +80,7 @@ const run: Effect.Effect<void, Sync.MutateError> = engine.mutate(save, args);
 
 **Breaking change:** when the engine closes, the open `results` streams of held entries fail with `SyncClosed`. They used to end without an error, which Effect UI treats as a defect for a query with no first result. An entry that its last holder released still ends without an error. A waiting `mutate` fails with `SyncClosed`, and later calls fail with it.
 
-**Breaking change:** `Status.lastFailure` is a `Sync.FailureRecord { seq, at, error, query }`. `seq` is the `seq` of the commit that recorded it, so a larger `seq` is a newer failure, and `at` is in epoch milliseconds. `error` is a `SyncStreamFault`, a `MutationOutcomeUnknown` or a `ViewDataFault`, and `query` names the query of a `ViewDataFault`. A query's `ViewDataFault` is now recorded. A defect and a refusal are not. `Live.Status` decodes the record. The `Instrumentation.onOptimisticFailure` event has `cause`, the thrown value, in place of `failure`, and fires once for each mutation.
+**Breaking change:** `Status.lastFailure` is a `Sync.FailureRecord { seq, at, error, query }`. `seq` is the `seq` of the commit that recorded it, so a larger `seq` is a newer failure, and `at` is in epoch milliseconds. `error` is a `SyncStreamFault`, a `MutationOutcomeUnknown`, a `MutationUnconfirmed` or a `ViewDataFault`, and `query` names the query of a `ViewDataFault`. A query's `ViewDataFault` is now recorded. A defect and a refusal are not. `Live.Status` decodes the record. The `Instrumentation.onOptimisticFailure` event has `cause`, the thrown value, in place of `failure`, and fires once for each mutation.
 
 Each 0.18.0 `Sync.Failure` maps to a class or a defect by its `reason` text:
 
@@ -95,14 +96,14 @@ Each 0.18.0 `Sync.Failure` maps to a class or a defect by its `reason` text:
 | `Send failed for mutation <name>`, `send` interrupted                      | `SyncClosed`. Only the engine's close interrupts the `send` fiber                                                                                                                 |
 | `Query <key> failed in its local circuit`                                  | `ViewDataFault`, passed through. A `ViewClosed` is `SyncClosed` while the engine closes and a defect otherwise. A defect stays a defect                                           |
 
-| 0.18.0                                                                 | Now                                                                                             |
-| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `Sync.Failure`, `Schema.is(Sync.Failure)`, `failure.reason`            | `SyncClosed`, `SyncStreamFault`, `MutationOutcomeUnknown`, matched by tag. Show `error.message` |
-| `Schema.is(StreamNotFound)(failure.cause)`                             | `Schema.is(SyncStreamFault)(error) && Schema.is(StreamNotFound)(error.reason)`                  |
-| `status.lastFailure: Sync.Failure \| undefined`, compared by reference | `status.lastFailure: Sync.FailureRecord \| undefined`, compared by `seq`                        |
-| `entry` after close: a handle with `key: ""`                           | `entry` fails with `SyncClosed`                                                                 |
-| Open `results` at engine close: the stream ends                        | The stream fails with `SyncClosed`                                                              |
-| A throwing first `optimistic` run: no rows, `send` still runs          | No rows, nothing sent, `mutate` fails                                                           |
+| 0.18.0                                                                 | Now                                                                                                                    |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `Sync.Failure`, `Schema.is(Sync.Failure)`, `failure.reason`            | `SyncClosed`, `SyncStreamFault`, `MutationOutcomeUnknown`, `MutationUnconfirmed`, matched by tag. Show `error.message` |
+| `Schema.is(StreamNotFound)(failure.cause)`                             | `Schema.is(SyncStreamFault)(error) && Schema.is(StreamNotFound)(error.reason)`                                         |
+| `status.lastFailure: Sync.Failure \| undefined`, compared by reference | `status.lastFailure: Sync.FailureRecord \| undefined`, compared by `seq`                                               |
+| `entry` after close: a handle with `key: ""`                           | `entry` fails with `SyncClosed`                                                                                        |
+| Open `results` at engine close: the stream ends                        | The stream fails with `SyncClosed`                                                                                     |
+| A throwing first `optimistic` run: no rows, `send` still runs          | No rows, nothing sent, `mutate` fails                                                                                  |
 
 ```ts
 // 0.18.0
@@ -126,9 +127,72 @@ const readError = (failure: Sync.EntryError | Sync.ResultError) =>
 const saved = engine.mutate(save, args).pipe(
   Effect.catchTags({
     MutationOutcomeUnknown: () => Effect.succeed("Could not save. Check and try again."),
+    MutationUnconfirmed: () => Effect.succeed("Saved. It is not visible here yet."),
     SyncStreamFault: (fault) => Effect.succeed(fault.isRetryable ? "Try again." : "Reload."),
   }),
 );
+```
+
+### Confirmation lifecycle and `send` retry
+
+**Breaking change:** every pending mutation now ends. A mutation in state `sent` waits at most `confirmTimeout` for its confirmation, 30 seconds by default, counted while the streams it wrote are online. Then its optimistic rows revert, `status.lastFailure` records the error, and `mutate` fails with `MutationUnconfirmed`. A stream that closes ends the mutations that wait on it the same way, and a mutation that writes to a closed stream fails after one confirmation pass. Set `confirmTimeout: Duration.infinity` on `Sync.layer` or on a mutation to wait with no limit, as 0.18.0 did.
+
+**Breaking change:** the engine retries only the `send` errors that the mutation's `retry.while` accepts. The default is `isRetryableFault` from `@streamsy/core`. An `HttpClientError` has no `isRetryable`, so a `send` built on `HttpClient` is no longer retried unless it passes `retry: { while: HttpClient.isTransientError }`. Any other error that is not a refusal ends the mutation at once with `MutationOutcomeUnknown` and `attempts: 1`. A refusal is never retried.
+
+**Breaking change:** `Options.retry.send` is a `Sync.SendRetry`, `{ while?, schedule? }`. A bare `Schedule` no longer compiles.
+
+| 0.18.0                                                              | Now                                                                                                                       |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| A mutation in state `sent` waits for its confirmation with no limit | `confirmTimeout`, default 30 seconds of online time, then `MutationUnconfirmed`. `Duration.infinity` waits                |
+| A mutation on a stream that closes waits forever                    | `MutationUnconfirmed`. `StreamStatus.closed` is true, and the entries keep their final rows                               |
+| Every `send` error that is not a refusal is retried 5 times         | Only the errors that `retry.while` accepts. Default `isRetryableFault`. Others fail at once with `MutationOutcomeUnknown` |
+| `Options.retry.send: Schedule.Schedule<unknown>`                    | `Options.retry.send: Sync.SendRetry`, `{ while?, schedule? }`. Also `retry` on each mutation                              |
+| `send(args, { txid })`                                              | `send(args, { txid, attempt })`, a `Sync.SendContext`. `attempt` is `1` for the first                                     |
+| `send` resources live until the `Live.Mutation` layer closes        | Each attempt runs in its own scope. `send` may require `Scope.Scope`                                                      |
+| `StreamStatus { id, offset, caughtUp }`                             | Adds `closed`                                                                                                             |
+| `PendingStatus { txid, mutation, state, age }`                      | Adds `sentAt`, the epoch milliseconds of the answer                                                                       |
+| `Live.Mutation({ args, error, optimistic })`                        | Also takes `retry` and `confirmTimeout`                                                                                   |
+
+```ts
+// 0.18.0
+const engine = Sync.layer({
+  streams,
+  retry: { send: Schedule.exponential("200 millis") },
+});
+
+const save = Sync.mutation({
+  name: "save-note",
+  args: { id: Schema.String, text: Schema.String },
+  error: Schema.Never,
+  optimistic: (tx, { id, text }) => tx.at(Notes).note.upsert({ id, text }),
+  // A 400 or a body that fails to decode was posted again 5 times.
+  send: (args, { txid }) => post(args, txid),
+});
+
+// Now
+const engine = Sync.layer({
+  streams,
+  retry: { send: { schedule: Schedule.exponential("200 millis") } },
+  confirmTimeout: "1 minute",
+});
+
+const save = Sync.mutation({
+  name: "save-note",
+  args: { id: Schema.String, text: Schema.String },
+  error: Schema.Never,
+  // Retry a transport error, a timeout, and 408, 429, 500, 502, 503 and 504, with the same txid.
+  retry: { while: HttpClient.isTransientError },
+  optimistic: (tx, { id, text }) => tx.at(Notes).note.upsert({ id, text }),
+  send: (args, { txid, attempt }) => post(args, txid, attempt),
+});
+
+class SaveNote extends Live.Mutation<SaveNote>()("Notes/Save", {
+  args: { id: Schema.String, text: Schema.String },
+  error: Schema.Never,
+  retry: { while: HttpClient.isTransientError },
+  confirmTimeout: Duration.infinity,
+  optimistic: (tx, { id, text }) => tx.at(Notes).note.upsert({ id, text }),
+}) {}
 ```
 
 See [`@streamsy/sync` reference](https://streamsy.dev/docs/reference/sync) and [Errors](https://streamsy.dev/docs/sync/engine#errors).
