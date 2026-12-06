@@ -38,6 +38,10 @@ export type LinkRoutes<I> = Layer.Layer<
 export interface ObjectLink<Keys extends ReadonlyArray<Streamsy.Any>> {
   readonly group: Streamsy.Group<Keys>;
   readonly prefix: `/__${string}`;
+  /** What callers may do on the owner mount, as passed to `ObjectLink.make`. */
+  readonly access: LinkAccess;
+  /** Names the owner object of each stream id, as passed to `ObjectLink.make`. */
+  readonly placement: Placement;
   /** The owner side. Add it to the owner object's `app`. */
   readonly routes: LinkRoutes<Streamsy.Services<Streamsy.Group<Keys>>>;
   /**
@@ -62,6 +66,8 @@ const make = <const Keys extends ReadonlyArray<Streamsy.Any>>(
   return {
     group: options.group,
     prefix: options.prefix,
+    access: options.access,
+    placement: options.placement,
     routes: Http.routes(options.group, {
       prefix: options.prefix,
       access: options.access,
