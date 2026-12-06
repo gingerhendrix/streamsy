@@ -61,7 +61,22 @@ test.each([
 ])("a success with a malformed token response %j reports an unknown outcome", (body) =>
   Effect.gen(function* () {
     const notices = yield* Effect.promise(() => send(201, body));
-    // MutationOutcomeUnknown's message: the default send retry runs 5 more attempts.
+    // A body that fails to decode is not a transient HTTP error, so it is not sent again.
+    expect(notices).toEqual([
+      {
+        id: 0,
+        message: expect.stringMatching(
+          /^The outcome of mutation issues\/CreateIssue \(txid [^)]+\) is unknown after 1 attempt$/,
+        ),
+      },
+    ]);
+  }).pipe(Effect.runPromise),
+);
+
+test("a transient server error is sent again until the default schedule runs out", () =>
+  Effect.gen(function* () {
+    const notices = yield* Effect.promise(() => send(503, "unavailable"));
+    // `retry.while` is `HttpClient.isTransientError`, and the default schedule runs 5 more attempts.
     expect(notices).toEqual([
       {
         id: 0,
@@ -70,8 +85,7 @@ test.each([
         ),
       },
     ]);
-  }).pipe(Effect.runPromise),
-);
+  }).pipe(Effect.runPromise));
 
 test("a refusal with an undecodable body keeps its HTTP status", () =>
   Effect.gen(function* () {
