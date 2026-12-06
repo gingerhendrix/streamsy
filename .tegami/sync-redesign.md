@@ -195,4 +195,55 @@ class SaveNote extends Live.Mutation<SaveNote>()("Notes/Save", {
 }) {}
 ```
 
+### Scoped `entry`, `settled` and status
+
+**Breaking change:** `engine.entry` now acquires the entry in the caller's scope, and its type requires `Scope.Scope`. The scope's finalizer releases the entry, once. `EntryHandle.release` is removed. `engine.watch` is `entry` and its `results` as one stream, and holds the entry for the stream's scope, as before.
+
+**Breaking change:** `engine.settled` is removed from `Sync.Engine`. Tests import `Sync` from `@streamsy/sync/testing` and run `yield* Sync.settled`. It needs the new `Sync.MemoryHost` service, which only `Sync.layerMemory` and `Live.layerMemory` provide, so it does not compile against `Sync.layer`. A test on `Sync.layer` that waited for "no transition running" takes an element of `engine.statusChanges`.
+
+**Breaking change:** `PendingStatus.age` is removed. `PendingStatus.startedAt` is the epoch milliseconds when `mutate` started, so a status no longer changes with the clock, and two reads of `engine.status` between commits are equal. Compute the age from `startedAt`.
+
+**Breaking change:** `StreamStatus` gains `online` and `failure`. A test fake that builds a `StreamStatus` needs them. `Status.online` is true when every stream is online.
+
+`engine.statusChanges` is new. It emits the current status, then each status that differs from the last, and subscribes under the transition lock, so it misses no change. `Live.Status` uses it, and `Live.Query` uses `engine.watch`.
+
+| 0.18.0                                                       | Now                                                                                                           |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| `engine.entry(query, args): Effect<EntryHandle, EntryError>` | `Effect<EntryHandle, EntryError, Scope.Scope>`. Closing the scope releases the entry                          |
+| `EntryHandle { key, results, current, release }`             | `EntryHandle { key, results, current }`                                                                       |
+| `yield* engine.settled`                                      | `yield* Sync.settled`, with `Sync` from `@streamsy/sync/testing`, on `Sync.layerMemory` or `Live.layerMemory` |
+| `Sync.layerMemory` provides `Engine` and the State services  | Also `Sync.MemoryHost`. `Live.layerMemory` too                                                                |
+| `PendingStatus.age`, milliseconds since the start            | `PendingStatus.startedAt`, epoch milliseconds. Age is `now - startedAt`                                       |
+| `StreamStatus { id, offset, caughtUp, closed }`              | Adds `online` and `failure: SyncStreamFault \| undefined`                                                     |
+| `engine.status`, then `engine.commits`, to follow the status | `engine.statusChanges`                                                                                        |
+
+```ts
+// 0.18.0
+const handle = yield * engine.entry(listNotes, { notebook });
+const rows = yield * Stream.runHead(handle.results);
+yield * handle.release;
+
+// in a test
+yield * engine.settled;
+
+// Now: the scope holds the entry.
+const rows =
+  yield *
+  Effect.scoped(
+    Effect.flatMap(engine.entry(listNotes, { notebook }), (handle) =>
+      Stream.runHead(handle.results),
+    ),
+  );
+
+// Outside Effect, make a scope and close it on unmount.
+const scope = Scope.makeUnsafe();
+const handle = await runtime.runPromise(
+  Scope.provide(engine.entry(listNotes, { notebook }), scope),
+);
+await runtime.runPromise(Scope.close(scope, Exit.void));
+
+// in a test, with Sync from "@streamsy/sync/testing"
+yield * Sync.settled;
+```
+
 See [`@streamsy/sync` reference](https://streamsy.dev/docs/reference/sync) and [Errors](https://streamsy.dev/docs/sync/engine#errors).
