@@ -1,6 +1,6 @@
 export { Query } from "./query.ts";
 
-export { layer, type Options, type Provided, type Registration } from "./layer.ts";
+export { adapter, layer, type Options, type Provided, type Registration } from "./layer.ts";
 
 export { Status } from "./status.ts";
 

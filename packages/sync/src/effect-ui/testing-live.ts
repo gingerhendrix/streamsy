@@ -14,4 +14,4 @@ export const layerMemory = <
   options: Options<Streamsy.Group<Keys>, Q>,
 ): Layer.Layer<
   Engine | MemoryHost | Status | Provided<Q> | Streamsy.Services<Streamsy.Group<Keys>>
-> => adapter(options.queries).pipe(Layer.provideMerge(engineLayer(options)));
+> => adapter(options).pipe(Layer.provideMerge(engineLayer(options)));

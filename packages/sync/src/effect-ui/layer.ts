@@ -19,11 +19,15 @@ export type Provided<Q extends ReadonlyArray<Registration>> = {
   readonly [K in keyof Q]: Q[K] extends Registration<infer S> ? S : never;
 }[number];
 
-export const adapter = <const Q extends ReadonlyArray<Registration>>(
-  queries: Q,
-): Layer.Layer<Status | Provided<Q>, never, Engine> => {
+/**
+ * The Effect UI services over an engine that already exists: `Live.Status` and each registered
+ * query. Use it to share one engine with headless code, or to build the engine yourself.
+ */
+export const adapter = <const Q extends ReadonlyArray<Registration>>(options: {
+  readonly queries: Q;
+}): Layer.Layer<Status | Provided<Q>, never, Engine> => {
   const layers: ReadonlyArray<Layer.Layer<never, never, Engine>> = Array.map(
-    queries,
+    options.queries,
     (query) => query.liveLayer,
   );
 
@@ -39,4 +43,4 @@ export const adapter = <const Q extends ReadonlyArray<Registration>>(
 export const layer = <G extends Streamsy.Group, const Q extends ReadonlyArray<Registration>>(
   options: Options<G, Q>,
 ): Layer.Layer<Engine | Status | Provided<Q>, never, Streamsy.Services<G>> =>
-  adapter(options.queries).pipe(Layer.provideMerge(engineLayer(options)));
+  adapter(options).pipe(Layer.provideMerge(engineLayer(options)));
