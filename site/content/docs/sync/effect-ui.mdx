@@ -45,7 +45,7 @@ export class ListNotes extends Live.Query<ListNotes>()("Notes/List", {
 
 ### Connection and pending status (`Live.Status`)
 
-`Live.layer` automatically provides `Live.Status`, a zero-argument stream query that reports `online`, per-replica offsets, pending writes (`sending`, `sent`, `unknown`), and the latest engine failure after every engine commit. `lastFailure` is a `Sync.FailureRecord`: its `seq` grows with each new failure, so show a toast when `seq` changes, and its `error` is a `SyncStreamFault`, a `MutationOutcomeUnknown`, or a `ViewDataFault` with the query's name in `query`.
+`Live.layer` automatically provides `Live.Status`, a zero-argument stream query that reports `online`, per-replica offsets with `caughtUp` and `closed`, pending writes (`sending`, `sent`, `unknown`, with `sentAt` once the server answered), and the latest engine failure after every engine commit. `lastFailure` is a `Sync.FailureRecord`: its `seq` grows with each new failure, so show a toast when `seq` changes, and its `error` is a `SyncStreamFault`, a `MutationOutcomeUnknown`, a `MutationUnconfirmed`, or a `ViewDataFault` with the query's name in `query`.
 
 ### Query errors
 
@@ -75,6 +75,8 @@ import { Notes } from "./streams.ts";
 export class SaveNote extends Live.Mutation<SaveNote>()("Notes/Save", {
   args: { ...Notes.paramCodecs, id: Schema.String, text: Schema.String },
   error: Schema.Never,
+  // The server treats txid as an idempotency key, so a transient HTTP error is worth a retry.
+  retry: { while: HttpClient.isTransientError },
   optimistic: (tx, { notebook, id, text }) => {
     tx.at(Notes, { notebook }).note.upsert({ id, text });
   },
@@ -90,7 +92,7 @@ export class SaveNote extends Live.Mutation<SaveNote>()("Notes/Save", {
 }
 ```
 
-`Live.Mutation` declares the Effect UI command's arguments, refusal schema, and optimistic overlay. `this.toLayer(...)` pairs that declaration with your `send` handler (either a `(args, { txid }) => Effect` function directly, or an Effect that resolves services once and returns it) to produce the Effect `Layer` you provide to your component tree. Here `send` posts to your server's write API and decodes the [`Frontier.Token`](/docs/reference/core/frontier#frontiertoken-and-frontiertoken) returned by the server after appending to `Notes`.
+`Live.Mutation` declares the Effect UI command's arguments, refusal schema, optimistic overlay, and optionally `retry` and `confirmTimeout`. `this.toLayer(...)` pairs that declaration with your `send` handler (either a `(args, { txid, attempt }) => Effect` function directly, or an Effect that resolves services once and returns it) to produce the Effect `Layer` you provide to your component tree. Here `send` posts to your server's write API and decodes the [`Frontier.Token`](/docs/reference/core/frontier#frontiertoken-and-frontiertoken) returned by the server after appending to `Notes`.
 
 ### Optimistic updates
 
@@ -109,11 +111,15 @@ Your `toLayer` handler receives `{ txid }` (use it as your write API's idempoten
 - **Transaction ID (`Sync.Txid`):** Return `Sync.Txid.make({ txid })` to match incoming `headers.txid` on direct State streams or [`@streamsy/postgres-cdc`](/docs/postgres-cdc/frontiers-and-writes#confirm-a-write) outputs (does not match through a `View.circuit`).
 - **Immediate (`void`):** Releases optimistic rows at once—use only when the write is already reflected on the replica.
 
+The confirmation must arrive within `confirmTimeout` of the answer, 30 seconds by default, counted while the written streams are online. Set it on `Live.layer` or on one `Live.Mutation`; `Duration.infinity` waits with no limit. When the time passes, or the stream closes before the confirmation arrives, the optimistic rows revert and the Command fails with `MutationUnconfirmed`: the server accepted the write, so say "Saved. It is not visible here yet." See [Time limit](/docs/sync/engine#time-limit) and [Closed streams](/docs/sync/engine#closed-streams).
+
 ### Refusals and retries
 
-- **Refusals:** Any typed error matching the mutation's `error` schema rolls back optimistic rows immediately and fails the Command without setting `status.lastFailure`. Use `Schema.Never` if the server never refuses.
-- **Transient failures:** Other typed failures retry with the same `txid` while keeping optimistic rows visible, and continue running even if the calling Command unmounts.
-- **Error channel:** `Live.Mutation` automatically widens the Command error schema to the refusal schema plus the classes of `Sync.MutateError`, so `Command.match` `onFailure` receives a refusal, `MutationOutcomeUnknown`, `SyncStreamFault`, `InvalidStreamParams`, or `SyncClosed`. Any other error from `send` is retried and then becomes `MutationOutcomeUnknown`, whose `cause` is the last error: the server may have applied the write, so say "Could not save. Check and try again." Each class has a `message`.
+- **Refusals:** Any typed error matching the mutation's `error` schema rolls back optimistic rows immediately and fails the Command without setting `status.lastFailure`. A refusal is never retried. Use `Schema.Never` if the server never refuses.
+- **Transient failures:** `retry.while` says which other errors are worth a retry. The engine retries them with the same `txid` and the next `attempt` number on `retry.schedule`, keeps the optimistic rows visible, and keeps going even if the calling Command unmounts. The default `while` is `isRetryableFault` from `@streamsy/core`, which an `HttpClientError` does not satisfy, so a mutation that posts with `HttpClient` passes `retry: { while: HttpClient.isTransientError }` as above. Retry only when your server treats `txid` as an idempotency key.
+- **Other failures:** An error that `retry.while` rejects, or the last error once the schedule runs out, becomes `MutationOutcomeUnknown`, whose `cause` is that error and `attempts` the number of attempts: the server may have applied the write, so say "Could not save. Check and try again."
+- **Scope:** Each attempt runs in its own scope, so the `send` handler may require `Scope.Scope`. A resource it acquires is released when the attempt ends.
+- **Error channel:** `Live.Mutation` automatically widens the Command error schema to the refusal schema plus the classes of `Sync.MutateError`, so `Command.match` `onFailure` receives a refusal, `MutationOutcomeUnknown`, `MutationUnconfirmed`, `SyncStreamFault`, `InvalidStreamParams`, or `SyncClosed`. Each class has a `message`.
 
 ## Mount in a component
 
@@ -180,12 +186,12 @@ export const NotesApp = (baseUrl: string) =>
   );
 ```
 
-`Live.layer({ streams, queries, retry?, linger? })` requires your group's State services and provides `Sync.Engine`, `Live.Status`, and every query listed in `queries`.
+`Live.layer({ streams, queries, retry?, linger?, confirmTimeout? })` requires your group's State services and provides `Sync.Engine`, `Live.Status`, and every query listed in `queries`.
 
 ## Retries, retention, and limits
 
 - **Cache retention:** Effect UI closes a query stream once `idleTimeToLive` elapses after its last watcher leaves (5 minutes by default), releasing the underlying engine entry. Set `linger` on `Live.layer` to keep entries warm beyond that for fast remounts. `linger` is the only engine wait: an unused replica stops in the transition that closes its last entry, so a replica lives for `idleTimeToLive + linger` after its last watcher leaves.
-- **Retry schedules:** Customize `retry.send` (default: 5 exponential retries from `100 ms`) and `retry.follow` (default: unbounded jittered backoff from `200 ms` to `30 s`) on `Live.layer` or `Live.layerMemory`.
+- **Retry schedules:** Set `retry.send`, a `{ while, schedule }` record that is the default `retry` of every mutation (`schedule` defaults to 5 exponential retries from `100 ms`), `retry.follow` (default: unbounded jittered backoff from `200 ms` to `30 s`), and `confirmTimeout` (default: 30 seconds) on `Live.layer` or `Live.layerMemory`.
 - **Offline and lost followers:** During follower retries, `Live.Status` reports `online: false` while existing query results remain rendered. A terminal follower error stores its `SyncStreamFault` on the query and closes the stream; the next read (remount, `get`, or `invalidate`) opens a fresh replica. A follower that dies with a defect fails the query with that defect, and the engine logs it.
 - **Limits:** Collection schemas must be JSON-identity (decoded values must equal their JSON representation—avoid transforms like `Date`). Replicas live in memory; SSR and hydration of `Live` queries are untested.
 

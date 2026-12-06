@@ -77,6 +77,8 @@ export const saveNote = Sync.mutation({
   name: "save-note",
   args: { ...Notes.paramCodecs, id: Schema.String, text: Schema.String },
   error: Schema.Never,
+  // The server treats txid as an idempotency key, so a transient HTTP error is worth a retry.
+  retry: { while: HttpClient.isTransientError },
   optimistic: (tx, { notebook, id, text }) => {
     tx.at(Notes, { notebook }).note.upsert({ id, text });
   },
@@ -99,8 +101,36 @@ export const save = Effect.gen(function* () {
 - **Optimistic overlay:** `optimistic` must be synchronous and pure. It replays whenever new rows arrive. Use `tx.at(State, params)` (or `tx.at(State)` for a singleton State stream) to read (`get`, `getMany`, `list`) or write (`upsert`, `update`, `delete`).
 - **When `optimistic` throws:** `mutate` runs `optimistic` once before it adds the mutation. If that first run throws, the engine adds nothing and sends nothing. A `tx.at` params value that cannot form a stream id fails `mutate` with `InvalidStreamParams`. Any other throw, including a `tx.at` on a State missing from `Sync.layer`, is a defect on the `mutate` caller. A later replay that throws cannot stop the write, because the request has left: the run contributes no writes, and the engine logs the thrown value once for the mutation with `Effect.logError`. Neither case sets `status.lastFailure`.
 - **Keys and patches:** Keys are strings. `upsert` reads the key from the row's key field, which must be a non-empty string or a finite number (`NaN` and `Infinity` throw `TypeError`). `update(key, patch)` on a missing row writes nothing. A patch field set to `undefined` removes the field, since `undefined` has no JSON form. A patch that changes the key field to another value throws `TypeError`.
-- **Refusals vs. retries:** A typed error matching `error` (`Schema.Never` for none) reverts optimistic rows immediately and fails `mutate` without updating `status.lastFailure`. Other typed errors retry with the same `txid` while the transaction stays `unknown`; exhausting retries reverts optimistic rows, records `status.lastFailure`, and fails `mutate` with `MutationOutcomeUnknown`, whose `cause` is the last error and `attempts` the number of attempts. A defect in `send` reverts the rows and is a defect on the `mutate` caller.
-- **Error type:** `Sync.mutation` returns a `Sync.Mutation<Args, E, R>` whose `E` is the type of the `error` schema, and `engine.mutate` fails with `E | Sync.MutateError`. `Sync.MutateError` is `SyncClosed | InvalidStreamParams | SyncStreamFault | MutationOutcomeUnknown`. `send` may fail with any error. Its error type does not reach `mutate`, because every error that is not a refusal ends as `MutationOutcomeUnknown`. In the example above, `saveNote` has `E = never`, so `save` fails with `Sync.MutateError` only.
+- **Error type:** `Sync.mutation` returns a `Sync.Mutation<Args, E, R>` whose `E` is the type of the `error` schema, and `engine.mutate` fails with `E | Sync.MutateError`. `Sync.MutateError` is `SyncClosed | InvalidStreamParams | SyncStreamFault | MutationOutcomeUnknown | MutationUnconfirmed`. `send` may fail with any error. Its error type does not reach `mutate`, because every error that is not a refusal ends as `MutationOutcomeUnknown`. In the example above, `saveNote` has `E = never`, so `save` fails with `Sync.MutateError` only.
+
+### States
+
+```text
+              start                answer                 confirmed
+  (mutate) ──────────▶ sending ─────────────▶ sent ───────────────────▶ settled: mutate succeeds
+                        │   ▲                   │
+          retried error │   │ next attempt      ├─ confirmTimeout ─────▶ MutationUnconfirmed
+                        ▼   │                   ├─ stream closed ──────▶ MutationUnconfirmed
+                       unknown                  └─ stream fault ───────▶ SyncStreamFault
+                        │
+                        ├─ refusal ─────────────────────────────────────▶ the refusal
+                        ├─ retry policy gives up ───────────────────────▶ MutationOutcomeUnknown
+                        └─ stream fault ────────────────────────────────▶ SyncStreamFault
+```
+
+`status.pending` shows `state` as `"sending"`, `"unknown"` or `"sent"`. A refusal, or an error that `retry.while` rejects, can also end the mutation from `sending` on the first attempt. Each arrow on the right removes the mutation and its optimistic rows in one engine transition, and `mutate` resumes after that commit is published.
+
+### Retries
+
+The engine sends a mutation with `send(args, { txid, attempt })`. `txid` is the same on every attempt, and `attempt` is `1` for the first.
+
+- **Refusals:** A typed error that `error` accepts (`Schema.Never` for none) reverts the optimistic rows at once and fails `mutate` with that error, without setting `status.lastFailure`. A refusal is never retried.
+- **`retry.while`:** Says which other errors are transient. The engine retries those with the same `txid` on `retry.schedule`, while the mutation is `unknown` and its rows stay visible. When the schedule runs out, the rows revert, `status.lastFailure` records it, and `mutate` fails with `MutationOutcomeUnknown`, whose `cause` is the last error and `attempts` the number of attempts. An error that `retry.while` rejects ends the same way at once, with `attempts: 1`.
+- **Default:** `retry.while` defaults to `isRetryableFault` from `@streamsy/core`, which is true only for an error whose `isRetryable` is `true`. An `HttpClientError` has no `isRetryable`, so a `send` built on `HttpClient` is not retried unless it passes `retry: { while: HttpClient.isTransientError }`, as above. That predicate accepts a transport error, a timeout, and status 408, 429, 500, 502, 503 and 504. A retry is safe only if the server treats `txid` as an idempotency key, which is why the engine does not retry by default.
+- **Schedule:** `retry.schedule` defaults to 5 exponential retries from `100 ms`. Attempts keep counting while the engine is offline, so a mutation that must outlast an outage passes a longer schedule. `Sync.layer({ retry: { send } })` sets the default `retry` for every mutation, and a mutation's `retry` replaces each field it sets.
+- **Scope:** Each attempt runs in its own scope. `send` may require `Scope.Scope`, and a resource that it acquires with `Effect.acquireRelease` is released when that attempt ends.
+- **Time limits:** The engine sets no time limit on `send`. Apply `Effect.timeout` inside `send` when a request needs one, and decide with `retry.while` whether a timeout is worth a retry.
+- **Defects:** A defect in `send` reverts the rows and is a defect on the `mutate` caller.
 
 ## Confirm a write
 
@@ -111,13 +141,29 @@ export const save = Effect.gen(function* () {
 - **Transaction IDs (`Sync.Txid`):** `Sync.Txid.make({ txid })` confirms when a State change carrying matching `headers.txid` arrives (before or after the reply). Does not confirm through a `View.circuit`, whose rows carry `txid: unit.idempotencyKey`.
 - **Immediate (`void`):** Releases every segment immediately; return `void` only when the write is already visible.
 
+### Time limit
+
+A confirmation must arrive within `confirmTimeout` of the answer. The default is 30 seconds. Set it on `Sync.layer` for every mutation, or on one mutation with `Sync.mutation({ confirmTimeout })`. `Duration.infinity` waits with no limit.
+
+When the time passes and the mutation still holds a segment, the engine removes the mutation and reverts its optimistic rows in one transition, records the error in `status.lastFailure`, and fails `mutate` with `MutationUnconfirmed`. Its `streams` are the replicas that still held a segment. The server accepted the write, so a UI can say "Saved. It is not visible here yet." If the change arrives later, it arrives as a confirmed row.
+
+The time does not pass while a replica that holds a segment is offline, because no confirmation can arrive then. When the limit arrives with such a replica offline, a new limit of `confirmTimeout` starts when the replica is back online. `PendingStatus.sentAt` is the time of the answer, so a UI can show "saved, waiting" after any delay it chooses.
+
+A read model fed by a slow pipeline, such as change data capture behind a lagging database replica, needs a longer `confirmTimeout`.
+
+### Closed streams
+
+When a stream closes, the transition that applies its last batch marks the replica closed and caught up, and `StreamStatus.closed` becomes true. Entries on it keep their results, which are final. The engine runs the confirmation pass once more with that batch, and each mutation that still holds a segment on the replica fails with `MutationUnconfirmed`, because no later batch can confirm it.
+
+A mutation that writes to a closed stream settles by the same rule: after its answer the engine runs one confirmation pass, and fails it with `MutationUnconfirmed` if a segment is still held. A mutation that is still sending when the stream closes waits for its answer first, so a refusal or an unknown outcome keeps its own error.
+
 ## Engine lifecycle and status
 
-Configure `Sync.layer({ streams, retry?, linger? })` with `retry.send` (default: 5 exponential retries from `100 ms`), `retry.follow` (default: unbounded jittered backoff from `200 ms` to `30 s`), and `linger` (default: `0`).
+Configure `Sync.layer({ streams, retry?, linger?, confirmTimeout? })` with `retry.send` (the default [`retry`](#retries) of each mutation), `retry.follow` (default: unbounded jittered backoff from `200 ms` to `30 s`), `linger` (default: `0`), and `confirmTimeout` (default: 30 seconds, see [Time limit](#time-limit)).
 
 - **`linger`** — an entry with no holder stays open for `linger`, then closes. A replica that no entry and no pending mutation uses stops its follower in that same transition, so `linger` is the only wait. A failed entry closes as soon as its last holder releases it.
-- **`status`** returns `Sync.Status`: `online`, `streams` (per-replica offsets and catch-up flags), `pending` (`txid`, `mutation`, `state` as `"sending" | "sent" | "unknown"`, `age`), and `lastFailure`. Transient read errors set `online: false` while retaining results and pending writes.
-- **`lastFailure`** is a `Sync.FailureRecord` with `seq`, `at`, `error` and `query`, and is never cleared. `seq` is the `seq` of the commit that recorded it, so show a toast when `seq` changes. `SyncStreamFault`, `MutationOutcomeUnknown` and `ViewDataFault` set it, the last with the query's name in `query`. A refusal and a defect do not.
+- **`status`** returns `Sync.Status`: `online`, `streams` (per-replica `offset`, `caughtUp` and `closed`), `pending` (`txid`, `mutation`, `state` as `"sending" | "sent" | "unknown"`, `age`, and `sentAt`, the time of the answer), and `lastFailure`. Transient read errors set `online: false` while retaining results and pending writes.
+- **`lastFailure`** is a `Sync.FailureRecord` with `seq`, `at`, `error` and `query`, and is never cleared. `seq` is the `seq` of the commit that recorded it, so show a toast when `seq` changes. `SyncStreamFault`, `MutationOutcomeUnknown`, `MutationUnconfirmed` and `ViewDataFault` set it, the last with the query's name in `query`. A refusal and a defect do not.
 - **`commits` and `settled`** — `commits` emits a `Sync.Commit` (`seq`, `changed` entry keys, `pending` txids, `offsets`) whenever results, pending transactions/states, connectivity, offsets, or `lastFailure` change. `settled` waits for running or queued transitions.
 - **Terminal follower failures** fail affected entries and pending mutations holding segments on that replica with a `SyncStreamFault`, whose `reason` is the core error that ended the follower; failed handles retain their error until released, while the next `entry` or `watch` opens a fresh replica. A follower that dies with a defect kills those results and mutations with the defect. The engine logs it with `Effect.logError` and keeps running.
 - **Circuit failures** fail only their own entry, with the `ViewDataFault` or the defect. A failed entry is never handed out again: the next `entry` or `watch` for the same query and arguments opens a new entry with a new key.
@@ -130,6 +176,7 @@ Each failure has a class, or is a defect. The classes are exported beside `Sync`
 | ------------------------ | ---------------------------- | -------------------------------------------- | ---------------------------------------- |
 | A refusal                | `mutate`                     | Not applied                                  | The server's reason                      |
 | `MutationOutcomeUnknown` | `mutate`                     | Unknown                                      | "Could not save. Check and try again."   |
+| `MutationUnconfirmed`    | `mutate`                     | Accepted by the server                       | "Saved. It is not visible here yet."     |
 | `SyncStreamFault`        | `mutate`, `results`          | Unknown before the answer, accepted after it | Not found, reload, or retry, by `reason` |
 | `ViewDataFault`          | `results`                    |                                              | The query cannot show this data          |
 | `InvalidStreamParams`    | `entry`, `mutate`            | Not sent                                     | A bad URL or input                       |
