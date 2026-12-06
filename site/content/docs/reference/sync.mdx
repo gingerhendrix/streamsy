@@ -147,15 +147,41 @@ same<typeof layer, typeof Sync.layer>(true);
 
 `retry.send` is the `Sync.SendRetry` of each mutation that sets no `retry`. Its `while` defaults to `isRetryableFault` from `@streamsy/core`, and its `schedule` to 5 exponential retries starting at `100 ms`. A mutation's `retry` replaces each field it sets. `retry.follow` defaults to unbounded jittered exponential backoff from `200 ms` capped at `30 s`. `linger` defaults to `0`. `confirmTimeout` defaults to 30 seconds and is the `confirmTimeout` of each mutation that sets none.
 
-### `Sync.query`, `Sync.Result`, and `Sync.EntryHandle`
+### `Sync.query`, `Sync.Query`, `Sync.Result`, and `Sync.EntryHandle`
 
 ```ts
 // ---cut-start---
 import type { InputOffset } from "@streamsy/core";
-import type { Sync } from "@streamsy/sync";
-import type { Effect, Option, Stream } from "effect";
-import { same } from "./reference-check.ts";
+import { Sync } from "@streamsy/sync";
+import type { LocalParameterExpressions, View } from "@streamsy/views";
+import type { Effect, Option, Schema, Stream } from "effect";
+import { same, type Flat } from "./reference-check.ts";
 // ---cut-end---
+declare function query<const C extends Sync.ArgCodecs, const V extends Sync.ReaderView>(
+  definition: { readonly name: string; readonly args: C } & {
+    readonly view: Sync.ViewSpec<C, V>;
+  },
+): Sync.Query<Sync.Args<C>, Sync.Rows<{ readonly rows: V }>["rows"]>;
+declare function query<const C extends Sync.ArgCodecs, const V extends Sync.Views>(
+  definition: { readonly name: string; readonly args: C } & {
+    readonly views: Sync.ViewSpec<C, V>;
+  },
+): Sync.Query<Sync.Args<C>, Sync.Rows<V>>;
+
+interface Query<A, B> {
+  readonly name: string;
+  readonly args: Sync.ArgCodecs;
+  // and one member under a symbol that the package does not export
+}
+
+type ArgCodecs = Readonly<Record<string, Schema.Top>>;
+type Args<C extends Sync.ArgCodecs> = { readonly [K in keyof C]: C[K]["Type"] };
+type ReaderView = View.Any & { readonly routing?: never };
+type Views = Readonly<Record<string, Sync.ReaderView>>;
+type Rows<V extends Sync.Views> = { readonly [K in keyof V]: ReadonlyArray<View.Row<V[K]>> };
+type ViewSpec<C extends Sync.ArgCodecs, V> =
+  V | ((params: LocalParameterExpressions<NoInfer<C>>) => V);
+
 interface Result<A> {
   readonly rows: A;
   readonly pending: boolean;
@@ -168,11 +194,26 @@ interface EntryHandle<A> {
   readonly current: Effect.Effect<Option.Option<Sync.Result<A>>>;
 }
 // ---cut-after---
+type Codecs = { readonly id: typeof Schema.String };
+type Q = Sync.Query<{ readonly id: string }, number>;
+same<typeof query, typeof Sync.query>(true);
+same<Query<{ readonly id: string }, number>, Flat<Pick<Q, "name" | "args">>>(true);
+same<Extract<keyof Q, string>, "name" | "args">(true);
+same<ArgCodecs, Sync.ArgCodecs>(true);
+same<Args<Codecs>, Sync.Args<Codecs>>(true);
+same<ReaderView, Sync.ReaderView>(true);
+same<Views, Sync.Views>(true);
+same<Rows<Sync.Views>, Sync.Rows<Sync.Views>>(true);
+same<ViewSpec<Codecs, Sync.Views>, Sync.ViewSpec<Codecs, Sync.Views>>(true);
 same<Result<string>, Sync.Result<string>>(true);
 same<EntryHandle<string>, Sync.EntryHandle<string>>(true);
 ```
 
+A `Sync.Query` is opaque: its `name` and `args` are public, and the engine reads the rest through a symbol that the package does not export. Build one with `Sync.query` and pass it to `engine.watch` or `engine.entry`.
+
 `Result.offsets` is keyed by stream id and has the offset type of `Commit.offsets` and `StreamStatus.offset`.
+
+`Result.pending` is per collection: it is true while a pending mutation writes to a collection that the query reads, whether or not the write touches a row in the query's result. There is no pending flag for each row.
 
 `results` fails with `SyncStreamFault` when a follower of the entry's streams ends with an error, with `ViewDataFault` when a row fails in the query's view, and with `SyncClosed` when the engine closes while the entry is held. A defect in the follower or the local view is a defect in `results`. An entry whose last holder's scope closed ends its `results` without an error. A failed entry stays with the handles that hold it, and the next `entry` call opens a new one.
 
@@ -182,10 +223,31 @@ same<EntryHandle<string>, Sync.EntryHandle<string>>(true);
 
 ```ts
 // ---cut-start---
-import type { Sync } from "@streamsy/sync";
+import type { DurableState } from "@streamsy/core";
+import type { StreamRoute } from "@streamsy/core/protocol";
+import { Sync } from "@streamsy/sync";
+import type { Input } from "@streamsy/views";
 import type { Duration, Effect, Schedule, Schema, Scope } from "effect";
 import { same } from "./reference-check.ts";
+import { Workspace } from "./notes-streams.ts";
 // ---cut-end---
+declare function mutation<
+  const C extends Sync.ArgCodecs = Record<never, never>,
+  E extends Schema.Top = typeof Schema.Never,
+  R = never,
+>(definition: {
+  readonly name: string;
+  readonly args?: C;
+  readonly error: E;
+  readonly optimistic: (tx: Sync.Tx, args: Sync.Args<NoInfer<C>>) => void;
+  readonly send: (
+    args: Sync.Args<NoInfer<C>>,
+    context: Sync.SendContext,
+  ) => Effect.Effect<Sync.Answer, unknown, R | Scope.Scope>;
+  readonly retry?: Sync.SendRetry;
+  readonly confirmTimeout?: Duration.Input;
+}): Sync.Mutation<Sync.Args<C>, E["Type"], R>;
+
 interface Mutation<A, E = never, R = never> {
   readonly name: string;
   readonly args?: Sync.ArgCodecs;
@@ -211,6 +273,21 @@ interface SendRetry {
 
 type Answer = Sync.Confirmation | ReadonlyArray<Sync.Confirmation> | void;
 
+interface Tx {
+  readonly at: <S extends Input>(
+    state: S,
+    ...params: Sync.TxParams<S>
+  ) => Sync.Collections<S["collections"]>;
+}
+
+type TxParams<S extends Input> = [keyof S["paramCodecs"]] extends [never]
+  ? [params?: StreamRoute.Params<S["paramCodecs"]>]
+  : [params: StreamRoute.Params<S["paramCodecs"]>];
+
+type Collections<C extends DurableState.Collections> = {
+  readonly [K in keyof C]: Sync.CollectionTx<C[K]["schema"]["Type"]>;
+};
+
 interface CollectionTx<Row> {
   readonly get: (key: string) => Row | undefined;
   readonly getMany: (keys: Iterable<string>) => Map<string, Row>;
@@ -220,12 +297,21 @@ interface CollectionTx<Row> {
   readonly delete: (key: string) => void;
 }
 // ---cut-after---
+same<typeof mutation, typeof Sync.mutation>(true);
+same<Tx, Sync.Tx>(true);
+same<TxParams<typeof Workspace>, Sync.TxParams<typeof Workspace>>(true);
+same<
+  Collections<(typeof Workspace)["collections"]>,
+  Sync.Collections<(typeof Workspace)["collections"]>
+>(true);
 same<Mutation<{ id: string }, string, number>, Sync.Mutation<{ id: string }, string, number>>(true);
 same<SendContext, Sync.SendContext>(true);
 same<SendRetry, Sync.SendRetry>(true);
 same<Answer, Sync.Answer>(true);
 same<CollectionTx<{ id: string }>, Sync.CollectionTx<{ id: string }>>(true);
 ```
+
+`tx.at(State, params)` returns a `Sync.CollectionTx` for each collection of that State stream. `Sync.TxParams` makes `params` optional for a singleton State stream, whose template names no param, and required otherwise. A State missing from `Sync.layer` is a defect, and a `params` value that cannot form a stream id fails `mutate` with `InvalidStreamParams` on the first run.
 
 Keys are strings. `upsert` takes the key from the row's key field, which must be a non-empty string or a finite number; `NaN`, `Infinity` and `""` throw `TypeError`. `update` on a missing row writes nothing. A patch field set to `undefined` removes that field, and a patch that changes the key field to another value throws `TypeError`.
 
@@ -416,16 +502,69 @@ same<typeof settled, typeof Sync.settled>(true);
 
 ## `Live` (`@streamsy/sync/effect-ui`)
 
-| Member              | Kind                  | Purpose                                                                             |
-| ------------------- | --------------------- | ----------------------------------------------------------------------------------- |
-| `Live.Query`        | Service factory       | Declare an Effect UI `Query.StreamService` backed by a local sync query             |
-| `Live.Mutation`     | Service factory       | Declare an Effect UI `Command.Service` with optimistic overlay and reconciliation   |
-| `Live.Status`       | `Query.StreamService` | Zero-argument stream query (`"@streamsy/sync/effect-ui/Status"`) for `Sync.Status`  |
-| `Live.layer`        | Function              | Provide `Sync.Engine`, `Live.Status`, and all registered `Live.Query` services      |
-| `Live.adapter`      | Function              | Provide `Live.Status` and all registered `Live.Query` services over a `Sync.Engine` |
-| `Live.Options`      | Type                  | `Sync.Options<G>` plus `{ readonly queries: Q }`                                    |
-| `Live.Registration` | Type                  | Shape satisfied by every `Live.Query` class passed to `Live.layer`                  |
-| `Live.Provided`     | Type                  | Union of query service types registered in `queries`                                |
+| Member              | Kind                  | Purpose                                                                                                    |
+| ------------------- | --------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `Live.Query`        | Service factory       | Declare an Effect UI `Query.StreamService` backed by a local sync query, with a `liveLayer` static         |
+| `Live.Mutation`     | Service factory       | Declare an Effect UI `Command.Service` with optimistic overlay and reconciliation, with a `toLayer` static |
+| `Live.Status`       | `Query.StreamService` | Zero-argument stream query (`"@streamsy/sync/effect-ui/Status"`) for `Sync.Status`, with a `layer` static  |
+| `Live.layer`        | Function              | Provide `Sync.Engine`, `Live.Status`, and all registered `Live.Query` services                             |
+| `Live.adapter`      | Function              | Provide `Live.Status` and all registered `Live.Query` services over a `Sync.Engine`                        |
+| `Live.Options`      | Type                  | `Sync.Options<G>` plus `{ readonly queries: Q }`                                                           |
+| `Live.Registration` | Type                  | Shape satisfied by every `Live.Query` class passed to `Live.layer`                                         |
+| `Live.Provided`     | Type                  | Union of query service types registered in `queries`                                                       |
+
+### `Live.Query`, `Live.Mutation`, and `Live.Status`
+
+```ts
+// ---cut-start---
+import type { Sync } from "@streamsy/sync";
+import { Live } from "@streamsy/sync/effect-ui";
+import { View } from "@streamsy/views";
+import { Schema, type Effect, type Layer, type Scope } from "effect";
+import { same, type Flat } from "./reference-check.ts";
+import { Workspace } from "./notes-streams.ts";
+// ---cut-end---
+class ListIssues extends Live.Query<ListIssues>()("Tracker/ListIssues", {
+  args: Workspace.paramCodecs,
+  view: View.from(Workspace, "issue"),
+  idleTimeToLive: "1 minute",
+}) {}
+
+class SaveIssue extends Live.Mutation<SaveIssue>()("Tracker/SaveIssue", {
+  args: { ...Workspace.paramCodecs, id: Schema.String, title: Schema.String },
+  error: Schema.Never,
+  optimistic: (tx, { workspaceId, id, title }) => {
+    tx.at(Workspace, { workspaceId }).issue.upsert({ id, projectId: "p1", title });
+  },
+}) {}
+
+// The static that `Live.Query` adds to a query class.
+interface LiveQueryStatics<Self> {
+  readonly liveLayer: Layer.Layer<Self, never, Sync.Engine>;
+}
+
+type Send<A, E, R> = (args: A, context: Sync.SendContext) => Effect.Effect<Sync.Answer, E, R>;
+
+// The `toLayer` of a `Live.Mutation` class, whose decoded arguments are `A`.
+interface LiveMutationStatics<Self, A> {
+  readonly toLayer: <SE, R, LE = never, LR = never>(
+    send: Send<A, SE, R | Scope.Scope> | Effect.Effect<Send<A, SE, R | Scope.Scope>, LE, LR>,
+  ) => Layer.Layer<Self, LE, Sync.Engine | R | Exclude<LR, Scope.Scope>>;
+}
+
+declare const statusLayer: Layer.Layer<Live.Status, never, Sync.Engine>;
+// ---cut-after---
+type SaveArgs = { readonly workspaceId: string; readonly id: string; readonly title: string };
+same<LiveQueryStatics<ListIssues>, Flat<Pick<typeof ListIssues, "liveLayer">>>(true);
+same<LiveMutationStatics<SaveIssue, SaveArgs>, Flat<Pick<typeof SaveIssue, "toLayer">>>(true);
+same<typeof statusLayer, typeof Live.Status.layer>(true);
+```
+
+`Live.Query<Self>()(name, options)` takes `args`, a record of argument schemas, and `view` or `views` as `Sync.query` does. Its optional `idleTimeToLive` passes to Effect UI's `Query.StreamService`: how long the query cache keeps a result that nothing watches, 5 minutes by default. Closing the cached stream releases its engine entry. The class is an Effect UI `Query.StreamService` with the error schema below, plus `liveLayer`, which provides the query service over a `Sync.Engine`. `Live.layer`, `Live.adapter` and `Live.layerMemory` merge the `liveLayer` of each class in `queries`. A `Live.Query` class has no `layer` static.
+
+`Live.Mutation<Self>()(name, options)` takes `args`, `error`, `optimistic`, and optionally `retry` and `confirmTimeout`. `args` is required. The class is an Effect UI `Command.Service` whose `toLayer` takes the `send` handler, either a function `(args, { txid, attempt }) => Effect` or an Effect that builds one once when the layer is built. The layer requires `Sync.Engine`, the other services that `send` requires, and the services of the building Effect except `Scope.Scope`.
+
+`Live.Status.layer` provides `Live.Status` over a `Sync.Engine`. `Live.adapter` includes it.
 
 ### `Live.layer` and `Live.Options`
 
