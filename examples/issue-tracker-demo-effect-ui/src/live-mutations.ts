@@ -20,6 +20,9 @@ const ErrorBody = Schema.Struct({ error: Schema.String });
 
 const Written = Schema.Struct({ token: Frontier.Token });
 
+/** The API treats `txid` as an idempotency key, so a transient HTTP error is worth a retry. */
+const retry = { while: HttpClient.isTransientError };
+
 const apiUrl = (workspaceId: string, path: string) =>
   `/api/w/${encodeURIComponent(workspaceId)}${path}`;
 
@@ -45,6 +48,7 @@ const send = (client: HttpClient.HttpClient, request: HttpClientRequest.HttpClie
 export class CreateProject extends Live.Mutation<CreateProject>()("issues/CreateProject", {
   args: { ...Workspaces.paramCodecs, project: Project },
   error: WriteRefused,
+  retry,
   optimistic: (tx, { workspaceId, project }) =>
     tx.at(Workspaces, { workspaceId }).project.upsert(project),
 }) {
@@ -71,6 +75,7 @@ export class CreateProject extends Live.Mutation<CreateProject>()("issues/Create
 export class CreateIssue extends Live.Mutation<CreateIssue>()("issues/CreateIssue", {
   args: { ...Workspaces.paramCodecs, issue: Issue },
   error: WriteRefused,
+  retry,
   optimistic: (tx, { workspaceId, issue }) => {
     const workspace = tx.at(Workspaces, { workspaceId });
 
@@ -108,6 +113,7 @@ export class UpdateIssue extends Live.Mutation<UpdateIssue>()("issues/UpdateIssu
     updatedBy: Schema.optionalKey(Schema.String),
   },
   error: WriteRefused,
+  retry,
   optimistic: (tx, { workspaceId, issueId, patch, updatedAt, updatedBy }) => {
     const issues = tx.at(Workspaces, { workspaceId }).issue;
     const prior = issues.get(issueId);
@@ -138,6 +144,7 @@ export class UpdateIssue extends Live.Mutation<UpdateIssue>()("issues/UpdateIssu
 export class CreateComment extends Live.Mutation<CreateComment>()("issues/CreateComment", {
   args: { ...Workspaces.paramCodecs, comment: Comment },
   error: WriteRefused,
+  retry,
   optimistic: (tx, { workspaceId, comment }) => {
     const workspace = tx.at(Workspaces, { workspaceId });
 
