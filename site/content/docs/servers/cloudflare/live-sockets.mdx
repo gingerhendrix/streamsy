@@ -37,9 +37,40 @@ Match `live.websocket.prefix` to the `Http.routes` prefix so the object can extr
 
 The object auto-responds to client `"ping"` frames with `"pong"` without waking from hibernation. Set your Worker's `compatibility_date` to `2026-04-07` or later so the runtime handles WebSocket close frames automatically.
 
+## Connect with the Effect client
+
+`RemoteStreams` reads over live sockets with `live: "websocket"`. Provide a `Socket.WebSocketConstructor` beside the `HttpClient`:
+
+```ts
+// @filename: streams.ts
+export * from "./shop-streams.ts";
+// @filename: index.ts
+// ---cut---
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Socket } from "effect/socket";
+import { RemoteStreams } from "@streamsy/http";
+import { shop } from "./streams.ts";
+
+const remote = RemoteStreams.layer(shop, {
+  baseUrl: "https://example.com/streams",
+  live: "websocket",
+}).pipe(Layer.provide([FetchHttpClient.layer, Socket.layerWebSocketConstructorGlobal]));
+```
+
+`readNext` and the live phase of `follow` then hold one socket for each stream. The client sends `ping` every 15 seconds and fails a read on a socket that sends no frame for 25 seconds. On each close it does the following:
+
+- On `1000` after a `control` frame with `streamClosed`, it returns the closed batch.
+- On `4404` and `4410`, it fails the read with `StreamNotFound` and `StreamGone`.
+- On `4100`, it reads plain HTTP pages until one is up to date, then opens a new socket.
+- On `4400`, it fails the read with a `TransportFault` that is not retryable.
+- On any other close, it fails the read with a retryable `TransportFault`. `follow` reconnects from its offset.
+
+When the upgrade fails, for example on a host or object without live sockets, the client reads that stream with long-poll for 5 minutes and logs a warning. For headers on the handshake and the constructor for each runtime, see [Live reads over WebSockets](/docs/servers/remote#live-reads-over-websockets).
+
 ## Connect a reader
 
-Connect with `live=websocket` and an explicit `offset` query parameter (omitting `offset` returns 400). Offering the `streamsy-live.v1` subprotocol is echoed back on the 101 response:
+The rest of this page describes the `streamsy-live.v1` protocol, for a reader that does not use the Effect client. Connect with `live=websocket` and an explicit `offset` query parameter (omitting `offset` returns 400). Offering the `streamsy-live.v1` subprotocol is echoed back on the 101 response:
 
 ```js
 const decoder = new TextDecoder();
@@ -128,7 +159,7 @@ A Durable Object hibernates only when nothing is in progress. Live sockets never
 
 ## Other hosts
 
-Only `StreamsyObject.make` from `@streamsy/cloudflare` supports `live=websocket`. Bun, Node, Deno, Alchemy's `objectHandlers`, and `StreamsyObject` classes without `live` enabled return `426 Upgrade Required` so clients fall back to long polling.
+Only `StreamsyObject.make` from `@streamsy/cloudflare` supports `live=websocket`. Bun, Node, Deno, Alchemy's `objectHandlers`, and `StreamsyObject` classes without `live` enabled return `426 Upgrade Required` so clients fall back to long polling. `RemoteStreams` with `live: "websocket"` reads these hosts with long-poll, so the same client works in local development.
 
 ## Next steps
 

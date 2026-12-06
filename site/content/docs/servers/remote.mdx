@@ -5,7 +5,7 @@ description: Run an Effect program against a remote Durable Streams server with 
 
 `RemoteStreams.layer(group, options)` from `@streamsy/http` provides your typed stream services over HTTP against any Durable Streams server. Application code written against local storage runs over `RemoteStreams.layer` unchanged.
 
-For low-level protocol tools that operate directly on `StreamsReader` and `StreamsWriter` without stream classes, use `RemoteStreams.layerProtocol(options)`. Both Layers accept the same options and require an Effect `HttpClient`.
+For low-level protocol tools that operate directly on `StreamsReader` and `StreamsWriter` without stream classes, use `RemoteStreams.layerProtocol(options)`. Both Layers accept the same options and require an Effect `HttpClient`. With `live: "websocket"` they also require a `Socket.WebSocketConstructor`.
 
 ```ts
 // @filename: streams.ts
@@ -47,7 +47,7 @@ Each stream call maps to HTTP requests beneath `baseUrl`, so `Orders` targets `h
 | ----------------------------- | -------------------------------------------------------------------------------------------- |
 | `baseUrl`                     | Server protocol prefix. Must be an HTTP or HTTPS URL without query, fragment, or credentials |
 | `headers`                     | Headers sent on every request, such as `authorization`                                       |
-| `live`                        | Live read transport: `"long-poll"` (default) or `"sse"`                                      |
+| `live`                        | Live read transport: `"long-poll"` (default), `"sse"` or `"websocket"`                       |
 | `capabilities.expectedOffset` | Defaults to `true`. Set `false` when the server ignores `Stream-Expected-Offset`             |
 | `capabilities.producer`       | Defaults to `true`. Set `false` when the server ignores the producer fencing headers         |
 
@@ -58,6 +58,41 @@ An invalid `baseUrl` fails the Layer build with `TransportFault` (`reason: "conf
 Set `live: "sse"` on either `RemoteStreams.layer` or `RemoteStreams.layerProtocol` to use Server-Sent Events for `readNext` and the live phase of `follow`. Catch-up pages continue to use normal HTTP `GET` requests, and the server must allow `GET` with `live=sse` plus `HEAD` to resolve the stream's content type.
 
 The client reuses an open SSE connection across sequential reads at the same offset and reconnects automatically when the server closes a stream after its deadline. Idle connections close after 30 seconds, and all open connections close when the Layer scope ends ([`RemoteStreams.Options`](/docs/reference/http/remote-streams#remotestreamsoptions)).
+
+## Live reads over WebSockets
+
+Set `live: "websocket"` to read live over a [`streamsy-live.v1` socket](/docs/servers/cloudflare/live-sockets). A Cloudflare Durable Object with `live.websocket` turned on then hibernates while a reader waits. Catch-up pages still use HTTP `GET` requests.
+
+In this mode the Layer also requires `Socket.WebSocketConstructor` from `effect/socket`:
+
+```ts
+// @filename: streams.ts
+export * from "./shop-streams.ts";
+// @filename: index.ts
+// ---cut---
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Socket } from "effect/socket";
+import { RemoteStreams } from "@streamsy/http";
+import { shop } from "./streams.ts";
+
+const remote = RemoteStreams.layer(shop, {
+  baseUrl: "https://streams.example.com/streams",
+  live: "websocket",
+}).pipe(Layer.provide([FetchHttpClient.layer, Socket.layerWebSocketConstructorGlobal]));
+```
+
+Pick the constructor Layer for your runtime:
+
+| Runtime                                   | Constructor Layer                                                   |
+| ----------------------------------------- | ------------------------------------------------------------------- |
+| Browser, or any runtime without `headers` | `Socket.layerWebSocketConstructorGlobal` from `effect/socket`       |
+| Bun, with `headers`                       | `BunSocket.layerWebSocketConstructor` from `@effect/platform-bun`   |
+| Node, with `headers`                      | `NodeSocket.layerWebSocketConstructor` from `@effect/platform-node` |
+
+The Layer sends `headers` on the socket handshake. A browser `WebSocket` cannot send handshake headers, so `Socket.layerWebSocketConstructorGlobal` rejects them and each live read fails with a `TransportFault` whose `reason` is `configuration`. A browser app that authenticates its socket with a cookie leaves `headers` unset. To send headers on HTTP requests only, add them with `HttpClient.mapRequest` on the client Layer.
+
+A host without live sockets, such as Bun, Node or Deno, answers the upgrade with `426`. The client then reads that stream with long-poll for 5 minutes and logs a warning, and tries the upgrade again after that. A dropped socket fails the waiting read with a retryable `TransportFault`, and `follow` reconnects from its offset. See [`RemoteStreams.Options`](/docs/reference/http/remote-streams#remotestreamsoptions) for the full rules.
 
 ## Capabilities
 

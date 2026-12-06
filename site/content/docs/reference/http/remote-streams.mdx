@@ -11,25 +11,27 @@ import type { Layer } from "effect";
 import type { HttpClient } from "effect/http";
 ```
 
-`RemoteStreams` sends the stream operations to a remote Durable Streams host over HTTP, so a program that uses stream classes runs against the host with no change. The Layers need an Effect `HttpClient`. See [Connect to a remote server](/docs/servers/remote).
+`RemoteStreams` sends the stream operations to a remote Durable Streams host over HTTP, so a program that uses stream classes runs against the host with no change. The Layers need an Effect `HttpClient`. With `live: "websocket"` they also need a `Socket.WebSocketConstructor` from `effect/socket`. See [Connect to a remote server](/docs/servers/remote).
 
 ## `RemoteStreams.layer`
 
 ```ts
 // ---cut-start---
 import type { Layer } from "effect";
-import type { HttpClient } from "effect/http";
 import type { Streamsy } from "@streamsy/core";
 import { RemoteStreams } from "@streamsy/http";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare function layer<const Keys extends ReadonlyArray<Streamsy.Any>>(
+declare function layer<
+  const Keys extends ReadonlyArray<Streamsy.Any>,
+  const O extends RemoteStreams.Options,
+>(
   group: Streamsy.Group<Keys>,
-  options: RemoteStreams.Options,
+  options: O,
 ): Layer.Layer<
   Streamsy.Services<Streamsy.Group<Keys>>,
   RemoteStreams.TransportFault,
-  HttpClient.HttpClient
+  RemoteStreams.Requirements<O>
 >;
 // ---cut-after---
 same<typeof layer, typeof RemoteStreams.layer>(true);
@@ -59,14 +61,17 @@ const remote = RemoteStreams.layer(shop, {
 ```ts
 // ---cut-start---
 import type { Layer } from "effect";
-import type { HttpClient } from "effect/http";
 import type { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import { RemoteStreams } from "@streamsy/http";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare function layerProtocol(
-  options: RemoteStreams.Options,
-): Layer.Layer<StreamsReader | StreamsWriter, RemoteStreams.TransportFault, HttpClient.HttpClient>;
+declare function layerProtocol<const O extends RemoteStreams.Options>(
+  options: O,
+): Layer.Layer<
+  StreamsReader | StreamsWriter,
+  RemoteStreams.TransportFault,
+  RemoteStreams.Requirements<O>
+>;
 // ---cut-after---
 same<typeof layerProtocol, typeof RemoteStreams.layerProtocol>(true);
 ```
@@ -83,6 +88,34 @@ A create HTTP 400 response without `stream-not-supported` becomes `InvalidCreate
 
 Each request has the headers of `options.headers` and `cache-control: no-cache`. Interrupting an active call cancels its request or live response.
 
+## `RemoteStreams.Requirements`
+
+```ts
+// ---cut-start---
+import type { HttpClient } from "effect/http";
+import type { Socket } from "effect/socket";
+import { RemoteStreams } from "@streamsy/http";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+type Requirements<O extends RemoteStreams.Options> =
+  | HttpClient.HttpClient
+  | ([Extract<O["live" & keyof O], "websocket">] extends [never]
+      ? never
+      : Socket.WebSocketConstructor);
+// ---cut-after---
+same<Requirements<RemoteStreams.Options>, RemoteStreams.Requirements<RemoteStreams.Options>>(true);
+same<Requirements<{ baseUrl: string }>, RemoteStreams.Requirements<{ baseUrl: string }>>(true);
+```
+
+`Requirements<O>` is the service requirement of `layer` and `layerProtocol` for the options type `O`. It is `HttpClient` when `live` cannot be `"websocket"`, and `HttpClient | Socket.WebSocketConstructor` when it can.
+
+| `options` argument                                          | Requirements                                |
+| ----------------------------------------------------------- | ------------------------------------------- |
+| `{ baseUrl }` or `{ baseUrl, live: "sse" }`                 | `HttpClient`                                |
+| `{ baseUrl, live: "websocket" }`                            | `HttpClient \| Socket.WebSocketConstructor` |
+| `{ baseUrl, live }` with `live: "long-poll" \| "websocket"` | `HttpClient \| Socket.WebSocketConstructor` |
+| A value typed as `RemoteStreams.Options`                    | `HttpClient \| Socket.WebSocketConstructor` |
+
 ## `RemoteStreams.Options`
 
 ```ts
@@ -93,7 +126,7 @@ import { same } from "./reference-check.ts";
 interface Options {
   readonly baseUrl: string;
   readonly headers?: Readonly<Record<string, string>>;
-  readonly live?: "long-poll" | "sse";
+  readonly live?: "long-poll" | "sse" | "websocket";
   readonly capabilities?: {
     readonly expectedOffset?: boolean;
     readonly producer?: boolean;
@@ -105,17 +138,27 @@ same<Options, RemoteStreams.Options>(true);
 
 `Options` holds the options of `layer` and `layerProtocol`.
 
-| Option                        | Meaning                                                             |
-| ----------------------------- | ------------------------------------------------------------------- |
-| `baseUrl`                     | The protocol prefix of the host, for example `https://host/streams` |
-| `headers`                     | The headers to send with each request, for example `authorization`  |
-| `live`                        | Live transport for `readNext`. Defaults to `"long-poll"`            |
-| `capabilities.expectedOffset` | `false` when the host ignores `Stream-Expected-Offset`              |
-| `capabilities.producer`       | `false` when the host ignores the producer headers                  |
+| Option                        | Meaning                                                                                                                          |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `baseUrl`                     | The protocol prefix of the host, for example `https://host/streams`                                                              |
+| `headers`                     | The headers to send with each request, for example `authorization`. In websocket mode they are also sent on the socket handshake |
+| `live`                        | Live transport for `readNext`: `"long-poll"` (the default), `"sse"` or `"websocket"`                                             |
+| `capabilities.expectedOffset` | `false` when the host ignores `Stream-Expected-Offset`                                                                           |
+| `capabilities.producer`       | `false` when the host ignores the producer headers                                                                               |
 
 The capabilities state what the host supports. The Layer does not discover them, and it does not infer them from a successful append. Both flags default to `true`. Only an explicit `false` turns a flag off.
 
 With `live: "sse"`, each `readNext` returns one batch through its control event. An empty control produces an empty result, including the initial control at the tail. The Layer serializes calls for the same stream id and reuses the connection when the requested offset matches its position and any supplied cursor matches its cursor. An ended connection is reopened from the requested offset and cursor. Connections belong to the Layer scope and expire after 30 seconds with no active or queued read.
+
+With `live: "websocket"`, `readNext` reads from one [`streamsy-live.v1`](/docs/servers/cloudflare/live-sockets) socket for each stream id. The socket URL has the requested `offset` and `cursor`. As with SSE, the Layer serializes calls for the same stream id and reuses the socket when the requested offset matches its position and any supplied cursor matches its cursor. It keeps the socket when a waiting call is interrupted, so the next call at the same offset gets the batch that arrived meanwhile.
+
+- The connect sends one batch with no messages and `timedOut: true`, including at the tail. Each later `control` frame is one batch.
+- The client sends `ping` every 15 seconds. A socket that sends no frame for 25 seconds fails the waiting call with a retryable `TransportFault` whose `reason` is `request`.
+- A call with no batch for 30 seconds returns an empty result with `timedOut: true` and `upToDate: true`, and the socket stays open.
+- A close fails the waiting call. Close `4404` gives `StreamNotFound` and `4410` gives `StreamGone`. Close `4400` gives a `TransportFault` whose `reason` is `response`, which is not retryable. Any other close gives a retryable `TransportFault` whose `reason` is `request`. That includes `1000` when no `control` frame with `streamClosed` came first. The call does not reconnect. The next call opens a new socket, after a delay that grows from 200 ms to 30 s while connections keep failing.
+- After close `4100`, calls read plain HTTP pages until a page is up to date, then open a new socket.
+- A socket that fails to open, for example on a host that answers `426`, gives one long-poll `GET` for that call. When that `GET` succeeds, the stream uses long-poll for 5 minutes and the Layer logs a warning. A `404`, `410` or `400` gives the same error as long-poll.
+- With `headers` set, the Layer passes `{ protocols, headers }` to the constructor. When the constructor throws, as `Socket.layerWebSocketConstructorGlobal` does for headers, the call fails with a `TransportFault` whose `reason` is `configuration`, and sends no HTTP request.
 
 ## `RemoteStreams.TransportFault`
 
