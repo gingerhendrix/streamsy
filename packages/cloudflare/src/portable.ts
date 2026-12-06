@@ -8,7 +8,7 @@
  */
 export type { LiveConfiguration, LiveSocketOptions } from "./live-socket.ts";
 
-export { Placement } from "./placement.ts";
+export { Placement, type PlacementRule } from "./placement.ts";
 
 export { router, type RouterOptions } from "./router.ts";
 

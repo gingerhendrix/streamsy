@@ -2,6 +2,12 @@ import { Option } from "effect";
 
 export interface Placement {
   readonly name: (streamPath: string) => string;
+  /**
+   * The rules of a `Placement.byRoute` placement, in the order they were passed.
+   * Other placements leave it unset. Read it to inspect a placement; `name` is
+   * what the router calls.
+   */
+  readonly rules?: ReadonlyArray<PlacementRule>;
 }
 
 /** The parse side of a stream, which is all a placement rule reads. */
@@ -28,7 +34,7 @@ interface OwnerRule<Params> {
  * A rule after its parameter type is erased. `byRoute` reads each rule only
  * through that rule's own `parse`, so the erased parameter is never observed.
  */
-interface ErasedOwnerRule {
+export interface PlacementRule {
   readonly stream: Parser<unknown>;
   owner(params: never): string;
 }
@@ -40,7 +46,7 @@ export const Placement = {
    * The helper exists so the owner parameter is typed and checked. A rule passed
    * to `Placement.byRoute` without it would see the erased parameter set instead.
    */
-  rule: <Params>(spec: OwnerRule<Params>): ErasedOwnerRule => spec,
+  rule: <Params>(spec: OwnerRule<Params>): PlacementRule => spec,
   byStream: (): Placement => ({ name: (streamPath) => streamPath }),
   byKey: (key: (streamPath: string) => string): Placement => ({ name: key }),
   /**
@@ -51,7 +57,8 @@ export const Placement = {
    * stream cannot decode a segment does not own that path, so the table falls
    * through to the next rule.
    */
-  byRoute: (rules: ReadonlyArray<ErasedOwnerRule>): Placement => ({
+  byRoute: (rules: ReadonlyArray<PlacementRule>): Placement => ({
+    rules,
     name: (streamPath) => {
       for (const entry of rules) {
         const params = entry.stream.parse(streamPath);
