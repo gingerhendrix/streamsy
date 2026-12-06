@@ -45,7 +45,18 @@ export class ListNotes extends Live.Query<ListNotes>()("Notes/List", {
 
 ### Connection and pending status (`Live.Status`)
 
-`Live.layer` automatically provides `Live.Status`, a zero-argument stream query that reports `online`, per-replica offsets, pending writes (`sending`, `sent`, `unknown`), and the latest engine failure after every engine commit.
+`Live.layer` automatically provides `Live.Status`, a zero-argument stream query that reports `online`, per-replica offsets, pending writes (`sending`, `sent`, `unknown`), and the latest engine failure after every engine commit. `lastFailure` is a `Sync.FailureRecord`: its `seq` grows with each new failure, so show a toast when `seq` changes, and its `error` is a `SyncStreamFault`, a `MutationOutcomeUnknown`, or a `ViewDataFault` with the query's name in `query`.
+
+### Query errors
+
+A `Live.Query` fails with one of four classes, the union of `Sync.EntryError` and `Sync.ResultError`:
+
+- **`SyncStreamFault`** — a follower of the query's streams ended. `reason` is the core error that ended it, such as `StreamNotFound`, and `isRetryable` is true when a retry schedule ran out on a fault that can succeed later.
+- **`ViewDataFault`** — a row failed in the query's view.
+- **`InvalidStreamParams`** — an argument cannot form a stream id, such as `"a/b"`.
+- **`SyncClosed`** — the engine closed while the query was mounted.
+
+Each class has a `message`. The adapter compares each error by reference, because `reason` can hold host objects such as a fetch error.
 
 ## Mutations
 
@@ -88,7 +99,7 @@ The synchronous `optimistic` callback runs against a local overlay and may be re
 - Call `tx.at(State, params)` (or `tx.at(State)` for a singleton State stream) to read (`get`, `getMany`, `list`) or write (`upsert`, `update`, `delete`). Reads see confirmed rows, earlier pending mutations, and the current run's writes.
 - Calling `update` on a missing row is a no-op. A patch field set to `undefined` removes the field, and a patch that changes the key field to another value throws `TypeError`.
 - `upsert` reads the key from the row's key field: a non-empty string or a finite number. `NaN` and `Infinity` throw `TypeError`.
-- If `optimistic` throws, it writes nothing, records a `Sync.Failure` in `status.lastFailure`, and still runs `send`.
+- The engine runs `optimistic` once when the Command runs. If that run throws, nothing is sent: a `tx.at` params value that cannot form a stream id fails the Command with `InvalidStreamParams`, and any other throw is a defect. A later replay that throws writes nothing and is logged once with `Effect.logError`. Neither case sets `status.lastFailure`.
 
 ### Confirm a write
 
@@ -102,7 +113,7 @@ Your `toLayer` handler receives `{ txid }` (use it as your write API's idempoten
 
 - **Refusals:** Any typed error matching the mutation's `error` schema rolls back optimistic rows immediately and fails the Command without setting `status.lastFailure`. Use `Schema.Never` if the server never refuses.
 - **Transient failures:** Other typed failures retry with the same `txid` while keeping optimistic rows visible, and continue running even if the calling Command unmounts.
-- **Error channel:** `Live.Mutation` automatically widens the Command error schema to `Schema.Union([options.error, Sync.Failure])`, so `Command.match` `onFailure` receives either a refusal or a `Sync.Failure`. Any other error from `send` is retried and then becomes a `Sync.Failure`.
+- **Error channel:** `Live.Mutation` automatically widens the Command error schema to the refusal schema plus the classes of `Sync.MutateError`, so `Command.match` `onFailure` receives a refusal, `MutationOutcomeUnknown`, `SyncStreamFault`, `InvalidStreamParams`, or `SyncClosed`. Any other error from `send` is retried and then becomes `MutationOutcomeUnknown`, whose `cause` is the last error: the server may have applied the write, so say "Could not save. Check and try again." Each class has a `message`.
 
 ## Mount in a component
 
@@ -141,7 +152,7 @@ const Panel = Html.component({
       $.run(
         Command.match(SaveNote.make({ ...$.props, id: "n1", text: "Draft" }), {
           onSuccess: () => Component.noop,
-          onFailure: (error) => Message.Failed({ reason: error.reason }),
+          onFailure: (error) => Message.Failed({ reason: error.message }),
         }),
       ),
     Failed: ($, { reason }) => $.evolve({ error: reason }),
@@ -175,7 +186,7 @@ export const NotesApp = (baseUrl: string) =>
 
 - **Cache retention:** Effect UI closes a query stream once `idleTimeToLive` elapses after its last watcher leaves (5 minutes by default), releasing the underlying engine entry. Set `linger` on `Live.layer` to keep entries warm beyond that for fast remounts. `linger` is the only engine wait: an unused replica stops in the transition that closes its last entry, so a replica lives for `idleTimeToLive + linger` after its last watcher leaves.
 - **Retry schedules:** Customize `retry.send` (default: 5 exponential retries from `100 ms`) and `retry.follow` (default: unbounded jittered backoff from `200 ms` to `30 s`) on `Live.layer` or `Live.layerMemory`.
-- **Offline and lost followers:** During follower retries, `Live.Status` reports `online: false` while existing query results remain rendered. A terminal follower error stores its `Sync.Failure` on the query and closes the stream; the next read (remount, `get`, or `invalidate`) opens a fresh replica.
+- **Offline and lost followers:** During follower retries, `Live.Status` reports `online: false` while existing query results remain rendered. A terminal follower error stores its `SyncStreamFault` on the query and closes the stream; the next read (remount, `get`, or `invalidate`) opens a fresh replica. A follower that dies with a defect fails the query with that defect, and the engine logs it.
 - **Limits:** Collection schemas must be JSON-identity (decoded values must equal their JSON representation—avoid transforms like `Date`). Replicas live in memory; SSR and hydration of `Live` queries are untested.
 
 ## Testing
