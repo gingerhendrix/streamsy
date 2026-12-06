@@ -201,6 +201,10 @@ export const makeEngine = Effect.fn("ViewsSql.makeEngine")(function* (
     input: readonly StateChange[],
     parameter?: ExpressionScopes["parameter"],
   ) {
+    // The namespace is the binding key (id, params, generation), never unit contents.
+    // `streamsy.projection.id` comes from the enclosing `Projection.pass`.
+    yield* Effect.annotateCurrentSpan("streamsy.views.namespace", namespace);
+
     const run = Effect.gen(function* () {
       const rt = yield* evaluateUnit(backend.store(namespace), input, parameter);
       const output: OutputChange[] = [];
