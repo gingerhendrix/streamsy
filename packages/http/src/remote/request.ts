@@ -4,9 +4,13 @@ import type { AppendOptions, CreateOptions, ReadOptions, ReadNextOptions } from 
 
 export interface Options {
   readonly baseUrl: string;
+  /**
+   * Sent on every HTTP request. In websocket mode they are also sent on the
+   * socket handshake, which needs a constructor that accepts handshake headers.
+   */
   readonly headers?: Readonly<Record<string, string>>;
   /** Transport for live reads. Defaults to long-poll. */
-  readonly live?: "long-poll" | "sse";
+  readonly live?: "long-poll" | "sse" | "websocket";
   /**
    * Append features that the server enforces. Each flag defaults to `true`,
    * because the expected server is a Streamsy server. Set a flag to `false`
@@ -85,14 +89,26 @@ export function requests(options: Options) {
       return HttpClientRequest.setUrlParams(make("GET", id), params);
     },
     readNext: (id: string, input: ReadNextOptions) => {
+      // Websocket mode falls back to long-poll over HTTP, which has no upgrade.
       const params: NextQuery = {
         offset: input.offset,
-        live: options.live ?? "long-poll",
+        live: options.live === "sse" ? "sse" : "long-poll",
       };
 
       if (input.cursor !== undefined) params.cursor = input.cursor;
 
       return HttpClientRequest.setUrlParams(make("GET", id), params);
+    },
+    /** The `live=websocket` URL of a stream: `ws:` or `wss:` for `http:` or `https:`. */
+    socketUrl: (id: string, input: ReadNextOptions) => {
+      const target = new URL(url(id));
+      target.protocol = target.protocol === "https:" ? "wss:" : "ws:";
+      target.searchParams.set("offset", input.offset);
+      target.searchParams.set("live", "websocket");
+
+      if (input.cursor !== undefined) target.searchParams.set("cursor", input.cursor);
+
+      return target.href;
     },
     create: (id: string, input: CreateOptions = {}) => {
       const headers: Record<string, string> = {};

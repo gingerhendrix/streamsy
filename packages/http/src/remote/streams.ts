@@ -2,6 +2,7 @@ import type { Streamsy } from "@streamsy/core";
 import { bind, type Identifiers } from "@streamsy/core/internal";
 import { Context, Effect, Fiber, Layer, Scope } from "effect";
 import { HttpClient, type HttpClientRequest } from "effect/http";
+import { Socket } from "effect/socket";
 import { StreamId } from "@streamsy/core";
 import { NotSupported } from "@streamsy/core";
 import { validateCreateOptions } from "@streamsy/core/internal";
@@ -10,6 +11,7 @@ import { StreamsReader, StreamsWriter, type Reader, type Writer } from "@streams
 import { capabilities, requests, type Options } from "./request.ts";
 import * as Response from "./response.ts";
 import { batches, sseContentType } from "./sse-response.ts";
+import { socketReadNext } from "./socket.ts";
 import { sseReadNext } from "./sse.ts";
 import { contentType, failure, header, type HttpResponse } from "./wire.ts";
 
@@ -19,9 +21,19 @@ export { TransportFault } from "@streamsy/core";
 
 type Decoder<A, E> = (operation: Response.Operation, response: HttpResponse) => Effect.Effect<A, E>;
 
+/** `HttpClient` always. `WebSocketConstructor` when `live` can be `"websocket"`. */
+export type Requirements<O extends Options> =
+  | HttpClient.HttpClient
+  | ([Extract<O["live" & keyof O], "websocket">] extends [never]
+      ? never
+      : Socket.WebSocketConstructor);
+
 /** Generic reader and writer over HTTP for the protocol tier. */
-export const layerProtocol = (options: Options) =>
-  Layer.effectContext(
+export function layerProtocol<const O extends Options>(
+  options: O,
+): Layer.Layer<StreamsReader | StreamsWriter, TransportFault, Requirements<O>>;
+export function layerProtocol(options: Options) {
+  return Layer.effectContext(
     Effect.gen(function* () {
       const client = HttpClient.withScope(yield* HttpClient.HttpClient);
       const owner = yield* Scope.Scope;
@@ -127,22 +139,41 @@ export const layerProtocol = (options: Options) =>
             )
           : undefined;
 
+      const read: Reader<TransportFault>["read"] = (id, input) =>
+        execute(
+          "read",
+          () => request.read(id, input),
+          (operation, response) => Response.read(operation, response, { id }),
+        );
+
+      const longPoll: Reader<TransportFault>["readNext"] = (id, input) =>
+        execute(
+          "readNext",
+          () => request.readNext(id, input),
+          (_, response) => decodeNext(response, id),
+        );
+
+      // The constructor is read only in websocket mode, so other modes do not require it.
+      const socket =
+        options.live === "websocket"
+          ? socketReadNext(owner, {
+              construct: yield* Socket.WebSocketConstructor,
+              headers: options.headers,
+              socketUrl: request.socketUrl,
+              longPoll,
+              read,
+            })
+          : undefined;
+
       const reader: Reader<TransportFault> = {
         head,
-        read: (id, input) =>
-          execute(
-            "read",
-            () => request.read(id, input),
-            (operation, response) => Response.read(operation, response, { id }),
-          ),
+        read,
         readNext: (id, input) =>
-          sse === undefined
-            ? execute(
-                "readNext",
-                () => request.readNext(id, input),
-                (_, response) => decodeNext(response, id),
-              )
-            : owned(sse(id, input)),
+          sse !== undefined
+            ? owned(sse(id, input))
+            : socket !== undefined
+              ? owned(socket(id, input))
+              : longPoll(id, input),
       };
 
       const writer: Writer<TransportFault> = {
@@ -212,12 +243,13 @@ export const layerProtocol = (options: Options) =>
       return Context.make(StreamsReader, reader).pipe(Context.add(StreamsWriter, writer));
     }),
   );
+}
 
 /** Remote streams have no local change feed. */
-export function layer<const Keys extends ReadonlyArray<Streamsy.Any>>(
+export function layer<const Keys extends ReadonlyArray<Streamsy.Any>, const O extends Options>(
   group: Streamsy.Group<Keys>,
-  options: Options,
-): Layer.Layer<Identifiers<Keys>, TransportFault, HttpClient.HttpClient>;
+  options: O,
+): Layer.Layer<Identifiers<Keys>, TransportFault, Requirements<O>>;
 export function layer(group: Streamsy.Group, options: Options) {
   const protocol = layerProtocol(options);
 
