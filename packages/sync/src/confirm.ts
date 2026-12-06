@@ -1,5 +1,5 @@
 import { Frontier, Offset } from "@streamsy/core";
-import { Predicate, Schema } from "effect";
+import { Array, Predicate, Schema } from "effect";
 import type { Replica } from "./replica.ts";
 
 export const Txid = Schema.TaggedStruct("Txid", { txid: Schema.String });
@@ -31,30 +31,44 @@ export function unknowable(
   return streams;
 }
 
-/** A written segment must know at least one confirmation. Every known token must be reached. */
-export function reached(
-  replica: Replica,
+/** A confirmation is reached on a replica. A `Txid` must have been seen since `since`. */
+export function reachedOn(replica: Replica, confirmation: Confirmation, since: number): boolean {
+  if (Predicate.isTagged(confirmation, "Txid"))
+    return (replica.seen.get(confirmation.txid) ?? -1) >= since;
+
+  const offset = replica.frontierOffset(confirmation.stream);
+
+  return offset !== undefined && Offset.compare(offset, confirmation.offset) >= 0;
+}
+
+/**
+ * Record the confirmations that a replica of the transaction has reached, and return whether
+ * each one is reached on one or more of its replicas. `reached` only gains entries.
+ */
+export function confirmable(
+  reached: Set<number>,
+  replicas: Iterable<Replica>,
   confirmations: ReadonlyArray<Confirmation>,
-  wrote: boolean,
   since: number,
 ): boolean {
-  if (confirmations.length === 0) return true;
+  for (const replica of replicas)
+    for (const [index, confirmation] of confirmations.entries())
+      if (!reached.has(index) && reachedOn(replica, confirmation, since)) reached.add(index);
 
-  let known = false;
+  return reached.size === confirmations.length;
+}
 
-  for (const confirmation of confirmations) {
-    if (Predicate.isTagged(confirmation, "Txid")) {
-      known ||= (replica.seen.get(confirmation.txid) ?? -1) >= since;
-    } else if ("stream" in confirmation) {
-      const offset = replica.frontierOffset(confirmation.stream);
-
-      if (offset === undefined) continue;
-
-      if (Offset.compare(offset, confirmation.offset) < 0) return false;
-
-      known = true;
-    }
-  }
-
-  return known || !wrote;
+/**
+ * A written segment of a confirmable transaction drops when its replica reached one or more of
+ * the confirmations. A `void` answer has none, so its segments drop at once.
+ */
+export function reachedAny(
+  replica: Replica,
+  confirmations: ReadonlyArray<Confirmation>,
+  since: number,
+): boolean {
+  return (
+    confirmations.length === 0 ||
+    Array.some(confirmations, (confirmation) => reachedOn(replica, confirmation, since))
+  );
 }

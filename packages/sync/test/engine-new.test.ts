@@ -430,7 +430,7 @@ const RenameBoth: Sync.Mutation<
     }),
 };
 
-test("20 (extra): a mutation over two replicas drops one segment per replica, on each replica's frontier", () =>
+test("20 (extra): a mutation over two replicas keeps both segments until both tokens are reached, then drops both", () =>
   run(
     Effect.gen(function* () {
       const s = yield* setup(["n20a", "n20b"], seedOf([issue("i1", "p1")]));
@@ -440,14 +440,24 @@ test("20 (extra): a mutation over two replicas drops one segment per replica, on
       const started = yield* s.engine.start(RenameBoth, { a: "n20a", b: "n20b", title: "both" });
       expect(s.rows("n20a").issues).toContain("i1:both:open");
       expect(s.rows("n20b").issues).toContain("i1:both:open");
-      const aId = Workspaces.address({ workspaceId: "n20a" }).id;
-      yield* waitFor(() => Effect.sync(() => s.engine.segments(started.txid)?.has(aId) === true));
-      // a has confirmed: its overlay is empty and its visible rows are its confirmed rows. b still shows ours.
+      // a has its change and reached its own token. b's token is not reached anywhere yet, so the
+      // transaction is not confirmable and a keeps its segment.
+      yield* waitFor(() =>
+        Effect.sync(
+          () =>
+            s.engine.inspect({ workspaceId: "n20a" }).confirmed.get("issue\u0000i1")?.["title"] ===
+            "both",
+        ),
+      );
+      yield* s.engine.settled;
+      expect(s.engine.segments(started.txid)?.size).toBe(0);
       const a = s.engine.inspect({ workspaceId: "n20a" });
       const b = s.engine.inspect({ workspaceId: "n20b" });
-      expect(a.overlay.size).toBe(0);
+      // The overlay row masks an identical confirmed row on a.
+      expect(a.overlay.size).toBe(1);
       expect(Array.sort([...a.visible], byKey)).toEqual(Array.sort([...a.confirmed], byKey));
       expect(b.overlay.size).toBe(1);
+      expect(s.rows("n20a").issues).toContain("i1:both:open");
       expect(s.rows("n20b").issues).toContain("i1:both:open");
       const from = s.log.length;
       gates.delete(bId);
@@ -461,6 +471,9 @@ test("20 (extra): a mutation over two replicas drops one segment per replica, on
             c.rows.n20b!.issues.includes("i1:both:open"),
         ),
       ).toBe(true);
+      // Both segments drop in the transition that reaches b's token.
+      const drops = Array.filter(s.engine.stats.transitions, (t) => t.segmentsDropped > 0);
+      expect(Array.map(drops, (t) => [t.segmentsDropped, t.confirmed])).toEqual([[2, 1]]);
       yield* s.converged("n20a");
       yield* s.converged("n20b");
       report["20-two-replicas"] = {

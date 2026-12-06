@@ -32,7 +32,7 @@ import {
 } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { type Entry, type EntryHandle, createEntry } from "./circuit.ts";
-import { type Confirmation, reached, unknowable } from "./confirm.ts";
+import { type Confirmation, confirmable, reachedAny, unknowable } from "./confirm.ts";
 import {
   type EntryError,
   type MutateError,
@@ -585,12 +585,13 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
     }
 
     // 2. Confirm existing segments, then apply the event's own edit.
+    // A transaction is confirmable when each confirmation is reached on one or more of its
+    // replicas. A written segment then drops once its replica reached one or more of them, and a
+    // segment that was only read drops at once. A `void` answer has no confirmations.
     const confirm = (tx: Pending, index: number) => {
       const confirmations = tx.confirmations;
 
       if (confirmations === undefined) return true;
-
-      let keep = false;
 
       for (const id of tx.reads) {
         if (tx.dropped.has(id)) continue;
@@ -614,8 +615,26 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
 
           return false;
         }
+      }
 
-        if (replica !== undefined && reached(replica, confirmations, wrote, tx.epoch)) {
+      const own: Replica[] = [];
+
+      for (const id of tx.reads) {
+        const replica = replicas.get(id);
+
+        if (replica !== undefined) own.push(replica);
+      }
+
+      if (!confirmable(tx.reached, own, confirmations, tx.epoch)) return true;
+
+      let keep = false;
+
+      for (const id of tx.reads) {
+        if (tx.dropped.has(id)) continue;
+        const replica = replicas.get(id);
+        const wrote = (tx.writes.get(id)?.size ?? 0) > 0;
+
+        if (replica !== undefined && (!wrote || reachedAny(replica, confirmations, tx.epoch))) {
           tx.dropped.add(id);
           segmentsDropped++;
           replayFrom = Math.min(replayFrom, index);
@@ -740,12 +759,24 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
       if (event.entry.refs === 0 && event.entry.lease === event.lease) closing = event.entry;
     }
 
-    // A segment on a closed replica can never confirm. A transaction that has its answer fails
-    // now. One still sending gets its confirmation pass when its answer arrives.
+    // A written segment on a closed replica that has reached none of the confirmations can never
+    // drop. A transaction that has its answer fails now. One still sending gets its confirmation
+    // pass when its answer arrives. A segment that was only read, or whose replica reached a
+    // confirmation, waits for the transaction to become confirmable on its other replicas.
     pending = Array.filter(pending, (tx, index) => {
+      const confirmations = tx.confirmations;
+
       if (
-        tx.confirmations === undefined ||
-        !Array.some(held(tx), (id) => replicas.get(id)?.closed === true)
+        confirmations === undefined ||
+        !Array.some(held(tx), (id) => {
+          const replica = replicas.get(id);
+
+          return (
+            replica?.closed === true &&
+            (tx.writes.get(id)?.size ?? 0) > 0 &&
+            !reachedAny(replica, confirmations, tx.epoch)
+          );
+        })
       )
         return true;
 
@@ -1186,6 +1217,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
       timer: undefined,
       overdue: false,
       confirmations: undefined,
+      reached: new Set(),
       writes: new Map(),
       reads: new Set(),
       skipped: false,

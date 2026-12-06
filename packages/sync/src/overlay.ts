@@ -36,6 +36,8 @@ export interface Pending {
   /** The deadline passed while a held replica was offline. A new one starts when it is back. */
   overdue: boolean;
   confirmations: ReadonlyArray<Confirmation> | undefined;
+  /** The indexes of the confirmations that one or more of the transaction's replicas reached. */
+  readonly reached: Set<number>;
   writes: Map<string, Writes>;
   reads: Set<string>;
   /** An `update` named a missing row in the last replay. */

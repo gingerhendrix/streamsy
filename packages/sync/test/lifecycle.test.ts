@@ -38,7 +38,13 @@ import {
   type Instrumentation,
 } from "../src/engine.ts";
 import { QueryInternals } from "../src/query.ts";
-import { MutationOutcomeUnknown, Sync, SyncClosed, SyncStreamFault } from "../src/testing.ts";
+import {
+  MutationOutcomeUnknown,
+  MutationUnconfirmed,
+  Sync,
+  SyncClosed,
+  SyncStreamFault,
+} from "../src/testing.ts";
 import { inScope } from "./support/scope.ts";
 
 const Item = Schema.Struct({ id: Schema.String, total: Schema.Finite });
@@ -862,7 +868,9 @@ test("a token that a written replica can never know is a defect and reverts its 
       expect(yield* first(entry)).toMatchObject({ rows: [], pending: false });
       expect(yield* engine.status).toMatchObject({ pending: [], lastFailure: undefined });
 
-      // A Txid beside the foreign token can still confirm, so the mutation stays pending.
+      // A Txid beside the foreign token is not a defect, but every confirmation must be reached
+      // on one of the transaction's replicas. Nothing reaches the foreign token, so the
+      // mutation waits for its Txid and the token, and ends after confirmTimeout.
       const gate = yield* Deferred.make<void>();
 
       const either = Sync.mutation({
@@ -878,10 +886,25 @@ test("a token that a written replica can never know is a defect and reverts its 
           ),
       });
 
-      const caller = yield* engine.mutate(either, {}).pipe(Effect.forkChild);
+      const caller = yield* engine.mutate(either, {}).pipe(Effect.flip, Effect.forkChild);
       yield* first(entry, (result) => result.pending);
+      const offset = (yield* engine.status).streams[0]?.offset;
       yield* Deferred.succeed(gate, undefined);
-      expect(Exit.isSuccess(yield* Fiber.await(caller))).toBe(true);
+      // The answer is in and the change with the Txid has arrived.
+      yield* waitStatus(
+        engine,
+        (status) => status.pending[0]?.state === "sent" && status.streams[0]?.offset !== offset,
+      );
+      expect(yield* first(entry)).toMatchObject({ rows: [{ id: "i1", total: 5 }], pending: true });
+      expect(caller.pollUnsafe()).toBeUndefined();
+
+      yield* TestClock.adjust("30 seconds");
+      const failure = yield* Fiber.join(caller);
+      expect(failure).toBeInstanceOf(MutationUnconfirmed);
+      expect(failure).toMatchObject({
+        mutation: "foreign-token-or-txid",
+        streams: [Items.address(params).id],
+      });
       expect(yield* first(entry)).toMatchObject({ rows: [{ id: "i1", total: 5 }], pending: false });
     }),
   ));
