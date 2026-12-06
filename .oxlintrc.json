@@ -137,7 +137,8 @@
         "packages/conformance-tests/test/sqlite.conformance.test.ts",
         "packages/conformance-tests/test/workerd.conformance.test.ts",
         "packages/conformance-tests/test/workerd.websocket.test.ts",
-        "packages/conformance-tests/test/workerd.remote-websocket.test.ts"
+        "packages/conformance-tests/test/workerd.remote-websocket.test.ts",
+        "packages/conformance-tests/test/workerd.sync.test.ts"
       ],
       "rules": {
         "effecttsgo/global-fetch": "off",

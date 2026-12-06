@@ -5,10 +5,10 @@ import type {
   ExportedHandler,
   WebSocket,
 } from "@cloudflare/workers-types";
-import { Effect, Layer, Option } from "effect";
-import { HttpRouter, HttpServerRequest } from "effect/http";
+import { Effect, Layer, Option, Schema } from "effect";
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { Http } from "@streamsy/http";
-import { StorageOwner, StreamId, Streamsy } from "@streamsy/core";
+import { DurableState, Frontier, StorageOwner, StreamId, Streamsy } from "@streamsy/core";
 import { ownerParts } from "@streamsy/core/internal";
 import {
   Placement,
@@ -18,16 +18,20 @@ import {
   type LiveConfiguration,
 } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
+import { SyncItems, SyncWrite, syncStreams } from "./sync-streams.ts";
 
 /**
- * The workerd entry for `test/workerd.websocket.test.ts`. It is not the
- * conformance worker and is never deployed. `/__test/*` routes report and
+ * The workerd entry for `test/workerd.websocket.test.ts`,
+ * `test/workerd.remote-websocket.test.ts` and `test/workerd.sync.test.ts`. It is
+ * not the conformance worker and is never deployed. `/__test/*` routes report and
  * change object state for the tests.
  */
 interface Env {
   readonly LIVE: DurableObjectNamespace;
   readonly SMALL: DurableObjectNamespace;
   readonly PLAIN: DurableObjectNamespace;
+  /** Bound only by `test/workerd.sync.test.ts`. */
+  readonly SYNC: DurableObjectNamespace;
 }
 
 const streams = Streamsy.group(Streamsy.Wildcard);
@@ -130,6 +134,47 @@ export class SmallObject extends objectClass("/small", {
 /** The transport left off, mounted at `/plain`. */
 export class PlainObject extends objectClass("/plain", undefined) {}
 
+/**
+ * A sync server's write endpoint: it appends the change with the mutation's
+ * txid to the workspace's State stream, and answers the `Frontier.token` of the
+ * append. A client's engine confirms the write when its replica reaches it.
+ */
+const syncWrite = HttpRouter.add(
+  "POST",
+  "/sync/write/:workspace",
+  Effect.gen(function* () {
+    const workspace = (yield* HttpRouter.params).workspace ?? "";
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const input = yield* request.json.pipe(Effect.flatMap(Schema.decodeUnknownEffect(SyncWrite)));
+    const address = SyncItems.address({ workspace });
+    const headers = input.txid === undefined ? {} : { headers: { txid: input.txid } };
+    const change = DurableState.upsert("item", { id: input.id, total: input.total }, headers);
+    const items = (yield* SyncItems).at({ workspace });
+
+    const appended = yield* items.append(
+      DurableState.changes(address, [change]),
+      input.close === true ? { close: true } : undefined,
+    );
+
+    return HttpServerResponse.jsonUnsafe(Frontier.token(address, appended));
+  }).pipe(
+    Effect.catch((error) =>
+      Effect.succeed(HttpServerResponse.jsonUnsafe({ error: String(error) }, { status: 400 })),
+    ),
+  ),
+);
+
+/** One object per workspace hosts its State stream, the write endpoint and live sockets, under `/sync`. */
+export class SyncObject extends StreamsyObject.make<Env, Streamsy.Services<typeof syncStreams>>({
+  app: Layer.merge(Http.routes(syncStreams, { prefix: "/sync", access: "full" }), syncWrite),
+  layer: (state) =>
+    DurableObjectStorage.layer(syncStreams, {
+      client: { storage: state.storage },
+      longPollTimeoutMs: 1_500,
+    }),
+  live: { websocket: { prefix: "/sync" } },
+}) {}
+
 /** Streams that share a first path segment share an object, so a wakeup can reach both. */
 const byGroup = Placement.byKey((path) => path.split("/")[0] ?? path);
 
@@ -139,6 +184,13 @@ const small = router<Env>({
   prefix: "/small",
   placement: byGroup,
   namespace: (env) => env.SMALL,
+});
+
+/** `items/<workspace>` and `write/<workspace>` reach the same object. */
+const sync = router<Env>({
+  prefix: "/sync",
+  placement: Placement.byKey((path) => path.split("/").at(-1) ?? path),
+  namespace: (env) => env.SYNC,
 });
 
 const plain = router<Env>({
@@ -160,11 +212,13 @@ export default {
       return namespace.get(namespace.idFromName(group)).fetch(request.url, { method: "POST" });
     }
 
-    const target = url.pathname.startsWith("/small/")
-      ? small
-      : url.pathname.startsWith("/plain/")
-        ? plain
-        : live;
+    const target = url.pathname.startsWith("/sync/")
+      ? sync
+      : url.pathname.startsWith("/small/")
+        ? small
+        : url.pathname.startsWith("/plain/")
+          ? plain
+          : live;
 
     return target.fetch?.(request, env, context) ?? new Response(null, { status: 500 });
   },
