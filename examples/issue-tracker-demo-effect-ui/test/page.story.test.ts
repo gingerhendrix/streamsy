@@ -1,7 +1,7 @@
 import { Component } from "effect/ui";
 import { HtmlCommand } from "effect/ui/html";
 import { Story } from "effect/ui/testing";
-import { Sync } from "@streamsy/sync";
+import { SyncClosed } from "@streamsy/sync";
 import { AsyncResult } from "effect/reactivity";
 import { describe, it } from "@effect/vitest";
 import { Effect, Option } from "effect";
@@ -53,10 +53,7 @@ describe("the workspace read", () => {
   it.effect("a terminal read error stays in the query", () =>
     Effect.gen(function* () {
       const s = yield* live;
-      s.loadFailed(
-        "workspace",
-        new Sync.Failure({ reason: "Unable to open the workspace stream" }),
-      );
+      s.loadFailed("workspace", new SyncClosed());
       expect(AsyncResult.isFailure(s.queries.workspace)).toBe(true);
     }),
   );

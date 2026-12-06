@@ -61,7 +61,15 @@ test.each([
 ])("a success with a malformed token response %j reports an unknown outcome", (body) =>
   Effect.gen(function* () {
     const notices = yield* Effect.promise(() => send(201, body));
-    expect(notices).toEqual([{ id: 0, message: expect.stringContaining("Unknown outcome") }]);
+    // MutationOutcomeUnknown's message: the default send retry runs 5 more attempts.
+    expect(notices).toEqual([
+      {
+        id: 0,
+        message: expect.stringMatching(
+          /^The outcome of mutation issues\/CreateIssue \(txid [^)]+\) is unknown after 6 attempts$/,
+        ),
+      },
+    ]);
   }).pipe(Effect.runPromise),
 );
 

@@ -60,7 +60,7 @@ const IssueTrackerPageDef = Html.component({
 const writerOf = (model: Model) =>
   Option.liftPredicate(model.displayName.trim(), (name) => name !== "");
 
-type WorkspaceRead = AsyncResult.AsyncResult<WorkspaceResult, Sync.Failure>;
+type WorkspaceRead = AsyncResult.AsyncResult<WorkspaceResult, Sync.EntryError | Sync.ResultError>;
 
 const currentProject = (model: Model, workspace: WorkspaceRead) =>
   AsyncResult.isSuccess(workspace)
@@ -77,8 +77,9 @@ const findIssue = (workspace: WorkspaceRead, issueId: string) =>
 
 const writeResult = {
   onSuccess: () => Component.noop,
-  onFailure: (error: WriteRefused | Sync.Failure) =>
-    Message.FailedWrite({ error: Schema.is(Sync.Failure)(error) ? error.reason : error.message }),
+  // A refusal carries the server's reason. Each sync error class has a message.
+  onFailure: (error: WriteRefused | Sync.MutateError) =>
+    Message.FailedWrite({ error: error.message }),
 };
 
 /** Stamp an intent. Its pending row appears when the stamp comes back. */

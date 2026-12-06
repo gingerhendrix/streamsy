@@ -4,7 +4,8 @@ import { describe, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { GenerateStamp, WaitBeforeNoticeDismissal } from "../src/command.ts";
 import { Intent } from "../src/domain/intent.ts";
-import { Sync } from "@streamsy/sync";
+import { StreamGone, StreamId, StreamNotFound } from "@streamsy/core";
+import { SyncStreamFault } from "@streamsy/sync";
 import { CreateIssue, UpdateIssue, WriteRefused } from "../src/live-mutations.ts";
 import { Message } from "../src/message.ts";
 import { IssueTrackerPageNoDeps } from "../src/page.ts";
@@ -75,11 +76,26 @@ describe("the workspace stream", () => {
   it.effect("a failed read shows the error in place of the tracker", () =>
     Effect.gen(function* () {
       const s = yield* live;
-      s.loadFailed("workspace", new Sync.Failure({ reason: "The workspace stream closed" }))
-        .expect(Locator.text("The workspace stream closed"))
+      const id = StreamId.make("workspace/main");
+      const failure = new SyncStreamFault({ stream: id, reason: new StreamGone({ id }) });
+      s.loadFailed("workspace", failure)
+        .expect(Locator.text(failure.message))
         .toExist()
         .expect(HtmlLocator.role("heading", { name: "Demo" }))
         .toBeAbsent();
+    }),
+  );
+
+  it.effect("a missing input stream names the stream", () =>
+    Effect.gen(function* () {
+      const s = yield* live;
+      const id = StreamId.make("workspace/main");
+      s.loadFailed(
+        "workspace",
+        new SyncStreamFault({ stream: id, reason: new StreamNotFound({ id }) }),
+      )
+        .expect(Locator.text("Input stream workspace/main is missing"))
+        .toExist();
     }),
   );
 });

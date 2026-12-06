@@ -1,7 +1,7 @@
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { StreamNotFound } from "@streamsy/core";
-import { Sync } from "@streamsy/sync";
+import { Sync, SyncStreamFault } from "@streamsy/sync";
 import { Array, Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { mainWorkspaceId } from "../domain/links.ts";
@@ -17,14 +17,15 @@ import { ProjectsPanel } from "./projects.ts";
 type H = Html.H<Message>;
 
 interface Reads {
-  readonly workspace: AsyncResult.AsyncResult<WorkspaceResult, Sync.Failure>;
+  readonly workspace: AsyncResult.AsyncResult<WorkspaceResult, Sync.EntryError | Sync.ResultError>;
   readonly status: AsyncResult.AsyncResult<Sync.Status>;
 }
 
-const readError = (failure: Sync.Failure) =>
-  Schema.is(StreamNotFound)(failure.cause)
-    ? `Input stream ${failure.cause.id} is missing`
-    : failure.reason;
+// A follower that ended carries the core error that ended it as `reason`.
+const readError = (failure: Sync.EntryError | Sync.ResultError) =>
+  Schema.is(SyncStreamFault)(failure) && Schema.is(StreamNotFound)(failure.reason)
+    ? `Input stream ${failure.reason.id} is missing`
+    : failure.message;
 
 export const PageView = (h: H, model: Model, workspaceId: string, reads: Reads) => {
   if (Option.isSome(model.maybeReadError))
