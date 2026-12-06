@@ -1,0 +1,152 @@
+---
+title: Sync on Cloudflare
+description: Run the @streamsy/sync engine in the browser against State streams that a Durable Object hosts, with live reads over hibernatable WebSockets.
+---
+
+The sync engine runs in the browser. On Cloudflare, a Durable Object hosts the State streams that the engine follows and the write endpoint that its mutations call. The engine reads live over [WebSockets](/docs/servers/cloudflare/live-sockets), so an object with idle readers can hibernate between writes.
+
+The engine never names a transport. It reads each stream through the `RemoteStreams` layer that you give it, so the same queries and mutations run over long-poll, SSE or WebSockets.
+
+## Declare the streams
+
+The object and the browser share one stream declaration:
+
+```ts include sync-cloudflare-setup
+// @filename: streams.ts
+// ---cut---
+import { Schema } from "effect";
+import { Streamsy } from "@streamsy/core";
+import { Sync } from "@streamsy/sync";
+import { View } from "@streamsy/views";
+
+export const Note = Schema.Struct({ id: Schema.String, text: Schema.String });
+
+export class Notes extends Streamsy.state<Notes>()("Notes/Cloudflare", "notes/:notebook", {
+  params: { notebook: Schema.String },
+  collections: { note: { schema: Note, key: "id" } },
+}) {}
+
+export const streams = Streamsy.group(Notes);
+
+export const listNotes = Sync.query({
+  name: "list-notes",
+  args: Notes.paramCodecs,
+  view: View.from(Notes, "note"),
+});
+```
+
+## Host them in a Durable Object
+
+One object for each notebook holds its State stream, accepts live sockets, and serves a write endpoint. The endpoint appends the change with the client's `txid` and answers the `Frontier.token` of the append:
+
+```ts
+// @include: sync-cloudflare-setup
+// @filename: worker.ts
+// ---cut---
+import type { DurableObjectNamespace } from "@cloudflare/workers-types";
+import { Effect, Layer, Schema } from "effect";
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { DurableState, Frontier, type Streamsy } from "@streamsy/core";
+import { Http } from "@streamsy/http";
+import { Placement, StreamsyObject, router } from "@streamsy/cloudflare";
+import { DurableObjectStorage } from "@streamsy/storage/durable-object";
+import { Notes, streams } from "./streams.ts";
+
+interface Env {
+  readonly NOTEBOOKS: DurableObjectNamespace;
+}
+
+const SaveNote = Schema.Struct({ id: Schema.String, text: Schema.String, txid: Schema.String });
+
+const saveNote = HttpRouter.add(
+  "POST",
+  "/sync/save/:notebook",
+  Effect.gen(function* () {
+    const notebook = (yield* HttpRouter.params).notebook ?? "";
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const { id, text, txid } = yield* request.json.pipe(
+      Effect.flatMap(Schema.decodeUnknownEffect(SaveNote)),
+    );
+    const address = Notes.address({ notebook });
+
+    const appended = yield* (yield* Notes)
+      .at({ notebook })
+      .append(DurableState.changes(address, [DurableState.upsert("note", { id, text })], { txid }));
+
+    return HttpServerResponse.jsonUnsafe(Frontier.token(address, appended));
+  }).pipe(Effect.orDie),
+);
+
+export class NotebookObject extends StreamsyObject.make<Env, Streamsy.Services<typeof streams>>({
+  app: Layer.merge(Http.routes(streams, { prefix: "/sync", access: "read" }), saveNote),
+  layer: (state) => DurableObjectStorage.layer(streams, { client: { storage: state.storage } }),
+  live: { websocket: { prefix: "/sync" } },
+}) {}
+
+// `notes/<notebook>` and `save/<notebook>` reach the same object.
+export default router<Env>({
+  prefix: "/sync",
+  placement: Placement.byKey((path) => path.split("/").at(-1) ?? path),
+  namespace: (env) => env.NOTEBOOKS,
+});
+```
+
+- **`access: "read"`** lets browsers read the streams but not append to them. Writes go through the endpoint, which checks them first.
+- **The token names the State stream itself.** The engine confirms the mutation when its replica of the stream reaches the token's offset. When the client reads a stream that a projection derives from the written one, answer the token of the written stream and publish [frontier rows](/docs/views/routing-and-frontiers#publish-frontier-rows) with `frontier: true` on the derived stream. See [Mutations](/docs/sync/engine#mutations).
+- **Creating the stream** is the server's job, for example when a notebook is made. A query over a stream that does not exist fails with `SyncStreamFault`.
+
+## Follow them from the browser
+
+Give the engine a `RemoteStreams` layer with `live: "websocket"` and the browser's `WebSocket` constructor:
+
+```ts
+// @include: sync-cloudflare-setup
+// @filename: client.ts
+// ---cut---
+import { Effect, Layer, Schema } from "effect";
+import { FetchHttpClient, HttpBody, HttpClient, HttpClientResponse } from "effect/http";
+import { Socket } from "effect/socket";
+import { Frontier } from "@streamsy/core";
+import { RemoteStreams } from "@streamsy/http";
+import { Sync } from "@streamsy/sync";
+import { Notes, streams } from "./streams.ts";
+
+const baseUrl = "https://notes.example.com/sync";
+
+export const SyncLive = Sync.layer({ streams }).pipe(
+  Layer.provideMerge(
+    RemoteStreams.layer(streams, { baseUrl, live: "websocket" }).pipe(
+      Layer.provide(Socket.layerWebSocketConstructorGlobal),
+    ),
+  ),
+  Layer.provideMerge(FetchHttpClient.layer),
+);
+
+export const saveNote = Sync.mutation({
+  name: "save-note",
+  args: { ...Notes.paramCodecs, id: Schema.String, text: Schema.String },
+  error: Schema.Never,
+  optimistic: (tx, { notebook, id, text }) => {
+    tx.at(Notes, { notebook }).note.upsert({ id, text });
+  },
+  send: ({ notebook, id, text }, { txid }) =>
+    HttpClient.post(`${baseUrl}/save/${encodeURIComponent(notebook)}`, {
+      body: HttpBody.jsonUnsafe({ id, text, txid }),
+    }).pipe(
+      Effect.flatMap(HttpClientResponse.filterStatusOk),
+      Effect.flatMap(HttpClientResponse.schemaBodyJson(Frontier.Token)),
+    ),
+});
+```
+
+Each replica holds its own socket. A page that reads ten streams opens ten sockets. Queries and mutations do not change: see the [headless engine](/docs/sync/engine) or the [Effect UI adapter](/docs/sync/effect-ui).
+
+## What the engine relies on
+
+The engine calls `head`, `read` and `readNext` on each stream and knows nothing else about the transport. The `live: "websocket"` client keeps three behaviours that the engine's status and confirmation rules depend on:
+
+1. **A dropped socket fails the waiting read with a retryable `TransportFault`.** The engine then marks the stream offline: `StreamStatus.online` and `Status.online` are `false`. A mutation's `confirmTimeout` counts only time while its streams are online, so it pauses until the socket is back. A read that hung on a dead socket would leave the stream "online" with no data, and the deadline would run out against a stream that cannot confirm.
+2. **A reconnect resumes from the offset that the engine passes.** The engine retries the follower from the last offset it applied, so no row arrives twice and none is skipped.
+3. **A closed stream arrives as a batch with `closed: true`.** The engine applies the batch's rows and marks the stream closed in one transition. `StreamStatus.closed` is `true`, entries keep their rows, and a mutation that still waits for a confirmation on the stream fails with `MutationUnconfirmed`.
+
+A host that cannot upgrade, such as Bun, Node or Deno, answers `426`, and the client reads that stream with long-poll for five minutes. The engine behaves the same over long-poll. See [Follow streams over WebSockets](/docs/servers/cloudflare/live-sockets) for the close codes and the reconnect schedule.

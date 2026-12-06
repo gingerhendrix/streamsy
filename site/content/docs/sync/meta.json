@@ -1,4 +1,12 @@
 {
   "title": "Browser sync",
-  "pages": ["index", "tanstack-db", "live", "---@streamsy/sync---", "effect-ui", "engine"]
+  "pages": [
+    "index",
+    "tanstack-db",
+    "live",
+    "---@streamsy/sync---",
+    "effect-ui",
+    "engine",
+    "cloudflare"
+  ]
 }
