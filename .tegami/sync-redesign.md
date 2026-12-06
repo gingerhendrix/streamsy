@@ -5,26 +5,26 @@ packages:
 
 ## `@streamsy/sync` redesign: one breaking release
 
-**Breaking change:** `@streamsy/sync` breaks its 0.18.0 API once, in this release. Every breaking change to sync is listed in this note, so a migration from 0.18.0 is one pass. The fixes that change no type are in the separate `@streamsy/sync` fixes note.
+**Breaking change:** `@streamsy/sync` breaks its 0.19.0 API once, in this release. Every breaking change to sync is listed in this note, so a migration from 0.19.0 is one pass. The fixes that change no type are in the separate `@streamsy/sync` fixes note.
 
 ### Public types and exports
 
 **Breaking change:** the second type parameter of `Sync.Mutation` is now the refusal type, and `Sync.Settled`, `Sync.Token`, `Sync.token` and `Live.Result` are removed. Each removed name is a compile error with one fix.
 
-| 0.18.0                                                                                                            | Now                                                                                                                            |
+| 0.19.0                                                                                                            | Now                                                                                                                            |
 | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `Sync.Mutation<A, E, R>`, where `E` is the error type of `send`                                                   | `E` is the type of the `error` schema. `send` may fail with anything. `mutate` fails with `E \| Sync.MutateError`              |
 | `Sync.mutation<C, E, R>(...)` with `E` as the `send` error                                                        | `E` is the `error` schema. Inference from the definition does not change, so only code that names `E` changes                  |
 | `Sync.Mutation.error: Schema.Top`                                                                                 | `Schema.Schema<E>`. A `Sync.Mutation` built by hand needs an `error` schema of its refusal type                                |
 | `Sync.Settled`                                                                                                    | `void`                                                                                                                         |
-| `Sync.Token`, `Sync.token`                                                                                        | `Frontier.Token`, `Frontier.token` from `@streamsy/core`                                                                       |
+| `Sync.Token`, `Sync.token`                                                                                        | `Frontier.Token`, `Frontier.token` from `@streamsy/core`, which 0.19.0 already exports                                         |
 | `Live.Result<Row>`                                                                                                | `Sync.Result<ReadonlyArray<Row>>`                                                                                              |
 | `Result.offsets: Readonly<Record<string, string>>`                                                                | `Readonly<Record<string, InputOffset>>`, the type of `Commit.offsets`. A fake `Result` in a test needs `Offset.make` or `"-1"` |
 | `Sync.Txid` was a schema only                                                                                     | `Sync.Txid` is also the type of a `Txid` confirmation                                                                          |
 | `Answer`, `ArgCodecs`, `Args`, `Collections`, `ReaderView`, `Rows`, `TxParams`, `Views`, `ViewSpec` were internal | Exported as types on `Sync`, so an adapter for another UI framework can name every type in a `Sync` signature                  |
 
 ```ts
-// 0.18.0
+// 0.19.0
 import { Sync } from "@streamsy/sync";
 
 const save = Sync.mutation({
@@ -82,9 +82,9 @@ const run: Effect.Effect<void, Sync.MutateError> = engine.mutate(save, args);
 
 **Breaking change:** `Status.lastFailure` is a `Sync.FailureRecord { seq, at, error, query }`. `seq` is the `seq` of the commit that recorded it, so a larger `seq` is a newer failure, and `at` is in epoch milliseconds. `error` is a `SyncStreamFault`, a `MutationOutcomeUnknown`, a `MutationUnconfirmed` or a `ViewDataFault`, and `query` names the query of a `ViewDataFault`. A query's `ViewDataFault` is now recorded. A defect and a refusal are not. `Live.Status` decodes the record. The `Instrumentation.onOptimisticFailure` event has `cause`, the thrown value, in place of `failure`, and fires once for each mutation.
 
-Each 0.18.0 `Sync.Failure` maps to a class or a defect by its `reason` text:
+Each 0.19.0 `Sync.Failure` maps to a class or a defect by its `reason` text:
 
-| 0.18.0 `reason`                                                            | Now                                                                                                                                                                               |
+| 0.19.0 `reason`                                                            | Now                                                                                                                                                                               |
 | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Sync engine is closed`                                                    | `SyncClosed`. `entry` fails itself, in place of returning a handle whose `results` fail                                                                                           |
 | `State <key> is missing from Sync.layer`                                   | A `RangeError` defect whose message names the State and `Sync.layer`, from `entry` or from the first run of `optimistic`                                                          |
@@ -96,7 +96,7 @@ Each 0.18.0 `Sync.Failure` maps to a class or a defect by its `reason` text:
 | `Send failed for mutation <name>`, `send` interrupted                      | `SyncClosed`. Only the engine's close interrupts the `send` fiber                                                                                                                 |
 | `Query <key> failed in its local circuit`                                  | `ViewDataFault`, passed through. A `ViewClosed` is `SyncClosed` while the engine closes and a defect otherwise. A defect stays a defect                                           |
 
-| 0.18.0                                                                 | Now                                                                                                                    |
+| 0.19.0                                                                 | Now                                                                                                                    |
 | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `Sync.Failure`, `Schema.is(Sync.Failure)`, `failure.reason`            | `SyncClosed`, `SyncStreamFault`, `MutationOutcomeUnknown`, `MutationUnconfirmed`, matched by tag. Show `error.message` |
 | `Schema.is(StreamNotFound)(failure.cause)`                             | `Schema.is(SyncStreamFault)(error) && Schema.is(StreamNotFound)(error.reason)`                                         |
@@ -106,7 +106,7 @@ Each 0.18.0 `Sync.Failure` maps to a class or a defect by its `reason` text:
 | A throwing first `optimistic` run: no rows, `send` still runs          | No rows, nothing sent, `mutate` fails                                                                                  |
 
 ```ts
-// 0.18.0
+// 0.19.0
 import { StreamNotFound } from "@streamsy/core";
 import { Sync } from "@streamsy/sync";
 
@@ -135,13 +135,13 @@ const saved = engine.mutate(save, args).pipe(
 
 ### Confirmation lifecycle and `send` retry
 
-**Breaking change:** every pending mutation now ends. A mutation in state `sent` waits at most `confirmTimeout` for its confirmation, 30 seconds by default, counted while the streams it wrote are online. Then its optimistic rows revert, `status.lastFailure` records the error, and `mutate` fails with `MutationUnconfirmed`. A stream that closes ends the mutations that wait on it the same way, and a mutation that writes to a closed stream fails after one confirmation pass. Set `confirmTimeout: Duration.infinity` on `Sync.layer` or on a mutation to wait with no limit, as 0.18.0 did.
+**Breaking change:** every pending mutation now ends. A mutation in state `sent` waits at most `confirmTimeout` for its confirmation, 30 seconds by default, counted while the streams it wrote are online. Then its optimistic rows revert, `status.lastFailure` records the error, and `mutate` fails with `MutationUnconfirmed`. A stream that closes ends the mutations that wait on it the same way, and a mutation that writes to a closed stream fails after one confirmation pass. Set `confirmTimeout: Duration.infinity` on `Sync.layer` or on a mutation to wait with no limit, as 0.19.0 did.
 
 **Breaking change:** the engine retries only the `send` errors that the mutation's `retry.while` accepts. The default is `isRetryableFault` from `@streamsy/core`. An `HttpClientError` has no `isRetryable`, so a `send` built on `HttpClient` is no longer retried unless it passes `retry: { while: HttpClient.isTransientError }`. Any other error that is not a refusal ends the mutation at once with `MutationOutcomeUnknown` and `attempts: 1`. A refusal is never retried.
 
 **Breaking change:** `Options.retry.send` is a `Sync.SendRetry`, `{ while?, schedule? }`. A bare `Schedule` no longer compiles.
 
-| 0.18.0                                                              | Now                                                                                                                       |
+| 0.19.0                                                              | Now                                                                                                                       |
 | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | A mutation in state `sent` waits for its confirmation with no limit | `confirmTimeout`, default 30 seconds of online time, then `MutationUnconfirmed`. `Duration.infinity` waits                |
 | A mutation on a stream that closes waits forever                    | `MutationUnconfirmed`. `StreamStatus.closed` is true, and the entries keep their final rows                               |
@@ -154,7 +154,7 @@ const saved = engine.mutate(save, args).pipe(
 | `Live.Mutation({ args, error, optimistic })`                        | Also takes `retry` and `confirmTimeout`                                                                                   |
 
 ```ts
-// 0.18.0
+// 0.19.0
 const engine = Sync.layer({
   streams,
   retry: { send: Schedule.exponential("200 millis") },
@@ -197,9 +197,9 @@ class SaveNote extends Live.Mutation<SaveNote>()("Notes/Save", {
 
 ### Several confirmations
 
-**Breaking change:** a mutation that answers several confirmations now waits for every one of them. No type changes. 0.18.0 confirmed early: with several `Sync.Txid` values the first change that carried any one of them confirmed the write, and a token whose stream had no frontier row on the replica was skipped. Now a mutation is confirmable when each confirmation is reached on one or more of the replicas it read or wrote, and a written replica's rows stay optimistic until then and until that replica reached one or more of the confirmations. A confirmation that no replica of the mutation can reach now ends in `MutationUnconfirmed` after `confirmTimeout`. A server must answer only tokens for streams that the client can observe.
+**Breaking change:** a mutation that answers several confirmations now waits for every one of them. No type changes. 0.19.0 confirmed early: with several `Sync.Txid` values the first change that carried any one of them confirmed the write, and a token whose stream had no frontier row on the replica was skipped. Now a mutation is confirmable when each confirmation is reached on one or more of the replicas it read or wrote, and a written replica's rows stay optimistic until then and until that replica reached one or more of the confirmations. A confirmation that no replica of the mutation can reach now ends in `MutationUnconfirmed` after `confirmTimeout`. A server must answer only tokens for streams that the client can observe.
 
-| 0.18.0                                                                                       | Now                                                                                                                   |
+| 0.19.0                                                                                       | Now                                                                                                                   |
 | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | Answer `[Txid a, Txid b]`: the change with `a` confirms, and the optimistic row for `b` goes | The mutation stays pending with both rows shown until the change with `b` arrives                                     |
 | Two tokens over two replicas: each replica drops its rows when its own token is reached      | Each replica keeps its rows until both tokens are reached. The overlay row masks an identical confirmed row meanwhile |
@@ -216,7 +216,7 @@ const move = Sync.mutation({
     tx.at(Board, { board: from }).card.delete(card);
     tx.at(Board, { board: to }).card.upsert({ id: card, board: to });
   },
-  // 0.18.0 confirmed when the first of these changes arrived. Now it waits for both.
+  // 0.19.0 confirmed when the first of these changes arrived. Now it waits for both.
   send: (args, { txid }) =>
     post(args, txid).pipe(
       Effect.as([Sync.Txid.make({ txid: `${txid}:from` }), Sync.Txid.make({ txid: `${txid}:to` })]),
@@ -236,7 +236,7 @@ const move = Sync.mutation({
 
 `engine.statusChanges` is new. It emits the current status, then each status that differs from the last, and subscribes under the transition lock, so it misses no change. `Live.Status` uses it, and `Live.Query` uses `engine.watch`.
 
-| 0.18.0                                                       | Now                                                                                                           |
+| 0.19.0                                                       | Now                                                                                                           |
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
 | `engine.entry(query, args): Effect<EntryHandle, EntryError>` | `Effect<EntryHandle, EntryError, Scope.Scope>`. Closing the scope releases the entry                          |
 | `EntryHandle { key, results, current, release }`             | `EntryHandle { key, results, current }`                                                                       |
@@ -247,7 +247,7 @@ const move = Sync.mutation({
 | `engine.status`, then `engine.commits`, to follow the status | `engine.statusChanges`                                                                                        |
 
 ```ts
-// 0.18.0
+// 0.19.0
 const handle = yield * engine.entry(listNotes, { notebook });
 const rows = yield * Stream.runHead(handle.results);
 yield * handle.release;
@@ -281,7 +281,7 @@ See [`@streamsy/sync` reference](https://streamsy.dev/docs/reference/sync) and [
 
 This adds an export and breaks nothing. `Live.adapter({ queries })` provides `Live.Status` and the registered `Live.Query` services over a `Sync.Engine` that already exists. `Live.layer` and `Live.layerMemory` are built on it.
 
-| 0.18.0                                                               | Now                                                                                       |
+| 0.19.0                                                               | Now                                                                                       |
 | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | `Live.layer` builds its own engine. No export takes one              | `Live.adapter({ queries })`: `Layer<Live.Status \| Live.Provided<Q>, never, Sync.Engine>` |
 | Headless code reaches the Effect UI engine only through `Live.layer` | Build `Sync.layer` once, and provide `Live.adapter` over it                               |
