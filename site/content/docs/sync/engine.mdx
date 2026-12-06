@@ -55,9 +55,39 @@ export const watchNotes = (notebook: string) =>
 ```
 
 - **Arguments:** Arguments matching an input State template's parameter names address that stream; JSON-valued arguments are also available as View parameter expressions. `Sync.query` returns an opaque `Sync.Query` whose `name` and `args` are public.
-- **`engine.watch(query, args)`** — emits the first `Result` (`rows`, `offsets` keyed by stream ID, and `pending`) once all input streams catch up, and releases its handle when the stream scope closes. It fails with the errors of `entry` and `results`.
-- **`engine.entry(query, args)`** — acquires a shared `EntryHandle` with `key`, `results`, `current` (`Effect<Option<Result>>`), and an idempotent `release` effect. Matching queries share one underlying local circuit. It fails with `Sync.EntryError`: `InvalidStreamParams` when an argument cannot form a stream id, such as `{ notebook: "a/b" }`, and `SyncClosed` after the engine closed. A query that reads a State missing from `Sync.layer` is a defect, because only a code change fixes it.
-- **`results`** — fails with `Sync.ResultError`: `SyncStreamFault` when a follower of the query's streams ends, `ViewDataFault` from `@streamsy/views` when a row fails in the query's view, and `SyncClosed` when the engine closes. See [Errors](#errors).
+- **`engine.watch(query, args)`** — `entry` and its `results` as one stream. It emits the first `Result` (`rows`, `offsets` keyed by stream ID, and `pending`) once all input streams catch up, holds the entry for the stream's scope, and fails with the errors of `entry` and `results`.
+- **`engine.entry(query, args)`** — acquires a shared `EntryHandle` with `key`, `results` and `current` (`Effect<Option<Result>>`) in the caller's scope. Closing the scope releases the entry, once. Matching queries share one underlying local circuit. It fails with `Sync.EntryError`: `InvalidStreamParams` when an argument cannot form a stream id, such as `{ notebook: "a/b" }`, and `SyncClosed` after the engine closed. A query that reads a State missing from `Sync.layer` is a defect, because only a code change fixes it.
+- **`results`** — emits the current result first, if there is one, then each new result. It fails with `Sync.ResultError`: `SyncStreamFault` when a follower of the query's streams ends, `ViewDataFault` from `@streamsy/views` when a row fails in the query's view, and `SyncClosed` when the engine closes. See [Errors](#errors).
+
+### Hold an entry outside Effect
+
+An adapter for another framework makes its own scope for `entry` and closes it when the component unmounts:
+
+```ts
+// @include: sync-engine-setup
+// @filename: adapter.ts
+// ---cut---
+import { Exit, type ManagedRuntime, Scope } from "effect";
+import type { Sync } from "@streamsy/sync";
+import { listNotes } from "./streams.ts";
+
+export const mountNotes = async (
+  runtime: ManagedRuntime.ManagedRuntime<never, never>,
+  engine: Sync.Engine["Service"],
+  notebook: string,
+) => {
+  const scope = Scope.makeUnsafe();
+  const handle = await runtime.runPromise(
+    Scope.provide(engine.entry(listNotes, { notebook }), scope),
+  );
+
+  return {
+    handle,
+    // on unmount
+    unmount: () => runtime.runPromise(Scope.close(scope, Exit.void)),
+  };
+};
+```
 
 ## Mutations
 
@@ -161,11 +191,12 @@ A mutation that writes to a closed stream settles by the same rule: after its an
 
 Configure `Sync.layer({ streams, retry?, linger?, confirmTimeout? })` with `retry.send` (the default [`retry`](#retries) of each mutation), `retry.follow` (default: unbounded jittered backoff from `200 ms` to `30 s`), `linger` (default: `0`), and `confirmTimeout` (default: 30 seconds, see [Time limit](#time-limit)).
 
-- **`linger`** — an entry with no holder stays open for `linger`, then closes. A replica that no entry and no pending mutation uses stops its follower in that same transition, so `linger` is the only wait. A failed entry closes as soon as its last holder releases it.
-- **`status`** returns `Sync.Status`: `online`, `streams` (per-replica `offset`, `caughtUp` and `closed`), `pending` (`txid`, `mutation`, `state` as `"sending" | "sent" | "unknown"`, `age`, and `sentAt`, the time of the answer), and `lastFailure`. Transient read errors set `online: false` while retaining results and pending writes.
+- **`linger`** — an entry with no holder stays open for `linger`, then closes. A replica that no entry and no pending mutation uses stops its follower in that same transition, so `linger` is the only wait. A failed entry closes as soon as its last holder's scope closes.
+- **`status`** returns `Sync.Status`: `online`, `streams`, `pending` and `lastFailure`. Each entry of `streams` has the stream's `id`, `offset`, `caughtUp`, `online`, `closed` and `failure`. `Status.online` is true when every stream is online. A transient read error sets that stream's `online` to `false` while its results and pending writes stay. `failure` is the `SyncStreamFault` that ended the stream's follower. Each entry of `pending` has `txid`, `mutation`, `state` as `"sending" | "sent" | "unknown"`, `startedAt`, and `sentAt`, the time of the answer, both in epoch milliseconds. A status holds no duration, so two reads between commits are equal. Compute a pending write's age from `startedAt`.
+- **`statusChanges`** emits the current `Sync.Status`, then each status that differs from the last. It subscribes under the engine's transition lock, so it misses no change. Prefer it to reading `status` after each element of `commits`.
 - **`lastFailure`** is a `Sync.FailureRecord` with `seq`, `at`, `error` and `query`, and is never cleared. `seq` is the `seq` of the commit that recorded it, so show a toast when `seq` changes. `SyncStreamFault`, `MutationOutcomeUnknown`, `MutationUnconfirmed` and `ViewDataFault` set it, the last with the query's name in `query`. A refusal and a defect do not.
-- **`commits` and `settled`** — `commits` emits a `Sync.Commit` (`seq`, `changed` entry keys, `pending` txids, `offsets`) whenever results, pending transactions/states, connectivity, offsets, or `lastFailure` change. `settled` waits for running or queued transitions.
-- **Terminal follower failures** fail affected entries and pending mutations holding segments on that replica with a `SyncStreamFault`, whose `reason` is the core error that ended the follower; failed handles retain their error until released, while the next `entry` or `watch` opens a fresh replica. A follower that dies with a defect kills those results and mutations with the defect. The engine logs it with `Effect.logError` and keeps running.
+- **`commits`** emits a `Sync.Commit` (`seq`, `changed` entry keys, `pending` txids, `offsets`) whenever results, pending transactions/states, connectivity, offsets, or `lastFailure` change. Match `Commit.changed` to `EntryHandle.key`.
+- **Terminal follower failures** fail affected entries and pending mutations holding segments on that replica with a `SyncStreamFault`, whose `reason` is the core error that ended the follower; failed handles retain their error until their scope closes, while the next `entry` or `watch` opens a fresh replica. A follower that dies with a defect kills those results and mutations with the defect. The engine logs it with `Effect.logError` and keeps running.
 - **Circuit failures** fail only their own entry, with the `ViewDataFault` or the defect. A failed entry is never handed out again: the next `entry` or `watch` for the same query and arguments opens a new entry with a new key.
 
 ## Errors
@@ -212,7 +243,7 @@ The engine closes with the scope that built `Sync.layer`.
 2. A `mutate` that is waiting fails with `SyncClosed`. Its `send` fiber is interrupted, so the server may have applied the write.
 3. The `results` stream of each held entry fails with `SyncClosed`.
 
-An entry that closes because its last holder released it ends its `results` without an error. Only the engine's close fails it. Effect UI treats a stream query that ends before its first element as a defect, so a failure is the safer end for a query that is still mounted.
+An entry that closes because its last holder's scope closed ends its `results` without an error. Only the engine's close fails it. Effect UI treats a stream query that ends before its first element as a defect, so a failure is the safer end for a query that is still mounted.
 
 ## Limits
 
@@ -220,7 +251,39 @@ Collection schemas must be JSON-identity (decoded values must equal raw JSON; av
 
 ## Test in memory
 
-Import `Sync` from `@streamsy/sync/testing` (free of `effect/ui`) and provide `Sync.layerMemory({ streams, retry?, linger? })`. It provides both `Sync.Engine` and your group's State services on one in-process memory host. With an entry open, `yield* engine.settled` waits for active streams to reach the memory host's tails, and for each open entry on caught-up streams to have its first result or failure, so `entry.current` holds a result unless the entry failed.
+Import `Sync` from `@streamsy/sync/testing` (free of `effect/ui`) and provide `Sync.layerMemory({ streams, retry?, linger? })`. It provides `Sync.Engine`, `Sync.MemoryHost` and your group's State services on one in-process memory host.
+
+`yield* Sync.settled` completes when no transition is queued or running, every replica has applied its stream up to the memory host's tail, and every open entry on caught-up streams has its first result or failure. After it, `entry.current` holds a result unless the entry failed:
+
+```ts
+// @include: sync-engine-setup
+// @filename: notes.test.ts
+// ---cut---
+import { DurableState } from "@streamsy/core";
+import { Sync } from "@streamsy/sync/testing";
+import { Effect, Option } from "effect";
+import { listNotes, Notes, streams } from "./streams.ts";
+
+export const test = Effect.gen(function* () {
+  const notes = yield* Notes;
+  yield* notes.at({ notebook: "main" }).create();
+  yield* notes
+    .at({ notebook: "main" })
+    .append(
+      DurableState.changes(Notes.address({ notebook: "main" }), [
+        DurableState.upsert("note", { id: "n1", text: "Draft" }),
+      ]),
+    );
+
+  const engine = yield* Sync.Engine;
+  const entry = yield* engine.entry(listNotes, { notebook: "main" });
+  yield* Sync.settled;
+
+  return Option.getOrThrow(yield* entry.current).rows;
+}).pipe(Effect.scoped, Effect.provide(Sync.layerMemory({ streams })));
+```
+
+`Sync.settled` needs `Sync.MemoryHost`, which only `Sync.layerMemory` and `Live.layerMemory` provide, so it does not compile against `Sync.layer`. A test on `Sync.layer` that waits for a change takes elements of `engine.statusChanges`.
 
 ## Next steps
 

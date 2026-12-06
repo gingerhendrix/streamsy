@@ -45,7 +45,7 @@ export class ListNotes extends Live.Query<ListNotes>()("Notes/List", {
 
 ### Connection and pending status (`Live.Status`)
 
-`Live.layer` automatically provides `Live.Status`, a zero-argument stream query that reports `online`, per-replica offsets with `caughtUp` and `closed`, pending writes (`sending`, `sent`, `unknown`, with `sentAt` once the server answered), and the latest engine failure after every engine commit. `lastFailure` is a `Sync.FailureRecord`: its `seq` grows with each new failure, so show a toast when `seq` changes, and its `error` is a `SyncStreamFault`, a `MutationOutcomeUnknown`, a `MutationUnconfirmed`, or a `ViewDataFault` with the query's name in `query`.
+`Live.layer` automatically provides `Live.Status`, a zero-argument stream query over `engine.statusChanges`. It emits the current status, then each status that differs. A status reports `online`, each stream's offset with `caughtUp`, `online`, `closed` and `failure`, pending writes (`sending`, `sent`, `unknown`, with `startedAt`, and `sentAt` once the server answered), and the latest engine failure. `lastFailure` is a `Sync.FailureRecord`: its `seq` grows with each new failure, so show a toast when `seq` changes, and its `error` is a `SyncStreamFault`, a `MutationOutcomeUnknown`, a `MutationUnconfirmed`, or a `ViewDataFault` with the query's name in `query`.
 
 ### Query errors
 
@@ -197,9 +197,9 @@ export const NotesApp = (baseUrl: string) =>
 
 ## Testing
 
-Import `Live` from `@streamsy/sync/effect-ui/testing` and provide `Live.layerMemory({ streams, queries })` inside a mounted `TestHost`. It supplies both the in-memory State services for test appends and the sync engine.
+Import `Live` from `@streamsy/sync/effect-ui/testing` and provide `Live.layerMemory({ streams, queries })` inside a mounted `TestHost`. It supplies the in-memory State services for test appends, the sync engine, and `Sync.MemoryHost`.
 
-After appending test rows, yield `Sync.Engine` and run `engine.settled` to wait for active queries to catch up. For isolated component tests, `Story` and `Scene` can supply query results directly via `loaded`.
+After appending test rows, run `yield* Sync.settled`, with `Sync` from `@streamsy/sync/testing`, to wait for active queries to catch up. It needs `Sync.MemoryHost`, so it does not compile against `Live.layer`. For isolated component tests, `Story` and `Scene` can supply query results directly via `loaded`.
 
 ## Next steps
 
