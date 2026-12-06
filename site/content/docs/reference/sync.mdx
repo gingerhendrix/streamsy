@@ -338,7 +338,7 @@ same<Txid, Sync.Txid>(true);
 same<Confirmation, Sync.Confirmation>(true);
 ```
 
-`Sync.Txid` is `Schema.TaggedStruct("Txid", { txid: Schema.String })` and its type. `Sync.Confirmation` is the schema `Schema.Union([Frontier.Token, Sync.Txid])` and its type. Build a token with [`Frontier.token`](/docs/reference/core/frontier#frontiertoken-and-frontiertoken) from `@streamsy/core`. See [Confirm a write](/docs/sync/engine#confirm-a-write).
+`Sync.Txid` is `Schema.TaggedStruct("Txid", { txid: Schema.String })` and its type. `Sync.Confirmation` is the schema `Schema.Union([Frontier.Token, Sync.Txid])` and its type. Build a token with [`Frontier.token`](/docs/reference/core/frontier#frontiertoken-and-frontiertoken) from `@streamsy/core`. A `Sync.Txid` is reached on the first change whose `headers.txid` equals `txid` as a whole string. A server that writes the mutation's rows with `DurableState.changes(source, entries, { txid })` stamps every change with it. See [Confirm a write](/docs/sync/engine#confirm-a-write) and [Rules for the server](/docs/sync/engine#rules-for-the-server).
 
 ### `Sync.Status`, `Sync.FailureRecord`, and `Sync.Commit`
 
