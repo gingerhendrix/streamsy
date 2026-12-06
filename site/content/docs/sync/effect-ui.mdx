@@ -3,7 +3,7 @@ title: Effect UI
 description: Render live synced queries and reconcile optimistic mutations in Effect UI with @streamsy/sync/effect-ui.
 ---
 
-`@streamsy/sync/effect-ui` is the primary way to use `@streamsy/sync`. It exposes `Live.Query`, `Live.Mutation`, `Live.Status`, and `Live.layer` so Effect UI components stay in sync with [Durable State streams](/docs/streams/durable-state), apply optimistic writes instantly, and reconcile them automatically when the server confirms.
+`@streamsy/sync/effect-ui` is the primary way to use `@streamsy/sync`. It exposes `Live.Query`, `Live.Mutation`, `Live.Status`, `Live.layer` and `Live.adapter` so Effect UI components stay in sync with [Durable State streams](/docs/streams/durable-state), apply optimistic writes instantly, and reconcile them automatically when the server confirms.
 
 ## Install
 
@@ -182,11 +182,44 @@ export const NotesApp = (baseUrl: string) =>
       Layer.provide(RemoteStreams.layer(streams, { baseUrl })),
       Layer.provide(FetchHttpClient.layer),
     ),
-    { onFailure: () => Message.Failed({ reason: "Unable to connect to the stream service" }) },
+    {
+      onFailure: () => Message.Failed({ reason: "Unable to connect to the stream service" }),
+    },
   );
 ```
 
 `Live.layer({ streams, queries, retry?, linger?, confirmTimeout? })` requires your group's State services and provides `Sync.Engine`, `Live.Status`, and every query listed in `queries`.
+
+### Over an existing engine (`Live.adapter`)
+
+`Live.layer` is `Live.adapter` plus `Sync.layer`. When a `Sync.Engine` already exists, provide `Live.adapter({ queries })` on top of it instead. It requires `Sync.Engine` and provides `Live.Status` and every query listed in `queries`:
+
+```ts
+// @include: sync-effect-ui-mutation
+// @filename: adapter.ts
+// ---cut---
+import { Streamsy } from "@streamsy/core";
+import { RemoteStreams } from "@streamsy/http";
+import { Sync } from "@streamsy/sync";
+import { Live } from "@streamsy/sync/effect-ui";
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { ListNotes, Notes } from "./streams.ts";
+
+const streams = Streamsy.group(Notes);
+
+// One engine for headless code and for Effect UI.
+export const engine = (baseUrl: string) =>
+  Sync.layer({ streams }).pipe(
+    Layer.provide(RemoteStreams.layer(streams, { baseUrl })),
+    Layer.provide(FetchHttpClient.layer),
+  );
+
+export const live = (baseUrl: string) =>
+  Live.adapter({ queries: [ListNotes] }).pipe(Layer.provideMerge(engine(baseUrl)));
+```
+
+Use it when headless code and Effect UI share one engine, when a test builds the engine itself, or when an app builds `Sync.layer` with its own transport layers and adds Effect UI last.
 
 ## Retries, retention, and limits
 

@@ -247,3 +247,23 @@ yield * Sync.settled;
 ```
 
 See [`@streamsy/sync` reference](https://streamsy.dev/docs/reference/sync) and [Errors](https://streamsy.dev/docs/sync/engine#errors).
+
+### `Live.adapter` over an existing engine
+
+This adds an export and breaks nothing. `Live.adapter({ queries })` provides `Live.Status` and the registered `Live.Query` services over a `Sync.Engine` that already exists. `Live.layer` and `Live.layerMemory` are built on it.
+
+| 0.18.0                                                               | Now                                                                                       |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `Live.layer` builds its own engine. No export takes one              | `Live.adapter({ queries })`: `Layer<Live.Status \| Live.Provided<Q>, never, Sync.Engine>` |
+| Headless code reaches the Effect UI engine only through `Live.layer` | Build `Sync.layer` once, and provide `Live.adapter` over it                               |
+
+```ts
+// Now: one engine for headless code and Effect UI.
+const engine = Sync.layer({ streams }).pipe(
+  Layer.provide(RemoteStreams.layer(streams, { baseUrl })),
+);
+
+const live = Live.adapter({ queries: [ListNotes] }).pipe(Layer.provideMerge(engine));
+```
+
+See [Over an existing engine](https://streamsy.dev/docs/sync/effect-ui#over-an-existing-engine-liveadapter).

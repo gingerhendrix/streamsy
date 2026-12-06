@@ -416,15 +416,16 @@ same<typeof settled, typeof Sync.settled>(true);
 
 ## `Live` (`@streamsy/sync/effect-ui`)
 
-| Member              | Kind                  | Purpose                                                                            |
-| ------------------- | --------------------- | ---------------------------------------------------------------------------------- |
-| `Live.Query`        | Service factory       | Declare an Effect UI `Query.StreamService` backed by a local sync query            |
-| `Live.Mutation`     | Service factory       | Declare an Effect UI `Command.Service` with optimistic overlay and reconciliation  |
-| `Live.Status`       | `Query.StreamService` | Zero-argument stream query (`"@streamsy/sync/effect-ui/Status"`) for `Sync.Status` |
-| `Live.layer`        | Function              | Provide `Sync.Engine`, `Live.Status`, and all registered `Live.Query` services     |
-| `Live.Options`      | Type                  | `Sync.Options<G>` plus `{ readonly queries: Q }`                                   |
-| `Live.Registration` | Type                  | Shape satisfied by every `Live.Query` class passed to `Live.layer`                 |
-| `Live.Provided`     | Type                  | Union of query service types registered in `queries`                               |
+| Member              | Kind                  | Purpose                                                                             |
+| ------------------- | --------------------- | ----------------------------------------------------------------------------------- |
+| `Live.Query`        | Service factory       | Declare an Effect UI `Query.StreamService` backed by a local sync query             |
+| `Live.Mutation`     | Service factory       | Declare an Effect UI `Command.Service` with optimistic overlay and reconciliation   |
+| `Live.Status`       | `Query.StreamService` | Zero-argument stream query (`"@streamsy/sync/effect-ui/Status"`) for `Sync.Status`  |
+| `Live.layer`        | Function              | Provide `Sync.Engine`, `Live.Status`, and all registered `Live.Query` services      |
+| `Live.adapter`      | Function              | Provide `Live.Status` and all registered `Live.Query` services over a `Sync.Engine` |
+| `Live.Options`      | Type                  | `Sync.Options<G>` plus `{ readonly queries: Q }`                                    |
+| `Live.Registration` | Type                  | Shape satisfied by every `Live.Query` class passed to `Live.layer`                  |
+| `Live.Provided`     | Type                  | Union of query service types registered in `queries`                                |
 
 ### `Live.layer` and `Live.Options`
 
@@ -446,11 +447,18 @@ interface Options<
 declare function layer<G extends Streamsy.Group, const Q extends ReadonlyArray<Live.Registration>>(
   options: Live.Options<G, Q>,
 ): Layer.Layer<Sync.Engine | Live.Status | Live.Provided<Q>, never, Streamsy.Services<G>>;
+
+declare function adapter<const Q extends ReadonlyArray<Live.Registration>>(options: {
+  readonly queries: Q;
+}): Layer.Layer<Live.Status | Live.Provided<Q>, never, Sync.Engine>;
 // ---cut-after---
 same<typeof layer, typeof Live.layer>(true);
+same<typeof adapter, typeof Live.adapter>(true);
 ```
 
 Provide `Live.layer({ streams, queries, retry?, linger?, confirmTimeout? })` under a mounted Effect UI root to share its query cache. See [Effect UI](/docs/sync/effect-ui).
+
+`Live.adapter({ queries })` provides `Live.Status` and the registered queries over a `Sync.Engine` that already exists, for example one that headless code also uses. `Live.layer` and `Live.layerMemory` are `Live.adapter` over `Sync.layer` and `Sync.layerMemory`. See [Over an existing engine](/docs/sync/effect-ui#over-an-existing-engine-liveadapter).
 
 The error schema of a `Live.Query` is `Schema.Union([SyncClosed, InvalidStreamParams, SyncStreamFault, ViewDataFault])`, the classes of `Sync.EntryError` and `Sync.ResultError`. The error schema of a `Live.Mutation` is its refusal schema and the classes of `Sync.MutateError`. `Live.Mutation` takes `retry` and `confirmTimeout` beside `args`, `error` and `optimistic`, with the meaning they have on `Sync.mutation`. The `send` handler of `toLayer` may require `Scope.Scope`: each attempt runs in its own scope, and the layer does not supply one. The adapter compares each sync error by reference, because `SyncStreamFault.reason` and `MutationOutcomeUnknown.cause` can hold host objects. `Live.Query` streams `engine.watch`, so a warm entry emits its current result once. `Live.Status` streams `engine.statusChanges` and decodes `Sync.Status`, with `lastFailure` as a `Sync.FailureRecord`.
 
