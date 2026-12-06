@@ -270,6 +270,20 @@ test("send gets a SendContext and may require Scope, which mutate does not", () 
   >();
 });
 
+test("a send that requires only Scope gives a mutation and mutate that require nothing", () => {
+  const scopeOnly = Sync.mutation({
+    name: "scopeOnly",
+    error: Schema.Never,
+    optimistic: () => {},
+    send: () => Effect.asVoid(Scope.Scope),
+  });
+
+  expectTypeOf(scopeOnly).toEqualTypeOf<Sync.Mutation<NoArgs>>();
+  expectTypeOf(() => engine.mutate(scopeOnly, {})).returns.toEqualTypeOf<
+    Effect.Effect<void, Sync.MutateError>
+  >();
+});
+
 test("retry.send takes a SendRetry, and a bare Schedule no longer compiles", () => {
   expectTypeOf<NonNullable<Sync.Options["retry"]>["send"]>().toEqualTypeOf<
     Sync.SendRetry | undefined
@@ -309,4 +323,12 @@ test("Live.Mutation takes retry and confirmTimeout, fails with MutationUnconfirm
   );
 
   expectTypeOf(layer).toEqualTypeOf<Layer.Layer<Save, never, Sync.Engine | Token>>();
+
+  const scopeOnly = Save.toLayer(() => Effect.asVoid(Scope.Scope));
+
+  expectTypeOf(scopeOnly).toEqualTypeOf<Layer.Layer<Save, never, Sync.Engine>>();
+
+  const scopeOnlyEffect = Save.toLayer(Effect.succeed(() => Effect.asVoid(Scope.Scope)));
+
+  expectTypeOf(scopeOnlyEffect).toEqualTypeOf<Layer.Layer<Save, never, Sync.Engine>>();
 });

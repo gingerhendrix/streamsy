@@ -41,7 +41,7 @@ type MutationService<Self, Name extends string, A, E extends Schema.Top> = Omit<
     /** `send` may require `Scope.Scope`. The engine gives each attempt its own scope. */
     readonly toLayer: <SE, R, LE = never, LR = never>(
       send: Send<A, SE, R | Scope.Scope> | Effect.Effect<Send<A, SE, R | Scope.Scope>, LE, LR>,
-    ) => Layer.Layer<Self, LE, Engine | R | Exclude<LR, Scope.Scope>>;
+    ) => Layer.Layer<Self, LE, Engine | Exclude<R | LR, Scope.Scope>>;
   };
 
 export const Mutation =

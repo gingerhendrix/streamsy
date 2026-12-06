@@ -86,7 +86,7 @@ interface EngineService {
   readonly mutate: <A, E, R>(
     mutation: Mutation<A, E, R>,
     args: A,
-  ) => Effect.Effect<void, E | MutateError, R>;
+  ) => Effect.Effect<void, E | MutateError, Exclude<R, Scope.Scope>>;
   readonly status: Effect.Effect<Status>;
   /** The current status, then each status that differs from the last. */
   readonly statusChanges: Stream.Stream<Status>;
