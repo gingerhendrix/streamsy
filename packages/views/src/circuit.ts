@@ -432,6 +432,75 @@ const circuitPlanHashes = new WeakMap<HashedDeclaration, string>();
 export const planHashOf = (declaration: HashedDeclaration): string | undefined =>
   circuitPlanHashes.get(declaration);
 
+/** Internal: the output that one compiled plan of a circuit writes. */
+export interface CircuitPlanTarget {
+  /** The output name: a key of `outputs`, or `"output"` for `View.circuit`. */
+  readonly route: string;
+  /** The output collection the plan's rows go to. */
+  readonly collection: string;
+  /** The route parameters of a routed output, or `undefined` for a fixed output. */
+  readonly routeBy: ReadonlyArray<string> | undefined;
+}
+
+/** Internal: one input source of a circuit, a collection of an input State. */
+export interface CircuitPlanSource {
+  /** The input State's key. */
+  readonly state: string;
+  readonly collection: string;
+}
+
+/**
+ * Internal: the compiled operator DAG of a circuit declaration, as plain data. It is a copy:
+ * the engine keeps its own objects.
+ */
+export interface CircuitPlan {
+  /** `circuitPlanHash(plans)`, the hash that the stored circuit compares on every unit. */
+  readonly hash: string;
+  /** Each output plan by name, exactly as hashed. */
+  readonly plans: Readonly<Record<string, RelationPlan>>;
+  /** The output of each plan, by plan name. */
+  readonly targets: Readonly<Record<string, CircuitPlanTarget>>;
+  /** Each input source by source id. */
+  readonly sources: Readonly<Record<string, CircuitPlanSource>>;
+}
+
+/*
+ * A reader in another package, such as an architecture extractor, reads the plan under this
+ * key: on a declaration, or on `binding.writePath.cleanup`, the declaration's own cleanup
+ * function that every binding shares. The property is non-enumerable.
+ */
+const CircuitPlanKey = Symbol.for("@streamsy/views/internal/CircuitPlan");
+
+// Declarations and their cleanup functions, so this package reads the plan without a cast.
+const circuitPlans = new WeakMap<object, CircuitPlan>();
+
+/** Internal: a circuit declaration, or a binding whose write path carries its cleanup. */
+export type CircuitPlanHolder =
+  | { readonly id: string }
+  | { readonly writePath: { readonly cleanup?: unknown } };
+
+/** Internal: the plan of a circuit declaration or binding, or `undefined` for anything else. */
+export const circuitPlanOf = (value: CircuitPlanHolder): CircuitPlan | undefined => {
+  const own = circuitPlans.get(value);
+
+  if (own !== undefined || !("writePath" in value)) return own;
+
+  const { writePath } = value;
+
+  return Predicate.isObject(writePath) &&
+    "cleanup" in writePath &&
+    Predicate.isFunction(writePath.cleanup)
+    ? circuitPlans.get(writePath.cleanup)
+    : undefined;
+};
+
+const recordCircuitPlan = (plan: CircuitPlan, ...holders: ReadonlyArray<object>) => {
+  for (const holder of holders) {
+    circuitPlans.set(holder, plan);
+    Object.defineProperty(holder, CircuitPlanKey, { value: plan });
+  }
+};
+
 /** Same projection binding and generation, independent of the unit's ranges. */
 export function namespaceOf(key: ProjectionKey) {
   const params = Record.fromEntries(
@@ -1110,6 +1179,27 @@ function declare<C extends StreamRoute.ParamCodecs, HE, HR>(
   });
 
   circuitPlanHashes.set(declaration, hash);
+  recordCircuitPlan(
+    {
+      hash,
+      // A deep copy, so a reader cannot change the plans the engine runs.
+      plans: structuredClone(plans),
+      targets: Record.fromEntries(
+        Array.map([...targets], ([name, { route, collection, routeBy }]) => [
+          name,
+          { route, collection, routeBy: routeBy === undefined ? undefined : [...routeBy] },
+        ]),
+      ),
+      sources: Record.fromEntries(
+        Array.map([...sources], ([id, { state, collection }]) => [
+          id,
+          { state: state.key, collection },
+        ]),
+      ),
+    },
+    declaration,
+    declaredCleanup,
+  );
 
   return declaration;
 }
