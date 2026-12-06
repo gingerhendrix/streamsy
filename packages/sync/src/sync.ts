@@ -1,4 +1,4 @@
-export { Failure } from "./failure.ts";
+export type { EntryError, MutateError, ResultError } from "./errors.ts";
 
 export { Engine, layer, type Commit, type Options } from "./engine.ts";
 
@@ -28,4 +28,4 @@ export {
 
 export type { EntryHandle } from "./circuit.ts";
 
-export type { PendingStatus, Status, StreamStatus } from "./status.ts";
+export type { FailureRecord, PendingStatus, Status, StreamStatus } from "./status.ts";

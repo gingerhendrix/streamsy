@@ -1,8 +1,17 @@
 import { type HeadResult, Frontier } from "@streamsy/core";
 import type { Streams } from "@streamsy/core/protocol";
 import type { Input } from "@streamsy/views";
-import { Array, type Effect, type Fiber, Option, Predicate, Record, type Stream } from "effect";
-import type { Failure } from "./failure.ts";
+import {
+  Array,
+  type Cause,
+  type Effect,
+  type Fiber,
+  Option,
+  Predicate,
+  Record,
+  type Stream,
+} from "effect";
+import type { SyncStreamFault } from "./errors.ts";
 import { type KeyChange, type Row, type StateItem, Table } from "./table.ts";
 
 export interface Write extends KeyChange {
@@ -26,7 +35,8 @@ export class Replica {
   overlay: Writes = new Map();
   caughtUp = false;
   online = true;
-  failure: Failure | undefined;
+  /** How the follower ended: a `SyncStreamFault`, or a defect. */
+  failure: Cause.Cause<SyncStreamFault> | undefined;
   follower: Fiber.Fiber<void> | undefined;
 
   constructor(readonly source: ReplicaSource) {

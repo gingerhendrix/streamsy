@@ -1,7 +1,7 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each test owns a complete in-memory host. */
 import { DurableState, MemoryStorage, Offset, Streamsy } from "@streamsy/core";
-import { View } from "@streamsy/views";
-import { Deferred, Effect, Fiber, Layer, Option, Schema, Stream } from "effect";
+import { View, ViewDataFault } from "@streamsy/views";
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { expect, test } from "vitest";
 import { type Instrumentation, makeEngine, type TransitionStat } from "../src/engine.ts";
@@ -97,7 +97,7 @@ test("a query whose circuit failed is never reused: a new entry gets a new key a
       yield* first(bad);
       yield* put(-1);
       const failure = yield* Effect.flip(Stream.runLast(bad.results));
-      expect(failure).toBeInstanceOf(Sync.Failure);
+      expect(failure).toBeInstanceOf(ViewDataFault);
 
       // The server row is repaired while the failed handle is still held.
       yield* put(5);
@@ -260,8 +260,9 @@ test("upsert rejects a non-finite key and update rejects a patch that moves the 
         ["drop-key", (tx) => tx.at(Items, params).item.update("i1", { id: undefined })],
       ];
 
+      // The first run throws, so the mutation dies with the TypeError and is not sent.
       for (const [name, optimistic] of cases) {
-        yield* start(
+        const started = yield* start(
           Sync.mutation({
             name,
             error: Schema.Never,
@@ -271,9 +272,9 @@ test("upsert rejects a non-finite key and update rejects a patch that moves the 
           {},
         );
 
-        const { lastFailure } = yield* engine.status;
-        expect(lastFailure?.reason).toBe(`Optimistic update for mutation ${name} threw`);
-        expect(lastFailure?.cause).toBeInstanceOf(TypeError);
+        const exit = yield* Effect.exit(started.settled);
+        expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBeInstanceOf(TypeError);
+        expect(yield* engine.status).toMatchObject({ pending: [], lastFailure: undefined });
       }
 
       // A finite numeric key, a patch that repeats the key, and an undefined field are allowed.
@@ -287,9 +288,8 @@ test("upsert rejects a non-finite key and update rejects a patch that moves the 
         send: () => Deferred.await(gate),
       });
 
-      const failure = (yield* engine.status).lastFailure;
       yield* start(allowed, {});
-      expect((yield* engine.status).lastFailure).toBe(failure);
+      expect((yield* engine.status).lastFailure).toBeUndefined();
       expect(Option.getOrThrow(yield* entry.current).rows).toEqual([{ id: "i1", total: 3 }]);
 
       yield* Deferred.succeed(gate, undefined);

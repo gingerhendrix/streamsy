@@ -9,6 +9,7 @@ import {
   Frontier,
   MemoryStorage,
   Offset,
+  StreamGone,
   Streamsy,
   TransportFault,
 } from "@streamsy/core";
@@ -30,7 +31,7 @@ import { AsyncResult } from "effect/reactivity";
 import { TestClock } from "effect/testing";
 import { expect, expectTypeOf, test } from "vitest";
 import { Live } from "../src/effect-ui/testing.ts";
-import { Sync } from "../src/testing.ts";
+import { MutationOutcomeUnknown, Sync, SyncStreamFault } from "../src/testing.ts";
 
 const Item = Schema.Struct({ id: Schema.String, board: Schema.String });
 
@@ -159,6 +160,9 @@ const App = Html.component({
     h.main.children(
       AsyncResult.isSuccess(h.queries.status) &&
         `[${h.queries.status.value.online ? "online" : "offline"}:${h.queries.status.value.pending[0]?.state ?? "clear"}]`,
+      AsyncResult.isSuccess(h.queries.status) &&
+        h.queries.status.value.lastFailure !== undefined &&
+        `[failure:${h.queries.status.value.lastFailure.error._tag}@${h.queries.status.value.lastFailure.seq}]`,
       model.showQueries && boardPanel(h, { props }),
       model.showQueries && countPanel(h, {}),
       model.showWriter && writer(h, {}),
@@ -178,7 +182,7 @@ const append = (state: Items["Service"], id: string, txid = id) =>
 
 const options = { streams, queries: [Board, Counts], linger: 50 } as const;
 
-const mount = (transport?: "refuse" | "retry" | "offline") =>
+const mount = (transport?: "refuse" | "retry" | "offline" | "unknown") =>
   Effect.gen(function* () {
     const send = yield* Deferred.make<void>();
     const disconnect = yield* Deferred.make<void>();
@@ -204,7 +208,8 @@ const mount = (transport?: "refuse" | "retry" | "offline") =>
 
         if (transport === "refuse") return yield* new Refusal({ message: "Refused by server" });
 
-        if (transport === "retry" && attempts === 1) return yield* disconnected;
+        if ((transport === "retry" && attempts === 1) || transport === "unknown")
+          return yield* disconnected;
         const state = yield* Items;
         received++;
 
@@ -231,12 +236,16 @@ const mount = (transport?: "refuse" | "retry" | "offline") =>
       })),
     ).pipe(Layer.provide(MemoryStorage.layer(streams)));
 
+    // An unknown outcome gives up after the first attempt.
+    const memoryOptions =
+      transport === "unknown" ? { ...options, retry: { send: Schedule.recurs(0) } } : options;
+
     const layer =
       transport === "offline"
         ? Live.layer({ ...options, retry: { follow: Schedule.spaced(50) } }).pipe(
             Layer.provideMerge(wire),
           )
-        : Live.layerMemory(options);
+        : Live.layerMemory(memoryOptions);
 
     const app = Component.provide(
       App,
@@ -299,7 +308,7 @@ test("a lost replica fails Live.Query with its typed error and the next ask open
     const kill = yield* Deferred.make<void>();
     let killed = false;
 
-    // The first long poll dies once released. Later followers read the stream as usual.
+    // The first long poll fails with StreamGone once released. Later followers read as usual.
     const wire = Layer.effect(
       Items,
       Effect.map(Items, (state) => ({
@@ -314,7 +323,7 @@ test("a lost replica fails Live.Query with its typed error and the next ask open
                   Effect.suspend(() => {
                     killed = true;
 
-                    return Effect.die(new Error("follower gone"));
+                    return Effect.fail(new StreamGone({ id }));
                   }),
                 ),
         },
@@ -343,9 +352,19 @@ test("a lost replica fails Live.Query with its typed error and the next ask open
         ? Option.getOrUndefined(Cause.findErrorOption(lost.cause))
         : undefined;
 
-      expect(failure).toBeInstanceOf(Sync.Failure);
-      expect(failure?.reason).toBe(`Follower failed for ${address.id}`);
-      expect((yield* engine.status).lastFailure).toMatchObject({ reason: failure?.reason });
+      expect(failure).toBeInstanceOf(SyncStreamFault);
+      expect(failure).toMatchObject({
+        stream: address.id,
+        reason: new StreamGone({ id: address.id }),
+      });
+      expect(failure?.message).toBe(
+        `Stream ${address.id} stopped: Stream ${address.id} was deleted`,
+      );
+
+      // The query's error compares by reference, and the status record holds the same fault.
+      const { lastFailure } = yield* engine.status;
+      expect(lastFailure).toMatchObject({ error: { _tag: "SyncStreamFault" }, query: undefined });
+      expect(lastFailure?.error.message).toBe(failure?.message);
 
       // The failure closed the stream and released its entry. The next ask opens a new one.
       expect((yield* Board.get(props)).rows).toEqual([{ id: "confirmed", board: props.board }]);
@@ -481,6 +500,28 @@ test("Play reverts a refused write and reports its typed error", () =>
         yield* app.send;
         expect(app.play.root.text()).toContain("Refused by server");
         expect(app.play.root.text()).not.toContain("{optimistic}");
+      }),
+    ),
+  ));
+
+test("Play reverts a write with an unknown outcome and Live.Status shows its record", () =>
+  run(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const app = yield* mount("unknown");
+        yield* app.play.click(add);
+        expect(app.play.root.text()).toContain("{optimistic}");
+        yield* app.send;
+        expect(app.play.root.text()).toMatch(
+          /LiveTest\/Create \(txid [^)]+\) is unknown after 1 attempt/,
+        );
+        expect(app.play.root.text()).not.toContain("{optimistic}");
+
+        const { lastFailure } = yield* app.engine.status;
+        expect(lastFailure?.error).toBeInstanceOf(MutationOutcomeUnknown);
+        expect(app.play.root.text()).toContain(
+          `[failure:MutationOutcomeUnknown@${lastFailure?.seq}]`,
+        );
       }),
     ),
   ));

@@ -1,8 +1,18 @@
 import { Query } from "effect/ui";
 import { Offset } from "@streamsy/core";
+import { ViewDataFault } from "@streamsy/views";
 import { Effect, Schema, Stream } from "effect";
-import { Engine, Failure } from "../sync.ts";
-import { cacheFailure } from "./failure.ts";
+import { MutationOutcomeUnknown, SyncStreamFault } from "../errors.ts";
+import { Engine } from "../sync.ts";
+import { byReference } from "./errors.ts";
+
+/** `Sync.FailureRecord`. */
+const FailureRecord = Schema.Struct({
+  seq: Schema.Int,
+  at: Schema.Finite,
+  error: Schema.Union([SyncStreamFault, MutationOutcomeUnknown, ViewDataFault]),
+  query: Schema.UndefinedOr(Schema.String),
+});
 
 const StatusValue = Schema.Struct({
   online: Schema.Boolean,
@@ -21,7 +31,7 @@ const StatusValue = Schema.Struct({
       age: Schema.Finite,
     }),
   ),
-  lastFailure: Schema.UndefinedOr(Failure),
+  lastFailure: Schema.UndefinedOr(FailureRecord),
 });
 
 export class Status extends Query.StreamService<Status>()("@streamsy/sync/effect-ui/Status", {
@@ -33,7 +43,10 @@ export class Status extends Query.StreamService<Status>()("@streamsy/sync/effect
       const read = Effect.map(engine.status, (status) =>
         status.lastFailure === undefined
           ? status
-          : { ...status, lastFailure: cacheFailure(status.lastFailure) },
+          : {
+              ...status,
+              lastFailure: { ...status.lastFailure, error: byReference(status.lastFailure.error) },
+            },
       );
 
       return () =>

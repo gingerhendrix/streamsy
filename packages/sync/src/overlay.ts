@@ -1,7 +1,7 @@
 import type { Input } from "@streamsy/views";
-import { Equal, Predicate, Record, type Effect } from "effect";
+import { Equal, Predicate, Record, type Cause, type Effect } from "effect";
 import type { Confirmation } from "./confirm.ts";
-import type { Failure } from "./failure.ts";
+import type { MutateError } from "./errors.ts";
 import type { CollectionTx, Tx } from "./mutation.ts";
 import type { Replica, Writes, Write } from "./replica.ts";
 import type { PendingStatus } from "./status.ts";
@@ -15,7 +15,7 @@ export interface Pending {
   readonly started: number;
   epoch: number;
   readonly settle: Effect.Effect<void>;
-  readonly fail: (failure: Failure) => Effect.Effect<void>;
+  readonly fail: (failure: Cause.Cause<MutateError>) => Effect.Effect<void>;
   readonly shutdown: Effect.Effect<void>;
   readonly dropped: Set<string>;
   state: PendingStatus["state"];
@@ -26,6 +26,8 @@ export interface Pending {
   skipped: boolean;
   /** The value that `optimistic` threw in the last replay. */
   thrown: { readonly cause: unknown } | undefined;
+  /** A replay threw and the engine logged it. It logs once for each transaction. */
+  reported: boolean;
 }
 
 /** A State key: a non-empty string, or a finite number that the engine stores as a string. */
@@ -153,7 +155,8 @@ export function replay(tx: Pending, layers: ReadonlyArray<Pending>, locate: Loca
 
   let thrown: Pending["thrown"];
 
-  // A throwing optimistic function contributes no writes. The engine reports what it threw.
+  // A throwing optimistic function contributes no writes. The engine reports what it threw: on
+  // the first run it fails the mutation, and on a replay it logs it once.
   try {
     tx.optimistic({ at });
   } catch (cause) {

@@ -6,9 +6,14 @@ import { expect, test } from "vitest";
 // The adapter builds on the headless public API only, so another UI framework can do the same.
 const folder = new URL("../src/effect-ui/", import.meta.url);
 
-/** Relative specifiers that leave `src/effect-ui/`, by file. `testing-live.ts` also needs `layerMemory`. */
+/**
+ * Relative specifiers that leave `src/effect-ui/`, by file: the headless entry and the error
+ * classes. `testing-live.ts` also needs `layerMemory`.
+ */
 const allowed = (file: string) =>
-  file === "testing-live.ts" ? ["../sync.ts", "../testing-sync.ts"] : ["../sync.ts"];
+  file === "testing-live.ts"
+    ? ["../sync.ts", "../errors.ts", "../testing-sync.ts"]
+    : ["../sync.ts", "../errors.ts"];
 
 const specifiers = (source: string) =>
   Array.map(
@@ -27,7 +32,7 @@ test("src/effect-ui has files to check", () => {
 });
 
 for (const file of files)
-  test(`src/effect-ui/${file} imports only the public headless entry from outside its folder`, () => {
+  test(`src/effect-ui/${file} imports only the public headless entry and errors from outside its folder`, () => {
     const outside = Array.filter(
       specifiers(readFileSync(new URL(file, folder), "utf8")),
       (specifier) => specifier.startsWith("../"),

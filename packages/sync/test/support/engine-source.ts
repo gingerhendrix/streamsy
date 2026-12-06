@@ -98,7 +98,7 @@ export const makeEngineSource = Effect.fn("SyncTest.makeEngineSource")(function*
     string,
     {
       readonly control: Deferred.Deferred<Frontier.Token, IssueRejected>;
-      readonly settled: Effect.Effect<void, IssueRejected | Sync.Failure>;
+      readonly settled: Effect.Effect<void, IssueRejected | Sync.MutateError>;
     }
   >();
 

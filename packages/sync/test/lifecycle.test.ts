@@ -4,20 +4,24 @@ import {
   MemoryStorage,
   Offset,
   type StartOffset,
+  InvalidStreamParams,
   StreamAddress,
+  StreamNotFound,
   Streamsy,
   TransportFault,
   ZERO_OFFSET,
   Frontier,
 } from "@streamsy/core";
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
-import { View } from "@streamsy/views";
+import { View, ViewDataFault } from "@streamsy/views";
 import {
+  Cause,
   Deferred,
   Effect,
   Exit,
   Fiber,
   Layer,
+  Logger,
   Option,
   Queue,
   Schedule,
@@ -34,7 +38,7 @@ import {
   type Instrumentation,
 } from "../src/engine.ts";
 import { QueryInternals } from "../src/query.ts";
-import { Sync } from "../src/testing.ts";
+import { MutationOutcomeUnknown, Sync, SyncClosed, SyncStreamFault } from "../src/testing.ts";
 
 const Item = Schema.Struct({ id: Schema.String, total: Schema.Finite });
 
@@ -72,6 +76,12 @@ const withMemory = <A, E>(
     Effect.provide(Layer.merge(Sync.layerMemory({ streams, ...options }), TestClock.layer())),
     Effect.runPromise,
   );
+
+/** A logger that keeps the first part of each message. */
+const collect = (into: unknown[]) =>
+  Logger.make((options) => {
+    into.push([options.message].flat()[0]);
+  });
 
 const first = <A>(
   entry: Sync.EntryHandle<A>,
@@ -219,7 +229,7 @@ test("retries transport faults with one txid and leaves the optimistic row visib
     }),
   ));
 
-test("exhaustion rolls back the unknown outcome and records a Failure", () =>
+test("exhaustion rolls back the unknown outcome and records MutationOutcomeUnknown", () =>
   withMemory(
     Effect.gen(function* () {
       yield* (yield* Items).at(params).create();
@@ -248,9 +258,14 @@ test("exhaustion rolls back the unknown outcome and records a Failure", () =>
       const failure = yield* Fiber.join(caller);
 
       expect(attempts).toEqual([attempts[0], attempts[0]]);
-      expect(failure).toBeInstanceOf(Sync.Failure);
-      expect(failure).toMatchObject({ reason: expect.stringContaining("Unknown outcome") });
-      expect(yield* engine.status).toMatchObject({ pending: [], lastFailure: failure });
+      expect(failure).toBeInstanceOf(MutationOutcomeUnknown);
+      expect(failure).toMatchObject({ mutation: "exhausted", txid: attempts[0], attempts: 2 });
+      expect(failure).toHaveProperty("cause", new Transport());
+      expect(Schema.is(MutationOutcomeUnknown)(failure) && failure.isRetryable).toBe(false);
+      expect(yield* engine.status).toMatchObject({
+        pending: [],
+        lastFailure: { error: failure, query: undefined },
+      });
       expect(yield* first(entry)).toMatchObject({ rows: [], pending: false });
       yield* entry.release;
     }),
@@ -403,14 +418,19 @@ test("one circuit's apply or seed fault leaves a neighboring circuit live", () =
       yield* put(-1);
 
       const failure = yield* Effect.flip(Stream.runLast(bad.results));
-      expect(failure).toBeInstanceOf(Sync.Failure);
+      expect(failure).toBeInstanceOf(ViewDataFault);
+      expect((yield* engine.status).lastFailure).toMatchObject({
+        error: failure,
+        query: "checked",
+      });
       expect((yield* first(good, (result) => result.rows[0]?.total === -1)).rows).toEqual([
         { id: "i1", total: -1 },
       ]);
       expect((yield* engine.status).online).toBe(true);
 
       const seedFailure = yield* engine.entry({ ...checked, name: "broken-seed" }, params);
-      expect(yield* Effect.flip(Stream.runHead(seedFailure.results))).toBeInstanceOf(Sync.Failure);
+      expect(yield* Effect.flip(Stream.runHead(seedFailure.results))).toBeInstanceOf(ViewDataFault);
+      expect((yield* engine.status).lastFailure).toMatchObject({ query: "broken-seed" });
       yield* put(6);
       expect((yield* first(good, (result) => result.rows[0]?.total === 6)).rows).toEqual([
         { id: "i1", total: 6 },
@@ -540,8 +560,15 @@ test("a retryable head fault ends the follower when its schedule is exhausted", 
       yield* TestClock.adjust(50);
       const failure = yield* Effect.flip(Stream.runHead(entry.results));
       expect(attempts).toBe(2);
-      expect(failure.cause).toBe(disconnected);
-      expect(yield* engine.status).toMatchObject({ online: false, lastFailure: failure });
+      expect(failure).toBeInstanceOf(SyncStreamFault);
+      expect(failure).toMatchObject({ stream: Items.address(params).id, reason: disconnected });
+
+      // The schedule ran out on a fault that can succeed later.
+      expect(failure.isRetryable).toBe(true);
+      expect(yield* engine.status).toMatchObject({
+        online: false,
+        lastFailure: { error: failure },
+      });
       yield* entry.release;
     }).pipe(
       Effect.provide(
@@ -553,9 +580,10 @@ test("a retryable head fault ends the follower when its schedule is exhausted", 
     );
   }).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise));
 
-test("a lost follower fails its pending writes and the next acquire opens a new replica", () =>
+test("a follower defect kills its pending writes and results, and the next acquire opens a new replica", () =>
   Effect.gen(function* () {
     const kill = yield* Deferred.make<void>();
+    const logged: unknown[] = [];
     let killed = false;
 
     // The first long poll dies once released. Later followers read the stream as usual.
@@ -593,14 +621,17 @@ test("a lost follower fails its pending writes and the next acquire opens a new 
       yield* waitStatus(engine, (status) => status.pending[0]?.state === "sent");
       yield* Deferred.succeed(kill, undefined);
 
-      const failure = yield* Effect.flip(Fiber.join(caller));
-      expect(failure).toBeInstanceOf(Sync.Failure);
-      expect(failure.reason).toBe(`Follower failed for ${id}`);
-      expect(yield* Effect.flip(Stream.runLast(held.results))).toBe(failure);
+      // A defect stays a defect. It is logged and not recorded in lastFailure.
+      const exit = yield* Fiber.await(caller);
+      const defect = Exit.isFailure(exit) && Cause.hasDies(exit.cause) && Cause.squash(exit.cause);
+      expect(defect).toEqual(new Error("follower gone"));
+      const results = yield* Effect.exit(Stream.runLast(held.results));
+      expect(Exit.isFailure(results) && Cause.squash(results.cause)).toBe(defect);
+      expect(logged).toEqual([`Sync follower for ${id} died`]);
       expect(yield* engine.status).toMatchObject({
         online: false,
         pending: [],
-        lastFailure: failure,
+        lastFailure: undefined,
       });
 
       // The failed handle is still held. A new acquire replaces the dead replica.
@@ -618,6 +649,48 @@ test("a lost follower fails its pending writes and the next acquire opens a new 
 
       yield* fresh.release;
       yield* held.release;
+    }).pipe(
+      Effect.provide(Sync.layer({ streams }).pipe(Layer.provideMerge(wire))),
+      Effect.provideService(Logger.CurrentLoggers, new Set([collect(logged)])),
+    );
+  }).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise));
+
+test("a typed follower failure reaches results and mutate as SyncStreamFault", () =>
+  Effect.gen(function* () {
+    const kill = yield* Deferred.make<void>();
+    const id = Items.address(params).id;
+
+    const wire = failingReader(() => ({
+      readNext: () => Effect.andThen(Deferred.await(kill), Effect.fail(new StreamNotFound({ id }))),
+    }));
+
+    yield* Effect.gen(function* () {
+      yield* (yield* Items).at(params).create();
+      yield* put(1);
+      const engine = yield* Sync.Engine;
+      const held = yield* engine.entry(all, params);
+      yield* first(held);
+
+      const write = Sync.mutation({
+        name: "missing-write",
+        error: Schema.Never,
+        optimistic: (tx) => tx.at(Items, params).item.upsert({ id: "i1", total: 2 }),
+        send: () => Effect.succeed({ stream: id, offset: "9999999999999999" }),
+      });
+
+      const caller = yield* engine.mutate(write, {}).pipe(Effect.forkChild);
+      yield* waitStatus(engine, (status) => status.pending[0]?.state === "sent");
+      yield* Deferred.succeed(kill, undefined);
+
+      const failure = yield* Effect.flip(Fiber.join(caller));
+      expect(failure).toBeInstanceOf(SyncStreamFault);
+      expect(failure).toMatchObject({ stream: id, reason: new StreamNotFound({ id }) });
+      expect(Schema.is(SyncStreamFault)(failure) && failure.isRetryable).toBe(false);
+      expect(yield* Effect.flip(Stream.runLast(held.results))).toBe(failure);
+
+      // One record for the transition that failed the write and the entry.
+      const { lastFailure } = yield* engine.status;
+      expect(lastFailure).toMatchObject({ error: failure, query: undefined });
     }).pipe(Effect.provide(Sync.layer({ streams }).pipe(Layer.provideMerge(wire))));
   }).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise));
 
@@ -679,9 +752,14 @@ test("strict decode failure ends its follower and entries and is reported in sta
       ]).pipe(Effect.provideService(StreamsWriter, state.wire));
 
       const failure = yield* Effect.flip(Stream.runLast(entry.results));
-      expect(failure).toBeInstanceOf(Sync.Failure);
-      expect(Schema.is(DecodeFault)(failure.cause)).toBe(true);
-      expect(yield* engine.status).toMatchObject({ online: false, lastFailure: failure });
+      expect(failure).toBeInstanceOf(SyncStreamFault);
+      expect(Schema.is(DecodeFault)(Schema.is(SyncStreamFault)(failure) && failure.reason)).toBe(
+        true,
+      );
+      expect(yield* engine.status).toMatchObject({
+        online: false,
+        lastFailure: { error: failure },
+      });
       yield* entry.release;
     }),
   ));
@@ -731,17 +809,18 @@ for (const responseFirst of [false, true]) {
     ));
 }
 
-test("defects and interrupted sends settle with Failure", () =>
+test("a send defect is a defect on mutate and an interrupted send is SyncClosed", () =>
   withMemory(
     Effect.gen(function* () {
       yield* (yield* Items).at(params).create();
       const engine = yield* Sync.Engine;
       const entry = yield* engine.entry(all, params);
       yield* first(entry);
+      const defect = new Error("send defect");
 
-      for (const [send, reason] of [
-        [Effect.die(new Error("send defect")), "Send failed"],
-        [Effect.interrupt, "Send failed"],
+      for (const [send, expected] of [
+        [Effect.die(defect), Cause.die(defect)],
+        [Effect.interrupt, Cause.fail(new SyncClosed())],
       ] as const) {
         const mutate = Sync.mutation({
           name: "failed-send",
@@ -750,18 +829,18 @@ test("defects and interrupted sends settle with Failure", () =>
           send: () => send,
         });
 
-        const failure = yield* Effect.flip(engine.mutate(mutate, {}));
-        expect(failure).toBeInstanceOf(Sync.Failure);
-        expect(failure.reason).toContain(reason);
+        const exit = yield* Effect.exit(engine.mutate(mutate, {}));
+        expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(Cause.hasDies(expected));
+        expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toEqual(Cause.squash(expected));
         expect(yield* first(entry)).toMatchObject({ rows: [], pending: false });
-        expect(yield* engine.status).toMatchObject({ pending: [], lastFailure: failure });
+        expect(yield* engine.status).toMatchObject({ pending: [], lastFailure: undefined });
       }
 
       yield* entry.release;
     }),
   ));
 
-test("a token that a written replica can never know fails the mutation and reverts its rows", () =>
+test("a token that a written replica can never know is a defect and reverts its rows", () =>
   withMemory(
     Effect.gen(function* () {
       yield* (yield* Items).at(params).create();
@@ -777,12 +856,13 @@ test("a token that a written replica can never know fails the mutation and rever
         send: () => Effect.succeed({ stream: "events/a", offset: "0000000000000001" }),
       });
 
-      const failure = yield* Effect.flip(engine.mutate(foreign, {}));
-      expect(failure).toBeInstanceOf(Sync.Failure);
-      expect(failure.reason).toContain("events/a");
-      expect(failure.reason).toContain(`State ${Items.key} declares no Frontier.collection`);
+      const exit = yield* Effect.exit(engine.mutate(foreign, {}));
+      const defect = Exit.isFailure(exit) && Cause.hasDies(exit.cause) && Cause.squash(exit.cause);
+      expect(defect).toBeInstanceOf(Error);
+      expect(String(defect)).toContain("events/a");
+      expect(String(defect)).toContain(`State ${Items.key} declares no Frontier.collection`);
       expect(yield* first(entry)).toMatchObject({ rows: [], pending: false });
-      expect(yield* engine.status).toMatchObject({ pending: [], lastFailure: failure });
+      expect(yield* engine.status).toMatchObject({ pending: [], lastFailure: undefined });
 
       // A Txid beside the foreign token can still confirm, so the mutation stays pending.
       const gate = yield* Deferred.make<void>();
@@ -868,10 +948,79 @@ test("a query joins two State streams and separates routing and view arguments",
     }).pipe(Effect.provide(Sync.layerMemory({ streams: Streamsy.group(Items, Labels) }))),
   ));
 
-test("a throwing optimistic contributes no writes and reports what it threw", () =>
+test("an optimistic that throws on its first run fails mutate and sends nothing", () =>
+  withMemory(
+    Effect.gen(function* () {
+      yield* (yield* Items).at(params).create();
+      yield* put(1);
+      const engine = yield* Sync.Engine;
+      const entry = yield* engine.entry(all, params);
+      const before = yield* first(entry);
+      const boom = new Error("boom");
+      let sent = 0;
+
+      // Each case: the optimistic function, and a check of the cause that `mutate` fails with.
+      const cases = [
+        [
+          "throws",
+          () => {
+            throw boom;
+          },
+          (cause: Cause.Cause<Sync.MutateError>) =>
+            expect([Cause.hasDies(cause), Cause.squash(cause)]).toEqual([true, boom]),
+        ],
+        [
+          "bad-params",
+          (tx: Sync.Tx) => tx.at(Items, { workspace: "a/b" }).item.upsert({ id: "x", total: 1 }),
+          (cause: Cause.Cause<Sync.MutateError>) => {
+            expect(Cause.hasDies(cause)).toBe(false);
+            expect(Cause.squash(cause)).toBeInstanceOf(InvalidStreamParams);
+            expect(Cause.squash(cause)).toMatchObject({ parameter: "workspace" });
+          },
+        ],
+        [
+          // A State missing from Sync.layer is a defect that names the State and Sync.layer.
+          "missing-state",
+          (tx: Sync.Tx) => tx.at(Labels, { library: "l" }).label.upsert({ id: "x", title: "x" }),
+          (cause: Cause.Cause<Sync.MutateError>) => {
+            expect(Cause.hasDies(cause)).toBe(true);
+            expect(Cause.squash(cause)).toBeInstanceOf(RangeError);
+            expect(String(Cause.squash(cause))).toContain(
+              `State ${Labels.key} is missing from Sync.layer`,
+            );
+          },
+        ],
+      ] as const;
+
+      for (const [name, optimistic, check] of cases) {
+        const mutation = Sync.mutation({
+          name,
+          error: Schema.Never,
+          optimistic,
+          send: () => Effect.sync(() => void sent++),
+        });
+
+        const exit = yield* Effect.exit(engine.mutate(mutation, {}));
+        expect(Exit.isFailure(exit)).toBe(true);
+
+        if (Exit.isFailure(exit)) check(exit.cause);
+
+        expect(yield* engine.status).toMatchObject({ pending: [], lastFailure: undefined });
+        expect(Option.getOrThrow(yield* entry.current)).toBe(before);
+      }
+
+      expect(sent).toBe(0);
+      expect((yield* engine.status).streams).toEqual([
+        expect.objectContaining({ id: Items.address(params).id }),
+      ]);
+      yield* entry.release;
+    }),
+  ));
+
+test("an optimistic that throws in replays contributes no writes and logs once", () =>
   Effect.gen(function* () {
     const reported: Array<Parameters<NonNullable<Instrumentation["onOptimisticFailure"]>>[0]> = [];
-    const commits: Array<{ readonly skipped: ReadonlyArray<string> }> = [];
+    const logged: unknown[] = [];
 
     yield* Effect.gen(function* () {
       yield* (yield* Items).at(params).create();
@@ -879,10 +1028,7 @@ test("a throwing optimistic contributes no writes and reports what it threw", ()
 
       const { service: engine, start } = yield* makeEngine(
         { streams },
-        {
-          onOptimisticFailure: (event) => reported.push(event),
-          onCommit: (commit) => commits.push(commit),
-        },
+        { onOptimisticFailure: (event) => reported.push(event) },
         true,
       );
 
@@ -891,52 +1037,49 @@ test("a throwing optimistic contributes no writes and reports what it threw", ()
       const boom = new Error("boom");
       const gate = yield* Deferred.make<void>();
 
-      for (const [name, optimistic, reason] of [
-        [
-          "throws",
-          () => {
-            throw boom;
-          },
-          "Optimistic update for mutation throws threw",
-        ],
-        [
-          "missing-state",
-          (tx: Sync.Tx) => tx.at(Labels, { library: "l" }).label.upsert({ id: "x", title: "x" }),
-          `State ${Labels.key} is missing from Sync.layer`,
-        ],
-      ] as const) {
-        const mutation = Sync.mutation({
-          name,
-          error: Schema.Never,
-          optimistic,
-          send: () => Deferred.await(gate),
-        });
+      // The first run reads total 1 and writes. Each later server batch replays it, and it throws.
+      const fragile = Sync.mutation({
+        name: "fragile",
+        error: Schema.Never,
+        optimistic: (tx) => {
+          const rows = tx.at(Items, params).item;
 
-        const started = yield* start(mutation, {});
-        const status = yield* engine.status;
+          if ((rows.get("i1")?.total ?? 0) > 1) throw boom;
 
-        expect(status.pending.at(-1)).toMatchObject({ txid: started.txid, mutation: name });
-        expect(status.lastFailure?.reason).toBe(reason);
-        expect(reported.at(-1)).toEqual({
-          txid: started.txid,
-          mutation: name,
-          failure: status.lastFailure,
-        });
+          rows.upsert({ id: "i2", total: 9 });
+        },
+        send: () => Deferred.await(gate),
+      });
+
+      const started = yield* start(fragile, {});
+      expect((yield* first(entry, (result) => result.pending)).rows).toHaveLength(2);
+
+      for (const total of [2, 3, 4]) {
+        yield* put(total);
+        yield* engine.settled;
         expect(Option.getOrThrow(yield* entry.current)).toMatchObject({
-          rows: [{ id: "i1", total: 1 }],
+          rows: [{ id: "i1", total }],
           pending: false,
         });
-        // skipped stays for update on a missing row.
-        expect(commits.at(-1)?.skipped).toEqual([]);
       }
 
-      expect(reported[0]?.failure.cause).toBe(boom);
+      expect(reported).toEqual([{ txid: started.txid, mutation: "fragile", cause: boom }]);
+      expect(logged).toEqual([
+        `Optimistic update for mutation fragile (txid ${started.txid}) threw in a replay`,
+      ]);
+      expect((yield* engine.status).lastFailure).toBeUndefined();
+      expect((yield* engine.status).pending).toMatchObject([{ txid: started.txid }]);
+
       yield* Deferred.succeed(gate, undefined);
+      yield* started.settled;
       yield* entry.release;
-    }).pipe(Effect.provide(MemoryStorage.layer(streams)));
+    }).pipe(
+      Effect.provide(MemoryStorage.layer(streams)),
+      Effect.provideService(Logger.CurrentLoggers, new Set([collect(logged)])),
+    );
   }).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise));
 
-test("entry fails with a typed Failure for a State missing from Sync.layer", () =>
+test("entry dies for a State missing from Sync.layer", () =>
   withMemory(
     Effect.gen(function* () {
       const engine = yield* Sync.Engine;
@@ -947,9 +1090,10 @@ test("entry fails with a typed Failure for a State missing from Sync.layer", () 
         view: View.from(Labels, "label"),
       });
 
-      const failure = yield* Effect.flip(engine.entry(labels, { library: "l" }));
-      expect(failure).toBeInstanceOf(Sync.Failure);
-      expect(failure.reason).toBe(`State ${Labels.key} is missing from Sync.layer`);
+      const exit = yield* Effect.exit(engine.entry(labels, { library: "l" }));
+      const defect = Exit.isFailure(exit) && Cause.hasDies(exit.cause) && Cause.squash(exit.cause);
+      expect(defect).toBeInstanceOf(RangeError);
+      expect(String(defect)).toContain(`State ${Labels.key} is missing from Sync.layer`);
       expect((yield* engine.status).streams).toEqual([]);
     }),
   ));

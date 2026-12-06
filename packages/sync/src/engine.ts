@@ -5,7 +5,7 @@ import {
   Offset,
   type Streamsy,
 } from "@streamsy/core";
-import { bindDeclaration } from "@streamsy/core/internal";
+import { bindDeclaration, resolveParams } from "@streamsy/core/internal";
 import { Streams, StreamsReader } from "@streamsy/core/protocol";
 import { View, type Input, type LocalInputChange, type LocalOutputChange } from "@streamsy/views";
 import {
@@ -33,12 +33,19 @@ import {
 import { SecureRandom } from "effect/crypto";
 import { type Entry, type EntryHandle, createEntry } from "./circuit.ts";
 import { type Confirmation, reached, unknowable } from "./confirm.ts";
-import { Failure } from "./failure.ts";
+import {
+  type EntryError,
+  type MutateError,
+  MutationOutcomeUnknown,
+  type ResultError,
+  SyncClosed,
+  SyncStreamFault,
+} from "./errors.ts";
 import type { Answer, Mutation } from "./mutation.ts";
 import { difference, type Pending, replay } from "./overlay.ts";
 import { type Query, QueryInternals, type Result } from "./query.ts";
 import { Replica, type ReplicaSource } from "./replica.ts";
-import type { Status } from "./status.ts";
+import type { FailureRecord, Status } from "./status.ts";
 import { collectionKey, type KeyChange, type StateItem } from "./table.ts";
 
 /** One published engine state. */
@@ -70,15 +77,15 @@ interface EngineService {
   readonly watch: <A extends ArgValues, B>(
     query: Query<A, B>,
     args: A,
-  ) => Stream.Stream<Result<B>, Failure>;
+  ) => Stream.Stream<Result<B>, EntryError | ResultError>;
   readonly entry: <A extends ArgValues, B>(
     query: Query<A, B>,
     args: A,
-  ) => Effect.Effect<EntryHandle<B>, Failure>;
+  ) => Effect.Effect<EntryHandle<B>, EntryError>;
   readonly mutate: <A, E, R>(
     mutation: Mutation<A, E, R>,
     args: A,
-  ) => Effect.Effect<void, E | Failure, R>;
+  ) => Effect.Effect<void, E | MutateError, R>;
   readonly status: Effect.Effect<Status>;
   readonly commits: Stream.Stream<Commit>;
   readonly settled: Effect.Effect<void>;
@@ -129,11 +136,15 @@ export interface Instrumentation {
    * stream caught up.
    */
   readonly follow?: (source: ReplicaSource) => ReplicaSource["follow"];
-  /** An optimistic function threw in a replay. Its run contributed no writes. */
+  /**
+   * An optimistic function threw in a replay, after its first run succeeded. Its run contributed
+   * no writes. Called once for each transaction, with the value that the first throwing replay
+   * threw.
+   */
   readonly onOptimisticFailure?: (failure: {
     readonly txid: string;
     readonly mutation: string;
-    readonly failure: Failure;
+    readonly cause: unknown;
   }) => void;
 }
 
@@ -141,13 +152,14 @@ type Event = Data.TaggedEnum<{
   Server: { readonly replica: Replica; readonly batch: Streams.Batch<StateItem> };
   Ready: { readonly replica: Replica; readonly offset: Offset };
   Connectivity: { readonly replica: Replica; readonly online: boolean };
-  Lost: { readonly replica: Replica; readonly failure: Failure };
+  Lost: { readonly replica: Replica; readonly failure: Cause.Cause<SyncStreamFault> };
   Start: { readonly tx: Pending };
   Answer: { readonly tx: Pending; readonly confirmations: ReadonlyArray<Confirmation> };
   Failed: {
     readonly tx: Pending;
     readonly settle: Effect.Effect<void>;
-    readonly failure?: Failure;
+    /** Recorded in `lastFailure`. */
+    readonly failure?: MutationOutcomeUnknown;
   };
   Unknown: { readonly tx: Pending };
   Open: { readonly entry: Entry };
@@ -182,10 +194,11 @@ const defaultFollowRetry = Schedule.exponential("200 millis").pipe(
   capFollowDelay,
 );
 
-const closedFailure = () => new Failure({ reason: "Sync engine is closed" });
-
+/** A wiring mistake that only a code change fixes, so a defect. */
 const missingState = (state: Input) =>
-  new Failure({ reason: `State ${state.key} is missing from Sync.layer` });
+  new RangeError(`State ${state.key} is missing from Sync.layer: add it to the streams group`);
+
+type Recorded = FailureRecord["error"];
 
 const confirmationsOf = (answer: Answer): ReadonlyArray<Confirmation> =>
   answer === undefined ? [] : "stream" in answer || "txid" in answer ? [answer] : answer;
@@ -233,7 +246,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
   const entries = new Map<string, Entry>();
 
   let pending: Pending[] = [];
-  let lastFailure: Failure | undefined;
+  let lastFailure: FailureRecord | undefined;
   let latest: CommitDiagnostics | undefined;
   let sequence = 0;
   let epoch = 0;
@@ -286,7 +299,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
 
     const service = wires.get(state.key);
 
-    // Inside optimistic, replay records the thrown Failure. entry() returns it.
+    // entry() checks first. Inside optimistic, the throw is a defect on the mutate caller.
     if (service === undefined) throw missingState(state);
 
     const wire = service.wire;
@@ -350,23 +363,26 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
         Stream.runForEach((batch) => transition(events.Server({ replica, batch }))),
       );
     }).pipe(
-      Effect.catchCause((cause) =>
-        Cause.hasInterruptsOnly(cause)
-          ? Effect.void
-          : setOnline(replica, false).pipe(
-              Effect.andThen(
-                transition(
-                  events.Lost({
-                    replica,
-                    failure: new Failure({
-                      reason: `Follower failed for ${replica.id}`,
-                      cause: Cause.squash(cause),
-                    }),
-                  }),
-                ),
-              ),
-            ),
-      ),
+      Effect.catchCause((cause) => {
+        if (Cause.hasInterruptsOnly(cause)) return Effect.void;
+
+        const error = Cause.findErrorOption(cause);
+
+        // A typed error becomes the replica's SyncStreamFault. A defect stays a defect for the
+        // entries and mutations on this replica, and the engine logs it and keeps running.
+        const failure =
+          Cause.hasDies(cause) || Option.isNone(error)
+            ? Cause.die(Cause.squash(cause))
+            : Cause.fail(new SyncStreamFault({ stream: replica.id, reason: error.value }));
+
+        return Effect.all([
+          Cause.hasFails(failure)
+            ? Effect.void
+            : Effect.logError(`Sync follower for ${replica.id} died`, cause),
+          setOnline(replica, false),
+          transition(events.Lost({ replica, failure })),
+        ]).pipe(Effect.asVoid);
+      }),
     );
 
   const maintain = Effect.gen(function* () {
@@ -407,7 +423,13 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
 
     const t0 = diagnostics === undefined ? 0 : performance.now();
     const onlineBefore = isOnline();
-    const lastFailureBefore = lastFailure;
+    // A transition records one failure at most, the first it meets.
+    let recorded: Pick<FailureRecord, "error" | "query"> | undefined;
+
+    const record = (error: Recorded, query?: string) => {
+      recorded ??= { error, query };
+    };
+
     const before = offsets();
     const pendingBefore = Array.map(pending, (tx) => tx.txid);
     const changed = new Map<string, KeyChange>();
@@ -475,16 +497,16 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
         const missing =
           replica !== undefined && wrote ? unknowable(replica, confirmations) : undefined;
 
+        // The mistake is in the State declaration or the server's answer, and it repeats on
+        // every run of the mutation, so it is a defect on the mutate caller.
         if (replica !== undefined && missing !== undefined) {
-          const failure = new Failure({
-            reason:
-              `Mutation ${tx.mutation} answered a token for ${Array.join(missing, ", ")}, ` +
+          const defect = new Error(
+            `Mutation ${tx.mutation} answered a token for ${Array.join(missing, ", ")}, ` +
               `which ${replica.id} cannot confirm: State ${replica.source.state.key} ` +
               `declares no Frontier.collection`,
-          });
+          );
 
-          lastFailure = failure;
-          failed.push(tx.fail(failure));
+          failed.push(tx.fail(Cause.die(defect)));
           replayFrom = Math.min(replayFrom, index);
 
           return false;
@@ -509,9 +531,20 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
     pending = Array.filter(pending, confirm);
 
     if (events.$is("Start")(event)) {
-      event.tx.epoch = stamp;
-      replayFrom = Math.min(replayFrom, pending.length);
-      pending.push(event.tx);
+      // The first run, before the transaction joins the log. A throw adds nothing, and `start`
+      // fails the mutation without sending it.
+      const { tx } = event;
+      replay(tx, pending, locate);
+      replayed++;
+
+      if (tx.thrown === undefined) {
+        tx.epoch = stamp;
+
+        // The first run is current unless an earlier transaction replays in this transition.
+        if (replayFrom >= pending.length) replayFrom = pending.length + 1;
+
+        pending.push(tx);
+      }
     } else if (
       events.$is("Answer")(event) ||
       events.$is("Failed")(event) ||
@@ -534,7 +567,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
           pending.splice(index, 1);
           failed.push(event.settle);
 
-          if (event.failure !== undefined) lastFailure = event.failure;
+          if (event.failure !== undefined) record(event.failure);
         }
       }
     } else if (events.$is("Connectivity")(event)) {
@@ -542,7 +575,11 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
     } else if (events.$is("Lost")(event)) {
       const { replica, failure } = event;
       replica.failure = failure;
-      lastFailure = failure;
+
+      // A defect is not a recorded failure.
+      const fault = Cause.findErrorOption(failure);
+
+      if (Option.isSome(fault)) record(fault.value);
 
       // A segment on this replica can no longer confirm, so its transaction fails.
       pending = Array.filter(pending, (tx, index) => {
@@ -582,21 +619,21 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
       replay(tx, pending.slice(0, i), locate);
       replayed++;
 
-      if (tx.thrown === undefined) continue;
+      // The request has left, so a replay that throws cannot stop the write. It contributes no
+      // writes, and the engine reports it once for each transaction.
+      if (tx.thrown === undefined || tx.reported) continue;
 
-      const thrown = tx.thrown.cause;
+      tx.reported = true;
 
-      lastFailure = Schema.is(Failure)(thrown)
-        ? thrown
-        : new Failure({
-            reason: `Optimistic update for mutation ${tx.mutation} threw`,
-            cause: thrown,
-          });
+      yield* Effect.logError(
+        `Optimistic update for mutation ${tx.mutation} (txid ${tx.txid}) threw in a replay`,
+        tx.thrown.cause,
+      );
 
       diagnostics?.onOptimisticFailure?.({
         txid: tx.txid,
         mutation: tx.mutation,
-        failure: lastFailure,
+        cause: tx.thrown.cause,
       });
     }
 
@@ -678,7 +715,16 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
     for (const entry of entries.values())
       if (entry.refresh(pending, outputs.get(entry))) updated.push(entry);
 
-    for (const entry of failedEntries) entry.snapshot = undefined;
+    for (const entry of failedEntries) {
+      entry.snapshot = undefined;
+
+      // A query's own data fault names the query. A replica's fault is recorded by `Lost`.
+      const fault =
+        entry.failure === undefined ? Option.none() : Cause.findErrorOption(entry.failure);
+
+      if (Option.isSome(fault) && Predicate.isTagged(fault.value, "ViewDataFault"))
+        record(fault.value, entry.identity.name);
+    }
 
     dropUnused();
 
@@ -688,6 +734,11 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
     const pendingNow = Array.map(pending, (tx) => tx.txid);
     const ms = diagnostics === undefined ? 0 : performance.now() - t0;
     const publishAt = diagnostics === undefined ? 0 : performance.now();
+
+    // A recorded failure forces the commit below, so its `seq` is the next one. Record it before
+    // the entries publish, so a reader that wakes on a failed result sees it in `status`.
+    if (recorded !== undefined)
+      lastFailure = { seq: sequence + 1, at: yield* Clock.currentTimeMillis, ...recorded };
 
     for (const entry of updated) yield* entry.publish();
 
@@ -706,7 +757,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
       changedEntries.length > 0 ||
       onlineChanged ||
       statusChanged ||
-      lastFailureBefore !== lastFailure ||
+      recorded !== undefined ||
       !Equal.equals(before, after) ||
       !Equal.equals(pendingBefore, pendingNow)
     ) {
@@ -771,13 +822,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
   const entry: EngineService["entry"] = Effect.fn("Sync.entry")(function* (query, args) {
     return yield* lockTransition(
       Effect.gen(function* () {
-        if (closed)
-          return {
-            key: "",
-            current: Effect.succeedNone,
-            release: Effect.void,
-            results: Stream.fail(closedFailure()),
-          };
+        if (closed) return yield* new SyncClosed();
 
         const values = Record.map(query.args, (_codec, key) => args[key]);
 
@@ -804,12 +849,20 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
           const { inputs } = query[QueryInternals];
 
           for (const state of inputs.keys())
-            if (!wires.has(state.key)) return yield* missingState(state);
+            if (!wires.has(state.key)) return yield* Effect.die(missingState(state));
 
-          for (const [state, collections] of inputs) {
-            const params = Record.map(state.paramCodecs, (_codec, key) => args[key]);
+          // Bind every input before any replica opens, so a bad value opens nothing.
+          const bound = yield* resolveParams(() =>
+            Array.map([...inputs], ([state, collections]) => {
+              const params = Record.map(state.paramCodecs, (_codec, key) => args[key]);
+              bindDeclaration(state, params);
+
+              return { state, params, collections };
+            }),
+          );
+
+          for (const { state, params, collections } of bound)
             sources.set(locate(state, params), collections);
-          }
 
           acquired = yield* createEntry(
             host,
@@ -818,6 +871,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
             `${query.name}#${++entryId}`,
             values,
             sources,
+            () => closed,
           );
           entries.set(acquired.key, acquired);
         }
@@ -876,16 +930,23 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
     mutation: Mutation<A, E, R>,
     args: A,
     tx: Pending,
-    done: Deferred.Deferred<void, E | Failure>,
+    done: Deferred.Deferred<void, E | MutateError>,
   ) => {
-    const fail = (failure: Failure) =>
-      transition(events.Failed({ tx, failure, settle: Deferred.fail(done, failure) }));
+    const fail = (failure: Cause.Cause<MutateError>, recorded?: MutationOutcomeUnknown) =>
+      transition(
+        events.Failed({ tx, failure: recorded, settle: Deferred.failCause(done, failure) }),
+      );
 
     const accepts = Schema.is(mutation.error);
+    let attempts = 0;
 
-    // `send` may fail with anything. Only a refusal keeps its type, and the rest becomes a Failure.
-    // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- The send error is untyped by design.
-    const attempt = Effect.suspend(() => mutation.send(args, { txid: tx.txid })).pipe(
+    // `send` may fail with anything. Only a refusal keeps its type.
+    const attempt = Effect.suspend(() => {
+      attempts++;
+
+      // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- The send error is untyped by design.
+      return mutation.send(args, { txid: tx.txid });
+    }).pipe(
       Effect.tapError((error) =>
         accepts(error) ? Effect.void : transition(events.Unknown({ tx })),
       ),
@@ -901,19 +962,25 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
             onSuccess: (answer) =>
               transition(events.Answer({ tx, confirmations: confirmationsOf(answer) })),
             onFailure: (cause) => {
+              // A defect in `send` is a defect on the mutate caller.
+              if (Cause.hasDies(cause)) return fail(Cause.die(Cause.squash(cause)));
+
               const error = Cause.findErrorOption(cause);
 
-              const typed =
-                Option.isSome(error) && !Cause.hasDies(cause) && !Cause.hasInterrupts(cause);
+              // Only the engine's close interrupts the send fiber.
+              if (Option.isNone(error)) return fail(Cause.fail(new SyncClosed()));
 
-              if (typed && accepts(error.value))
+              if (accepts(error.value))
                 return transition(events.Failed({ tx, settle: Deferred.fail(done, error.value) }));
 
-              const reason = typed
-                ? `Unknown outcome for mutation ${tx.mutation} after retries`
-                : `Send failed for mutation ${tx.mutation}`;
+              const unknown = new MutationOutcomeUnknown({
+                mutation: tx.mutation,
+                txid: tx.txid,
+                attempts,
+                cause: error.value,
+              });
 
-              return fail(new Failure({ reason, cause: Cause.squash(cause) }));
+              return fail(Cause.fail(unknown), unknown);
             },
           }),
         ),
@@ -926,7 +993,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
     args: A,
     txid = SecureRandom.uuidV4Unsafe(),
   ) {
-    const done = yield* Deferred.make<void, E | Failure>();
+    const done = yield* Deferred.make<void, E | MutateError>();
 
     const tx: Pending = {
       txid,
@@ -935,8 +1002,8 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
       started: yield* Clock.currentTimeMillis,
       epoch: 0,
       settle: Deferred.succeed(done, undefined),
-      fail: (failure) => Deferred.fail(done, failure),
-      shutdown: Effect.suspend(() => Deferred.fail(done, closedFailure())),
+      fail: (failure) => Deferred.failCause(done, failure),
+      shutdown: Effect.suspend(() => Deferred.fail(done, new SyncClosed())),
       dropped: new Set(),
       state: "sending",
       confirmations: undefined,
@@ -944,6 +1011,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
       reads: new Set(),
       skipped: false,
       thrown: undefined,
+      reported: false,
     };
 
     const requestedAt = diagnostics === undefined ? 0 : performance.now();
@@ -951,12 +1019,30 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
     yield* lockTransition(
       Effect.gen(function* () {
         if (closed) {
-          yield* Deferred.fail(done, closedFailure());
+          yield* Deferred.fail(done, new SyncClosed());
 
           return;
         }
 
         yield* perform(events.Start({ tx }), requestedAt);
+
+        // The first run of `optimistic` threw, so nothing is sent. `tx.at` throws a bad request
+        // value as a RangeError whose cause is the InvalidStreamParams. Any other throw dies.
+        if (tx.thrown !== undefined && !pending.includes(tx)) {
+          const thrown = tx.thrown.cause;
+
+          yield* Deferred.done(
+            done,
+            yield* Effect.exit(
+              resolveParams(() => {
+                throw thrown;
+              }),
+            ),
+          );
+
+          return;
+        }
+
         yield* Effect.forkIn(send(mutation, args, tx, done), workers);
       }),
     );
@@ -1031,8 +1117,13 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
       );
       yield* Scope.close(workers, Exit.void);
 
+      // The results of a held entry fail. An entry with no holder ends them without an error,
+      // as when its last holder closes it.
       for (const active of entries.values()) {
         active.snapshot = undefined;
+
+        if (active.refs > 0) active.failure ??= Cause.fail(new SyncClosed());
+
         yield* active.publish(true);
       }
 

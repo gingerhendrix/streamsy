@@ -1,8 +1,10 @@
+import { InvalidStreamParams } from "@streamsy/core";
+import { ViewDataFault } from "@streamsy/views";
 import { Query as UiQuery } from "effect/ui";
 import { Effect, Schema, Stream, type Duration, type Layer } from "effect";
+import { SyncClosed, SyncStreamFault } from "../errors.ts";
 import {
   Engine,
-  Failure,
   query,
   type Args,
   type Query as SyncQuery,
@@ -12,7 +14,10 @@ import {
   type ViewSpec,
   type Views,
 } from "../sync.ts";
-import { cacheFailure } from "./failure.ts";
+import { byReference } from "./errors.ts";
+
+/** The errors of a `Live.Query`: `Sync.EntryError` and `Sync.ResultError`. */
+const QueryError = Schema.Union([SyncClosed, InvalidStreamParams, SyncStreamFault, ViewDataFault]);
 
 type Codecs = Readonly<Record<string, UiQuery.Service.NoServices>>;
 
@@ -26,7 +31,7 @@ interface LiveQuery<
   Name extends string,
   A extends Schema.Top,
   R,
-> extends UiQuery.StreamService<Self, Name, A, Schema.Codec<SyncResult<R>>, typeof Failure> {
+> extends UiQuery.StreamService<Self, Name, A, Schema.Codec<SyncResult<R>>, typeof QueryError> {
   readonly liveLayer: Layer.Layer<Self, never, Engine>;
 }
 
@@ -44,7 +49,7 @@ const makeQuery =
     const base = UiQuery.StreamService<Self>()(name, {
       args: options.args,
       success,
-      error: Failure,
+      error: QueryError,
       idleTimeToLive: options.idleTimeToLive,
     });
 
@@ -65,7 +70,7 @@ const makeQuery =
               ),
               (handle) => handle.results,
             ),
-          ).pipe(Stream.mapError(cacheFailure)),
+          ).pipe(Stream.mapError(byReference)),
       ),
     );
 

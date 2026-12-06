@@ -1,15 +1,19 @@
+import { InvalidStreamParams } from "@streamsy/core";
 import { Command } from "effect/ui";
 import { type Context, Effect, Schema, type Layer, type Scope } from "effect";
-import {
-  Engine,
-  Failure,
-  mutation,
-  type Answer,
-  type ArgCodecs,
-  type Args,
-  type Tx,
-} from "../sync.ts";
-import { cacheFailure } from "./failure.ts";
+import { MutationOutcomeUnknown, SyncClosed, SyncStreamFault } from "../errors.ts";
+import { Engine, mutation, type Answer, type ArgCodecs, type Args, type Tx } from "../sync.ts";
+import { byReference } from "./errors.ts";
+
+/** The errors of `engine.mutate` beside the refusal: `Sync.MutateError`. */
+const MutateErrors = [
+  SyncClosed,
+  InvalidStreamParams,
+  SyncStreamFault,
+  MutationOutcomeUnknown,
+] as const;
+
+type MutateErrors = typeof MutateErrors;
 
 type Send<A, E, R> = (args: A, context: { readonly txid: string }) => Effect.Effect<Answer, E, R>;
 
@@ -32,10 +36,15 @@ export const Mutation =
       readonly error: E;
       readonly optimistic: (tx: Tx, args: Command.ArgsOf<NoInfer<C>>) => void;
     },
-  ): MutationService<Self, Name, Command.ArgsOf<C>, Schema.Union<readonly [E, typeof Failure]>> => {
+  ): MutationService<
+    Self,
+    Name,
+    Command.ArgsOf<C>,
+    Schema.Union<readonly [E, ...MutateErrors]>
+  > => {
     type A = Command.ArgsOf<C>;
 
-    const error = Schema.Union([options.error, Failure]);
+    const error = Schema.Union([options.error, ...MutateErrors]);
     const base = Command.Service<Self>()(name, { args: options.args, success: Schema.Void, error });
     const commandLayer = base.toLayer.bind(base);
     const isRefusal = Schema.is(options.error);
@@ -64,8 +73,8 @@ export const Mutation =
             // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Effect UI's generic args type is conditional.
             engine.mutate(definition, args as Args<C>).pipe(
               Effect.provideContext(context),
-              // A refusal passes through. Everything else is already a Failure.
-              Effect.mapError((cause) => (isRefusal(cause) ? cause : cacheFailure(cause))),
+              // A refusal passes through. The engine's own errors compare by reference.
+              Effect.mapError((cause) => (isRefusal(cause) ? cause : byReference(cause))),
             );
         }),
       );
