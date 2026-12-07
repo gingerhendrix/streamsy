@@ -776,6 +776,21 @@ same<
 | `retryable` | Classifies pass failures: known non-retryable projection or storage faults stop automatic retries                                                                                           |
 | `deferred`  | The sum of retry-due, backing-off and stopped marks after a binding failure. It counts private memory marks when `durable` is `false`                                                       |
 
+### Span attributes
+
+Each pass runs in a span named `Projection.pass`. The pass span and the stream protocol spans carry `streamsy.*` attributes, so a trace can be joined to the projections and streams of an app. The attributes hold ids and route params only, never items, state or message data.
+
+| Span                                                                                                                   | Attribute                        | Meaning                                                                            |
+| ---------------------------------------------------------------------------------------------------------------------- | -------------------------------- | ---------------------------------------------------------------------------------- |
+| `Projection.pass`                                                                                                      | `streamsy.projection.id`         | The projection id                                                                  |
+| `Projection.pass`                                                                                                      | `streamsy.projection.inputs`     | The ids of the streams the pass reads, as a string array                           |
+| `Projection.pass`                                                                                                      | `streamsy.projection.generation` | The projection generation                                                          |
+| `Projection.pass`                                                                                                      | `streamsy.projection.params`     | The canonical JSON of the binding's encoded params. Only for a binding with params |
+| Every span inside a pass                                                                                               | `streamsy.projection.id`         | The projection of the enclosing pass. Covers handler spans and `ViewsSql.process`  |
+| `Protocol.create`, `Protocol.append`, `Protocol.head`, `Protocol.read`, `Protocol.readNext`, `Protocol.expireIfNeeded` | `streamsy.stream.id`             | The stream the operation acts on                                                   |
+
+Every pass carries all its pass attributes, including a pass that finds no input. The other pass attributes stay on the pass span and do not propagate. A read inside a pass carries both `streamsy.projection.id` and the `streamsy.stream.id` of the input it reads. A protocol span that runs in another process, such as an append over HTTP, does not inherit `streamsy.projection.id`.
+
 ## Reads
 
 ### `Projection.saved`

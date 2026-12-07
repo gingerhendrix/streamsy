@@ -5,7 +5,7 @@ import {
   unitFrontiers,
 } from "./frontier.ts";
 /* oxlint-disable typescript/no-misused-spread -- CheckpointRecord and Range are Schema.Struct plain data records. */
-import { Array, Clock, Effect, Option, Record } from "effect";
+import { Array, Clock, Effect, Option, Predicate, Record } from "effect";
 import {
   inputEntries,
   emptySlice,
@@ -14,7 +14,7 @@ import {
   type Slice,
   type Slices,
 } from "./batch.ts";
-import { adoptedStarts, advance, rangesOf, restore } from "./checkpoint-store.ts";
+import { adoptedStarts, advance, rangesOf, restore, type Identity } from "./checkpoint-store.ts";
 import { HandlerFailed, type Pending } from "./write/model.ts";
 import {
   withState as settled,
@@ -35,9 +35,15 @@ import {
   type Snapshot,
   type StateValue,
 } from "./snapshot.ts";
-import { unitOf, type Range, type Unit } from "./unit.ts";
+import { canonicalParams, unitOf, type Range, type Unit } from "./unit.ts";
 import { START } from "./stored-offset.ts";
 import { boundOutputs } from "./outputs.ts";
+import {
+  ProjectionGenerationAttribute,
+  ProjectionIdAttribute,
+  ProjectionInputsAttribute,
+  ProjectionParamsAttribute,
+} from "@streamsy/core/internal";
 import { GenerationOutputs } from "./per-generation.ts";
 
 /** The result of one `pass`: one committed unit (`committed`), or no input or wake to commit. */
@@ -81,6 +87,13 @@ export interface RunContext {
 }
 
 /**
+ * Internal: one pass with every span in it, the pass span included, carrying the
+ * projection id. The other pass attributes stay on the pass span.
+ */
+const traced = <A, E, R>(projection: Identity, pass: Effect.Effect<A, E, R>) =>
+  Effect.annotateSpans(pass, ProjectionIdAttribute, projection.id);
+
+/**
  * Internal: one pass that also returns the encoded state it committed, or the stored
  * state when it found no input.
  */
@@ -97,6 +110,26 @@ const step = Effect.fn("Projection.pass")(function* <
   allowEmptyDue = true,
 ): Effect.fn.Return<Step<Inputs>, E | ProjectionFault, R | Q | OR | InputServices<Inputs>> {
   context?.unit(undefined);
+
+  // Identity only, never items or state. All of it is known before the pass reads.
+  // A binding without params has no params attribute, rather than an undefined one.
+  yield* Effect.annotateCurrentSpan(
+    Record.filter(
+      {
+        [ProjectionIdAttribute]: projection.id,
+        [ProjectionInputsAttribute]: Array.map(
+          Record.values(projection.inputs),
+          (input) => input.id,
+        ),
+        [ProjectionGenerationAttribute]: projection.generation,
+        [ProjectionParamsAttribute]: Record.isEmptyRecord(projection.params)
+          ? undefined
+          : canonicalParams(projection.params),
+      },
+      Predicate.isNotUndefined,
+    ),
+  );
+
   const before = yield* restore(projection, loader(projection.writePath));
 
   if (before.record.ended) {
@@ -355,7 +388,7 @@ const passBinding = <Inputs extends InputMap, E, R, Q, Result, OR = never>(
   projection: Executable<Inputs, E, R, Q, Result, unknown, OR>,
 ): Effect.Effect<PassResult<Inputs>, E | ProjectionFault, R | Q | OR | InputServices<Inputs>> =>
   Effect.map(
-    step(projection),
+    traced(projection, step(projection)),
     ({ encoded: _encoded, wakeAt: _wakeAt, dueOnly: _dueOnly, ...result }) => result,
   );
 
@@ -383,7 +416,7 @@ export const catchUp = Effect.fnUntraced(function* <
   let allowEmptyDue = true;
 
   do {
-    const result = yield* step(projection, context, allowEmptyDue);
+    const result = yield* traced(projection, step(projection, context, allowEmptyDue));
 
     if (result.dueOnly) allowEmptyDue = false;
     units += result.units;
