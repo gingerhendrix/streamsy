@@ -13,6 +13,7 @@ import type { CreateOptions } from "./options.ts";
 import { CreateConflict, ForkSourceNotFound, NotSupported, type CreateError } from "./errors.ts";
 import { CreateResult } from "./results.ts";
 import { Operations, type Operation } from "../storage/mutation.ts";
+import { StreamIdAttribute } from "../internal/span-attributes.ts";
 import { expireIfNeeded } from "./expiry.ts";
 
 type WritableConfig = { -readonly [K in keyof StreamConfig]: StreamConfig[K] };
@@ -75,6 +76,8 @@ export const create = Effect.fn("Protocol.create")(function* (
   id: StreamId,
   options: CreateOptions = {},
 ): Effect.fn.Return<CreateResult, CreateError | StorageFault> {
+  yield* Effect.annotateCurrentSpan(StreamIdAttribute, id);
+
   yield* validateCreateOptions(id, options);
 
   // Capability refusal must not acquire records, read messages or attempt writes.

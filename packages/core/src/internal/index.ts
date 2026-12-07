@@ -77,3 +77,12 @@ export { layer as memoryStorageLayer, type MemoryOptions } from "../storage/memo
 
 /** One `Streamsy.Owned` marker for each service of a union. */
 export type { OwnedEach } from "../toolkit/streamsy.ts";
+
+/** The `streamsy.*` span attribute keys, shared by core protocol spans and projection passes. */
+export {
+  ProjectionGenerationAttribute,
+  ProjectionIdAttribute,
+  ProjectionInputsAttribute,
+  ProjectionParamsAttribute,
+  StreamIdAttribute,
+} from "./span-attributes.ts";

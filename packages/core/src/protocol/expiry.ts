@@ -6,12 +6,15 @@ import { StorageOwner } from "../storage/owner.ts";
 import type { StorageShape } from "../storage/storage.ts";
 import { Operations } from "../storage/mutation.ts";
 import { isExpired } from "../policy/expiry-policy.ts";
+import { StreamIdAttribute } from "../internal/span-attributes.ts";
 import type { StreamId, StreamRecord } from "../schema/index.ts";
 
 export const expireIfNeeded = Effect.fn("Protocol.expireIfNeeded")(function* (
   storage: StorageShape,
   id: StreamId,
 ) {
+  yield* Effect.annotateCurrentSpan(StreamIdAttribute, id);
+
   const record = yield* storage.record(id);
   const now = yield* Clock.currentTimeMillis;
 

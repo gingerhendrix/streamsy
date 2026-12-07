@@ -7,6 +7,7 @@ import { StreamsyOffset } from "../schema/index.ts";
 import { ZERO_OFFSET, isStreamsyOffset } from "../offset/index.ts";
 import type { StorageShape } from "../storage/storage.ts";
 import { attachOffsets } from "../internal/read-offsets.ts";
+import { StreamIdAttribute } from "../internal/span-attributes.ts";
 import { generateCursor } from "../policy/cursor-generator.ts";
 import { expireIfNeeded, touch } from "./expiry.ts";
 import {
@@ -24,6 +25,8 @@ export const head = Effect.fn("Protocol.head")(function* (
   storage: StorageShape,
   id: StreamId,
 ): Effect.fn.Return<HeadResult, HeadError | StorageFault> {
+  yield* Effect.annotateCurrentSpan(StreamIdAttribute, id);
+
   const found = yield* expireIfNeeded(storage, id);
 
   if (Option.isNone(found)) return yield* new StreamNotFound({ id });
@@ -77,6 +80,8 @@ export const read = Effect.fn("Protocol.read")(function* (
   options: ReadOptions = {},
   readLimit = 1000,
 ): Effect.fn.Return<ReadResult, ReadError | StorageFault> {
+  yield* Effect.annotateCurrentSpan(StreamIdAttribute, id);
+
   yield* validateOffset(id, options.offset);
   const found = yield* expireIfNeeded(storage, id);
 
@@ -107,6 +112,8 @@ export const readNext = Effect.fn("Protocol.readNext")(function* (
   options: ReadNextOptions,
   timeoutMs: number,
 ): Effect.fn.Return<ReadNextResult, ReadNextError | StorageFault> {
+  yield* Effect.annotateCurrentSpan(StreamIdAttribute, id);
+
   yield* validateOffset(id, options.offset);
   const found = yield* expireIfNeeded(storage, id);
 
