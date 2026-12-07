@@ -1,6 +1,12 @@
 /** The types that public signatures name are importable from the package root. */
-import type { Effect } from "effect";
+import type { Effect, Option } from "effect";
 import type {
+  CircuitDescription,
+  CircuitOperator,
+  CircuitOperatorInput,
+  CircuitOutput,
+  CircuitSource,
+  CircuitView,
   LocalCircuit,
   LocalError,
   Predicates,
@@ -31,4 +37,10 @@ export type PublicNameChecks = [
   Assert<Same<LocalError, ViewClosed | ViewDataFault>>,
   Assert<Same<Close, Effect.Effect<void, LocalError>>>,
   Assert<Same<ReturnType<typeof View.inputs>, RelationInputs<View.Input>>>,
+  Assert<Same<ReturnType<typeof View.describe>, Option.Option<CircuitDescription>>>,
+  Assert<Same<CircuitDescription["sources"][number], CircuitSource>>,
+  Assert<Same<CircuitDescription["outputs"][number], CircuitOutput>>,
+  Assert<Same<CircuitDescription["views"][number], CircuitView>>,
+  Assert<Same<CircuitView["operators"][number], CircuitOperator>>,
+  Assert<Same<CircuitOperator["inputs"][number], CircuitOperatorInput>>,
 ];

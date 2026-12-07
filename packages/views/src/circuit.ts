@@ -1,4 +1,4 @@
-import { Array, Effect, Order, Predicate, Record, Schema } from "effect";
+import { Array, Effect, Option, Order, Predicate, Record, Schema } from "effect";
 import {
   DurableState,
   EncodeFault,
@@ -46,6 +46,11 @@ import {
   type TypedExpression,
 } from "./expression.ts";
 import { circuitPlanHash, orderPlanFields } from "./plan.ts";
+import {
+  describeCircuit,
+  type CircuitDescription,
+  type CircuitOutput,
+} from "./circuit-description.ts";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- makeEngine compiles an inert plan; it neither constructs nor acquires an Effect service.
 import { makeEngine } from "./sql/engine.ts";
 import type { Backend } from "./backend.ts";
@@ -426,80 +431,21 @@ interface HashedDeclaration {
   readonly id: string;
 }
 
-const circuitPlanHashes = new WeakMap<HashedDeclaration, string>();
+// Each circuit declaration's frozen description. `describe` and `planHashOf` read it.
+const descriptions = new WeakMap<HashedDeclaration, CircuitDescription>();
 
 /** Internal: the stored plan hash of a circuit declaration. The plan-hash golden test reads it. */
 export const planHashOf = (declaration: HashedDeclaration): string | undefined =>
-  circuitPlanHashes.get(declaration);
-
-/** Internal: the output that one compiled plan of a circuit writes. */
-export interface CircuitPlanTarget {
-  /** The output name: a key of `outputs`, or `"output"` for `View.circuit`. */
-  readonly route: string;
-  /** The output collection the plan's rows go to. */
-  readonly collection: string;
-  /** The route parameters of a routed output, or `undefined` for a fixed output. */
-  readonly routeBy: ReadonlyArray<string> | undefined;
-}
-
-/** Internal: one input source of a circuit, a collection of an input State. */
-export interface CircuitPlanSource {
-  /** The input State's key. */
-  readonly state: string;
-  readonly collection: string;
-}
+  descriptions.get(declaration)?.planHash;
 
 /**
- * Internal: the compiled operator DAG of a circuit declaration, as plain data. It is a copy:
- * the engine keeps its own objects.
+ * Describe a circuit declaration made by `View.circuit` or `View.circuitOutputs`: its input
+ * collections, its output States, and the operators of each view with their edges. It holds no
+ * expressions. Any other value gives `Option.none()`. The result is frozen, and every call for
+ * one declaration returns the same object.
  */
-export interface CircuitPlan {
-  /** `circuitPlanHash(plans)`, the hash that the stored circuit compares on every unit. */
-  readonly hash: string;
-  /** Each output plan by name, exactly as hashed. */
-  readonly plans: Readonly<Record<string, RelationPlan>>;
-  /** The output of each plan, by plan name. */
-  readonly targets: Readonly<Record<string, CircuitPlanTarget>>;
-  /** Each input source by source id. */
-  readonly sources: Readonly<Record<string, CircuitPlanSource>>;
-}
-
-/*
- * A reader in another package, such as an architecture extractor, reads the plan under this
- * key: on a declaration, or on `binding.writePath.cleanup`, the declaration's own cleanup
- * function that every binding shares. The property is non-enumerable.
- */
-const CircuitPlanKey = Symbol.for("@streamsy/views/internal/CircuitPlan");
-
-// Declarations and their cleanup functions, so this package reads the plan without a cast.
-const circuitPlans = new WeakMap<object, CircuitPlan>();
-
-/** Internal: a circuit declaration, or a binding whose write path carries its cleanup. */
-export type CircuitPlanHolder =
-  | { readonly id: string }
-  | { readonly writePath: { readonly cleanup?: unknown } };
-
-/** Internal: the plan of a circuit declaration or binding, or `undefined` for anything else. */
-export const circuitPlanOf = (value: CircuitPlanHolder): CircuitPlan | undefined => {
-  const own = circuitPlans.get(value);
-
-  if (own !== undefined || !("writePath" in value)) return own;
-
-  const { writePath } = value;
-
-  return Predicate.isObject(writePath) &&
-    "cleanup" in writePath &&
-    Predicate.isFunction(writePath.cleanup)
-    ? circuitPlans.get(writePath.cleanup)
-    : undefined;
-};
-
-const recordCircuitPlan = (plan: CircuitPlan, ...holders: ReadonlyArray<object>) => {
-  for (const holder of holders) {
-    circuitPlans.set(holder, plan);
-    Object.defineProperty(holder, CircuitPlanKey, { value: plan });
-  }
-};
+export const describe = (declaration: { readonly id: string }): Option.Option<CircuitDescription> =>
+  Option.fromUndefinedOr(descriptions.get(declaration));
 
 /** Same projection binding and generation, independent of the unit's ranges. */
 export function namespaceOf(key: ProjectionKey) {
@@ -819,6 +765,8 @@ function declare<C extends StreamRoute.ParamCodecs, HE, HR>(
 
   const owned = new Set<string>();
 
+  const describedOutputs: CircuitOutput[] = [];
+
   const savedOutputs: Record<string, SavedOutput> = {};
 
   const checkParams = (state: Input, generationParam?: string, routeBy?: readonly string[]) => {
@@ -857,6 +805,11 @@ function declare<C extends StreamRoute.ParamCodecs, HE, HR>(
         message: `Duplicate output State class ${state.key}`,
       });
     owned.add(state.key);
+    describedOutputs.push(
+      routeBy === undefined
+        ? { name: route, state: state.key }
+        : { name: route, state: state.key, routeBy: [...routeBy] },
+    );
     const relations = views[route];
     const frontierCollection = frontiers?.get(route);
 
@@ -1178,27 +1131,17 @@ function declare<C extends StreamRoute.ParamCodecs, HE, HR>(
       }).pipe(circuitErrors),
   });
 
-  circuitPlanHashes.set(declaration, hash);
-  recordCircuitPlan(
-    {
-      hash,
-      // A deep copy, so a reader cannot change the plans the engine runs.
-      plans: structuredClone(plans),
-      targets: Record.fromEntries(
-        Array.map([...targets], ([name, { route, collection, routeBy }]) => [
-          name,
-          { route, collection, routeBy: routeBy === undefined ? undefined : [...routeBy] },
-        ]),
-      ),
-      sources: Record.fromEntries(
-        Array.map([...sources], ([id, { state, collection }]) => [
-          id,
-          { state: state.key, collection },
-        ]),
-      ),
-    },
+  descriptions.set(
     declaration,
-    declaredCleanup,
+    describeCircuit({
+      id: declaration.id,
+      generation: declaration.generation,
+      hash,
+      params: Record.keys(codecs),
+      plans,
+      sources,
+      outputs: describedOutputs,
+    }),
   );
 
   return declaration;

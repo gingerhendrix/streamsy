@@ -31,6 +31,15 @@ export type {
   ParameterExpressions,
 } from "./circuit.ts";
 
+export type {
+  CircuitDescription,
+  CircuitOperator,
+  CircuitOperatorInput,
+  CircuitOutput,
+  CircuitSource,
+  CircuitView,
+} from "./circuit-description.ts";
+
 export type { Input, Predicates, Relation, RoutedView, State } from "./view.ts";
 
 export type { RelationInputs } from "./relation.ts";
