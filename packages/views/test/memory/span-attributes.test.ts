@@ -4,7 +4,6 @@ import { Array, Effect, Record, Schema, Tracer } from "effect";
 import { DurableState, Streamsy } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
 import { View } from "../../src/index.ts";
-import { namespaceOf } from "../../src/circuit.ts";
 import { memoryHost } from "../support/memory.ts";
 
 const Row = Schema.Struct({ id: Schema.String, score: Schema.Finite });
@@ -32,7 +31,7 @@ const circuit = View.circuit({
   views: { row: View.from(Rows, "row") },
 }).singleton;
 
-it.live("ViewsSql.process carries the projection id and its views namespace", () =>
+it.live("ViewsSql.process inherits the projection id and carries no namespace", () =>
   Effect.gen(function* () {
     yield* (yield* Rows).singleton.create();
     yield* (yield* Results).at({ generation: 1 }).create();
@@ -58,13 +57,9 @@ it.live("ViewsSql.process carries the projection id and its views namespace", ()
     const processes = Array.filter(spans, (span) => span.name === "ViewsSql.process");
     expect(processes.length).toBeGreaterThan(0);
 
+    // The pass's other attributes stay on the pass span, and no storage key is exposed.
     expect(Record.fromEntries([...(processes[0]?.attributes ?? [])])).toEqual({
       "streamsy.projection.id": "spans-circuit",
-      "streamsy.views.namespace": namespaceOf({
-        id: "spans-circuit",
-        generation: 1,
-        params: {},
-      }),
     });
 
     const leaked = Array.some(spans, (span) =>
