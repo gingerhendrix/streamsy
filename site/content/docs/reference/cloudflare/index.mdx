@@ -252,28 +252,31 @@ import { same } from "./reference-check.ts";
 // ---cut-end---
 interface Placement {
   readonly name: (streamPath: string) => string;
+  readonly rules?: ReadonlyArray<Cloudflare.PlacementRule>;
+}
+
+interface PlacementRule {
+  readonly stream: { parse(id: string): Option.Option<unknown> };
+  owner(params: never): string;
 }
 
 declare const Placement: {
-  readonly rule: <Params>(spec: OwnerRule<Params>) => ErasedOwnerRule;
+  readonly rule: <Params>(spec: OwnerRule<Params>) => Cloudflare.PlacementRule;
   readonly byStream: () => Cloudflare.Placement;
   readonly byKey: (key: (streamPath: string) => string) => Cloudflare.Placement;
-  readonly byRoute: (rules: ReadonlyArray<ErasedOwnerRule>) => Cloudflare.Placement;
+  readonly byRoute: (rules: ReadonlyArray<Cloudflare.PlacementRule>) => Cloudflare.Placement;
 };
 
-// These rule shapes have no exported names. OwnerRule keeps the type of the
-// decoded params. ErasedOwnerRule hides it, so one byRoute table can hold rules
-// with different params. Build these values with Placement.rule.
+// OwnerRule has no exported name. It keeps the type of the decoded params.
+// PlacementRule hides it, so one byRoute table can hold rules with different
+// params. Build these values with Placement.rule.
 interface OwnerRule<Params> {
   readonly stream: { parse(id: string): Option.Option<Params> };
   owner(params: Params): string;
 }
-interface ErasedOwnerRule {
-  readonly stream: { parse(id: string): Option.Option<unknown> };
-  owner(params: never): string;
-}
 // ---cut-after---
 same<Placement, Cloudflare.Placement>(true);
+same<PlacementRule, Cloudflare.PlacementRule>(true);
 same<typeof Placement, typeof Cloudflare.Placement>(true);
 ```
 
@@ -288,6 +291,8 @@ same<typeof Placement, typeof Cloudflare.Placement>(true);
 When the stream of a rule cannot decode a segment, `byRoute` tries the next rule. When no rule matches, `byRoute` returns an empty string, and the router answers 400.
 
 `Placement.rule(spec)` builds one rule for `byRoute`. It returns `spec` with `owner` typed to take the decoded params of `stream`. `owner` has method syntax, so the compiler still infers the params of each `owner`, and one table can hold rules with different params.
+
+A `byRoute` placement keeps its rules in `rules`, in the order they were passed, so a tool can read the table without calling `name`. `byStream()` and `byKey()` leave `rules` unset. The router only calls `name`.
 
 ### `Cloudflare.RouterOptions`
 
@@ -590,6 +595,8 @@ import { same } from "./reference-check.ts";
 interface ObjectLink<Keys extends ReadonlyArray<Streamsy.Any>> {
   readonly group: Streamsy.Group<Keys>;
   readonly prefix: `/__${string}`;
+  readonly access: Cloudflare.LinkAccess;
+  readonly placement: Cloudflare.Placement;
   readonly routes: Cloudflare.LinkRoutes<Streamsy.Services<Streamsy.Group<Keys>>>;
   readonly client: (
     objects: Workers.DurableObjectNamespace | Cloudflare.ObjectFetch,
@@ -610,6 +617,8 @@ same<typeof ObjectLink, typeof Cloudflare.ObjectLink>(true);
 ```
 
 `Cloudflare.ObjectLink.make` declares a link: an internal mount on the owner object, and the client that other objects use to reach it. Add `routes` to the app of the owner, and return `client(objects)` from the `links` of each caller.
+
+A link keeps the `access` and `placement` it was made with, next to `group` and `prefix`, so a tool can read them from the link.
 
 `make` throws a `RangeError` unless the prefix starts with `/__` followed by a character other than `/`. The usual protocol prefix checks also apply. The public routers of the package reject a reserved path before they call an object.
 
