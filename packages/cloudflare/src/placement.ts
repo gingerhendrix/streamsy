@@ -1,17 +1,30 @@
 import { Option } from "effect";
 
-export interface Placement {
-  readonly name: (streamPath: string) => string;
-  /**
-   * The rules of a `Placement.byRoute` placement, in the order they were passed.
-   * Other placements leave it unset. Read it to inspect a placement; `name` is
-   * what the router calls.
-   */
-  readonly rules?: ReadonlyArray<PlacementRule>;
-}
+/**
+ * Names the object that owns a stream path. `kind` tells which constructor made it, so a tool
+ * can read a placement without calling it. `name` is what the router calls.
+ */
+export type Placement =
+  /** From `Placement.byStream()`: the stream path is the object name. */
+  | { readonly kind: "stream"; readonly name: (streamPath: string) => string }
+  /** From `Placement.byKey(key)`: a custom key function names the object. */
+  | { readonly kind: "key"; readonly name: (streamPath: string) => string }
+  /** From `Placement.byRoute(rules)`, with the rules in the order they were passed. */
+  | {
+      readonly kind: "route";
+      readonly name: (streamPath: string) => string;
+      readonly rules: ReadonlyArray<PlacementRule>;
+    };
 
-/** The parse side of a stream, which is all a placement rule reads. */
+/**
+ * The parse side of a stream, which is all a placement rule reads to route. A stream class also
+ * carries its identity, which a tool reads to tell the rules apart.
+ */
 interface Parser<Params> {
+  /** The stream class key, such as `@streamsy/core/Stream/Notes`. */
+  readonly key?: string;
+  /** The route template, such as `notes/:user`. Empty for a custom route. */
+  readonly template?: string;
   parse(id: string): Option.Option<Params>;
 }
 
@@ -47,8 +60,8 @@ export const Placement = {
    * to `Placement.byRoute` without it would see the erased parameter set instead.
    */
   rule: <Params>(spec: OwnerRule<Params>): PlacementRule => spec,
-  byStream: (): Placement => ({ name: (streamPath) => streamPath }),
-  byKey: (key: (streamPath: string) => string): Placement => ({ name: key }),
+  byStream: (): Placement => ({ kind: "stream", name: (streamPath) => streamPath }),
+  byKey: (key: (streamPath: string) => string): Placement => ({ kind: "key", name: key }),
   /**
    * The first matching rule names the object.
    *
@@ -58,6 +71,7 @@ export const Placement = {
    * through to the next rule.
    */
   byRoute: (rules: ReadonlyArray<PlacementRule>): Placement => ({
+    kind: "route",
     rules,
     name: (streamPath) => {
       for (const entry of rules) {

@@ -21,7 +21,7 @@ it.each(accesses)("make keeps access %s and the placement", (access) => {
 
   expect(link.access).toBe(access);
   expect(link.placement).toBe(placement);
-  expect(link.placement.rules).toBe(placement.rules);
+  expect(link.placement.kind).toBe("route");
   expect(link.group).toBe(group);
   expect(link.prefix).toBe("/__notes");
 });
