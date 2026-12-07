@@ -250,13 +250,17 @@ import type { HttpClientError, HttpRouter, HttpServerRespondable } from "effect/
 import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-interface Placement {
-  readonly name: (streamPath: string) => string;
-  readonly rules?: ReadonlyArray<Cloudflare.PlacementRule>;
-}
+type Placement =
+  | { readonly kind: "stream"; readonly name: (streamPath: string) => string }
+  | { readonly kind: "key"; readonly name: (streamPath: string) => string }
+  | {
+      readonly kind: "route";
+      readonly name: (streamPath: string) => string;
+      readonly rules: ReadonlyArray<Cloudflare.PlacementRule>;
+    };
 
 interface PlacementRule {
-  readonly stream: { parse(id: string): Option.Option<unknown> };
+  readonly stream: RuleStream<unknown>;
   owner(params: never): string;
 }
 
@@ -267,12 +271,18 @@ declare const Placement: {
   readonly byRoute: (rules: ReadonlyArray<Cloudflare.PlacementRule>) => Cloudflare.Placement;
 };
 
-// OwnerRule has no exported name. It keeps the type of the decoded params.
-// PlacementRule hides it, so one byRoute table can hold rules with different
-// params. Build these values with Placement.rule.
+// OwnerRule and RuleStream have no exported names. OwnerRule keeps the type of
+// the decoded params. PlacementRule hides it, so one byRoute table can hold
+// rules with different params. Build these values with Placement.rule.
 interface OwnerRule<Params> {
-  readonly stream: { parse(id: string): Option.Option<Params> };
+  readonly stream: RuleStream<Params>;
   owner(params: Params): string;
+}
+// A stream class has all three fields. A parse-only object is also accepted.
+interface RuleStream<Params> {
+  readonly key?: string;
+  readonly template?: string;
+  parse(id: string): Option.Option<Params>;
 }
 // ---cut-after---
 same<Placement, Cloudflare.Placement>(true);
@@ -280,19 +290,23 @@ same<PlacementRule, Cloudflare.PlacementRule>(true);
 same<typeof Placement, typeof Cloudflare.Placement>(true);
 ```
 
-`Cloudflare.Placement` names the object that owns a stream path. It has three constructors:
+`Cloudflare.Placement` names the object that owns a stream path. It has three constructors. Each sets `kind`, so a tool can tell them apart without calling `name`:
 
-| Constructor      | Object name                                                       |
-| ---------------- | ----------------------------------------------------------------- |
-| `byStream()`     | The stripped stream path, unchanged                               |
-| `byKey(key)`     | The result of `key(streamPath)`                                   |
-| `byRoute(rules)` | The `owner` result of the first rule whose stream parses the path |
+| Constructor      | `kind`     | Object name                                                       |
+| ---------------- | ---------- | ----------------------------------------------------------------- |
+| `byStream()`     | `"stream"` | The stripped stream path, unchanged                               |
+| `byKey(key)`     | `"key"`    | The result of `key(streamPath)`                                   |
+| `byRoute(rules)` | `"route"`  | The `owner` result of the first rule whose stream parses the path |
 
 When the stream of a rule cannot decode a segment, `byRoute` tries the next rule. When no rule matches, `byRoute` returns an empty string, and the router answers 400.
 
 `Placement.rule(spec)` builds one rule for `byRoute`. It returns `spec` with `owner` typed to take the decoded params of `stream`. `owner` has method syntax, so the compiler still infers the params of each `owner`, and one table can hold rules with different params.
 
-A `byRoute` placement keeps its rules in `rules`, in the order they were passed, so a tool can read the table without calling `name`. `byStream()` and `byKey()` leave `rules` unset. The router only calls `name`.
+A `byRoute` placement keeps its rules in `rules`, in the order they were passed, so a tool can read the table without calling `name`. Narrow on `kind === "route"` to read `rules`. The other kinds have no `rules`. The router only calls `name`.
+
+The `stream` of a rule built from a stream class also carries that class's `key`, such as `@streamsy/core/Stream/Notes`, and its route `template`, such as `notes/:user`. The template is empty for a custom route. Both fields are optional, because a rule may also take any object with `parse`.
+
+A `Placement` built by hand needs a `kind`. Use `"key"` for a custom `name` function, or call `Placement.byKey`.
 
 ### `Cloudflare.RouterOptions`
 
