@@ -47,7 +47,7 @@ const carriesPayload = (spans: ReadonlyArray<Tracer.NativeSpan>) =>
   );
 
 layer(FamilyFixture.withFamilies(memoryHost({ readLimit: 1000 }), Events))((it) => {
-  it.effect("a single-input pass carries the projection, stream and binding ids", () =>
+  it.effect("a single-input pass carries the projection and binding ids", () =>
     Effect.gen(function* () {
       const events = yield* Events;
       yield* events.at({ bucket: 4 }).create();
@@ -82,14 +82,28 @@ layer(FamilyFixture.withFamilies(memoryHost({ readLimit: 1000 }), Events))((it) 
         "streamsy.projection.inputs": [inputId],
         "streamsy.projection.generation": 3,
         "streamsy.projection.params": '{"bucket":"4"}',
-        "streamsy.stream.id": inputId,
       });
 
-      // Spans made inside the pass carry the projection id, but not the pass's stream id.
+      // Spans made inside the pass carry the projection id, but not the other pass attributes.
       const child = attributesOf(named("handler.child")[0]);
       expect(child["streamsy.projection.id"]).toBe("spans-single");
       expect(child["streamsy.stream.id"]).toBeUndefined();
       expect(child["streamsy.projection.inputs"]).toBeUndefined();
+      expect(child["streamsy.projection.generation"]).toBeUndefined();
+
+      // A read inside the pass joins the projection to the stream it reads.
+      const reads = Array.filter(
+        spans,
+        (span) =>
+          span.name.startsWith("Protocol.read") &&
+          span.attributes.get("streamsy.stream.id") === inputId,
+      );
+
+      expect(reads.length).toBeGreaterThan(0);
+      expect(attributesOf(reads[0])).toEqual({
+        "streamsy.projection.id": "spans-single",
+        "streamsy.stream.id": inputId,
+      });
 
       const appends = Array.filter(
         named("Protocol.append"),
@@ -106,7 +120,7 @@ layer(FamilyFixture.withFamilies(memoryHost({ readLimit: 1000 }), Events))((it) 
     }),
   );
 
-  it.effect("a multi-input pass lists its inputs and sets no single stream id", () =>
+  it.effect("a multi-input pass lists its inputs and sets no stream id", () =>
     Effect.gen(function* () {
       yield* Streams.create(a);
       yield* Streams.create(b);
@@ -132,7 +146,7 @@ layer(FamilyFixture.withFamilies(memoryHost({ readLimit: 1000 }), Events))((it) 
     }),
   );
 
-  it.effect("a caught-up pass carries only the projection id", () =>
+  it.effect("a caught-up pass carries the same attributes as a committed one", () =>
     Effect.gen(function* () {
       const projection = Projection.process({
         id: "spans-idle",
@@ -146,6 +160,8 @@ layer(FamilyFixture.withFamilies(memoryHost({ readLimit: 1000 }), Events))((it) 
       expect(result.status).toBe("caught-up");
       expect(attributesOf(named("Projection.pass")[0])).toEqual({
         "streamsy.projection.id": "spans-idle",
+        "streamsy.projection.inputs": [a.id],
+        "streamsy.projection.generation": 1,
       });
     }),
   );

@@ -5,7 +5,7 @@ import {
   unitFrontiers,
 } from "./frontier.ts";
 /* oxlint-disable typescript/no-misused-spread -- CheckpointRecord and Range are Schema.Struct plain data records. */
-import { Array, Clock, Effect, Option, Record } from "effect";
+import { Array, Clock, Effect, Option, Predicate, Record } from "effect";
 import {
   inputEntries,
   emptySlice,
@@ -38,6 +38,12 @@ import {
 import { canonicalParams, unitOf, type Range, type Unit } from "./unit.ts";
 import { START } from "./stored-offset.ts";
 import { boundOutputs } from "./outputs.ts";
+import {
+  ProjectionGenerationAttribute,
+  ProjectionIdAttribute,
+  ProjectionInputsAttribute,
+  ProjectionParamsAttribute,
+} from "@streamsy/core/internal";
 import { GenerationOutputs } from "./per-generation.ts";
 
 /** The result of one `pass`: one committed unit (`committed`), or no input or wake to commit. */
@@ -80,31 +86,9 @@ export interface RunContext {
   readonly unit: (unit: Unit | undefined) => void;
 }
 
-const ProjectionIdAttribute = "streamsy.projection.id";
-
-/**
- * Internal: the pass span attributes known once the unit is chosen. Identity only, never
- * items or state. `streamsy.stream.id` is set only when the pass reads exactly one stream.
- */
-const unitAttributes = (projection: Identity): Record<string, unknown> => {
-  const inputs = Array.map(Record.values(projection.inputs), (address) => address.id);
-
-  const attributes: Record<string, unknown> = {
-    "streamsy.projection.inputs": inputs,
-    "streamsy.projection.generation": projection.generation,
-  };
-
-  if (!Record.isEmptyRecord(projection.params))
-    attributes["streamsy.projection.params"] = canonicalParams(projection.params);
-
-  if (inputs.length === 1) attributes["streamsy.stream.id"] = inputs[0];
-
-  return attributes;
-};
-
 /**
  * Internal: one pass with every span in it, the pass span included, carrying the
- * projection id. The stream id and inputs stay on the pass span: a child has its own stream.
+ * projection id. The other pass attributes stay on the pass span.
  */
 const traced = <A, E, R>(projection: Identity, pass: Effect.Effect<A, E, R>) =>
   Effect.annotateSpans(pass, ProjectionIdAttribute, projection.id);
@@ -126,7 +110,25 @@ const step = Effect.fn("Projection.pass")(function* <
   allowEmptyDue = true,
 ): Effect.fn.Return<Step<Inputs>, E | ProjectionFault, R | Q | OR | InputServices<Inputs>> {
   context?.unit(undefined);
-  yield* Effect.annotateCurrentSpan(ProjectionIdAttribute, projection.id);
+
+  // Identity only, never items or state. All of it is known before the pass reads.
+  // A binding without params has no params attribute, rather than an undefined one.
+  yield* Effect.annotateCurrentSpan(
+    Record.filter(
+      {
+        [ProjectionIdAttribute]: projection.id,
+        [ProjectionInputsAttribute]: Array.map(
+          Record.values(projection.inputs),
+          (input) => input.id,
+        ),
+        [ProjectionGenerationAttribute]: projection.generation,
+        [ProjectionParamsAttribute]: Record.isEmptyRecord(projection.params)
+          ? undefined
+          : canonicalParams(projection.params),
+      },
+      Predicate.isNotUndefined,
+    ),
+  );
 
   const before = yield* restore(projection, loader(projection.writePath));
 
@@ -242,7 +244,6 @@ const step = Effect.fn("Projection.pass")(function* <
   const unit = unitOf(projection.id, projection.generation, projection.params, ranges, due);
 
   context?.unit(unit);
-  yield* Effect.annotateCurrentSpan(unitAttributes(projection));
 
   const { pending: _pending, wakeAt: _wakeAt, ...record } = before.record;
   const closed = { ...record.closed };
