@@ -26,7 +26,13 @@ import type {
   AnyExpression,
   CircuitBinding,
   CircuitDeclaration,
+  CircuitDescription,
   CircuitError,
+  CircuitOperator,
+  CircuitOperatorInput,
+  CircuitOutput,
+  CircuitSource,
+  CircuitView,
   Input,
   LiveError,
   LiveReader,
@@ -83,6 +89,12 @@ Install with `bun add @streamsy/views @streamsy/projection @streamsy/core effect
 | `PlanCheckFailed`           | Class (`Schema.TaggedError`) | Declaration mistake, thrown when a view or circuit is declared, with `issues` and a message          |
 | `CircuitDeclaration`        | Type                         | Projection `Declaration` returned by `View.circuit`                                                  |
 | `CircuitBinding`            | Type                         | Bound projection returned by `declaration.at(params)`                                                |
+| `CircuitDescription`        | Type                         | Plain frozen summary of a circuit declaration returned by `View.describe`                            |
+| `CircuitSource`             | Type                         | One input collection of a circuit: State key and collection                                          |
+| `CircuitOutput`             | Type                         | One output of a circuit: name, State key, and route params of a routed output                        |
+| `CircuitView`               | Type                         | One view of a circuit: its output, view name, operators, and result                                  |
+| `CircuitOperator`           | Type                         | One compiled operator of a view: fault name, kind, and inputs                                        |
+| `CircuitOperatorInput`      | Type                         | An operator input: a source collection or an earlier operator of the same view                       |
 | `CircuitError`              | Type                         | Union `ViewPlanChanged \| ViewDataFault \| ProjectionFault`                                          |
 | `LiveError`                 | Type                         | Union `ViewDataFault \| ProjectionFault`, the error of a `View.live` reader                          |
 | `LocalError`                | Type                         | Union `ViewClosed \| ViewDataFault`, the error of `open`, `apply` and `close` of a local circuit     |
@@ -113,6 +125,7 @@ Install with `bun add @streamsy/views @streamsy/projection @streamsy/core effect
 | `View.localHost`          | Effect   | Acquire a fresh memory host in an Effect scope                                       |
 | `View.upsert`             | Function | Build a `LocalSeedRow` from an encoded row of a State collection                     |
 | `View.remove`             | Function | Build a delete `LocalInputChange` for a key of a State collection                    |
+| `View.describe`           | Function | Describe a circuit declaration as plain data: sources, outputs, operators and edges  |
 | `View.migrate`            | Effect   | Create operator tables on a SQLite, Postgres, or MySQL storage owner                 |
 | `View.count`              | Function | Count rows in a `groupBy` group                                                      |
 | `View.sum`                | Function | Sum a numeric expression in a `groupBy` group                                        |
@@ -342,6 +355,98 @@ same<typeof migrate, typeof View.migrate>(true);
 ```
 
 `migrate` is an Effect, not a function. Run it at host start with `yield* View.migrate` or `Layer.effectDiscard(View.migrate)` over the storage Layer. On a SQL storage owner, it creates `streamsy_view_integrals`, `streamsy_view_arrangements`, `streamsy_view_accumulators`, `streamsy_view_key_owners`, and `streamsy_view_circuits` on the owner's client if they do not exist. On a memory owner it does nothing. On Postgres and MySQL it also creates and checks `streamsy_view_layout`. A stored layout newer than this release fails with a `StorageFault` (`operation: "views.migrate"`, `isRetryable: false`). On MySQL, a migration lock not acquired in 30 seconds fails with a retryable `StorageFault` of the same operation. An unsupported SQL dialect is a defect whose message names the dialect. See the migration rules for [SQLite](/docs/storage/sqlite#migrations), [Postgres](/docs/storage/postgres#migrations-and-stored-state), and [MySQL](/docs/storage/mysql#migrations-and-stored-state).
+
+### `View.describe`
+
+```ts
+// ---cut-start---
+import type { Option } from "effect";
+import {
+  View,
+  type CircuitDescription,
+  type CircuitOperator,
+  type CircuitOperatorInput,
+  type CircuitOutput,
+  type CircuitSource,
+  type CircuitView,
+} from "@streamsy/views";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+declare const describe: (declaration: { readonly id: string }) => Option.Option<Description>;
+
+interface Description {
+  readonly id: string;
+  readonly generation: number;
+  readonly planHash: string;
+  readonly params: ReadonlyArray<string>;
+  readonly sources: ReadonlyArray<Source>;
+  readonly outputs: ReadonlyArray<Output>;
+  readonly views: ReadonlyArray<CircuitView>;
+}
+
+interface Source {
+  readonly state: string;
+  readonly collection: string;
+}
+
+interface Output {
+  readonly name: string;
+  readonly state: string;
+  readonly routeBy?: ReadonlyArray<string>;
+}
+
+interface ViewEntry {
+  readonly output: string;
+  readonly view: string;
+  readonly operators: ReadonlyArray<CircuitOperator>;
+  readonly result: CircuitOperatorInput;
+}
+
+interface Operator {
+  readonly name: string;
+  readonly kind:
+    | "filter"
+    | "project"
+    | "key"
+    | "inner-join"
+    | "left-join"
+    | "concat"
+    | "closure"
+    | "grouped-aggregate"
+    | "top-n";
+  readonly inputs: ReadonlyArray<CircuitOperatorInput>;
+}
+
+type OperatorInput =
+  | ({ readonly kind: "source" } & CircuitSource)
+  | { readonly kind: "operator"; readonly name: string };
+// ---cut-after---
+same<typeof describe, typeof View.describe>(true);
+same<Description, CircuitDescription>(true);
+same<Source, CircuitSource>(true);
+same<Output, CircuitOutput>(true);
+same<ViewEntry, CircuitView>(true);
+same<Operator, CircuitOperator>(true);
+same<OperatorInput, CircuitOperatorInput>(true);
+```
+
+`View.describe(declaration)` returns what a declaration made by `View.circuit` or `View.circuitOutputs` reads, writes and computes, as plain frozen data. A tool such as an architecture extractor can read it without running the circuit. Any other value, such as a binding or a `Projection.fold` declaration, gives `Option.none()`. Every call for one declaration returns the same object.
+
+| Field        | Value                                                                                          |
+| ------------ | ---------------------------------------------------------------------------------------------- |
+| `id`         | The declaration id                                                                             |
+| `generation` | The declaration generation                                                                     |
+| `planHash`   | The hash that [`ViewPlanChanged`](#viewplanchanged) reports as `stored` and `requested`        |
+| `params`     | The circuit's param names, sorted                                                              |
+| `sources`    | Each input collection, as a State key and collection name                                      |
+| `outputs`    | Each output, with its State key and, for a routed output, its `routeBy` params                 |
+| `views`      | Each view, sorted by output then view, with its operators in dependency order and its `result` |
+
+An operator `name` is the `operator` that [`ViewDataFault`](#viewdatafault) and [`PlanCheckFailed`](#plancheckfailed) report, such as `inner-join/0` or `top/3`. A fault's `output`, `view` and `operator` select one operator of the description. Each input of an operator is a source collection (`kind: "source"`) or an earlier operator of the same view (`kind: "operator"`). A join or concat lists its left input, then its right.
+
+The compiler adds operators of its own. The last operator of every view is a `key` operator that assigns the output key. A routed view also has a `project` operator before it, which keeps the route values beside the row. A view with no operator of its own still has that `key` operator.
+
+The description holds no expressions: no predicates, projected fields, join conditions, sort terms, or `View.fn` names. A relation that several views share appears in the operators of each of those views.
 
 ### Aggregates
 

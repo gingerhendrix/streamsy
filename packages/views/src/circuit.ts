@@ -1,4 +1,4 @@
-import { Array, Effect, Order, Predicate, Record, Schema } from "effect";
+import { Array, Effect, Option, Order, Predicate, Record, Schema } from "effect";
 import {
   DurableState,
   EncodeFault,
@@ -46,6 +46,11 @@ import {
   type TypedExpression,
 } from "./expression.ts";
 import { circuitPlanHash, orderPlanFields } from "./plan.ts";
+import {
+  describeCircuit,
+  type CircuitDescription,
+  type CircuitOutput,
+} from "./circuit-description.ts";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- makeEngine compiles an inert plan; it neither constructs nor acquires an Effect service.
 import { makeEngine } from "./sql/engine.ts";
 import type { Backend } from "./backend.ts";
@@ -426,11 +431,21 @@ interface HashedDeclaration {
   readonly id: string;
 }
 
-const circuitPlanHashes = new WeakMap<HashedDeclaration, string>();
+// Each circuit declaration's frozen description. `describe` and `planHashOf` read it.
+const descriptions = new WeakMap<HashedDeclaration, CircuitDescription>();
 
 /** Internal: the stored plan hash of a circuit declaration. The plan-hash golden test reads it. */
 export const planHashOf = (declaration: HashedDeclaration): string | undefined =>
-  circuitPlanHashes.get(declaration);
+  descriptions.get(declaration)?.planHash;
+
+/**
+ * Describe a circuit declaration made by `View.circuit` or `View.circuitOutputs`: its input
+ * collections, its output States, and the operators of each view with their edges. It holds no
+ * expressions. Any other value gives `Option.none()`. The result is frozen, and every call for
+ * one declaration returns the same object.
+ */
+export const describe = (declaration: { readonly id: string }): Option.Option<CircuitDescription> =>
+  Option.fromUndefinedOr(descriptions.get(declaration));
 
 /** Same projection binding and generation, independent of the unit's ranges. */
 export function namespaceOf(key: ProjectionKey) {
@@ -750,6 +765,8 @@ function declare<C extends StreamRoute.ParamCodecs, HE, HR>(
 
   const owned = new Set<string>();
 
+  const describedOutputs: CircuitOutput[] = [];
+
   const savedOutputs: Record<string, SavedOutput> = {};
 
   const checkParams = (state: Input, generationParam?: string, routeBy?: readonly string[]) => {
@@ -788,6 +805,11 @@ function declare<C extends StreamRoute.ParamCodecs, HE, HR>(
         message: `Duplicate output State class ${state.key}`,
       });
     owned.add(state.key);
+    describedOutputs.push(
+      routeBy === undefined
+        ? { name: route, state: state.key }
+        : { name: route, state: state.key, routeBy: [...routeBy] },
+    );
     const relations = views[route];
     const frontierCollection = frontiers?.get(route);
 
@@ -1109,7 +1131,18 @@ function declare<C extends StreamRoute.ParamCodecs, HE, HR>(
       }).pipe(circuitErrors),
   });
 
-  circuitPlanHashes.set(declaration, hash);
+  descriptions.set(
+    declaration,
+    describeCircuit({
+      id: declaration.id,
+      generation: declaration.generation,
+      hash,
+      params: Record.keys(codecs),
+      plans,
+      sources,
+      outputs: describedOutputs,
+    }),
+  );
 
   return declaration;
 }
