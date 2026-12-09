@@ -99,7 +99,7 @@ same<EngineService, Sync.Engine["Service"]>(true);
 - **`mutate`** — runs `optimistic` once, runs `send` on an engine-owned fiber, and completes once every optimistic segment reconciles or reverts. It fails with the mutation's refusal type `E` or with a `Sync.MutateError`. If the first run of `optimistic` throws, nothing is sent: a bad `tx.at` params value fails `mutate` with `InvalidStreamParams`, and any other throw is a defect. Other `send` errors never reach it as themselves: the engine retries those that `retry.while` accepts and then fails with `MutationOutcomeUnknown`. After the answer, a confirmation that does not arrive within `confirmTimeout`, or a stream that closes first, fails it with `MutationUnconfirmed`. A defect in `send`, and a token that a written replica can never confirm, are defects.
 - **`status`** — reads the current `Sync.Status`. The engine replaces it only when a transition changes it, so two reads between commits return equal values.
 - **`statusChanges`** — emits the current `Sync.Status`, then each status that differs from the last. It subscribes under the transition lock, so it misses no change.
-- **`commits`** — emits a `Sync.Commit` when results, connectivity, pending transactions or their states, offsets, or `lastFailure` change. A transition that changes none of them emits nothing.
+- **`commits`** — emits a `Sync.Commit` when results, connectivity, pending transactions or their states, offsets, or `lastFailure` change. A transition that changes none of them emits nothing. When the engine closes, `commits` and `statusChanges` end without an error, and so does either stream opened after the close.
 
 Code outside Effect makes its own scope for `entry` and closes it to release the entry:
 
