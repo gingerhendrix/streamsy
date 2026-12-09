@@ -625,7 +625,9 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
         if (replica !== undefined) own.push(replica);
       }
 
-      if (!confirmable(tx.reached, own, confirmations, tx.epoch)) return true;
+      // A transaction with no reads holds no segment, so it has nothing to reconcile and is
+      // confirmable at once.
+      if (tx.reads.size > 0 && !confirmable(tx.reached, own, confirmations, tx.epoch)) return true;
 
       let keep = false;
 

@@ -259,6 +259,52 @@ test("confirmTimeout: Duration.infinity waits until the confirmation arrives", (
     { confirmTimeout: Duration.infinity },
   ));
 
+// A mutation whose `optimistic` touches no stream holds no segment. The clock never moves in
+// these tests, so `mutate` settles without reaching `confirmTimeout`.
+test("a mutation with no reads confirms at once when send answers a token", () =>
+  withMemory(
+    Effect.gen(function* () {
+      yield* (yield* Items).at(params).create();
+      const appended = yield* put("i1", 1);
+      const engine = yield* Sync.Engine;
+      const startedAt = yield* Clock.currentTimeMillis;
+
+      yield* engine.mutate(
+        Sync.mutation({
+          name: "server-only",
+          error: Schema.Never,
+          optimistic: () => {},
+          send: () => Effect.succeed(Frontier.token(Items.address(params), appended)),
+        }),
+        {},
+      );
+
+      expect(yield* Clock.currentTimeMillis).toBe(startedAt);
+      expect((yield* engine.status).pending).toEqual([]);
+    }).pipe(Effect.scoped),
+  ));
+
+test("a mutation with no reads confirms at once when send answers a Txid", () =>
+  withMemory(
+    Effect.gen(function* () {
+      const engine = yield* Sync.Engine;
+      const startedAt = yield* Clock.currentTimeMillis;
+
+      yield* engine.mutate(
+        Sync.mutation({
+          name: "server-only",
+          error: Schema.Never,
+          optimistic: () => {},
+          send: (_args, { txid }) => Effect.succeed(Sync.Txid.make({ txid })),
+        }),
+        {},
+      );
+
+      expect(yield* Clock.currentTimeMillis).toBe(startedAt);
+      expect((yield* engine.status).pending).toEqual([]);
+    }).pipe(Effect.scoped),
+  ));
+
 test("a mutation's confirmTimeout overrides the layer's", () =>
   withMemory(
     Effect.gen(function* () {

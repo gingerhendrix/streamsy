@@ -199,6 +199,8 @@ class SaveNote extends Live.Mutation<SaveNote>()("Notes/Save", {
 
 **Breaking change:** a mutation that answers several confirmations now waits for every one of them. No type changes. 0.19.0 confirmed early: with several `Sync.Txid` values the first change that carried any one of them confirmed the write, and a token whose stream had no frontier row on the replica was skipped. Now a mutation is confirmable when each confirmation is reached on one or more of the replicas it read or wrote, and a written replica's rows stay optimistic until then and until that replica reached one or more of the confirmations. A confirmation that no replica of the mutation can reach now ends in `MutationUnconfirmed` after `confirmTimeout`. A server must answer only tokens for streams that the client can observe.
 
+A mutation whose `optimistic` reads and writes no stream holds no segment, so it confirms at once when `send` answers, whatever the answer, as in 0.19.0.
+
 | 0.19.0                                                                                       | Now                                                                                                                   |
 | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | Answer `[Txid a, Txid b]`: the change with `a` confirms, and the optimistic row for `b` goes | The mutation stays pending with both rows shown until the change with `b` arrives                                     |
