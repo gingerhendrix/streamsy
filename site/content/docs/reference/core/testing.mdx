@@ -217,21 +217,26 @@ declare const asOwned: <A, E, R>(
 same<typeof asOwned, typeof T.asOwned>(true);
 ```
 
-`asOwned` returns `layer` unchanged, with a [`Streamsy.Owned`](/docs/reference/core/streamsy#streamsyowned) marker for each service in its output type, as a local host Layer has. Prefer `MemoryStorage.layer(group)`, which gives the markers itself. A test that binds streams by hand over a local owner, with `Protocol.bind` or `Layer.succeed`, gives no markers. Wrap that layer in `asOwned` when the test feeds the streams to a `transaction: true` projection output, a routed output or a `ProjectionWakeup.attach` trigger:
+`asOwned` returns `layer` unchanged, with a [`Streamsy.Owned`](/docs/reference/core/streamsy#streamsyowned) marker for each service in its output type, as a local host Layer has. Prefer `MemoryStorage.layer(group)`, which gives the markers itself. For streams bound over a local protocol Layer, use [`Protocol.bindOwned`](/docs/reference/core/protocol#protocolbindowned), which checks that the protocol has an owner. A stream service that a test builds by hand, for example with `Layer.effect` or `Layer.succeed`, has no marker. Wrap that layer in `asOwned` when the test feeds the stream to a `transaction: true` projection output, a routed output or a `ProjectionWakeup.attach` trigger:
 
 ```ts
 // @filename: streams.ts
 export * from "./shop-streams.ts";
 // @filename: index.ts
 // ---cut---
-import { Layer } from "effect";
+import { Effect, Layer } from "effect";
 import { MemoryStorage } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import { asOwned } from "@streamsy/core/testing";
-import { shop } from "./streams.ts";
+import { Orders, shop } from "./streams.ts";
 
 const local = MemoryStorage.layerProtocol();
-const streams = asOwned(Protocol.bind(local, shop).pipe(Layer.provideMerge(local)));
+// A copy of the Orders service, such as a test builds to inject a fault.
+const orders = Layer.effect(
+  Orders,
+  Effect.map(Effect.service(Orders), (service) => ({ ...service })),
+).pipe(Layer.provide(Protocol.bind(local, shop)));
+const streams = asOwned(orders).pipe(Layer.provideMerge(local));
 ```
 
 `asOwned` changes only the type. Do not wrap streams from another owner: the projection runtime still checks the owner and dies.

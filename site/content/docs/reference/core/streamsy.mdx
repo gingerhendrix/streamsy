@@ -727,7 +727,7 @@ same<Host<G>, Streamsy.Host<G>>(true);
 same<Host<G>, Streamsy.Wildcard | Streamsy.Owned<Streamsy.Wildcard>>(true);
 ```
 
-`Host<G>` is what a local host Layer provides for the group `G`: the services of its stream classes, and a [`Streamsy.Owned`](#streamsyowned) marker for each. `MemoryStorage.layer(group)`, `BunStorage.layer`, `SqlStorage.layer` and `DurableObjectStorage.layer` provide `Host<typeof group>`. `RemoteStreams.layer`, `Protocol.bind` and Cloudflare object links provide only `Services<typeof group>`.
+`Host<G>` is what a local host Layer provides for the group `G`: the services of its stream classes, and a [`Streamsy.Owned`](#streamsyowned) marker for each. `MemoryStorage.layer(group)`, `BunStorage.layer`, `SqlStorage.layer`, `DurableObjectStorage.layer` and [`Protocol.bindOwned`](/docs/reference/core/protocol#protocolbindowned) provide `Host<typeof group>`. `RemoteStreams.layer`, `Protocol.bind` and Cloudflare object links provide only `Services<typeof group>`.
 
 ## `Streamsy.Owned`
 
@@ -758,4 +758,4 @@ Three wirings need a stream on the projection's own storage owner, so they requi
 
 A trigger of `Projection.attach` needs no marker: the process host follows a trigger on another owner over its wire.
 
-The types cannot reject `Layer.merge` of two local hosts, which gives one `StorageOwner` and the markers of both. So the projection runtime still checks each such stream's owner when the layer builds or the unit opens the stream, and dies with the same message as before. A test that binds streams by hand over a local owner can add the markers with [`asOwned`](/docs/reference/core/testing#asowned).
+The types cannot reject `Layer.merge` of two local hosts, which gives one `StorageOwner` and the markers of both. So the projection runtime still checks each such stream's owner when the layer builds or the unit opens the stream, and dies with the same message as before. To bind streams over a local protocol Layer with their markers, use [`Protocol.bindOwned`](/docs/reference/core/protocol#protocolbindowned). A test that builds stream services by hand over a local owner can add the markers with [`asOwned`](/docs/reference/core/testing#asowned).

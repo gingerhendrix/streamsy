@@ -473,6 +473,9 @@ type ExhaustedServices<D> = D extends { readonly bindingRetry?: infer Retry }
       : never
     : never
   : never;
+type AttachServices<D, BR = never> = D extends unknown
+  ? BoundServices<AttachBinding<D>> | ExhaustedServices<D> | BR
+  : never;
 // ---cut-end---
 declare function attach<
   D extends AnyAttachable,
@@ -482,11 +485,7 @@ declare function attach<
 >(
   projection: D,
   options?: AttachOptions<AttachParams<D>, BE, BR, T>,
-): Layer.Layer<
-  never,
-  never,
-  StorageOwner | BoundServices<AttachBinding<D>> | ExhaustedServices<D> | BR | TriggerServices<T>
->;
+): Layer.Layer<never, never, StorageOwner | AttachServices<D, BR> | TriggerServices<T>>;
 // ---cut-after---
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
 type In = { readonly notes: ReturnType<(typeof Notes)["address"]> };
@@ -618,7 +617,7 @@ Do not also run an attached binding under `follow`.
 ```ts
 // ---cut-start---
 import { Schema, type Cause, type Effect, type Option, type Schedule, type Scope } from "effect";
-import type { StorageOwner, StorageFault, Streamsy, Frontier } from "@streamsy/core";
+import { Frontier, type StorageOwner, type StorageFault, type Streamsy } from "@streamsy/core";
 import type * as Real from "@streamsy/projection";
 import {
   Projection,
@@ -679,7 +678,16 @@ type AcceptedServices<B> = B extends { readonly accepted?: infer A }
   : never;
 type OutputServices<B> = B extends unknown ? StreamServices<B> | AcceptedServices<B> : never;
 type InputServices<Inputs extends InputMap> = Inputs[keyof Inputs]["stream"]["Identifier"];
+type BoundServices<B> = B extends unknown
+  ? | HandlerServices<B>
+    | WriteServices<B>
+    | StreamServices<B>
+    | AcceptedServices<B>
+    | InputServices<BoundInputs<B>>
+  : never;
 type TriggerServices<T extends ReadonlyArray<FrontierStream<{}>>> = T[number]["Identifier"];
+type OwnedTriggers<T extends ReadonlyArray<FrontierStream<{}>>> =
+  TriggerServices<T> extends infer S ? (S extends unknown ? Streamsy.Owned<S> : never) : never;
 type AnyAttachable = Attachable<Runnable, unknown, unknown, never>;
 type AttachBinding<D> = D extends { readonly singleton: infer B }
   ? B
@@ -693,6 +701,9 @@ type ExhaustedServices<D> = D extends { readonly bindingRetry?: infer Retry }
       ? HR
       : never
     : never
+  : never;
+type AttachServices<D, BR = never> = D extends unknown
+  ? BoundServices<AttachBinding<D>> | ExhaustedServices<D> | BR
   : never;
 interface WakeupHost {
   readonly reconcile: Effect.Effect<void>;
@@ -715,32 +726,16 @@ declare const ProjectionWakeup: {
   ) => Effect.Effect<
     {
       name: string;
-      next: Effect.Effect<
-        Option.Option<number>,
-        StorageFault,
-        | WriteServices<AttachBinding<D>>
-        | OutputServices<AttachBinding<D>>
-        | InputServices<BoundInputs<AttachBinding<D>>>
-        | BR
-      >;
+      next: Effect.Effect<Option.Option<number>, StorageFault, AttachServices<D, BR>>;
       retryable: (cause: Cause.Cause<unknown>) => boolean;
-      run: Effect.Effect<
-        { more: boolean },
-        StorageFault,
-        | HandlerServices<AttachBinding<D>>
-        | WriteServices<AttachBinding<D>>
-        | OutputServices<AttachBinding<D>>
-        | ExhaustedServices<D>
-        | InputServices<BoundInputs<AttachBinding<D>>>
-        | BR
-      >;
+      run: Effect.Effect<{ more: boolean }, StorageFault, AttachServices<D, BR>>;
       bind: (host: WakeupHost) => Effect.Effect<void>;
       changed: Effect.Effect<void>;
       retry: Schedule.Schedule<unknown>;
       deferred: Effect.Effect<number, StorageFault>;
     },
     never,
-    Scope.Scope | StorageOwner | TriggerServices<T>
+    Scope.Scope | StorageOwner | TriggerServices<T> | OwnedTriggers<T>
   >;
 };
 // ---cut-after---
@@ -763,6 +758,11 @@ same<
   typeof ProjectionWakeup.attach<FoldDecl, Oops, Notes>,
   typeof Real.ProjectionWakeup.attach<FoldDecl, Oops, Notes>
 >(true);
+class Wake extends Frontier.stream<Wake>()("Docs/Wake", "docs/wake") {}
+same<
+  typeof ProjectionWakeup.attach<FoldDecl, Oops, Notes, readonly [typeof Wake]>,
+  typeof Real.ProjectionWakeup.attach<FoldDecl, Oops, Notes, readonly [typeof Wake]>
+>(true);
 ```
 
 `ProjectionWakeup.attach` returns the wakeup of a projection for the `wakeups` of a Cloudflare object. It uses the same runner as [`attach`](#projectionattach), and the same rules apply, except that `durable` defaults to `true`. After an eviction or a deploy, the acquisition of the object reads the marks and arms the alarm. A cold start makes stopped durable bindings due once. Stopped marks alone arm no alarm. Acquire it in the scope of the object Layer, before any request writes. See [Projections on Cloudflare](/docs/servers/cloudflare/alarms#projections) on Cloudflare.
@@ -775,6 +775,8 @@ same<
 | `retry`     | `options.passRetry`, or the `ProjectionRetry` schedule                                                                                                                                      |
 | `retryable` | Classifies pass failures: known non-retryable projection or storage faults stop automatic retries                                                                                           |
 | `deferred`  | The sum of retry-due, backing-off and stopped marks after a binding failure. It counts private memory marks when `durable` is `false`                                                       |
+
+`next` and `run` require `AttachServices<D, BR>`, the same services that the [`attach`](#projectionattach) Layer of the declaration requires. A generic function that takes a declaration can provide the services of one runner to the other with no type assertion. The `ProjectionWakeup.attach` Effect also requires each trigger class and its [`Streamsy.Owned`](/docs/reference/core/streamsy#streamsyowned) marker. The `attach` Layer does not provide those markers.
 
 ### Span attributes
 
@@ -1253,6 +1255,15 @@ type ExhaustedServices<D> = D extends { readonly bindingRetry?: infer Retry }
       : never
     : never
   : never;
+
+// The services that `attach` and `ProjectionWakeup.attach` need for the declaration `D`.
+type AttachServices<D, BR = never> = D extends unknown
+  ? BoundServices<AttachBinding<D>> | ExhaustedServices<D> | BR
+  : never;
+
+// The `Streamsy.Owned` markers of the trigger classes, which `ProjectionWakeup.attach` requires.
+type OwnedTriggers<T extends ReadonlyArray<FrontierStream<{}>>> =
+  TriggerServices<T> extends infer S ? (S extends unknown ? Streamsy.Owned<S> : never) : never;
 // ---cut-after---
 class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
 type In = { readonly notes: ReturnType<(typeof Notes)["address"]> };

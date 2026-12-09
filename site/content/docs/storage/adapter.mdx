@@ -87,14 +87,17 @@ import { Protocol } from "@streamsy/core/protocol";
 import { layer } from "./adapter.ts";
 import { shop } from "./streams.ts";
 
-export const shopStorage = Protocol.bind(Protocol.layer().pipe(Layer.provideMerge(layer)), shop);
+export const shopStorage = Protocol.bindOwned(
+  Protocol.layer().pipe(Layer.provideMerge(layer)),
+  shop,
+);
 ```
 
-`shopStorage` provides the stream services of `shop`, as `MemoryStorage.layer(shop)` does. A host Layer also provides its owner, for projections, state tables, and views. Pipe `shopStorage` through `Layer.provideMerge(layer)` to do the same.
+`shopStorage` provides the stream services of `shop` and their [`Streamsy.Owned`](/docs/reference/core/streamsy#streamsyowned) markers, as `MemoryStorage.layer(shop)` does. A host Layer also provides its owner, for projections, state tables, and views. Pipe `shopStorage` through `Layer.provideMerge(layer)` to do the same.
 
 ### Protocol tier
 
-`Protocol.layer(options)` from `@streamsy/core/protocol` is the protocol tier. It provides `StreamsReader` and `StreamsWriter` over a `StorageOwner`. These read and write any stream id with no codec and no stream class. `Protocol.bind(graph, group)` then gives one typed service for each stream in the group. Each shipped storage Layer is built this way, and each storage module also exports `layerProtocol(options)` for the generic pair alone. See [Protocol](/docs/reference/core/protocol).
+`Protocol.layer(options)` from `@streamsy/core/protocol` is the protocol tier. It provides `StreamsReader` and `StreamsWriter` over a `StorageOwner`. These read and write any stream id with no codec and no stream class. `Protocol.bindOwned(protocol, group)` then gives one typed service for each stream in the group, with its `Owned` marker. Each shipped storage Layer is built this way, and each storage module also exports `layerProtocol(options)` for the generic pair alone. See [Protocol](/docs/reference/core/protocol).
 
 ## Capabilities
 
