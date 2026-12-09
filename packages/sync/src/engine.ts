@@ -110,9 +110,10 @@ export interface Options<G extends Streamsy.Group = Streamsy.Group> {
   };
   readonly linger?: Duration.Input;
   /**
-   * How long a mutation waits for its confirmation after the answer, counted while the written
-   * streams are online. The default for mutations that set no `confirmTimeout`. Default 30
-   * seconds. `Duration.infinity` waits with no limit.
+   * How long a mutation waits for its confirmation after the answer, in wall-clock time. If a
+   * held stream is offline when the limit arrives, a new limit starts when that stream is back.
+   * The default for mutations that set no `confirmTimeout`. Default 30 seconds.
+   * `Duration.infinity` waits with no limit.
    */
   readonly confirmTimeout?: Duration.Input;
 }

@@ -72,8 +72,9 @@ export interface Mutation<A, E = never, R = never> {
   /** Default: `Options.retry.send`. */
   readonly retry?: SendRetry;
   /**
-   * How long to wait for the confirmation after the answer, counted while the written streams
-   * are online. Default: `Options.confirmTimeout`. `Duration.infinity` waits with no limit.
+   * How long to wait for the confirmation after the answer, in wall-clock time. If a held stream
+   * is offline when the limit arrives, a new limit starts when that stream is back. Default:
+   * `Options.confirmTimeout`. `Duration.infinity` waits with no limit.
    */
   readonly confirmTimeout?: Duration.Input;
 }

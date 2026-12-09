@@ -135,7 +135,7 @@ const saved = engine.mutate(save, args).pipe(
 
 ### Confirmation lifecycle and `send` retry
 
-**Breaking change:** every pending mutation now ends. A mutation in state `sent` waits at most `confirmTimeout` for its confirmation, 30 seconds by default, counted while the streams it wrote are online. Then its optimistic rows revert, `status.lastFailure` records the error, and `mutate` fails with `MutationUnconfirmed`. A stream that closes ends the mutations that wait on it the same way, and a mutation that writes to a closed stream fails after one confirmation pass. Set `confirmTimeout: Duration.infinity` on `Sync.layer` or on a mutation to wait with no limit, as 0.19.0 did.
+**Breaking change:** every pending mutation now ends. A mutation in state `sent` waits at most `confirmTimeout` for its confirmation, 30 seconds by default, in wall-clock time. Then its optimistic rows revert, `status.lastFailure` records the error, and `mutate` fails with `MutationUnconfirmed`. If a held stream, one that holds a segment the mutation read or wrote, is offline when the limit arrives, a new limit starts when that stream is back. A stream that closes ends the mutations that wait on it the same way, and a mutation that writes to a closed stream fails after one confirmation pass. Set `confirmTimeout: Duration.infinity` on `Sync.layer` or on a mutation to wait with no limit, as 0.19.0 did.
 
 **Breaking change:** the engine retries only the `send` errors that the mutation's `retry.while` accepts. The default is `isRetryableFault` from `@streamsy/core`. An `HttpClientError` has no `isRetryable`, so a `send` built on `HttpClient` is no longer retried unless it passes `retry: { while: HttpClient.isTransientError }`. Any other error that is not a refusal ends the mutation at once with `MutationOutcomeUnknown` and `attempts: 1`. A refusal is never retried.
 
@@ -143,7 +143,7 @@ const saved = engine.mutate(save, args).pipe(
 
 | 0.19.0                                                              | Now                                                                                                                       |
 | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| A mutation in state `sent` waits for its confirmation with no limit | `confirmTimeout`, default 30 seconds of online time, then `MutationUnconfirmed`. `Duration.infinity` waits                |
+| A mutation in state `sent` waits for its confirmation with no limit | `confirmTimeout`, default 30 seconds of wall-clock time, then `MutationUnconfirmed`. `Duration.infinity` waits            |
 | A mutation on a stream that closes waits forever                    | `MutationUnconfirmed`. `StreamStatus.closed` is true, and the entries keep their final rows                               |
 | Every `send` error that is not a refusal is retried 5 times         | Only the errors that `retry.while` accepts. Default `isRetryableFault`. Others fail at once with `MutationOutcomeUnknown` |
 | `Options.retry.send: Schedule.Schedule<unknown>`                    | `Options.retry.send: Sync.SendRetry`, `{ while?, schedule? }`. Also `retry` on each mutation                              |
