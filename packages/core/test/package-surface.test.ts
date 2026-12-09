@@ -33,6 +33,11 @@ test("public root exposes fault schemas, guards and result matchers", () => {
   ).toBe(true);
 });
 
+test("Protocol binds streams with and without their Owned markers", () => {
+  expect(Record.keys(Protocol.Protocol)).toContain("bind");
+  expect(Record.keys(Protocol.Protocol)).toContain("bindOwned");
+});
+
 test("public roots isolate internals", () => {
   expect(Record.keys(Root)).not.toContain("OwnerRecords");
   expect(Record.keys(Protocol.Protocol)).not.toContain("create");

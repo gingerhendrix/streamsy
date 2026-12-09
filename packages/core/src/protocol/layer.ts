@@ -70,4 +70,4 @@ export const layer = (
     }),
   );
 
-export { bind } from "../toolkit/streamsy.ts";
+export { bind, bindOwned } from "../toolkit/streamsy.ts";

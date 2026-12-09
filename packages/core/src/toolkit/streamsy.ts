@@ -611,6 +611,28 @@ export function bind<E, R, const Keys extends ReadonlyArray<Any>>(
   );
 }
 
+/**
+ * `bind` for a local protocol graph: the streams, each with its `Streamsy.Owned` marker,
+ * as a storage layer's own `layer(group)` gives. Use it when a host binds several groups
+ * over one protocol layer that it was given, such as `BunStorage.layerProtocol(options)`.
+ *
+ * `protocol` must provide the `StorageOwner` whose storage its reader and writer use.
+ * A `layerProtocol` of a storage package does. A remote protocol provides no owner, so
+ * it is a compile error here: bind it with `bind`. The types cannot check that a reader
+ * and writer merged with an owner by hand use that owner's storage. `Owned` has no
+ * runtime value, and the projection still checks each stream's owner.
+ */
+export function bindOwned<A, E, R, const Keys extends ReadonlyArray<Any>>(
+  protocol: Layer.Layer<A | StreamsReader | StreamsWriter | StorageOwner, E, R>,
+  streams: Group<Keys>,
+): Layer.Layer<Host<Group<Keys>>, E, R>;
+export function bindOwned<E, R>(
+  protocol: Layer.Layer<StreamsReader | StreamsWriter | StorageOwner, E, R>,
+  streams: Group,
+) {
+  return bind(protocol, streams);
+}
+
 export interface Group<Keys extends ReadonlyArray<Any> = ReadonlyArray<Any>> {
   readonly streams: Keys;
 }
