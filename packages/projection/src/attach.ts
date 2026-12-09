@@ -256,6 +256,17 @@ export type ExhaustedServices<D> = D extends { readonly bindingRetry?: infer Ret
   : never;
 
 /**
+ * Internal: the services that an attach runner needs for the declaration `D`, with the
+ * services `BR` of `options.bindings`. `Projection.attach` and `ProjectionWakeup.attach`
+ * both use this one expression, so a generic caller can provide one to the other.
+ * The `D extends unknown` wrapper makes TypeScript print the resolved union for a
+ * concrete `D`, as `BoundServices` does.
+ */
+export type AttachServices<D, BR = never> = D extends unknown
+  ? BoundServices<AttachBinding<D>> | ExhaustedServices<D> | BR
+  : never;
+
+/**
  * Run a projection whenever a local commit writes one of its inputs. The layer
  * subscribes to `StorageOwner.committed` when it is built, so build it with the
  * storage layer and before the app writes. For each written id, the input's
@@ -302,10 +313,6 @@ export const attach: <
 >(
   projection: D,
   options?: AttachOptions<AttachParams<D>, BE, BR, T>,
-) => Layer.Layer<
-  never,
-  never,
-  StorageOwner | BoundServices<AttachBinding<D>> | ExhaustedServices<D> | BR | TriggerServices<T>
-> =
+) => Layer.Layer<never, never, StorageOwner | AttachServices<D, BR> | TriggerServices<T>> =
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: For a concrete D, these types read the same parameters that attachDeclaration infers from D. TS cannot relate them for a generic D.
   attachDeclaration as never;

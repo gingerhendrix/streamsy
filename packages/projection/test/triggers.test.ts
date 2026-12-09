@@ -1,5 +1,4 @@
 import { layer } from "@effect/vitest";
-import { asOwned } from "@streamsy/core/testing";
 import { expect } from "vitest";
 import { Array, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
@@ -96,7 +95,7 @@ for (const [name, host] of [
     ),
   ],
 ] as const) {
-  const bound = asOwned(Protocol.bind(host, group).pipe(Layer.provideMerge(host)));
+  const bound = Protocol.bindOwned(host, group).pipe(Layer.provideMerge(host));
 
   for (const alarm of [false, true]) {
     layer(Projection.Registry.layer.pipe(Layer.provideMerge(bound)))((it) =>

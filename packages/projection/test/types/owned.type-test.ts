@@ -2,6 +2,7 @@
 import { Effect, Layer, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Frontier, MemoryStorage, Streamsy } from "@streamsy/core";
+import { Protocol } from "@streamsy/core/protocol";
 import { RemoteStreams } from "@streamsy/http";
 import { Projection, ProjectionWakeup, type CheckpointStore } from "@streamsy/projection";
 
@@ -96,6 +97,28 @@ const processRemote = Projection.attach(triggered, { triggers: [Wake] }).pipe(
   Layer.provide(Layer.merge(MemoryStorage.layer(Streamsy.group(Input)), remote(Wake))),
 );
 
+// 4. Streams bound with `Protocol.bindOwned` over one shared local protocol.
+const sharedProtocol = MemoryStorage.layerProtocol();
+
+const sharedStorage = Layer.mergeAll(
+  sharedProtocol,
+  Protocol.bindOwned(sharedProtocol, Streamsy.group(Input, Result)),
+  Protocol.bindOwned(sharedProtocol, Streamsy.group(Wake)),
+);
+
+const transactionalShared = transactionalAttach.pipe(Layer.provide(sharedStorage));
+
+const wakeupShared = Layer.effectDiscard(
+  ProjectionWakeup.attach(triggered, { triggers: [Wake] }),
+).pipe(Layer.provide(sharedStorage));
+
+// `Protocol.bind` over the same protocol gives no markers.
+const transactionalBound = transactionalAttach.pipe(
+  Layer.provide(
+    Layer.merge(sharedProtocol, Protocol.bind(sharedProtocol, Streamsy.group(Input, Result))),
+  ),
+);
+
 export type Checks = [
   // A local host gives every marker.
   Assert<Same<Layer.Services<typeof transactionalLocal>, never>>,
@@ -108,6 +131,10 @@ export type Checks = [
   // An at-least-once output and a `Projection.attach` trigger need no marker.
   Assert<Same<Layer.Services<typeof atLeastOnceRemote>, CheckpointStore>>,
   Assert<Same<Layer.Services<typeof processRemote>, CheckpointStore>>,
+  // `Protocol.bindOwned` gives the markers, `Protocol.bind` does not.
+  Assert<Same<Layer.Services<typeof transactionalShared>, never>>,
+  Assert<Same<Layer.Services<typeof wakeupShared>, never>>,
+  Assert<Same<Layer.Services<typeof transactionalBound>, Streamsy.Owned<Result>>>,
 ];
 
 export const transactionalOk: Layer.Layer<never, unknown> = transactionalLocal;

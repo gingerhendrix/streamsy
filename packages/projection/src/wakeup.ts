@@ -1,4 +1,4 @@
-import { Clock, Effect, Option } from "effect";
+import { Clock, Effect, Option, type Schedule, type Scope } from "effect";
 import type { InputMap } from "./batch.ts";
 import type { DecodedParams } from "./declaration.ts";
 import type { Executable } from "./executable.ts";
@@ -8,21 +8,15 @@ import { ProjectionRetry } from "./retry.ts";
 import {
   requireOwnedTriggers,
   type AnyAttachable,
-  type AttachBinding,
   type AttachOptions,
   type AttachParams,
-  type ExhaustedServices,
+  type AttachServices,
+  type OwnedTriggers,
+  type TriggerServices,
 } from "./attach.ts";
-import type {
-  BoundError,
-  BoundInputs,
-  HandlerServices,
-  OutputServices,
-  WriteServices,
-} from "./bound.ts";
 import type { FrontierStream } from "./frontier-projection.ts";
 import { registerRunner, type RunnerStatus } from "./registry.ts";
-import { StorageOwner } from "@streamsy/core";
+import { type StorageFault, StorageOwner } from "@streamsy/core";
 
 // Structural host contract: projection never imports the serve package.
 interface WakeupHost {
@@ -158,21 +152,19 @@ const attach: <
 >(
   projection: D,
   options?: AttachOptions<AttachParams<D>, BE, BR, T>,
-) => ReturnType<
-  typeof attachDeclaration<
-    BoundInputs<AttachBinding<D>>,
-    BoundError<AttachBinding<D>>,
-    HandlerServices<AttachBinding<D>>,
-    WriteServices<AttachBinding<D>>,
-    unknown,
-    OutputServices<AttachBinding<D>>,
-    unknown,
-    ExhaustedServices<D>,
-    Extract<AttachParams<D>, DecodedParams>,
-    BE,
-    BR,
-    T
-  >
+) => Effect.Effect<
+  {
+    name: string;
+    next: Effect.Effect<Option.Option<number>, StorageFault, AttachServices<D, BR>>;
+    retryable: typeof retryable;
+    run: Effect.Effect<{ more: boolean }, StorageFault, AttachServices<D, BR>>;
+    bind: (bound: WakeupHost) => Effect.Effect<void>;
+    changed: Effect.Effect<void>;
+    retry: Schedule.Schedule<unknown>;
+    deferred: Effect.Effect<number, StorageFault>;
+  },
+  never,
+  Scope.Scope | StorageOwner | TriggerServices<T> | OwnedTriggers<T>
 > =
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: For a concrete D, these type arguments are the ones that attachDeclaration infers from D. TS cannot relate them for a generic D.
   attachDeclaration as never;
