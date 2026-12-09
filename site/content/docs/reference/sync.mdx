@@ -520,10 +520,10 @@ same<typeof settled, typeof Sync.settled>(true);
 
 ```ts
 // ---cut-start---
-import type { Sync } from "@streamsy/sync";
+import { Sync } from "@streamsy/sync";
 import { Live } from "@streamsy/sync/effect-ui";
 import { View } from "@streamsy/views";
-import { Schema, type Effect, type Layer, type Scope } from "effect";
+import { Effect, Schema, type Layer, type Scope } from "effect";
 import { same, type Flat } from "./reference-check.ts";
 import { Workspace } from "./notes-streams.ts";
 // ---cut-end---
@@ -555,17 +555,66 @@ interface LiveMutationStatics<Self, A> {
   ) => Layer.Layer<Self, LE, Sync.Engine | Exclude<R | LR, Scope.Scope>>;
 }
 
+const listIssues = Sync.query({
+  name: "Tracker/listIssues",
+  args: Workspace.paramCodecs,
+  view: View.from(Workspace, "issue"),
+});
+
+const saveIssue = Sync.mutation({
+  name: "Tracker/saveIssue",
+  args: { ...Workspace.paramCodecs, id: Schema.String, title: Schema.String },
+  error: Schema.Never,
+  optimistic: (tx, { workspaceId, id, title }) => {
+    tx.at(Workspace, { workspaceId }).issue.upsert({ id, projectId: "p1", title });
+  },
+  send: () => Effect.void,
+});
+
+class SharedIssues extends Live.Query<SharedIssues>()("Tracker/SharedIssues", {
+  query: listIssues,
+}) {}
+
+class SaveSharedIssue extends Live.Mutation<SaveSharedIssue>()("Tracker/SaveSharedIssue", {
+  mutation: saveIssue,
+}) {}
+
+// The `toLayer` of a `Live.Mutation` over a `Sync.mutation` whose arguments are `A` and whose
+// `send` requires `R`. With no argument it uses the declaration's `send`.
+interface SharedToLayer<Self, A, R> {
+  (): Layer.Layer<Self, never, Sync.Engine | Exclude<R, Scope.Scope>>;
+  <SE, SR, LE = never, LR = never>(
+    send: Send<A, SE, SR | Scope.Scope> | Effect.Effect<Send<A, SE, SR | Scope.Scope>, LE, LR>,
+  ): Layer.Layer<Self, LE, Sync.Engine | Exclude<SR | LR, Scope.Scope>>;
+}
+
+interface LiveSharedMutationStatics<Self, A, R> {
+  readonly toLayer: SharedToLayer<Self, A, R>;
+}
+
 declare const statusLayer: Layer.Layer<Live.Status, never, Sync.Engine>;
 // ---cut-after---
 type SaveArgs = { readonly workspaceId: string; readonly id: string; readonly title: string };
+type SaveCodecs = (typeof Workspace)["paramCodecs"] & {
+  readonly id: typeof Schema.String;
+  readonly title: typeof Schema.String;
+};
 same<LiveQueryStatics<ListIssues>, Flat<Pick<typeof ListIssues, "liveLayer">>>(true);
 same<LiveMutationStatics<SaveIssue, SaveArgs>, Flat<Pick<typeof SaveIssue, "toLayer">>>(true);
+same<LiveQueryStatics<SharedIssues>, Flat<Pick<typeof SharedIssues, "liveLayer">>>(true);
+same<Parameters<SharedIssues["Service"]>[0], { readonly workspaceId: string }>(true);
+same<Parameters<SaveSharedIssue["Service"]>[0], SaveArgs>(true);
+same<(typeof SaveSharedIssue)["error"]["Type"], Sync.MutateError>(true);
+same<
+  LiveSharedMutationStatics<SaveSharedIssue, Sync.Args<SaveCodecs>, never>,
+  Flat<Pick<typeof SaveSharedIssue, "toLayer">>
+>(true);
 same<typeof statusLayer, typeof Live.Status.layer>(true);
 ```
 
-`Live.Query<Self>()(name, options)` takes `args`, a record of argument schemas, and `view` or `views` as `Sync.query` does. Its optional `idleTimeToLive` passes to Effect UI's `Query.StreamService`: how long the query cache keeps a result that nothing watches, 5 minutes by default. Closing the cached stream releases its engine entry. The class is an Effect UI `Query.StreamService` with the error schema below, plus `liveLayer`, which provides the query service over a `Sync.Engine`. `Live.layer`, `Live.adapter` and `Live.layerMemory` merge the `liveLayer` of each class in `queries`. A `Live.Query` class has no `layer` static.
+`Live.Query<Self>()(name, options)` takes `args`, a record of argument schemas, and `view` or `views` as `Sync.query` does, or `query`, a value that `Sync.query` returned, which supplies the arguments and rows. Its optional `idleTimeToLive` passes to Effect UI's `Query.StreamService`: how long the query cache keeps a result that nothing watches, 5 minutes by default. Closing the cached stream releases its engine entry. The class is an Effect UI `Query.StreamService` with the error schema below, plus `liveLayer`, which provides the query service over a `Sync.Engine`. `Live.layer`, `Live.adapter` and `Live.layerMemory` merge the `liveLayer` of each class in `queries`. A `Live.Query` class has no `layer` static.
 
-`Live.Mutation<Self>()(name, options)` takes `args`, `error`, `optimistic`, and optionally `retry` and `confirmTimeout`. `args` is required. The class is an Effect UI `Command.Service` whose `toLayer` takes the `send` handler, either a function `(args, { txid, attempt }) => Effect` or an Effect that builds one once when the layer is built. The layer requires `Sync.Engine`, the services that `send` requires except `Scope.Scope`, and the services of the building Effect except `Scope.Scope`. A `send` that requires only `Scope.Scope` gives a layer that requires only `Sync.Engine`.
+`Live.Mutation<Self>()(name, options)` takes `args`, `error`, `optimistic`, and optionally `retry` and `confirmTimeout`. `args` is required in this form. It also takes `{ mutation }`, a value that `Sync.mutation` returned: the Command's arguments come from its `args`, or none when it has no `args`, its error schema is its `error` plus the `Sync.MutateError` classes, and its `toLayer` also accepts no argument to use the declaration's `send`. A `send` passed to that `toLayer` replaces the declaration's and takes its argument type. The class is an Effect UI `Command.Service` whose `toLayer` takes the `send` handler, either a function `(args, { txid, attempt }) => Effect` or an Effect that builds one once when the layer is built. The layer requires `Sync.Engine`, the services that `send` requires except `Scope.Scope`, and the services of the building Effect except `Scope.Scope`. A `send` that requires only `Scope.Scope` gives a layer that requires only `Sync.Engine`.
 
 `Live.Status.layer` provides `Live.Status` over a `Sync.Engine`. `Live.adapter` includes it.
 

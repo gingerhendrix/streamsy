@@ -223,6 +223,66 @@ export const live = (baseUrl: string) =>
 
 Use it when headless code and Effect UI share one engine, when a test builds the engine itself, or when an app builds `Sync.layer` with its own transport layers and adds Effect UI last.
 
+## Share declarations with headless code
+
+Declare a query with `Sync.query` and a mutation with `Sync.mutation` once, with no Effect UI import, and use the same values from headless code and from Effect UI. `Live.Query<Self>()(name, { query })` wraps a `Sync.query` value, and `Live.Mutation<Self>()(name, { mutation })` wraps a `Sync.mutation` value:
+
+```ts
+// @include: sync-effect-ui-setup
+// @filename: shared.ts
+// ---cut---
+import { Effect, Schema } from "effect";
+import { HttpBody, HttpClient, HttpClientResponse } from "effect/http";
+import { Frontier } from "@streamsy/core";
+import { Sync } from "@streamsy/sync";
+import { Live } from "@streamsy/sync/effect-ui";
+import { View } from "@streamsy/views";
+import { Notes } from "./streams.ts";
+
+// Headless declarations: a worker or a test passes them to `Sync.Engine`.
+export const listNotes = Sync.query({
+  name: "Notes/listNotes",
+  args: Notes.paramCodecs,
+  view: View.from(Notes, "note"),
+});
+
+export const saveNote = Sync.mutation({
+  name: "Notes/saveNote",
+  args: { ...Notes.paramCodecs, id: Schema.String, text: Schema.String },
+  error: Schema.Never,
+  retry: { while: HttpClient.isTransientError },
+  optimistic: (tx, { notebook, id, text }) => {
+    tx.at(Notes, { notebook }).note.upsert({ id, text });
+  },
+  send: ({ notebook, id, text }, { txid }) =>
+    HttpClient.post(`/api/notebooks/${encodeURIComponent(notebook)}/notes`, {
+      body: HttpBody.jsonUnsafe({ id, text, txid }),
+    }).pipe(
+      Effect.flatMap(HttpClientResponse.filterStatusOk),
+      Effect.flatMap(HttpClientResponse.schemaBodyJson(Frontier.Token)),
+    ),
+});
+
+// Effect UI wraps the same values.
+export class SharedNotes extends Live.Query<SharedNotes>()("Notes/Shared", {
+  query: listNotes,
+  idleTimeToLive: "1 minute",
+}) {}
+
+export class SaveSharedNote extends Live.Mutation<SaveSharedNote>()("Notes/SaveShared", {
+  mutation: saveNote,
+}) {
+  // Uses the declaration's `send`. Requires `Sync.Engine` and `HttpClient`.
+  static readonly layer = this.toLayer();
+}
+```
+
+- **Query:** the `{ query }` form takes its arguments and rows from the `Sync.query` value and accepts `idleTimeToLive` as the inline form does. Register the class in `queries` of `Live.layer` or `Live.adapter`. Under `Live.adapter`, a `Live.Query` and an `engine.watch` of the same value and arguments share one engine entry and see the same results.
+- **Mutation:** the Command's arguments come from the declaration's `args`, and its error schema is the declaration's `error` plus the classes of `Sync.MutateError`, as in the inline form. `retry` and `confirmTimeout` come from the declaration.
+- **`send`:** `toLayer()` uses the declaration's `send`, and its layer requires `Sync.Engine` and the services that `send` requires except `Scope.Scope`. `toLayer(send)` replaces it, for example with a fake in a test. The replacement takes the declaration's argument type and may be an Effect that builds it once, as in the inline form.
+- **No arguments:** a `Sync.mutation` without `args` gives a Command with no arguments, whose `make()` takes none.
+- **Names:** the first argument of `Live.Query` and `Live.Mutation` is the Effect UI service key. The engine uses the declaration's `name`, for example in `Live.Status` pending writes.
+
 ## Retries, retention, and limits
 
 - **Cache retention:** Effect UI closes a query stream once `idleTimeToLive` elapses after its last watcher leaves (5 minutes by default), releasing the underlying engine entry. Set it for one query with `Live.Query<Self>()(name, { args, view, idleTimeToLive })`. Set `linger` on `Live.layer` to keep entries warm beyond that for fast remounts. `linger` is the only engine wait: an unused replica stops in the transition that closes its last entry, so a replica lives for `idleTimeToLive + linger` after its last watcher leaves.

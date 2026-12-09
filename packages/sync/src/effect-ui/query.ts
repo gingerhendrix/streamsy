@@ -26,6 +26,12 @@ type Options<C extends Codecs> = {
   readonly idleTimeToLive?: Duration.Input;
 };
 
+/** The `{ query }` form: a `Sync.query` value, which keeps its argument codecs. */
+type Shared<C extends Codecs, R> = {
+  readonly query: SyncQuery<Args<C>, R> & { readonly args: C };
+  readonly idleTimeToLive?: Duration.Input;
+};
+
 interface LiveQuery<
   Self,
   Name extends string,
@@ -78,12 +84,26 @@ export const Query = <Self>() => {
     name: Name,
     options: Options<C> & { readonly views: ViewSpec<C, V> },
   ): LiveQuery<Self, Name, UiQuery.Service.ArgsSchema<C>, Rows<V>>;
+  /** Wrap a `Sync.query` value. Headless code can pass the same value to `Sync.Engine`. */
+  function define<const Name extends string, const C extends Codecs, R>(
+    name: Name,
+    options: Shared<C, R>,
+  ): LiveQuery<Self, Name, UiQuery.Service.ArgsSchema<C>, R>;
   function define<const Name extends string, const C extends Codecs>(
     name: Name,
-    options: Options<C> &
-      ({ readonly view: ViewSpec<C, ReaderView> } | { readonly views: ViewSpec<C, Views> }),
+    options:
+      | (Options<C> &
+          ({ readonly view: ViewSpec<C, ReaderView> } | { readonly views: ViewSpec<C, Views> }))
+      | Shared<C, unknown>,
   ) {
     const make = makeQuery<Self>();
+
+    if ("query" in options)
+      return make(
+        name,
+        { args: options.query.args, idleTimeToLive: options.idleTimeToLive },
+        options.query,
+      );
 
     return "view" in options
       ? make(name, options, query({ name, ...options }))

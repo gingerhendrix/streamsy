@@ -298,3 +298,37 @@ const live = Live.adapter({ queries: [ListNotes] }).pipe(Layer.provideMerge(engi
 ```
 
 See [Over an existing engine](https://streamsy.dev/docs/sync/effect-ui#over-an-existing-engine-liveadapter).
+
+### Share declarations between headless code and Effect UI
+
+This adds two forms and breaks nothing. `Live.Query` and `Live.Mutation` wrap values from `Sync.query` and `Sync.mutation`, so an app declares a query or a mutation once and uses it from headless code and from Effect UI. To make that possible, `Sync.query` and `Sync.mutation` now return their interfaces intersected with the precise `args` and `error` types. `Sync.Query` and `Sync.Mutation` do not change, and each returned value is still assignable to them.
+
+| 0.19.0                                                                        | Now                                                                                                                            |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `Live.Query` takes `{ args, view }` or `{ args, views }`                      | Also `{ query, idleTimeToLive? }`, where `query` is a `Sync.query` value                                                       |
+| `Live.Mutation` takes `{ args, error, optimistic }` and needs `toLayer(send)` | Also `{ mutation }`, where `mutation` is a `Sync.mutation` value. `toLayer()` uses its `send`, and `toLayer(send)` replaces it |
+| `Live.Mutation` requires `args`                                               | A `Sync.mutation` without `args` gives a Command with no arguments                                                             |
+| `Sync.query(...)` returns `Sync.Query<A, B>`                                  | `Sync.Query<A, B> & { readonly args: C }`, where `C` is the codecs you passed                                                  |
+| `Sync.mutation(...)` returns `Sync.Mutation<A, E, R>`                         | `Sync.Mutation<A, E, R> & { readonly args?: C; readonly error: S }`, where `S` is the refusal schema you passed                |
+
+```ts
+// Now: declare once.
+const listNotes = Sync.query({
+  name: "Notes/list",
+  args: Notes.paramCodecs,
+  view: View.from(Notes, "note"),
+});
+const saveNote = Sync.mutation({ name: "Notes/save", args, error: Schema.Never, optimistic, send });
+
+// Headless code.
+const rows = engine.watch(listNotes, { notebook: "n1" });
+
+// Effect UI wraps the same values.
+class ListNotes extends Live.Query<ListNotes>()("Notes/List", { query: listNotes }) {}
+
+class SaveNote extends Live.Mutation<SaveNote>()("Notes/Save", { mutation: saveNote }) {
+  static readonly layer = this.toLayer();
+}
+```
+
+A test that pins the result of `Sync.mutation(...)` or `Sync.query(...)` with an exact type equality, such as `expectTypeOf(save).toEqualTypeOf<Sync.Mutation<A>>()`, now sees the intersection. Compare with `toExtend` instead. See [Share declarations with headless code](https://streamsy.dev/docs/sync/effect-ui#share-declarations-with-headless-code).
