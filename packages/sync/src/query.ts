@@ -61,10 +61,10 @@ type Definition<C extends ArgCodecs> = {
 
 export function query<const C extends ArgCodecs, const V extends ReaderView>(
   definition: Definition<C> & { readonly view: ViewSpec<C, V> },
-): Query<Args<C>, Rows<{ readonly rows: V }>["rows"]>;
+): Query<Args<C>, Rows<{ readonly rows: V }>["rows"]> & { readonly args: C };
 export function query<const C extends ArgCodecs, const V extends Views>(
   definition: Definition<C> & { readonly views: ViewSpec<C, V> },
-): Query<Args<C>, Rows<V>>;
+): Query<Args<C>, Rows<V>> & { readonly args: C };
 export function query(
   definition: Definition<ArgCodecs> &
     (

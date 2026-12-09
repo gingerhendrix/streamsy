@@ -65,7 +65,10 @@ const refuse = Sync.mutation({
 });
 
 test("mutate of a mutation that never refuses fails with Sync.MutateError only", () => {
-  expectTypeOf(save).toEqualTypeOf<Sync.Mutation<{ readonly id: string }>>();
+  // `Sync.mutation` returns the interface with its precise `args` and `error` types, so the
+  // value extends the interface rather than equals it.
+  expectTypeOf(save).toExtend<Sync.Mutation<{ readonly id: string }>>();
+  expectTypeOf<NonNullable<typeof save.args>["id"]>().toEqualTypeOf<typeof Schema.String>();
 
   // `send` fails with an HttpClientError. That type does not reach `mutate`.
   expectTypeOf(() => engine.mutate(save, { id: "a" })).returns.toEqualTypeOf<
@@ -123,7 +126,8 @@ test("the error classes are values with a tag, a message and isRetryable", () =>
 });
 
 test("the second type parameter of a mutation is the refusal type", () => {
-  expectTypeOf(refuse).toEqualTypeOf<Sync.Mutation<NoArgs, Refused>>();
+  expectTypeOf(refuse).toExtend<Sync.Mutation<NoArgs, Refused>>();
+  expectTypeOf(refuse.error).toExtend<typeof Refused>();
 
   expectTypeOf(() => engine.mutate(refuse, {})).returns.toEqualTypeOf<
     Effect.Effect<void, Refused | Sync.MutateError>
@@ -278,7 +282,9 @@ test("a send that requires only Scope gives a mutation and mutate that require n
     send: () => Effect.asVoid(Scope.Scope),
   });
 
-  expectTypeOf(scopeOnly).toEqualTypeOf<Sync.Mutation<NoArgs>>();
+  expectTypeOf(scopeOnly).toExtend<Sync.Mutation<NoArgs>>();
+  // `R` is never: a mutation that requires a service does not extend it.
+  expectTypeOf<Sync.Mutation<NoArgs, never, Token>>().not.toExtend<Sync.Mutation<NoArgs>>();
   expectTypeOf(() => engine.mutate(scopeOnly, {})).returns.toEqualTypeOf<
     Effect.Effect<void, Sync.MutateError>
   >();

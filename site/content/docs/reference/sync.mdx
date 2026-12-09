@@ -161,12 +161,12 @@ declare function query<const C extends Sync.ArgCodecs, const V extends Sync.Read
   definition: { readonly name: string; readonly args: C } & {
     readonly view: Sync.ViewSpec<C, V>;
   },
-): Sync.Query<Sync.Args<C>, Sync.Rows<{ readonly rows: V }>["rows"]>;
+): Sync.Query<Sync.Args<C>, Sync.Rows<{ readonly rows: V }>["rows"]> & { readonly args: C };
 declare function query<const C extends Sync.ArgCodecs, const V extends Sync.Views>(
   definition: { readonly name: string; readonly args: C } & {
     readonly views: Sync.ViewSpec<C, V>;
   },
-): Sync.Query<Sync.Args<C>, Sync.Rows<V>>;
+): Sync.Query<Sync.Args<C>, Sync.Rows<V>> & { readonly args: C };
 
 interface Query<A, B> {
   readonly name: string;
@@ -209,7 +209,7 @@ same<Result<string>, Sync.Result<string>>(true);
 same<EntryHandle<string>, Sync.EntryHandle<string>>(true);
 ```
 
-A `Sync.Query` is opaque: its `name` and `args` are public, and the engine reads the rest through a symbol that the package does not export. Build one with `Sync.query` and pass it to `engine.watch` or `engine.entry`.
+A `Sync.Query` is opaque: its `name` and `args` are public, and the engine reads the rest through a symbol that the package does not export. Build one with `Sync.query` and pass it to `engine.watch` or `engine.entry`. The value that `Sync.query` returns also types `args` as the codecs you passed, so `Live.Query` can take its argument types from it.
 
 `Result.offsets` is keyed by stream id and has the offset type of `Commit.offsets` and `StreamStatus.offset`.
 
@@ -246,7 +246,10 @@ declare function mutation<
   ) => Effect.Effect<Sync.Answer, unknown, R | Scope.Scope>;
   readonly retry?: Sync.SendRetry;
   readonly confirmTimeout?: Duration.Input;
-}): Sync.Mutation<Sync.Args<C>, E["Type"], Exclude<R, Scope.Scope>>;
+}): Sync.Mutation<Sync.Args<C>, E["Type"], Exclude<R, Scope.Scope>> & {
+  readonly args?: C;
+  readonly error: E;
+};
 
 interface Mutation<A, E = never, R = never> {
   readonly name: string;
@@ -315,7 +318,7 @@ same<CollectionTx<{ id: string }>, Sync.CollectionTx<{ id: string }>>(true);
 
 Keys are strings. `upsert` takes the key from the row's key field, which must be a non-empty string or a finite number; `NaN`, `Infinity` and `""` throw `TypeError`. `update` on a missing row writes nothing. A patch field set to `undefined` removes that field, and a patch that changes the key field to another value throws `TypeError`.
 
-`Sync.mutation({ name, args?, error, optimistic, send, retry?, confirmTimeout? })` returns a `Sync.Mutation<Args, E, R>`. `error` is the schema of server refusals (`Schema.Never` for none), and `E` is its type. `optimistic(tx, args)` is synchronous and pure, accessing collections via `tx.at(State, params)`. `send(args, { txid, attempt })` returns an Effect yielding a `Sync.Answer`: a `Sync.Confirmation`, an array of confirmations, or `void`. `txid` is the same on every attempt, and `attempt` is `1` for the first. Each attempt runs in its own scope, so `send` may require `Scope.Scope` and a resource it acquires lives for one attempt. `R` is the other services that `send` requires: it never includes `Scope.Scope`, so a `send` that requires only `Scope.Scope` gives `R = never`, and `mutate` requires `R` alone.
+`Sync.mutation({ name, args?, error, optimistic, send, retry?, confirmTimeout? })` returns a `Sync.Mutation<Args, E, R>` whose `args` and `error` keep the types of the codecs and the refusal schema you passed, so `Live.Mutation` can type its Command from it. `error` is the schema of server refusals (`Schema.Never` for none), and `E` is its type. `optimistic(tx, args)` is synchronous and pure, accessing collections via `tx.at(State, params)`. `send(args, { txid, attempt })` returns an Effect yielding a `Sync.Answer`: a `Sync.Confirmation`, an array of confirmations, or `void`. `txid` is the same on every attempt, and `attempt` is `1` for the first. Each attempt runs in its own scope, so `send` may require `Scope.Scope` and a resource it acquires lives for one attempt. `R` is the other services that `send` requires: it never includes `Scope.Scope`, so a `send` that requires only `Scope.Scope` gives `R = never`, and `mutate` requires `R` alone.
 
 `send` may fail with any error. A failure that `error` accepts is a refusal: it reaches `mutate` as itself and is never retried. The engine retries another failure while `retry.while` accepts it, on `retry.schedule`, and then fails `mutate` with `MutationOutcomeUnknown`. A failure that `retry.while` rejects ends at once, with `attempts: 1`. `retry.while` defaults to `isRetryableFault` from `@streamsy/core`, which an `HttpClientError` does not satisfy: a mutation that posts with `HttpClient` passes `retry: { while: HttpClient.isTransientError }`. `confirmTimeout` overrides `Options.confirmTimeout`, and `Duration.infinity` waits with no limit. See [Mutations](/docs/sync/engine#mutations).
 

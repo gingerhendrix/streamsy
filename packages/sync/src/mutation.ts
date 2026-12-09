@@ -96,10 +96,17 @@ export function mutation<
   ) => Effect.Effect<Answer, unknown, R | Scope.Scope>;
   readonly retry?: SendRetry;
   readonly confirmTimeout?: Duration.Input;
-}): Mutation<Args<C>, E["Type"], Exclude<R, Scope.Scope>> {
+}): Mutation<Args<C>, E["Type"], Exclude<R, Scope.Scope>> & {
+  readonly args?: C;
+  readonly error: E;
+} {
   // SAFETY: `send` requires `R | Scope`, which equals `Exclude<R, Scope> | Scope` for every `R`.
   // TypeScript cannot reduce the conditional type while `R` is generic. Dropping `Scope` from `R`
-  // keeps a send that requires only `Scope` from leaking it into `mutate`.
+  // keeps a send that requires only `Scope` from leaking it into `mutate`. The precise `args` and
+  // `error` are the definition's own fields.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Exclude on a generic R.
-  return definition as Mutation<Args<C>, E["Type"], Exclude<R, Scope.Scope>>;
+  return definition as Mutation<Args<C>, E["Type"], Exclude<R, Scope.Scope>> & {
+    readonly args?: C;
+    readonly error: E;
+  };
 }
