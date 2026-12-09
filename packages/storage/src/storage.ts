@@ -1143,20 +1143,12 @@ export const protocolOver = <A, E, R>(
 ) => Protocol.layer(options).pipe(Layer.provideMerge(owner));
 
 /** A host: the group's streams bound to the owner's wires, beside the owner's own output. */
-export function hostOver<A, E, R, const Keys extends ReadonlyArray<Streamsy.Any>>(
+export const hostOver = <A, E, R, const Keys extends ReadonlyArray<Streamsy.Any>>(
   owner: Layer.Layer<A | StorageOwner, E, R>,
   options: Protocol.ProtocolOptions,
   group: Streamsy.Group<Keys>,
-): Layer.Layer<A | StorageOwner | Streamsy.Host<Streamsy.Group<Keys>>, E, R>;
-// The binding is over this owner's wires, so the streams are on the owner: `Host` gives their
-// `Owned` markers, which have no runtime value.
-export function hostOver<A, E, R>(
-  owner: Layer.Layer<A | StorageOwner, E, R>,
-  options: Protocol.ProtocolOptions,
-  group: Streamsy.Group,
-) {
-  return Protocol.bind(protocolOver(owner, options), group).pipe(Layer.provideMerge(owner));
-}
+): Layer.Layer<A | StorageOwner | Streamsy.Host<Streamsy.Group<Keys>>, E, R> =>
+  Protocol.bindOwned(protocolOver(owner, options), group).pipe(Layer.provideMerge(owner));
 
 /** Options for `layer` and `layerProtocol`. */
 export interface Options<E = never> extends SqlStorageOptions, Protocol.ProtocolOptions {

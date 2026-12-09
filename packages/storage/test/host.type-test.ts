@@ -1,6 +1,7 @@
 import { Layer, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import { MemoryStorage, type StorageFault, Streamsy, type TransportFault } from "@streamsy/core";
+import { Protocol } from "@streamsy/core/protocol";
 import { RemoteStreams } from "@streamsy/http";
 import { BunStorage } from "@streamsy/storage/bun";
 
@@ -44,4 +45,15 @@ const remoteHost: Layer.Layer<
   HttpClient.HttpClient
 > = RemoteStreams.layer(group, { baseUrl: "http://localhost" });
 
-void [services, host, bunOptions, missingClient, remote, remoteHost];
+/** Streams bound over a shared local protocol have their `Owned` markers. */
+const sharedHost: Layer.Layer<Streamsy.Host<typeof group>, StorageFault> = Protocol.bindOwned(
+  BunStorage.layerProtocol(bunOptions),
+  group,
+);
+
+const remoteProtocol = RemoteStreams.layerProtocol({ baseUrl: "http://localhost" });
+
+// @ts-expect-error A remote protocol gives no StorageOwner, so bindOwned rejects it.
+const remoteOwned = Protocol.bindOwned(remoteProtocol, group);
+
+void [services, host, bunOptions, missingClient, remote, remoteHost, sharedHost, remoteOwned];
