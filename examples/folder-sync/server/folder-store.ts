@@ -1,5 +1,5 @@
 import { StorageOwner, DurableState } from "@streamsy/core";
-import { CheckpointStore, Projection } from "@streamsy/projection";
+import { CheckpointStore, Projection, StateTable } from "@streamsy/projection";
 import { Context, DateTime, Effect, Layer, Option, Schema, Semaphore } from "effect";
 import { BlobStore } from "./blob-store.ts";
 import {
@@ -314,6 +314,7 @@ export const FolderStoreLive = Layer.effect(FolderStore, make);
 
 export const Initialise = Layer.effectDiscard(
   Effect.gen(function* () {
+    yield* StateTable.migrate;
     const folders = (yield* Folders).singleton;
     yield* folders.create();
     // Create the empty frontier stream, so that a reader gets an empty stream and not 404.

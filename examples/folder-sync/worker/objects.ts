@@ -1,6 +1,6 @@
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import { StorageFault, Streamsy } from "@streamsy/core";
-import { ProjectionWakeup } from "@streamsy/projection";
+import { ProjectionWakeup, StateTable } from "@streamsy/projection";
 import { StreamsyObject } from "@streamsy/cloudflare";
 import { Cause, ConfigProvider, Effect, Layer } from "effect";
 import { HttpRouter, HttpServer, HttpServerResponse } from "effect/http";
@@ -32,6 +32,7 @@ const folderLayer = (state: DurableObjectState, env: Env) => {
   const storage = objectStorage(state, env, Streamsy.group(Folders, Files));
 
   return Layer.merge(FolderStoreLive, WriterTokenLive).pipe(
+    Layer.provideMerge(Layer.effectDiscard(StateTable.migrate)),
     Layer.provideMerge(storage),
     Layer.provideMerge(
       ConfigProvider.layer(

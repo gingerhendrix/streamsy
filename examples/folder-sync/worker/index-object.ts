@@ -1,6 +1,6 @@
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import { StorageFault, Streamsy } from "@streamsy/core";
-import { ProjectionWakeup } from "@streamsy/projection";
+import { ProjectionWakeup, StateTable } from "@streamsy/projection";
 import { Http } from "@streamsy/http";
 import { StreamsyObject } from "@streamsy/cloudflare";
 import { Cause, ConfigProvider, Context, Effect, Layer, Schema } from "effect";
@@ -79,6 +79,7 @@ const IndexInternal =
 const indexInitialise = Layer.effectDiscard(
   Effect.gen(function* () {
     yield* initialiseSearch;
+    yield* StateTable.migrate;
     yield* (yield* Folders).singleton.create();
     // Create the empty frontier stream, so that a reader gets an empty stream and not 404.
     yield* (yield* FolderFrontier).singleton.create();
