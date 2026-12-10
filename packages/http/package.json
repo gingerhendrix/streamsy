@@ -1,6 +1,6 @@
 {
   "name": "@streamsy/http",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "description": "HTTP for Streamsy: Durable Streams routes, single-stream mounts, a draining server runner, Bun, Node and Deno listeners, and the remote client.",
   "license": "MIT",
   "repository": {
