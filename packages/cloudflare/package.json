@@ -1,6 +1,6 @@
 {
   "name": "@streamsy/cloudflare",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "description": "Cloudflare Worker routing and Durable Object hosts for Streamsy, with placement, object links, live sockets and wakeups.",
   "license": "MIT",
   "repository": {
