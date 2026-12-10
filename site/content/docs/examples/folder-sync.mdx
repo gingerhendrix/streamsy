@@ -61,7 +61,7 @@ Folder IDs can contain slashes (like `docs/root`), so `Files` encodes `:folderId
 File bytes stay out of the stream logs so replays stay light:
 
 1. **Upload content-addressed blobs first.** Clients upload bytes (up to 64 MiB) to `PUT /api/blobs/<sha256>`. Bun writes and syncs blobs to `<db>.blobs/`; Cloudflare streams directly to R2 with SHA-256 verification.
-2. **Commit metadata through `Projection.decide`.** Clients send `PUT` or `DELETE` to `/api/folders/<id>/files/<path>` with `{ txid, author, parent, hash, size }`. `FolderStore` folds `folderView` via `Projection.decide`, verifies the blob exists, checks its 1,024-entry `txid` retry memory (making retries idempotent), skips unchanged hashes, and appends a new monotonic folder `version` (or tombstone upsert with `deleted: true`). `expectedOffset` only serializes appends—it never rejects a stale `parent`.
+2. **Commit metadata through `Projection.decide`.** Clients send `PUT` or `DELETE` to `/api/folders/<id>/files/<path>` with `{ txid, author, parent, hash, size }`. `FolderStore` verifies the blob exists, reads the path's row from a [State table](/docs/projections/state-table), checks its 1,024-entry `txid` retry memory (making retries idempotent), skips unchanged hashes, and appends a new monotonic folder `version` (or tombstone upsert with `deleted: true`). `expectedOffset` only serializes appends—it never rejects a stale `parent`.
 
 ### Frontier-driven FTS5 search across hosts
 
@@ -112,25 +112,54 @@ export const filesFrontier = Projection.frontier({
 });
 ```
 
-### Versioned writes with `Projection.decide`
+### Versioned writes with `StateTable` and `Projection.decide`
 
-`FolderStore` wraps `Projection.decide` over `folderView` to assign monotonic folder versions and periodically checkpoints every `CHECKPOINT_EVERY` (32) landed writes so folds stay fast without checkpointing on every single edit:
+Two declarations over `Files` hold what a write decides from. `filesTable` has one SQL row for each path, so a write reads only the path that it changes. `folderLog` is a small fold of what a row cannot hold: the highest version, and the retry memory, because the `txid` is a change header. Both can be rebuilt from the stream:
+
+```ts title="server/folder-view.ts"
+export const filesTable = StateTable.define(Files);
+
+// ...
+
+export const folderLog = Projection.fold({
+  id: "folder-sync-log",
+  params: { folderId: FolderKey },
+  inputs: { files: Files },
+  // The JSON codec stores the map as an array of [key, value] pairs, in insertion order.
+  state: { schema: Schema.toCodecJson(FolderLog), initial: emptyLog },
+  fold: (log, { item }) => applyFileMessage(log, item),
+});
+```
+
+`FolderStore` runs each write in one storage transaction. `sync` brings the rows to the tail before `Projection.decide`, whose callback must not write. A failed append rolls the rows back too, and a lost race runs the whole transaction again. The log checkpoints every `CHECKPOINT_EVERY` (32) landed writes:
 
 ```ts title="server/folder-store.ts"
 const decide = <A, E>(
   folderId: string,
-  decision: (view: FolderView) => Effect.Effect<{ value: A; items: Array<FileChangeItem> }, E>,
+  path: string,
+  decision: (
+    log: FolderLog,
+    row: FileValue | undefined,
+  ) => Effect.Effect<{ value: A; items: Array<FileChangeItem> }, E>,
 ) =>
-  Projection.decide(folderView.at({ folderId }), {
-    input: "files",
-    decide: ({ state, offsets }) =>
-      decision(state).pipe(
-        Effect.map(({ value, items }) => ({
-          value,
-          items: DurableState.changes(Files, items, { txid: offsets.files }),
-        })),
-      ),
+  Effect.gen(function* () {
+    yield* filesTable.at({ folderId }).sync();
+    const row = yield* rowAt(folderId, path);
+
+    return yield* Projection.decide(folderLog.at({ folderId }), {
+      input: "files",
+      retry: Schedule.recurs(0),
+      decide: ({ state, offsets }) =>
+        decision(state, row).pipe(
+          Effect.map(({ value, items }) => ({
+            value,
+            items: DurableState.changes(Files, items, { txid: offsets.files }),
+          })),
+        ),
+    });
   }).pipe(
+    boundary.withTransaction,
+    Effect.retry({ while: Predicate.isTagged("OffsetMismatch"), times: 3 }),
     Effect.catchTag("OffsetMismatch", () => Effect.fail(new WriteConflict({ folderId }))),
     Effect.tap(({ appended }) => (appended ? checkpoint(folderId) : Effect.void)),
     Effect.map(({ value }) => value),
@@ -195,12 +224,14 @@ export class IndexObject extends StreamsyObject.make<
 
 ### Browser and sync CLI
 
-The browser opens one `createStreamDB` for `Folders` and one for the active `Files` stream (adapting tombstone upserts into State deletes for live TanStack DB collections). Edits show optimistically, upload their blob, commit with their base `parent`, and await the returned `txid`:
+The browser opens one `createStreamDB` for `Folders` and one for the active `Files` stream (adapting tombstone upserts into State deletes for live TanStack DB collections). Edits show optimistically, upload their blob, commit with their base `parent`, and await the returned `txid`. A save that repeats old content can return no `txid`, because it appended nothing:
 
 ```ts title="src/db.ts"
 mutationFn: async ({ file, base, txid, bytes, onAccepted }: EditFile) => {
   const head = await saveFile(folderId, file, base, txid, transport, bytes);
-  await db.utils.awaitTxId(head.txid);
+
+  // An answer without a txid repeats the head. It appended nothing to wait for.
+  if (head.txid !== undefined) await db.utils.awaitTxId(head.txid);
   onAccepted?.(head);
 },
 ```

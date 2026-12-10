@@ -49,8 +49,8 @@ Stop the server, edit a writable mirror, and restart with the same database.
 Queued writes resume. Concurrent edits all land, and the last one is the head. Stop the CLIs
 with Ctrl+C when finished. Their state stays under `.folder-sync`.
 
-`PORT` overrides 1339. `FOLDER_SYNC_DB` persists streams, view checkpoints,
-index rows and cursors in SQLite. Blobs live beside it in `<database>.blobs/`. Without
+`PORT` overrides 1339. `FOLDER_SYNC_DB` persists streams, State tables, log
+checkpoints, index rows and cursors in SQLite. Blobs live beside it in `<database>.blobs/`. Without
 a database path, SQLite is transient and blobs use a scoped disk directory under
 `.scratch/`. The memory blob store is for tests.
 
@@ -77,8 +77,9 @@ Durable Objects and R2 use local disk state under `.scratch/worker/`.
 `FOLDER_SYNC_WORKER_STATE` selects another directory; `PORT` changes the port.
 Use the same seed, browser token and mirror commands above.
 
-Each folder object owns its file stream and the checkpoint of its folder view.
-The index object owns the folder registry, frontier stream and search index. The
+Each folder object owns its file stream, its file rows and the checkpoint of its
+folder log. The index object owns the folder registry and its rows, the frontier
+stream and the search index. The
 Worker checks the writer token at its edge, and each object checks it again.
 
 `ProjectionWakeup.attach(filesFrontier)` runs from a folder object's
@@ -202,24 +203,36 @@ Compare versions only for equality on the same path in the same folder.
 Offsets are read cursors. They never name file versions. The append uses
 `expectedOffset` as a write guard.
 
-The owner keeps no head table. Current heads, file metadata and the last version
-are a fold of the folder's `Files` stream (`server/folder-view.ts`). A write
-folds the saved checkpoint plus the stream tail with `Projection.decide`, decides,
-and appends at the offset it read. A lost race folds again and decides again.
-After four lost races the write answers `503` with `Retry-After`. The owner saves
-the checkpoint on its first write in a process and every 32 writes after that. A
-save that fails is tried again 32 writes later. A lagging or missing checkpoint
-costs only a longer fold.
+The owner derives what it decides from out of the streams, so it can rebuild all
+of it:
 
-The view holds metadata only: version, parent, hash, size, author and txid of
-each live path, the tombstone version of each deleted path, and the retry memory
-of the last 1024 changes (about 200 KiB with short paths). `GET` of a file looks up the
-hash in the view and streams that blob. A file with a short path and txid costs
-about 200 bytes of checkpoint.
-A Worker keeps the checkpoint in one Durable Object SQLite row, and a row holds at
-most 2 MB, so one folder holds about 10,000 such files. Long paths lower that
-number. Past it, the save fails and logs a warning, writes still land, and each
-read folds a longer tail.
+| Part           | Source                       | Holds                                                                 |
+| -------------- | ---------------------------- | --------------------------------------------------------------------- |
+| `filesTable`   | Each folder's `Files` stream | The last change of each path: a live file or a tombstone              |
+| `folderLog`    | Each folder's `Files` stream | The highest version, and the answers of the last 1024 changes by txid |
+| `foldersTable` | The `Folders` stream         | Each folder's title                                                   |
+
+`filesTable` and `foldersTable` are `StateTable` indexes with one SQL row for each
+key. Each host runs `StateTable.migrate` at start to create their SQL tables.
+`folderLog` is a small fold (`server/folder-view.ts`). It exists because a table
+row has no change headers, and the txid is a header. Without it, a retried write
+could land twice.
+
+A write runs in one storage transaction. It syncs `filesTable` to the stream's
+tail, reads the path's row, folds the log's checkpoint plus the stream tail with
+`Projection.decide`, decides, and appends at the offset that the fold read. A
+failed append rolls the rows back too. A lost race runs the whole transaction
+again. After four lost races the write answers `503` with `Retry-After`.
+
+The rows lag the stream until a sync. `GET` of a file syncs them only when their
+offset differs from the stream's tail, so a read of current rows writes nothing.
+It then streams the blob that the row's hash names. A stored row that does not
+decode answers 500.
+
+The owner saves the log checkpoint on its first write in a process and every 32
+writes after that. A save that fails is tried again 32 writes later. A lagging or
+missing checkpoint costs only a longer fold. The checkpoint is about 200 KiB with
+short paths and does not grow with the number of files.
 
 Folder IDs are opaque strings. They may contain slashes. The limits are 100
 decoded UTF-16 code units and 249 UTF-8 bytes. In stream URLs, `folderKey` is the
@@ -246,7 +259,7 @@ a no-op, and another title gets 409.
 
 | Request                                 | Body                                   | Result                                                                    |
 | --------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------- |
-| `PUT /api/folders/<id>/files/<path>`    | `{ txid, author, parent, hash, size }` | 200 with `{ version, parent, txid, hash }` and a version ETag             |
+| `PUT /api/folders/<id>/files/<path>`    | `{ txid, author, parent, hash, size }` | 200 with `{ version, parent, txid?, hash }` and a version ETag            |
 | `DELETE /api/folders/<id>/files/<path>` | `{ txid, author, parent }`             | 200 with `{ version, parent, txid }`; no live file gives `{}`             |
 | `GET /api/folders/<id>/files/<path>`    | none                                   | Content bytes with `ETag: "<version>"`, or 404 with `{ error, deleted? }` |
 
@@ -265,13 +278,15 @@ tombstone as a delete.
 
 The owner applies three rules in this order:
 
-1. **Retry.** The folder view remembers the answers of its last 1024 changes by
+1. **Retry.** The folder log remembers the answers of its last 1024 changes by
    txid. A write whose txid is in that memory gets its first answer again and
    appends nothing, even when other writes landed since. The memory checks the
    path and the kind of change: a txid used again for another path, or for a
    delete after a commit, gets 400.
 2. **Same content.** A commit whose hash matches the head returns the current
-   head and appends nothing. A delete of a path with no live file returns `{}`.
+   head and appends nothing. The answer has the txid of the change that wrote the
+   head, or no txid when that change has left the memory of rule 1. A delete of a
+   path with no live file returns `{}`.
 3. **Append.** Otherwise the change gets the next version and becomes the head.
 
 Retry a network error or 5xx with the same body. A retry that arrives after 1024
@@ -281,8 +296,10 @@ with one pass over the stream: a change whose parent is not the version of the
 change before it on the same path.
 
 Wait for the txid in the answer to appear on the stream. It can differ from the
-request's txid when another writer stored the same content first. A no-op delete
-returns no txid because it appends nothing; there is nothing to wait for.
+request's txid when another writer stored the same content first. An answer with
+no txid appended nothing, so there is nothing to wait for. A delete of a path with
+no live file gives such an answer, and so does a commit that repeats old content
+under rule 2.
 
 ## Blobs
 
@@ -309,8 +326,8 @@ The browser uses one `createStreamDB` for the registry and one for the open
 folder. TanStack DB live queries build the tree from these collections. File
 upserts replace complete rows.
 An edit appears optimistically, uploads the blob, commits with the draft's base as
-its parent, and waits for the answer's txid through `awaitTxId`. A save from an
-old base lands and becomes the head. A failed save rolls back the optimistic row
+its parent, and waits for the answer's txid, if it has one, through `awaitTxId`.
+A save from an old base lands and becomes the head. A failed save rolls back the optimistic row
 and keeps the draft. The accepted version becomes the next edit's base. One
 adapter turns a tombstone upsert into a State delete, so TanStack DB sees the
 same rows as for a plain delete.
@@ -494,13 +511,13 @@ bun run --cwd examples/folder-sync test:worker
 ```
 
 Bootstrap and history replay every retained event. A future State compaction
-must keep the highest removed version, or a cold fold of the view can give a
+must keep the highest removed version, or a cold fold of the log can give a
 used version again. There is no State compaction,
 blob orphan sweep, multipart upload or cache garbage collection. Storage,
 pending sources, rejected files and backups have no quota. Old mirror SQLite
 formats have no migration; use fresh directories. The same applies to server
 state: SQLite databases and Durable Objects from older builds keep rows that no
-reader uses (owner records, view checkpoints of version 1, the Worker
+reader uses (owner records, checkpoints of the old folder view, the Worker
 `folder_sync_cursors` table). Start the demo with fresh state.
 
 Restoring a missing blob alone does not reindex an
