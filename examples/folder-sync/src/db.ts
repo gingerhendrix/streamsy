@@ -173,7 +173,9 @@ export const createFileDb = (folderId: string, options: DbOptions = {}) => {
         // oxlint-disable-next-line effecttsgo/async-function -- TanStack rolls back the optimistic row when this mutation promise rejects.
         mutationFn: async ({ file, base, txid, bytes, onAccepted }: EditFile) => {
           const head = await saveFile(folderId, file, base, txid, transport, bytes);
-          await db.utils.awaitTxId(head.txid);
+
+          // An answer without a txid repeats the head. It appended nothing to wait for.
+          if (head.txid !== undefined) await db.utils.awaitTxId(head.txid);
           onAccepted?.(head);
         },
       },

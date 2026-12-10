@@ -172,12 +172,12 @@ export type FileValue = typeof FileValue.Type;
 
 export const isTombstone = (value: FileValue): value is Tombstone => "deleted" in value;
 
-/** The answer to a commit. */
+/** The answer to a commit. A repeat of old content may not know the `txid` that wrote it. */
 export const Head = Schema.Struct({
   version: Version,
   parent: Parent,
   hash: Hash,
-  txid: Identifier,
+  txid: Schema.optionalKey(Identifier),
 });
 
 export type Head = typeof Head.Type;

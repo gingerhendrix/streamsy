@@ -177,6 +177,49 @@ test("same-hash no-op waits for the response's original txid without appending",
   }
 });
 
+test("a save whose answer has no txid persists without a wait", async () => {
+  const f = fixture();
+  await f.create("no-txid", "first");
+  let stripped = 0;
+
+  // The owner answers without a txid when the change that wrote the head left its retry memory.
+  const forgetful = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const response = await f.fetcher(request);
+
+      if (request.method !== "PUT" || !request.url.includes("/files/")) return response;
+      const { version, parent, hash } = await response.json();
+      stripped++;
+
+      return Response.json({ version, parent, hash });
+    },
+    { preconnect: globalThis.fetch.preconnect },
+  );
+
+  const db = createFileDb("no-txid", { ...f.options, fetch: forgetful });
+
+  try {
+    await db.preload();
+    const before = db.collections.files.get("guide/a.md")!;
+
+    const accepted = await editFile(
+      db,
+      { path: before.path, version: before.version },
+      "first",
+      "browser",
+      "not-appended",
+    );
+
+    expect(stripped).toBe(1);
+    expect(accepted).toEqual({ version: 1, parent: null, hash: before.hash, size: before.size });
+    expect(db.collections.files.get(before.path)).toEqual(before);
+  } finally {
+    db.close();
+    await f.host.stop();
+  }
+});
+
 test("a save from an old base lands as the head; the other write stays in history", async () => {
   const f = fixture();
   await f.create("fork", "first");
