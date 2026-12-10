@@ -1,6 +1,22 @@
 import { StorageOwner, DurableState } from "@streamsy/core";
-import { CheckpointStore, Projection, StateTable } from "@streamsy/projection";
-import { Context, DateTime, Effect, Layer, Option, Schema, Semaphore } from "effect";
+import {
+  CheckpointStore,
+  InvalidRecord,
+  Projection,
+  ProjectionFault,
+  StateTable,
+} from "@streamsy/projection";
+import {
+  Context,
+  DateTime,
+  Effect,
+  Layer,
+  Option,
+  Predicate,
+  Schedule,
+  Schema,
+  Semaphore,
+} from "effect";
 import { BlobStore } from "./blob-store.ts";
 import {
   BlobMissing,
@@ -11,6 +27,7 @@ import {
   DeletedFile,
   File,
   FileTooLarge,
+  type FileValue,
   FolderId,
   Head,
   FILE_LIMIT,
@@ -18,20 +35,21 @@ import {
   MissingFile,
   Tombstone,
   WriteConflict,
+  isTombstone,
   normalisePath,
 } from "./domain.ts";
 import { registerFolder } from "./folder-registry.ts";
-import { fileOf, folderView, headOf, type FolderView } from "./folder-view.ts";
+import { filesTable, folderLog, headOf, liveFile, type FolderLog } from "./folder-view.ts";
 import { Files, Folders, FolderFrontier } from "./streams.ts";
 
-/** Save the folder view after this many landed writes, and on the first write in a process. */
+/** Save the folder log after this many landed writes, and on the first write in a process. */
 export const CHECKPOINT_EVERY = 32;
 
 const invalid = () => new InvalidFile({ message: "Invalid request" });
 
 /** A parent past the folder's last version names a change that does not exist. */
-const checkParent = (view: FolderView, parent: number | null) =>
-  parent !== null && parent > view.last
+const checkParent = (log: FolderLog, parent: number | null) =>
+  parent !== null && parent > log.last
     ? Effect.fail(new InvalidFile({ message: "Parent is not a version in this folder" }))
     : Effect.void;
 
@@ -40,8 +58,8 @@ const checkParent = (view: FolderView, parent: number | null) =>
  * The memory checks the path and the kind of change, so a txid that a client uses
  * again for another path, or for a delete after a commit, gets `400`.
  */
-const recall = (view: FolderView, txid: string, path: string, kind: "commit" | "delete") => {
-  const landed = Option.fromUndefinedOr(view.recent.get(txid));
+const recall = (log: FolderLog, txid: string, path: string, kind: "commit" | "delete") => {
+  const landed = Option.fromUndefinedOr(log.recent.get(txid));
 
   return Option.exists(
     landed,
@@ -51,17 +69,30 @@ const recall = (view: FolderView, txid: string, path: string, kind: "commit" | "
     : Effect.succeed(landed);
 };
 
-const liveHead = (view: FolderView, path: string) => {
-  const live = view.files.get(path);
-
-  return live === undefined ? undefined : headOf(live);
-};
+/** The last change of `path`. The rows lag the stream until a `sync`. */
+const rowAt = (folderId: string, path: string) =>
+  filesTable
+    .at({ folderId })
+    .get("file", path)
+    .pipe(
+      Effect.map(({ value }) => value),
+      // A stored row that does not decode is a storage failure. The routes answer a
+      // `SchemaError` as a bad request.
+      Effect.catchTag(
+        "SchemaError",
+        (cause) =>
+          new ProjectionFault({
+            phase: "handler",
+            reason: new InvalidRecord({ message: `Invalid row ${path} of ${folderId}`, cause }),
+          }),
+      ),
+    );
 
 /** Initialise only the folder owner's stream. Registry ownership may be remote. */
 export const initialiseFolder = Effect.fn("Folder.initialise")(function* (folderId: string) {
   yield* Schema.decodeEffect(FolderId)(folderId).pipe(Effect.mapError(invalid));
   const files = yield* Files;
-  // The view folds versions from the stream, so a repeated create cannot reset them.
+  // The log folds versions from the stream, so a repeated create cannot reset them.
   yield* files.at({ folderId }).create();
 });
 
@@ -70,11 +101,11 @@ const make = Effect.gen(function* () {
   const folders = yield* Folders;
   const boundary = yield* StorageOwner;
   const blobs = yield* BlobStore;
-  // The view reads the Files stream and the checkpoint at each call.
-  const context = yield* Effect.context<CheckpointStore | Files>();
+  // A write reads the Files stream, the log's checkpoint and the rows at each call.
+  const context = yield* Effect.context<CheckpointStore | Files | StorageOwner>();
   // One save at a time for each folder. A long save for one folder does not skip a save for another.
   const checkpointing = new Map<string, Semaphore.Semaphore>();
-  // Writes since this process saved each folder's view. A missing folder has no save yet.
+  // Writes since this process saved each folder's log. A missing folder has no save yet.
   const unsaved = new Map<string, number>();
 
   const requireFolder = Effect.fn("Folder.require")(function* (folderId: string) {
@@ -89,24 +120,37 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * Fold the view, decide, and append at the offset that was read. A lost race
-   * folds the new tail and decides again. The offset only orders appends. It never
-   * refuses a write for being stale.
+   * Sync the rows, read the path's row, fold the log, decide, and append at the
+   * offset that the log read, all in one transaction. A lost race rolls the
+   * transaction back and runs it again, so the row and the log stay in step. The
+   * offset only orders appends. It never refuses a write for being stale.
    */
   const decide = <A, E>(
     folderId: string,
-    decision: (view: FolderView) => Effect.Effect<{ value: A; items: Array<FileChangeItem> }, E>,
+    path: string,
+    decision: (
+      log: FolderLog,
+      row: FileValue | undefined,
+    ) => Effect.Effect<{ value: A; items: Array<FileChangeItem> }, E>,
   ) =>
-    Projection.decide(folderView.at({ folderId }), {
-      input: "files",
-      decide: ({ state, offsets }) =>
-        decision(state).pipe(
-          Effect.map(({ value, items }) => ({
-            value,
-            items: DurableState.changes(Files, items, { txid: offsets.files }),
-          })),
-        ),
+    Effect.gen(function* () {
+      yield* filesTable.at({ folderId }).sync();
+      const row = yield* rowAt(folderId, path);
+
+      return yield* Projection.decide(folderLog.at({ folderId }), {
+        input: "files",
+        retry: Schedule.recurs(0),
+        decide: ({ state, offsets }) =>
+          decision(state, row).pipe(
+            Effect.map(({ value, items }) => ({
+              value,
+              items: DurableState.changes(Files, items, { txid: offsets.files }),
+            })),
+          ),
+      });
     }).pipe(
+      boundary.withTransaction,
+      Effect.retry({ while: Predicate.isTagged("OffsetMismatch"), times: 3 }),
       Effect.catchTag("OffsetMismatch", () => Effect.fail(new WriteConflict({ folderId }))),
       Effect.tap(({ appended }) => (appended ? checkpoint(folderId) : Effect.void)),
       Effect.map(({ value }) => value),
@@ -135,18 +179,12 @@ const make = Effect.gen(function* () {
         Effect.suspend(() => {
           unsaved.set(folderId, 0);
 
-          return Projection.run(folderView.at({ folderId }));
+          return Projection.run(folderLog.at({ folderId }));
         }),
       );
     },
-    Effect.catch((error) => Effect.logWarning("Folder view checkpoint failed", error)),
+    Effect.catch((error) => Effect.logWarning("Folder log checkpoint failed", error)),
   );
-
-  const currentView = (folderId: string) =>
-    Projection.current(folderView.at({ folderId })).pipe(
-      Effect.map(({ state }) => state),
-      Effect.provideContext(context),
-    );
 
   const create = Effect.fn("Folder.create")(function* (
     folderId: string,
@@ -182,11 +220,11 @@ const make = Effect.gen(function* () {
 
     const timestamp = DateTime.formatIso(yield* DateTime.now);
 
-    return yield* decide(folderId, (view) =>
+    return yield* decide(folderId, normalized, (log, row) =>
       Effect.gen(function* () {
-        yield* checkParent(view, body.parent);
+        yield* checkParent(log, body.parent);
         // Rule 2 comes first. A retry gets its first answer even when the head moved since.
-        const landed = Option.getOrUndefined(yield* recall(view, body.txid, normalized, "commit"));
+        const landed = Option.getOrUndefined(yield* recall(log, body.txid, normalized, "commit"));
 
         if (landed !== undefined && landed.hash !== null) {
           const head: Head = {
@@ -200,14 +238,14 @@ const make = Effect.gen(function* () {
         }
 
         // Rule 1: the head already has this content. Nothing changes.
-        const current = liveHead(view, normalized);
+        const current = liveFile(row);
 
-        if (current?.hash === body.hash) return { value: current, items: [] };
+        if (current?.hash === body.hash) return { value: headOf(log, current), items: [] };
 
         // Rule 3: append. There is no precondition, so the last append is the head.
         const value: File = {
           path: normalized,
-          version: view.last + 1,
+          version: log.last + 1,
           parent: body.parent,
           hash: body.hash,
           size: body.size,
@@ -239,14 +277,14 @@ const make = Effect.gen(function* () {
     yield* requireFolder(folderId);
     const timestamp = DateTime.formatIso(yield* DateTime.now);
 
-    return yield* decide(folderId, (view) =>
+    return yield* decide(folderId, normalized, (log, row) =>
       Effect.gen(function* (): Effect.fn.Return<
         { value: Removed; items: Array<FileChangeItem> },
         InvalidFile
       > {
-        yield* checkParent(view, body.parent);
+        yield* checkParent(log, body.parent);
         // Rule 2 comes first: the file that a retry deleted is gone, and rule 1 would hide its answer.
-        const landed = Option.getOrUndefined(yield* recall(view, body.txid, normalized, "delete"));
+        const landed = Option.getOrUndefined(yield* recall(log, body.txid, normalized, "delete"));
 
         if (landed !== undefined) {
           const deleted: Removed = {
@@ -261,11 +299,11 @@ const make = Effect.gen(function* () {
         // Rule 1: a delete of a path with no live file answers with no txid and appends nothing.
         const absent: Removed = {};
 
-        if (!view.files.has(normalized)) return { value: absent, items: [] };
+        if (liveFile(row) === undefined) return { value: absent, items: [] };
 
         const value: Tombstone = {
           path: normalized,
-          version: view.last + 1,
+          version: log.last + 1,
           parent: body.parent,
           author: body.author,
           deleted: true,
@@ -283,20 +321,19 @@ const make = Effect.gen(function* () {
 
   const read = Effect.fn("Folder.read")(function* (folderId: string, path: string) {
     const normalized = yield* normalisePath(path);
-    yield* requireFolder(folderId);
-    const view = yield* currentView(folderId);
-    const live = view.files.get(normalized);
+    const tail = yield* requireFolder(folderId);
+    const table = filesTable.at({ folderId });
 
-    if (live === undefined) {
-      const version = view.removed.get(normalized);
+    // A sync always writes the table's head, so a read of current rows skips it.
+    if ((yield* table.offset()) !== tail.offset) yield* boundary.withTransaction(table.sync());
+    const value = yield* rowAt(folderId, normalized);
 
-      return yield* version === undefined
-        ? new MissingFile({ message: "File not found" })
-        : new DeletedFile({ version });
-    }
+    if (value === undefined) return yield* new MissingFile({ message: "File not found" });
 
-    return { head: headOf(live), value: fileOf(normalized, live) };
-  });
+    if (isTombstone(value)) return yield* new DeletedFile({ version: value.version });
+
+    return value;
+  }, Effect.provideContext(context));
 
   return { create, commit, remove, read };
 });

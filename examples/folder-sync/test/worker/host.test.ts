@@ -101,23 +101,28 @@ const worker = testDirectory("worker-host-").pipe(Effect.flatMap(launch));
 const largeText = (index: number) =>
   `line "${index}" with "quotes" and \\ a backslash\n`.repeat(1500).slice(0, 60_000);
 
-/** The stored folder view record: JSON state inside a JSON envelope. */
-const SavedView = Schema.fromJsonString(
+/** The stored folder log record: JSON state inside a JSON envelope. */
+const SavedLog = Schema.fromJsonString(
   Schema.Struct({
     record: Schema.Struct({
       state: Schema.fromJsonString(
-        Schema.Struct({ last: Schema.Finite, files: Schema.Array(Schema.Unknown) }),
+        Schema.Struct({ last: Schema.Finite, recent: Schema.Array(Schema.Unknown) }),
       ),
     }),
   }),
 );
 
-/** Read the folder view checkpoints straight from the Durable Object SQLite files. */
-const savedViews = (directory: string, folderKey: string) =>
+/** The text column of a query, straight from the SQLite files of one Durable Object class. */
+const stored = (
+  directory: string,
+  className: "FolderObject" | "IndexObject",
+  sql: string,
+  parameter: string,
+) =>
   Array.flatMap(
     Array.filter(
       Array.fromIterable(
-        new Bun.Glob("objects/folder-sync-FolderObject/*.sqlite").scanSync(directory),
+        new Bun.Glob(`objects/folder-sync-${className}/*.sqlite`).scanSync(directory),
       ),
       (path) => !path.endsWith("/metadata.sqlite"),
     ),
@@ -126,17 +131,34 @@ const savedViews = (directory: string, folderKey: string) =>
 
       try {
         return Array.map(
-          db
-            .query<{ owner_value: string }, [string]>(
-              "SELECT owner_value FROM streamsy_owner_records WHERE owner_key LIKE ?",
-            )
-            .all(`%folder-sync-view%${folderKey}%`),
-          (row) => row.owner_value,
+          db.query<{ text: string }, [string]>(sql).all(parameter),
+          ({ text }) => text,
         );
       } finally {
         db.close();
       }
     },
+  );
+
+const savedLogs = (directory: string, folderKey: string) =>
+  stored(
+    directory,
+    "FolderObject",
+    "SELECT owner_value AS text FROM streamsy_owner_records WHERE owner_key LIKE ?",
+    `%folder-sync-log%${folderKey}%`,
+  );
+
+/** The keys of one collection's State table rows. */
+const rowKeys = (
+  directory: string,
+  className: "FolderObject" | "IndexObject",
+  collection: "file" | "folder",
+) =>
+  stored(
+    directory,
+    className,
+    "SELECT row_key AS text FROM streamsy_state_rows WHERE collection = ?",
+    collection,
   );
 
 const listed = (url: string) =>
@@ -218,12 +240,12 @@ layer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTestSer
     );
 
     it.effect(
-      "workerd derives heads from a checkpoint and the stream tail",
+      "workerd derives heads from its rows, a checkpoint and the stream tail",
       () =>
         Effect.gen(function* () {
           const host = yield* worker;
           yield* create(host.url, "derived");
-          // Past one checkpoint interval, so reads fold a saved checkpoint plus a tail.
+          // Past one checkpoint interval, so writes fold a saved checkpoint plus a tail.
           const writes = CHECKPOINT_EVERY + 3;
 
           for (let version = 1; version <= writes; version++) {
@@ -257,7 +279,7 @@ layer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTestSer
     );
 
     it.effect(
-      "workerd saves the view checkpoint of a folder with more than 2 MB of content",
+      "workerd saves the log checkpoint and the rows of a folder with more than 2 MB of content",
       () =>
         Effect.gen(function* () {
           const directory = yield* testDirectory("worker-large-");
@@ -276,22 +298,29 @@ layer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTestSer
             expect(written.status, `write ${index}`).toBe(200);
           }
 
-          const rows = savedViews(directory, yield* Schema.encodeEffect(FolderKey)("large"));
-          expect(rows).toHaveLength(1);
-          const row = rows[0] ?? "";
-          const saved = yield* Schema.decodeEffect(SavedView)(row);
+          const logs = savedLogs(directory, yield* Schema.encodeEffect(FolderKey)("large"));
+          expect(logs).toHaveLength(1);
+          const log = logs[0] ?? "";
+          const saved = yield* Schema.decodeEffect(SavedLog)(log);
 
           // The first write saves, and write CHECKPOINT_EVERY + 1 saves again.
           expect(saved.record.state.last).toBe(CHECKPOINT_EVERY + 1);
-          expect(saved.record.state.files).toHaveLength(CHECKPOINT_EVERY + 1);
+          expect(saved.record.state.recent).toHaveLength(CHECKPOINT_EVERY + 1);
           // Metadata only: far below the 2 MB row limit of a SQLite-backed Durable Object.
-          expect(row.length).toBeLessThan(64 * 1024);
+          expect(log.length).toBeLessThan(64 * 1024);
 
           const first = yield* HttpClient.get(fileUrl(host.url, "large", "f1.md"));
           expect(first.headers.etag).toBe(`"1"`);
           expect(yield* first.text).toBe(largeText(1));
           const last = yield* HttpClient.get(fileUrl(host.url, "large", `f${writes}.md`));
           expect(yield* last.text).toBe(largeText(writes));
+
+          // The folder object holds the file rows, and the index object the folder row.
+          expect(rowKeys(directory, "FolderObject", "file")).toHaveLength(writes);
+          expect(rowKeys(directory, "FolderObject", "folder")).toEqual([]);
+          yield* (yield* create(host.url, "large")).text;
+          expect(rowKeys(directory, "IndexObject", "folder")).toEqual(["large"]);
+          expect(rowKeys(directory, "IndexObject", "file")).toEqual([]);
         }),
       { timeout: 30000 },
     );

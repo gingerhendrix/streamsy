@@ -1,27 +1,19 @@
 import { DurableState } from "@streamsy/core";
-import { Projection } from "@streamsy/projection";
+import { Projection, StateTable } from "@streamsy/projection";
 import { Schema } from "effect";
-import { File, Head, isTombstone } from "./domain.ts";
-import { FileMessage, isReset, isUpsert } from "./messages.ts";
+import { File, isTombstone, type FileValue, type Head } from "./domain.ts";
+import { isUpsert, type FileMessage } from "./messages.ts";
 import { Files, FolderKey } from "./streams.ts";
 
 /** The retry memory keeps the answers of this many changes in each folder. */
 export const RETRY_MEMORY = 1024;
 
 /**
- * The metadata of one live path. The content is in the blob store under `hash`,
- * so the view grows by about 200 bytes for each file, whatever the file size is.
+ * The last change of each path in a folder: a live file or a tombstone. A row
+ * holds metadata only. The content is in the blob store under `hash`. The rows
+ * lag the stream until `sync`. `StateTable.migrate` must run first.
  */
-export const LiveFile = Schema.Struct({
-  txid: Schema.String,
-  version: File.fields.version,
-  parent: File.fields.parent,
-  hash: File.fields.hash,
-  size: File.fields.size,
-  author: File.fields.author,
-});
-
-export type LiveFile = typeof LiveFile.Type;
+export const filesTable = StateTable.define(Files);
 
 /** One landed change in the retry memory. A tombstone has no hash. */
 export const Landed = Schema.Struct({
@@ -34,142 +26,78 @@ export const Landed = Schema.Struct({
 export type Landed = typeof Landed.Type;
 
 /**
- * What the folder owner decides from. It is a fold of the `Files` stream, so it
- * cannot drift from the stream. A `Map` holds the paths, because a path such as
- * `constructor` or `__proto__` is a member of every plain object.
+ * What a write needs and `filesTable` does not hold. A table row has no txid,
+ * because the txid is a change header.
  *
  * - `last` is the highest version in the folder.
- * - `files` holds every live path.
- * - `removed` holds the tombstone version of each path whose last change is a delete.
  * - `recent` maps the txid of each of the last `RETRY_MEMORY` changes to its answer,
  *   oldest first. It stops a retry from landing a second time.
  */
-export const FolderView = Schema.Struct({
+export const FolderLog = Schema.Struct({
   last: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-  files: Schema.ReadonlyMap(Schema.String, LiveFile),
-  removed: Schema.ReadonlyMap(Schema.String, File.fields.version),
   recent: Schema.ReadonlyMap(Schema.String, Landed),
 });
 
-export type FolderView = typeof FolderView.Type;
+export type FolderLog = typeof FolderLog.Type;
 
-export const emptyView = (): FolderView => ({
-  last: 0,
-  files: new Map(),
-  removed: new Map(),
-  recent: new Map(),
-});
-
-export const headOf = ({ txid, version, parent, hash }: LiveFile): Head => ({
-  version,
-  parent,
-  hash,
-  txid,
-});
-
-/** The file value of a live path. */
-export const fileOf = (path: string, live: LiveFile): File => ({
-  path,
-  version: live.version,
-  parent: live.parent,
-  hash: live.hash,
-  size: live.size,
-  author: live.author,
-});
-
-/** Add one change to the retry memory and drop the oldest past the limit. */
-const remember = (recent: FolderView["recent"], txid: string, landed: Landed) => {
-  const next = new Map(recent);
-  // A txid that fell out of the memory and landed again moves to the newest place.
-  next.delete(txid);
-  next.set(txid, landed);
-
-  for (const oldest of next.keys()) {
-    if (next.size <= RETRY_MEMORY) break;
-    next.delete(oldest);
-  }
-
-  return next;
-};
+export const emptyLog = (): FolderLog => ({ last: 0, recent: new Map() });
 
 /**
- * One change applied to the view. A reset clears the paths and keeps `last` and
- * `recent`, so a version is never given twice and a retry of a write from before
- * the reset does not land again.
+ * The head of a live row. The txid is absent when the change that wrote the row
+ * has left the retry memory.
  */
-export const applyFileMessage = (view: FolderView, message: FileMessage): FolderView => {
-  if (DurableState.isControl(message))
-    return isReset(message)
-      ? { last: view.last, files: new Map(), removed: new Map(), recent: view.recent }
-      : view;
-  const files = new Map(view.files);
-  const removed = new Map(view.removed);
-  files.delete(message.key);
-  removed.delete(message.key);
+export const headOf = (log: FolderLog, { version, parent, hash }: File): Head => {
+  const head = { version, parent, hash };
 
+  for (const [txid, landed] of log.recent) if (landed.version === version) return { ...head, txid };
+
+  return head;
+};
+
+/** The live file of a row, or `undefined` for a missing path or a tombstone. */
+export const liveFile = (row: FileValue | undefined) =>
+  row === undefined || isTombstone(row) ? undefined : row;
+
+/**
+ * One change applied to the log. A reset keeps `last` and `recent`, so a version
+ * is never given twice and a retry of a write from before the reset does not land
+ * again. The projection decodes a new map for every page, so the fold owns the
+ * map and changes it in place.
+ */
+export const applyFileMessage = (log: FolderLog, message: FileMessage): FolderLog => {
   // A plain State delete has no version. The owner never writes one.
-  if (!isUpsert(message)) return { ...view, files, removed };
+  if (DurableState.isControl(message) || !isUpsert(message)) return log;
   const { headers, value } = message;
   // Every owner append stamps a txid. Only a change that the owner did not write lacks
   // one, and its answer is keyed by its version.
   const txid = headers.txid ?? String(value.version);
-  const last = Math.max(view.last, value.version);
-
-  if (isTombstone(value)) {
-    removed.set(message.key, value.version);
-
-    return {
-      last,
-      files,
-      removed,
-      recent: remember(view.recent, txid, {
-        path: message.key,
-        version: value.version,
-        parent: value.parent,
-        hash: null,
-      }),
-    };
-  }
-
-  files.set(message.key, {
-    txid,
+  const recent = log.recent instanceof Map ? log.recent : new Map(log.recent);
+  // A txid that fell out of the memory and landed again moves to the newest place.
+  recent.delete(txid);
+  recent.set(txid, {
+    path: message.key,
     version: value.version,
     parent: value.parent,
-    hash: value.hash,
-    size: value.size,
-    author: value.author,
+    hash: isTombstone(value) ? null : value.hash,
   });
 
-  return {
-    last,
-    files,
-    removed,
-    recent: remember(view.recent, txid, {
-      path: message.key,
-      version: value.version,
-      parent: value.parent,
-      hash: value.hash,
-    }),
-  };
+  for (const oldest of recent.keys()) {
+    if (recent.size <= RETRY_MEMORY) break;
+    recent.delete(oldest);
+  }
+
+  return { last: Math.max(log.last, value.version), recent };
 };
 
 /**
- * The folder view at the tail of one folder's `Files` stream. Commands fold the
- * checkpoint and the tail in memory. A checkpoint that lags the tail is safe.
+ * The log at the tail of one folder's `Files` stream. Writes fold the checkpoint
+ * and the tail in memory. A checkpoint that lags the tail is safe.
  */
-export const folderView = {
-  at: (params: { folderId: string }) =>
-    Projection.fold({
-      id: "folder-sync-view",
-      // Generation 2 rebuilds parents, tombstones and retry memory from the retained changes.
-      generation: 2,
-      params: { folderId: FolderKey },
-      inputs: { files: Files },
-      // The JSON codec stores each map as an array of [key, value] pairs, in insertion order.
-      state: {
-        schema: Schema.toCodecJson(FolderView),
-        initial: emptyView,
-      },
-      fold: (view, { item }) => applyFileMessage(view, item),
-    }).at(params),
-};
+export const folderLog = Projection.fold({
+  id: "folder-sync-log",
+  params: { folderId: FolderKey },
+  inputs: { files: Files },
+  // The JSON codec stores the map as an array of [key, value] pairs, in insertion order.
+  state: { schema: Schema.toCodecJson(FolderLog), initial: emptyLog },
+  fold: (log, { item }) => applyFileMessage(log, item),
+});

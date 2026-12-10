@@ -1,4 +1,6 @@
-/* oxlint-disable effecttsgo/async-function -- Native HTTP protocol boundary tests. */
+/* oxlint-disable effecttsgo/async-function, effecttsgo/node-builtin-import -- Native HTTP protocol boundary tests. */
+import { Database } from "bun:sqlite";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { Schema } from "effect";
 import { test, expect } from "vitest";
 import { FILE_LIMIT } from "../server/domain.ts";
@@ -66,6 +68,47 @@ test("a storage failure answers 500 and preserves the previous head and stream",
     expect(next.headers.get("etag")).toBe('"2"');
   } finally {
     await host.stop();
+  }
+});
+
+test("a stored row that does not decode answers 500, not 400", async () => {
+  const scratch = `${import.meta.dirname}/../.scratch`;
+  mkdirSync(scratch, { recursive: true });
+  const directory = mkdtempSync(`${scratch}/bad-row-`);
+  const filename = `${directory}/host.sqlite`;
+  const host = protocolHost({ filename });
+  const folder = { txid: "folder", folderId: "docs", title: "Docs" };
+
+  /** Break the stored rows of one collection. */
+  const corrupt = (collection: string) => {
+    const db = new Database(filename);
+
+    try {
+      return db
+        .query("UPDATE streamsy_state_rows SET value = '{}' WHERE collection = ?")
+        .run(collection).changes;
+    } finally {
+      db.close();
+    }
+  };
+
+  try {
+    await call(host, "/api/folders", "POST", folder);
+    await upload(host, "one", "two");
+    const file = "/api/folders/docs/files/a";
+    await call(host, file, "PUT", commit("one", "first"));
+    expect((await call(host, file)).status).toBe(200);
+    expect(corrupt("file")).toBe(1);
+    expect((await call(host, file)).status).toBe(500);
+    expect((await call(host, file, "PUT", commit("two", "second", 1))).status).toBe(500);
+
+    // A repeated create reads the registered folder into its row.
+    expect((await call(host, "/api/folders", "POST", folder)).status).toBe(200);
+    expect(corrupt("folder")).toBe(1);
+    expect((await call(host, "/api/folders", "POST", folder)).status).toBe(500);
+  } finally {
+    await host.stop();
+    rmSync(directory, { recursive: true });
   }
 });
 

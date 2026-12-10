@@ -56,14 +56,14 @@ const fileHandler = Effect.gen(function* () {
     return json(yield* store.remove(folderId, path, yield* jsonBody(DeleteFile)));
   }
 
-  // The view names the content by hash. The bytes come from the blob store.
-  const { head, value } = yield* store.read(folderId, path);
+  // The row names the content by hash. The bytes come from the blob store.
+  const value = yield* store.read(folderId, path);
   const content = yield* (yield* BlobStore).get(value.hash);
 
   return content === undefined
     ? json({ error: "Blob not found" }, { status: 404 })
     : HttpServerResponse.stream(content.body, {
-        headers: { etag: `"${head.version}"`, "content-length": String(content.size) },
+        headers: { etag: `"${value.version}"`, "content-length": String(content.size) },
       });
 }).pipe(
   Effect.catchTags(

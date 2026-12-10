@@ -1,10 +1,11 @@
-import { StorageFault } from "@streamsy/core";
+import { StorageFault, StorageOwner } from "@streamsy/core";
+import { decorateOwner } from "@streamsy/core/internal";
 import { BunHttpServer } from "@effect/platform-bun";
 import { Http } from "@streamsy/http";
-import { CheckpointStore, ProjectionFault } from "@streamsy/projection";
 import { ConfigProvider, Effect, Layer } from "effect";
 import { HttpRouter } from "effect/http";
 import { ApiLive } from "../server/api.ts";
+import { memoryBlobs } from "../server/blob-store.ts";
 import { FileIndexLive } from "../server/file-index.ts";
 import { IndexLive } from "../server/index-live.ts";
 import { FolderStoreLive, Initialise } from "../server/folder-store.ts";
@@ -15,32 +16,31 @@ import { sqliteHost } from "../server/storage.ts";
 
 export const writerToken = "protocol-test-token";
 
-export const protocolHost = (options: { failStorage?: () => boolean } = {}) => {
-  const storage = sqliteHost(":memory:");
+export const protocolHost = (options: { failStorage?: () => boolean; filename?: string } = {}) => {
+  // Blobs stay in memory, also beside a database file.
+  const storage = sqliteHost(options.filename ?? ":memory:", memoryBlobs);
 
-  // Every folder read and write loads the view checkpoint first.
-  const checkpoints = Layer.effect(
-    CheckpointStore,
-    Effect.gen(function* () {
-      const base = yield* CheckpointStore;
-
-      return CheckpointStore.of({
-        ...base,
-        load: (key) =>
-          options.failStorage?.()
-            ? Effect.fail(
-                new ProjectionFault({
-                  phase: "load",
-                  reason: new StorageFault({
-                    operation: "test.injected",
-                    message: "injected disk failure",
-                    isRetryable: true,
-                  }),
-                }),
-              )
-            : base.load(key),
-      });
-    }),
+  // Fail each folder store transaction at its end, so that its writes roll back.
+  const faults = Layer.effect(
+    StorageOwner,
+    Effect.map(StorageOwner, (owner) =>
+      decorateOwner(owner, {
+        withTransaction: (body) =>
+          owner.withTransaction(
+            Effect.tap(body, () =>
+              options.failStorage?.()
+                ? Effect.fail(
+                    new StorageFault({
+                      operation: "test.injected",
+                      message: "injected disk failure",
+                      isRetryable: true,
+                    }),
+                  )
+                : Effect.void,
+            ),
+          ),
+      }),
+    ),
   ).pipe(Layer.provide(storage));
 
   const web = HttpRouter.toWebHandler(
@@ -53,7 +53,7 @@ export const protocolHost = (options: { failStorage?: () => boolean } = {}) => {
       Layer.provide(FileIndexLive),
       Layer.provide(IndexLive),
       Layer.provide(Initialise),
-      Layer.provide(FolderStoreLive.pipe(Layer.provide(checkpoints))),
+      Layer.provide(FolderStoreLive.pipe(Layer.provide(faults))),
       HttpRouter.provideRequest(storage),
       Layer.provide([storage, BunHttpServer.layerHttpServices]),
       Layer.provide(

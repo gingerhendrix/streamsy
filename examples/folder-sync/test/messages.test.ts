@@ -50,18 +50,13 @@ test("applyChanges skips snapshot markers and keeps the rows", () => {
   ]);
 });
 
-test("the folder view skips snapshot markers and clears its files at a reset", () => {
-  const live = { txid: "t", version: 3, parent: 2, hash: "0".repeat(64), size: 1, author: "t" };
-  const recent = new Map([["t", { path: "a.md", version: 3, parent: 2, hash: live.hash }]]);
-  const view = { last: 3, files: new Map([["a.md", live]]), removed: new Map([["b", 2]]), recent };
-  expect(applyFileMessage(view, DurableState.snapshotStart())).toBe(view);
-  expect(applyFileMessage(view, DurableState.snapshotEnd())).toBe(view);
-  expect(applyFileMessage(view, DurableState.reset())).toEqual({
-    last: 3,
-    files: new Map(),
-    removed: new Map(),
-    recent,
-  });
+test("the folder log skips every control and keeps its versions and its retry memory", () => {
+  const recent = new Map([["t", { path: "a.md", version: 3, parent: 2, hash: "0".repeat(64) }]]);
+  const log = { last: 3, recent };
+  expect(applyFileMessage(log, DurableState.snapshotStart())).toBe(log);
+  expect(applyFileMessage(log, DurableState.snapshotEnd())).toBe(log);
+  expect(applyFileMessage(log, DurableState.reset())).toBe(log);
+  expect(recent.size).toBe(1);
 });
 
 test("afterLastReset keeps only the changes after the last reset", () => {
