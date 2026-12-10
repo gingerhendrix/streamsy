@@ -1,7 +1,7 @@
-import { StorageOwner, DurableState } from "@streamsy/core";
+import { DurableState, StorageOwner, ZERO_OFFSET } from "@streamsy/core";
+import { StateTable } from "@streamsy/projection";
 import { DateTime, Effect } from "effect";
 import { FolderConflict } from "./domain.ts";
-import { applyChanges } from "./messages.ts";
 import { Folders, type Folder } from "./streams.ts";
 
 export interface Registration {
@@ -10,10 +10,13 @@ export interface Registration {
   readonly txid: string;
 }
 
+/** One row for each registered folder. `StateTable.migrate` must run first. */
+export const foldersTable = StateTable.define(Folders).singleton;
+
 /**
- * Add one folder to the registry. The fold, the title check and the append run
- * in one transaction, and the append expects the offset that the fold read. A
- * repeated create with the same title answers the registered folder.
+ * Add one folder to the registry. The table sync, the title check and the append
+ * run in one transaction, and the append expects the offset that the table read.
+ * A repeated create with the same title answers the registered folder.
  *
  * `beforeAppend` runs in the same transaction, only for a new folder. The Bun
  * host creates the folder's `Files` stream there. The Worker creates it before
@@ -28,12 +31,9 @@ export const registerFolder = Effect.fn("Folder.register")(function* <E = never,
 
   return yield* boundary.withTransaction(
     Effect.gen(function* () {
-      const { state, offset } = yield* folders.fold(
-        () => new Map<string, Folder>(),
-        (rows, change) => applyChanges(rows, [change]),
-      );
-
-      const existing = state.get(input.folderId);
+      // The rows lag the stream until a sync.
+      yield* foldersTable.sync();
+      const { offset, value: existing } = yield* foldersTable.get("folder", input.folderId);
 
       if (existing !== undefined) {
         if (existing.title !== input.title)
@@ -50,7 +50,8 @@ export const registerFolder = Effect.fn("Folder.register")(function* <E = never,
         DurableState.upsert("folder", value, { headers: { txid: input.txid, timestamp } }),
       ]);
 
-      yield* folders.append(changes, { expectedOffset: offset });
+      // A table that has read nothing is at "-1". The head of an empty stream is the zero offset.
+      yield* folders.append(changes, { expectedOffset: offset === "-1" ? ZERO_OFFSET : offset });
 
       return value;
     }),
