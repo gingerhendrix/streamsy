@@ -196,10 +196,21 @@ const frontierUpsert = (item: unknown, raw: boolean): typeof FrontierUpsert.Type
   return Predicate.isString(item) ? Option.getOrUndefined(decodeRawUpsert(item)) : undefined;
 };
 
+/** The row to keep of two rows for one source: the higher offset. On a tie, the closed row. */
+const later = (previous: Frontier.Row | undefined, row: Frontier.Row): Frontier.Row => {
+  if (previous === undefined) return row;
+
+  const order = Offset.compare(row.offset, previous.offset);
+
+  if (order !== 0) return order > 0 ? row : previous;
+
+  return previous.closed === true ? previous : row;
+};
+
 /**
  * The frontier rows of one unit, for either destination: the rows its State inputs carry,
- * then one row for each input that moved or closed. `closed` holds the inputs whose close an
- * earlier unit recorded.
+ * then one row for each input that moved or closed. Each source keeps its highest offset, and
+ * `closed: true` wins a tie. `closed` holds the inputs whose close an earlier unit recorded.
  *
  * @internal Shared with View.circuit.
  */
@@ -226,10 +237,8 @@ export const unitFrontiers = (
 
       if (item === undefined || !Array.contains(types, item.type)) continue;
       const row = item.value;
-      const previous = rows.get(row.stream);
 
-      if (previous === undefined || Offset.compare(row.offset, previous.offset) > 0)
-        rows.set(row.stream, row);
+      rows.set(row.stream, later(rows.get(row.stream), row));
     }
   }
 
@@ -243,10 +252,7 @@ export const unitFrontiers = (
     const previous = rows.get(row.stream);
     // Keep direct inputs after forwarded sources, including a source that appears in both.
     rows.delete(row.stream);
-    rows.set(
-      row.stream,
-      previous !== undefined && Offset.compare(previous.offset, row.offset) > 0 ? previous : row,
-    );
+    rows.set(row.stream, later(previous, row));
   }
 
   return Array.fromIterable(rows.values());

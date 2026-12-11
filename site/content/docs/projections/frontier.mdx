@@ -24,7 +24,7 @@ Both `frontier: true` and `frontier: X` publish the same row semantics:
 - **Moved inputs:** Each input that advanced in the unit writes one row with `offset` set to that unit's `nextOffset`.
 - **Closed inputs:** An input that closes writes one row with `closed: true`, even if its offset did not move. Later units write nothing further for it.
 - **Removed or expired inputs:** Write no row, leaving the last published row in place.
-- **Chained forwarding:** If a State input declares a frontier collection, the unit forwards its upstream frontier rows first and then writes rows for its direct inputs, keeping the greatest offset per source stream ID within the unit. `StateTable.define(State, { frontier })` forwards upstream frontier rows in the same way.
+- **Chained forwarding:** If a State input declares a frontier collection, the unit forwards its upstream frontier rows first and then writes rows for its direct inputs, keeping the greatest offset per source stream ID within the unit. When two rows of a source tie at that offset, the unit keeps `closed: true`. `StateTable.define(State, { frontier })` forwards upstream frontier rows in the same way.
 
 For `frontier: true` output rules and a complete example, read [Frontier rows](/docs/projections/outputs#frontier-rows).
 

@@ -6,7 +6,7 @@ import type { Range } from "../src/unit.ts";
 import * as Family from "./support/families.ts";
 
 /** A fixed seed keeps CI repeatable. */
-const checks = { seed: "streamsy-unit-frontiers", runs: 300, size: 20, maxShrinks: 1000 };
+const checks = { seed: "streamsy-frontier-ties", runs: 300, size: 20, maxShrinks: 1000 };
 
 const collections = {
   row: { schema: Schema.Struct({ id: Schema.String }), key: "id" },
@@ -37,14 +37,8 @@ const boolean = Arbitrary.schema(Schema.Boolean);
 const offsetAt = (n: number) =>
   StreamsyOffset.make(`${`${n}`.padStart(16, "0")}_${"0".repeat(16)}`);
 
-/**
- * Every row of a source at one offset agrees on `closed`. A merge keeps the first forwarded row
- * of a tie, so it can lose the `closed` of a source that closes without another write.
- */
-const isClosedAt = (n: number) => n % 2 === 1;
-
-const rowAt = (stream: string, n: number): Frontier.Row =>
-  isClosedAt(n) ? { stream, offset: offsetAt(n), closed: true } : { stream, offset: offsetAt(n) };
+const rowAt = (stream: string, n: number, closed: boolean): Frontier.Row =>
+  closed ? { stream, offset: offsetAt(n), closed: true } : { stream, offset: offsetAt(n) };
 
 /** The rarer kinds. The other numbers give a frontier row. */
 const kinds = new Map<number, "data" | "delete" | "control">([
@@ -58,9 +52,10 @@ const item = Arbitrary.map(
     kind: Arbitrary.map(int(7), (n) => kinds.get(n) ?? "frontier"),
     source: Arbitrary.schema(Schema.Literals(sources)),
     at: int(6),
+    closed: boolean,
   }),
-  ({ kind, source, at }) => {
-    const value = rowAt(source, at);
+  ({ kind, source, at, closed }) => {
+    const value = rowAt(source, at, closed);
 
     const entry = Match.value(kind).pipe(
       Match.when("control", () => DurableState.reset()),
@@ -90,6 +85,7 @@ const input = Arbitrary.all({
   present: Arbitrary.map(int(6), (n) => presences.get(n) ?? "range"),
   started: boolean,
   closedBefore: boolean,
+  closes: boolean,
 });
 
 type Input = typeof input extends Arbitrary.Arbitrary<infer A> ? A : never;
@@ -100,13 +96,13 @@ const inputs = { unit: Arbitrary.all({ decoded: input, raw: input, plain: input 
 
 const encode = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
-const rangeOf = ({ from, moved, present, started }: Input): Range => {
+const rangeOf = ({ from, moved, present, started, closes }: Input): Range => {
   const start: InputOffset = started ? offsetAt(from) : "-1";
   const end = from + moved;
 
   const nextOffset: InputOffset = !started && moved === 0 ? "-1" : offsetAt(end);
   // An input that was never read and did not move has no position to close at.
-  const closed = isClosedAt(end) && nextOffset !== "-1";
+  const closed = closes && nextOffset !== "-1";
 
   return present === "gone"
     ? { from: start, nextOffset, closed, gone: true }
@@ -147,15 +143,31 @@ const reported = (unit: Unit) => {
   );
 
   const direct = Array.flatMap(names, (name): ReadonlyArray<Frontier.Row> => {
-    const { present, from, moved, started, closedBefore } = unit[name];
+    const { present, from, moved, started, closes, closedBefore } = unit[name];
 
     const end = from + moved;
-    const closes = isClosedAt(end) && started && !closedBefore;
+    const closesNow = closes && started && !closedBefore;
 
-    return present === "range" && (moved > 0 || closes) ? [rowAt(addresses[name].id, end)] : [];
+    return present === "range" && (moved > 0 || closesNow)
+      ? [rowAt(addresses[name].id, end, closes)]
+      : [];
   });
 
   return { forwarded, direct };
+};
+
+/** The row the unit should keep for each source: the highest offset, closed if a row at it is. */
+const expectedRows = (rows: ReadonlyArray<Frontier.Row>) => {
+  const highest = new Map<string, Frontier.Row>();
+
+  for (const row of rows) {
+    const prior = highest.get(row.stream);
+
+    if (prior === undefined || row.offset > prior.offset) highest.set(row.stream, row);
+    else if (row.offset === prior.offset && row.closed === true) highest.set(row.stream, row);
+  }
+
+  return highest;
 };
 
 it.prop(
@@ -164,13 +176,7 @@ it.prop(
   ({ unit }) => {
     const rows = run(unit);
     const { forwarded, direct } = reported(unit);
-    const highest = new Map<string, Frontier.Row>();
-
-    for (const row of [...forwarded, ...direct]) {
-      const prior = highest.get(row.stream);
-
-      if (prior === undefined || row.offset > prior.offset) highest.set(row.stream, row);
-    }
+    const highest = expectedRows([...forwarded, ...direct]);
 
     expect(rows).toHaveLength(highest.size);
     expect(new Map(Array.map(rows, (row) => [row.stream, row]))).toEqual(highest);
@@ -188,6 +194,7 @@ it.effect("the generated units reach each case", () =>
       "two forwarded rows of one source": 0,
       "a lower row after a higher one": 0,
       "a closed row": 0,
+      "a tie that differs in closed": 0,
       "a forwarded row ahead of the input's own": 0,
       "a forwarded row behind the input's own": 0,
       "an input that closes without a move": 0,
@@ -226,11 +233,11 @@ it.effect("the generated units reach each case", () =>
         }
 
         for (const name of names) {
-          const { items, present, closedBefore, started, from, moved } = unit[name];
+          const { items, present, closedBefore, started, moved, closes } = unit[name];
 
           if (present === "gone") seen["an input that is gone"] += 1;
 
-          if (present === "range" && started && moved === 0 && isClosedAt(from))
+          if (present === "range" && started && moved === 0 && closes)
             seen[
               closedBefore ? "an input that closed before" : "an input that closes without a move"
             ] += 1;
@@ -243,6 +250,17 @@ it.effect("the generated units reach each case", () =>
 
             if ("old_value" in event) seen["a deleted frontier row"] += 1;
           }
+        }
+
+        const closedAt = new Map<string, boolean>();
+
+        for (const { stream, offset, closed } of [...forwarded, ...direct]) {
+          const key = `${stream}@${offset}`;
+          const prior = closedAt.get(key);
+
+          if (prior !== undefined && prior !== (closed === true))
+            seen["a tie that differs in closed"] += 1;
+          closedAt.set(key, closed === true);
         }
 
         if (forwarded.length + direct.length === 0) seen["a unit with no rows"] += 1;

@@ -162,3 +162,33 @@ layer(Family.withFamilies(memoryHost()))((it) => {
       }),
   );
 });
+
+layer(Family.withFamilies(memoryHost()))((it) => {
+  it.effect("a close without a write reaches the second projection of a chain", () =>
+    Effect.gen(function* () {
+      yield* Streams.create(events);
+      yield* Streams.create(rows);
+      yield* Streams.create(view);
+
+      const write = yield* Streams.append(events, [{ action: "set", id: "row-1", score: 1 }]);
+
+      yield* Projection.run(first);
+      // The source closes at the offset of its last write, so the first projection writes an
+      // open row and then a closed row at one offset. The second projection reads both at once.
+      yield* Streams.append(events, [], { close: true });
+      yield* Projection.run(first);
+      yield* Projection.run(second);
+
+      const folded = DurableState.materialize(
+        DurableState.materialized(view),
+        (yield* Streams.collect(view)).items,
+      );
+
+      expect(folded.rows.position.get(events.id)).toEqual({
+        stream: events.id,
+        offset: write.offset,
+        closed: true,
+      });
+    }),
+  );
+});
