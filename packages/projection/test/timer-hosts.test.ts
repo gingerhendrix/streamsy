@@ -1,6 +1,5 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each case builds a fresh storage graph; the suite clock stays shared with its runner. */
 import { layer } from "@effect/vitest";
-import { asOwned } from "@streamsy/core/testing";
 import { expect } from "vitest";
 import { Clock, Cron, Effect, Exit, Layer, Match, Option, Schema, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
@@ -79,7 +78,7 @@ for (const [storage, local] of [
 ] as const) {
   const host = Projection.Registry.layer.pipe(
     Layer.provideMerge(
-      asOwned(Protocol.bind(local, Streamsy.group(Input, Fired)).pipe(Layer.provideMerge(local))),
+      Protocol.bindOwned(local, Streamsy.group(Input, Fired)).pipe(Layer.provideMerge(local)),
     ),
   );
 
@@ -343,7 +342,7 @@ const sql = layerSqlite();
 
 const sqlHost = Projection.Registry.layer.pipe(
   Layer.provideMerge(
-    asOwned(Protocol.bind(sql, Streamsy.group(Input, Fired)).pipe(Layer.provideMerge(sql))),
+    Protocol.bindOwned(sql, Streamsy.group(Input, Fired)).pipe(Layer.provideMerge(sql)),
   ),
 );
 
@@ -474,7 +473,7 @@ const memory = memoryHost();
 
 const waitHost = Projection.Registry.layer.pipe(
   Layer.provideMerge(
-    asOwned(Protocol.bind(memory, Streamsy.group(Input)).pipe(Layer.provideMerge(memory))),
+    Protocol.bindOwned(memory, Streamsy.group(Input)).pipe(Layer.provideMerge(memory)),
   ),
 );
 

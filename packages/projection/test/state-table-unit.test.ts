@@ -1,5 +1,4 @@
 import { layer } from "@effect/vitest";
-import { asOwned } from "@streamsy/core/testing";
 import { expect } from "vitest";
 import { Array, Cause, Effect, Exit, Layer, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
@@ -33,8 +32,8 @@ const GeneratedTable = StateTable.define(Generated);
 const host = () => {
   const local = layerSqlite();
 
-  const streams = asOwned(
-    Protocol.bind(local, Streamsy.group(Ops, Notes, Generated)).pipe(Layer.provideMerge(local)),
+  const streams = Protocol.bindOwned(local, Streamsy.group(Ops, Notes, Generated)).pipe(
+    Layer.provideMerge(local),
   );
 
   return Layer.effectDiscard(

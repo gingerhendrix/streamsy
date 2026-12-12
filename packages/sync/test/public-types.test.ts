@@ -21,7 +21,7 @@ import {
   type Stream,
 } from "effect";
 import type { HttpClientError } from "effect/http";
-import { expectTypeOf, test } from "vitest";
+import { expect, expectTypeOf, test } from "vitest";
 import {
   MutationOutcomeUnknown,
   MutationUnconfirmed,
@@ -135,6 +135,32 @@ test("the second type parameter of a mutation is the refusal type", () => {
 
   // A mutation that refuses is not a mutation that never refuses.
   expectTypeOf(refuse).not.toExtend<Sync.Mutation<NoArgs>>();
+});
+
+test("a mutation without error never refuses, and its error is Schema.Never", () => {
+  const plain = Sync.mutation({
+    name: "plain",
+    optimistic: () => {},
+    send: () => Effect.void,
+  });
+
+  expectTypeOf(plain).toExtend<Sync.Mutation<NoArgs>>();
+  expectTypeOf<(typeof plain)["error"]["Type"]>().toBeNever();
+  expect(plain.error).toBe(Schema.Never);
+
+  expectTypeOf(() => engine.mutate(plain, {})).returns.toEqualTypeOf<
+    Effect.Effect<void, Sync.MutateError>
+  >();
+});
+
+test("the reason of a stream fault and the engine service have public names", () => {
+  expectTypeOf<Sync.StreamFaultReason>().toEqualTypeOf<SyncStreamFault["reason"]>();
+  expectTypeOf<Sync.StreamFaultReason>().toEqualTypeOf<
+    Streams.FollowFailure | Streams.HeadFailure
+  >();
+  expect(Schema.is(Sync.StreamFaultReason)(new SyncClosed())).toBe(false);
+
+  expectTypeOf<Sync.EngineService>().toEqualTypeOf<Sync.Engine["Service"]>();
 });
 
 test("Txid, Confirmation and Answer are types", () => {

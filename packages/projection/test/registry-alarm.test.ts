@@ -1,5 +1,4 @@
 import { canonicalParams } from "../src/unit.ts";
-import { asOwned } from "@streamsy/core/testing";
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import {
@@ -42,8 +41,8 @@ class FamilyFrontier extends Frontier.stream<FamilyFrontier>()(
 
 const local = memoryHost({ readLimit: 1 });
 
-const host = asOwned(
-  Protocol.bind(local, Streamsy.group(Source, FamilyFrontier)).pipe(Layer.provideMerge(local)),
+const host = Protocol.bindOwned(local, Streamsy.group(Source, FamilyFrontier)).pipe(
+  Layer.provideMerge(local),
 );
 
 for (const durable of [false, true]) {

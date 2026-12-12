@@ -22,9 +22,16 @@ import { type Query, type QueryCircuit, QueryInternals, type Result } from "./qu
 import type { Replica } from "./replica.ts";
 import type { SeedRow } from "./table.ts";
 
+/** A held entry of `engine.entry`: one query with one set of arguments. */
 export interface EntryHandle<A> {
+  /** The entry's key. `Commit.changed` lists it when the entry has a new result or failure. */
   readonly key: string;
+  /**
+   * Emits the current result first, if there is one, then each new result. Fails when the entry
+   * fails, and ends without an error once the entry closes.
+   */
   readonly results: Stream.Stream<Result<A>, ResultError>;
+  /** The latest result, or `None` before the first result. */
   readonly current: Effect.Effect<Option.Option<Result<A>>>;
 }
 

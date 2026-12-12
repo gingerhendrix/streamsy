@@ -1,6 +1,8 @@
 export type { EntryError, MutateError, ResultError } from "./errors.ts";
 
-export { Engine, layer, type Commit, type Options } from "./engine.ts";
+export { StreamFaultReason } from "./errors.ts";
+
+export { Engine, layer, type Commit, type EngineService, type Options } from "./engine.ts";
 
 export { Confirmation, Txid } from "./confirm.ts";
 

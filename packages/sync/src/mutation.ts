@@ -1,7 +1,8 @@
 import type { DurableState } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import type { Input } from "@streamsy/views";
-import type { Duration, Effect, Schedule, Schema, Scope } from "effect";
+import { Schema } from "effect";
+import type { Duration, Effect, Schedule, Scope } from "effect";
 import type { Args, ArgCodecs } from "./query.ts";
 import type { Confirmation } from "./confirm.ts";
 
@@ -87,8 +88,8 @@ export function mutation<
 >(definition: {
   readonly name: string;
   readonly args?: C;
-  /** The schema of a refusal. `Schema.Never` when the server never refuses. */
-  readonly error: E;
+  /** The schema of a refusal. Default `Schema.Never`: the server never refuses. */
+  readonly error?: E;
   readonly optimistic: (tx: Tx, args: Args<NoInfer<C>>) => void;
   readonly send: (
     args: Args<NoInfer<C>>,
@@ -103,9 +104,14 @@ export function mutation<
   // SAFETY: `send` requires `R | Scope`, which equals `Exclude<R, Scope> | Scope` for every `R`.
   // TypeScript cannot reduce the conditional type while `R` is generic. Dropping `Scope` from `R`
   // keeps a send that requires only `Scope` from leaking it into `mutate`. The precise `args` and
-  // `error` are the definition's own fields.
+  // `error` are the definition's own fields. Without `error`, `E` is its default
+  // `typeof Schema.Never`, which is the schema filled in here.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Exclude on a generic R.
-  return definition as Mutation<Args<C>, E["Type"], Exclude<R, Scope.Scope>> & {
+  return { ...definition, error: definition.error ?? Schema.Never } as Mutation<
+    Args<C>,
+    E["Type"],
+    Exclude<R, Scope.Scope>
+  > & {
     readonly args?: C;
     readonly error: E;
   };

@@ -1,5 +1,4 @@
 import type { DurableObjectState, DurableObjectId } from "@cloudflare/workers-types";
-import { asOwned } from "@streamsy/core/testing";
 import { Effect, Layer } from "effect";
 import { Streamsy } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
@@ -72,15 +71,13 @@ export class ShopObject {
         await Effect.runPromise(
           routedProof(true).pipe(
             Effect.scoped,
-            Effect.provide(
-              asOwned(Protocol.bind(local, routedGroup).pipe(Layer.provideMerge(local))),
-            ),
+            Effect.provide(Protocol.bindOwned(local, routedGroup).pipe(Layer.provideMerge(local))),
           ),
         ),
       );
 
-    const host = asOwned(
-      Protocol.bind(local, Streamsy.group(Shop, Results)).pipe(Layer.provideMerge(local)),
+    const host = Protocol.bindOwned(local, Streamsy.group(Shop, Results)).pipe(
+      Layer.provideMerge(local),
     );
 
     const result = await Effect.runPromise(

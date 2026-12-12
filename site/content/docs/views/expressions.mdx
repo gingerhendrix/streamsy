@@ -20,7 +20,7 @@ The methods available on a `TypedExpression<T>` follow the TypeScript type `T`:
 Top-level helpers on `View`:
 
 - **`View.literal(value)`:** Lifts a constant JSON value into an expression when you need to call expression methods on a literal.
-- **`View.field(expr, "name")`:** Reads a field whose name is one of the 16 method names in the table above (such as `in`, `eq`, `or` or `not`). Every other name, including `kind`, `path` and `scope`, is a field, so `row.path` reads the `path` array that `closure` emits.
+- **`View.field(expr, "name")`:** Reads a field whose name is one of the 16 method names in the table above (such as `in`, `eq`, `or` or `not`). Every other name, including `kind`, `path` and `scope`, is a field, so `row.path` reads the `path` array that `closure` emits. Reading such a field through the method by mistake, as in `row.in.gte(1)`, is a compile error whose type names `UseViewFieldToRead<"in">`.
 - **`View.key(a, b, ...)`:** Builds a composite key from `string`, `number` or `boolean` expressions. Compare two composite keys with `eq` to join on several fields, such as `View.key(a, b, c).eq(View.key(x, y, z))` ([Join on several fields](/docs/views/relations#join-on-several-fields-with-viewkey)).
 - **`View.key.asc()`:** Sorts by the encoded relation key, as the final tie-breaker in `top`.
 
