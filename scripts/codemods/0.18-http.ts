@@ -754,7 +754,7 @@ function main() {
       )
         runtimeOwners.add(owner);
 
-      if (/["']@streamsy\/serve(\/contract)?["']/.test(text)) serveUsers.add(owner);
+      if (/["']@streamsy\/serve(\/[^"']+)?["']/.test(text)) serveUsers.add(owner);
     }
 
     if (text !== original) {
