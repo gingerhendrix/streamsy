@@ -76,10 +76,12 @@ const database = (id: string) =>
 const history = (seed: number): ReadonlyArray<ReadonlyArray<Entry>> => {
   let random = seed;
 
+  // Take the high bits: the low bits of this generator repeat with a short period, so
+  // `random % n` made some operations, such as removing a comment, never happen.
   const next = (n: number) => {
     random = (Math.imul(random, 1664525) + 1013904223) >>> 0;
 
-    return random % n;
+    return Math.floor((random / 0x1_0000_0000) * n);
   };
 
   const groups: Entry[][] = [[upsert("old", 1)], [DurableState.snapshotStart()]];
