@@ -89,6 +89,35 @@ jobs:
       - name: Browser bundle check
         run: bun run check:browser
 
+  # Checks the docs site: code excerpts and example excerpts, Twoslash
+  # snippets, moved pages, the site typecheck, the production build, social
+  # images and internal links. site:validate builds the packages it needs and
+  # sets CLOUDFLARE_CF_FETCH_ENABLED=false, so it needs no Cloudflare access.
+  # The excerpt check typechecks e2e/, so the job installs e2e as well as site.
+  site:
+    name: Docs site
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.3
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install site and e2e dependencies
+        run: |
+          bun install --frozen-lockfile --cwd site
+          bun install --frozen-lockfile --cwd e2e
+
+      - name: Validate the docs site
+        run: bun run site:validate
+
   # The workerd profile runs the upstream conformance suite against Miniflare.
   # It has a known transient socket-close failure on one producer-header case
   # (review items L8 and T3). It runs as its own job so a flake is visible on
