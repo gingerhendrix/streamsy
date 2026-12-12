@@ -354,9 +354,11 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
       ),
     );
 
+  // A pending transaction keeps every replica it reads, also after its segment there dropped.
+  // Its replays read that replica's rows until the transaction settles.
   const usingReplica = (replica: Replica) =>
     Array.some([...entries.values()], (entry) => entry.sources.has(replica)) ||
-    Array.some(pending, (tx) => tx.reads.has(replica.id) && !tx.dropped.has(replica.id));
+    Array.some(pending, (tx) => tx.reads.has(replica.id));
 
   const locate = (state: Input, params: ArgValues) => {
     const address = bindDeclaration(state, params);

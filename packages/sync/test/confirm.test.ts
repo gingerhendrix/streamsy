@@ -835,3 +835,61 @@ test("a closed replica that reached its confirmation waits for the transaction's
       expect(yield* first(entryB)).toMatchObject({ rows: [{ id: "y" }], pending: false });
     }).pipe(Effect.scoped),
   ));
+
+test("a replay reads a stream whose segment dropped while the mutation is pending on another stream", () =>
+  withMemory(
+    Effect.gen(function* () {
+      const a = { workspace: "a" };
+      const b = { workspace: "b" };
+      const idA = Items.address(a).id;
+      yield* (yield* Items).at(a).create();
+      yield* (yield* Items).at(b).create();
+      yield* putAt("a", "i1", 7);
+      const engine = yield* Sync.Engine;
+      // Only stream b has a query. The mutation alone holds stream a.
+      const entryB = yield* engine.entry(all, b);
+      yield* first(entryB);
+      const gate = yield* Deferred.make<void>();
+
+      const caller = yield* engine
+        .mutate(
+          Sync.mutation({
+            name: "copy",
+            error: Schema.Never,
+            optimistic: (tx) => {
+              const source = tx.at(Items, a).item.get("i1");
+              tx.at(Items, a).item.upsert({ id: "x", total: 1 });
+
+              if (source !== undefined)
+                tx.at(Items, b).item.upsert({ id: "copy", total: source.total });
+            },
+            send: (_args, { txid }) => Effect.as(Deferred.await(gate), Sync.Txid.make({ txid })),
+          }),
+          {},
+        )
+        .pipe(Effect.forkChild);
+
+      yield* first(entryB, (result) => rowIds(result).includes("copy"));
+      yield* Deferred.succeed(gate, undefined);
+      const sent = yield* waitStatus(engine, (s) => s.pending[0]?.state === "sent");
+      const txid = sent.pending[0]!.txid;
+
+      // The confirmation reaches stream a first, so the segment there drops.
+      yield* putAt("a", "x", 1, { txid });
+      yield* waitStatus(engine, (s) => offsetOf(s, idA) !== offsetOf(sent, idA));
+      expect(yield* first(entryB)).toMatchObject({ rows: [{ id: "copy" }], pending: true });
+
+      // Another client's change on b replays the mutation, which reads a again.
+      yield* putAt("b", "other", 1);
+      const replayed = yield* first(entryB, (result) => rowIds(result).includes("other"));
+      expect(rowIds(replayed)).toEqual(["copy", "other"]);
+      expect(replayed.pending).toBe(true);
+      expect(caller.pollUnsafe()).toBeUndefined();
+
+      yield* putAt("b", "copy", 7, { txid });
+      yield* Fiber.join(caller);
+      const settled = yield* first(entryB);
+      expect(rowIds(settled)).toEqual(["copy", "other"]);
+      expect(settled.pending).toBe(false);
+    }).pipe(Effect.scoped),
+  ));
