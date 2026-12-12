@@ -13,10 +13,10 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@effect/platform-browser": "4.2.0",
+    "@effect/platform-browser": "4.2.1",
     "@streamsy/durable-response-contract": "workspace:*",
     "durable-response": "workspace:*",
-    "effect": "4.2.0",
+    "effect": "4.2.1",
     "foldkit": "0.170.0"
   },
   "devDependencies": {

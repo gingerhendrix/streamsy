@@ -8,12 +8,12 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@effect/sql-pg": "4.2.0",
+    "@effect/sql-pg": "4.2.1",
     "@streamsy/cloudflare": "workspace:*",
     "@streamsy/core": "workspace:*",
     "@streamsy/postgres-cdc": "workspace:*",
     "@streamsy/storage": "workspace:*",
-    "effect": "4.2.0"
+    "effect": "4.2.1"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "4.20251228.0",

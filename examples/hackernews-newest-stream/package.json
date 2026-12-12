@@ -15,14 +15,14 @@
   },
   "dependencies": {
     "@durable-streams/state": "^0.3.2",
-    "@effect/platform-bun": "4.2.0",
+    "@effect/platform-bun": "4.2.1",
     "@streamsy/core": "workspace:*",
     "@streamsy/http": "workspace:*",
     "@streamsy/projection": "workspace:*",
     "@streamsy/storage": "workspace:*",
     "@tanstack/db": "0.15.1",
     "@tanstack/react-db": "^0.5.11",
-    "effect": "4.2.0",
+    "effect": "4.2.1",
     "react": "latest",
     "react-dom": "latest",
     "typescript": "catalog:"

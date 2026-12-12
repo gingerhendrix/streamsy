@@ -12,12 +12,12 @@
     "build": "bun build src/index.ts --target bun --packages external --outdir dist"
   },
   "dependencies": {
-    "@effect/platform-bun": "4.2.0",
+    "@effect/platform-bun": "4.2.1",
     "@streamsy/core": "workspace:*",
     "@streamsy/durable-response-contract": "workspace:*",
     "@streamsy/http": "workspace:*",
     "@streamsy/storage": "workspace:*",
-    "effect": "4.2.0"
+    "effect": "4.2.1"
   },
   "devDependencies": {
     "@durable-streams/client": "^0.2.7",

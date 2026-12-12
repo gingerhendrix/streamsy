@@ -101,7 +101,7 @@ await Effect.runPromise(
         orders: count,
         customers: customerCount,
         database,
-        effect: "4.2.0",
+        effect: "4.2.1",
         units: "ms",
         mode: "WAL",
       }),

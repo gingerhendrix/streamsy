@@ -54,7 +54,7 @@ export class Workspace extends Live.Query<Workspace>()("issues/Workspace", {
   },
 }) {}
 
-export type WorkspaceResult = Query.Query.Success<typeof Workspace>;
+export type WorkspaceResult = Query.Success<typeof Workspace>;
 
 export const Counts = Schema.Struct({
   issueCountByProject: Schema.Record(Schema.String, Schema.Int),
