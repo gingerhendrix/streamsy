@@ -6,6 +6,7 @@
  * caller that is interrupted loses no frame and keeps the socket.
  */
 import {
+  Cause,
   Clock,
   Duration,
   Effect,
@@ -129,7 +130,13 @@ const configurationFault = (cause: unknown) =>
 const endedAfterClose = () =>
   Wire.failure(operation, "request", "Live socket ended after the stream closed");
 
-/** Frames to batches, until the socket fails. The queue then fails with how it ended. */
+const pumpStopped = (cause: Cause.Cause<unknown>) =>
+  Wire.failure(operation, "request", "Live socket reader stopped", Cause.squash(cause));
+
+/**
+ * Frames to batches, until the socket fails. The queue then fails with how it ended.
+ * A defect or an interrupt fails it with a retryable fault, so a read never waits on a dead pump.
+ */
 const pump = (
   id: StreamId,
   pull: Effect.Effect<ReadonlyArray<string | Uint8Array>, Socket.SocketError>,
@@ -154,7 +161,12 @@ const pump = (
         if (batch.value.closed) return yield* endedAfterClose();
       }
     }
-  }).pipe(Effect.catch((end: End) => Queue.fail(batches, end)));
+  }).pipe(
+    Effect.catch((end: End) => Queue.fail(batches, end)),
+    Effect.onExit((exit) =>
+      Exit.isSuccess(exit) ? Effect.void : Queue.fail(batches, pumpStopped(exit.cause)),
+    ),
+  );
 
 /** The next batch, or a local timed-out result after 30 s without one. */
 const take = (connection: Connection) =>
