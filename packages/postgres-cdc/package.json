@@ -50,9 +50,9 @@
     "pg-logical-replication": "^2.6.0"
   },
   "devDependencies": {
-    "@effect/platform-bun": "4.2.0",
-    "@effect/sql-pg": "4.2.0",
-    "@effect/sql-sqlite-bun": "4.2.0",
+    "@effect/platform-bun": "4.2.1",
+    "@effect/sql-pg": "4.2.1",
+    "@effect/sql-sqlite-bun": "4.2.1",
     "@effect/vitest": "catalog:",
     "@streamsy/cloudflare": "workspace:*",
     "@streamsy/http": "workspace:*",
@@ -60,7 +60,7 @@
     "@streamsy/storage": "workspace:*",
     "@streamsy/views": "workspace:*",
     "@types/bun": "^1.4.3",
-    "effect": "4.2.0",
+    "effect": "4.2.1",
     "fast-check": "^4.10.2",
     "miniflare": "4.20260730.0",
     "typescript": "catalog:",

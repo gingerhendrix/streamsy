@@ -233,6 +233,13 @@
       }
     },
     {
+      // The adapter targets effect/ui, which Effect marks experimental.
+      "files": ["packages/sync/src/effect-ui/**"],
+      "rules": {
+        "effecttsgo/experimental-api-usage": "off"
+      }
+    },
+    {
       // The lifecycle tests assemble their complete in-memory host at each entry point.
       "files": ["packages/sync/test/lifecycle.test.ts"],
       "rules": {

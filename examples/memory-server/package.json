@@ -10,10 +10,10 @@
     "test:unit": "bun --bun vitest run --dir test"
   },
   "dependencies": {
-    "@effect/platform-bun": "4.2.0",
+    "@effect/platform-bun": "4.2.1",
     "@streamsy/core": "workspace:*",
     "@streamsy/http": "workspace:*",
-    "effect": "4.2.0"
+    "effect": "4.2.1"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",

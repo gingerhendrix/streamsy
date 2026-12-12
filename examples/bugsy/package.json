@@ -15,15 +15,15 @@
     "smoke:serve": "bun run scripts/serve-smoke.ts"
   },
   "dependencies": {
-    "@effect/platform-bun": "4.2.0",
-    "@effect/sql-mysql2": "4.2.0",
-    "@effect/sql-pg": "4.2.0",
-    "@effect/sql-sqlite-bun": "4.2.0",
+    "@effect/platform-bun": "4.2.1",
+    "@effect/sql-mysql2": "4.2.1",
+    "@effect/sql-pg": "4.2.1",
+    "@effect/sql-sqlite-bun": "4.2.1",
     "@streamsy/core": "workspace:*",
     "@streamsy/http": "workspace:*",
     "@streamsy/projection": "workspace:*",
     "@streamsy/storage": "workspace:*",
-    "effect": "4.2.0",
+    "effect": "4.2.1",
     "typescript": "catalog:"
   },
   "devDependencies": {

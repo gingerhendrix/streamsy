@@ -17,8 +17,16 @@ import {
   router,
   type LiveConfiguration,
 } from "@streamsy/cloudflare";
+import { ProjectionWakeup } from "@streamsy/projection";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
-import { SyncItems, SyncWrite, syncStreams } from "./sync-streams.ts";
+import {
+  SyncItems,
+  SyncWrite,
+  SyncWrites,
+  projectedStreams,
+  syncProjection,
+  syncStreams,
+} from "./sync-streams.ts";
 
 /**
  * The workerd entry for `test/workerd.websocket.test.ts`,
@@ -32,6 +40,8 @@ interface Env {
   readonly PLAIN: DurableObjectNamespace;
   /** Bound only by `test/workerd.sync.test.ts`. */
   readonly SYNC: DurableObjectNamespace;
+  /** Bound only by `test/workerd.sync.test.ts`. */
+  readonly PROJECTED: DurableObjectNamespace;
 }
 
 const streams = Streamsy.group(Streamsy.Wildcard);
@@ -175,6 +185,55 @@ export class SyncObject extends StreamsyObject.make<Env, Streamsy.Services<typeo
   live: { websocket: { prefix: "/sync" } },
 }) {}
 
+/**
+ * A projected sync server's write endpoint: it appends the write with the
+ * mutation's txid to the workspace's source stream, and answers the
+ * `Frontier.token` of that append. The token names the source stream, which
+ * the client does not read. The projection runs later, from the object's alarm,
+ * and its frontier row on the projected stream confirms the write.
+ */
+const projectedWrite = HttpRouter.add(
+  "POST",
+  "/projected/write/:workspace",
+  Effect.gen(function* () {
+    const workspace = (yield* HttpRouter.params).workspace ?? "";
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const input = yield* request.json.pipe(Effect.flatMap(Schema.decodeUnknownEffect(SyncWrite)));
+    const address = SyncWrites.address({ workspace });
+    const appended = yield* (yield* SyncWrites).at({ workspace }).append([input]);
+
+    return HttpServerResponse.jsonUnsafe(Frontier.token(address, appended));
+  }).pipe(
+    Effect.catch((error) =>
+      Effect.succeed(HttpServerResponse.jsonUnsafe({ error: String(error) }, { status: 400 })),
+    ),
+  ),
+);
+
+const projectedLayer = (state: DurableObjectState) =>
+  DurableObjectStorage.layer(projectedStreams, {
+    client: { storage: state.storage },
+    longPollTimeoutMs: 1_500,
+  });
+
+/**
+ * One object per workspace hosts its source and projected streams, the write
+ * endpoint and live sockets, under `/projected`. A `ProjectionWakeup` runs the
+ * projection after each commit to the source stream.
+ */
+export class ProjectedSyncObject extends StreamsyObject.make<
+  Env,
+  Layer.Success<ReturnType<typeof projectedLayer>>
+>({
+  app: Layer.merge(
+    Http.routes(projectedStreams, { prefix: "/projected", access: "full" }),
+    projectedWrite,
+  ),
+  layer: projectedLayer,
+  live: { websocket: { prefix: "/projected" } },
+  wakeups: [ProjectionWakeup.attach(syncProjection)],
+}) {}
+
 /** Streams that share a first path segment share an object, so a wakeup can reach both. */
 const byGroup = Placement.byKey((path) => path.split("/")[0] ?? path);
 
@@ -191,6 +250,13 @@ const sync = router<Env>({
   prefix: "/sync",
   placement: Placement.byKey((path) => path.split("/").at(-1) ?? path),
   namespace: (env) => env.SYNC,
+});
+
+/** `writes/<workspace>`, `projected/<workspace>` and `write/<workspace>` reach the same object. */
+const projected = router<Env>({
+  prefix: "/projected",
+  placement: Placement.byKey((path) => path.split("/").at(-1) ?? path),
+  namespace: (env) => env.PROJECTED,
 });
 
 const plain = router<Env>({
@@ -214,11 +280,13 @@ export default {
 
     const target = url.pathname.startsWith("/sync/")
       ? sync
-      : url.pathname.startsWith("/small/")
-        ? small
-        : url.pathname.startsWith("/plain/")
-          ? plain
-          : live;
+      : url.pathname.startsWith("/projected/")
+        ? projected
+        : url.pathname.startsWith("/small/")
+          ? small
+          : url.pathname.startsWith("/plain/")
+            ? plain
+            : live;
 
     return target.fetch?.(request, env, context) ?? new Response(null, { status: 500 });
   },

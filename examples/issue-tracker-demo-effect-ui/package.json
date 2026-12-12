@@ -14,17 +14,17 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@effect/platform-browser": "4.2.0",
+    "@effect/platform-browser": "4.2.1",
     "@streamsy/core": "workspace:*",
     "@streamsy/http": "workspace:*",
     "@streamsy/issue-tracker-demo-contract": "workspace:*",
     "@streamsy/sync": "workspace:*",
     "@streamsy/views": "workspace:*",
-    "effect": "4.2.0",
+    "effect": "4.2.1",
     "issue-tracker-demo": "workspace:*"
   },
   "devDependencies": {
-    "@effect/platform-bun": "4.2.0",
+    "@effect/platform-bun": "4.2.1",
     "@effect/vitest": "catalog:",
     "@streamsy/test-support": "workspace:*",
     "happy-dom": "21.0.4",

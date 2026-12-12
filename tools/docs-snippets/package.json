@@ -8,8 +8,8 @@
   },
   "dependencies": {
     "@cloudflare/workers-types": "4.20251228.0",
-    "@effect/platform-bun": "4.2.0",
-    "@effect/sql-sqlite-bun": "4.2.0",
+    "@effect/platform-bun": "4.2.1",
+    "@effect/sql-sqlite-bun": "4.2.1",
     "@streamsy/alchemy": "workspace:*",
     "@streamsy/cloudflare": "workspace:*",
     "@streamsy/core": "workspace:*",
@@ -21,7 +21,7 @@
     "@streamsy/views": "workspace:*",
     "@types/bun": "^1.4.3",
     "alchemy": "2.0.0-beta.87",
-    "effect": "4.2.0"
+    "effect": "4.2.1"
   },
   "devDependencies": {
     "@alchemy.run/cloudflare": "2.0.0-beta.87",
