@@ -59,6 +59,7 @@
     "measure:bundle": "bun run --cwd packages/conformance-tests measure:bundle",
     "pack:dry-run": "for dir in packages/core packages/http packages/storage packages/cloudflare packages/alchemy packages/projection packages/views packages/sync packages/postgres-cdc; do (cd \"$dir\" && bun pm pack --dry-run) || exit; done",
     "check:sync-install": "bun scripts/check-sync-install.ts",
+    "check:declarations": "bun scripts/check-declarations.ts",
     "site:validate": "env CLOUDFLARE_CF_FETCH_ENABLED=false bun run --cwd site check:excerpts && env CLOUDFLARE_CF_FETCH_ENABLED=false bun run --cwd site check:examples && env CLOUDFLARE_CF_FETCH_ENABLED=false bun run --cwd site check:twoslash && env CLOUDFLARE_CF_FETCH_ENABLED=false bun run --cwd site check:moved && env CLOUDFLARE_CF_FETCH_ENABLED=false bun run --cwd site check && env CLOUDFLARE_CF_FETCH_ENABLED=false bun run --cwd site build && env CLOUDFLARE_CF_FETCH_ENABLED=false bun run --cwd site check:og && env CLOUDFLARE_CF_FETCH_ENABLED=false bun run --cwd site check:links",
     "check:browser": "bun run --cwd packages/conformance-tests check:browser",
     "test:client": "bun run --bun --cwd packages/http vitest run test/remote",
