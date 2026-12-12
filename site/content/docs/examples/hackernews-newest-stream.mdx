@@ -207,7 +207,7 @@ See [Expose streams over HTTP](/docs/servers/http) and [Conditional writes](/doc
 - **No snapshots or checkpoints yet.** Because `newestRows` has no background follower, each `Projection.decide` folds from the start of the stream, and fresh browser loads replay every retained event from `-1`. Adding a background checkpoint (via `Projection.attach`) bounds poller folds, and State snapshots avoid unbounded browser replay.
 - **Compaction vs. retention.** Trimming old events without writing a snapshot would drop active stories; pair any retention limit with periodic snapshots.
 - **Multiple pollers and freshness.** `expectedOffset` prevents conflicting writes from corrupting the stream, but it does not order fetches from two independent poller processes by recency. Keep a single leader poller in production.
-- **Server reset handling.** After a stream `reset`, reload the page to reopen the collection from `-1`; automatic reopening is not wired up here. Note also that `@durable-streams/state` 0.3.1 merges upserts onto existing keys, so omitted fields retain prior browser values.
+- **Server reset handling.** After a stream `reset`, reload the page to reopen the collection from `-1`; automatic reopening is not wired up here. Note also that `@durable-streams/state` 0.3.2 merges upserts onto existing keys, so omitted fields retain prior browser values.
 
 ### Related examples
 
