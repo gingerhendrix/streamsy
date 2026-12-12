@@ -42,7 +42,6 @@ import {
   MutationOutcomeUnknown,
   MutationUnconfirmed,
   Sync,
-  SyncClosed,
   SyncStreamFault,
 } from "../src/testing.ts";
 import { inScope } from "./support/scope.ts";
@@ -815,7 +814,7 @@ for (const responseFirst of [false, true]) {
     ));
 }
 
-test("a send defect is a defect on mutate and an interrupted send is SyncClosed", () =>
+test("a send defect is a defect on mutate and a send that interrupts itself is MutationOutcomeUnknown", () =>
   withMemory(
     Effect.gen(function* () {
       yield* (yield* Items).at(params).create();
@@ -824,23 +823,29 @@ test("a send defect is a defect on mutate and an interrupted send is SyncClosed"
       yield* first(entry);
       const defect = new Error("send defect");
 
-      for (const [send, expected] of [
-        [Effect.die(defect), Cause.die(defect)],
-        [Effect.interrupt, Cause.fail(new SyncClosed())],
-      ] as const) {
-        const mutate = Sync.mutation({
+      const failing = (send: Effect.Effect<never>) =>
+        Sync.mutation({
           name: "failed-send",
           error: Schema.Never,
           optimistic: (tx) => tx.at(Items, params).item.upsert({ id: "i1", total: 4 }),
           send: () => send,
         });
 
-        const exit = yield* Effect.exit(engine.mutate(mutate, {}));
-        expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(Cause.hasDies(expected));
-        expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toEqual(Cause.squash(expected));
-        expect(yield* first(entry)).toMatchObject({ rows: [], pending: false });
-        expect(yield* engine.status).toMatchObject({ pending: [], lastFailure: undefined });
-      }
+      const died = yield* Effect.exit(engine.mutate(failing(Effect.die(defect)), {}));
+      expect(Exit.isFailure(died) && Cause.hasDies(died.cause)).toBe(true);
+      expect(Exit.isFailure(died) && Cause.squash(died.cause)).toBe(defect);
+      expect(yield* first(entry)).toMatchObject({ rows: [], pending: false });
+      expect(yield* engine.status).toMatchObject({ pending: [], lastFailure: undefined });
+
+      // The engine is open, so the interrupt came from `send` itself. The write may have
+      // reached the server.
+      const interrupted = yield* Effect.flip(engine.mutate(failing(Effect.interrupt), {}));
+      expect(interrupted).toBeInstanceOf(MutationOutcomeUnknown);
+      expect(interrupted).toMatchObject({ mutation: "failed-send", attempts: 1 });
+      expect(yield* first(entry)).toMatchObject({ rows: [], pending: false });
+      const status = yield* engine.status;
+      expect(status.pending).toEqual([]);
+      expect(status.lastFailure?.error).toBe(interrupted);
     }),
   ));
 

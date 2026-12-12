@@ -1175,8 +1175,20 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
 
               const error = Cause.findErrorOption(cause);
 
-              // Only the engine's close interrupts the send fiber.
-              if (Option.isNone(error)) return fail(Cause.fail(new SyncClosed()));
+              // An interrupted send is SyncClosed when the engine closes it. Otherwise `send`
+              // interrupted itself, and the write may have reached the server.
+              if (Option.isNone(error)) {
+                if (closed) return fail(Cause.fail(new SyncClosed()));
+
+                const unknown = new MutationOutcomeUnknown({
+                  mutation: tx.mutation,
+                  txid: tx.txid,
+                  attempts,
+                  cause: Cause.squash(cause),
+                });
+
+                return fail(Cause.fail(unknown), unknown);
+              }
 
               if (accepts(error.value))
                 return transition(events.Failed({ tx, settle: Deferred.fail(done, error.value) }));
