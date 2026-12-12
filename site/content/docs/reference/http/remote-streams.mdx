@@ -152,7 +152,7 @@ With `live: "sse"`, each `readNext` returns one batch through its control event.
 
 With `live: "websocket"`, `readNext` reads from one [`streamsy-live.v1`](/docs/servers/cloudflare/live-sockets) socket for each stream id. The socket URL has the requested `offset` and `cursor`. As with SSE, the Layer serializes calls for the same stream id and reuses the socket when the requested offset matches its position and any supplied cursor matches its cursor. It keeps the socket when a waiting call is interrupted, so the next call at the same offset gets the batch that arrived meanwhile.
 
-- The connect sends one batch with no messages and `timedOut: true`, including at the tail. Each later `control` frame is one batch.
+- A connect at the tail returns one batch with no messages and `timedOut: true`. A connect behind the tail returns the catch-up batches first. Each later `control` frame is one batch.
 - The client sends `ping` every 15 seconds. A socket that sends no frame for 25 seconds fails the waiting call with a retryable `TransportFault` whose `reason` is `request`.
 - A call with no batch for 30 seconds returns an empty result with `timedOut: true` and `upToDate: true`, and the socket stays open.
 - A close fails the waiting call. Close `4404` gives `StreamNotFound` and `4410` gives `StreamGone`. Close `4400` gives a `TransportFault` whose `reason` is `response`, which is not retryable. Any other close gives a retryable `TransportFault` whose `reason` is `request`. That includes `1000` when no `control` frame with `streamClosed` came first. The call does not reconnect. The next call opens a new socket, after a delay that grows from 200 ms to 30 s while connections keep failing.
