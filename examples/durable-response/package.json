@@ -1,6 +1,6 @@
 {
   "name": "durable-response",
-  "version": "0.0.9",
+  "version": "0.0.10",
   "private": true,
   "type": "module",
   "scripts": {
