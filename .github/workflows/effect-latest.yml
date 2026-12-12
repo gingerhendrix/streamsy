@@ -1,0 +1,83 @@
+name: Effect latest
+
+# Typechecks @streamsy/sync against the newest published effect. Streamsy pins
+# effect and every @effect/* package at one exact version, and @streamsy/sync
+# declares the peer range effect ^4.2.0, so its users get each new Effect
+# release at once. Effect 4.2.1 changed effect/ui types in a patch release
+# (it removed Query.Query.Success), so the pin alone does not show whether
+# the published range still works.
+#
+# The job rewrites the pinned version to the newest one in the CI workspace
+# only, installs, builds the workspace packages and typechecks packages/sync.
+# The committed package.json files and bun.lock do not change. When the pin is
+# already the newest version, the job checks the pin.
+#
+# It runs weekly, so a new Effect release is caught without a Streamsy change,
+# and on pushes and pull requests. A manual run can pass another version or
+# dist-tag.
+on:
+  push:
+    branches: [main, effect]
+  pull_request:
+    branches: [main, effect]
+  schedule:
+    # Mondays at 06:00 UTC.
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      effect-version:
+        description: "effect version or dist-tag to typecheck against."
+        type: string
+        default: latest
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    name: Sync typecheck (effect@latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.3
+
+      # Every package.json pins effect and the @effect/* packages that share its
+      # release (platform-bun, vitest, sql-* and so on) at the same version as
+      # the root override. Replace that version everywhere, so effect and the
+      # @effect/* packages stay at one matching version.
+      - name: Use the newest effect
+        env:
+          REQUESTED: ${{ inputs.effect-version || 'latest' }}
+        run: |
+          version="$(npm view "effect@$REQUESTED" version | tail -n 1)"
+          pinned="$(bun -e 'console.log((await Bun.file("package.json").json()).overrides.effect)')"
+          echo "Pinned effect $pinned, checking effect $version"
+          echo "### effect $version (pinned $pinned)" >> "$GITHUB_STEP_SUMMARY"
+          pattern="${pinned//./\\.}"
+          git ls-files -z -- 'package.json' '*/package.json' \
+            | xargs -0 sed -i -E "s#\"(effect|@effect/[a-z0-9-]+)\": \"$pattern\"#\"\\1\": \"$version\"#g"
+          git diff --stat
+          echo "EFFECT_VERSION=$version" >> "$GITHUB_ENV"
+
+      # Not --frozen-lockfile: the install rewrites bun.lock for the new version.
+      - name: Install dependencies
+        run: bun install
+
+      - name: Check the installed effect
+        working-directory: packages/sync
+        run: |
+          installed="$(bun -e 'console.log(require("effect/package.json").version)')"
+          echo "packages/sync resolves effect $installed"
+          test "$installed" = "$EFFECT_VERSION"
+
+      - name: Build workspace packages
+        run: bun run build
+
+      - name: Sync typecheck
+        run: bun run --cwd packages/sync typecheck
