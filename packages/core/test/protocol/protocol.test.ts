@@ -447,6 +447,20 @@ for (const constrained of [false, true]) {
       1,
     ));
 
+  it(`${mode}: readNext from now skips the messages a stream already holds`, () =>
+    check(
+      Effect.gen(function* () {
+        yield* (yield* StreamsWriter).create(id, {
+          contentType: "application/json",
+          initialData: new TextEncoder().encode("[1,2,3]"),
+          closed: true,
+        });
+        const result = yield* (yield* StreamsReader).readNext(id, { offset: "now" });
+        expect(result).toMatchObject({ messages: [], closed: true });
+      }),
+      constrained,
+    ));
+
   for (const change of ["append", "close", "remove"] as const) {
     it(`${mode}: parked readNext wakes on ${change} and releases subscription`, () =>
       check(
@@ -1124,6 +1138,23 @@ for (const operation of ["touch", "sweep"] as const) {
           lifecycle: { expiresAtMs: 3000 },
         });
         expect(yield* control.storage.nextExpiry).toEqual(Option.some({ at: 3000, streamId: id }));
+      }),
+    ));
+}
+
+for (const option of [{ longPollTimeoutMs: 0 }, { readLimit: 0 }]) {
+  it(`the protocol layer refuses ${JSON.stringify(option)}`, () =>
+    check(
+      Effect.gen(function* () {
+        const storage = (yield* StreamsTest).storage;
+
+        const built = Layer.build(
+          Protocol.layer(option).pipe(Layer.provide(storageLayer(storage))),
+        );
+
+        const exit = yield* Effect.exit(Effect.scoped(built));
+
+        expect(Exit.hasDies(exit)).toBe(true);
       }),
     ));
 }
