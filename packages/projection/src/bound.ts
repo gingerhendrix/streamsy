@@ -41,9 +41,14 @@ export type Bound<
 > = Executable<I, E, R, Q, Result, S, OR>;
 
 /**
- * Internal: the constraint of the runners. It reads like `Bound`, with the handler parameters
- * typed `never`, so a binding with generic inputs (`Bound<I>` inside a generic helper) is
- * accepted too. A declaration has no `writePath` or `process` and is rejected.
+ * The constraint of the runners (`run`, `pass`, `follow` and `attach`). It reads like `Bound`,
+ * with the handler parameters typed `never`, so a binding with generic inputs (`Bound<I>`
+ * inside a generic helper) is accepted too.
+ *
+ * A compiler error that says an argument "is not assignable to parameter of type `Runnable`"
+ * usually means a declaration was passed to a runner. A declaration has no `writePath` or
+ * `process`: pass `declaration.singleton` or `declaration.at(params)` instead. Write
+ * `Projection.Bound` as the constraint of your own helpers.
  */
 export interface Runnable extends Identity, GenerationOutputBindings {
   readonly inputs: InputMap;

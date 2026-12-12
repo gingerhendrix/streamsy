@@ -96,6 +96,12 @@ export const bindings: ReadonlyArray<Bound> = [
 // @ts-expect-error a declaration is not a bound projection
 export const declaration: Bound = total;
 
+// The runner constraint has a public name, so the error for a declaration names a type users can find.
+export const runnables: ReadonlyArray<Projection.Runnable> = bindings;
+
+// @ts-expect-error a declaration is not runnable
+export const declarationRunnable: Projection.Runnable = total;
+
 const runLogged = <B extends Bound>(bound: B) => Projection.run(bound).pipe(Effect.tap(Effect.log));
 
 const direct = Projection.run(total.singleton);

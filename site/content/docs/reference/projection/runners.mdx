@@ -31,7 +31,7 @@ import type { Effect, Layer, Option, Schedule, Scope, Stream } from "effect";
 
 A runner takes the bound projection that [`declaration.at(params)`](/docs/reference/projection/declarations#declaration) or `declaration.singleton` returns. It reads each input after its checkpoint offset, runs the handler over the unit, and writes the checkpoint through the binding's write path. See [Running](/docs/projections/run) and [Read, decide, append](/docs/projections/state#read-decide-append).
 
-The signatures use internal constraint and extraction types such as `Runnable` and `BoundServices`. [Types with no exported name](#types-with-no-exported-name) shows each one, along with the exported `Projection.Bound` type for user helpers. Use one writer for each projection key: one `follow` stream, one attached runner, or one `run` at a time. A second writer fails with a `ProjectionFault` with reason `TokenConflict`.
+The signatures use the constraint `Projection.Runnable` and internal extraction types such as `BoundServices`. [Types with no exported name](#types-with-no-exported-name) shows each one, along with the exported `Projection.Bound` type for user helpers. A compiler error that names `Runnable` usually means a declaration was passed to a runner: pass `declaration.singleton` or `declaration.at(params)`. Use one writer for each projection key: one `follow` stream, one attached runner, or one `run` at a time. A second writer fails with a `ProjectionFault` with reason `TokenConflict`.
 
 ## Runners
 
@@ -1120,7 +1120,7 @@ same<typeof key, typeof Projection.key>(true);
 
 ## Types with no exported name
 
-The runner signatures use these types. The package does not export them.
+The runner signatures use these types. The package does not export them, except `Runnable`, which it exports as `Projection.Runnable`.
 
 ```ts
 // ---cut-start---
@@ -1164,7 +1164,7 @@ interface BoundState<A> {
 
 type DecodedParams = Readonly<Record<string, unknown>>;
 
-// The runner constraint for bound projections.
+// The runner constraint for bound projections, exported as `Projection.Runnable`.
 interface Runnable extends Identity {
   readonly [GenerationOutputs]?: ReadonlyMap<string, { readonly shared: boolean }>;
   readonly inputs: InputMap;
