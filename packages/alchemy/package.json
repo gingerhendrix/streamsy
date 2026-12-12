@@ -1,6 +1,6 @@
 {
   "name": "@streamsy/alchemy",
-  "version": "0.20.0",
+  "version": "0.20.1",
   "description": "Alchemy adapters for Streamsy hosts: a Worker router, object transports and Durable Object handlers for Cloudflare.",
   "license": "MIT",
   "repository": {
