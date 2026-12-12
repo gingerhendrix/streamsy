@@ -213,103 +213,108 @@ const sqlRows = (table: Effect.Success<ReturnType<typeof openSqlTable>>) =>
     return Array.sort(out, Order.String);
   });
 
-test("B1: random histories with reset and snapshot controls agree across SQL table, memory table and materialize", () =>
-  run(
-    Effect.gen(function* () {
-      const results: Array<{ seed: number; items: number; rows: number; cleared: number }> = [];
+// CPU-bound: ten seeded histories through three tables. A loaded machine passes the default 5 s.
+test(
+  "B1: random histories with reset and snapshot controls agree across SQL table, memory table and materialize",
+  { timeout: 30_000 },
+  () =>
+    run(
+      Effect.gen(function* () {
+        const results: Array<{ seed: number; items: number; rows: number; cleared: number }> = [];
 
-      for (let seed = 1; seed <= 10; seed++) {
-        const workspaceId = `b1-${seed}`;
-        yield* server.workspaces.at({ workspaceId }).create().pipe(Effect.orDie);
-        let random = seed;
+        for (let seed = 1; seed <= 10; seed++) {
+          const workspaceId = `b1-${seed}`;
+          yield* server.workspaces.at({ workspaceId }).create().pipe(Effect.orDie);
+          let random = seed;
 
-        const next = (n: number) => {
-          random = (Math.imul(random, 1664525) + 1013904223) >>> 0;
+          const next = (n: number) => {
+            random = (Math.imul(random, 1664525) + 1013904223) >>> 0;
 
-          return random % n;
-        };
+            return random % n;
+          };
 
-        const sql = yield* openSqlTable(workspaceId);
-        const memory = yield* openMemory(workspaceId);
-        let items = 0;
+          const sql = yield* openSqlTable(workspaceId);
+          const memory = yield* openMemory(workspaceId);
+          let items = 0;
 
-        // The same generator as packages/projection/test/state-table.test.ts.
-        const groups: Entry[][] = [
-          [issueEntry(issue("old", "p1"), "seed")],
-          [DurableState.snapshotStart()],
-        ];
+          // The same generator as packages/projection/test/state-table.test.ts.
+          const groups: Entry[][] = [
+            [issueEntry(issue("old", "p1"), "seed")],
+            [DurableState.snapshotStart()],
+          ];
 
-        for (let i = 0; i < 100; i++) {
-          const entries: Entry[] = [];
+          for (let i = 0; i < 100; i++) {
+            const entries: Entry[] = [];
 
-          for (let j = 0, size = next(7) + 1; j < size; j++) {
-            const key = String(next(17));
-            const collection = next(2) === 0 ? "issue" : "comment";
+            for (let j = 0, size = next(7) + 1; j < size; j++) {
+              const key = String(next(17));
+              const collection = next(2) === 0 ? "issue" : "comment";
 
-            switch (next(12)) {
-              case 0:
-                entries.push(DurableState.reset());
-                break;
-              case 1:
-                entries.push(DurableState.snapshotStart());
-                break;
-              case 2:
-                entries.push(DurableState.snapshotEnd());
-                break;
-              case 3:
-                entries.push(DurableState.remove(collection, key));
-                break;
-              default:
-                entries.push(
-                  collection === "issue"
-                    ? DurableState.upsert("issue", {
-                        ...issue(key, "p1"),
-                        title: String(next(10000)),
-                      })
-                    : DurableState.upsert("comment", {
-                        id: key,
-                        issueId: "i",
-                        author: "a",
-                        body: String(next(10000)),
-                        createdAt: "2026-01-01",
-                      }),
-                );
+              switch (next(12)) {
+                case 0:
+                  entries.push(DurableState.reset());
+                  break;
+                case 1:
+                  entries.push(DurableState.snapshotStart());
+                  break;
+                case 2:
+                  entries.push(DurableState.snapshotEnd());
+                  break;
+                case 3:
+                  entries.push(DurableState.remove(collection, key));
+                  break;
+                default:
+                  entries.push(
+                    collection === "issue"
+                      ? DurableState.upsert("issue", {
+                          ...issue(key, "p1"),
+                          title: String(next(10000)),
+                        })
+                      : DurableState.upsert("comment", {
+                          id: key,
+                          issueId: "i",
+                          author: "a",
+                          body: String(next(10000)),
+                          createdAt: "2026-01-01",
+                        }),
+                  );
+              }
+            }
+
+            groups.push(entries);
+          }
+
+          groups.push([DurableState.snapshotEnd()]);
+          let last: string = ZERO_OFFSET;
+
+          for (const [index, group] of groups.entries()) {
+            last = (yield* append(workspaceId, group)).offset;
+            items += group.length;
+
+            // Check mid-history at a few points, so open snapshots are compared too.
+            if (index % 25 === 0) {
+              yield* sql.until(last);
+              yield* memory.until(last);
+              const want = yield* expected(workspaceId);
+              expect(yield* sqlRows(sql)).toEqual(want.rows);
+              expect(tableRows(memory.table)).toEqual(want.rows);
             }
           }
 
-          groups.push(entries);
+          yield* sql.until(last);
+          yield* memory.until(last);
+          const want = yield* expected(workspaceId);
+          expect(want.offset).toBe(last);
+          expect(yield* sqlRows(sql)).toEqual(want.rows);
+          expect(tableRows(memory.table)).toEqual(want.rows);
+          expect(memory.table.offset).toBe(yield* sql.offset());
+          results.push({ seed, items, rows: want.rows.length, cleared: memory.seen.cleared });
         }
 
-        groups.push([DurableState.snapshotEnd()]);
-        let last: string = ZERO_OFFSET;
-
-        for (const [index, group] of groups.entries()) {
-          last = (yield* append(workspaceId, group)).offset;
-          items += group.length;
-
-          // Check mid-history at a few points, so open snapshots are compared too.
-          if (index % 25 === 0) {
-            yield* sql.until(last);
-            yield* memory.until(last);
-            const want = yield* expected(workspaceId);
-            expect(yield* sqlRows(sql)).toEqual(want.rows);
-            expect(tableRows(memory.table)).toEqual(want.rows);
-          }
-        }
-
-        yield* sql.until(last);
-        yield* memory.until(last);
-        const want = yield* expected(workspaceId);
-        expect(want.offset).toBe(last);
-        expect(yield* sqlRows(sql)).toEqual(want.rows);
-        expect(tableRows(memory.table)).toEqual(want.rows);
-        expect(memory.table.offset).toBe(yield* sql.offset());
-        results.push({ seed, items, rows: want.rows.length, cleared: memory.seen.cleared });
-      }
-
-      report["B1"] = results;
-    }),
-  ));
+        report["B1"] = results;
+      }),
+    ),
+);
 
 test("B2: a table opened late catches up to the same rows, and an empty stream reports caught up", () =>
   run(

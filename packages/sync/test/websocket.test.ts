@@ -353,14 +353,19 @@ const put = (
       );
   }).pipe(Effect.provideContext(host.context));
 
-/** Waits for a status, moving the test clock by `step` while the client retries. */
+/**
+ * Waits for a status, moving the test clock by `step` while the client retries. The sockets and
+ * the host run on real timers, so the wait is bounded by wall-clock time, not by turns.
+ */
 const waitStatus = (
   engine: Sync.Engine["Service"],
   checks: (status: Sync.Status) => boolean,
   step = 0,
 ) =>
   Effect.gen(function* () {
-    for (let turns = 0; turns < 2_000; turns += 1) {
+    const deadline = performance.now() + 5_000;
+
+    while (performance.now() < deadline) {
       const status = yield* engine.status;
 
       if (checks(status)) return status;
