@@ -13,7 +13,6 @@ import {
   Schema,
   Stream,
 } from "effect";
-import { Protocol } from "@streamsy/core/protocol";
 import {
   DurableState,
   MemoryStorage,
@@ -22,7 +21,7 @@ import {
   Streamsy,
   Frontier,
 } from "../../src/index.ts";
-import { Streams, StreamsReader, StreamsWriter } from "../../src/protocol/index.ts";
+import { Protocol, Streams, StreamsReader, StreamsWriter } from "../../src/protocol/index.ts";
 
 const FolderKey = Schema.String;
 

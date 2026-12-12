@@ -1,4 +1,4 @@
-import { Protocol } from "@streamsy/core/protocol";
+import { Protocol } from "../../src/protocol/index.ts";
 import { expect, layer } from "@effect/vitest";
 import { Array, Effect, Layer, Schema, Stream } from "effect";
 import { Streamsy, MemoryStorage } from "../../src/index.ts";

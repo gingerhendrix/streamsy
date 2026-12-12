@@ -1,8 +1,8 @@
 import { Record } from "effect";
 import { expect, test } from "vitest";
-import * as Root from "@streamsy/core";
-import * as Internal from "@streamsy/core/internal";
-import * as Protocol from "@streamsy/core/protocol";
+import * as Root from "../src/index.ts";
+import * as Internal from "../src/internal/index.ts";
+import * as Protocol from "../src/protocol/index.ts";
 import manifest from "../package.json";
 
 test("public root exposes fault schemas, guards and result matchers", () => {

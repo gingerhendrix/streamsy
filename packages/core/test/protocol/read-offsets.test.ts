@@ -1,9 +1,15 @@
 import { layer } from "@effect/vitest";
 import { expect, test } from "vitest";
 import { Array, Effect, Record } from "effect";
-import { MemoryStorage, type Offset, StorageOwner, StreamId, ZERO_OFFSET } from "@streamsy/core";
-import { attachOffsets, offsetsOf, ownerParts } from "@streamsy/core/internal";
-import { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
+import {
+  MemoryStorage,
+  type Offset,
+  StorageOwner,
+  StreamId,
+  ZERO_OFFSET,
+} from "../../src/index.ts";
+import { attachOffsets, offsetsOf, ownerParts } from "../../src/internal/index.ts";
+import { StreamsReader, StreamsWriter } from "../../src/protocol/index.ts";
 
 layer(MemoryStorage.layerProtocol({ readLimit: 2 }))((it) => {
   it.effect("Protocol.read retains storage offsets in every bounded window", () =>
