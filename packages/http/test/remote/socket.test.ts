@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { Array, Context, Effect, Exit, Fiber, Layer, Predicate } from "effect";
+import { Array, Cause, Context, Effect, Exit, Fiber, Layer, Predicate } from "effect";
 import { TestClock } from "effect/testing";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { Socket } from "effect/socket";
@@ -74,6 +74,11 @@ class FakeSocket implements Socket.WebSocketLike {
 
   binary(data: Uint8Array) {
     this.#emit("message", { data: data.slice().buffer });
+  }
+
+  /** A message whose data is neither text nor bytes, which makes the decoder throw. */
+  malformed() {
+    this.#emit("message", { data: null });
   }
 
   serverClose(code: number) {
@@ -597,5 +602,38 @@ it.effect("18. connections that end in a fault reopen with growing delays", () =
     yield* TestClock.adjust("180 millis");
     yield* until(() => sockets[2]?.listening("open") === true);
     yield* Fiber.interrupt(third);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("19. a defect in the frame pump fails the waiting read, and the next read reopens", () =>
+  Effect.gen(function* () {
+    const { sockets, readNext, connect } = yield* harness();
+    const { fiber, socket } = yield* connect({ offset: "-1" }, 0);
+    socket.autoPong = true;
+    batch(socket, O1);
+    yield* Fiber.join(fiber);
+
+    const waiting = yield* Effect.forkChild(Effect.exit(readNext({ offset: O1 })));
+    yield* Effect.yieldNow;
+    // The decoder reads `byteLength` of the null payload when the control arrives.
+    socket.malformed();
+    socket.text(control({ streamNextOffset: O2, upToDate: true }));
+    yield* TestClock.adjust("30 seconds");
+
+    const exit = yield* Fiber.join(waiting);
+
+    expect(Exit.isFailure(exit)).toBe(true);
+    expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toMatchObject({
+      _tag: "TransportFault",
+      reason: "request",
+      isRetryable: true,
+    });
+    expect(socket.closedWith).toBe(1000);
+
+    // The fault counts as a failure, so the reopen waits about 200 ms.
+    const next = yield* Effect.forkChild(readNext({ offset: O1 }));
+    yield* TestClock.adjust("250 millis");
+    yield* until(() => sockets.length === 2);
+    yield* Fiber.interrupt(next);
   }).pipe(Effect.scoped),
 );

@@ -309,8 +309,10 @@ describe("RemoteStreams live: websocket on the workerd live worker", () => {
   });
 
   // Slow: workerd's idle timer is outside the test clock, so this waits in real time.
-  test("7. an object hibernates under a parked Effect follow, which still yields the next append", async () => {
+  // The 35 s park passes the client's 25 s frame deadline, so only a `pong` keeps the socket.
+  test("7. an object hibernates under a parked Effect follow, which still yields the next append on the same socket", async () => {
     const prefix = unique("r7");
+    const traffic: Traffic = { sockets: [], live: [] };
 
     const result = await Effect.runPromise(
       Effect.gen(function* () {
@@ -325,7 +327,7 @@ describe("RemoteStreams live: websocket on the workerd live worker", () => {
 
         yield* Effect.sleep("500 millis");
         const before = yield* objectState(`${prefix}/notes`);
-        yield* Effect.sleep("15 seconds");
+        yield* Effect.sleep("35 seconds");
         yield* notes.append(["after"]);
 
         const item = yield* Queue.take(seen).pipe(Effect.timeout("10 seconds"));
@@ -333,10 +335,12 @@ describe("RemoteStreams live: websocket on the workerd live worker", () => {
         yield* Fiber.interrupt(follower);
 
         return { item, before: before.instance, after: after.instance };
-      }).pipe(Effect.provide(client(`/${prefix}`))),
+      }).pipe(Effect.provide(client(`/${prefix}`, traffic))),
     );
 
     expect(result.item).toBe("after");
     expect(result.after).not.toBe(result.before);
-  }, 60_000);
+    expect(traffic.sockets).toHaveLength(1);
+    expect(traffic.live).toEqual([]);
+  }, 80_000);
 });
