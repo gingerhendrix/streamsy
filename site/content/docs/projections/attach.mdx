@@ -38,15 +38,16 @@ const attached = Projection.attach(orderTotals, { durable: true }).pipe(Layer.pr
 
 Build the attach Layer before the first write (see [Build order](#build-order)). Only commits through this process's `StorageOwner` wake local inputs. A second process writing the same database does not notify this runner, and inputs on another owner require a [trigger stream](#trigger-streams).
 
-Every input stream class must declare all projection parameters so one stream ID resolves to a single binding. `Projection.attach` throws a `RangeError` if an input template omits a parameter, or if `limit` or `batch` is not a positive safe integer.
+Every input stream class must declare all projection parameters so one stream ID resolves to a single binding. `Projection.attach` throws a `RangeError` if an input template omits a parameter, or if `limit`, `batch`, or `concurrency` is not a positive safe integer.
 
-| Option      | Default           | Effect                                                                                               |
-| ----------- | ----------------- | ---------------------------------------------------------------------------------------------------- |
-| `limit`     | `100`             | Maximum units per binding in one run. A binding that reaches `limit` is queued again immediately     |
-| `passRetry` | `ProjectionRetry` | Paces retryable failures of the runner's own marks, cursor, or trigger operations                    |
-| `durable`   | `false`           | Persists pending binding marks, timers, backoff, and stored failures on the host's `StorageOwner`    |
-| `triggers`  | `[]`              | Fixed-address frontier stream classes whose rows request binding runs (remote on process hosts only) |
-| `batch`     | `25`              | Maximum due marks read in a single pass                                                              |
+| Option        | Default           | Effect                                                                                                                                                    |
+| ------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `limit`       | `100`             | Maximum units per binding in one run. A binding that reaches `limit` is queued again immediately                                                          |
+| `passRetry`   | `ProjectionRetry` | Paces retryable failures of the runner's own marks, cursor, or trigger operations                                                                         |
+| `durable`     | `false`           | Persists pending binding marks, timers, backoff, and stored failures on the host's `StorageOwner`                                                         |
+| `triggers`    | `[]`              | Fixed-address frontier stream classes whose rows request binding runs (remote on process hosts only)                                                      |
+| `batch`       | `25`              | Maximum due marks read in a single pass                                                                                                                   |
+| `concurrency` | `1`               | Most bindings run at once. A binding still runs in one fiber at a time. See [Binding concurrency](/docs/reference/projection/runners#binding-concurrency) |
 
 See [`AttachOptions`](/docs/reference/projection/units#attachoptions) for the full option type, including startup `bindings` discovery for [rebuilds](/docs/projections/rebuild#choose-the-binding-inventory).
 
@@ -152,6 +153,10 @@ const racyServer = Layer.mergeAll(
   Projection.attach(orderTotals, { durable: true }),
 ).pipe(Layer.provide(host));
 ```
+
+### Inputs with a sliding TTL
+
+Do not attach a projection to an input that was created with `ttlSeconds`. Each read of a `ttlSeconds` stream renews its expiry, and the renewal is a commit to that stream. The commit wakes the binding again, its run reads the input again, and the binding never goes idle. Create the inputs of an attached projection with `expiresAt` or with no expiry.
 
 ## Durability and backoff
 

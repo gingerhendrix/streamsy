@@ -180,6 +180,8 @@ the same Worker. The Alchemy profile's Cloudflare token needs Secrets Store Writ
 to reach the store.
 
 - No snapshot subscription webhooks, AI peer, room registry or offline persistence.
-- The fork fixes browser snapshot discovery only. The upstream 0.2.9 client, and so the fork, has [issue #413](https://github.com/durable-streams/durable-streams/issues/413): edits across reconnect can be lost because the producer epoch is reused.
-  The UI pauses editing while disconnected; reload to reconnect.
+- The fork fixes browser snapshot discovery only. The upstream 0.2.9 client, and so the fork, has [issue #413](https://github.com/durable-streams/durable-streams/issues/413).
+  After a failed write, for example a `413` for an update over 1.5 MiB, the provider reconnects by itself and editing resumes.
+  The new producer reuses the producer ID and epoch 0, so the server treats its first writes as duplicates and drops them while the editor shows "Live".
+  The UI pauses editing while disconnected and asks for a reload. A reload is safe, because it starts a new `Y.Doc` and so a new producer ID.
 - Fonts are loaded from Google Fonts, with local serif/sans-serif fallbacks.
