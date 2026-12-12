@@ -1,6 +1,5 @@
-import { Protocol } from "@streamsy/core/protocol";
 import { expect, it as baseIt, layer } from "@effect/vitest";
-import { StreamsReader, StreamsWriter } from "../../src/protocol/index.ts";
+import { Protocol, StreamsReader, StreamsWriter } from "../../src/protocol/index.ts";
 import { ForeignOwner, isForeignOwner } from "../../src/internal/owner.ts";
 import { Array, Cause, Context, Effect, Exit, Layer, Option, Schema, Stream } from "effect";
 import {

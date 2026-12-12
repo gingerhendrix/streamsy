@@ -99,6 +99,22 @@ describe("ForkPlanBuilder", () => {
     expect(decision.plan.record.lifecycle.expiresAtMs).toBe(21_000);
   });
 
+  it("inherits an absolute expiry from a source that has no TTL", () => {
+    const builder = new ForkPlanBuilder({ clock, newRecord });
+    const expiresAt = "2030-01-01T00:00:00Z";
+    const config = { contentType: "text/plain", createdAt: 1, expiresAt };
+
+    const decision = builder.build(
+      StreamId.make("child"),
+      StreamId.make("source"),
+      source({ config }),
+      {},
+    );
+
+    if (!Predicate.isTagged(decision, "Fork")) throw new Error("expected fork plan");
+    expect(decision.plan.record.config).toMatchObject({ expiresAt, ttlSeconds: undefined });
+  });
+
   describe("sub-offset materialization", () => {
     const builder = new ForkPlanBuilder({ clock, newRecord });
 

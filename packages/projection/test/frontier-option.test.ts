@@ -210,3 +210,80 @@ layer(host)((it) => {
     }),
   );
 });
+
+layer(host)((it) => {
+  // RB-1, probable bug since 11-01: a gone input forgets the binding, so the binding of a
+  // re-created source starts again at producer seq 0 under the same producer id and epoch. The
+  // frontier stream already holds that producer's sequence, answers Duplicate, and the new
+  // source gets no row. Fails today; the fix belongs to package 4A.
+  it.effect.fails("a re-created source writes frontier rows again (RB-1)", () =>
+    Effect.gen(function* () {
+      const input = Family.json("option/recreated-input", { schema: Schema.String });
+
+      const projection = Projection.emit({
+        id: "option-recreated",
+        inputs: { input },
+        outputs: {},
+        frontier: Progress,
+        emit: () => ({}),
+      }).singleton;
+
+      const progress = (yield* Progress).singleton;
+      yield* progress.create();
+      yield* Streams.create(input);
+      yield* Streams.append(input, ["x"]);
+      yield* Projection.run(projection);
+      yield* Streams.remove(input);
+      expect((yield* Projection.run(projection)).status).toBe("source-closed");
+
+      const before = (yield* progress.collect()).items.length;
+      yield* Streams.create(input);
+      const tail = yield* Streams.append(input, ["y"]);
+      yield* Projection.run(projection);
+
+      expect(values((yield* progress.collect()).items.slice(before), "stream")).toEqual([
+        { stream: input.id, offset: tail.offset },
+      ]);
+    }),
+  );
+});
+
+/** One message to a read, so a replay takes one unit for each message. */
+const paged = Family.withFamilies(
+  CheckpointStore.layer.pipe(Layer.provideMerge(MemoryStorage.layerProtocol({ readLimit: 1 }))),
+  Progress,
+);
+
+layer(paged)((it) => {
+  // FR-1: records today's behaviour for a decision. A new generation replays from the start
+  // under a new producer epoch, so its first row lands after the old generation's higher row.
+  it.effect("a rebuild into the same frontier stream writes a row at a lower offset (FR-1)", () =>
+    Effect.gen(function* () {
+      const input = Family.json("option/rebuild-input", { schema: Schema.String });
+
+      const projection = (generation: number) =>
+        Projection.emit({
+          id: "option-rebuild",
+          generation,
+          inputs: { input },
+          outputs: {},
+          frontier: Progress,
+          emit: () => ({}),
+        }).singleton;
+
+      const progress = (yield* Progress).singleton;
+      yield* progress.create();
+      yield* Streams.create(input);
+      const first = yield* Streams.append(input, ["a"]);
+      const second = yield* Streams.append(input, ["b"]);
+      yield* Projection.run(projection(1));
+      yield* Projection.run(projection(2), { limit: 1 });
+
+      expect(values((yield* progress.collect()).items, "stream")).toEqual([
+        { stream: input.id, offset: first.offset },
+        { stream: input.id, offset: second.offset },
+        { stream: input.id, offset: first.offset },
+      ]);
+    }),
+  );
+});
