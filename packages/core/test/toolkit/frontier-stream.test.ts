@@ -317,6 +317,47 @@ baseIt.effect("Frontier.actions turns decoded wake pages into actions and carrie
   }),
 );
 
+// FR-2: reuse of a removed stream id after a `snapshot-end` in the same batch is unsupported
+// input (decision 12, `streams/frontier.mdx` forbids the reuse). This pins today's answer: the
+// upsert gives no `Dirty`. A consumer that drops `s` and reads the upsert in a later batch
+// gets `Dirty` from `-1`.
+baseIt.effect(
+  "unsupported input: a removed stream id reused after snapshot-end in one batch gives no Dirty (FR-2)",
+  () =>
+    Effect.gen(function* () {
+      const s = StreamId.make("s");
+      const saved = new Map([[s, offsetAt(5)]]);
+
+      const deleted = yield* decodePage([
+        DurableState.snapshotStart(),
+        { type: "stream", key: "s", headers: { operation: "delete" } },
+        DurableState.snapshotEnd(),
+        rawRow("s", 1),
+      ]);
+
+      expect(Frontier.actions(deleted, { cursors: saved }).items).toEqual([
+        Frontier.Item.Removed({ stream: s }),
+        Frontier.Item.Snapshot({ streams: new Set() }),
+      ]);
+
+      const dropped = yield* decodePage([
+        DurableState.snapshotStart(),
+        DurableState.snapshotEnd(),
+        rawRow("s", 1),
+      ]);
+
+      expect(Frontier.actions(dropped, { cursors: saved }).items).toEqual([
+        Frontier.Item.Snapshot({ streams: new Set() }),
+      ]);
+
+      const later = yield* decodePage([rawRow("s", 1)]);
+
+      expect(Frontier.actions(later, { cursors: new Map() }).items).toEqual([
+        Frontier.Item.Dirty({ stream: s, from: "-1", offset: offsetAt(1), closed: false }),
+      ]);
+    }),
+);
+
 baseIt.effect("a wake declares its own params and names no sources", () =>
   Effect.sync(() => {
     expect(UserFrontier.address({ user: "ann" }).id).toBe("users/ann/wake");
