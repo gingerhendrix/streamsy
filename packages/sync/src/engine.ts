@@ -74,7 +74,8 @@ export interface CommitDiagnostics extends Commit {
 
 type ArgValues = Readonly<Record<string, unknown>>;
 
-interface EngineService {
+/** The service of `Sync.Engine`. A test can build a fake engine with `Layer.succeed(Sync.Engine, ...)`. */
+export interface EngineService {
   readonly watch: <A extends ArgValues, B>(
     query: Query<A, B>,
     args: A,
@@ -106,8 +107,18 @@ export interface Options<G extends Streamsy.Group = Streamsy.Group> {
   readonly retry?: {
     /** The default for mutations that set no `retry`. */
     readonly send?: SendRetry;
+    /**
+     * The schedule on which a follower retries a failed read of its stream. While it retries, the
+     * stream is offline. Default: unbounded jittered exponential backoff from 200 ms, capped at
+     * 30 seconds.
+     */
     readonly follow?: Schedule.Schedule<unknown>;
   };
+  /**
+   * How long an entry with no holder stays open, so a new holder can reuse its result. A replica
+   * that no open entry and no pending mutation uses stops its follower when the entry closes.
+   * Default 0.
+   */
   readonly linger?: Duration.Input;
   /**
    * How long a mutation waits for its confirmation after the answer, in wall-clock time. If a
