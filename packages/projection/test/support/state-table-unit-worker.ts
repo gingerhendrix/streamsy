@@ -1,5 +1,4 @@
 import type { DurableObjectState } from "@cloudflare/workers-types";
-import { asOwned } from "@streamsy/core/testing";
 import { Array, Effect, Layer, Stream } from "effect";
 import { Streamsy } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
@@ -36,8 +35,8 @@ export class UnitObject {
       ),
     );
 
-    const host = asOwned(
-      Protocol.bind(local, Streamsy.group(Ops, Notes)).pipe(Layer.provideMerge(local)),
+    const host = Protocol.bindOwned(local, Streamsy.group(Ops, Notes)).pipe(
+      Layer.provideMerge(local),
     );
 
     return Effect.runPromise(

@@ -1,5 +1,4 @@
 import { layer } from "@effect/vitest";
-import { asOwned } from "@streamsy/core/testing";
 import { expect } from "vitest";
 import { Array, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Scope } from "effect";
 import {
@@ -40,7 +39,7 @@ const local = memoryHost();
 
 const host = Projection.Registry.layer.pipe(
   Layer.provideMerge(
-    asOwned(Protocol.bind(local, Streamsy.group(Source, Wake)).pipe(Layer.provideMerge(local))),
+    Protocol.bindOwned(local, Streamsy.group(Source, Wake)).pipe(Layer.provideMerge(local)),
   ),
 );
 

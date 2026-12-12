@@ -1,7 +1,6 @@
 // The accepted storage contract explicitly names StorageShape.
 /* oxlint-disable anti-slop/no-shape-in-symbol-names */
 import { layer } from "@effect/vitest";
-import { asOwned } from "@streamsy/core/testing";
 import { expect } from "vitest";
 import { Array, Effect, Exit, Layer, Option, Schema, Scope } from "effect";
 import { DurableState, MemoryStorage, type StorageShape, Streamsy, Frontier } from "@streamsy/core";
@@ -159,10 +158,10 @@ class RemoteFrontier extends Frontier.stream<RemoteFrontier>()(
 
 layer(
   host().pipe(
-    // The types reject a trigger from another owner. `asOwned` stands for the two-host merge
-    // that they cannot see, so the runtime check runs.
+    // The types reject a trigger with no owner. A second memory host has an owner, so its
+    // `Owned` markers pass the types, and the runtime check catches the other owner.
     Layer.provideMerge(
-      asOwned(Protocol.bind(MemoryStorage.layerProtocol(), Streamsy.group(RemoteFrontier))),
+      Protocol.bindOwned(MemoryStorage.layerProtocol(), Streamsy.group(RemoteFrontier)),
     ),
   ),
 )((it) => {
