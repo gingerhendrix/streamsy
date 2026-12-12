@@ -210,3 +210,40 @@ layer(host)((it) => {
     }),
   );
 });
+
+layer(host)((it) => {
+  // RB-1, probable bug since 11-01: a gone input forgets the binding, so the binding of a
+  // re-created source starts again at producer seq 0 under the same producer id and epoch. The
+  // frontier stream already holds that producer's sequence, answers Duplicate, and the new
+  // source gets no row. Fails today; the fix belongs to package 4A.
+  it.effect.fails("a re-created source writes frontier rows again (RB-1)", () =>
+    Effect.gen(function* () {
+      const input = Family.json("option/recreated-input", { schema: Schema.String });
+
+      const projection = Projection.emit({
+        id: "option-recreated",
+        inputs: { input },
+        outputs: {},
+        frontier: Progress,
+        emit: () => ({}),
+      }).singleton;
+
+      const progress = (yield* Progress).singleton;
+      yield* progress.create();
+      yield* Streams.create(input);
+      yield* Streams.append(input, ["x"]);
+      yield* Projection.run(projection);
+      yield* Streams.remove(input);
+      expect((yield* Projection.run(projection)).status).toBe("source-closed");
+
+      const before = (yield* progress.collect()).items.length;
+      yield* Streams.create(input);
+      const tail = yield* Streams.append(input, ["y"]);
+      yield* Projection.run(projection);
+
+      expect(values((yield* progress.collect()).items.slice(before), "stream")).toEqual([
+        { stream: input.id, offset: tail.offset },
+      ]);
+    }),
+  );
+});
