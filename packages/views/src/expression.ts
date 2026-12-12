@@ -53,6 +53,21 @@ type ObjectFields<T, P = Present<T>> = P extends object
     }
   : unknown;
 
+/**
+ * A marker on an operation whose name is also a row field, such as `row.in` on a row with an
+ * `in` field. It adds no value. It puts `View.field` into the compiler error when the operation
+ * is used as the field, as in `row.in.gte(1)`.
+ */
+type UseViewFieldToRead<K extends string> = {
+  readonly [
+    Hint in `the row field ${K} is shadowed by an operation: read it with View.field(row, "${K}")`
+  ]?: never;
+};
+
+type ShadowedFields<T, P = Present<T>> = P extends object
+  ? { readonly [K in Extract<keyof P & string, OperationName>]-?: UseViewFieldToRead<K> }
+  : unknown;
+
 interface CommonOperations<T> {
   readonly [ExpressionType]: T;
   readonly eq: (right: LiteralOperand<T>) => TypedExpression<boolean>;
@@ -114,7 +129,8 @@ export type TypedExpression<T> = CommonOperations<T> &
   NumberOperations<T> &
   SortOperations<T> &
   OptionalOperations<T> &
-  ObjectFields<T>;
+  ObjectFields<T> &
+  ShadowedFields<T>;
 
 export type ExpressionValue<E> = E extends { readonly [ExpressionType]: infer Value }
   ? Value
