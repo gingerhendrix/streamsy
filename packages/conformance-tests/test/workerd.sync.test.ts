@@ -3,7 +3,8 @@
  * Sync on Cloudflare: a `@streamsy/sync` engine follows a State stream that a
  * Durable Object hosts, over `RemoteStreams` with `live: "websocket"`, and
  * confirms a mutation by the `Frontier.token` that the object's write endpoint
- * answers.
+ * answers. A second object derives the State stream with a projection under
+ * `frontier: true`, and the engine confirms by the projection's frontier row.
  *
  * The test imports `@streamsy/sync` and `@streamsy/views` through their package
  * exports, which resolve to `dist`. Run `bun run build` first.
@@ -15,11 +16,17 @@ import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } fr
 import { Socket } from "effect/socket";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { Frontier } from "@streamsy/core";
+import { Frontier, Streamsy } from "@streamsy/core";
 import { RemoteStreams } from "@streamsy/http";
 import { Sync } from "@streamsy/sync";
 import { View } from "@streamsy/views";
-import { SyncItems, syncStreams } from "../src/sync-streams.ts";
+import {
+  SyncItems,
+  SyncProjected,
+  SyncWrites,
+  projectedStreams,
+  syncStreams,
+} from "../src/sync-streams.ts";
 
 const workerPath = resolvePath(
   dirname(fileURLToPath(import.meta.url)),
@@ -71,20 +78,58 @@ const save = Sync.mutation({
   send: ({ workspace }, { txid }) => write(workspace, { id: "n2", total: 2, txid }),
 });
 
-/** What the client sent: socket URLs and the `live` mode of each HTTP read. */
+const projectedAll = Sync.query({
+  name: "projected-all",
+  args: SyncProjected.paramCodecs,
+  view: View.from(SyncProjected, "item"),
+});
+
+/** The projected write endpoint: one write to the source stream, answered with that stream's `Frontier.token`. */
+const projectedWrite = (workspace: string, body: Write) =>
+  Effect.gen(function* () {
+    const http = yield* HttpClient.HttpClient;
+
+    const request = HttpClientRequest.post(`${origin}/projected/write/${workspace}`).pipe(
+      HttpClientRequest.bodyJsonUnsafe(body),
+    );
+
+    const response = yield* http.execute(request);
+
+    return yield* HttpClientResponse.schemaBodyJson(Frontier.Token)(response);
+  });
+
+/** The tokens the projected write endpoint answered, in order. */
+const answered: Array<Frontier.Token> = [];
+
+const projectedSave = Sync.mutation({
+  name: "projected-save",
+  args: SyncProjected.paramCodecs,
+  error: Schema.Never,
+  optimistic: (tx, { workspace }) =>
+    tx.at(SyncProjected, { workspace }).item.upsert({ id: "n2", total: 2 }),
+  send: ({ workspace }, { txid }) =>
+    projectedWrite(workspace, { id: "n2", total: 2, txid }).pipe(
+      Effect.tap((token) => Effect.sync(() => answered.push(token))),
+    ),
+});
+
+/** What the client sent: socket URLs, the `live` mode of each HTTP read, and each stream request as `METHOD path`. */
 interface Traffic {
   readonly sockets: Array<string>;
   readonly live: Array<string>;
+  readonly requests: Array<string>;
 }
 
-/** The engine over the object's streams, with the global constructor and a traffic log. */
-const engine = (traffic: Traffic) => {
+/** The engine over an object's streams under `prefix`, with the global constructor and a traffic log. */
+const engine = <G extends Streamsy.Group>(traffic: Traffic, streams: G, prefix: string) => {
   const http = Layer.effect(
     HttpClient.HttpClient,
     Effect.map(
       HttpClient.HttpClient,
       HttpClient.tapRequest((request) =>
         Effect.sync(() => {
+          traffic.requests.push(`${request.method} ${new URL(request.url).pathname}`);
+
           for (const [key, value] of request.urlParams.params)
             if (key === "live") traffic.live.push(Predicate.isString(value) ? value : "");
         }),
@@ -101,12 +146,12 @@ const engine = (traffic: Traffic) => {
     }),
   ).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
 
-  const remote = RemoteStreams.layer(syncStreams, {
-    baseUrl: `${origin}/sync`,
+  const remote = RemoteStreams.layer(streams, {
+    baseUrl: `${origin}${prefix}`,
     live: "websocket",
   }).pipe(Layer.provide([http, sockets]));
 
-  return Sync.layer({ streams: syncStreams }).pipe(
+  return Sync.layer({ streams }).pipe(
     Layer.provideMerge(remote),
     Layer.provideMerge(FetchHttpClient.layer),
   );
@@ -131,7 +176,10 @@ describe("Sync on a Durable Object over live sockets", () => {
       host: "127.0.0.1",
       port: 0,
       cf: false,
-      durableObjects: { SYNC: { className: "SyncObject", useSQLite: true } },
+      durableObjects: {
+        SYNC: { className: "SyncObject", useSQLite: true },
+        PROJECTED: { className: "ProjectedSyncObject", useSQLite: true },
+      },
     });
 
     origin = (await miniflare.ready).origin;
@@ -141,7 +189,7 @@ describe("Sync on a Durable Object over live sockets", () => {
 
   test("a mutation confirms by the write endpoint's Frontier.token, and a close reaches the engine", async () => {
     const workspace = unique("s1");
-    const traffic: Traffic = { sockets: [], live: [] };
+    const traffic: Traffic = { sockets: [], live: [], requests: [] };
 
     const result = await Effect.runPromise(
       Effect.gen(function* () {
@@ -179,7 +227,7 @@ describe("Sync on a Durable Object over live sockets", () => {
         );
 
         return { confirmed, online, final, closed };
-      }).pipe(Effect.scoped, Effect.provide(engine(traffic))),
+      }).pipe(Effect.scoped, Effect.provide(engine(traffic, syncStreams, "/sync"))),
     );
 
     expect(ids(result.confirmed)).toEqual(["n1", "n2"]);
@@ -192,5 +240,62 @@ describe("Sync on a Durable Object over live sockets", () => {
     expect(traffic.sockets.length).toBeGreaterThan(0);
     expect(traffic.sockets[0]).toMatch(/^ws:.*\/sync\/items\/s1-.*live=websocket/);
     expect(traffic.live).toEqual([]);
+  });
+  test("a mutation on a projection-derived stream confirms by the projection's frontier row", async () => {
+    const workspace = unique("p1");
+    const traffic: Traffic = { sockets: [], live: [], requests: [] };
+    answered.length = 0;
+
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const params = { workspace };
+        yield* (yield* SyncWrites).at(params).create();
+        yield* (yield* SyncProjected).at(params).create();
+
+        // The projection runs from the object's alarm, after the write's commit.
+        yield* projectedWrite(workspace, { id: "n1", total: 1 });
+
+        const sync = yield* Sync.Engine;
+        const entry = yield* sync.entry(projectedAll, params);
+
+        const until = (when: (ids: ReadonlyArray<string>) => boolean) =>
+          entry.results.pipe(
+            Stream.filter((current) => when(ids(current))),
+            Stream.runHead,
+            Effect.map(Option.getOrThrow),
+            Effect.timeout("10 seconds"),
+          );
+
+        yield* until((rows) => rows.includes("n1"));
+
+        // The answer names `writes/<workspace>`, which the engine does not read.
+        // Only the frontier row on `projected/<workspace>` can reach it.
+        yield* sync.mutate(projectedSave, params).pipe(Effect.timeout("10 seconds"));
+        const confirmed = yield* until((rows) => rows.includes("n2"));
+        const online = yield* sync.status;
+
+        return { confirmed, online };
+      }).pipe(Effect.scoped, Effect.provide(engine(traffic, projectedStreams, "/projected"))),
+    );
+
+    expect(answered).toHaveLength(1);
+    expect(answered[0]?.stream).toBe(SyncWrites.address({ workspace }).id);
+
+    // The frontier collection is not queryable, so the rows are the items alone.
+    expect(ids(result.confirmed)).toEqual(["n1", "n2"]);
+    expect(result.confirmed.pending).toBe(false);
+    expect(result.online).toMatchObject({ online: true, pending: [] });
+
+    // The engine read only the projected stream, live over the socket.
+    expect(traffic.sockets.length).toBeGreaterThan(0);
+
+    for (const url of traffic.sockets)
+      expect(url).toMatch(/^ws:.*\/projected\/projected\/p1-.*live=websocket/);
+
+    expect(traffic.live).toEqual([]);
+    // The test created the source stream; nothing read it.
+    expect(
+      Array.filter(traffic.requests, (request) => request.includes("/projected/writes/")),
+    ).toEqual([`PUT /projected/writes/${workspace}`]);
   });
 });

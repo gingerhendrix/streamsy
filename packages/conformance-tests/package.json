@@ -38,6 +38,7 @@
     "@effect/sql-sqlite-do": "4.2.0",
     "@effect/sql-sqlite-node": "4.2.0",
     "@effect/vitest": "catalog:",
+    "@streamsy/projection": "workspace:*",
     "@streamsy/sync": "workspace:*",
     "@streamsy/views": "workspace:*",
     "@types/bun": "^1.4.3",
