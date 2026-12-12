@@ -893,3 +893,93 @@ test("a replay reads a stream whose segment dropped while the mutation is pendin
       expect(settled.pending).toBe(false);
     }).pipe(Effect.scoped),
   ));
+
+test("an overdue mutation gets a new deadline when the segment on its offline replica drops", () =>
+  Effect.gen(function* () {
+    const workspaces = ["a", "b", "c"];
+    const idA = Items.address({ workspace: "a" }).id;
+    const idC = Items.address({ workspace: "c" }).id;
+    let offline = false;
+    const cut = yield* Deferred.make<void>();
+
+    // Only stream a goes offline. `cut` ends its long poll that is waiting when the link drops.
+    const gated = <A, E>(stream: string, read: Effect.Effect<A, E>) =>
+      stream !== idA
+        ? read
+        : offline
+          ? Effect.fail(disconnected)
+          : Effect.raceFirst(read, Effect.andThen(Deferred.await(cut), Effect.fail(disconnected)));
+
+    const wire = Layer.effect(
+      Items,
+      Effect.map(Items, (state) => ({
+        ...state,
+        wire: {
+          ...state.wire,
+          read: (stream, options) => gated(stream, state.wire.read(stream, options)),
+          readNext: (stream, options) => gated(stream, state.wire.readNext(stream, options)),
+        },
+      })),
+    ).pipe(Layer.provideMerge(MemoryStorage.layer(streams)));
+
+    yield* Effect.gen(function* () {
+      for (const workspace of workspaces) yield* (yield* Items).at({ workspace }).create();
+      const engine = yield* Sync.Engine;
+
+      // Two confirmations over three written streams. b reaches neither.
+      const caller = yield* engine
+        .mutate(
+          Sync.mutation({
+            name: "three",
+            error: Schema.Never,
+            confirmTimeout: "10 seconds",
+            optimistic: (tx) => {
+              for (const workspace of workspaces)
+                tx.at(Items, { workspace }).item.upsert({ id: "x", total: 1 });
+            },
+            send: (_args, { txid }) =>
+              Effect.succeed([
+                Sync.Txid.make({ txid: `${txid}-1` }),
+                Sync.Txid.make({ txid: `${txid}-2` }),
+              ]),
+          }),
+          {},
+        )
+        .pipe(Effect.flip, Effect.forkChild);
+
+      const sent = yield* waitStatus(engine, (s) => s.pending[0]?.state === "sent");
+      const txid = sent.pending[0]!.txid;
+
+      // a reaches the first confirmation and goes offline. The deadline passes while it is.
+      yield* putAt("a", "x", 1, { txid: `${txid}-1` });
+      yield* waitStatus(engine, (s) => offsetOf(s, idA) !== offsetOf(sent, idA));
+      offline = true;
+      yield* Deferred.succeed(cut, undefined);
+      yield* waitStatus(engine, (s) => !s.online);
+      yield* TestClock.adjust("10 seconds");
+      expect(caller.pollUnsafe()).toBeUndefined();
+
+      // c reaches the second confirmation. The segments on a and c drop, and b holds no
+      // offline replica, so a new deadline starts.
+      yield* putAt("c", "x", 1, { txid: `${txid}-2` });
+      yield* waitStatus(engine, (s) => offsetOf(s, idC) !== offsetOf(sent, idC));
+      yield* TestClock.adjust(Duration.millis(9_999));
+      expect(caller.pollUnsafe()).toBeUndefined();
+
+      yield* TestClock.adjust(1);
+      expect(caller.pollUnsafe()).toBeDefined();
+      const failure = yield* Fiber.join(caller);
+      expect(failure).toBeInstanceOf(MutationUnconfirmed);
+      expect(failure).toMatchObject({ streams: [Items.address({ workspace: "b" }).id] });
+    }).pipe(
+      Effect.provide(
+        Layer.effect(
+          Sync.Engine,
+          Effect.map(
+            makeEngine({ streams, retry: { follow: Schedule.spaced(50) } }),
+            (made) => made.service,
+          ),
+        ).pipe(Layer.provideMerge(wire)),
+      ),
+    );
+  }).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise));

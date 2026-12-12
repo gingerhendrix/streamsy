@@ -250,7 +250,7 @@ A confirmation must arrive within `confirmTimeout` of the answer. The default is
 
 When the time passes and the mutation still holds a segment, the engine removes the mutation and reverts its optimistic rows in one transition, records the error in `status.lastFailure`, and fails `mutate` with `MutationUnconfirmed`. Its `streams` are the replicas that still held a segment. The server accepted the write, so a UI can say "Saved. It is not visible here yet." If the change arrives later, it arrives as a confirmed row.
 
-The limit runs on wall-clock time, and an outage that ends before the limit changes nothing. A held stream is one that holds a segment of the mutation, read or written. No confirmation can arrive on a held stream while it is offline, so when the limit arrives with a held stream offline, a new limit of `confirmTimeout` starts when that stream is back online. `PendingStatus.sentAt` is the time of the answer, so a UI can show "saved, waiting" after any delay it chooses.
+The limit runs on wall-clock time, and an outage that ends before the limit changes nothing. A held stream is one that holds a segment of the mutation, read or written. No confirmation can arrive on a held stream while it is offline, so when the limit arrives with a held stream offline, a new limit of `confirmTimeout` starts once no held stream is offline. That happens when the stream is back online, or when the mutation's segment on it drops. `PendingStatus.sentAt` is the time of the answer, so a UI can show "saved, waiting" after any delay it chooses.
 
 A read model fed by a slow pipeline, such as change data capture behind a lagging database replica, needs a longer `confirmTimeout`.
 

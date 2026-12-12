@@ -494,7 +494,8 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
   const heldOffline = (tx: Pending) =>
     Array.some(held(tx), (id) => replicas.get(id)?.online === false);
 
-  // A deadline starts at the answer, and again when an overdue transaction's replicas are back.
+  // A deadline starts at the answer. An overdue transaction gets a new one once it holds no
+  // offline replica.
   const startDeadline = (tx: Pending) =>
     Effect.gen(function* () {
       tx.overdue = false;
@@ -716,12 +717,6 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
       event.replica.online = event.online;
       // `StreamStatus.online` changes even when `Status.online` does not.
       statusChanged = true;
-
-      // An overdue transaction gets a new deadline once its replicas are back online.
-      if (event.online)
-        for (const tx of pending)
-          if (tx.overdue && held(tx).includes(event.replica.id) && !heldOffline(tx))
-            yield* startDeadline(tx);
     } else if (events.$is("Expired")(event)) {
       const { tx } = event;
       // This transition runs on the timer's own fiber, which must not interrupt itself.
@@ -791,6 +786,11 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
     });
 
     if (awaiting !== undefined && pending.includes(awaiting)) yield* startDeadline(awaiting);
+
+    // An overdue transaction gets a new deadline once no replica it holds is offline. That
+    // happens when its offline replicas are back, or when their segments drop.
+    for (const tx of pending)
+      if (tx.overdue && tx.timer === undefined && !heldOffline(tx)) yield* startDeadline(tx);
 
     // 3. Replay starting at the first transaction affected by the event.
     const replayAt = diagnostics === undefined ? 0 : performance.now();
