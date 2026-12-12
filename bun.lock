@@ -693,6 +693,8 @@
         "@effect/sql-sqlite-do": "4.2.0",
         "@effect/sql-sqlite-node": "4.2.0",
         "@effect/vitest": "catalog:",
+        "@streamsy/sync": "workspace:*",
+        "@streamsy/views": "workspace:*",
         "@types/bun": "^1.4.3",
         "@types/node": "^26.6.5",
         "effect": "4.2.0",

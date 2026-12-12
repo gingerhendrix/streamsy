@@ -5,8 +5,8 @@
  * confirms a mutation by the `Frontier.token` that the object's write endpoint
  * answers.
  *
- * `@streamsy/sync` and `@streamsy/views` are not dependencies of this package,
- * so the test loads their built `dist` by path. Run `bun run build` first.
+ * The test imports `@streamsy/sync` and `@streamsy/views` through their package
+ * exports, which resolve to `dist`. Run `bun run build` first.
  */
 import { dirname, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,10 +17,8 @@ import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { Frontier } from "@streamsy/core";
 import { RemoteStreams } from "@streamsy/http";
-// oxlint-disable-next-line import/no-relative-packages -- Not a dependency of this package; see the header.
-import { Sync } from "../../sync/dist/index.js";
-// oxlint-disable-next-line import/no-relative-packages -- Not a dependency of this package; see the header.
-import { View } from "../../views/dist/index.js";
+import { Sync } from "@streamsy/sync";
+import { View } from "@streamsy/views";
 import { SyncItems, syncStreams } from "../src/sync-streams.ts";
 
 const workerPath = resolvePath(
