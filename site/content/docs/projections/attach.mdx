@@ -153,6 +153,10 @@ const racyServer = Layer.mergeAll(
 ).pipe(Layer.provide(host));
 ```
 
+### Inputs with a sliding TTL
+
+Do not attach a projection to an input that was created with `ttlSeconds`. Each read of a `ttlSeconds` stream renews its expiry, and the renewal is a commit to that stream. The commit wakes the binding again, its run reads the input again, and the binding never goes idle. Create the inputs of an attached projection with `expiresAt` or with no expiry.
+
 ## Durability and backoff
 
 The `durable` flag controls whether pending work, timer wakes, backoff deadlines, and failure records survive a restart.
