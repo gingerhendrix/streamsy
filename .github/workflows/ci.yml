@@ -66,6 +66,29 @@ jobs:
       - name: Sync install
         run: bun run check:sync-install
 
+  # Bundles the browser proof (packages/conformance-tests/src/browser) with
+  # Bun.build for the browser target. It fails when the bundle pulls in effect
+  # or @streamsy/core, or misses the official @durable-streams client and state
+  # packages. It runs no browser, so it needs no Playwright and no build.
+  browser:
+    name: Browser bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.3
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Browser bundle check
+        run: bun run check:browser
+
   # The workerd profile runs the upstream conformance suite against Miniflare.
   # It has a known transient socket-close failure on one producer-header case
   # (review items L8 and T3). It runs as its own job so a flake is visible on
