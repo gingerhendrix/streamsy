@@ -210,11 +210,11 @@ same<
 >(true);
 ```
 
-`mount` adds a [`get`](#httpget) route at `path`. For each request, the route decodes the path params with `declaration.paramSchema` and calls `declaration.at` with them to get the address. It serves the address with [`read`](#httpread). `mount` does not create a stream.
+`mount` adds a [`get`](#httpget) route at `path`. For each request, the route decodes the path params with `declaration.paramSchema` and binds the declaration with them to get the address: `declaration.singleton` for a singleton declaration such as a State table or view circuit without params, `declaration.at(params)` for one with params, and `declaration.address(params)` for a stream class. It serves the address with [`read`](#httpread). `mount` does not create a stream.
 
 When `path` is a literal, its param names must be exactly the keys of `P`. The compiler rejects a missing name, an extra name, or an optional param such as `:seat?`. It skips this check for a path typed as `` `/${string}` ``.
 
-When the params do not decode, or `declaration.at` throws, the route fails with `Http.InvalidParams`. The route serves GET and HEAD, and answers any other method with 405 and `allow: GET, HEAD`.
+When the params do not decode, or binding the declaration throws, the route fails with `Http.InvalidParams`. The route serves GET and HEAD, and answers any other method with 405 and `allow: GET, HEAD`.
 
 `mount` decodes percent-encoded params, but the protocol routes use the raw encoded id. Use URL-safe stream segments. When two routes have the same path shape, the Layer build fails.
 
@@ -402,7 +402,7 @@ same<ReadOptions, Http.ReadOptions>(true);
 | `sseDeadlineMs`   | The lifetime of an SSE response. The default is 60 s                                 |
 | `cacheVisibility` | `private` or `public` in the read's `cache-control` header. The default is `private` |
 
-`sseDeadlineMs` must be finite and positive. When it is not, `read` dies with a `RangeError` when the handler runs.
+`sseDeadlineMs` must be finite and positive. When it is not, `read` dies with a `RangeError` when the handler runs. So does a [`mount`](#httpmount) route, which passes its options to `read`, so each request answers 500.
 
 ## `Http.ValueOptions`
 
@@ -495,4 +495,4 @@ A `mount` route or `params` fails with `Http.InvalidParams` when the path params
 
 The class is a `Schema.TaggedError`, so it is an `Error` with a `_tag` that you can `yield*`. Its `HttpServerRespondable.symbol` method renders the error as a JSON response with `Http.securityHeaders` and `cache-control: no-store`. [`Http.read`](#httpread) answers every read failure itself, as the protocol routes do, and [`Http.value`](#httpvalue) answers an encode failure with 500.
 
-`route` is the matched route pattern, and `parameter` is always `"params"`. `detail` is `"Invalid path parameters"` when the params do not decode, and `"Parameters cannot form a canonical stream id"` when `declaration.at` throws.
+`route` is the matched route pattern, and `parameter` is always `"params"`. `detail` is `"Invalid path parameters"` when the params do not decode, and `"Parameters cannot form a canonical stream id"` when binding the declaration throws.

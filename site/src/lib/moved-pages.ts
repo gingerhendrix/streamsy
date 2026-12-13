@@ -534,6 +534,45 @@ export const movedSectionEntries: ReadonlyArray<readonly [string, string]> = [
     "reference/core/streamsy#streamsytoken-and-streamsytoken",
     "reference/core/frontier#frontiertoken-and-frontiertoken",
   ],
+  // Headings of 0.18.0 and 0.19.0 that were renamed or moved later
+  [
+    "examples/folder-sync#versioned-writes-with-projectiondecide",
+    "examples/folder-sync#versioned-writes-with-statetable-and-projectiondecide",
+  ],
+  ["reference/cloudflare#cloudflarerule", "reference/cloudflare#cloudflareplacement"],
+  ["reference/core/ids-and-offsets#compare", "reference/core/ids-and-offsets#offsetcompare"],
+  ["reference/projection/units#inputoffset", "reference/core/ids-and-offsets#inputoffset"],
+  [
+    "reference/sync#syncquery-syncresult-and-syncentryhandle",
+    "reference/sync#syncquery-syncquery-syncresult-and-syncentryhandle",
+  ],
+  [
+    "reference/sync#synctoken-synctoken-synctxid-and-syncconfirmation",
+    "reference/sync#synctxid-and-syncconfirmation",
+  ],
+  [
+    "reference/sync#syncstatus-synccommit-and-syncfailure",
+    "reference/sync#syncstatus-syncfailurerecord-and-synccommit",
+  ],
+  [
+    "reference/sync#synclayermemory-streamsysynctesting",
+    "reference/sync#synclayermemory-syncmemoryhost-and-syncsettled-streamsysynctesting",
+  ],
+  // 0.17 @streamsy/serve sections that @streamsy/http replaced in 0.18.0
+  ["reference/http/http#servemount", "reference/http/http#httpmount"],
+  ["reference/http/http#serveroute", "reference/http/http#httpget"],
+  ["reference/http/http#serveparams", "reference/http/http#httpparams"],
+  ["reference/http/http#servestream", "reference/http/http#httpread"],
+  ["reference/http/http#servestate", "reference/http/http#httpread"],
+  ["reference/http/http#servevalue", "reference/http/http#httpvalue"],
+  ["reference/http/http#servelayer", "reference/http/http#httpserve"],
+  ["reference/http/http#serveteardown", "reference/http/http#httpteardown"],
+  ["reference/http/http#servereadoptions", "reference/http/http#httpreadoptions"],
+  ["reference/http/http#servevalueoptions", "reference/http/http#httpvalueoptions"],
+  ["reference/http/http#servelayeroptions", "reference/http/http#httpserveoptions"],
+  ["reference/http/http#serveinvalidparams", "reference/http/http#httpinvalidparams"],
+  ["reference/http/http#canonicalvalue", "reference/http/http#httpvalue"],
+  ["reference/http/deno#denonodesqlitecompat", "reference/http/deno#nodesqlitecompat"],
 ];
 
 export const movedSections = uniqueMap("movedSections", movedSectionEntries);

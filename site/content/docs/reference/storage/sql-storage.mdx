@@ -12,7 +12,7 @@ import type { Reactivity } from "effect/reactivity";
 import type { SqlClient } from "effect/sql";
 ```
 
-`SqlStorage` keeps streams in a SQL database through a `SqlClient` that the Layer builds from your driver. The root entry point imports no SQL driver, so add the driver that you use. See [SQLite on Node and Deno](/docs/storage/sqlite#sqlite-on-node-and-deno).
+`SqlStorage` keeps streams in a SQL database through a `SqlClient` that the Layer builds from your driver. The root entry point imports no SQL driver, so add the driver that you use. See [SQLite on Node and Deno](/docs/storage/sqlite#sqlite-on-node-and-deno). On Deno, run [`nodeSqliteCompat`](/docs/reference/http/deno#nodesqlitecompat) from `@streamsy/storage/deno` before you open a `@effect/sql-sqlite-node` client.
 
 The [`BunStorage`](/docs/reference/storage/bun-storage) and [`DurableObjectStorage`](/docs/reference/storage/durable-object-storage) Layers build the client for you, and run `SqlStorage` over it. The [Storage contract](/docs/reference/core/storage) page describes the `StorageOwner` that all three provide.
 

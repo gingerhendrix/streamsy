@@ -17,7 +17,7 @@ import type { StorageOwner, Streamsy } from "@streamsy/core";
 import type { Effect, Layer, Option } from "effect";
 ```
 
-`CheckpointStore` keeps one record for each projection key: the input offsets, the encoded state, and a pinned unit. Projections without `transaction: true` need it. See [Checkpoints and generations](/docs/projections/checkpoints) and [Projection storage](/docs/storage/adapter#projection-storage).
+`CheckpointStore` keeps one record for each projection key: the input offsets, the encoded state, and a pinned unit. Projections without `transaction: true` need it. See [Checkpoints and faults](/docs/projections/checkpoints) and [Projection storage](/docs/storage/adapter#projection-storage).
 
 `@streamsy/projection/checkpoint` is the entry point for the author of a custom checkpoint Layer. Each export has one section on this page:
 
@@ -35,6 +35,7 @@ import type { Effect, Layer, Option } from "effect";
 | `fromStore`          |                        | Yes                               |
 | `recordKey`          |                        | Yes                               |
 | `EncodedStore`       |                        | Yes                               |
+| `ListedBinding`      |                        | Yes                               |
 
 ## The store
 
@@ -72,7 +73,7 @@ Every storage host provides `StorageOwner`, including `MemoryStorage.layer`. Wit
 
 Projections with `transaction: true` do not use this service. They read and write their checkpoints through the `StorageOwner`, under the same record keys as `CheckpointStore.layer`. Non-transactional projections with `CheckpointStore.layer` and `transaction: true` projections on one host keep their checkpoints in one place. Add `CheckpointStore.layer` only for projections without `transaction: true`, or code that reads `CheckpointStore`.
 
-`CheckpointStore.layerMemory` shares no owner with the streams, so a projection over it processes each unit at least once. Use it for rebuilt values, tests, and a remote host. Each build of the Layer starts with no records.
+`CheckpointStore.layerMemory` keeps its records in the process and shares no owner with the streams. While one build of the Layer lives, it works like any store: compare-and-set guards each record, a pinned unit is retried with the same range, and the producer write path deduplicates its output appends. The records do not survive the Layer. Each build starts with no records, so after a restart each projection reads its inputs from the start again and runs its handler over them again. Use it for rebuilt values, tests, and a remote host.
 
 ### `CheckpointStoreApi`
 
@@ -82,6 +83,7 @@ import type { Effect } from "effect";
 import type * as Real from "@streamsy/projection";
 import type * as Checkpoint from "@streamsy/projection/checkpoint";
 import type { OwnerId } from "@streamsy/core";
+import type { ListedBinding } from "@streamsy/projection/checkpoint";
 import type {
   CheckpointRecord,
   Loaded,
@@ -94,12 +96,7 @@ import { same } from "./reference-check.ts";
 // ---cut-end---
 interface CheckpointStoreApi {
   readonly load: (key: ProjectionKey) => Effect.Effect<Loaded, ProjectionFault>;
-  readonly list?: (
-    id: string,
-  ) => Effect.Effect<
-    ReadonlyArray<{ readonly generation: number; readonly params: Record<string, string> }>,
-    ProjectionFault
-  >;
+  readonly list?: (id: string) => Effect.Effect<ReadonlyArray<ListedBinding>, ProjectionFault>;
   readonly inventory?: (id: string) => Effect.Effect<
     ReadonlyArray<{
       readonly generation: number;
@@ -129,7 +126,7 @@ same<CheckpointStoreApi, Checkpoint.CheckpointStoreApi>(true);
 `CheckpointStoreApi` is the service of [`CheckpointStore`](#checkpointstore). Each record has a token, which changes with each write.
 
 - `load` returns the record of `key` and its token. When no record exists, the record is `None` and the token is `"0"`. A record that does not decode fails with phase `load` and reason `InvalidRecord`. A retirement tombstone fails with phase `load` and reason `RetiredGeneration`.
-- `list`, when available, returns each generation and encoded params with a live checkpoint for the id, including entries in legacy version slots. Each pair appears once. A record that does not decode fails with phase `load` and reason `InvalidRecord`. On MySQL, a listing range that contains a legacy hashed key without its full key fails with phase `load` and reason `UnsupportedComposition`. In a MySQL transaction, `Projection.bindings` locks every record it lists until the transaction ends. See [MySQL owner record listing](/docs/reference/storage/sql-storage#mysql-owner-record-listing).
+- `list`, when available, returns a [`ListedBinding`](#listedbinding) for each generation and encoded params with a live checkpoint for the id, including entries in legacy version slots. Each pair appears once. A record that does not decode fails with phase `load` and reason `InvalidRecord`. On MySQL, a listing range that contains a legacy hashed key without its full key fails with phase `load` and reason `UnsupportedComposition`. In a MySQL transaction, `Projection.bindings` locks every record it lists until the transaction ends. See [MySQL owner record listing](/docs/reference/storage/sql-storage#mysql-owner-record-listing).
 - `inventory`, when available, returns every binding of the id that has a stored record, in every generation and version slot, in unspecified order. `record` is `"live"` for a checkpoint, `"retired"` for a tombstone, and `"absent"` when only route records remain. A checkpoint that does not decode counts as `"live"`. `streams` holds the binding's route records. [`Projection.inventory`](/docs/reference/projection/runners#projectioninventory) and [`Projection.drop`](/docs/reference/projection/runners#projectiondrop) require it. Each entry is a [`StoredBinding`](#storedbinding). `fromStore` provides it, and without `EncodedStore.list` it fails with `UnsupportedComposition`.
 - `routes` is the optional [route inventory](#routerecords). The kernel requires it to open a routed output.
 - `compareAndSet` writes `record` when the stored token is `ifToken`, and returns the new token. When the stored token differs, it fails with phase `checkpoint` and reason `TokenConflict`. The likely cause is a second writer on the same key. A retirement tombstone fails with phase `load` and reason `RetiredGeneration`.
@@ -157,6 +154,23 @@ Routed lifecycle operations use these methods in the checkpoint owner's transact
 ### `RoutedStreamRecord`
 
 A `RoutedStreamRecord` identifies a stream by its declared `output` name and its `streamId`.
+
+### `ListedBinding`
+
+```ts
+// ---cut-start---
+import type * as Checkpoint from "@streamsy/projection/checkpoint";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+interface ListedBinding {
+  readonly generation: number;
+  readonly params: Record<string, string>;
+}
+// ---cut-after---
+same<ListedBinding, Checkpoint.ListedBinding>(true);
+```
+
+A `ListedBinding` is one entry of [`CheckpointStoreApi.list`](#checkpointstoreapi): the `generation` of a live checkpoint and the binding's encoded `params`. Only `@streamsy/projection/checkpoint` exports it. [`Projection.bindings`](/docs/reference/projection/runners#projectionbindings) decodes the params of these entries with the declaration's codecs.
 
 ### `StoredBinding`
 

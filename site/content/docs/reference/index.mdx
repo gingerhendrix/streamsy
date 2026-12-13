@@ -47,9 +47,10 @@ The guides show how to use Streamsy. The reference describes each public export 
 
 ## `@streamsy/postgres-cdc`
 
-| Page                                                     | Entry point              | Exports                                                                                                   |
-| -------------------------------------------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------- |
-| [`@streamsy/postgres-cdc`](/docs/reference/postgres-cdc) | `@streamsy/postgres-cdc` | `PostgresCdc.run`, `layer`, `Service`, `Slots`, `SlotRecord`, the option and status types, and the errors |
+| Page                                                                                    | Entry point                         | Exports                                                                                                   |
+| --------------------------------------------------------------------------------------- | ----------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| [`@streamsy/postgres-cdc`](/docs/reference/postgres-cdc)                                | `@streamsy/postgres-cdc`            | `PostgresCdc.run`, `layer`, `Service`, `Slots`, `SlotRecord`, the option and status types, and the errors |
+| [`@streamsy/postgres-cdc`](/docs/reference/postgres-cdc#streamsypostgres-cdccloudflare) | `@streamsy/postgres-cdc/cloudflare` | `CdcHost`, the host of the connector in a Durable Object                                                  |
 
 ## `@streamsy/storage`
 
@@ -72,9 +73,11 @@ The guides show how to use Streamsy. The reference describes each public export 
 
 ## `@streamsy/cloudflare`
 
-| Page                                     | Entry point            | Exports                                                                    |
-| ---------------------------------------- | ---------------------- | -------------------------------------------------------------------------- |
-| [Cloudflare](/docs/reference/cloudflare) | `@streamsy/cloudflare` | Worker routing, Durable Object hosts, placement, wakeups, and object links |
+| Page                                                             | Entry point                     | Exports                                                                                                       |
+| ---------------------------------------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| [Cloudflare](/docs/reference/cloudflare)                         | `@streamsy/cloudflare`          | Worker routing, Durable Object hosts, placement, wakeups, and object links                                    |
+| [Cloudflare](/docs/reference/cloudflare)                         | `@streamsy/cloudflare/portable` | Every root export except `StreamsyObject`, without loading `cloudflare:workers`                               |
+| [Cloudflare](/docs/reference/cloudflare#host-author-entry-point) | `@streamsy/cloudflare/host`     | The object runtime for host authors: `acquireObject`, `providedApp`, `withLinks`, `resolvePlacement` and more |
 
 ## `@streamsy/alchemy`
 

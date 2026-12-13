@@ -34,12 +34,12 @@ At the start of each outer transaction (or standalone mutation), `MemoryStorage`
 
 ### Options
 
-| Option              | Effect                                                         |
-| ------------------- | -------------------------------------------------------------- |
-| `constrained`       | Copies fork prefixes, polls for wakes, and has no expiry index |
-| `pollIntervalMs`    | Poll interval in constrained mode. Default `25 ms`             |
-| `readLimit`         | Largest catch-up page. Default `1000` messages                 |
-| `longPollTimeoutMs` | Longest long-poll wait. Default `30 s`                         |
+| Option              | Effect                                                                                                                       |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `constrained`       | Copies fork prefixes, polls for wakes, has no expiry index, and limits each mutation to one stream (`atomicScope: "stream"`) |
+| `pollIntervalMs`    | Poll interval in constrained mode. Default `25 ms`                                                                           |
+| `readLimit`         | Largest catch-up page. Default `1000` messages                                                                               |
+| `longPollTimeoutMs` | Longest long-poll wait. Default `30 s`                                                                                       |
 
 By default, `MemoryStorage` enables every storage capability: chained forks, multi-stream atomic mutations, push wakes on commit, and an indexed expiry map. Setting `constrained: true` turns those down to the minimum capabilities any adapter may provide—run your test suite once with `constrained: true` to confirm your code does not rely on optional capabilities. See [Capabilities](/docs/storage/adapter#capabilities) and [`MemoryStorage`](/docs/reference/core/memory-storage).
 

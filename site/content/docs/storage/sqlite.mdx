@@ -16,7 +16,11 @@ Use UTF-8 database encoding on SQLite. For full option signatures, see [`BunStor
 
 ## Bun
 
-`BunStorage.layer` manages a `bun:sqlite` file directly without starting a server:
+`BunStorage.layer` manages a `bun:sqlite` file directly without starting a server. `@streamsy/storage/bun` needs the optional peer packages `@effect/sql-sqlite-bun` and `@effect/platform-bun`:
+
+```sh
+bun add @streamsy/storage @streamsy/core effect @effect/sql-sqlite-bun @effect/platform-bun
+```
 
 ```ts
 // @filename: streams.ts
@@ -59,6 +63,8 @@ export const storage = SqlStorage.layer(shop, {
   client: SqliteClient.make({ filename: "./data/shop.sqlite" }),
 });
 ```
+
+Unlike `BunStorage.layer`, `SqlStorage.layer` creates no parent directory. Create `data/` before the Layer opens `./data/shop.sqlite`, or the open fails.
 
 `SqlStorage.layer` builds the client with a new `Reactivity` that the storage owner shares, so commits immediately wake in-process readers. The Layer closes the client when it closes, and it also provides the `SqlClient` for your own SQL queries and migrations.
 

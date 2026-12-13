@@ -178,7 +178,14 @@ const current = Effect.gen(function* () {
 
 `sync` reads the table head (treating a missing head as `"-1"`), checks the stream tail (clearing all rows and restarting from `"-1"` if the head is past the tail after a recreate), and applies every unread message up to the tail. Because `sync` updates only the table head and never touches the projection checkpoint, it runs safely alongside an attached table runner.
 
-`sync` fails only with `ProjectionFault`: `InputNotFound` when the stream does not exist, `HistoryUnavailable` when the stream is deleted or a read does not advance, and `StorageFault` or `TransportFault` (retryable when its own `isRetryable` is `true`) for storage, transport, or SQL failures. Check stream existence with `head` rather than catching `InputNotFound`. Because `sync` applies the entire unread gap in one transaction without a batch limit, avoid large gaps during request handling.
+`sync` fails only with `ProjectionFault`, with one of these reasons:
+
+- `InputNotFound` when the stream does not exist, and `HistoryUnavailable` when the stream is deleted or a read does not advance.
+- `InvalidSource` when the stream rejects a read request, and `InvalidRecord` when a stored message is not a State message, holds a row that the table cannot store, or the table head has an invalid offset.
+- `UnsupportedComposition` when `sync` runs outside the storage owner's transaction.
+- `StorageFault` or `TransportFault` (retryable when its own `isRetryable` is `true`) for storage, transport, or SQL failures.
+
+Check stream existence with `head` rather than catching `InputNotFound`. Because `sync` applies the entire unread gap in one transaction without a batch limit, avoid large gaps during request handling.
 
 ## Start order
 

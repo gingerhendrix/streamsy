@@ -7,10 +7,11 @@ On Cloudflare, a Worker receives each incoming request and forwards it to the Du
 
 ## Install
 
-Install `@streamsy/cloudflare`, `@streamsy/http`, `@streamsy/storage`, `@streamsy/core`, the Cloudflare Durable Object SQLite driver, and Effect:
+Install `@streamsy/cloudflare`, `@streamsy/http`, `@streamsy/storage`, `@streamsy/core`, the Cloudflare Durable Object SQLite driver, and Effect. The examples import Worker types from `@cloudflare/workers-types`, so add it as a dev dependency:
 
 ```sh
 bun add @streamsy/cloudflare @streamsy/http @streamsy/storage @streamsy/core @effect/sql-sqlite-do effect
+bun add -d @cloudflare/workers-types
 ```
 
 If you deploy with Alchemy, also install `@streamsy/alchemy`, `alchemy@2.0.0-beta.87`, and `@alchemy.run/cloudflare@2.0.0-beta.87`.
@@ -187,9 +188,9 @@ export class Streams extends Cloudflare.DurableObject<Streams>()(
 
 `Host.objectHandlers` shares one storage acquisition across `fetch` and `alarm` and releases it when the instance scope closes. Call it in the object's per-instance Effect, as above.
 
-By default the object runs in shared mode. Streamsy books its alarm through one Alchemy callback named `streamsy/wakeups`, so your object can register its own callbacks with `Alchemy.makeCallback` beside it. To let Streamsy own the native alarm instead, pass `alarm: AlarmSlot.native(state.raw.storage)`. In that exclusive mode the object must not call `Alchemy.makeCallback` or `scheduleEvent`.
+By default the object runs in shared mode, beside your own `Alchemy.makeCallback` callbacks. Pass `alarm: AlarmSlot.native(state.raw.storage)` to let Streamsy own the native alarm instead. [Alchemy objects](/docs/servers/cloudflare/alarms#alchemy-objects) explains both modes.
 
-Alchemy imports your Worker module in Node when it plans or deploys a stack, and the `@streamsy/cloudflare` root loads `cloudflare:workers`, which Node cannot load. In an Alchemy stack, import `Placement`, `Wakeup`, `Wakeups`, `AlarmSlot`, `ObjectStreams`, `ObjectLink` and their types from `@streamsy/cloudflare/portable`. It exports everything in the root except `StreamsyObject`.
+In a module that an Alchemy stack loads, import from `@streamsy/cloudflare/portable`, not the `@streamsy/cloudflare` root, which loads `cloudflare:workers` ([Cloudflare exports](/docs/reference/alchemy/cloudflare#cloudflare-exports)).
 
 In your Worker, `Host.router({ objects, prefix: "/streams", placement })` returns an `HttpEffect` so authentication can run before it in the same Effect. Run locally with `alchemy dev` and deploy with `alchemy deploy` ([`@streamsy/alchemy/cloudflare` reference](/docs/reference/alchemy/cloudflare)).
 

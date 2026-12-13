@@ -74,11 +74,11 @@ On the second run, `create` returns `Exists` and `append` adds a second order. W
 
 Projections, `StateTable`, and `Views` run directly on the `StorageOwner` of your storage Layer, so they share its transaction and, on SQL hosts, its `SqlClient`. They pick the SQL or memory store from the owner, so no extra Layer is needed:
 
-| Capability        | Layer to provide over storage                                    | Startup migration (SQL only) |
-| ----------------- | ---------------------------------------------------------------- | ---------------------------- |
-| Projections       | None. `CheckpointStore.layer` for non-transactional commits only | Automatic with storage       |
-| State tables      | None                                                             | `StateTable.migrate`         |
-| Incremental Views | None                                                             | `View.migrate`               |
+| Capability        | Layer to provide over storage                                             | Startup migration (SQL only) |
+| ----------------- | ------------------------------------------------------------------------- | ---------------------------- |
+| Projections       | None. `CheckpointStore.layer` for projections without `transaction: true` | Automatic with storage       |
+| State tables      | None                                                                      | `StateTable.migrate`         |
+| Incremental Views | None                                                                      | `View.migrate`               |
 
 `StateTable.migrate` and `View.migrate` are Effects that need the `StorageOwner`. Run them with `Layer.effectDiscard(StateTable.migrate)` over the storage Layer. They do nothing on `MemoryStorage`. `CheckpointStore.layer` is needed only when a projection omits `transaction: true`.
 

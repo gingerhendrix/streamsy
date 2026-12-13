@@ -28,7 +28,7 @@ Rules for `top`:
 
 ## Bounding fan-out with `maxAffectedKeys`
 
-Set `maxAffectedKeys` on `View.circuit` or `View.live` to a positive safe integer to cap the number of distinct changed relation keys processed in a single unit (including intermediate relation keys). Joins also check candidate match counts before materializing large outputs.
+Set `maxAffectedKeys` on `View.circuit`, `View.circuitOutputs` or `View.live` to a positive safe integer to cap the number of distinct changed relation keys processed in a single unit (including intermediate relation keys). Joins also check candidate match counts before materializing large outputs.
 
 - **Validation:** Non-positive or non-integer values throw `PlanCheckFailed` (`code: "invalid-option"`) at declaration time.
 - **Rollback on breach:** Exceeding `maxAffectedKeys` rolls back the entire unit (leaving operator state, output streams, and checkpoint unchanged) and fails with a non-retryable `ViewDataFault` naming the offending key, with the reason `AffectedKeysExceeded`.
@@ -40,13 +40,13 @@ Set `maxAffectedKeys` on `View.circuit` or `View.live` to a positive safe intege
 
 Every declaration mistake throws `PlanCheckFailed`, whose message lists each issue with its code. Running a unit can fail with `CircuitError` (`ViewPlanChanged | ViewDataFault | ProjectionFault`). A `View.live` reader fails with `LiveError` (`ViewDataFault | ProjectionFault`), and a `View.local` call with `ViewDataFault | ViewClosed`:
 
-| Fault             | Retryable                  | When it happens                                                                                                                                                                                                                    |
-| ----------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ViewPlanChanged` | No                         | The declared plan hash differs from the one the binding stored (`id`, `generation`, `params`, `stored`, `requested`). Commits nothing                                                                                              |
-| `ViewDataFault`   | No                         | A row failed in a view (`output`, `view`, `operator`, `key`). `reason` says why, such as `AffectedKeysExceeded`, `KeyMismatch`, `AbsentValue`, `UnroutableRow` or `FunctionFailed` for a `View.fn` that threw. Rolls back the unit |
-| `ViewClosed`      | No                         | A `View.local` call on a closed circuit or host (`id`)                                                                                                                                                                             |
-| `PlanCheckFailed` | No (thrown at declaration) | A declaration mistake (`issues` with `code`, optional `output`, `view` and `operator`, `path`, `message`)                                                                                                                          |
-| `ProjectionFault` | By reason                  | Storage, checkpoint, output, identity, or retirement faults from `@streamsy/projection`. See [`ProjectionFault`](/docs/reference/projection/faults)                                                                                |
+| Fault             | Retryable                  | When it happens                                                                                                                                                                                                                       |
+| ----------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ViewPlanChanged` | No                         | The declared plan hash differs from the one the binding stored (`id`, `generation`, `params`, `stored`, `requested`). Commits nothing                                                                                                 |
+| `ViewDataFault`   | No                         | A row failed in a view (`output`, `view`, `operator`, `key`). `reason` says why, such as `AffectedKeysExceeded`, `KeyMismatch`, `AbsentValue`, `UnroutableRow` or `FunctionFailed` for a `View.fn` that threw. Rolls back the unit    |
+| `ViewClosed`      | No                         | A `View.local` call on a closed circuit or host (`id`)                                                                                                                                                                                |
+| `PlanCheckFailed` | No (thrown at declaration) | A declaration mistake (`issues` with `code`, optional `output`, `view` and `operator`, `path`, `message`). `View.saved` on a `View.circuit` binding with a routed output also dies with it at run time (`code: "routed-output-read"`) |
+| `ProjectionFault` | By reason                  | Storage, checkpoint, output, identity, or retirement faults from `@streamsy/projection`. See [`ProjectionFault`](/docs/reference/projection/faults)                                                                                   |
 
 Each views error has `isRetryable: false`. A defect in an operator, a missing owner transaction, or param codecs that do not round-trip are defects, not failures.
 

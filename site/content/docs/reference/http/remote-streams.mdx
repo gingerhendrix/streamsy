@@ -9,6 +9,7 @@ import type { Streamsy } from "@streamsy/core";
 import type { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import type { Layer } from "effect";
 import type { HttpClient } from "effect/http";
+import type { Socket } from "effect/socket";
 ```
 
 `RemoteStreams` sends the stream operations to a remote Durable Streams host over HTTP, so a program that uses stream classes runs against the host with no change. The Layers need an Effect `HttpClient`. With `live: "websocket"` they also need a `Socket.WebSocketConstructor` from `effect/socket`. See [Connect to a remote server](/docs/servers/remote).
@@ -127,16 +128,19 @@ interface Options {
   readonly baseUrl: string;
   readonly headers?: Readonly<Record<string, string>>;
   readonly live?: "long-poll" | "sse" | "websocket";
-  readonly capabilities?: {
-    readonly expectedOffset?: boolean;
-    readonly producer?: boolean;
-  };
+  readonly capabilities?: Capabilities;
+}
+
+interface Capabilities {
+  readonly expectedOffset?: boolean;
+  readonly producer?: boolean;
 }
 // ---cut-after---
 same<Options, RemoteStreams.Options>(true);
+same<Capabilities, RemoteStreams.Capabilities>(true);
 ```
 
-`Options` holds the options of `layer` and `layerProtocol`.
+`Options` holds the options of `layer` and `layerProtocol`. `RemoteStreams.Capabilities` is the type of its `capabilities` field.
 
 | Option                        | Meaning                                                                                                                          |
 | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |

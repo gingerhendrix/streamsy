@@ -61,7 +61,7 @@ export const totals = Projection.fold({
 });
 ```
 
-- **Write paths:** Frontier streams work with or without `transaction: true`. With `transaction: true`, create the frontier stream first and it commits atomically with the checkpoint. Without `transaction: true`, the binding uses pinned producer positions (including on `fold` and `process`), creates a missing local frontier stream automatically, and requires a remote frontier stream to already exist.
+- **Write paths:** Frontier streams work with or without `transaction: true`. With `transaction: true`, create the frontier stream first and it commits atomically with the checkpoint. A frontier stream wrapped in `Projection.perGeneration` is the exception: the runner creates it inside the first unit's transaction ([Generation-addressed outputs](/docs/projections/outputs#generation-addressed-outputs)). Without `transaction: true`, the binding uses pinned producer positions (including on `fold` and `process`), creates a missing local frontier stream automatically, and requires a remote frontier stream to already exist.
 - **Runners and tables:** Works across `run`, `follow`, `attach`, and `ProjectionWakeup.attach`. For `StateTable.define(State, { frontier })`, only projection units publish frontier rows (calling `table.sync()` directly publishes none).
 - **Addresses:** The frontier stream cannot match an input or another output, and its parameters must be a subset of the projection's parameters. Give each projection its own frontier stream, including any parameters needed to separate bindings that share a source so they do not overwrite each other's rows.
 

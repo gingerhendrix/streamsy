@@ -162,7 +162,7 @@ same<typeof routes, typeof HttpAdapter.routes>(true);
 
 `routes` returns an `HttpRouter` route Layer that serves the whole protocol for every id under `prefix`, over `StreamsReader` and `StreamsWriter`. It has no stream classes and no access rules, so every method is allowed. Adapters and the upstream conformance tests use `routes`. An application uses [`Http.routes`](#httproutes).
 
-`options` takes the options of [`Http.RoutesOptions`](#httproutesoptions) except `access`. `routes` removes one trailing `/` from `prefix`. It throws a `RangeError` when `prefix` does not start with `/`, or contains `?`, `:`, `#`, `*`, or `//`.
+`options` takes the options of [`Http.RoutesOptions`](#httproutesoptions) except `access`. `routes` removes one trailing `/` from `prefix`. It throws a `RangeError` when `prefix` does not start with `/`, or contains `?`, `:`, `#`, `*`, or `//`, and when `sseDeadlineMs` is not a positive finite number.
 
 ### `HttpAdapter.HttpOptions`
 
@@ -244,11 +244,11 @@ declare const securityHeaders: Readonly<{
 same<typeof securityHeaders, typeof Http.securityHeaders>(true);
 ```
 
-`securityHeaders` is the frozen record of the headers that `app`, `routes`, and `read` add to every response.
+`securityHeaders` is the frozen record of the headers that `app`, `routes`, and `read` add to every response. `@streamsy/http/adapter` exports the same record as `HttpAdapter.securityHeaders`.
 
 ## Live sockets
 
-`live=websocket` is a Streamsy extension. Only the Cloudflare object host accepts the upgrade. See [Follow streams over WebSockets](/docs/servers/cloudflare/live-sockets). `read` and `app` answer `live=websocket` with `426 Upgrade Required` after the offset checks, so a client falls back to long-poll. These exports hold the frames and close codes of the `streamsy-live.v1` protocol, for hosts and clients.
+`live=websocket` is a Streamsy extension. Only the Cloudflare object host accepts the upgrade. See [Follow streams over WebSockets](/docs/servers/cloudflare/live-sockets). `read` and `app` answer `live=websocket` with `426 Upgrade Required` after the offset checks, so a client falls back to long-poll. These exports hold the frames and close codes of the `streamsy-live.v1` protocol, for hosts and clients. `HttpAdapter.HttpLiveMode` is the type of the `live` query value: `"long-poll" | "sse" | "websocket"`.
 
 ### `HttpAdapter.LiveCloseCode`
 
@@ -279,6 +279,7 @@ same<LiveCloseCode, HttpAdapter.LiveCloseCode>(true);
 ```ts
 // ---cut-start---
 import type { Offset, StartOffset } from "@streamsy/core";
+import type { Effect } from "effect";
 import * as HttpAdapter from "@streamsy/http/adapter";
 import { same } from "./reference-check.ts";
 // ---cut-end---
@@ -293,7 +294,27 @@ interface LiveBatch {
   readonly upToDate: boolean;
   readonly closed: boolean;
 }
+
+interface LiveOpenFrame {
+  readonly type: "open";
+  readonly protocol: "streamsy-live.v1";
+  readonly contentType: string;
+  readonly streamNextOffset: Offset;
+}
+
+interface LiveControlFrame {
+  readonly type: "control";
+  readonly streamNextOffset: StartOffset;
+  streamCursor?: string;
+  streamClosed?: true;
+  upToDate?: true;
+}
+
+declare function nextCursor(previous: string | undefined): Effect.Effect<string>;
 // ---cut-after---
+same<LiveOpenFrame, HttpAdapter.LiveOpenFrame>(true);
+same<LiveControlFrame, HttpAdapter.LiveControlFrame>(true);
+same<typeof nextCursor, typeof HttpAdapter.nextCursor>(true);
 same<typeof LIVE_SOCKET_PROTOCOL, typeof HttpAdapter.LIVE_SOCKET_PROTOCOL>(true);
 same<typeof openFrame, typeof HttpAdapter.openFrame>(true);
 same<typeof controlFrame, typeof HttpAdapter.controlFrame>(true);
@@ -301,7 +322,7 @@ same<typeof closeCodeForStatus, typeof HttpAdapter.closeCodeForStatus>(true);
 same<LiveBatch, HttpAdapter.LiveBatch>(true);
 ```
 
-`openFrame` returns the JSON text of the first frame, `{ type: "open", protocol, contentType, streamNextOffset }`. `controlFrame` returns the JSON text of a `control` frame. A batch's `nextOffset` is a `StartOffset`: a socket whose first catch-up page is over its byte cap sends the requested start, which can be `-1`. It follows the SSE control rules: a closed batch has `streamClosed` and no `streamCursor` or `upToDate`. `HttpAdapter.nextCursor(previous)` is an Effect that returns the cursor a long-poll response would carry after `previous`.
+`openFrame` returns the JSON text of the first frame, a `LiveOpenFrame`. `controlFrame` returns the JSON text of a `control` frame, a `LiveControlFrame`. A client parses each text frame as one of the two types. A batch's `nextOffset`, and so the control frame's `streamNextOffset`, is a `StartOffset`: a socket whose first catch-up page is over its byte cap sends the requested start, which can be `-1` or `now`. It follows the SSE control rules: a closed batch has `streamClosed` and no `streamCursor` or `upToDate`. `HttpAdapter.nextCursor(previous)` is an Effect that returns the cursor a long-poll response would carry after `previous`.
 
 ### `HttpAdapter.isLiveUpgrade` and `HttpAdapter.upgradeRequired`
 
@@ -427,6 +448,8 @@ A successful `PUT` answers with `content-type` and `stream-next-offset`, plus `s
 | 404    | No stream in the group matches the ID, a `DELETE` finds no stream, or the fork source does not exist                                                                                                                                                               |
 | 409    | `CreateConflict`                                                                                                                                                                                                                                                   |
 | 410    | A `DELETE` on a removed stream that forks still use                                                                                                                                                                                                                |
+| 413    | A `PUT` body exceeds `maxMessageSize`                                                                                                                                                                                                                              |
+| 503    | A `DELETE` gets `StreamBusy`. Retry later                                                                                                                                                                                                                          |
 
 The remote Layer maps a 400 response to `InvalidCreateRequest` for a plain create and `InvalidForkRequest` for a fork, or to `NotSupported` when the `stream-not-supported` header is present ([Protocol errors](/docs/reference/core/errors)).
 
@@ -480,14 +503,15 @@ The header maps to `touch: false` on [`ReadOptions` and `ReadNextOptions`](/docs
 
 #### Status codes
 
-| Status | When                                                            |
-| ------ | --------------------------------------------------------------- |
-| 200    | A read, a long poll with messages, an SSE response, or a `HEAD` |
-| 204    | A long poll that ended with no messages                         |
-| 304    | A catch-up read whose `If-None-Match` matches the `etag`        |
-| 400    | `offset` or `cursor` is invalid, or a live mode omits `offset`  |
-| 404    | No stream in the group matches the ID, or the stream is missing |
-| 410    | The stream was removed while forks still reference it           |
+| Status | When                                                                                        |
+| ------ | ------------------------------------------------------------------------------------------- |
+| 200    | A read, a long poll with messages, an SSE response, or a `HEAD`                             |
+| 204    | A long poll that ended with no messages                                                     |
+| 304    | A catch-up read whose `If-None-Match` matches the `etag`                                    |
+| 400    | `offset` or `cursor` is invalid, or a live mode omits `offset`                              |
+| 404    | No stream in the group matches the ID, or the stream is missing                             |
+| 410    | The stream was removed while forks still reference it                                       |
+| 426    | `live=websocket` on a host that does not take the socket upgrade, with `Upgrade: websocket` |
 
 A `HEAD` answers with `content-type`, `stream-next-offset`, and `cache-control: no-store`, adding `stream-closed`, `stream-ttl`, and `stream-expires-at` when applicable.
 

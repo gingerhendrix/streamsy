@@ -52,17 +52,17 @@ To persist streams or talk to a remote server without changing `program`, swap `
 
 All nine `@streamsy/*` packages share one release version and require Effect `^4.2.0`:
 
-| Package                                                      | What it provides                                                                         |
-| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
-| [`@streamsy/core`](/docs/reference#streamsycore)             | Protocol, typed stream classes, and `MemoryStorage`                                      |
-| [`@streamsy/http`](/docs/reference#streamsyhttp)             | `Http.routes`, `Http.mount`, `RemoteStreams`, and Bun/Node/Deno process hosts            |
-| [`@streamsy/storage`](/docs/reference#streamsystorage)       | `SqlStorage` (SQLite, Postgres, MySQL), `BunStorage`, and `DurableObjectStorage`         |
-| [`@streamsy/projection`](/docs/reference#streamsyprojection) | Checkpointed projections, `FoldByKey`, `StateTable`, and attached runners                |
-| [`@streamsy/views`](/docs/reference/views)                   | Incremental relational `View.circuit` projections, `View.live` readers, and `View.local` |
-| [`@streamsy/postgres-cdc`](/docs/reference/postgres-cdc)     | Postgres logical replication connector streaming publications into Durable State         |
-| [`@streamsy/cloudflare`](/docs/reference#streamsycloudflare) | Cloudflare Worker routing and Durable Object hosts                                       |
-| [`@streamsy/alchemy`](/docs/reference#streamsyalchemy)       | Alchemy adapters for the Cloudflare host                                                 |
-| [`@streamsy/sync`](/docs/reference/sync)                     | Optimistic sync engine and Effect UI adapter over Durable State streams                  |
+| Package                                                      | What it provides                                                                                              |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| [`@streamsy/core`](/docs/reference#streamsycore)             | Protocol, typed stream classes, and `MemoryStorage`                                                           |
+| [`@streamsy/http`](/docs/reference#streamsyhttp)             | `Http.routes`, `Http.mount`, `RemoteStreams`, and Bun/Node/Deno process hosts                                 |
+| [`@streamsy/storage`](/docs/reference#streamsystorage)       | `SqlStorage` (SQLite, Postgres, MySQL), `BunStorage`, `DurableObjectStorage`, and `nodeSqliteCompat` for Deno |
+| [`@streamsy/projection`](/docs/reference#streamsyprojection) | Checkpointed projections, `FoldByKey`, `StateTable`, and attached runners                                     |
+| [`@streamsy/views`](/docs/reference/views)                   | Incremental relational `View.circuit` projections, `View.live` readers, and `View.local`                      |
+| [`@streamsy/postgres-cdc`](/docs/reference/postgres-cdc)     | Postgres logical replication connector streaming publications into Durable State                              |
+| [`@streamsy/cloudflare`](/docs/reference#streamsycloudflare) | Cloudflare Worker routing and Durable Object hosts                                                            |
+| [`@streamsy/alchemy`](/docs/reference#streamsyalchemy)       | Alchemy adapters for the Cloudflare host                                                                      |
+| [`@streamsy/sync`](/docs/reference/sync)                     | Optimistic sync engine and Effect UI adapter over Durable State streams                                       |
 
 ## Explore runnable examples
 
@@ -94,7 +94,7 @@ Or jump directly to any section of the documentation:
 | [Streams](/docs/streams)             | Declare, create, read, write, and fork byte, JSON, Durable State, and frontier streams             |
 | [Storage](/docs/storage)             | Choose SQLite, Postgres, MySQL, or Memory storage, or write a custom adapter                       |
 | [Servers and clients](/docs/servers) | Serve read routes, expose the protocol, connect clients, and run on Bun, Node, Deno, or Cloudflare |
-| [Projections](/docs/projections)     | Derive values, SQL tables, State tables, and output streams with checkpointed units and commits    |
+| [Projections](/docs/projections)     | Derive values, SQL tables, State tables, and output streams with checkpointed units                |
 | [Views](/docs/views)                 | Maintain incremental joins, aggregates, top-N, and closures, or run `View.local`                   |
 | [Browser sync](/docs/sync)           | Sync Durable State streams to browsers with TanStack DB, `View.live`, or `@streamsy/sync`          |
 | [Postgres CDC](/docs/postgres-cdc)   | Stream a Postgres publication into a Durable State stream with snapshots, WAL, and frontier rows   |

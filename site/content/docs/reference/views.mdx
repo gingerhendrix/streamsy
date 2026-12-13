@@ -85,6 +85,16 @@ Install with `bun add @streamsy/views @streamsy/projection @streamsy/core effect
 | `ViewPlanChanged`           | Class (`Schema.TaggedError`) | Non-retryable fault when a circuit binding's stored plan hash differs from the declared one          |
 | `ViewDataFault`             | Class (`Schema.TaggedError`) | Non-retryable fault of one row, with the view, operator, key and a `ViewDataReason`                  |
 | `ViewDataReason`            | Schema and type              | Union of the reason classes of `ViewDataFault`, such as `FunctionFailed` and `AffectedKeysExceeded`  |
+| `AbsentValue`               | Class (`Schema.TaggedError`) | A reason of `ViewDataFault`. See [`ViewDataFault`](#viewdatafault)                                   |
+| `AffectedKeysExceeded`      | Class (`Schema.TaggedError`) | A reason of `ViewDataFault`. See [`ViewDataFault`](#viewdatafault)                                   |
+| `AliasShadowsField`         | Class (`Schema.TaggedError`) | A reason of `ViewDataFault`. See [`ViewDataFault`](#viewdatafault)                                   |
+| `DuplicateOutputKey`        | Class (`Schema.TaggedError`) | A reason of `ViewDataFault`. See [`ViewDataFault`](#viewdatafault)                                   |
+| `FunctionFailed`            | Class (`Schema.TaggedError`) | A reason of `ViewDataFault`. See [`ViewDataFault`](#viewdatafault)                                   |
+| `InvalidKey`                | Class (`Schema.TaggedError`) | A reason of `ViewDataFault`. See [`ViewDataFault`](#viewdatafault)                                   |
+| `KeyMismatch`               | Class (`Schema.TaggedError`) | A reason of `ViewDataFault`. See [`ViewDataFault`](#viewdatafault)                                   |
+| `NumericOverflow`           | Class (`Schema.TaggedError`) | A reason of `ViewDataFault`. See [`ViewDataFault`](#viewdatafault)                                   |
+| `TypeMismatch`              | Class (`Schema.TaggedError`) | A reason of `ViewDataFault`. See [`ViewDataFault`](#viewdatafault)                                   |
+| `UnroutableRow`             | Class (`Schema.TaggedError`) | A reason of `ViewDataFault`. See [`ViewDataFault`](#viewdatafault)                                   |
 | `ViewClosed`                | Class (`Schema.TaggedError`) | Non-retryable fault of a call on a closed local circuit or host                                      |
 | `PlanCheckFailed`           | Class (`Schema.TaggedError`) | Declaration mistake, thrown when a view or circuit is declared, with `issues` and a message          |
 | `CircuitDeclaration`        | Type                         | Projection `Declaration` returned by `View.circuit`                                                  |
@@ -145,6 +155,12 @@ Install with `bun add @streamsy/views @streamsy/projection @streamsy/core effect
 | `View.RoutedView`         | Type     | Same as root `RoutedView`                                                            |
 | `View.CircuitDeclaration` | Type     | Same as root `CircuitDeclaration`                                                    |
 | `View.CircuitBinding`     | Type     | Same as root `CircuitBinding`                                                        |
+| `View.Predicates`         | Type     | Same as root `Predicates`                                                            |
+| `View.JoinAlias`          | Type     | The `as` type of `join` and `leftJoin`. It rejects a field of the left row           |
+| `View.Saved`              | Type     | The result of `View.saved`: `{ rows }`                                               |
+| `View.SavedRows`          | Type     | The `rows` of `View.saved` for a binding type                                        |
+| `View.SavedError`         | Type     | The error of `View.saved`: `ProjectionFault \| ReadFailure`                          |
+| `View.SavedServices`      | Type     | The services of `View.saved` for a binding type                                      |
 
 ### `View.from`
 
@@ -286,8 +302,16 @@ The plan check codes listed under [`PlanCheckFailed`](#plancheckfailed) apply as
 ```ts no-twoslash
 declare function saved<B extends CircuitBinding<any, any, any, boolean>>(
   bound: B,
-): Effect.Effect<{ readonly rows: SavedRows<B> }, ProjectionFault | ReadFailure, SavedServices<B>>;
+): Effect.Effect<View.Saved<View.SavedRows<B>>, View.SavedError, View.SavedServices<B>>;
+
+interface Saved<Rows> {
+  readonly rows: Rows;
+}
+
+type SavedError = ProjectionFault | ReadFailure;
 ```
+
+The package exports the result, error and service types as `View.Saved`, `View.SavedRows`, `View.SavedError` and `View.SavedServices`, so a helper that wraps `View.saved` can name them.
 
 Returns the rows that a circuit binding last committed to its output States. It reads the output streams and does not run the circuit. Pass `declaration.at(params)` or `declaration.singleton`. The binding carries its generation, so a raised generation reads the new generation's output streams and the caller passes no `generation`.
 
@@ -302,7 +326,7 @@ A routed output writes one stream per route, so `View.saved` does not read it. A
 
 The result has no input offsets. A unit can commit between a read of the checkpoint and a read of the output streams, so the offsets would not always be the ones committed with the rows. Read the checkpoint with `Projection.saved` when you need the offsets. With several outputs, `View.saved` reads each output stream on its own, so a unit that commits during the call can be in a later output's rows and not in an earlier one's.
 
-`View.saved` reads the checkpoint first, so a retired generation fails with `ProjectionFault` (`RetiredGeneration`). The other faults are the output streams' read faults, such as `StreamNotFound` for an output stream that was removed after the first unit. The services are `StorageOwner`, for the checkpoint, and the output State services.
+`View.saved` reads the checkpoint first, so a retired generation fails with `ProjectionFault` (`RetiredGeneration`). The other faults are the output streams' read faults, such as `StreamNotFound` for an output stream that was removed after the first unit. The services are `StorageOwner`, for the checkpoint, and the output State services. A circuit declared with `frontier: FrontierStream` also requires the frontier stream's service, because the binding's streams carry it.
 
 ### `View.live`
 
@@ -331,6 +355,27 @@ The result has no input offsets. A unit can commit between a read of the checkpo
 | `LocalCircuit`    | `close`                        | `Effect<void, LocalError>`                         | Idempotently clears the circuit's operator state and published rows on commit                                |
 
 `LocalError` is `ViewClosed | ViewDataFault`. `open`, `apply`, and `close` each join the host transaction open on the calling fiber, or start one and commit it when none is open. A row that fails in a view fails the call with `ViewDataFault`. A defect in a call stays a defect.
+
+```ts no-twoslash
+type LocalState = {
+  readonly key: string;
+  readonly collections: DurableState.Collections;
+};
+
+declare function upsert<S extends LocalState, const K extends keyof S["collections"] & string>(
+  state: S,
+  collection: K,
+  value: S["collections"][K]["schema"]["Encoded"],
+): LocalSeedRow;
+
+declare function remove<S extends LocalState>(
+  state: S,
+  collection: keyof S["collections"] & string,
+  key: string | number,
+): LocalInputChange;
+```
+
+`LocalState` has no exported name. A `Streamsy.state` class satisfies it.
 
 A `LocalInputChange` contains `state`, `collection`, `kind`, and a string `key`. `state` is the key of the declaration passed to `View.from`. `View.upsert(state, collection, value)` builds the upsert, a `LocalSeedRow`. `value` has the collection schema's `Encoded` type. `View.upsert` does not encode or check it, so it cannot fail, and its `key` is `String(value[keyField])`. `View.remove(state, collection, key)` builds the delete, accepting a `string | number` key. Both check the collection name against the State class at compile time, and `View.upsert` also checks `value`. A `LocalOutputChange` contains `view`, `kind`, and a `key` that is a string, finite number, boolean, or a read-only array of those values. For both types, an upsert has a JSON object `value` and a delete omits it.
 
@@ -442,9 +487,11 @@ same<OperatorInput, CircuitOperatorInput>(true);
 | `outputs`    | Each output, with its State key and, for a routed output, its `routeBy` params                 |
 | `views`      | Each view, sorted by output then view, with its operators in dependency order and its `result` |
 
-An operator `name` is the `operator` that [`ViewDataFault`](#viewdatafault) and [`PlanCheckFailed`](#plancheckfailed) report, such as `inner-join/0` or `top/3`. A fault's `output`, `view` and `operator` select one operator of the description. Each input of an operator is a source collection (`kind: "source"`) or an earlier operator of the same view (`kind: "operator"`). A join or concat lists its left input, then its right.
+An operator `name` is the `operator` that [`ViewDataFault`](#viewdatafault) and [`PlanCheckFailed`](#plancheckfailed) report, such as `inner-join/0` or `top/3`. For a fault from an operator of a declared circuit, the fault's `output`, `view` and `operator` select one operator of the description. Other faults need not match one, so handle them separately. A source fault names a source, not an operator, and can have no `output`. A `PlanCheckFailed` issue can have no `operator`, and a declaration that throws has no description. Each input of an operator is a source collection (`kind: "source"`) or an earlier operator of the same view (`kind: "operator"`). A join or concat lists its left input, then its right.
 
 The compiler adds operators of its own. The last operator of every view is a `key` operator that assigns the output key. A routed view also has a `project` operator before it, which keeps the route values beside the row. A view with no operator of its own still has that `key` operator.
+
+The description covers the relation graph only, not all the stream traffic of a unit. It leaves out the frontier rows that `frontier` writes, to an output or to a separate frontier stream, and the input frontier collections that a unit with `frontier` forwards instead of passing to its relations. A view over such a collection still lists its operators. Two declarations that differ only in a frontier stream class in `frontier` have equal descriptions.
 
 The description holds no expressions: no predicates, projected fields, join conditions, sort terms, or `View.fn` names. A relation that several views share appears in the operators of each of those views.
 
@@ -596,6 +643,7 @@ type JoinAlias<Row, Alias extends string> = Alias extends keyof Row
 
 - `selectRow` projects the whole row from one expression that returns a JSON object. It keeps the input relation key, as `select` does. A circuit uses its output State collection's declared key when writing the row.
 - `concat` preserves all input values and prefixes each encoded relation key with its side as `["l", encodedKey]` or `["r", encodedKey]`.
+- `closure` takes `ValueExpression<T>` selectors. The package does not export `ValueExpression`: it is the value type that every `TypedExpression<T>` carries, so pass a `TypedExpression`, such as `row.parentId`, or a `View.literal`.
 - `closure` follows one parent per string relation key for at most `maxDepth` edges. A missing parent row is a final ancestor. Cycles stop before an ancestor repeats or the walk returns to its starting node. Each output key contains the encoded node and ancestor keys. Pass `part` to include the path values from the row below the ancestor down to the node. If any part on an emitted path is absent, the unit fails with `ViewDataFault` and the reason `AbsentValue`. Read the path as `row.path`. The selectors accept typed expressions, including optional parent values.
 
 A relation keeps its plan expression, its inputs and its row type behind a symbol that the package does not export. Read them with these:

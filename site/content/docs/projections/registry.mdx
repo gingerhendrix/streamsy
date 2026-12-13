@@ -131,7 +131,7 @@ For in-process read-your-writes, call `registry.awaitOffset(binding, input, rece
 
 Add `Projection.Registry.layer` anywhere in the Durable Object's `layer` over object storage so request handlers and `ProjectionWakeup.attach` share the same registry ([object setup example](/docs/servers/cloudflare/alarms#projections)).
 
-On a Durable Object, `schedule` and `retry` record work and reconcile the host alarm immediately before returning, from a request handler, an RPC method, or another wakeup, without extra writes or `Wakeups.touch`. After resuming a failed runner, the registry reports `"retrying"` with the reconciled deadline until the next pass starts, while `Wakeups.status` continues to report only its automatic backoff floor as `retryAt`.
+On a Durable Object, `schedule`, `retry` and `rescan` record work and reconcile the host alarm immediately before returning, from a request handler, an RPC method, or another wakeup, without extra writes or `Wakeups.touch`. After resuming a failed runner, the registry reports `"retrying"` with the reconciled deadline until the next pass starts, while `Wakeups.status` continues to report only its automatic backoff floor as `retryAt`.
 
 Failure counts, `lastPassAt`, non-durable work, and stream subscriptions reset on object eviction, just as on a process restart. Durable marks and stored failures survive eviction, and stopped durable bindings become due once at each cold start (a still-broken binding stops again and arms no alarm).
 

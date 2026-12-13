@@ -3,7 +3,7 @@ title: Durable Objects
 description: Store streams, projections, State tables, and Views in Cloudflare Durable Object SQLite storage with DurableObjectStorage.
 ---
 
-`DurableObjectStorage.layer` from `@streamsy/storage/durable-object` keeps streams in the embedded SQLite storage of a single Cloudflare Durable Object. It builds the `@effect/sql-sqlite-do` client over `SqlStorage` and exposes `SqlClient` and `StorageOwner` so your own tables, projection checkpoints, `StateTable` indexes, and `Views` circuits commit in one transaction.
+`DurableObjectStorage.layer` from `@streamsy/storage/durable-object` keeps streams in the embedded SQLite storage of a single Cloudflare Durable Object. It builds the `@effect/sql-sqlite-do` client over `SqlStorage`, so install `@effect/sql-sqlite-do`, an optional peer package of `@streamsy/storage`. It exposes `SqlClient` and `StorageOwner` so your own tables, projection checkpoints, `StateTable` indexes, and `Views` circuits commit in one transaction.
 
 For full option signatures, see [`DurableObjectStorage`](/docs/reference/storage/durable-object-storage). For Worker routing, object placement, alarms, and hibernatable WebSockets, see [Run on Cloudflare](/docs/servers/cloudflare).
 
