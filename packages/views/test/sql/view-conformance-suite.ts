@@ -16,7 +16,16 @@ import {
   type KeyValue,
   type MultiSet,
 } from "@tanstack/db-ivm";
-import { Array as Arr, Effect, Option, Order as Ord, Record as Rec, Schema } from "effect";
+import {
+  Array as Arr,
+  Cause,
+  Effect,
+  Exit,
+  Option,
+  Order as Ord,
+  Record as Rec,
+  Schema,
+} from "effect";
 import { SqlClient } from "effect/sql";
 import { makeEngine, type StateChange } from "../../src/sql/engine.ts";
 import { normalize } from "../../src/sql/normalize.ts";
@@ -26,7 +35,13 @@ import type { JsonObject, RowKey } from "../../src/ir/contracts.ts";
 import { View } from "../../src/index.ts";
 import { collectPlanIssues } from "../../src/check.ts";
 import { compilePlan, expressionOf } from "../../src/relation.ts";
-import { keyExpression, type TypedExpression } from "../../src/expression.ts";
+import {
+  irOf,
+  keyExpression,
+  parameterReference,
+  type TypedAggregateExpression,
+  type TypedExpression,
+} from "../../src/expression.ts";
 import { canonicalJson } from "../../src/runtime/key.ts";
 import { identity, materialize } from "./support.ts";
 import { circuitHost, migrateViews, type Fixture } from "../support/memory.ts";
@@ -385,6 +400,174 @@ function editNodes(
   return edits;
 }
 
+const DimensionOrder = Schema.Struct({
+  id: Schema.String,
+  customer: Schema.String,
+  region: Schema.String,
+  amount: Schema.Finite,
+  memo: Schema.optionalKey(Schema.String),
+  bonus: Schema.optionalKey(Schema.Finite),
+});
+
+class DimensionOrders extends Streamsy.state<DimensionOrders>()(
+  "Conformance/DimensionOrders",
+  "dimension-orders",
+  { collections: { row: { schema: DimensionOrder, key: "id" } } },
+) {}
+
+type DimensionOrder = typeof DimensionOrder.Type;
+
+const dimensionSource = JSON.stringify([DimensionOrders.key, "row"]);
+
+const regions: Arr.NonEmptyReadonlyArray<string> = ["α", "中", "🌿"];
+
+/** Amounts that do not add exactly in binary, and amounts near 2^53. The seeds above draw only k/8. */
+const wideAmounts: Arr.NonEmptyReadonlyArray<number> = [
+  0.1,
+  0.2,
+  0.3,
+  2 ** 53 - 1,
+  -(2 ** 53 - 1),
+  2 ** 52,
+];
+
+const bonuses: Arr.NonEmptyReadonlyArray<number> = [0, 1, 2.5, -1];
+
+const circuitParameters = { minimum: -0.5, tag: "t/1", weight: 0.5 };
+
+const parameterNames = Arr.sort(Rec.keys(circuitParameters), Ord.String);
+
+function pick<A>(values: Arr.NonEmptyReadonlyArray<A>, random: ReturnType<typeof seeded>): A {
+  return values[random(values.length)] ?? Arr.headNonEmpty(values);
+}
+
+/**
+ * An aggregate over an optional operand. The typed API refuses one, but the
+ * engine accepts the plan and skips absent operands, as `View.list` "collects
+ * all present values", so the suite builds the aggregate node itself.
+ */
+const overPresent = (
+  fn: "min" | "max" | "list",
+  operand: TypedExpression<number | undefined>,
+): TypedAggregateExpression<unknown> => ({
+  kind: "aggregate",
+  function: fn,
+  expression: irOf(operand),
+});
+
+/** Plans for the value, parameter and optional-operand dimensions that `plansFor` does not build. */
+function dimensionPlans() {
+  const orders = View.from(DimensionOrders, "row");
+  const minimum = parameterReference<number>("minimum");
+  const tag = parameterReference<string>("tag");
+  const weight = parameterReference<number>("weight");
+  const eligible = orders.where((row) => row.amount.gt(minimum));
+
+  // Non-dyadic sums, and integer sums that pass 2^53 and come back.
+  const totals = orders
+    .groupBy((row) => ({ region: row.region }))
+    .aggregate((row) => ({
+      orders: View.count(),
+      amount: View.sum(row.amount),
+      lowest: View.min(row.amount),
+      highest: View.max(row.amount),
+      amounts: View.list(row.amount),
+    }));
+
+  // A filter, a group field and a top partition that read circuit parameters.
+  const tagged = eligible
+    .groupBy((row) => ({ region: row.region, tag }))
+    .aggregate(() => ({ orders: View.count(), weighted: View.sum(weight) }));
+
+  const leaders = eligible.top({
+    partitionBy: (row) => [row.region, tag],
+    by: (row) => [row.amount.desc(), row.id.asc()],
+    limit: 2,
+  });
+
+  // Ordered aggregates over an optional field, with groups whose rows lack it.
+  const extremes = orders
+    .groupBy((row) => ({ region: row.region }))
+    .aggregate((row) => ({
+      lowest: overPresent("min", row.bonus),
+      highest: overPresent("max", row.bonus),
+      bonuses: overPresent("list", row.bonus),
+    }));
+
+  // An optional right join key: a customer never finds an order without a memo.
+  const memos = customerRelation.leftJoin(orders, {
+    as: "order",
+    on: (customer, order) => order.memo.eq(customer.label),
+  });
+
+  return {
+    totals: compilePlan("totals", expressionOf(totals)),
+    tagged: compilePlan("tagged", expressionOf(tagged), parameterNames),
+    leaders: compilePlan("leaders", expressionOf(leaders), parameterNames),
+    extremes: compilePlan("extremes", expressionOf(extremes)),
+    memos: compilePlan("memos", expressionOf(memos)),
+  };
+}
+
+/**
+ * A wide amount, a k/8 amount or a small integer. A group stays on the exact
+ * integer sum only while all its amounts are integers, so integers must be
+ * common for a group to pass 2^53 on that path.
+ */
+function amountFor(random: ReturnType<typeof seeded>) {
+  const kind = random(3);
+
+  if (kind === 0) return pick(wideAmounts, random);
+
+  return kind === 1 ? (random(21) - 10) / 8 : random(5) - 2;
+}
+
+/** One seeded order upsert or delete. Some amounts are wide, some rows lack a memo or a bonus. */
+function editOrder(
+  orders: Map<string, DimensionOrder>,
+  random: ReturnType<typeof seeded>,
+): StateChange {
+  const key = `o${random(9)}`;
+
+  if (random(4) === 0) {
+    orders.delete(key);
+
+    return { sourceId: dimensionSource, key, kind: "delete" };
+  }
+
+  const row = {
+    id: key,
+    customer: `c${random(4)}`,
+    region: pick(regions, random),
+    amount: amountFor(random),
+  };
+
+  const memo = random(3) === 0 ? row : { ...row, memo: `m/${random(3)}` };
+  const next = random(2) === 0 ? memo : { ...memo, bonus: pick(bonuses, random) };
+  orders.set(key, next);
+
+  return { sourceId: dimensionSource, key, kind: "upsert", value: next };
+}
+
+/** One seeded customer upsert or delete. Labels share the order memo values. */
+function editCustomer(
+  customers: Map<string, Customer>,
+  random: ReturnType<typeof seeded>,
+): StateChange {
+  const key = `c${random(4)}`;
+
+  if (random(4) === 0) {
+    customers.delete(key);
+
+    return { sourceId: customerSource, key, kind: "delete" };
+  }
+
+  const next = { id: key, label: `m/${random(3)}` };
+  customers.set(key, next);
+
+  return { sourceId: customerSource, key, kind: "upsert", value: next };
+}
+
 const engineBackend = Effect.flatMap(Effect.serviceOption(SqlClient.SqlClient), (sql) =>
   Option.isSome(sql) ? backendFor(sql.value) : currentBackend,
 );
@@ -686,6 +869,107 @@ export function registerViewConformance(fixture: Fixture) {
         }
       }).pipe(Effect.provide(closureHost)),
     "server" in fixture && fixture.server !== undefined ? 300_000 : 120_000,
+  );
+
+  it.live(
+    "matches the full recompute for wide amounts, circuit parameters, optional operands and rolled-back units",
+    () =>
+      Effect.gen(function* () {
+        yield* migrateViews;
+        const backend = yield* engineBackend;
+        const boundary = yield* currentOwner;
+        const plans = dimensionPlans();
+
+        for (let seed = 1; seed <= 40; seed++) {
+          const random = seeded(seed + 1000);
+          const engine = yield* makeEngine(plans);
+          let orders = new Map<string, DimensionOrder>();
+          let customers = new Map<string, Customer>();
+          const actual = new Map<string, string>();
+
+          for (let unit = 0; unit < 30; unit++) {
+            const label = `seed=${seed} unit=${unit}`;
+            const nextOrders = new Map(orders);
+            const nextCustomers = new Map(customers);
+
+            const input = Arr.makeBy(1 + random(6), () =>
+              random(4) > 0 ? editOrder(nextOrders, random) : editCustomer(nextCustomers, random),
+            );
+
+            // A unit with an upsert whose key disagrees with its row fails and rolls back.
+            const mismatched = random(8) === 0 ? `o${random(9)}` : undefined;
+
+            if (mismatched !== undefined)
+              input.push({
+                sourceId: dimensionSource,
+                key: mismatched,
+                kind: "upsert",
+                value: {
+                  id: `${mismatched}x`,
+                  customer: "c0",
+                  region: "α",
+                  amount: 1,
+                },
+              });
+
+            const before = new Map(actual);
+            const process = engine.process(backend, `dimensions-${seed}`, input, circuitParameters);
+
+            const exit = yield* Effect.exit(
+              withOwner ? boundary.withTransaction(process) : process,
+            );
+
+            if (mismatched !== undefined) {
+              expect(Exit.isFailure(exit), `rollback ${label}`).toBe(true);
+
+              if (Exit.isFailure(exit)) {
+                expect(Cause.hasDies(exit.cause), `rollback ${label}`).toBe(false);
+                expect(
+                  Option.getOrUndefined(Cause.findErrorOption(exit.cause)),
+                  `rollback ${label}`,
+                ).toMatchObject({
+                  _tag: "ViewDataFault",
+                  reason: { _tag: "KeyMismatch", message: expect.any(String) },
+                });
+              }
+
+              // The next unit must see the sources as they were before this one.
+              continue;
+            }
+
+            const changes = yield* exit;
+            materialize(actual, changes);
+            orders = nextOrders;
+            customers = nextCustomers;
+            const expected = new Map<string, string>();
+
+            const sources = {
+              [dimensionSource]: Arr.map([...orders], ([key, row]) => ({ key, row })),
+              [customerSource]: Arr.map([...customers], ([key, row]) => ({ key, row })),
+            };
+
+            for (const [name, plan] of Rec.toEntries(plans))
+              for (const { key, row } of fullRecompute({
+                plan,
+                sources,
+                parameters: circuitParameters,
+              }).rows)
+                expected.set(identity(name, key), canonicalJson(row));
+
+            expect(actual, `dimensions ${label}`).toEqual(expected);
+
+            const changed = Arr.filter(
+              [...new Set([...before.keys(), ...expected.keys()])],
+              (key) => before.get(key) !== expected.get(key),
+            );
+
+            const emitted = Arr.map(changes, (change) => identity(change.view, change.key));
+            expect(emitted, `emitted ${label}`).toHaveLength(changed.length);
+            expect(new Set(emitted), `emitted ${label}`).toEqual(new Set(changed));
+          }
+        }
+      }).pipe(Effect.provide(host)),
+    120_000,
   );
 
   it("compiles a join shared by both concat branches once", () => {

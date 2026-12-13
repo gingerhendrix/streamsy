@@ -80,6 +80,25 @@ const isWiring = (error: unknown): error is Wiring =>
 const isSqlError = (error: unknown): error is SqlError.SqlError =>
   Predicate.isTagged(error, "SqlError");
 
+// Postgres `undefined_table` and MySQL `ER_NO_SUCH_TABLE`. SQLite gives only the generic
+// `SQLITE_ERROR` code, so its "no such table" message is checked instead.
+const absentTableCodes: ReadonlySet<unknown> = new Set(["42P01", "ER_NO_SUCH_TABLE"]);
+
+/** Whether the driver reports a table that does not exist. */
+const isAbsentTable = (error: SqlError.SqlError): boolean => {
+  const driver = error.reason.cause;
+
+  return (
+    (Predicate.hasProperty(driver, "code") && absentTableCodes.has(driver.code)) ||
+    (driver instanceof Error && /no such table/i.test(driver.message))
+  );
+};
+
+const circuitStateMessage = (error: SqlError.SqlError) =>
+  isAbsentTable(error)
+    ? "Cannot update circuit state: the operator tables do not exist. Run View.migrate at host startup"
+    : "Cannot update circuit state";
+
 /**
  * Map a unit's errors to `CircuitError`. A SQL error is a storage fault of the unit. A missing
  * owner transaction, or decoded params that do not re-encode, is a defect.
@@ -99,7 +118,7 @@ export const circuitErrors = <A, E extends CircuitError, R>(
           phase: "handler",
           reason: new StorageFault({
             operation: "views.circuit",
-            message: "Cannot update circuit state",
+            message: circuitStateMessage(cause),
             isRetryable: cause.isRetryable,
             cause,
           }),
