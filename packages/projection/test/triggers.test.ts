@@ -12,9 +12,9 @@ import {
   ZERO_OFFSET,
 } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
-import { BunStorage } from "@streamsy/storage/bun";
-import { CheckpointStore, Projection, ProjectionWakeup } from "@streamsy/projection";
+import { Projection, ProjectionWakeup } from "@streamsy/projection";
 import { memoryHost } from "./support/memory-host.ts";
+import { layerSqlite } from "./support/sqlite.ts";
 import { eventually } from "./support/eventually.ts";
 import { triggersOf } from "../src/triggers.ts";
 import { encodeKey } from "../src/unit.ts";
@@ -88,12 +88,7 @@ const counting = (
 
 for (const [name, host] of [
   ["memory", memoryHost()],
-  [
-    "sqlite",
-    CheckpointStore.layer.pipe(
-      Layer.provideMerge(BunStorage.layerProtocol({ client: { filename: ":memory:" } })),
-    ),
-  ],
+  ["sqlite", layerSqlite()],
 ] as const) {
   const bound = Protocol.bindOwned(host, group).pipe(Layer.provideMerge(host));
 

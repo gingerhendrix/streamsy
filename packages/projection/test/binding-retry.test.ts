@@ -3,10 +3,12 @@ import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import {
   Array,
+  Clock,
   Effect,
   Exit,
   Layer,
   Option,
+  Random,
   Record,
   Schedule,
   Schema,
@@ -27,6 +29,7 @@ import { bindingDelay } from "../src/binding-retry.ts";
 import { deferDelay } from "../src/runner.ts";
 import { currentMarks } from "./support/owner-parts.ts";
 import { tapLoad } from "./support/tap-load.ts";
+import { fixedRandom } from "./support/no-jitter.ts";
 
 /** A handler error that says it cannot succeed, without the `NonRetryable` marker. */
 class FlaggedRejection extends Schema.TaggedError<
@@ -42,12 +45,55 @@ interface AttemptLog {
   readonly [id: string]: number[];
 }
 
+/** The default delays after 1, 2, 3, 12, 13 and 40 failures, with a fixed random source. */
+const delays = (random: number) =>
+  Effect.forEach([1, 2, 3, 12, 13, 40], (attempts) => bindingDelay(undefined, attempts)).pipe(
+    Effect.provideService(Random.Random, fixedRandom(random)),
+  );
+
 layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
   it.effect("fresh default schedule replay exactly preserves exponential delays and the cap", () =>
     Effect.gen(function* () {
+      // The host's random source gives a jitter factor of exactly 1.
       for (let attempts = 1; attempts <= 16; attempts += 1)
         expect(yield* bindingDelay(undefined, attempts)).toEqual(Option.some(deferDelay(attempts)));
     }),
+  );
+
+  it.effect(
+    "the default schedule jitters each delay between 0.8 and 1.2 times, capped at 1 hour",
+    () =>
+      Effect.gen(function* () {
+        // Without jitter the delays are 1 s, 2 s, 4 s, 2,048 s and then the 1 hour cap.
+        expect(yield* delays(0)).toEqual(
+          Array.map([800, 1_600, 3_200, 1_638_400, 2_880_000, 2_880_000], Option.some),
+        );
+        expect(yield* delays(1)).toEqual(
+          Array.map([1_200, 2_400, 4_800, 2_457_600, 3_600_000, 3_600_000], Option.some),
+        );
+      }),
+  );
+
+  it.effect("a failed binding is due after the jittered default delay", () =>
+    Effect.gen(function* () {
+      const declaration = Projection.process({
+        id: "jittered-default",
+        params: { id: Schema.String },
+        inputs: { source: Source },
+        process: () => Effect.fail("offline"),
+      });
+
+      const source = yield* Source;
+      yield* source.at({ id: "a" }).create();
+      yield* source.at({ id: "a" }).append(["one"]);
+      const registry = yield* Projection.Registry;
+      const start = yield* Clock.currentTimeMillis;
+      yield* Layer.build(Projection.attach(declaration));
+      yield* registry.schedule(declaration.at({ id: "a" }));
+
+      const [row] = yield* eventually(registry.failed(declaration), (rows) => rows.length > 0);
+      expect(row).toMatchObject({ attempts: 1, dueAt: Option.some(start + 800) });
+    }).pipe(Effect.provideService(Random.Random, fixedRandom(0))),
   );
 
   it.effect("both attach calls reject a legacy retry key in an options variable", () =>

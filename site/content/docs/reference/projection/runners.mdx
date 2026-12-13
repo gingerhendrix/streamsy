@@ -559,7 +559,8 @@ const bindingRetry = {
 };
 ```
 
-- `schedule` controls timing only. The default doubles from 1 s to 1 hour, with no limit.
+- `schedule` controls timing only. The default doubles from 1 s to 1 hour, with no limit,
+  and jitters each delay by up to 20% either way, never past 1 hour.
   On each retryable failure, a fresh `Schedule.toStep` is stepped `attempts` times
   with no input and a fixed timestamp. The last delay sets the stored `dueAt`.
   Schedules that depend on input or elapsed time are unsupported. A finite schedule
