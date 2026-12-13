@@ -1,5 +1,6 @@
 import { Array, Effect, Option } from "effect";
 import type { SqlClient } from "effect/sql";
+import { numberIntegers } from "@streamsy/core/internal";
 import { ProjectionFault, UnsupportedComposition } from "./fault.ts";
 import type { Head, Store, StoredRow } from "./state-table-store.ts";
 
@@ -148,7 +149,11 @@ const unstorable = (
     orElse: () => Option.none(),
   });
 
-/** The store over the storage owner's SQL client. Statements are unchanged per dialect. */
+/**
+ * The store over the storage owner's SQL client. Statements are unchanged per dialect.
+ * Each statement reads integers as numbers, whatever `SafeIntegers` the app sets for its
+ * own queries. The guard wraps only these statements, never the handler that calls them.
+ */
 export const sqlStore = (sql: SqlClient.SqlClient): Store => ({
   // Statements outside the owner's transaction would outlive a rolled-back unit.
   writer: (id) =>
@@ -168,25 +173,31 @@ export const sqlStore = (sql: SqlClient.SqlClient): Store => ({
     Effect.map(
       sql<Head>`SELECT applied_offset, epoch, snapshot_open FROM streamsy_state_heads WHERE stream_id = ${id} ${locked ? lockHead(sql) : sql``}`,
       Array.head,
+    ).pipe(numberIntegers),
+  saveHead: (id, head) => Effect.asVoid(saveHead(sql, id, head)).pipe(numberIntegers),
+  deleteHead: (id) =>
+    Effect.asVoid(sql`DELETE FROM streamsy_state_heads WHERE stream_id = ${id}`).pipe(
+      numberIntegers,
     ),
-  saveHead: (id, head) => Effect.asVoid(saveHead(sql, id, head)),
-  deleteHead: (id) => Effect.asVoid(sql`DELETE FROM streamsy_state_heads WHERE stream_id = ${id}`),
-  clearRows: (id) => Effect.asVoid(sql`DELETE FROM streamsy_state_rows WHERE stream_id = ${id}`),
+  clearRows: (id) =>
+    Effect.asVoid(sql`DELETE FROM streamsy_state_rows WHERE stream_id = ${id}`).pipe(
+      numberIntegers,
+    ),
   deleteBefore: (id, epoch) =>
     Effect.asVoid(
       sql`DELETE FROM streamsy_state_rows WHERE stream_id = ${id} AND epoch < ${epoch}`,
-    ),
-  upsertRow: (id, row, epoch) => Effect.asVoid(upsertRow(sql, id, row, epoch)),
+    ).pipe(numberIntegers),
+  upsertRow: (id, row, epoch) => Effect.asVoid(upsertRow(sql, id, row, epoch)).pipe(numberIntegers),
   deleteRow: (id, collection, key) =>
     Effect.asVoid(sql`DELETE FROM streamsy_state_rows WHERE stream_id = ${id}
-            AND collection = ${collection} AND row_key = ${key}`),
+            AND collection = ${collection} AND row_key = ${key}`).pipe(numberIntegers),
   value: (id, collection, key) =>
     Effect.map(
       sql<{
         readonly value: string;
       }>`SELECT value FROM streamsy_state_rows WHERE stream_id = ${id} AND collection = ${collection} AND row_key = ${key}`,
       (rows) => Option.map(Array.head(rows), (row) => row.value),
-    ),
+    ).pipe(numberIntegers),
   values: Effect.fn("StateTable.storedValues")(function* (id, collection, keys) {
     const values = new Map<string, string>();
 
@@ -201,7 +212,7 @@ export const sqlStore = (sql: SqlClient.SqlClient): Store => ({
     }
 
     return values;
-  }),
+  }, numberIntegers),
   list: (id, collection, options) =>
     sql<{
       readonly row_key: string;
@@ -209,6 +220,8 @@ export const sqlStore = (sql: SqlClient.SqlClient): Store => ({
     }>`SELECT row_key, value FROM streamsy_state_rows
         WHERE stream_id = ${id} AND collection = ${collection}
         ${options.after === undefined ? sql`` : sql`AND row_key > ${options.after}`}
-        ORDER BY row_key ${options.limit === undefined ? sql`` : sql`LIMIT ${options.limit}`}`,
+        ORDER BY row_key ${options.limit === undefined ? sql`` : sql`LIMIT ${options.limit}`}`.pipe(
+      numberIntegers,
+    ),
   unstorable: (collection, key) => unstorable(sql, collection, key),
 });

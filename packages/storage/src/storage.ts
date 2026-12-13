@@ -5,6 +5,7 @@ import {
   OWNER_RECORDS_LIST_UNSUPPORTED,
   fitKey,
   buildStorageOwner,
+  numberIntegers,
   OwnerBackend,
   type OwnerRecordsApi,
 } from "@streamsy/core/internal";
@@ -793,13 +794,6 @@ const snapshot = (sql: SqlClient.SqlClient, id: StreamId) =>
       softDeleted: row.soft_deleted === 1,
     })),
   );
-
-/**
- * The row decoders expect integers as numbers. A caller that sets `SafeIntegers` for
- * its own queries must not change how storage reads its rows.
- */
-const numberIntegers = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.provideService(effect, SqlClient.SafeIntegers, false);
 
 const makeStorage = (sql: SqlClient.SqlClient, boundary: BoundaryRuntime): StorageShape => ({
   capabilities: { fork: "chain", atomicScope: "store", wake: "push", expiryIndex: "indexed" },
