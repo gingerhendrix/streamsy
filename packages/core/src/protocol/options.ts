@@ -36,6 +36,13 @@ export type AppendCallOptions = Omit<AppendOptions, "data" | "contentType">;
 
 export interface ReadOptions {
   readonly offset?: StartOffset;
+  /**
+   * Whether this read renews a sliding TTL (`ttlSeconds`). Defaults to `true`, as the Durable
+   * Streams protocol asks. Pass `false` to observe a stream without extending its life: the
+   * read then commits nothing. Projections read their inputs this way. Over HTTP the option is
+   * the `Stream-Touch: false` request header, a Streamsy extension.
+   */
+  readonly touch?: boolean;
 }
 
 /**
@@ -47,4 +54,11 @@ export interface ReadOptions {
 export interface ReadNextOptions {
   readonly offset: StartOffset;
   readonly cursor?: string;
+  /**
+   * Whether this read renews a sliding TTL (`ttlSeconds`). Defaults to `true`, as the Durable
+   * Streams protocol asks. Pass `false` to observe a stream without extending its life: the
+   * read then commits nothing. Projections read their inputs this way. Over HTTP the option is
+   * the `Stream-Touch: false` request header, a Streamsy extension.
+   */
+  readonly touch?: boolean;
 }
