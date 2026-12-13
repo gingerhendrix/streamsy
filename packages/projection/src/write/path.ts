@@ -111,7 +111,8 @@ export const apply = <Q>(
 ): Effect.Effect<void, ProjectionFault | HandlerFailed, Q> => {
   if (path.transaction) return erase(applyTransaction(pending));
 
-  if (isProducer(path)) return erase(applyProducer(unchecked(pending)));
+  // A `process` handler may have external effects, so its unit is pinned before it runs.
+  if (isProducer(path)) return erase(applyProducer(unchecked(pending), path.kind === "process"));
 
   return path.kind === "fold"
     ? erase(applyCheckpoint(unchecked(pending)))

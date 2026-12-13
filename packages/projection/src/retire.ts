@@ -1,13 +1,8 @@
-import { Array, Context, Effect, Order, Record } from "effect";
-import {
-  type AppendError,
-  type RemoveError,
-  type StreamAddress,
-  type StreamsFault,
-} from "@streamsy/core";
+import { Array, Context, Effect, Option, Order, Record } from "effect";
+import { type AppendError, type RemoveError, StreamId, type StreamsFault } from "@streamsy/core";
 import { CurrentOwner } from "@streamsy/core/internal";
 import type { StreamRoute } from "@streamsy/core/protocol";
-import type { ProjectionKey, RetirementStatus } from "./checkpoint-store.ts";
+import { isUnlistable, type ProjectionKey, type RetirementStatus } from "./checkpoint-store.ts";
 import { foreignOutput, type ResolvedOutput } from "./write/internal.ts";
 import type { WritePath } from "./write/model.ts";
 import { retire as retireBinding } from "./write/path.ts";
@@ -15,9 +10,9 @@ import { bindAtGeneration, type Declaration, type IsSingletonParams } from "./de
 import { ProjectionFault, InvalidRecord, UnsupportedComposition, outputReason } from "./fault.ts";
 import { boundOutputs, type BoundOutputs } from "./outputs.ts";
 import { GenerationOutputs } from "./per-generation.ts";
-import { currentRouteRecords, RoutedOutputs } from "./routed-outputs.ts";
+import { RoutedOutputs, routeRecordsFor } from "./routed-outputs.ts";
 
-type StreamMode = "remove" | "close";
+export type StreamMode = "remove" | "close";
 
 export interface RetiredStream {
   /** The declared output name, or "@streamsy/accepted". */
@@ -32,7 +27,7 @@ export interface Retired {
   readonly streams: ReadonlyArray<RetiredStream>;
 }
 
-const streamOrder = Order.make<Pick<RetiredStream, "output" | "id">>(
+export const streamOrder = Order.make<Pick<RetiredStream, "output" | "id">>(
   (left, right) => Order.String(left.output, right.output) || Order.String(left.id, right.id),
 );
 
@@ -40,17 +35,19 @@ interface Retirable<R, Q> extends ProjectionKey, BoundOutputs<R> {
   readonly writePath: WritePath<Q>;
 }
 
-const cleanStream = (
-  address: StreamAddress.StreamAddress<unknown>,
-  wire: ResolvedOutput["service"]["wire"],
+/** Remove or close one owned stream by id. A missing stream is `absent`. */
+export const cleanStream = (
+  id: string,
+  contentType: string,
+  wire: Pick<ResolvedOutput["service"]["wire"], "append" | "remove">,
   mode: StreamMode,
 ): Effect.Effect<RetiredStream["result"], ProjectionFault> => {
-  const { id, contentType } = address;
+  const stream = StreamId.make(id);
 
   const operation: Effect.Effect<"removed" | "closed", AppendError | RemoveError | StreamsFault> =
     mode === "remove"
-      ? wire.remove(id).pipe(Effect.as("removed" as const))
-      : wire.append(id, { close: true, data: new Uint8Array(), contentType }).pipe(
+      ? wire.remove(stream).pipe(Effect.as("removed" as const))
+      : wire.append(stream, { close: true, data: new Uint8Array(), contentType }).pipe(
           Effect.as("closed" as const),
           Effect.catchTag("StreamClosed", () => Effect.succeed("closed" as const)),
         );
@@ -150,28 +147,35 @@ export const retire = <C extends StreamRoute.ParamCodecs, R, Q, HE, HR>(
           output: string,
           address: ResolvedOutput["address"],
           service: ResolvedOutput["service"],
+          id: string = address.id,
         ) => {
           if (owner !== undefined && service.owner !== owner)
-            return Effect.die(foreignOutput(bound.id, address.id, owner, service.owner));
+            return Effect.die(foreignOutput(bound.id, id, owner, service.owner));
 
-          return cleanStream(address, service.wire, mode).pipe(
-            Effect.map((result): RetiredStream => ({ output, id: address.id, result })),
+          return cleanStream(id, address.contentType, service.wire, mode).pipe(
+            Effect.map((result): RetiredStream => ({ output, id, result })),
           );
         };
 
+        // A binding that predates the owned-stream records has none: the declared address serves.
         for (const { output, address, service } of owned)
           results.push(yield* clean(output, address, service));
 
-        if (routes !== undefined) {
-          const records = yield* currentRouteRecords;
+        const records = yield* routeRecordsFor(routes !== undefined);
 
-          const listed = Array.map(yield* records.list(bound), ({ output, streamId }) => ({
-            output,
-            id: streamId,
-          }));
+        if (records !== undefined) {
+          const cleaned = new Set<string>(Array.map(owned, ({ address }) => address.id));
+
+          // Without a routed output, a store that cannot list its records falls back as well.
+          const stored = yield* routes === undefined
+            ? records.list(bound).pipe(Effect.catchIf(isUnlistable, () => Effect.succeed([])))
+            : records.list(bound);
+
+          const listed = Array.map(stored, ({ output, streamId }) => ({ output, id: streamId }));
+          let kept = false;
 
           for (const { output, id } of Array.sort(listed, streamOrder)) {
-            const definition = routes.get(output);
+            if (cleaned.has(id)) continue;
 
             const invalid = (cause?: unknown) =>
               new ProjectionFault({
@@ -182,6 +186,24 @@ export const retire = <C extends StreamRoute.ParamCodecs, R, Q, HE, HR>(
                 }),
               });
 
+            // An owned output whose route changed since the stream was created.
+            const declared = Array.findFirst(owned, (candidate) => candidate.output === output);
+
+            if (Option.isSome(declared)) {
+              results.push(
+                yield* clean(output, declared.value.address, declared.value.service, id),
+              );
+              continue;
+            }
+
+            // A declaration without routed outputs leaves the streams of other records in place.
+            if (routes === undefined) {
+              kept = true;
+              continue;
+            }
+
+            const definition = routes.get(output);
+
             const address = yield* Effect.try({
               try: () => definition?.restore(id),
               catch: invalid,
@@ -191,7 +213,8 @@ export const retire = <C extends StreamRoute.ParamCodecs, R, Q, HE, HR>(
             results.push(yield* clean(output, address, Context.get(context, address.stream)));
           }
 
-          if (mode === "remove") yield* records.clear(bound);
+          if (mode === "remove" && !kept && (routes !== undefined || listed.length > 0))
+            yield* records.clear(bound);
         }
 
         streams = results;

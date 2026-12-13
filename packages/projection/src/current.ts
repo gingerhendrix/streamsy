@@ -8,10 +8,11 @@ import type {
   WriteServices,
 } from "./bound.ts";
 import type { ProjectionFault } from "./fault.ts";
-import { advance, rangesOf, restore, type Identity } from "./checkpoint-store.ts";
+import { restore, type Identity } from "./checkpoint-store.ts";
 import type { BoundState } from "./state.ts";
 import { currentState } from "./state.ts";
 import { readInputs } from "./read.ts";
+import { advanceUnit, unitRanges } from "./run.ts";
 import { offsetsOf, type Snapshot } from "./snapshot.ts";
 import { unitOf, type Unit } from "./unit.ts";
 import type { WritePath } from "./write/model.ts";
@@ -57,25 +58,26 @@ export const currentBinding = Effect.fn("Projection.current")(function* <
 
   while (true) {
     const page = yield* readInputs(projection.inputs, offsets);
+    // The ranges that `run` selects for the same read. An input that only moved off "-1" adds no
+    // range, but its real start offset is still accepted.
+    const selected = unitRanges(page.slices, page.counts);
+    const moved = advanceUnit(offsets, selected);
 
     if (Record.isEmptyRecord(page.counts)) {
-      // An empty page can still move an input off "-1" to the stream's real start.
       const snapshot: Snapshot<S, Inputs> = {
         state,
-        offsets: offsetsOf<Inputs>({ inputs: advance(offsets, rangesOf(page.slices)) }),
+        offsets: offsetsOf<Inputs>({ inputs: moved }),
       };
 
       return snapshot;
     }
 
-    const ranges = rangesOf(page.slices);
-
-    const unit = unitOf(projection.id, projection.generation, projection.params, ranges);
+    const unit = unitOf(projection.id, projection.generation, projection.params, selected.ranges);
 
     const result = yield* projection.process(page.slices, unit, encoded);
     state = result.value;
     encoded = result.encoded;
-    offsets = advance(offsets, ranges);
+    offsets = moved;
   }
 });
 

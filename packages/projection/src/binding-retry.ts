@@ -4,6 +4,12 @@ const defaultSchedule = Schedule.exponential("1 second").pipe(
   Schedule.modifyDelay(({ duration }) =>
     Effect.succeed(Duration.millis(Math.min(3_600_000, Duration.toMillis(duration)))),
   ),
+  // Jitter spreads the retries of many bindings that failed together.
+  Schedule.jittered,
+  // Jitter ranges up to 1.2; clamp again so actual waits never exceed 1 hour.
+  Schedule.modifyDelay(({ duration }) =>
+    Effect.succeed(Duration.millis(Math.min(3_600_000, Duration.toMillis(duration)))),
+  ),
 );
 
 /** Replay timing from the step count; persisted deadlines are never recomputed. */

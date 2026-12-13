@@ -9,6 +9,7 @@ import {
 } from "@streamsy/core";
 import { inputEntries, type InputMap, type InputServices } from "./batch.ts";
 import { restore, type Identity } from "./checkpoint-store.ts";
+import { offsetsOf } from "@streamsy/core/internal";
 import {
   ProjectionFault,
   HistoryUnavailable,
@@ -86,7 +87,8 @@ const head = Effect.fn("Projection.catchUp.head")(function* <R>(
 /**
  * Whether an input that the binding has not read is behind `target`. Offsets are opaque, so
  * `"-1"` cannot be compared with a tail. One read from the start answers instead: an input with
- * no messages up to the tail is empty, and the next pass saves its real offset.
+ * no messages up to the tail is empty, and the next pass saves its real offset. Messages after
+ * the tail do not count, so a fixed empty tail stays caught up.
  */
 const unreadBehind = Effect.fn("Projection.catchUp.unread")(function* <R>(
   name: string,
@@ -118,7 +120,12 @@ const unreadBehind = Effect.fn("Projection.catchUp.unread")(function* <R>(
     }),
   );
 
-  return result.messages.length > 0 || Offset.compare(result.nextOffset, target) < 0;
+  if (result.messages.length === 0) return Offset.compare(result.nextOffset, target) < 0;
+  // A message appended after the tail was captured does not move the target. Use the first
+  // message offset when the read carries it; an opaque read can only say that messages exist.
+  const first = offsetsOf(result)?.[0];
+
+  return first === undefined || !isOffset(first) || Offset.compare(first, target) <= 0;
 });
 
 /** Capture each resolved input head once. The vector can be reused while producers keep writing. */

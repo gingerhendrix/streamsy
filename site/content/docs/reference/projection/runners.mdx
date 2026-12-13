@@ -559,7 +559,8 @@ const bindingRetry = {
 };
 ```
 
-- `schedule` controls timing only. The default doubles from 1 s to 1 hour, with no limit.
+- `schedule` controls timing only. The default doubles from 1 s to 1 hour, with no limit,
+  and jitters each delay by up to 20% either way, never past 1 hour.
   On each retryable failure, a fresh `Schedule.toStep` is stepped `attempts` times
   with no input and a fixed timestamp. The last delay sets the stored `dueAt`.
   Schedules that depend on input or elapsed time are unsupported. A finite schedule
@@ -1061,7 +1062,53 @@ Each `Projection.RetiredStream` in `streams` has `output`, `id`, and `result`. T
 
 A declaration or checkpoint store without retirement support fails with phase `checkpoint` and reason `UnsupportedComposition`. See [Retire a generation](/docs/projections/rebuild#retire-a-generation).
 
-Retirement uses live and forgotten route records to find routed streams. Pass a declaration with the original routed outputs. A renamed output fails with `InvalidRecord`. A declaration without routed outputs leaves those streams in place. Closing keeps the route records so a later call can remove the closed streams. Removal clears the route records along with the streams. Routed retirement fails with `UnsupportedComposition` if the owner store lacks listing or if the MySQL listing range contains a legacy hashed route key without its full key. See [MySQL owner record listing](/docs/reference/storage/sql-storage#mysql-owner-record-listing).
+Retirement uses live and forgotten route records to find routed streams and the exclusively owned generation outputs. A unit records each owned output when it creates or claims the stream, so retirement also finds a stream that an earlier output route named. A binding with no such records yet uses the declared address. Pass a declaration with the original routed outputs. A renamed routed output fails with `InvalidRecord`. A declaration without routed outputs leaves the streams of records that it does not name in place, and keeps the records. Closing keeps the route records so a later call can remove the closed streams. Removal clears the route records along with the streams. Routed retirement fails with `UnsupportedComposition` if the owner store lacks listing or if the MySQL listing range contains a legacy hashed route key without its full key. See [MySQL owner record listing](/docs/reference/storage/sql-storage#mysql-owner-record-listing).
+
+### `Projection.inventory`
+
+```ts
+// ---cut-start---
+import type { Effect } from "effect";
+import { Projection, type CheckpointStore, type ProjectionFault } from "@streamsy/projection";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+declare function inventory(projection: {
+  readonly id: string;
+}): Effect.Effect<ReadonlyArray<Projection.InventoryBinding>, ProjectionFault, CheckpointStore>;
+// ---cut-after---
+same<typeof inventory, typeof Projection.inventory>(true);
+```
+
+`inventory` lists every binding of a projection id that the checkpoint store holds records for, in every generation. It takes a declaration or `{ id }`, so it also finds a projection that has left the code. Each `Projection.InventoryBinding` has `generation`, the encoded `params`, `record`, and `streams`, the number of streams that its route records name. `record` is `"live"` for a checkpoint, `"retired"` for a tombstone, and `"absent"` when only stream records remain, as after `forget`. Entries sort by generation and then params.
+
+A binding that never committed a unit owns nothing and is not listed. A store without [`inventory`](/docs/reference/projection/checkpoint-store#checkpointstoreapi) fails with phase `load` and reason `UnsupportedComposition`.
+
+### `Projection.drop`
+
+```ts
+// ---cut-start---
+import type { Effect } from "effect";
+import type { StorageOwner } from "@streamsy/core";
+import { Projection, type CheckpointStore, type ProjectionFault } from "@streamsy/projection";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+declare function drop(
+  projection: { readonly id: string },
+  options?: Projection.DropOptions,
+): Effect.Effect<
+  ReadonlyArray<Projection.Dropped>,
+  ProjectionFault,
+  CheckpointStore | StorageOwner
+>;
+// ---cut-after---
+same<typeof drop, typeof Projection.drop>(true);
+```
+
+`drop` retires every binding that `inventory` lists, from the records alone, for a projection that has left the code. Each binding gets a tombstone in its own owner transaction, and each stream that its route records name is removed, or closed with `streams: "close"`. Removal clears the route records. Then `drop` deletes the id's pending marks and trigger cursors on the storage owner. Each `Projection.Dropped` is a [`Projection.Retired`](#projectionretire) with the binding's `generation` and encoded `params`.
+
+- Stop every runner of the id first.
+- `drop` runs no `cleanup` callback, so private state such as state table rows stays.
+- A stream that a binding created before its owned outputs were recorded is not found. Retire that binding with its declaration first.
 
 ## Helpers
 

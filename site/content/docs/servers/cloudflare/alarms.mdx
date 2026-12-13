@@ -403,7 +403,7 @@ Only commits on this object's storage schedule bindings. To write a frontier or 
 
 - **Transactional marking:** Every local commit writes pending marks for touched bindings in the same SQLite transaction, so eviction or deploys never drop queued work.
 - **Caught-up cleanup:** A binding that catches up deletes its mark unless a concurrent commit marked it again or its checkpoint records a future timer.
-- **Isolated backoff:** A retryable failure backs off only that binding (1 s doubling to 1 hour by default under the [binding retry policy](/docs/reference/projection/runners#binding-retry)) and counts under `Wakeups.status` `deferred`.
+- **Isolated backoff:** A retryable failure backs off only that binding (1 s doubling to 1 hour by default, each delay jittered by up to 20% either way, under the [binding retry policy](/docs/reference/projection/runners#binding-retry)) and counts under `Wakeups.status` `deferred`.
 - **Non-retryable stops:** A non-retryable fault stops only the failed binding. `Projection.Registry` records the cause, `registry.failed` reads stored failures across evictions, and a cold start retries stopped durable bindings once.
 
 ### Timers (`Projection.wakeAt`)

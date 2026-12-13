@@ -1,7 +1,12 @@
 import { Array, Context, Effect, Option, Predicate, Record, Semaphore } from "effect";
 import { InvalidStreamParams, ZERO_OFFSET, type Streamsy } from "@streamsy/core";
 import { bindDeclaration, CurrentOwner, resolveParams } from "@streamsy/core/internal";
-import { recordKey, type CheckpointStoreApi, type ProjectionKey } from "./checkpoint-store.ts";
+import {
+  recordKey,
+  type CheckpointStoreApi,
+  type ProjectionKey,
+  type RouteRecords,
+} from "./checkpoint-store.ts";
 import type { DecodedParams, StreamDeclaration } from "./declaration.ts";
 import {
   OutputRejected,
@@ -10,6 +15,7 @@ import {
   type ProjectionFaultReason,
 } from "./fault.ts";
 import { createOutput } from "./outputs.ts";
+import type { ResolvedOutput } from "./write/internal.ts";
 
 /** Open one generation-owned stream in the current process transaction. */
 export interface RoutedHandle<A, Params, R> {
@@ -53,10 +59,58 @@ export const CleanupCheckpoints = Context.Reference<CheckpointStoreApi | undefin
   { defaultValue: () => undefined },
 );
 
-/** The route records of the store whose retire runs the current cleanup. */
-export const currentRouteRecords = Effect.gen(function* () {
-  return yield* requireRouteRecords(yield* CleanupCheckpoints, "checkpoint");
-});
+/**
+ * The route records of the store whose retire runs the current cleanup. A routed binding
+ * requires them. Another binding uses them when the store has them.
+ */
+export const routeRecordsFor = (required: boolean) =>
+  Effect.gen(function* (): Effect.fn.Return<RouteRecords | undefined, ProjectionFault> {
+    const store = yield* CleanupCheckpoints;
+
+    return required ? yield* requireRouteRecords(store, "checkpoint") : store?.routes;
+  });
+
+/**
+ * A unit with no checkpoint starts a new run of the key. A live route record left by an earlier
+ * run, after a bare-key `forget` or `CheckpointStore.remove`, no longer proves ownership, so mark
+ * every route record of the key forgotten before the handler runs. `open` then reclaims a stream
+ * only when it is empty and open. A store that cannot list route records has none to forget.
+ */
+export const forgetStaleRoutes = (store: CheckpointStoreApi, key: ProjectionKey) =>
+  store.routes === undefined
+    ? Effect.void
+    : store.routes.forget(key, { ignoreUnsupportedList: true });
+
+/**
+ * Record each exclusively owned generation output of the key under its output name, in the
+ * route record namespace, so `retire` and `drop` find the stream from the records alone. The
+ * first unit writes every record, which also makes a record that `forgetStaleRoutes` marked
+ * live again. A later unit adds only a missing one, for a binding that predates the records.
+ * A store without route records keeps none; `retire` then uses the declared address.
+ */
+export const recordOwnedStreams = (
+  store: CheckpointStoreApi,
+  key: ProjectionKey,
+  outputs: Iterable<readonly [name: string, output: ResolvedOutput]>,
+  first: boolean,
+) => {
+  const records = store.routes;
+
+  if (records === undefined) return Effect.void;
+
+  return Effect.forEach(
+    outputs,
+    ([name, { address, generation }]) => {
+      if (generation === undefined || generation.shared) return Effect.void;
+      const add = records.add(key, name, address.id);
+
+      return first
+        ? add
+        : Effect.flatMap(records.has(key, name, address.id), (has) => (has ? Effect.void : add));
+    },
+    { discard: true },
+  );
+};
 
 export const routedUnit = (key: ProjectionKey, store: CheckpointStoreApi) => ({
   key: recordKey(key),

@@ -4,9 +4,9 @@ import type { WritePath } from "./write/model.ts";
 import { remove } from "./write/path.ts";
 
 /**
- * Deletes a live checkpoint and marks its routed outputs as forgotten so retirement
- * can still find them. Preserves retirement tombstones. Stop the follower first,
- * or use a new generation.
+ * Deletes a live checkpoint and keeps the records of the streams the binding owns, so
+ * retirement can still find them. A routed binding marks them forgotten. Preserves
+ * retirement tombstones. Stop the follower first, or use a new generation.
  * Pass the binding from `declaration.at(params)`, or `declaration.singleton`, for a
  * routed projection. A bare key deletes the checkpoint and leaves the route records live.
  * Delete stream outputs first, because forgetting restarts their producer sequences.

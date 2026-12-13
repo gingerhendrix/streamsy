@@ -1,4 +1,5 @@
 import {
+  acceptedKey,
   frontierOutputs,
   frontierResult,
   frontierStreamResult,
@@ -9,12 +10,21 @@ import { Array, Clock, Effect, Option, Predicate, Record } from "effect";
 import {
   inputEntries,
   emptySlice,
+  quietSlice,
   type InputServices,
   type InputMap,
   type Slice,
   type Slices,
 } from "./batch.ts";
-import { adoptedStarts, advance, rangesOf, restore, type Identity } from "./checkpoint-store.ts";
+import {
+  adoptedStarts,
+  advance,
+  rangesOf,
+  restore,
+  type CheckpointRecord,
+  type Identity,
+} from "./checkpoint-store.ts";
+import type { InputOffset } from "@streamsy/core";
 import { HandlerFailed, type Pending } from "./write/model.ts";
 import {
   withState as settled,
@@ -35,7 +45,7 @@ import {
   type Snapshot,
   type StateValue,
 } from "./snapshot.ts";
-import { canonicalParams, unitOf, type Range, type Unit } from "./unit.ts";
+import { canonicalParams, unitOf, type QuietSlice, type Range, type Unit } from "./unit.ts";
 import { START } from "./stored-offset.ts";
 import { boundOutputs } from "./outputs.ts";
 import {
@@ -85,6 +95,46 @@ export interface RunContext {
   readonly attempt: number;
   readonly unit: (unit: Unit | undefined) => void;
 }
+
+/** Internal: the ranges of a read, and the inputs that it only moved off `"-1"`. */
+export interface UnitRanges {
+  readonly adopted: Record<string, Range>;
+  readonly ranges: Record<string, Range>;
+}
+
+/**
+ * Internal: the ranges of a unit read as `slices`, and the inputs that a first read moved off
+ * `"-1"` with no messages. Those adopted starts form no range, so the unit, its key, a pin and a
+ * frontier row see no movement. `run` and `current` select the ranges of a read the same way.
+ */
+export const unitRanges = (
+  slices: Record<string, Slice<unknown>>,
+  counts: Record<string, number>,
+): UnitRanges => {
+  const adopted = adoptedStarts(slices, counts);
+
+  return {
+    adopted,
+    ranges: Record.filter(rangesOf(slices), (_range, name) => !Record.has(adopted, name)),
+  };
+};
+
+/** Internal: the accepted offsets after a unit. Adopted starts move as well as the ranges. */
+export const advanceUnit = (
+  inputs: Record<string, InputOffset>,
+  { adopted, ranges }: UnitRanges,
+): Record<string, InputOffset> => advance(advance(inputs, adopted), ranges);
+
+/**
+ * Internal: whether the record holds the close of input `name`. Only an own `true` counts, so an
+ * input named like an `Object.prototype` member, such as `constructor`, still gets its close.
+ */
+const closeRecorded = (record: CheckpointRecord, name: string): boolean =>
+  Option.exists(Record.get(record.closed ?? {}, name), (closed) => closed);
+
+/** Internal: the accepted offset of input `name`, read as an own key, or `"-1"`. */
+const committedOffset = (record: CheckpointRecord, name: string): InputOffset =>
+  Option.getOrElse(Record.get(record.inputs, name), () => START);
 
 /**
  * Internal: one pass with every span in it, the pass span included, carrying the
@@ -162,6 +212,8 @@ const step = Effect.fn("Projection.pass")(function* <
   let dueOnly = pending !== undefined && due !== undefined && Record.isEmptyRecord(pending.ranges);
   // Inputs that a first read moved off "-1" with no messages. Saved with the unit, no range.
   let adopted: Record<string, Range> = {};
+  // The ranges of a new read. A pinned unit takes its ranges from the pin instead.
+  let readRanges: Record<string, Range> = {};
 
   if (pending === undefined && before.record.wakeAt !== undefined) {
     const now = yield* Clock.currentTimeMillis;
@@ -174,11 +226,16 @@ const step = Effect.fn("Projection.pass")(function* <
     const slices: Record<string, Slice<unknown>> = {};
 
     for (const [name, address] of inputEntries(projection.inputs)) {
-      const range = pending.ranges[name];
+      const range = Record.get(pending.ranges, name);
 
-      if (range === undefined) slices[name] = emptySlice(before.record.inputs[name] ?? START);
+      // A quiet input keeps the slice of the first attempt. A pin without it gets an empty one.
+      if (Option.isNone(range))
+        slices[name] = Option.match(Record.get(pending.quiet ?? {}, name), {
+          onNone: () => emptySlice(committedOffset(before.record, name)),
+          onSome: (quiet) => quietSlice(quiet),
+        });
       else {
-        const read = yield* reproduce(name, address, range);
+        const read = yield* reproduce(name, address, range.value);
         slices[name] = read.slice;
         count += read.slice.items.length;
       }
@@ -201,11 +258,12 @@ const step = Effect.fn("Projection.pass")(function* <
     const terminal = Array.some(
       Record.toEntries<string, Slice<unknown>>(batch),
       ([name, slice]) =>
-        slice.gone === true || (slice.closed && slice.upToDate && !before.record.closed?.[name]),
+        slice.gone === true ||
+        (slice.closed && slice.upToDate && !closeRecorded(before.record, name)),
     );
 
     const empty = Record.isEmptyRecord(counts);
-    adopted = adoptedStarts(batch, counts);
+    ({ adopted, ranges: readRanges } = unitRanges(batch, counts));
 
     if (empty && !terminal && (due === undefined || !allowEmptyDue))
       return {
@@ -227,7 +285,7 @@ const step = Effect.fn("Projection.pass")(function* <
       // SAFETY: every declared key is retained, and an empty slice fits every item codec.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Record.map erases mapped input keys while retaining every slice.
       batch = Record.map(batch, (_slice, name) =>
-        emptySlice(before.record.inputs[name] ?? START),
+        emptySlice(committedOffset(before.record, name)),
       ) as Slices<Inputs>;
     }
   }
@@ -237,11 +295,27 @@ const step = Effect.fn("Projection.pass")(function* <
     (slice) => slice.gone === true,
   );
 
-  const ranges =
-    pending?.ranges ??
-    (dueOnly ? {} : Record.filter(rangesOf(batch), (_range, name) => !Record.has(adopted, name)));
+  const ranges = pending?.ranges ?? (dueOnly ? {} : readRanges);
 
   const unit = unitOf(projection.id, projection.generation, projection.params, ranges, due);
+
+  // The inputs with no range, as the handler sees them. A pin stores them beside the ranges, so
+  // a retry shows the same slices without reading new data. A wake alone shows empty slices,
+  // which a retry rebuilds without them.
+  const quiet: Record<string, QuietSlice> = dueOnly
+    ? {}
+    : Record.fromEntries(
+        Array.map(
+          Array.filter(
+            Record.toEntries<string, Slice<unknown>>(batch),
+            ([name]) => !Record.has(ranges, name),
+          ),
+          ([name, slice]): [string, QuietSlice] => [
+            name,
+            { from: slice.from, nextOffset: slice.nextOffset, upToDate: slice.upToDate },
+          ],
+        ),
+      );
 
   context?.unit(unit);
 
@@ -254,7 +328,7 @@ const step = Effect.fn("Projection.pass")(function* <
 
   const next = {
     ...record,
-    inputs: advance(advance(record.inputs, adopted), ranges),
+    inputs: advanceUnit(record.inputs, { adopted, ranges }),
     closed,
   };
 
@@ -272,6 +346,13 @@ const step = Effect.fn("Projection.pass")(function* <
     if (generation !== undefined) (generationOutputs ??= new Map()).set(name, output);
   }
 
+  // One set of rows for either destination: `frontier: true` or a frontier stream. The rows
+  // depend on the unit and its inputs alone, so a write path can know them before the handler.
+  const rows =
+    projection.accepted === undefined && frontierOutputs(projection) === undefined
+      ? []
+      : unitFrontiers(projection.inputs, unit, batch, before.record.closed);
+
   let prepared: unknown;
   // The last result of `run`. The write path stores the state of the run that it lands.
   let result: Result | undefined;
@@ -287,9 +368,6 @@ const step = Effect.fn("Projection.pass")(function* <
       // SAFETY: build validates an output-writing path before installing kernel outputs.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The kernel adds outputs while retaining the handler's encoded state.
       const handled = value as Settled;
-
-      // One set of rows for either destination: `frontier: true` or a frontier stream.
-      const rows = unitFrontiers(projection.inputs, unit, batch, before.record.closed);
 
       const withFrontier =
         frontier === undefined ? handled : frontierResult(handled, frontier, rows);
@@ -345,7 +423,7 @@ const step = Effect.fn("Projection.pass")(function* <
         name,
         {
           ...range,
-          count: counts[name] ?? 0,
+          count: Option.getOrElse(Record.get(counts, name), () => 0),
           closed: batch[name]?.closed ?? false,
           upToDate: batch[name]?.upToDate ?? false,
         },
@@ -354,6 +432,11 @@ const step = Effect.fn("Projection.pass")(function* <
   };
 
   if (generationOutputs !== undefined) Object.assign(request, { generationOutputs });
+
+  if (!Record.isEmptyRecord(quiet)) Object.assign(request, { quiet });
+
+  if (projection.accepted !== undefined)
+    Object.assign(request, { knownOutputs: rows.length === 0 ? [] : [acceptedKey] });
 
   // SAFETY: every declaration's handler returns a Result of the shared union.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: Declarations produce the Result union; the generic Result erases it.

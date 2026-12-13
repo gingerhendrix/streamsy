@@ -48,6 +48,10 @@ export { decide } from "./decide.ts";
 
 export { forget } from "./forget.ts";
 
+export { inventory, type InventoryBinding } from "./inventory.ts";
+
+export { drop, type DropOptions, type Dropped } from "./drop.ts";
+
 export {
   retire,
   type RetireArgs,
