@@ -229,8 +229,9 @@ export function live<C extends StreamRoute.ParamCodecs = {}, const V extends Vie
         );
       }).pipe(Effect.provideContext(host));
 
-      // Set when the follower ended by itself before it caught up. A follower that ends because
-      // every input closed has read each one to its end, so only a lost input leaves it unset.
+      // Set only when the follower ended by itself with a snapshot that is not caught up, which
+      // only a lost input causes. A follower that ends because every input closed has read each
+      // one to its end, so it is caught up and leaves the flag unset.
       let inputLost = false;
 
       const end = (exit: Exit.Exit<void, LiveError>) =>
