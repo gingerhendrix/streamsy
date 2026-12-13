@@ -16,8 +16,20 @@ import type {
 
 type UnaryNode = FilterNode | ProjectNode | KeyNode | GroupedAggregateNode | TopNNode | ClosureNode;
 
+// The recursive references sit behind interfaces, which TypeScript resolves
+// lazily. Written inline, TypeScript 6 reports TS2456 on the built declarations
+// when a consumer sets `skipLibCheck: false` (PL-7).
+interface UnaryInput {
+  readonly input: RelationExpression;
+}
+
+interface BinaryInputs {
+  readonly left: RelationExpression;
+  readonly right: RelationExpression;
+}
+
 type UnaryRelation<Node extends UnaryNode = UnaryNode> = Node extends UnaryNode
-  ? Omit<Node, "id" | "input"> & { readonly input: RelationExpression }
+  ? Omit<Node, "id" | "input"> & UnaryInput
   : never;
 
 export type RelationExpression<Row = unknown> = (
@@ -26,10 +38,8 @@ export type RelationExpression<Row = unknown> = (
   | ((
       | Omit<InnerJoinNode | LeftJoinNode, "id" | "left" | "right">
       | Omit<ConcatNode, "id" | "left" | "right">
-    ) & {
-      readonly left: RelationExpression;
-      readonly right: RelationExpression;
-    })
+    ) &
+      BinaryInputs)
 ) & { readonly _row?: Row };
 
 export function compilePlan(

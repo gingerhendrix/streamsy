@@ -126,7 +126,7 @@ See the [Foldkit with Views example](/docs/examples/issue-tracker/foldkit-views)
 Each run of `open` starts its own scoped reader, so multiple readers can open the same declaration and parameters; each replays its inputs independently.
 
 - **Scope close:** Closing the reader's scope interrupts its follower and releases its private host. Subscribers receive the final snapshot before the stream ends, and `snapshot` continues to return the last committed rows and offsets.
-- **Interrupted catch-up:** If the reader ends normally before reaching the startup tails (for example, because its scope closed or an input was deleted during catch-up), `caughtUp` interrupts its caller rather than failing in the typed error channel.
+- **Interrupted catch-up:** If the reader's scope closes before it reaches the startup tails, `caughtUp` interrupts its caller rather than failing in the typed error channel. If an input is deleted during catch-up, the follower ends and `caughtUp` fails with `ProjectionFault` (reason `HistoryUnavailable`), while `snapshots` ends without a failure.
 - **Faults:** Terminal failures emit after any final snapshot on `snapshots`, and fail any pending `caughtUp` wait with the same error (for example, `InputNotFound` when an input stream does not exist, or `HistoryUnavailable` when required input history is missing). See the [`View.live` reference](/docs/reference/views#viewlive).
 - **Normal stream end:** The stream ends cleanly once all inputs close or a read input is removed. If an input closes without new messages while `Projection.follow` is parked, notice can take up to its 30-second repair interval.
 
