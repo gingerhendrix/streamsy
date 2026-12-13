@@ -53,6 +53,17 @@ export const emptySlice = <A>(from: InputOffset): Slice<A> => ({
   closed: false,
 });
 
+/** A slice with no items that shows the cursor and `upToDate` flag of an earlier read. */
+export const quietSlice = <A>(quiet: {
+  readonly from: InputOffset;
+  readonly nextOffset: InputOffset;
+  readonly upToDate: boolean;
+}): Slice<A> => ({
+  ...emptySlice<A>(quiet.from),
+  nextOffset: quiet.nextOffset,
+  upToDate: quiet.upToDate,
+});
+
 export type InputServices<Inputs extends InputMap> = Inputs[keyof Inputs]["stream"]["Identifier"];
 
 /** Iteration preserves the union of the declared input stream requirements. */

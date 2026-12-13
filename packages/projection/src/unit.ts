@@ -26,12 +26,29 @@ export const PinnedRange = Schema.Struct({
 
 export interface PinnedRange extends Schema.Schema.Type<typeof PinnedRange> {}
 
+/**
+ * The handler-visible slice of an input with no range in a pinned unit: no items, and the
+ * cursor and `upToDate` flag that the first attempt saw. It is not part of the unit key.
+ */
+export const QuietSlice = Schema.Struct({
+  from: InputOffset,
+  nextOffset: InputOffset,
+  upToDate: Schema.Boolean,
+});
+
+export interface QuietSlice extends Schema.Schema.Type<typeof QuietSlice> {}
+
 /** A unit pinned before its handler or append; settled by the next pass. */
 export const PendingUnit = Schema.Struct({
   ranges: Schema.Record(Schema.String, PinnedRange),
   /** Recorded wake time, preserved across retries. */
   due: Schema.optionalKey(Counter),
   seqs: Schema.optionalKey(Schema.Record(Schema.String, Counter)),
+  /**
+   * The quiet inputs of the unit, so a retry shows them as the first attempt did. Optional, so a
+   * pin without it still loads, and a process that does not know it ignores it.
+   */
+  quiet: Schema.optionalKey(Schema.Record(Schema.String, QuietSlice)),
 });
 
 export interface PendingUnit extends Schema.Schema.Type<typeof PendingUnit> {}

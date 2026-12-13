@@ -2,7 +2,7 @@ import { Data, type Effect, Schema } from "effect";
 import type { StreamAddress } from "@streamsy/core";
 import type { CheckpointRecord, Loaded, ProjectionKey } from "../checkpoint-store.ts";
 import type { ProjectionFault } from "../fault.ts";
-import type { PinnedRange, Unit } from "../unit.ts";
+import type { PinnedRange, QuietSlice, Unit } from "../unit.ts";
 import type { ResolvedOutput } from "./internal.ts";
 
 /** The constructor that built a binding. With `transaction`, it selects how a unit lands. */
@@ -45,6 +45,11 @@ export interface Pending<Result> {
   readonly run: Effect.Effect<Result, HandlerFailed>;
   /** The input ranges, with their counts and close flags. Pinning paths store them. */
   readonly ranges: Record<string, PinnedRange>;
+  /**
+   * The inputs with no range, as the handler sees them. Pinning paths store them beside the
+   * ranges, so a retry rebuilds the same slices. Absent when every input has a range.
+   */
+  readonly quiet?: Readonly<Record<string, QuietSlice>>;
   /** Every bound output, resolved to its address and stream service. */
   readonly outputs: Readonly<Record<string, ResolvedOutput>>;
   /** The declaration's `prepare`. Only the transaction path runs it. */

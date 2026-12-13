@@ -10,6 +10,7 @@ import { Array, Clock, Effect, Option, Predicate, Record } from "effect";
 import {
   inputEntries,
   emptySlice,
+  quietSlice,
   type InputServices,
   type InputMap,
   type Slice,
@@ -36,7 +37,7 @@ import {
   type Snapshot,
   type StateValue,
 } from "./snapshot.ts";
-import { canonicalParams, unitOf, type Range, type Unit } from "./unit.ts";
+import { canonicalParams, unitOf, type QuietSlice, type Range, type Unit } from "./unit.ts";
 import { START } from "./stored-offset.ts";
 import { boundOutputs } from "./outputs.ts";
 import {
@@ -177,7 +178,12 @@ const step = Effect.fn("Projection.pass")(function* <
     for (const [name, address] of inputEntries(projection.inputs)) {
       const range = pending.ranges[name];
 
-      if (range === undefined) slices[name] = emptySlice(before.record.inputs[name] ?? START);
+      // A quiet input keeps the slice of the first attempt. A pin without it gets an empty one.
+      if (range === undefined)
+        slices[name] = Option.match(Record.get(pending.quiet ?? {}, name), {
+          onNone: () => emptySlice(before.record.inputs[name] ?? START),
+          onSome: (quiet) => quietSlice(quiet),
+        });
       else {
         const read = yield* reproduce(name, address, range);
         slices[name] = read.slice;
@@ -243,6 +249,24 @@ const step = Effect.fn("Projection.pass")(function* <
     (dueOnly ? {} : Record.filter(rangesOf(batch), (_range, name) => !Record.has(adopted, name)));
 
   const unit = unitOf(projection.id, projection.generation, projection.params, ranges, due);
+
+  // The inputs with no range, as the handler sees them. A pin stores them beside the ranges, so
+  // a retry shows the same slices without reading new data. A wake alone shows empty slices,
+  // which a retry rebuilds without them.
+  const quiet: Record<string, QuietSlice> = dueOnly
+    ? {}
+    : Record.fromEntries(
+        Array.map(
+          Array.filter(
+            Record.toEntries<string, Slice<unknown>>(batch),
+            ([name]) => !Record.has(ranges, name),
+          ),
+          ([name, slice]): [string, QuietSlice] => [
+            name,
+            { from: slice.from, nextOffset: slice.nextOffset, upToDate: slice.upToDate },
+          ],
+        ),
+      );
 
   context?.unit(unit);
 
@@ -359,6 +383,8 @@ const step = Effect.fn("Projection.pass")(function* <
   };
 
   if (generationOutputs !== undefined) Object.assign(request, { generationOutputs });
+
+  if (!Record.isEmptyRecord(quiet)) Object.assign(request, { quiet });
 
   if (projection.accepted !== undefined)
     Object.assign(request, { knownOutputs: rows.length === 0 ? [] : [acceptedKey] });

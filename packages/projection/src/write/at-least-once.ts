@@ -7,13 +7,19 @@ import { CheckpointStore } from "../checkpoint-store.ts";
 import { beforeRecord, withState } from "./internal.ts";
 
 /**
- * The pinned unit of `pending`: its ranges, and its due wake time when it has one. Every path
- * that pins a unit stores this form, so a retry gets the same `due` and the same key.
+ * The pinned unit of `pending`: its ranges, its due wake time when it has one, and its quiet
+ * inputs. Every path that pins a unit stores this form, so a retry gets the same `due`, the same
+ * key and the same slices.
  */
-export const pinnedUnit = (pending: Pending<unknown>): PendingUnit =>
-  Option.isSome(pending.unit.due)
-    ? { ranges: pending.ranges, due: pending.unit.due.value }
-    : { ranges: pending.ranges };
+export const pinnedUnit = (pending: Pending<unknown>): PendingUnit => {
+  const unit: PendingUnit = { ranges: pending.ranges };
+
+  if (Option.isSome(pending.unit.due)) Object.assign(unit, { due: pending.unit.due.value });
+
+  if (pending.quiet !== undefined) Object.assign(unit, { quiet: pending.quiet });
+
+  return unit;
+};
 
 /**
  * The `process` default: pin the range, run the handler, then save the offsets. A crash
