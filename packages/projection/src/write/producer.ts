@@ -23,6 +23,7 @@ import { canonicalParams } from "../unit.ts";
 import { beforeRecord, load, withState, type ResolvedOutput } from "./internal.ts";
 import { pinnedUnit } from "./at-least-once.ts";
 import { isFrontierCollection } from "../frontier.ts";
+import { recordOwnedStreams } from "../routed-outputs.ts";
 
 // Keep /v1 so existing output streams retain their producer identity and sequence state.
 const PRODUCER_ID_SUFFIX = "/v1";
@@ -219,9 +220,19 @@ export const applyProducer = (
         if (before.record.state !== undefined)
           Object.assign(pinned, { state: before.record.state });
 
-        return yield* owner
+        const saved = yield* owner
           .compareAndSet(projection, before.token, pinned)
           .pipe(Effect.mapError(asPin));
+
+        // Not in the pin's transaction: a record missed here is added by a later pin.
+        yield* recordOwnedStreams(
+          owner,
+          projection,
+          Array.filter(Record.toEntries(streams), ([name]) => seqs[name] !== undefined),
+          false,
+        );
+
+        return saved;
       });
 
     let token = before.token;

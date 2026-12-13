@@ -184,7 +184,7 @@ const storageFailure = (phase: ProjectionFault["phase"]) => (cause: StorageFault
   new ProjectionFault({ phase, reason: cause });
 
 /** A listing failure of a range, such as MySQL legacy hashed keys, not a missing `list`. */
-const isUnlistable = (fault: ProjectionFault) =>
+export const isUnlistable = (fault: ProjectionFault) =>
   Predicate.isTagged(fault.reason, "UnsupportedComposition");
 
 /**
