@@ -56,6 +56,8 @@ Before the client opens the file, the build prepares it in three steps. The buil
 2. When the file exists, the build reads its format. It fails with operation `migration.open` when the file holds an older Streamsy format or a newer schema version, and does not change the file.
 3. Unless the open is `readonly` or sets `disableWAL`, the build sets WAL mode and a busy timeout of 0 on the file.
 
+`filename` must be a file path or `":memory:"`. A SQLite URI filename, one that starts with `file:`, is not supported. The build fails with a [`StorageFault`](/docs/reference/core/faults#storagefault) with operation `migration.open` that is not retryable, and creates no folder or file.
+
 The client also has a busy timeout of 0 unless `client.busyTimeout` sets one. With a busy timeout of 0, SQLite does not wait for a locked file, so a busy file does not block the event loop. The store retries a busy transaction itself instead, as `transactionRetryAttempts` and `transactionRetryDelayMs` set. When SQLite fails while the file opens, the build fails with a [`StorageFault`](/docs/reference/core/faults#storagefault) with operation `migration.open`. The fault is retryable when the file is busy or locked, and the preparation steps retry it with the same policy.
 
 Several Bun processes can share one file. A commit in one process wakes the readers in another within `repairIntervalMs`. See [Several processes](/docs/storage/sqlite#several-processes).

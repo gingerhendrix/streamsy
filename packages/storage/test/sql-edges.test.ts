@@ -15,6 +15,7 @@ import {
   Order,
   Predicate,
   Schema,
+  Stream,
 } from "effect";
 import {
   StreamsyOffset,
@@ -39,13 +40,15 @@ let nextFixture = 0;
 const died = <A, E>(exit: Exit.Exit<A, E>): boolean =>
   Exit.isFailure(exit) && Cause.hasDies(exit.cause);
 
-/** A corrupt message row is stored data: a typed StorageFault that a retry cannot fix. */
+/** A corrupt row is stored data: a typed StorageFault that a retry cannot fix. */
 const corruptRow = <A, E>(exit: Exit.Exit<A, E>): boolean =>
   Exit.isFailure(exit) &&
   Option.exists(
     Cause.findErrorOption(exit.cause),
     (error) => Schema.is(StorageFault)(error) && !error.isRetryable,
   );
+
+const outcome = <A, E>(exit: Exit.Exit<A, E>) => ({ typed: corruptRow(exit), died: died(exit) });
 
 interface FixtureLifecycle {
   closed: boolean;
@@ -84,7 +87,7 @@ const withStore = <A, E>(
     return yield* use(partsOf(context).storage, Context.get(context, SqlClient.SqlClient));
   }).pipe(Effect.scoped);
 
-test("persisted record, producer, and expiry corruption defects at decoded edges", async () => {
+test("persisted record, producer, expiry, snapshot, and lineage corruption fail with a typed StorageFault", async () => {
   const result = await Effect.runPromise(
     withStore("corruption", (storage, sql) =>
       Effect.gen(function* () {
@@ -135,13 +138,33 @@ test("persisted record, producer, and expiry corruption defects at decoded edges
           "UPDATE streamsy_streams SET expires_at_ms='invalid' WHERE stream_id='bad'",
         );
         const badExpiry = yield* storage.nextExpiry.pipe(Effect.exit);
+        yield* sql.unsafe(
+          "UPDATE streamsy_streams SET expires_at_ms=NULL, closed=99 WHERE stream_id='bad'",
+        );
 
-        return [died(badRecord), corruptRow(badMessage), died(badProducer), died(badExpiry)];
+        const badSnapshot = yield* storage
+          .changes(StreamId.make("bad"))
+          .pipe(Stream.runHead, Effect.exit);
+
+        yield* sql.unsafe(
+          "UPDATE streamsy_streams SET closed=0, forked_from='bad' WHERE stream_id='bad'",
+        );
+
+        const badLineage = yield* storage.messages(StreamId.make("bad"), {}).pipe(Effect.exit);
+
+        return [
+          outcome(badRecord),
+          outcome(badMessage),
+          outcome(badProducer),
+          outcome(badExpiry),
+          outcome(badSnapshot),
+          outcome(badLineage),
+        ];
       }),
     ),
   );
 
-  expect(result).toEqual([true, true, true, true]);
+  expect(result).toEqual(Array.replicate({ typed: true, died: false }, 6));
 });
 
 test("message SQL excludes rows outside the window and performs no row read for limit zero", async () => {

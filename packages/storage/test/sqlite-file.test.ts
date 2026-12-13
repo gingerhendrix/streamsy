@@ -3,7 +3,9 @@ import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
 import * as BunPath from "@effect/platform-bun/BunPath";
 import { expect, test } from "vitest";
 import { Cause, Effect, Exit, FileSystem, Layer, Option, Path } from "effect";
+import { SqlError } from "effect/sql";
 import { BunStorage } from "@streamsy/storage/bun";
+import { normalizeSqliteDefect } from "../src/sqlite-file.ts";
 
 const Platform = Layer.mergeAll(BunFileSystem.layer, BunPath.layer);
 
@@ -83,4 +85,45 @@ test("a folder that cannot be created fails with a StorageFault", async () => {
       });
     }),
   );
+});
+
+test("a SQLite URI filename fails with a StorageFault and touches no path", async () => {
+  await inTempFolder((folder, fs) =>
+    Effect.gen(function* () {
+      for (const filename of [
+        `file:${folder}/db.sqlite`,
+        `file:${folder}/db.sqlite?mode=memory&cache=shared`,
+      ]) {
+        const exit = yield* open({ filename });
+        expect(failure(exit)).toMatchObject({
+          _tag: "StorageFault",
+          operation: "migration.open",
+          message: expect.stringContaining("URI filename"),
+          isRetryable: false,
+        });
+        // Before the check, the file step read `file:` as a relative folder name.
+        expect(yield* fs.exists(`file:${folder}`)).toBe(false);
+        expect(yield* fs.readDirectory(folder)).toEqual([]);
+      }
+    }),
+  );
+});
+
+test("a SqlError with no SQLite code fails with a StorageFault", async () => {
+  const error = new SqlError.SqlError({
+    reason: new SqlError.UnknownError({
+      cause: new TypeError("Expected 'filename' to be a string"),
+      message: "Failed to open database",
+    }),
+  });
+
+  const exit = await Effect.runPromiseExit(normalizeSqliteDefect(Effect.fail(error)));
+
+  expect(failure(exit)).toMatchObject({
+    _tag: "StorageFault",
+    operation: "migration.open",
+    message: "Failed to open database",
+    isRetryable: false,
+    cause: error,
+  });
 });
