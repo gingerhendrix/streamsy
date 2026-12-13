@@ -162,23 +162,21 @@ const passAttributes = (projection: Identity) =>
   );
 
 /**
- * Internal: one pass that also returns the encoded state it committed, or the stored
- * state when it found no input. The span starts with its attributes, so a pass interrupted
- * before its first step still ends a span that carries them.
+ * The span of one pass. It starts with its attributes, so a pass interrupted before its
+ * first step still ends a span that carries them.
  */
-const step = <Inputs extends InputMap, E, R, Q, Result, OR = never>(
+const passSpan = Effect.withSpan("Projection.pass", (projection: Identity) => ({
+  attributes: passAttributes(projection),
+}));
+
+/**
+ * Internal: one pass that also returns the encoded state it committed, or the stored
+ * state when it found no input.
+ */
+const step = Effect.fnUntraced(function* <Inputs extends InputMap, E, R, Q, Result, OR = never>(
   projection: Executable<Inputs, E, R, Q, Result, unknown, OR>,
   context?: RunContext,
   allowEmptyDue = true,
-): Effect.Effect<Step<Inputs>, E | ProjectionFault, R | Q | OR | InputServices<Inputs>> =>
-  stepBody(projection, context, allowEmptyDue).pipe(
-    Effect.withSpan("Projection.pass", { attributes: passAttributes(projection) }),
-  );
-
-const stepBody = Effect.fnUntraced(function* <Inputs extends InputMap, E, R, Q, Result, OR = never>(
-  projection: Executable<Inputs, E, R, Q, Result, unknown, OR>,
-  context: RunContext | undefined,
-  allowEmptyDue: boolean,
 ): Effect.fn.Return<Step<Inputs>, E | ProjectionFault, R | Q | OR | InputServices<Inputs>> {
   context?.unit(undefined);
 
@@ -466,7 +464,7 @@ const stepBody = Effect.fnUntraced(function* <Inputs extends InputMap, E, R, Q, 
     wakeAt: Option.fromUndefinedOr(stored.wakeAt),
     dueOnly,
   };
-});
+}, passSpan);
 
 /** Internal: `pass`, typed by the binding's parameters. */
 const passBinding = <Inputs extends InputMap, E, R, Q, Result, OR = never>(
