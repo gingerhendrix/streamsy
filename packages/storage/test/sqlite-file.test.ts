@@ -84,3 +84,25 @@ test("a folder that cannot be created fails with a StorageFault", async () => {
     }),
   );
 });
+
+test("a SQLite URI filename fails with a StorageFault and touches no path", async () => {
+  await inTempFolder((folder, fs) =>
+    Effect.gen(function* () {
+      for (const filename of [
+        `file:${folder}/db.sqlite`,
+        `file:${folder}/db.sqlite?mode=memory&cache=shared`,
+      ]) {
+        const exit = yield* open({ filename });
+        expect(failure(exit)).toMatchObject({
+          _tag: "StorageFault",
+          operation: "migration.open",
+          message: expect.stringContaining("URI filename"),
+          isRetryable: false,
+        });
+        // Before the check, the file step read `file:` as a relative folder name.
+        expect(yield* fs.exists(`file:${folder}`)).toBe(false);
+        expect(yield* fs.readDirectory(folder)).toEqual([]);
+      }
+    }),
+  );
+});

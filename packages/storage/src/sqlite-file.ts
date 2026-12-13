@@ -93,7 +93,8 @@ const preflight = (
 /**
  * Prepare a SQLite file before the client opens it: create the parent folder,
  * refuse a foreign format, check the open mode, and set WAL with busy timeout 0.
- * A read-only or no-create open never creates a folder or a file.
+ * A read-only or no-create open never creates a folder or a file. A `file:` URI
+ * filename fails with a non-retryable `StorageFault`.
  */
 export const prepare = (
   driver: SqliteFileDriver,
@@ -103,7 +104,14 @@ export const prepare = (
   Effect.gen(function* () {
     const { filename } = options;
 
-    if (filename === ":memory:") return;
+    if (filename === ":memory:") return undefined;
+
+    // The file step reads `filename` as a path. A URI would name a different file.
+    if (filename.startsWith("file:"))
+      return yield* openFault(
+        `SQLite URI filename ${filename} is not supported. Pass a file path or ":memory:".`,
+      );
+
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const readonly = options.readonly === true;
@@ -146,4 +154,6 @@ export const prepare = (
           ["PRAGMA busy_timeout=0", "PRAGMA journal_mode=WAL"],
         ),
       );
+
+    return undefined;
   });
