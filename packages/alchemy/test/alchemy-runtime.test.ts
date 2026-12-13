@@ -25,6 +25,7 @@ import { TestClock } from "effect/testing";
 import { AlarmSlot, ObjectLink, Placement, Wakeup, Wakeups } from "@streamsy/cloudflare/portable";
 import { makeWakeups } from "../../cloudflare/src/object-runtime.ts";
 import { objectFetch, objectHandlers } from "../src/cloudflare.ts";
+import { noJitter } from "./support/no-jitter.ts";
 import { noCallbacks } from "./support/runtime.ts";
 
 const caller = Context.Reference("AlchemyTest/Caller", { defaultValue: () => "missing" });
@@ -282,7 +283,7 @@ baseIt.effect("a failing next at acquire leaves the object available and arms a 
 
     expect(Context.get(scheduler.context, Wakeups)).toBeDefined();
     expect(slot.current).toEqual(Option.some(1000));
-  }),
+  }).pipe(Effect.provide(noJitter)),
 );
 
 baseIt.effect("an alarm whose acquisition fails rejects for platform retry", () =>
@@ -389,7 +390,7 @@ baseIt.effect.each(["failure", "still due"])(
       yield* TestClock.setTime(1000);
       yield* scheduler.alarm;
       expect((yield* Context.get(scheduler.context, Wakeups).status)[1]?.failures).toBe(0);
-    }),
+    }).pipe(Effect.provide(noJitter)),
 );
 
 baseIt.effect("a backlog that reports more drains in back-to-back turns without backoff", () =>
@@ -514,7 +515,7 @@ baseIt.effect("a failing next grows its backoff once per floor, not once per req
     yield* TestClock.setTime(1000);
     yield* scheduler.alarm;
     expect(slot.current).toEqual(Option.some(3000));
-  }),
+  }).pipe(Effect.provide(noJitter)),
 );
 
 baseIt.effect("duplicate names, including expiry, defect at acquire", () =>
@@ -629,7 +630,7 @@ baseIt.effect("a failing app wakeup leaves expiry running and rearmed", () =>
     yield* TestClock.setTime(10_000);
     yield* handlers.alarm();
     expect((yield* request(handlers, "/streams/later", "HEAD")).status).toBe(404);
-  }),
+  }).pipe(Effect.provide(noJitter)),
 );
 
 baseIt.effect("request and alarm runs of a wakeup share one permit", () =>
