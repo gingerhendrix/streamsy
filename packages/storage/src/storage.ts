@@ -118,20 +118,39 @@ type SnapshotDatabaseRow = typeof SnapshotRow.Encoded;
 
 type DependentsDatabaseRow = typeof DependentsRow.Encoded;
 
-const decodeRecordRow = (row: RecordDatabaseRow) =>
-  Schema.decodeEffect(RecordRow)(row).pipe(Effect.orDie);
+/** A corrupt row is stored data, so it is a typed fault that a retry cannot fix. */
+const corruptRow = (operation: string, table: string) => (cause: Schema.SchemaError) =>
+  new StorageFault({
+    operation,
+    message: `Corrupt persisted ${table} row`,
+    isRetryable: false,
+    cause,
+  });
 
-const decodeProducerRow = (row: ProducerDatabaseRow) =>
-  Schema.decodeEffect(ProducerRow)(row).pipe(Effect.orDie);
+const decodeRecordRow = (operation: string, row: RecordDatabaseRow) =>
+  Schema.decodeEffect(RecordRow)(row).pipe(
+    Effect.mapError(corruptRow(operation, "streamsy_streams")),
+  );
 
-const decodeExpiryRow = (row: ExpiryDatabaseRow) =>
-  Schema.decodeEffect(ExpiryRow)(row).pipe(Effect.orDie);
+const decodeProducerRow = (operation: string, row: ProducerDatabaseRow) =>
+  Schema.decodeEffect(ProducerRow)(row).pipe(
+    Effect.mapError(corruptRow(operation, "streamsy_producers")),
+  );
 
-const decodeSnapshotRow = (row: SnapshotDatabaseRow) =>
-  Schema.decodeEffect(SnapshotRow)(row).pipe(Effect.orDie);
+const decodeExpiryRow = (operation: string, row: ExpiryDatabaseRow) =>
+  Schema.decodeEffect(ExpiryRow)(row).pipe(
+    Effect.mapError(corruptRow(operation, "streamsy_streams")),
+  );
 
-const decodeDependentsRow = (row: DependentsDatabaseRow) =>
-  Schema.decodeEffect(DependentsRow)(row).pipe(Effect.orDie);
+const decodeSnapshotRow = (operation: string, row: SnapshotDatabaseRow) =>
+  Schema.decodeEffect(SnapshotRow)(row).pipe(
+    Effect.mapError(corruptRow(operation, "streamsy_streams")),
+  );
+
+const decodeDependentsRow = (operation: string, row: DependentsDatabaseRow) =>
+  Schema.decodeEffect(DependentsRow)(row).pipe(
+    Effect.mapError(corruptRow(operation, "streamsy_streams")),
+  );
 
 interface MutableConfig {
   contentType: string;
@@ -355,7 +374,9 @@ const readRecord = (sql: SqlClient.SqlClient, id: StreamId, lock?: RowLock) =>
 
       return row === undefined
         ? Effect.succeed(Option.none<StreamRecord>())
-        : decodeRecordRow(row).pipe(Effect.map((decoded) => Option.some(toRecord(decoded))));
+        : decodeRecordRow("record", row).pipe(
+            Effect.map((decoded) => Option.some(toRecord(decoded))),
+          );
     }),
   );
 
@@ -432,7 +453,7 @@ const readProducer = (
     Effect.flatMap((rows) =>
       rows[0] === undefined
         ? Effect.succeed(Option.none<ProducerState>())
-        : decodeProducerRow(rows[0]).pipe(
+        : decodeProducerRow(operation, rows[0]).pipe(
             Effect.map(({ epoch, last_seq: lastSeq }) => Option.some({ epoch, lastSeq })),
           ),
     ),
@@ -556,7 +577,7 @@ const hasDependents = (sql: SqlClient.SqlClient, id: StreamId) =>
  SELECT 1 FROM streamsy_streams WHERE forked_from = ${id}${lockingRead(sql, "share")}
 ) THEN 1 ELSE 0 END AS present`,
   ).pipe(
-    Effect.flatMap((rows) => decodeDependentsRow(rows[0] ?? { present: 0 })),
+    Effect.flatMap((rows) => decodeDependentsRow("mutate.dependents", rows[0] ?? { present: 0 })),
     Effect.map(({ present }) => present === 1 || present === 1n || present === true),
   );
 
@@ -691,7 +712,12 @@ const readMessages = (sql: SqlClient.SqlClient, id: StreamId, window: MessageWin
     let until: StreamsyOffset | undefined;
 
     while (cursor !== undefined) {
-      if (visited.has(cursor)) return yield* Effect.die(new Error("Corrupt cyclic stream lineage"));
+      if (visited.has(cursor))
+        return yield* new StorageFault({
+          operation: "messages",
+          message: "Corrupt cyclic stream lineage",
+          isRetryable: false,
+        });
       visited.add(cursor);
       chain.push(until === undefined ? { id: cursor } : { id: cursor, until });
       const record: Option.Option<StreamRecord> = yield* readRecord(sql, cursor);
@@ -755,7 +781,10 @@ const snapshot = (sql: SqlClient.SqlClient, id: StreamId) =>
  WHERE stream_id = ${id}`,
   ).pipe(
     Effect.flatMap((rows) =>
-      decodeSnapshotRow(rows[0] ?? { current_offset: null, closed: null, soft_deleted: null }),
+      decodeSnapshotRow(
+        "changes",
+        rows[0] ?? { current_offset: null, closed: null, soft_deleted: null },
+      ),
     ),
     Effect.map((row): ChangeSnapshot => ({
       present: row.current_offset !== null,
@@ -825,7 +854,7 @@ const makeStorage = (sql: SqlClient.SqlClient, boundary: BoundaryRuntime): Stora
     Effect.flatMap((rows) =>
       rows[0] === undefined
         ? Effect.succeed(Option.none<{ readonly at: number; readonly streamId: StreamId }>())
-        : decodeExpiryRow(rows[0]).pipe(
+        : decodeExpiryRow("nextExpiry", rows[0]).pipe(
             Effect.map(({ at, stream_id: streamId }) => Option.some({ at, streamId })),
           ),
     ),

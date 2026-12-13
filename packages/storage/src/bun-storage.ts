@@ -1,13 +1,12 @@
-import type { SqlClient, SqlError } from "effect/sql";
-import { StorageFault, type StorageOwner, type Streamsy } from "@streamsy/core";
+import type { SqlClient } from "effect/sql";
+import type { StorageFault, StorageOwner, Streamsy } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
 import * as BunPath from "@effect/platform-bun/BunPath";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { Database } from "bun:sqlite";
-import { Cause, Effect, Layer, Option, Result, Schema } from "effect";
+import { Effect, Layer } from "effect";
 import { sharedSqlClientLayer } from "./boundary.ts";
-import { isSqliteBusy } from "./sqlite-busy.ts";
 import * as SqliteFile from "./sqlite-file.ts";
 import {
   hostOver,
@@ -25,61 +24,24 @@ interface BunStorageOptions extends SqlStorageOptions {
 /** Options for `layer` and `layerProtocol`. */
 export interface Options extends BunStorageOptions, Protocol.ProtocolOptions {}
 
-const SqliteOpenError = Schema.Struct({
-  code: Schema.optional(Schema.String),
-  errno: Schema.optional(Schema.Finite),
-});
-
-type SqliteOpenError = typeof SqliteOpenError.Type;
-
-const decodeSqliteOpenError = Schema.decodeUnknownOption(SqliteOpenError);
-
-const isSqliteOperationalError = ({ code, errno }: SqliteOpenError): boolean =>
-  (code?.startsWith("SQLITE_") ?? false) || errno !== undefined;
-
-const openFault = (error: SqliteOpenError, rendered: string) =>
-  new StorageFault({
-    operation: "migration.open",
-    message: rendered,
-    isRetryable: isSqliteBusy(error),
-  });
-
-const normalizeSqliteDefect = <A, R>(
-  acquisition: Effect.Effect<A, SqlError.SqlError, R>,
-): Effect.Effect<A, StorageFault, R> =>
-  acquisition.pipe(
-    // Classify the native cause of SqlError and direct acquisition defects
-    // through the same path.
-    Effect.catch((error) => Effect.die(error.reason.cause)),
-    Effect.catchCause((cause) =>
-      Result.match(Cause.findDefect(cause), {
-        onFailure: () => Effect.failCause(cause),
-        onSuccess: (defect) =>
-          Option.match(decodeSqliteOpenError(defect), {
-            onNone: () => Effect.failCause(cause),
-            onSome: (error) =>
-              isSqliteOperationalError(error)
-                ? Effect.fail(openFault(error, String(defect)))
-                : Effect.failCause(cause),
-          }),
-      }),
-    ),
-  );
-
 /** Raw `bun:sqlite` opens for the shared SQLite file step. */
 const bunDriver: SqliteFile.SqliteFileDriver = {
   read: (filename, use) =>
     Effect.acquireUseRelease(
-      normalizeSqliteDefect(Effect.sync(() => new Database(filename, { readonly: true }))),
+      SqliteFile.normalizeSqliteDefect(
+        Effect.sync(() => new Database(filename, { readonly: true })),
+      ),
       (database) =>
-        normalizeSqliteDefect(Effect.sync(() => use({ all: (sql) => database.query(sql).all() }))),
+        SqliteFile.normalizeSqliteDefect(
+          Effect.sync(() => use({ all: (sql) => database.query(sql).all() })),
+        ),
       (database) => Effect.sync(() => database.close(false)),
     ),
   run: (filename, mode, statements) =>
     Effect.acquireUseRelease(
-      normalizeSqliteDefect(Effect.sync(() => new Database(filename, mode))),
+      SqliteFile.normalizeSqliteDefect(Effect.sync(() => new Database(filename, mode))),
       (database) =>
-        normalizeSqliteDefect(
+        SqliteFile.normalizeSqliteDefect(
           Effect.sync(() => {
             for (const statement of statements) database.run(statement);
           }),
@@ -101,7 +63,7 @@ const storageLayer = (options: BunStorageOptions) => {
 
   const clientLayer = Layer.effectContext(
     sharedSqlClientLayer(
-      normalizeSqliteDefect(
+      SqliteFile.normalizeSqliteDefect(
         SqliteClient.make({
           busyTimeout: 0,
           ...options.client,
