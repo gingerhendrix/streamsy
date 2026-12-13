@@ -80,7 +80,10 @@ export const beforeRecord = (pending: Pending<unknown>): CheckpointRecord =>
     inputs: Record.fromEntries(
       Array.map(Record.toEntries(pending.next.inputs), ([name, offset]) => [
         name,
-        pending.unit.ranges[name]?.from ?? offset,
+        Option.match(Record.get(pending.unit.ranges, name), {
+          onNone: () => offset,
+          onSome: (range) => range.from,
+        }),
       ]),
     ),
   }));

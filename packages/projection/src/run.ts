@@ -16,7 +16,14 @@ import {
   type Slice,
   type Slices,
 } from "./batch.ts";
-import { adoptedStarts, advance, rangesOf, restore, type Identity } from "./checkpoint-store.ts";
+import {
+  adoptedStarts,
+  advance,
+  rangesOf,
+  restore,
+  type CheckpointRecord,
+  type Identity,
+} from "./checkpoint-store.ts";
 import type { InputOffset } from "@streamsy/core";
 import { HandlerFailed, type Pending } from "./write/model.ts";
 import {
@@ -119,6 +126,17 @@ export const advanceUnit = (
 ): Record<string, InputOffset> => advance(advance(inputs, adopted), ranges);
 
 /**
+ * Internal: whether the record holds the close of input `name`. Only an own `true` counts, so an
+ * input named like an `Object.prototype` member, such as `constructor`, still gets its close.
+ */
+const closeRecorded = (record: CheckpointRecord, name: string): boolean =>
+  Option.exists(Record.get(record.closed ?? {}, name), (closed) => closed);
+
+/** Internal: the accepted offset of input `name`, read as an own key, or `"-1"`. */
+const committedOffset = (record: CheckpointRecord, name: string): InputOffset =>
+  Option.getOrElse(Record.get(record.inputs, name), () => START);
+
+/**
  * Internal: one pass with every span in it, the pass span included, carrying the
  * projection id. The other pass attributes stay on the pass span.
  */
@@ -208,16 +226,16 @@ const step = Effect.fn("Projection.pass")(function* <
     const slices: Record<string, Slice<unknown>> = {};
 
     for (const [name, address] of inputEntries(projection.inputs)) {
-      const range = pending.ranges[name];
+      const range = Record.get(pending.ranges, name);
 
       // A quiet input keeps the slice of the first attempt. A pin without it gets an empty one.
-      if (range === undefined)
+      if (Option.isNone(range))
         slices[name] = Option.match(Record.get(pending.quiet ?? {}, name), {
-          onNone: () => emptySlice(before.record.inputs[name] ?? START),
+          onNone: () => emptySlice(committedOffset(before.record, name)),
           onSome: (quiet) => quietSlice(quiet),
         });
       else {
-        const read = yield* reproduce(name, address, range);
+        const read = yield* reproduce(name, address, range.value);
         slices[name] = read.slice;
         count += read.slice.items.length;
       }
@@ -240,7 +258,8 @@ const step = Effect.fn("Projection.pass")(function* <
     const terminal = Array.some(
       Record.toEntries<string, Slice<unknown>>(batch),
       ([name, slice]) =>
-        slice.gone === true || (slice.closed && slice.upToDate && !before.record.closed?.[name]),
+        slice.gone === true ||
+        (slice.closed && slice.upToDate && !closeRecorded(before.record, name)),
     );
 
     const empty = Record.isEmptyRecord(counts);
@@ -266,7 +285,7 @@ const step = Effect.fn("Projection.pass")(function* <
       // SAFETY: every declared key is retained, and an empty slice fits every item codec.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Record.map erases mapped input keys while retaining every slice.
       batch = Record.map(batch, (_slice, name) =>
-        emptySlice(before.record.inputs[name] ?? START),
+        emptySlice(committedOffset(before.record, name)),
       ) as Slices<Inputs>;
     }
   }
@@ -404,7 +423,7 @@ const step = Effect.fn("Projection.pass")(function* <
         name,
         {
           ...range,
-          count: counts[name] ?? 0,
+          count: Option.getOrElse(Record.get(counts, name), () => 0),
           closed: batch[name]?.closed ?? false,
           upToDate: batch[name]?.upToDate ?? false,
         },

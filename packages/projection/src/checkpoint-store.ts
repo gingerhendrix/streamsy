@@ -654,7 +654,7 @@ export const restore = Effect.fn("Projection.restore")(function* <R>(
     });
 
   for (const name of Record.keys(projection.inputs)) {
-    if (loaded.record.value.inputs[name] === undefined)
+    if (!Record.has(loaded.record.value.inputs, name))
       return yield* new ProjectionFault({
         phase: "load",
         input: name,
@@ -675,7 +675,10 @@ export const advance = (
   Record.fromEntries(
     Array.map(Record.toEntries(inputs), ([name, offset]) => [
       name,
-      ranges[name]?.nextOffset ?? offset,
+      Option.match(Record.get(ranges, name), {
+        onNone: () => offset,
+        onSome: (range) => range.nextOffset,
+      }),
     ]),
   );
 
@@ -696,7 +699,7 @@ export const adoptedStarts = (
       return (
         range.from === START &&
         range.nextOffset !== START &&
-        counts[name] === undefined &&
+        !Record.has(counts, name) &&
         !slice.closed &&
         slice.gone !== true
       );
