@@ -124,7 +124,7 @@ const expected = (wake: boolean) => ({
 });
 
 layer(host)((it) => {
-  for (const wake of [false]) {
+  for (const wake of [false, true]) {
     const label = wake ? " with a due wake" : "";
 
     it.effect(`a process with a frontier stream pins its unit before the handler${label}`, () =>

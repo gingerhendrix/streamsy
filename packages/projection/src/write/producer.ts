@@ -21,6 +21,7 @@ import {
 import type { Emitted, Accumulated, OutputNames, Pending } from "./model.ts";
 import { canonicalParams } from "../unit.ts";
 import { beforeRecord, load, withState, type ResolvedOutput } from "./internal.ts";
+import { pinnedUnit } from "./at-least-once.ts";
 
 // Keep /v1 so existing output streams retain their producer identity and sequence state.
 const PRODUCER_ID_SUFFIX = "/v1";
@@ -199,10 +200,7 @@ export const applyProducer = (
           inputs: before.record.inputs,
           // A `process` unit with no frontier rows claims no output and keeps its adapters.
           adapters: Record.keys(positions).length === 0 ? adapters : { outputs: { ...positions } },
-          pending: {
-            seqs,
-            ranges: request.ranges,
-          },
+          pending: { ...pinnedUnit(request), seqs },
         };
 
         if (before.record.closed !== undefined)
