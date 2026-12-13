@@ -487,9 +487,11 @@ same<OperatorInput, CircuitOperatorInput>(true);
 | `outputs`    | Each output, with its State key and, for a routed output, its `routeBy` params                 |
 | `views`      | Each view, sorted by output then view, with its operators in dependency order and its `result` |
 
-An operator `name` is the `operator` that [`ViewDataFault`](#viewdatafault) and [`PlanCheckFailed`](#plancheckfailed) report, such as `inner-join/0` or `top/3`. A fault's `output`, `view` and `operator` select one operator of the description. Each input of an operator is a source collection (`kind: "source"`) or an earlier operator of the same view (`kind: "operator"`). A join or concat lists its left input, then its right.
+An operator `name` is the `operator` that [`ViewDataFault`](#viewdatafault) and [`PlanCheckFailed`](#plancheckfailed) report, such as `inner-join/0` or `top/3`. For a fault from an operator of a declared circuit, the fault's `output`, `view` and `operator` select one operator of the description. Other faults need not match one, so handle them separately. A source fault names a source, not an operator, and can have no `output`. A `PlanCheckFailed` issue can have no `operator`, and a declaration that throws has no description. Each input of an operator is a source collection (`kind: "source"`) or an earlier operator of the same view (`kind: "operator"`). A join or concat lists its left input, then its right.
 
 The compiler adds operators of its own. The last operator of every view is a `key` operator that assigns the output key. A routed view also has a `project` operator before it, which keeps the route values beside the row. A view with no operator of its own still has that `key` operator.
+
+The description covers the relation graph only, not all the stream traffic of a unit. It leaves out the frontier rows that `frontier` writes, to an output or to a separate frontier stream, and the input frontier collections that a unit with `frontier` forwards instead of passing to its relations. A view over such a collection still lists its operators. Two declarations that differ only in a frontier stream class in `frontier` have equal descriptions.
 
 The description holds no expressions: no predicates, projected fields, join conditions, sort terms, or `View.fn` names. A relation that several views share appears in the operators of each of those views.
 
