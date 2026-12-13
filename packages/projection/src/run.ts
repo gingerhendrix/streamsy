@@ -17,6 +17,7 @@ import {
   type Slices,
 } from "./batch.ts";
 import { adoptedStarts, advance, rangesOf, restore, type Identity } from "./checkpoint-store.ts";
+import type { InputOffset } from "@streamsy/core";
 import { HandlerFailed, type Pending } from "./write/model.ts";
 import {
   withState as settled,
@@ -87,6 +88,35 @@ export interface RunContext {
   readonly attempt: number;
   readonly unit: (unit: Unit | undefined) => void;
 }
+
+/** Internal: the ranges of a read, and the inputs that it only moved off `"-1"`. */
+export interface UnitRanges {
+  readonly adopted: Record<string, Range>;
+  readonly ranges: Record<string, Range>;
+}
+
+/**
+ * Internal: the ranges of a unit read as `slices`, and the inputs that a first read moved off
+ * `"-1"` with no messages. Those adopted starts form no range, so the unit, its key, a pin and a
+ * frontier row see no movement. `run` and `current` select the ranges of a read the same way.
+ */
+export const unitRanges = (
+  slices: Record<string, Slice<unknown>>,
+  counts: Record<string, number>,
+): UnitRanges => {
+  const adopted = adoptedStarts(slices, counts);
+
+  return {
+    adopted,
+    ranges: Record.filter(rangesOf(slices), (_range, name) => !Record.has(adopted, name)),
+  };
+};
+
+/** Internal: the accepted offsets after a unit. Adopted starts move as well as the ranges. */
+export const advanceUnit = (
+  inputs: Record<string, InputOffset>,
+  { adopted, ranges }: UnitRanges,
+): Record<string, InputOffset> => advance(advance(inputs, adopted), ranges);
 
 /**
  * Internal: one pass with every span in it, the pass span included, carrying the
@@ -164,6 +194,8 @@ const step = Effect.fn("Projection.pass")(function* <
   let dueOnly = pending !== undefined && due !== undefined && Record.isEmptyRecord(pending.ranges);
   // Inputs that a first read moved off "-1" with no messages. Saved with the unit, no range.
   let adopted: Record<string, Range> = {};
+  // The ranges of a new read. A pinned unit takes its ranges from the pin instead.
+  let readRanges: Record<string, Range> = {};
 
   if (pending === undefined && before.record.wakeAt !== undefined) {
     const now = yield* Clock.currentTimeMillis;
@@ -212,7 +244,7 @@ const step = Effect.fn("Projection.pass")(function* <
     );
 
     const empty = Record.isEmptyRecord(counts);
-    adopted = adoptedStarts(batch, counts);
+    ({ adopted, ranges: readRanges } = unitRanges(batch, counts));
 
     if (empty && !terminal && (due === undefined || !allowEmptyDue))
       return {
@@ -244,9 +276,7 @@ const step = Effect.fn("Projection.pass")(function* <
     (slice) => slice.gone === true,
   );
 
-  const ranges =
-    pending?.ranges ??
-    (dueOnly ? {} : Record.filter(rangesOf(batch), (_range, name) => !Record.has(adopted, name)));
+  const ranges = pending?.ranges ?? (dueOnly ? {} : readRanges);
 
   const unit = unitOf(projection.id, projection.generation, projection.params, ranges, due);
 
@@ -279,7 +309,7 @@ const step = Effect.fn("Projection.pass")(function* <
 
   const next = {
     ...record,
-    inputs: advance(advance(record.inputs, adopted), ranges),
+    inputs: advanceUnit(record.inputs, { adopted, ranges }),
     closed,
   };
 

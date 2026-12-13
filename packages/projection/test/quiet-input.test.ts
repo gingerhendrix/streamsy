@@ -1,6 +1,6 @@
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
-import { Effect, Layer, Option, Record, Schema } from "effect";
+import { Array, Effect, Layer, Option, Record, Schema } from "effect";
 import { Streamsy, StorageFault } from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import { CheckpointStore, Projection, ProjectionFault } from "@streamsy/projection";
@@ -207,6 +207,32 @@ layer(host)((it) => {
       const record = Option.getOrThrow((yield* store.load(binding)).record);
 
       expect(Record.keys(record.pending?.ranges ?? {})).toEqual(["busy"]);
+    }),
+  );
+
+  it.effect("current and run select the same ranges for a first unit with an empty input", () =>
+    Effect.gen(function* () {
+      const params = { id: "current" };
+      yield* create(params);
+      yield* (yield* Busy).at(params).append([1]);
+
+      const binding = Projection.fold({
+        id: "quiet-current",
+        params: { id: Schema.String },
+        inputs: { busy: Busy, quiet: Quiet },
+        state: { initial: "", schema: Schema.String },
+        fold: (_state, _entry, unit) =>
+          `${Array.join(Record.keys(unit.ranges), ",")} ${unit.idempotencyKey}`,
+      }).at(params);
+
+      const current = yield* Projection.current(binding);
+      const run = yield* Projection.run(binding);
+
+      expect(current.state).toBe(run.state);
+      expect(current.offsets).toEqual(run.offsets);
+      // The empty input contributes no range but still moves off its unread start.
+      expect(current.state.startsWith("busy ")).toBe(true);
+      expect(current.offsets.quiet).not.toBe("-1");
     }),
   );
 });
