@@ -143,10 +143,7 @@ export function runtime(
     }
   >();
 
-  const indexChanges = new Map<
-    string,
-    Map<string, Map<string, { before?: IndexEntry; after?: IndexEntry }>>
-  >();
+  const indexChanges = new Map<string, Map<string, Map<string, { before?: IndexEntry }>>>();
 
   const get = (
     relation: string,
@@ -278,7 +275,7 @@ export function runtime(
         const old: IndexEntry[] = [],
           next: IndexEntry[] = [];
 
-        const buckets = new Map<string, Map<string, { before?: IndexEntry; after?: IndexEntry }>>();
+        const buckets = new Map<string, Map<string, { before?: IndexEntry }>>();
         indexChanges.set(a.id, buckets);
 
         for (const d of deltas.values()) {
@@ -306,13 +303,10 @@ export function runtime(
           for (const e of [before, after]) {
             if (!e) continue;
 
-            const bucket =
-              buckets.get(e.index_key) ??
-              new Map<string, { before?: IndexEntry; after?: IndexEntry }>();
+            const bucket = buckets.get(e.index_key) ?? new Map<string, { before?: IndexEntry }>();
 
             bucket.set(e.row_key, {
               before: before?.index_key === e.index_key ? before : undefined,
-              after: after?.index_key === e.index_key ? after : undefined,
             });
             buckets.set(e.index_key, bucket);
           }
