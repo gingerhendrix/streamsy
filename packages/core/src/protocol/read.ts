@@ -7,7 +7,7 @@ import { StreamsyOffset } from "../schema/index.ts";
 import { ZERO_OFFSET, isStreamsyOffset } from "../offset/index.ts";
 import type { StorageShape } from "../storage/storage.ts";
 import { attachOffsets } from "../internal/read-offsets.ts";
-import { StreamIdAttribute } from "../internal/span-attributes.ts";
+import { streamSpan } from "./stream-span.ts";
 import { generateCursor } from "../policy/cursor-generator.ts";
 import { expireIfNeeded, touch } from "./expiry.ts";
 import {
@@ -21,12 +21,10 @@ import {
 import type { HeadResult, ReadResult, ReadNextResult } from "./results.ts";
 import type { ReadOptions, ReadNextOptions } from "./options.ts";
 
-export const head = Effect.fn("Protocol.head")(function* (
+export const head = Effect.fnUntraced(function* (
   storage: StorageShape,
   id: StreamId,
 ): Effect.fn.Return<HeadResult, HeadError | StorageFault> {
-  yield* Effect.annotateCurrentSpan(StreamIdAttribute, id);
-
   const found = yield* expireIfNeeded(storage, id);
 
   if (Option.isNone(found)) return yield* new StreamNotFound({ id });
@@ -41,7 +39,7 @@ export const head = Effect.fn("Protocol.head")(function* (
     expiresAt: record.config.expiresAt,
     closed: record.lifecycle.closed,
   };
-});
+}, streamSpan("Protocol.head"));
 
 const validateOffset = (id: StreamId, offset: string | undefined) =>
   offset === undefined || offset === "-1" || offset === "now" || isStreamsyOffset(offset)
@@ -75,14 +73,12 @@ const readRecord = Effect.fn("Protocol.readRecord")(function* (
   );
 });
 
-export const read = Effect.fn("Protocol.read")(function* (
+export const read = Effect.fnUntraced(function* (
   storage: StorageShape,
   id: StreamId,
   options: ReadOptions = {},
   readLimit = 1000,
 ): Effect.fn.Return<ReadResult, ReadError | StorageFault> {
-  yield* Effect.annotateCurrentSpan(StreamIdAttribute, id);
-
   yield* validateOffset(id, options.offset);
   const found = yield* expireIfNeeded(storage, id);
 
@@ -91,7 +87,7 @@ export const read = Effect.fn("Protocol.read")(function* (
   if (found.value.lifecycle.softDeleted) return yield* new StreamGone({ id });
 
   return yield* readRecord(storage, found.value, options, readLimit);
-});
+}, streamSpan("Protocol.read"));
 
 function liveResult(result: ReadResult, record: StreamRecord, from: StreamsyOffset) {
   // A storage observer can report the tail before a subsequent message read
@@ -107,14 +103,12 @@ function liveResult(result: ReadResult, record: StreamRecord, from: StreamsyOffs
   };
 }
 
-export const readNext = Effect.fn("Protocol.readNext")(function* (
+export const readNext = Effect.fnUntraced(function* (
   storage: StorageShape,
   id: StreamId,
   options: ReadNextOptions,
   timeoutMs: number,
 ): Effect.fn.Return<ReadNextResult, ReadNextError | StorageFault> {
-  yield* Effect.annotateCurrentSpan(StreamIdAttribute, id);
-
   yield* validateOffset(id, options.offset);
   const found = yield* expireIfNeeded(storage, id);
 
@@ -174,4 +168,4 @@ export const readNext = Effect.fn("Protocol.readNext")(function* (
     timedOut: result.messages.length === 0 && Option.isNone(waited),
     cursor: yield* cursor,
   };
-});
+}, streamSpan("Protocol.readNext"));
