@@ -28,6 +28,7 @@ import {
   type Result as TransactionResult,
 } from "./internal.ts";
 import {
+  forgetStaleRoutes,
   requireRouteRecords,
   RoutedOutputs,
   routedUnit,
@@ -213,6 +214,9 @@ export const applyTransaction = (pending: Pending<TransactionResult>) =>
               });
           }
         }
+
+        // A routed binding's first unit: its route records are from an earlier run.
+        if (hasRoutes && Option.isNone(again.record)) yield* forgetStaleRoutes(store, pending.key);
 
         const result = yield* pending.run.pipe(
           withOwner(tx, "handler"),

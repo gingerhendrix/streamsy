@@ -58,6 +58,17 @@ export const currentRouteRecords = Effect.gen(function* () {
   return yield* requireRouteRecords(yield* CleanupCheckpoints, "checkpoint");
 });
 
+/**
+ * A unit with no checkpoint starts a new run of the key. A live route record left by an earlier
+ * run, after a bare-key `forget` or `CheckpointStore.remove`, no longer proves ownership, so mark
+ * every route record of the key forgotten before the handler runs. `open` then reclaims a stream
+ * only when it is empty and open. A store that cannot list route records has none to forget.
+ */
+export const forgetStaleRoutes = (store: CheckpointStoreApi, key: ProjectionKey) =>
+  store.routes === undefined
+    ? Effect.void
+    : store.routes.forget(key, { ignoreUnsupportedList: true });
+
 export const routedUnit = (key: ProjectionKey, store: CheckpointStoreApi) => ({
   key: recordKey(key),
   store,

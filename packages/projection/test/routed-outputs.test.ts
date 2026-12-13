@@ -451,6 +451,57 @@ it.live("a failed unit rolls back a successful reclaim of a forgotten route", ()
   }).pipe(Effect.provide(host)),
 );
 
+type Binding = ReturnType<ReturnType<typeof declaration>["at"]>;
+
+const removals = [
+  {
+    name: "a bare-key forget",
+    remove: (binding: Binding) =>
+      Projection.forget({
+        id: binding.id,
+        generation: binding.generation,
+        params: binding.params,
+        writePath: binding.writePath,
+      }),
+  },
+  {
+    name: "CheckpointStore.remove",
+    remove: (binding: Binding) =>
+      Effect.gen(function* () {
+        const store = yield* CheckpointStore;
+        yield* store.remove(binding);
+      }),
+  },
+] as const;
+
+for (const { name, remove } of removals)
+  it.live(`a rebuild after ${name} does not append to a stream of the old run`, () =>
+    Effect.gen(function* () {
+      const spec = declaration();
+      const binding = spec.at(params);
+      const store = yield* CheckpointStore;
+      const routes = store.routes!;
+      const target = yield* Output;
+      const id = Output.address(at("one")).id;
+      yield* seed([{ date: "one", n: 1 }]);
+      yield* Projection.run(binding);
+      yield* remove(binding);
+      expect(Option.isNone((yield* store.load(binding)).record)).toBe(true);
+      expect(yield* routes.state(binding, "out", id)).toBe("live");
+
+      expect(yield* Projection.run(binding).pipe(Effect.flip)).toMatchObject({
+        reason: { _tag: "OutputRejected" },
+      });
+      expect((yield* target.at(at("one")).collect()).items).toEqual([1]);
+      expect(Option.isNone((yield* store.load(binding)).record)).toBe(true);
+
+      yield* target.wire.remove(id);
+      yield* Projection.run(binding);
+      expect(yield* routes.state(binding, "out", id)).toBe("live");
+      expect((yield* target.at(at("one")).collect()).items).toEqual([1]);
+    }).pipe(Effect.provide(host)),
+  );
+
 it.live("a failing forget cleanup restores a live route and its checkpoint", () =>
   Effect.gen(function* () {
     const store = yield* CheckpointStore;
