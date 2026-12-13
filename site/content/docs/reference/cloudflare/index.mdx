@@ -51,7 +51,7 @@ same<
 
 When the acquisition fails, `fetch` answers 503 with `Retry-After: 1`, and the next fetch or alarm acquires again. The host closes the scope of the failed acquisition first. When the acquisition fails during an alarm, the alarm Promise rejects, so the platform retries the alarm.
 
-The host reconciles the wakeup due times after the acquisition, and after every PUT, POST, and DELETE request, rejected requests included. It also reconciles after a request that calls `Wakeups.touch`. When a route dies, the object answers 500 with the protocol security headers.
+The host reconciles the wakeup due times after the acquisition, and after every PUT, POST, PATCH, and DELETE request, rejected requests included. It also reconciles after a request that calls `Wakeups.touch`. When a route dies, the object answers 500 with the protocol security headers.
 
 ### `Cloudflare.ObjectConfiguration`
 

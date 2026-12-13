@@ -71,7 +71,7 @@ Delivery is at least once. If a pass stops after `run` commits changes but befor
 
 The earliest `next` deadline across all wakeups owns the object's alarm. Reconciling reads every `next`, arms the alarm at the earliest timestamp (clamping due work to `now + 1` so it runs in a pass rather than inside the request), and clears the alarm when no wakeup has work.
 
-The host reconciles automatically at acquisition, after every `PUT`, `POST`, or `DELETE` request (even on failure), at the end of a pass, and whenever a request calls `Wakeups.touch`:
+The host reconciles automatically at acquisition, after every `PUT`, `POST`, `PATCH`, or `DELETE` request (even on failure), at the end of a pass, and whenever a request calls `Wakeups.touch`:
 
 ```ts
 import { Effect } from "effect";

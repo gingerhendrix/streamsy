@@ -134,7 +134,7 @@ A Durable Object acquires its storage Layer lazily on first access and keeps it 
 | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | First access                                                                  | Builds `layer`, reconciles alarm deadlines, and compiles the HTTP handler once                                     |
 | Acquisition fails                                                             | Returns 503 with `retry-after: 1` and retries on the next access                                                   |
-| `PUT`, `POST`, or `DELETE`                                                    | Reconciles the alarm after the request finishes, even if it fails                                                  |
+| `PUT`, `POST`, `PATCH`, or `DELETE`                                           | Reconciles the alarm after the request finishes, even if it fails                                                  |
 | Request calls [`Wakeups.touch`](/docs/reference/cloudflare#cloudflarewakeups) | Reconciles the alarm when the request ends                                                                         |
 | Alarm fires                                                                   | Runs due wakeups, then reconciles the next deadline ([Schedule work with alarms](/docs/servers/cloudflare/alarms)) |
 | Unhandled defect in a handler                                                 | Returns 500 with security headers                                                                                  |

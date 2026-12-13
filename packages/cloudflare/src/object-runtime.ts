@@ -52,7 +52,7 @@ function objectApp<R>(app: ObjectApp<R>, context: Context.Context<ObjectServices
         const guarded = withMutationReconciliation(
           handler,
           Effect.suspend(() =>
-            ["PUT", "POST", "DELETE"].includes(request.method) || marker.touched
+            ["PUT", "POST", "PATCH", "DELETE"].includes(request.method) || marker.touched
               ? wakeups.reconcile
               : Effect.void,
           ),
