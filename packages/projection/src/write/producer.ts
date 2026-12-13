@@ -302,12 +302,12 @@ export const applyProducer = (
       if (seq === undefined || !Array.isReadonlyArrayNonEmpty(items)) continue;
       const appended = yield* append(output, items, seq);
 
-      // A binding that was forgotten, for example after a gone input, starts again at the same
-      // producer id and epoch. A frontier stream that holds the earlier binding's sequence answers
-      // `Duplicate` for a row that this binding never wrote: this attempt pinned the sequence, or
-      // the stream is already past it. Move the sequence past the stream's and pin it before
-      // appending again. A frontier row is the latest position of its source, so it is safe to
-      // write again. Other outputs keep dropping those sequences.
+      // A binding that was forgotten, for example by `Projection.forget`, starts again at
+      // sequence 0 under the same producer id and epoch. A frontier stream that holds the earlier
+      // binding's sequence answers `Duplicate` for a row that this binding never wrote: this
+      // attempt pinned the sequence, or the stream is already past it. Move the sequence past the
+      // stream's and pin it before appending again. A frontier row is the latest position of its
+      // source, so it is safe to write again. Other outputs keep dropping those sequences.
       if (
         Predicate.isTagged(appended, "Duplicate") &&
         isFrontierStream(output) &&

@@ -258,7 +258,7 @@ layer(crossOwner())((it) => {
   );
 });
 
-/** Fail the pin that moves a frontier sequence past an earlier binding's (RB-1). */
+/** Fail the pin that moves a frontier sequence past a forgotten binding's (RB-1). */
 const failMove = <A, E, R>(body: Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
     const store = yield* CheckpointStore;
@@ -285,19 +285,20 @@ const failMove = <A, E, R>(body: Effect.Effect<A, E, R>) =>
 
 for (const crash of ["none", "settle", "move"] as const) {
   layer(crossOwner())((it) => {
-    it.effect(`a re-created source writes its row again, crash: ${crash} (RB-1)`, () =>
+    it.effect(`Projection.forget: the rebuild writes its row again, crash: ${crash} (RB-1)`, () =>
       Effect.gen(function* () {
         const files = yield* Files;
         yield* files.at(folder).create();
-        yield* files.at(folder).append([{ path: "a" }]);
         const bound = filesFrontier.at(params);
+        // Two units: producer seqs 0 and 1.
+        const first = yield* files.at(folder).append([{ path: "a" }]);
         yield* Projection.run(bound);
-        yield* files.at(folder).remove();
-        expect((yield* Projection.run(bound)).status).toBe("source-closed");
+        const tail = yield* files.at(folder).append([{ path: "b" }]);
+        yield* Projection.run(bound);
 
-        // The forgotten binding starts again at sequence 0, which the stream already holds.
-        yield* files.at(folder).create();
-        const recreated = yield* files.at(folder).append([{ path: "b" }]);
+        // The forgotten binding starts again at sequence 0, which the stream already holds. The
+        // stream's last sequence is past it, so a retry after a failed move still moves.
+        yield* Projection.forget(bound);
 
         if (crash !== "none") {
           const failed =
@@ -308,15 +309,15 @@ for (const crash of ["none", "settle", "move"] as const) {
           expect((yield* failed.pipe(Effect.result))._tag).toBe("Failure");
         }
 
+        // The rebuild reads both messages in one unit and writes the tail row again.
         yield* Projection.run(bound);
-        expect(Array.map(yield* changes, (change) => change.op)).toEqual([
-          "upsert",
-          "delete",
-          "upsert",
-        ]);
-        expect(yield* rows).toEqual({
-          [sourceId]: { stream: sourceId, offset: recreated.offset },
-        });
+        expect(yield* changes).toEqual(
+          Array.map([first, tail, tail], ({ offset }) => ({
+            op: "upsert",
+            key: sourceId,
+            value: { stream: sourceId, offset },
+          })),
+        );
 
         // Later units take the sequences after the moved one.
         const later = yield* files.at(folder).append([{ path: "c" }]);

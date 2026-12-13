@@ -212,15 +212,16 @@ layer(host)((it) => {
 });
 
 layer(host)((it) => {
-  // RB-1: a gone input forgets the binding, so the binding of a re-created source starts again
-  // at producer seq 0 under the same producer id and epoch. The frontier stream already holds
-  // that sequence and answers Duplicate. The producer path moves past it and writes the row.
-  it.effect("a re-created source writes frontier rows again (RB-1)", () =>
+  // RB-1: `Projection.forget` deletes the checkpoint and keeps the frontier stream. The rebuild
+  // starts again at producer seq 0 under the same producer id and epoch, and reads the history in
+  // fewer units than the first run. The frontier stream already holds the earlier sequences and
+  // answers Duplicate. The producer path moves past them, so later units still write rows.
+  it.effect("after Projection.forget, later appends get frontier rows (RB-1)", () =>
     Effect.gen(function* () {
-      const input = Family.json("option/recreated-input", { schema: Schema.String });
+      const input = Family.json("option/forget-input", { schema: Schema.String });
 
       const projection = Projection.emit({
-        id: "option-recreated",
+        id: "option-forget",
         inputs: { input },
         outputs: {},
         frontier: Progress,
@@ -230,19 +231,27 @@ layer(host)((it) => {
       const progress = (yield* Progress).singleton;
       yield* progress.create();
       yield* Streams.create(input);
-      yield* Streams.append(input, ["x"]);
-      yield* Projection.run(projection);
-      yield* Streams.remove(input);
-      expect((yield* Projection.run(projection)).status).toBe("source-closed");
 
-      const before = (yield* progress.collect()).items.length;
-      yield* Streams.create(input);
-      const tail = yield* Streams.append(input, ["y"]);
+      /** Append one item and run one unit over it. */
+      const step = (item: string) =>
+        Streams.append(input, [item]).pipe(Effect.tap(() => Projection.run(projection)));
+
+      // Three units: producer seqs 0, 1 and 2.
+      const a = yield* step("a");
+      const b = yield* step("b");
+      const c = yield* step("c");
+
+      yield* Projection.forget(projection);
+      // The rebuild reads a, b and c in one unit.
       yield* Projection.run(projection);
 
-      expect(values((yield* progress.collect()).items.slice(before), "stream")).toEqual([
-        { stream: input.id, offset: tail.offset },
-      ]);
+      const d = yield* step("d");
+      const e = yield* step("e");
+
+      expect(values((yield* progress.collect()).items, "stream")).toEqual(
+        Array.map([a, b, c, c, d, e], ({ offset }) => ({ stream: input.id, offset })),
+      );
+      yield* Frontier.await(progress, { stream: input.id, offset: e.offset });
     }),
   );
 });
