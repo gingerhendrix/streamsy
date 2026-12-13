@@ -229,23 +229,20 @@ export function live<C extends StreamRoute.ParamCodecs = {}, const V extends Vie
         );
       }).pipe(Effect.provideContext(host));
 
-      // Set only when the follower ended by itself with a snapshot that is not caught up, which
-      // only a lost input causes. A follower that ends because every input closed has read each
-      // one to its end, so it is caught up and leaves the flag unset.
-      let inputLost = false;
+      // Set when the follower returned by itself. `caughtUp` reads it only after the snapshots
+      // ended with no caught-up value. A follower that ends because every input closed is caught
+      // up, so a follower that returned and is not caught up has lost an input.
+      let followerEnded = false;
 
       const end = (exit: Exit.Exit<void, LiveError>) =>
-        Exit.isSuccess(exit)
-          ? outputs.snapshot.pipe(
-              Effect.tap(({ caughtUp }) =>
-                Effect.sync(() => {
-                  inputLost = !caughtUp;
-                }),
-              ),
-              Effect.andThen(outputs.end(exit)),
-            )
-          : // An interrupt-only failure is the reader's own scope closing.
-            outputs.end(Cause.hasInterruptsOnly(exit.cause) ? Exit.void : exit);
+        Effect.suspend(() => {
+          followerEnded = Exit.isSuccess(exit);
+
+          // An interrupt-only failure is the reader's own scope closing.
+          return outputs.end(
+            Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause) ? Exit.void : exit,
+          );
+        });
 
       yield* follow.pipe(
         Effect.onExit(end),
@@ -264,7 +261,7 @@ export function live<C extends StreamRoute.ParamCodecs = {}, const V extends Vie
           Effect.flatMap((value) => {
             if (Option.isSome(value)) return Effect.void;
 
-            if (!inputLost) return Effect.interrupt;
+            if (!followerEnded) return Effect.interrupt;
 
             return Effect.fail(
               new ProjectionFault({
