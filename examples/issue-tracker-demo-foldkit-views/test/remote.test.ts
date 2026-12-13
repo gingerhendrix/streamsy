@@ -264,6 +264,7 @@ test("waits for caughtUp and aborts the parked requests when the page leaves", (
       });
     });
 
+    // oxlint-disable-next-line effecttsgo/run-effect-inside-effect -- The test drives the app entry point, whose pagehide teardown it checks.
     BrowserRuntime.runMain(consume("main", model), {
       teardown: () => {
         Deferred.doneUnsafe(closed, Effect.void);

@@ -10,6 +10,12 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { ChatRequest, Id, StopRequest, responsePath, type Stopped } from "./contract.ts";
 import { scriptedModel } from "./model.ts";
 
+/** The durable stream transport rejected. The router answers it with 500. */
+class TransportFailed extends Schema.TaggedError<
+  TransportFailed,
+  { readonly brand: unique symbol }
+>()("TransportFailed", { cause: Schema.Unknown }) {}
+
 class Responses extends Streamsy.json<Responses>()("AI SDK/Responses", "responses/:id", {
   params: { id: Id },
   schema: Schema.Json,
@@ -130,20 +136,22 @@ const routes = (options: { port: number; owner: ReturnType<typeof nativeRuns> })
             },
           });
 
-          const response = yield* Effect.tryPromise(() =>
-            toDurableStreamResponse({
-              source,
-              stream: {
-                writeUrl: `${base}/streams/responses/${input.id}`,
-                readUrl: responsePath(input.id),
-              },
-              waitUntil: (task) => {
-                run.task = task.finally(() => {
-                  if (running.get(input.id) === run) running.delete(input.id);
-                });
-              },
-            }),
-          ).pipe(
+          const response = yield* Effect.tryPromise({
+            try: () =>
+              toDurableStreamResponse({
+                source,
+                stream: {
+                  writeUrl: `${base}/streams/responses/${input.id}`,
+                  readUrl: responsePath(input.id),
+                },
+                waitUntil: (task) => {
+                  run.task = task.finally(() => {
+                    if (running.get(input.id) === run) running.delete(input.id);
+                  });
+                },
+              }),
+            catch: (cause) => new TransportFailed({ cause }),
+          }).pipe(
             Effect.tapError(() =>
               Effect.sync(() => {
                 run.controller.abort();

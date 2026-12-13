@@ -10,6 +10,18 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { ChatRequest, Id, StopRequest, responsePath } from "./contract.ts";
 import { scriptedModel, type Running } from "./model.ts";
 
+/** The native provider task rejected. The router answers it with 500. */
+class ProviderTaskFailed extends Schema.TaggedError<
+  ProviderTaskFailed,
+  { readonly brand: unique symbol }
+>()("ProviderTaskFailed", { cause: Schema.Unknown }) {}
+
+const runTask = (run: Running) =>
+  Effect.tryPromise({
+    try: () => run.task,
+    catch: (cause) => new ProviderTaskFailed({ cause }),
+  });
+
 class Responses extends Streamsy.json<Responses>()("TanStack/Responses", "responses/:id", {
   params: { id: Id },
   schema: Schema.Json,
@@ -137,8 +149,8 @@ const routes = (port: number, owner: ReturnType<typeof nativeRuns>) =>
                 });
               // Supervise a detached native task without creating an unhandled rejection. Stop awaits the original task.
               yield* Effect.forkIn(scope)(
-                Effect.tryPromise(() => run.task).pipe(
-                  Effect.catchTag("UnknownError", (error) => Effect.logError(error)),
+                runTask(run).pipe(
+                  Effect.catchTag("ProviderTaskFailed", (error) => Effect.logError(error)),
                 ),
               );
 
@@ -167,7 +179,7 @@ const routes = (port: number, owner: ReturnType<typeof nativeRuns>) =>
               const run = owner.running.get(id);
 
               if (stored.closed || run?.decision === "finished" || run?.decision === "error") {
-                if (run) yield* Effect.tryPromise(() => run.task);
+                if (run) yield* runTask(run);
 
                 return json({ alreadyClosed: true });
               }
@@ -188,7 +200,7 @@ const routes = (port: number, owner: ReturnType<typeof nativeRuns>) =>
                 run.controller.abort(RUN_CANCEL_REASON);
               }
 
-              yield* Effect.tryPromise(() => run.task);
+              yield* runTask(run);
               const closed = yield* responses.at({ id }).head();
 
               if (!closed.closed)
