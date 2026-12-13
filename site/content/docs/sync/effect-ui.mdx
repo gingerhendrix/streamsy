@@ -40,7 +40,7 @@ export class ListNotes extends Live.Query<ListNotes>()("Notes/List", {
 
 - **Arguments:** Any argument matching an input State template's parameter names addresses that stream; JSON-valued arguments are also available as View parameter expressions.
 - **Single or multiple views:** Pass `view` for one relation or `views` for a record of named relations.
-- **Result shape:** Each emission contains `rows`, `pending` (whether local optimistic writes affect the collections this query reads), and `offsets` (keyed by stream ID).
+- **Result shape:** Each emission contains `rows`, `pending` (whether local optimistic writes affect the collections this query reads), and `offsets` (keyed by stream ID). An offset is `"-1"` until the replica has read its stream, so compare it as an `InputOffset`, not an `Offset`.
 - **Zero-refetch updates:** When a commit arrives, the adapter pushes the new result directly into Effect UI's query cache without triggering a refetch.
 
 ### Connection and pending status (`Live.Status`)

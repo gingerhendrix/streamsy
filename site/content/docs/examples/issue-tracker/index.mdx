@@ -40,14 +40,15 @@ The issue tracker is designed as a family of examples built around one shared co
 
 Because both sides program strictly to that contract, **any server variant can pair with any client variant**, and each variant page only covers what changes from the base app:
 
-| Side        | Variant                                                          | What it uses                                                                                                  |
-| ----------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Base server | **This page**                                                    | Direct Durable State stream as database (`workspaces.decide` + `Http.mount`)                                  |
-| Server      | [Event sourced](/docs/examples/issue-tracker/event-sourced)      | Domain event log (`Streamsy.json`) + `Projection.mapAccumBatch` and `StateTable` projecting into `Workspaces` |
-| Base client | **This page**                                                    | React + `@durable-streams/state` (`createStreamDB`) + TanStack DB (`useLiveQuery`)                            |
-| Client      | [Foldkit](/docs/examples/issue-tracker/foldkit)                  | Elm architecture on Effect (`Model`, `Message`, `update`, `Subscription`, `Command`)                          |
-| Client      | [Foldkit with Views](/docs/examples/issue-tracker/foldkit-views) | Foldkit subscription with a browser-local `View.live` circuit                                                 |
-| Client      | [Effect Atom](/docs/examples/issue-tracker/atom)                 | `effect/reactivity` + `@effect/atom-react`, `Stream.scan` replica, typed `HttpApiClient`                      |
+| Side        | Variant                                                                                                              | What it uses                                                                                                                    |
+| ----------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Base server | **This page**                                                                                                        | Direct Durable State stream as database (`workspaces.decide` + `Http.mount`)                                                    |
+| Server      | [Event sourced](/docs/examples/issue-tracker/event-sourced)                                                          | Domain event log (`Streamsy.json`) + `Projection.mapAccumBatch` and `StateTable` projecting into `Workspaces`                   |
+| Base client | **This page**                                                                                                        | React + `@durable-streams/state` (`createStreamDB`) + TanStack DB (`useLiveQuery`)                                              |
+| Client      | [Foldkit](/docs/examples/issue-tracker/foldkit)                                                                      | Elm architecture on Effect (`Model`, `Message`, `update`, `Subscription`, `Command`)                                            |
+| Client      | [Foldkit with Views](/docs/examples/issue-tracker/foldkit-views)                                                     | Foldkit subscription with a browser-local `View.live` circuit                                                                   |
+| Client      | [Effect Atom](/docs/examples/issue-tracker/atom)                                                                     | `effect/reactivity` + `@effect/atom-react`, `Stream.scan` replica, typed `HttpApiClient`                                        |
+| Client      | [Effect UI](https://github.com/gingerhendrix/streamsy/tree/main/examples/issue-tracker-demo-effect-ui) (source only) | Effect UI from `effect/ui` + the experimental `@streamsy/sync/effect-ui` adapter: local Views and optimistic writes with `Live` |
 
 ## How the base app works
 
