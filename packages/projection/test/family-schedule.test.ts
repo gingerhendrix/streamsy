@@ -108,6 +108,7 @@ const it = {
 
 {
   for (const durable of [false, true]) {
+    // CPU-bound: 1,000 bindings. About 4 s alone, but it passed 15 s under 16 parallel runs.
     it.effect(
       `schedule 1,000 bindings once, including a sleeping member (${durable})`,
       () =>
@@ -129,27 +130,86 @@ const it = {
           expect((yield* settled(1_000))[0]?.marks.sleeping).toBe(1_000);
           expect(seen).toHaveLength(1_000);
         }),
-      15_000,
+      60_000,
     );
 
-    it.effect(`rescan 500 members after a fold fix (${durable})`, () =>
+    // CPU-bound: 500 members read twice. A loaded machine passes the default 5 s.
+    it.effect(
+      `rescan 500 members after a fold fix (${durable})`,
+      () =>
+        Effect.gen(function* () {
+          yield* populate(500);
+          yield* populateWake(500);
+          const seen: Array<number> = [];
+          const initial = declaration("five-hundred", seen);
+          const scope = yield* Scope.fork(yield* Scope.Scope);
+          yield* Layer.build(
+            Projection.attach(initial, { durable, triggers: [Wake], batch: 500 }),
+          ).pipe(Scope.provide(scope));
+          expect((yield* settled(500))[0]?.marks.sleeping).toBe(500);
+          expect(seen).toHaveLength(500); // First attach reads from zero without rescan.
+          yield* Scope.close(scope, Exit.void);
+          seen.length = 0;
+          const fixed = declaration(initial.id, seen, 2);
+          yield* Layer.build(Projection.attach(fixed, { durable, triggers: [Wake], batch: 500 }));
+          const registry = yield* Projection.Registry;
+          yield* registry.rescan(fixed, Wake);
+          expect((yield* settled(500))[0]?.marks.sleeping).toBe(500);
+          expect(
+            yield* eventually(
+              Effect.sync(() => new Set(seen).size),
+              (size) => size === 500,
+            ),
+          ).toBe(500);
+        }),
+      30_000,
+    );
+  }
+
+  // CPU-bound: 500 members, before and after a restart. A loaded machine passes the default 5 s.
+  it.effect(
+    "durable rescan survives stopping before a pass and process-host restart",
+    () =>
       Effect.gen(function* () {
         yield* populate(500);
         yield* populateWake(500);
         const seen: Array<number> = [];
-        const initial = declaration("five-hundred", seen);
+        const entered = yield* Deferred.make<void>();
+        let paused = false;
+
+        const projection = declaration(
+          "restart-rescan",
+          seen,
+          1,
+          Effect.suspend(() =>
+            paused
+              ? Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never))
+              : Effect.void,
+          ),
+        );
+
         const scope = yield* Scope.fork(yield* Scope.Scope);
+
         yield* Layer.build(
-          Projection.attach(initial, { durable, triggers: [Wake], batch: 500 }),
+          Projection.attach(projection, {
+            durable: true,
+            triggers: [Wake],
+            batch: 500,
+          }),
         ).pipe(Scope.provide(scope));
         expect((yield* settled(500))[0]?.marks.sleeping).toBe(500);
-        expect(seen).toHaveLength(500); // First attach reads from zero without rescan.
+        // Hold the current pass in a binding so the reset cannot be ingested before shutdown.
+        paused = true;
+        yield* (yield* Source).at({ id: 0 }).append(["hold this pass"]);
+        yield* Deferred.await(entered);
+        const registry = yield* Projection.Registry;
+        yield* registry.rescan(projection.id, Wake.address({}).id);
         yield* Scope.close(scope, Exit.void);
         seen.length = 0;
-        const fixed = declaration(initial.id, seen, 2);
-        yield* Layer.build(Projection.attach(fixed, { durable, triggers: [Wake], batch: 500 }));
-        const registry = yield* Projection.Registry;
-        yield* registry.rescan(fixed, Wake);
+        const fixed = declaration(projection.id, seen, 2);
+        yield* Layer.build(
+          Projection.attach(fixed, { durable: true, triggers: [Wake], batch: 500 }),
+        );
         expect((yield* settled(500))[0]?.marks.sleeping).toBe(500);
         expect(
           yield* eventually(
@@ -158,56 +218,7 @@ const it = {
           ),
         ).toBe(500);
       }),
-    );
-  }
-
-  it.effect("durable rescan survives stopping before a pass and process-host restart", () =>
-    Effect.gen(function* () {
-      yield* populate(500);
-      yield* populateWake(500);
-      const seen: Array<number> = [];
-      const entered = yield* Deferred.make<void>();
-      let paused = false;
-
-      const projection = declaration(
-        "restart-rescan",
-        seen,
-        1,
-        Effect.suspend(() =>
-          paused
-            ? Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never))
-            : Effect.void,
-        ),
-      );
-
-      const scope = yield* Scope.fork(yield* Scope.Scope);
-
-      yield* Layer.build(
-        Projection.attach(projection, {
-          durable: true,
-          triggers: [Wake],
-          batch: 500,
-        }),
-      ).pipe(Scope.provide(scope));
-      expect((yield* settled(500))[0]?.marks.sleeping).toBe(500);
-      // Hold the current pass in a binding so the reset cannot be ingested before shutdown.
-      paused = true;
-      yield* (yield* Source).at({ id: 0 }).append(["hold this pass"]);
-      yield* Deferred.await(entered);
-      const registry = yield* Projection.Registry;
-      yield* registry.rescan(projection.id, Wake.address({}).id);
-      yield* Scope.close(scope, Exit.void);
-      seen.length = 0;
-      const fixed = declaration(projection.id, seen, 2);
-      yield* Layer.build(Projection.attach(fixed, { durable: true, triggers: [Wake], batch: 500 }));
-      expect((yield* settled(500))[0]?.marks.sleeping).toBe(500);
-      expect(
-        yield* eventually(
-          Effect.sync(() => new Set(seen).size),
-          (size) => size === 500,
-        ),
-      ).toBe(500);
-    }),
+    30_000,
   );
 
   it.effect(
