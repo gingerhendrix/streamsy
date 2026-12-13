@@ -22,6 +22,7 @@ import type { Emitted, Accumulated, OutputNames, Pending } from "./model.ts";
 import { canonicalParams } from "../unit.ts";
 import { beforeRecord, load, withState, type ResolvedOutput } from "./internal.ts";
 import { pinnedUnit } from "./at-least-once.ts";
+import { isFrontierCollection } from "../frontier.ts";
 
 // Keep /v1 so existing output streams retain their producer identity and sequence state.
 const PRODUCER_ID_SUFFIX = "/v1";
@@ -67,6 +68,12 @@ const prepareOutput = (
     ),
   );
 };
+
+/** Any State output whose `stream` collection is a frontier collection is a frontier stream. */
+const isFrontierStream = (output: ResolvedOutput) =>
+  Predicate.hasProperty(output.address, "collections") &&
+  Predicate.hasProperty(output.address.collections, "stream") &&
+  isFrontierCollection(output.address.collections.stream);
 
 /** The pin write is the last save before the append, so its conflict is a pin failure. */
 const asPin = (fault: ProjectionFault): ProjectionFault =>
@@ -137,6 +144,9 @@ export const applyProducer = (
     }
 
     const pending = before.record.pending;
+    // The pin that a retry of this unit reads. A sequence that is moved past an earlier
+    // binding's rows is saved in it before the append.
+    let pinned: CheckpointRecord = before.record;
 
     /** The next producer sequence of each named output that a new pin claims. */
     const claim = (names: ReadonlyArray<string>): Record<string, number> =>
@@ -195,7 +205,7 @@ export const applyProducer = (
           positions[name] = positions[name] ?? { epoch: projection.generation, nextSeq: 0 };
         }
 
-        const pinned: CheckpointRecord = {
+        pinned = {
           identity,
           inputs: before.record.inputs,
           // A `process` unit with no frontier rows claims no output and keeps its adapters.
@@ -262,17 +272,55 @@ export const applyProducer = (
 
     const appendAs = yield* producerId(projection.id, projection.params);
 
-    for (const [name, output] of Record.toEntries(streams)) {
-      const seq = seqs[name];
-      const items = processed.items[name] ?? [];
-
-      // Every pinned output has items: the check above fails the unit otherwise.
-      if (seq === undefined || !Array.isReadonlyArrayNonEmpty(items)) continue;
-      yield* appendPinned(output.address, output.service.wire, items, {
+    const append = (
+      output: ResolvedOutput,
+      items: Array.NonEmptyReadonlyArray<unknown>,
+      seq: number,
+    ) =>
+      appendPinned(output.address, output.service.wire, items, {
         producerId: appendAs,
         producerEpoch: projection.generation,
         producerSeq: seq,
       });
+
+    for (const [name, output] of Record.toEntries(streams)) {
+      let seq = seqs[name];
+      const items = processed.items[name] ?? [];
+
+      // Every pinned output has items: the check above fails the unit otherwise.
+      if (seq === undefined || !Array.isReadonlyArrayNonEmpty(items)) continue;
+      const appended = yield* append(output, items, seq);
+
+      // A binding that was forgotten, for example after a gone input, starts again at the same
+      // producer id and epoch. A frontier stream that holds the earlier binding's sequence answers
+      // `Duplicate` for a row that this binding never wrote: this attempt pinned the sequence, or
+      // the stream is already past it. Move the sequence past the stream's and pin it before
+      // appending again. A frontier row is the latest position of its source, so it is safe to
+      // write again. Other outputs keep dropping those sequences.
+      if (
+        Predicate.isTagged(appended, "Duplicate") &&
+        isFrontierStream(output) &&
+        (pending === undefined || appended.producerSeq > seq)
+      ) {
+        seq = appended.producerSeq + 1;
+        seqs = { ...seqs, [name]: seq };
+
+        const moved: CheckpointRecord = {
+          ...pinned,
+          adapters: {
+            outputs: {
+              ...pinned.adapters.outputs,
+              [name]: { epoch: projection.generation, nextSeq: seq },
+            },
+          },
+          pending: { ...(pinned.pending ?? pinnedUnit(request)), seqs },
+        };
+
+        token = yield* owner.compareAndSet(projection, token, moved).pipe(Effect.mapError(asPin));
+        pinned = moved;
+        yield* append(output, items, seq);
+      }
+
       positions[name] = { epoch: projection.generation, nextSeq: seq + 1 };
     }
 

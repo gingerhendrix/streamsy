@@ -258,6 +258,76 @@ layer(crossOwner())((it) => {
   );
 });
 
+/** Fail the pin that moves a frontier sequence past an earlier binding's (RB-1). */
+const failMove = <A, E, R>(body: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const store = yield* CheckpointStore;
+
+    return yield* body.pipe(
+      Effect.provideService(CheckpointStore, {
+        ...store,
+        compareAndSet: (key, token, record) =>
+          record.pending !== undefined && token !== "0"
+            ? Effect.fail(
+                new ProjectionFault({
+                  phase: "checkpoint",
+                  reason: new StorageFault({
+                    operation: "test",
+                    message: "before the moved pin",
+                    isRetryable: true,
+                  }),
+                }),
+              )
+            : store.compareAndSet(key, token, record),
+      }),
+    );
+  });
+
+for (const crash of ["none", "settle", "move"] as const) {
+  layer(crossOwner())((it) => {
+    it.effect(`a re-created source writes its row again, crash: ${crash} (RB-1)`, () =>
+      Effect.gen(function* () {
+        const files = yield* Files;
+        yield* files.at(folder).create();
+        yield* files.at(folder).append([{ path: "a" }]);
+        const bound = filesFrontier.at(params);
+        yield* Projection.run(bound);
+        yield* files.at(folder).remove();
+        expect((yield* Projection.run(bound)).status).toBe("source-closed");
+
+        // The forgotten binding starts again at sequence 0, which the stream already holds.
+        yield* files.at(folder).create();
+        const recreated = yield* files.at(folder).append([{ path: "b" }]);
+
+        if (crash !== "none") {
+          const failed =
+            crash === "settle"
+              ? failSettle(Projection.run(bound))
+              : failMove(Projection.run(bound));
+
+          expect((yield* failed.pipe(Effect.result))._tag).toBe("Failure");
+        }
+
+        yield* Projection.run(bound);
+        expect(Array.map(yield* changes, (change) => change.op)).toEqual([
+          "upsert",
+          "delete",
+          "upsert",
+        ]);
+        expect(yield* rows).toEqual({
+          [sourceId]: { stream: sourceId, offset: recreated.offset },
+        });
+
+        // Later units take the sequences after the moved one.
+        const later = yield* files.at(folder).append([{ path: "c" }]);
+        yield* Projection.run(bound);
+        expect(yield* changes).toHaveLength(4);
+        expect((yield* rows)[sourceId]).toEqual({ stream: sourceId, offset: later.offset });
+      }),
+    );
+  });
+}
+
 layer(crossOwner())((it) => {
   it.effect("a source that never existed for the binding keeps its read fault", () =>
     Effect.gen(function* () {

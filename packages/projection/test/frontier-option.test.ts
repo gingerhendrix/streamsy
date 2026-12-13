@@ -212,11 +212,10 @@ layer(host)((it) => {
 });
 
 layer(host)((it) => {
-  // RB-1, probable bug since 11-01: a gone input forgets the binding, so the binding of a
-  // re-created source starts again at producer seq 0 under the same producer id and epoch. The
-  // frontier stream already holds that producer's sequence, answers Duplicate, and the new
-  // source gets no row. Fails today; the fix belongs to package 4A.
-  it.effect.fails("a re-created source writes frontier rows again (RB-1)", () =>
+  // RB-1: a gone input forgets the binding, so the binding of a re-created source starts again
+  // at producer seq 0 under the same producer id and epoch. The frontier stream already holds
+  // that sequence and answers Duplicate. The producer path moves past it and writes the row.
+  it.effect("a re-created source writes frontier rows again (RB-1)", () =>
     Effect.gen(function* () {
       const input = Family.json("option/recreated-input", { schema: Schema.String });
 
