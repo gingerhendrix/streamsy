@@ -1,6 +1,5 @@
 import { Array, Effect, Option } from "effect";
-import type { SqlClient } from "effect/sql";
-import { numberIntegers } from "@streamsy/core/internal";
+import { SqlClient } from "effect/sql";
 import { ProjectionFault, UnsupportedComposition } from "./fault.ts";
 import type { Head, Store, StoredRow } from "./state-table-store.ts";
 
@@ -174,7 +173,7 @@ export const sqlStore = (sql: SqlClient.SqlClient): Store => ({
     Effect.map(
       sql<Head>`SELECT applied_offset, epoch, snapshot_open FROM streamsy_state_heads WHERE stream_id = ${id} ${locked ? lockHead(sql) : sql``}`,
       Array.head,
-    ).pipe(numberIntegers),
+    ).pipe(Effect.provideService(SqlClient.SafeIntegers, false)),
   saveHead: (id, head) => Effect.asVoid(saveHead(sql, id, head)),
   deleteHead: (id) => Effect.asVoid(sql`DELETE FROM streamsy_state_heads WHERE stream_id = ${id}`),
   clearRows: (id) => Effect.asVoid(sql`DELETE FROM streamsy_state_rows WHERE stream_id = ${id}`),
