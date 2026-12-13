@@ -188,12 +188,6 @@ export function acquireObject<A, R>(
         Effect.tapCause((cause) =>
           Cause.hasInterruptsOnly(cause) ? Effect.void : logStartupFailure(cause),
         ),
-        // A success clears the state, so a later failure logs at once.
-        Effect.tap(() =>
-          Effect.sync(() => {
-            logged = undefined;
-          }),
-        ),
         Effect.onExit((exit) => (Exit.isFailure(exit) ? Scope.close(attempt, exit) : Effect.void)),
       );
     }).pipe(Effect.cachedWithTTL((exit) => (Exit.isSuccess(exit) ? "Infinity" : 0)));
