@@ -21,6 +21,37 @@ export { TransportFault } from "@streamsy/core";
 
 type Decoder<A, E> = (operation: Response.Operation, response: HttpResponse) => Effect.Effect<A, E>;
 
+/** How many streams a layer remembers the content type of. */
+const knownTypesCapacity = 1024;
+
+/**
+ * The last content type seen for each stream. A long poll that times out
+ * answers 204 without `Content-Type`, so the type lets it skip a `HEAD`.
+ * The layer owns the map, and the oldest entry leaves when it is full.
+ */
+const knownTypes = () => {
+  const types = new Map<StreamId, string>();
+
+  return {
+    get: (id: StreamId) => types.get(id),
+    remember: (id: StreamId, type: string) => {
+      types.delete(id);
+      types.set(id, type);
+
+      if (types.size <= knownTypesCapacity) return;
+
+      for (const oldest of types.keys()) {
+        types.delete(oldest);
+
+        return;
+      }
+    },
+    forget: (id: StreamId) => {
+      types.delete(id);
+    },
+  };
+};
+
 /** `HttpClient` always. `WebSocketConstructor` when `live` can be `"websocket"`. */
 export type Requirements<O extends Options> =
   | HttpClient.HttpClient
@@ -38,6 +69,7 @@ export function layerProtocol(options: Options) {
       const client = HttpClient.withScope(yield* HttpClient.HttpClient);
       const owner = yield* Scope.Scope;
       const enabled = capabilities(options);
+      const types = knownTypes();
 
       const request = yield* Effect.try({
         try: () => requests(options),
@@ -87,39 +119,64 @@ export function layerProtocol(options: Options) {
           );
         });
 
+      // An absent or removed stream may come back with another content type.
+      const forgetMissing = (id: StreamId, response: HttpResponse) =>
+        Effect.sync(() => {
+          if (response.status === 404 || response.status === 410) types.forget(id);
+        });
+
       const execute = <A, E>(
         operation: Response.Operation,
+        id: StreamId,
         make: () => HttpClientRequest.HttpClientRequest,
         decode: Decoder<A, E>,
       ) =>
         owned(
           Effect.scoped(
-            send(operation, make).pipe(Effect.flatMap((response) => decode(operation, response))),
+            send(operation, make).pipe(
+              Effect.tap((response) => forgetMissing(id, response)),
+              Effect.flatMap((response) => decode(operation, response)),
+            ),
           ),
         );
+
+      const remember = (id: StreamId) => (result: { readonly contentType: string }) =>
+        Effect.sync(() => types.remember(id, result.contentType));
 
       const head: Reader<TransportFault>["head"] = (id) =>
         execute(
           "head",
+          id,
           () => request.head(id),
           (operation, response) => Response.head(operation, response, { id }),
-        );
+        ).pipe(Effect.tap(remember(id)));
+
+      /** The stream's content type, from a known value or else from a `HEAD`. */
+      const originalType = (id: StreamId) =>
+        Effect.suspend(() => {
+          const known = types.get(id);
+
+          return known === undefined
+            ? head(id).pipe(Effect.map((meta) => meta.contentType))
+            : Effect.succeed(known);
+        });
 
       const decodeNext = (response: HttpResponse, id: StreamId) =>
         Effect.gen(function* () {
-          const originalType =
+          const known =
             response.status === 204 && header(response, "content-type") === undefined
-              ? (yield* head(id)).contentType
+              ? yield* originalType(id)
               : undefined;
 
-          return yield* Response.readNext("readNext", response, { id, contentType: originalType });
-        });
+          return yield* Response.readNext("readNext", response, { id, contentType: known });
+        }).pipe(Effect.tap(remember(id)));
 
       const sse =
         options.live === "sse"
           ? sseReadNext(owner, (id, input) =>
               Effect.gen(function* () {
                 const response = yield* send("readNext", () => request.readNext(id, input));
+                yield* forgetMissing(id, response);
 
                 if (response.status !== 200) return yield* decodeNext(response, id);
                 const mediaType = yield* contentType("readNext", response);
@@ -132,9 +189,7 @@ export function layerProtocol(options: Options) {
                   );
 
                 // The SSE response's Content-Type describes its framing.
-                const meta = yield* head(id);
-
-                return yield* batches(response, meta.contentType);
+                return yield* batches(response, yield* originalType(id));
               }),
             )
           : undefined;
@@ -142,13 +197,15 @@ export function layerProtocol(options: Options) {
       const read: Reader<TransportFault>["read"] = (id, input) =>
         execute(
           "read",
+          id,
           () => request.read(id, input),
           (operation, response) => Response.read(operation, response, { id }),
-        );
+        ).pipe(Effect.tap(remember(id)));
 
       const longPoll: Reader<TransportFault>["readNext"] = (id, input) =>
         execute(
           "readNext",
+          id,
           () => request.readNext(id, input),
           (_, response) => decodeNext(response, id),
         );
@@ -182,6 +239,7 @@ export function layerProtocol(options: Options) {
             Effect.andThen(
               execute(
                 "create",
+                id,
                 () => request.create(id, input),
                 (operation, response) =>
                   Response.create(operation, response, {
@@ -191,16 +249,19 @@ export function layerProtocol(options: Options) {
                   }),
               ),
             ),
+            Effect.tap(remember(id)),
           ),
         fork: (id, source, input) =>
           validateCreateOptions(id, input).pipe(
             Effect.andThen(
               execute(
                 "create",
+                id,
                 () => request.create(id, { ...input, forkedFrom: source }),
                 (operation, response) => Response.create(operation, response, { id, source }),
               ),
             ),
+            Effect.tap(remember(id)),
           ),
         append: (id, input) => {
           if (input.expectedOffset !== undefined && !enabled.expectedOffset)
@@ -223,6 +284,7 @@ export function layerProtocol(options: Options) {
 
           return execute(
             "append",
+            id,
             () => request.append(id, input),
             (operation, response) =>
               Response.append(operation, response, {
@@ -235,9 +297,10 @@ export function layerProtocol(options: Options) {
         remove: (id) =>
           execute(
             "remove",
+            id,
             () => request.remove(id),
             (operation, response) => Response.remove(operation, response, { id }),
-          ),
+          ).pipe(Effect.tap(() => Effect.sync(() => types.forget(id)))),
       };
 
       return Context.make(StreamsReader, reader).pipe(Context.add(StreamsWriter, writer));
