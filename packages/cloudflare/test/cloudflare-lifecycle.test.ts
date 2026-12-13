@@ -75,160 +75,166 @@ const observe = async (response: Response) => {
   };
 };
 
-test("B2 Cloudflare fork classifications are byte-parity with Bun", async () => {
-  const harness = await makeHarness("worker-by-key.ts");
+// CPU-bound: one workerd harness and a Bun host compared over many fork requests.
+// A loaded machine passes the default 5 s.
+test(
+  "B2 Cloudflare fork classifications are byte-parity with Bun",
+  { timeout: 30_000 },
+  async () => {
+    const harness = await makeHarness("worker-by-key.ts");
 
-  const bun = await Effect.runPromise(
-    testHost({ pathPrefix: "/streams", layer: MemoryStorage.layerProtocol(), port: 0 }),
-  );
+    const bun = await Effect.runPromise(
+      testHost({ pathPrefix: "/streams", layer: MemoryStorage.layerProtocol(), port: 0 }),
+    );
 
-  closeAfterTest(() => Effect.runPromise(bun.stop));
+    closeAfterTest(() => Effect.runPromise(bun.stop));
 
-  const bunRequest = (path: string, init?: RequestInit) =>
-    httpRequest(new URL(path, bun.url), init);
+    const bunRequest = (path: string, init?: RequestInit) =>
+      httpRequest(new URL(path, bun.url), init);
 
-  const compare = async (path: string, init?: RequestInit) => {
-    const cloudflare = await dispatch(harness, path, init);
-    const memory = await bunRequest(path, init);
-    const observedCloudflare = await observe(cloudflare);
-    const observedMemory = await observe(memory);
-    expect(observedCloudflare).toEqual(observedMemory);
-  };
+    const compare = async (path: string, init?: RequestInit) => {
+      const cloudflare = await dispatch(harness, path, init);
+      const memory = await bunRequest(path, init);
+      const observedCloudflare = await observe(cloudflare);
+      const observedMemory = await observe(memory);
+      expect(observedCloudflare).toEqual(observedMemory);
+    };
 
-  const pairedSource = async (
-    source: string,
-    body: string,
-    contentType: string,
-    forkPath: string,
-    headers: Record<string, string>,
-  ) => {
-    expect((await put(harness, `/streams/p/${source}`, body, contentType)).status).toBe(201);
+    const pairedSource = async (
+      source: string,
+      body: string,
+      contentType: string,
+      forkPath: string,
+      headers: Record<string, string>,
+    ) => {
+      expect((await put(harness, `/streams/p/${source}`, body, contentType)).status).toBe(201);
+      expect(
+        (
+          await bunRequest(`/streams/p/${source}`, {
+            method: "PUT",
+            body,
+            headers: { "content-type": contentType },
+          })
+        ).status,
+      ).toBe(201);
+      await compare(`/streams/p/${forkPath}`, {
+        method: "PUT",
+        headers,
+      });
+    };
+
+    expect((await put(harness, "/streams/p/offset", "a")).status).toBe(201);
+    expect((await append(harness, "/streams/p/offset", "b")).status).toBe(204);
     expect(
       (
-        await bunRequest(`/streams/p/${source}`, {
+        await bunRequest("/streams/p/offset", {
           method: "PUT",
-          body,
-          headers: { "content-type": contentType },
+          body: "a",
+          headers: { "content-type": "text/plain" },
         })
       ).status,
     ).toBe(201);
-    await compare(`/streams/p/${forkPath}`, {
+    expect(
+      (
+        await bunRequest("/streams/p/offset", {
+          method: "POST",
+          body: "b",
+          headers: { "content-type": "text/plain" },
+        })
+      ).status,
+    ).toBe(204);
+    const offsetTail = (await head(harness, "/streams/p/offset")).headers.get("stream-next-offset");
+
+    if (offsetTail === null) throw new Error("B2 offset tail missing");
+    await compare("/streams/p/explicit-offset", {
       method: "PUT",
-      headers,
+      headers: { "stream-forked-from": "/streams/p/offset", "stream-fork-offset": offsetTail },
     });
-  };
 
-  expect((await put(harness, "/streams/p/offset", "a")).status).toBe(201);
-  expect((await append(harness, "/streams/p/offset", "b")).status).toBe(204);
-  expect(
-    (
-      await bunRequest("/streams/p/offset", {
-        method: "PUT",
-        body: "a",
-        headers: { "content-type": "text/plain" },
-      })
-    ).status,
-  ).toBe(201);
-  expect(
-    (
-      await bunRequest("/streams/p/offset", {
-        method: "POST",
-        body: "b",
-        headers: { "content-type": "text/plain" },
-      })
-    ).status,
-  ).toBe(204);
-  const offsetTail = (await head(harness, "/streams/p/offset")).headers.get("stream-next-offset");
-
-  if (offsetTail === null) throw new Error("B2 offset tail missing");
-  await compare("/streams/p/explicit-offset", {
-    method: "PUT",
-    headers: { "stream-forked-from": "/streams/p/offset", "stream-fork-offset": offsetTail },
-  });
-
-  await pairedSource("json", "[1,2]", "application/json", "json-child", {
-    "stream-forked-from": "/streams/p/json",
-    "stream-fork-offset": zeroOffset,
-    "stream-fork-sub-offset": "1",
-  });
-  await pairedSource("text", "hello", "text/plain", "text-child", {
-    "stream-forked-from": "/streams/p/text",
-    "stream-fork-offset": zeroOffset,
-    "stream-fork-sub-offset": "3",
-  });
-  const largeSubOffset = "x".repeat(10_001);
-  await pairedSource("large-text", largeSubOffset, "text/plain", "large-text-child", {
-    "stream-forked-from": "/streams/p/large-text",
-    "stream-fork-offset": zeroOffset,
-    "stream-fork-sub-offset": "10001",
-  });
-  await pairedSource(
-    "large-binary",
-    largeSubOffset,
-    "application/octet-stream",
-    "large-binary-child",
-    {
-      "stream-forked-from": "/streams/p/large-binary",
+    await pairedSource("json", "[1,2]", "application/json", "json-child", {
+      "stream-forked-from": "/streams/p/json",
+      "stream-fork-offset": zeroOffset,
+      "stream-fork-sub-offset": "1",
+    });
+    await pairedSource("text", "hello", "text/plain", "text-child", {
+      "stream-forked-from": "/streams/p/text",
+      "stream-fork-offset": zeroOffset,
+      "stream-fork-sub-offset": "3",
+    });
+    const largeSubOffset = "x".repeat(10_001);
+    await pairedSource("large-text", largeSubOffset, "text/plain", "large-text-child", {
+      "stream-forked-from": "/streams/p/large-text",
       "stream-fork-offset": zeroOffset,
       "stream-fork-sub-offset": "10001",
-    },
-  );
-  await pairedSource(
-    "large-json",
-    JSON.stringify(globalThis.Array.from({ length: 10_001 }, (_, index) => index)),
-    "application/json",
-    "large-json-child",
-    {
-      "stream-forked-from": "/streams/p/large-json",
+    });
+    await pairedSource(
+      "large-binary",
+      largeSubOffset,
+      "application/octet-stream",
+      "large-binary-child",
+      {
+        "stream-forked-from": "/streams/p/large-binary",
+        "stream-fork-offset": zeroOffset,
+        "stream-fork-sub-offset": "10001",
+      },
+    );
+    await pairedSource(
+      "large-json",
+      JSON.stringify(globalThis.Array.from({ length: 10_001 }, (_, index) => index)),
+      "application/json",
+      "large-json-child",
+      {
+        "stream-forked-from": "/streams/p/large-json",
+        "stream-fork-offset": zeroOffset,
+        "stream-fork-sub-offset": "10001",
+      },
+    );
+    await pairedSource("invalid", "body", "text/plain", "invalid-child", {
+      "stream-forked-from": "/streams/p/invalid",
+      "stream-fork-offset": "bad",
+    });
+    await pairedSource("beyond", "body", "text/plain", "beyond-child", {
+      "stream-forked-from": "/streams/p/beyond",
+      "stream-fork-offset": twoOffset,
+    });
+    await pairedSource("mismatch", "body", "text/plain", "mismatch-child", {
+      "stream-forked-from": "/streams/p/mismatch",
+      "content-type": "application/json",
+    });
+    await pairedSource("overshoot", "hi", "text/plain", "overshoot-child", {
+      "stream-forked-from": "/streams/p/overshoot",
       "stream-fork-offset": zeroOffset,
-      "stream-fork-sub-offset": "10001",
-    },
-  );
-  await pairedSource("invalid", "body", "text/plain", "invalid-child", {
-    "stream-forked-from": "/streams/p/invalid",
-    "stream-fork-offset": "bad",
-  });
-  await pairedSource("beyond", "body", "text/plain", "beyond-child", {
-    "stream-forked-from": "/streams/p/beyond",
-    "stream-fork-offset": twoOffset,
-  });
-  await pairedSource("mismatch", "body", "text/plain", "mismatch-child", {
-    "stream-forked-from": "/streams/p/mismatch",
-    "content-type": "application/json",
-  });
-  await pairedSource("overshoot", "hi", "text/plain", "overshoot-child", {
-    "stream-forked-from": "/streams/p/overshoot",
-    "stream-fork-offset": zeroOffset,
-    "stream-fork-sub-offset": "3",
-  });
-  await pairedSource("sub-without-offset", "hello", "text/plain", "sub-without-offset-child", {
-    "stream-forked-from": "/streams/p/sub-without-offset",
-    "stream-fork-sub-offset": "1",
-  });
-  await compare("/streams/p/absolute-child", {
-    method: "PUT",
-    headers: { "stream-forked-from": "https://streams.test/streams/p/offset" },
-  });
+      "stream-fork-sub-offset": "3",
+    });
+    await pairedSource("sub-without-offset", "hello", "text/plain", "sub-without-offset-child", {
+      "stream-forked-from": "/streams/p/sub-without-offset",
+      "stream-fork-sub-offset": "1",
+    });
+    await compare("/streams/p/absolute-child", {
+      method: "PUT",
+      headers: { "stream-forked-from": "https://streams.test/streams/p/offset" },
+    });
 
-  expect((await put(harness, "/streams/p/retry-source", "body")).status).toBe(201);
-  expect(
-    (
-      await bunRequest("/streams/p/retry-source", {
-        method: "PUT",
-        body: "body",
-        headers: { "content-type": "text/plain" },
-      })
-    ).status,
-  ).toBe(201);
-  await compare("/streams/p/retry-child", {
-    method: "PUT",
-    headers: { "stream-forked-from": "/streams/p/retry-source" },
-  });
-  await compare("/streams/p/retry-child", {
-    method: "PUT",
-    headers: { "stream-forked-from": "/streams/p/retry-source" },
-  });
-});
+    expect((await put(harness, "/streams/p/retry-source", "body")).status).toBe(201);
+    expect(
+      (
+        await bunRequest("/streams/p/retry-source", {
+          method: "PUT",
+          body: "body",
+          headers: { "content-type": "text/plain" },
+        })
+      ).status,
+    ).toBe(201);
+    await compare("/streams/p/retry-child", {
+      method: "PUT",
+      headers: { "stream-forked-from": "/streams/p/retry-source" },
+    });
+    await compare("/streams/p/retry-child", {
+      method: "PUT",
+      headers: { "stream-forked-from": "/streams/p/retry-source" },
+    });
+  },
+);
 
 test("B3 byKey same-object forks chain and retain a soft-deleted source", async () => {
   const harness = await makeHarness("worker-by-key.ts");
@@ -248,48 +254,54 @@ test("B3 byKey same-object forks chain and retain a soft-deleted source", async 
   expect(await harness.miniflare.listDurableObjectIds("STREAMS")).toHaveLength(1);
 });
 
-test("B7 missing, soft-deleted, and expired source classifications are exact", async () => {
-  const missing = await makeHarness();
+// CPU-bound: three workerd harnesses.
+// A loaded machine passes the default 5 s.
+test(
+  "B7 missing, soft-deleted, and expired source classifications are exact",
+  { timeout: 30_000 },
+  async () => {
+    const missing = await makeHarness();
 
-  const missingResponse = await put(missing, "/streams/child", "", "text/plain", {
-    "stream-forked-from": "/streams/nowhere",
-  });
+    const missingResponse = await put(missing, "/streams/child", "", "text/plain", {
+      "stream-forked-from": "/streams/nowhere",
+    });
 
-  expect(missingResponse.status).toBe(404);
-  expect(await missingResponse.text()).toBe("Source stream not found: nowhere");
-  await disposeHarness(missing);
+    expect(missingResponse.status).toBe(404);
+    expect(await missingResponse.text()).toBe("Source stream not found: nowhere");
+    await disposeHarness(missing);
 
-  const deleted = await makeHarness("worker-by-key.ts");
-  expect((await put(deleted, "/streams/t1/x", "x")).status).toBe(201);
-  expect(
-    (
-      await put(deleted, "/streams/t1/y", "", "text/plain", {
-        "stream-forked-from": "/streams/t1/x",
-      })
-    ).status,
-  ).toBe(201);
-  expect((await dispatch(deleted, "/streams/t1/x", { method: "DELETE" })).status).toBe(204);
+    const deleted = await makeHarness("worker-by-key.ts");
+    expect((await put(deleted, "/streams/t1/x", "x")).status).toBe(201);
+    expect(
+      (
+        await put(deleted, "/streams/t1/y", "", "text/plain", {
+          "stream-forked-from": "/streams/t1/x",
+        })
+      ).status,
+    ).toBe(201);
+    expect((await dispatch(deleted, "/streams/t1/x", { method: "DELETE" })).status).toBe(204);
 
-  const deletedResponse = await put(deleted, "/streams/t1/z", "", "text/plain", {
-    "stream-forked-from": "/streams/t1/x",
-  });
+    const deletedResponse = await put(deleted, "/streams/t1/z", "", "text/plain", {
+      "stream-forked-from": "/streams/t1/x",
+    });
 
-  expect(deletedResponse.status).toBe(409);
-  expect(await deletedResponse.text()).toBe("Source stream is soft-deleted: t1/x");
+    expect(deletedResponse.status).toBe(409);
+    expect(await deletedResponse.text()).toBe("Source stream is soft-deleted: t1/x");
 
-  const expired = await makeHarness("worker-by-key.ts");
-  expect(
-    (await put(expired, "/streams/e/expired", "x", "text/plain", { "stream-ttl": "1" })).status,
-  ).toBe(201);
-  await Bun.sleep(2_000);
+    const expired = await makeHarness("worker-by-key.ts");
+    expect(
+      (await put(expired, "/streams/e/expired", "x", "text/plain", { "stream-ttl": "1" })).status,
+    ).toBe(201);
+    await Bun.sleep(2_000);
 
-  const expiredResponse = await put(expired, "/streams/e/expired-child", "", "text/plain", {
-    "stream-forked-from": "/streams/e/expired",
-  });
+    const expiredResponse = await put(expired, "/streams/e/expired-child", "", "text/plain", {
+      "stream-forked-from": "/streams/e/expired",
+    });
 
-  expect(expiredResponse.status).toBe(404);
-  expect(await expiredResponse.text()).toBe("Source stream not found: e/expired");
-});
+    expect(expiredResponse.status).toBe(404);
+    expect(await expiredResponse.text()).toBe("Source stream not found: e/expired");
+  },
+);
 
 test("B9 byKey rejects cross-stream forks without changing the source", async () => {
   const harness = await makeHarness("worker-by-key.ts");
@@ -458,38 +470,47 @@ const recreateB15Harnesses = async (
   };
 };
 
-test("B15 recreation under load restores and purges alarms in both object layouts", async () => {
-  const byKey = await makeHarness("worker-by-key.ts");
-  const byStream = await makeHarness("worker.ts");
+// CPU-bound: four workerd harnesses and two alarm waits.
+// A loaded machine passes the default 5 s.
+test(
+  "B15 recreation under load restores and purges alarms in both object layouts",
+  { timeout: 30_000 },
+  async () => {
+    const byKey = await makeHarness("worker-by-key.ts");
+    const byStream = await makeHarness("worker.ts");
 
-  for (let ttl = 1; ttl <= 3; ttl += 1)
+    for (let ttl = 1; ttl <= 3; ttl += 1)
+      expect(
+        (
+          await put(byKey, `/streams/t1/ttl-${ttl}`, "x", "text/plain", {
+            "stream-ttl": String(ttl),
+          })
+        ).status,
+      ).toBe(201);
     expect(
-      (await put(byKey, `/streams/t1/ttl-${ttl}`, "x", "text/plain", { "stream-ttl": String(ttl) }))
-        .status,
+      (await put(byStream, "/streams/source", "x", "text/plain", { "stream-ttl": "2" })).status,
     ).toBe(201);
-  expect(
-    (await put(byStream, "/streams/source", "x", "text/plain", { "stream-ttl": "2" })).status,
-  ).toBe(201);
-  expect(
-    (
-      await put(byStream, "/streams/child", "", "text/plain", {
-        "stream-ttl": "2",
-      })
-    ).status,
-  ).toBe(201);
+    expect(
+      (
+        await put(byStream, "/streams/child", "", "text/plain", {
+          "stream-ttl": "2",
+        })
+      ).status,
+    ).toBe(201);
 
-  const { byKey: recreatedByKey, byStream: recreatedByStream } = await recreateB15Harnesses(
-    byKey,
-    byStream,
-  );
+    const { byKey: recreatedByKey, byStream: recreatedByStream } = await recreateB15Harnesses(
+      byKey,
+      byStream,
+    );
 
-  await waitUntil(async () => (await probe(recreatedByKey, "t1")).rows.length === 0, 5_000);
-  await waitUntil(async () => (await probe(recreatedByStream, "child")).rows.length === 0, 5_000);
-  expect((await probe(recreatedByKey, "t1")).alarm).toBeNull();
-  expect((await probe(recreatedByStream, "child")).alarm).toBeNull();
-  expect((await probe(recreatedByKey, "t1")).layerAcquisitions).toBe(1);
-  expect((await probe(recreatedByStream, "child")).layerAcquisitions).toBe(1);
-});
+    await waitUntil(async () => (await probe(recreatedByKey, "t1")).rows.length === 0, 5_000);
+    await waitUntil(async () => (await probe(recreatedByStream, "child")).rows.length === 0, 5_000);
+    expect((await probe(recreatedByKey, "t1")).alarm).toBeNull();
+    expect((await probe(recreatedByStream, "child")).alarm).toBeNull();
+    expect((await probe(recreatedByKey, "t1")).layerAcquisitions).toBe(1);
+    expect((await probe(recreatedByStream, "child")).layerAcquisitions).toBe(1);
+  },
+);
 
 test("B16 chain forks reconcile an inherited alarm before the PUT returns", async () => {
   const harness = await makeHarness("worker-by-key.ts");

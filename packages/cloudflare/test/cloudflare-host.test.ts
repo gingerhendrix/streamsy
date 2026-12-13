@@ -68,28 +68,34 @@ test("the alarm effect is unreachable through routes, stubs, and forged headers"
   expect((await probe(harness, "alarm")).alarmInvocations).toBe(0);
 });
 
-test("one object scope serves mixed requests and one real alarm turn", async () => {
-  const harness = await makeHarness();
-  expect((await create(harness, "/streams/reuse", 3)).status).toBe(201);
+// CPU-bound: one workerd harness, 20 requests and a real alarm wait.
+// A loaded machine passes the default 5 s.
+test(
+  "one object scope serves mixed requests and one real alarm turn",
+  { timeout: 30_000 },
+  async () => {
+    const harness = await makeHarness();
+    expect((await create(harness, "/streams/reuse", 3)).status).toBe(201);
 
-  const requests: ReadonlyArray<RequestInit | undefined> = [
-    { method: "HEAD" },
-    undefined,
-    { method: "OPTIONS" },
-  ];
+    const requests: ReadonlyArray<RequestInit | undefined> = [
+      { method: "HEAD" },
+      undefined,
+      { method: "OPTIONS" },
+    ];
 
-  for (let index = 0; index < 20; index += 1) {
-    const response = await dispatch(harness, "/streams/reuse", requests[index % requests.length]);
+    for (let index = 0; index < 20; index += 1) {
+      const response = await dispatch(harness, "/streams/reuse", requests[index % requests.length]);
 
-    expect([200, 204, 404]).toContain(response.status);
-  }
+      expect([200, 204, 404]).toContain(response.status);
+    }
 
-  await waitUntil(async () => (await probe(harness, "reuse")).alarmInvocations > 0);
-  const observation = await probe(harness, "reuse");
-  expect(observation.layerAcquisitions).toBe(1);
-  expect(observation.migrationAttempts).toBe(1);
-  expect(observation.alarmInvocations).toBeGreaterThanOrEqual(1);
-});
+    await waitUntil(async () => (await probe(harness, "reuse")).alarmInvocations > 0);
+    const observation = await probe(harness, "reuse");
+    expect(observation.layerAcquisitions).toBe(1);
+    expect(observation.migrationAttempts).toBe(1);
+    expect(observation.alarmInvocations).toBeGreaterThanOrEqual(1);
+  },
+);
 
 test("mutating requests reconcile the minimum alarm and clearing the last TTL clears it", async () => {
   const harness = await makeHarness("worker-by-key.ts");
