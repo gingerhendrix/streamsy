@@ -557,4 +557,110 @@ interface Host {
 same<Host, CdcHost.Host>(true);
 ```
 
-[What the host does](/docs/postgres-cdc/durable-object#what-the-host-does) describes each member. `wakeup` is named `streamsy/postgres-cdc/<key>`. Register it with one `Wakeups` scheduler in the object: `Wakeups.make([host.wakeup])` in a hand-written class, or `wakeups: [CdcHost.wakeup]` with `CdcHost.layer` in a `StreamsyObject`. Without a scheduler, nothing arms the alarm. `Stopped` is `{ slot: "kept" | "dropped" | "absent" }`. [Read the status](/docs/postgres-cdc/durable-object#read-the-status) describes `Report`.
+`CdcHost.Host` is also a `Context.Service` with the key `"@streamsy/postgres-cdc/CdcHost"`. [`CdcHost.layer`](#cdchostlayer) provides it. [What the host does](/docs/postgres-cdc/durable-object#what-the-host-does) describes each member. `wakeup` is named `streamsy/postgres-cdc/<key>`. Register it with one `Wakeups` scheduler in the object: `Wakeups.make([host.wakeup])` in a hand-written class, or `wakeups: [CdcHost.wakeup]` with `CdcHost.layer` in a `StreamsyObject`. Without a scheduler, nothing arms the alarm. `Stopped` is `{ slot: "kept" | "dropped" | "absent" }`. [Read the status](/docs/postgres-cdc/durable-object#read-the-status) describes `Report`.
+
+### `CdcHost.layer`
+
+```ts
+// ---cut-start---
+import type { DurableState } from "@streamsy/core";
+import type { PostgresCdc } from "@streamsy/postgres-cdc";
+import { CdcHost } from "@streamsy/postgres-cdc/cloudflare";
+import type { Effect, Layer } from "effect";
+import { same } from "./reference-check.ts";
+type Collections = Readonly<Record<string, DurableState.Collection<any, any, never, never, any>>>;
+declare class AppDb {}
+type AppCollections = {
+  projects: DurableState.Collection<{ id: number }, { id: number }, never, never, "id">;
+};
+// ---cut-end---
+type LayerOptions<Self, C extends Collections> = Omit<
+  CdcHost.Options<Self, C, never>,
+  "storageLayer"
+>;
+
+declare function layer<Self, C extends Collections>(
+  options: LayerOptions<Self, C>,
+): Layer.Layer<CdcHost.Host, never, Self | PostgresCdc.Slots>;
+
+declare const wakeup: Effect.Effect<CdcHost.Wakeup, never, CdcHost.Host>;
+// ---cut-after---
+same<LayerOptions<AppDb, AppCollections>, CdcHost.LayerOptions<AppDb, AppCollections>>(true);
+same<typeof layer, typeof CdcHost.layer>(true);
+same<typeof wakeup, typeof CdcHost.wakeup>(true);
+```
+
+`layer` is the host as a service, for the `layer` of a `StreamsyObject`. It takes the options of `make` without `storageLayer`: it builds the connector over the output declaration and `PostgresCdc.Slots` that its own context provides. When it builds, it calls `resume`, so the connector starts when the stored flag is set. Closing its scope stops the connector. `wakeup` reads the watchdog of the host in context, for `wakeups: [CdcHost.wakeup]` on `StreamsyObject.make`.
+
+### `CdcHost.HostStorage`, `CdcHost.Wakeup` and `CdcHost.WakeupHost`
+
+```ts
+// ---cut-start---
+import type { CdcHost } from "@streamsy/postgres-cdc/cloudflare";
+import type { Effect, Option, Schema } from "effect";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+interface HostStorage {
+  get(key: string): Promise<Schema.Json | undefined>;
+  put(key: string, value: Schema.Json): Promise<void>;
+}
+
+interface WakeupHost {
+  readonly reconcile: Effect.Effect<void>;
+}
+
+interface Wakeup {
+  readonly name: string;
+  readonly next: Effect.Effect<Option.Option<number>>;
+  readonly run: Effect.Effect<void>;
+  readonly bind: (host: WakeupHost) => Effect.Effect<void>;
+}
+// ---cut-after---
+same<HostStorage, CdcHost.HostStorage>(true);
+same<WakeupHost, CdcHost.WakeupHost>(true);
+same<Wakeup, CdcHost.Wakeup>(true);
+```
+
+`HostStorage` is the part of `DurableObjectStorage` that the host uses, so `state.storage` satisfies it. `Wakeup` is a structural copy of [`Cloudflare.Wakeup`](/docs/reference/cloudflare#cloudflarewakeup), so this package does not depend on `@streamsy/cloudflare`. Its `next` is one `alarmEvery` after the last check while the start flag is set, and `None` when the flag is clear. Its `run` starts the connector when this instance runs none, and never fails. The scheduler calls `bind` once, with a `WakeupHost`, when it acquires the wakeup. `Wakeups` from `@streamsy/cloudflare` passes a value with `reconcile` and more.
+
+### `CdcHost.Report` and `CdcHost.Stopped`
+
+```ts
+// ---cut-start---
+import type { PostgresCdc } from "@streamsy/postgres-cdc";
+import type { CdcHost } from "@streamsy/postgres-cdc/cloudflare";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+interface Report {
+  readonly running: boolean;
+  readonly state: "stopped" | "waiting-for-slot" | PostgresCdc.Status["state"];
+  readonly generation: number | null;
+  readonly lsn: string | null;
+  readonly failure:
+    | (Omit<PostgresCdc.Failure, "tag"> & {
+        readonly tag: PostgresCdc.Failure["tag"] | "Defect";
+      })
+    | null;
+  readonly instance: {
+    readonly startedAt: number;
+    readonly uptimeMillis: number;
+    readonly version: string | null;
+  };
+  readonly lastStart: {
+    readonly at: number;
+    readonly reason: "start" | "resume" | "alarm";
+  } | null;
+  readonly alarmAt: number | null;
+}
+
+interface Stopped {
+  readonly slot: "kept" | "dropped" | "absent";
+}
+// ---cut-after---
+same<Report, CdcHost.Report>(true);
+same<Stopped, CdcHost.Stopped>(true);
+```
+
+`Report` is a JSON value. `running` is the stored start flag. `state` is `stopped` when this instance runs no connector, `waiting-for-slot` while another connection holds the slot, and otherwise the connector's own state. `lsn` is the end LSN of the last commit that the output holds, as 16 hex digits. `failure` has the tag `Defect` when the connector's fiber died. `alarmAt` is the next watchdog run, or `null` when the flag is clear or no scheduler runs `wakeup`. See [Read the status](/docs/postgres-cdc/durable-object#read-the-status).
+
+`Stopped.slot` is `kept` without `dropSlot`, `dropped` when `stop` dropped the slot, and `absent` when Postgres had no slot with that name.

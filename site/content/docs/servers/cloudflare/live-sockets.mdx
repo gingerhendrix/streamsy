@@ -143,11 +143,11 @@ When a stream closes, the final `control` frame sets `"streamClosed": true` (omi
 
 Use HTTP for initial catch-up so caches and ETags can serve historical pages, and open a WebSocket near the tail. The `live.websocket` options bound per-object and per-socket work:
 
-| Option            | Default | Behavior over the limit                                                                |
-| ----------------- | ------- | -------------------------------------------------------------------------------------- |
-| `maxSockets`      | `1,000` | Up to `32,768` (platform cap). Upgrades above the cap return 503 with `Retry-After: 1` |
-| `maxCatchUpBytes` | 4 MiB   | Connect sends a final `control` frame and closes with `4100`                           |
-| `maxPushBytes`    | 1 MiB   | Push closes the socket with `4100`                                                     |
+| Option            | Default | Behavior over the limit                                                                                                                                                                 |
+| ----------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `maxSockets`      | `1,000` | Up to `32,768` (platform cap). Upgrades above the cap return 503 with `Retry-After: 1`                                                                                                  |
+| `maxCatchUpBytes` | 4 MiB   | Connect closes with `4100` after the last page that fits and its `control` frame. When the first page alone is over the cap, it first sends one `control` frame at the requested offset |
+| `maxPushBytes`    | 1 MiB   | Push closes the socket with `4100`                                                                                                                                                      |
 
 - **Configuration and URL limits:** Invalid limits throw `RangeError` when constructing an object instance. A stream URL whose serialized socket attachment exceeds 12 KiB returns 414 on upgrade.
 - **No per-push request headers:** Pushes execute internal `GET` requests without the client's original HTTP headers. Do not enable live sockets on routes whose read authorization depends on per-read request headers.

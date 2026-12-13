@@ -10,13 +10,10 @@ One Durable Object can read or append to streams owned by another object through
 ```ts include cf-objects-link
 // @filename: links.ts
 // ---cut---
-import type { DurableObjectNamespace } from "@cloudflare/workers-types";
-import { Layer, Schema } from "effect";
+import { Schema } from "effect";
 import { Streamsy, Frontier } from "@streamsy/core";
-import { CheckpointStore, Projection, ProjectionWakeup } from "@streamsy/projection";
-import { Http } from "@streamsy/http";
-import { ObjectLink, Placement, StreamsyObject } from "@streamsy/cloudflare";
-import { DurableObjectStorage } from "@streamsy/storage/durable-object";
+import { Projection } from "@streamsy/projection";
+import { ObjectLink, Placement } from "@streamsy/cloudflare/portable";
 
 export class Files extends Streamsy.json<Files>()(
   "Docs/Files",
@@ -40,10 +37,6 @@ export const filesFrontier = Projection.frontier({
   output: UserFrontier,
 });
 
-interface Env {
-  readonly USERS: DurableObjectNamespace;
-}
-
 export const frontierLink = ObjectLink.make({
   group: Streamsy.group(UserFrontier),
   prefix: "/__frontier",
@@ -52,6 +45,26 @@ export const frontierLink = ObjectLink.make({
   ]),
   access: "append",
 });
+```
+
+`links.ts` imports from `@streamsy/cloudflare/portable`, so an [Alchemy stack](#alchemy-transport) can import it too. The object classes use `StreamsyObject`, which loads `cloudflare:workers`, so they live in a module that only the Worker loads:
+
+```ts
+// @include: cf-objects-link
+// @filename: objects.ts
+// ---cut---
+import type { DurableObjectNamespace } from "@cloudflare/workers-types";
+import { Layer } from "effect";
+import { Streamsy } from "@streamsy/core";
+import { CheckpointStore, ProjectionWakeup } from "@streamsy/projection";
+import { Http } from "@streamsy/http";
+import { StreamsyObject } from "@streamsy/cloudflare";
+import { DurableObjectStorage } from "@streamsy/storage/durable-object";
+import { Files, UserFrontier, filesFrontier, frontierLink } from "./links.ts";
+
+interface Env {
+  readonly USERS: DurableObjectNamespace;
+}
 
 // Owner: stores UserFrontier and serves the internal mount.
 export class UserObject extends StreamsyObject.make<Env, UserFrontier>({
