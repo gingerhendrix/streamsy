@@ -22,6 +22,9 @@ export { OWNER_RECORDS_LIST_UNSUPPORTED, type OwnerRecordsApi } from "./owner-re
 /** The producer id limit of storage, shared with projection producer ids. */
 export { MAX_PRODUCER_ID_LENGTH } from "./limits.ts";
 
+/** Runs Streamsy's own SQL statements with integers read as numbers. */
+export { numberIntegers } from "./number-integers.ts";
+
 /** Hashes a key over a storage limit. Projection producer ids and SQL owner keys use it. */
 export { fitKey } from "./fit-key.ts";
 
