@@ -1,4 +1,5 @@
 import {
+  acceptedKey,
   frontierOutputs,
   frontierResult,
   frontierStreamResult,
@@ -272,6 +273,13 @@ const step = Effect.fn("Projection.pass")(function* <
     if (generation !== undefined) (generationOutputs ??= new Map()).set(name, output);
   }
 
+  // One set of rows for either destination: `frontier: true` or a frontier stream. The rows
+  // depend on the unit and its inputs alone, so a write path can know them before the handler.
+  const rows =
+    projection.accepted === undefined && frontierOutputs(projection) === undefined
+      ? []
+      : unitFrontiers(projection.inputs, unit, batch, before.record.closed);
+
   let prepared: unknown;
   // The last result of `run`. The write path stores the state of the run that it lands.
   let result: Result | undefined;
@@ -287,9 +295,6 @@ const step = Effect.fn("Projection.pass")(function* <
       // SAFETY: build validates an output-writing path before installing kernel outputs.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The kernel adds outputs while retaining the handler's encoded state.
       const handled = value as Settled;
-
-      // One set of rows for either destination: `frontier: true` or a frontier stream.
-      const rows = unitFrontiers(projection.inputs, unit, batch, before.record.closed);
 
       const withFrontier =
         frontier === undefined ? handled : frontierResult(handled, frontier, rows);
@@ -354,6 +359,9 @@ const step = Effect.fn("Projection.pass")(function* <
   };
 
   if (generationOutputs !== undefined) Object.assign(request, { generationOutputs });
+
+  if (projection.accepted !== undefined)
+    Object.assign(request, { knownOutputs: rows.length === 0 ? [] : [acceptedKey] });
 
   // SAFETY: every declaration's handler returns a Result of the shared union.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: Declarations produce the Result union; the generic Result erases it.

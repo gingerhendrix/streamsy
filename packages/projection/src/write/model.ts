@@ -49,6 +49,11 @@ export interface Pending<Result> {
   readonly outputs: Readonly<Record<string, ResolvedOutput>>;
   /** The declaration's `prepare`. Only the transaction path runs it. */
   readonly prepare?: Effect.Effect<void, HandlerFailed> | undefined;
+  /**
+   * The outputs that get items whatever the handler returns, known before it runs. The kernel
+   * sets it for a frontier stream from the unit's inputs. A `process` pins it with its range.
+   */
+  readonly knownOutputs?: ReadonlyArray<string>;
   /** Resolved generation-bound outputs, including the accepted stream when wrapped. */
   readonly generationOutputs?: ReadonlyMap<string, ResolvedOutput>;
 }

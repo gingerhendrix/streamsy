@@ -107,9 +107,15 @@ export const loadProducer = (key: ProjectionKey) =>
 /**
  * The emit kinds' default: pin the input range and the output producer positions before the
  * append, append under the producer tuple, then save. A retry appends no item twice.
+ *
+ * With `pinFirst`, the pin is written before the handler runs, as `applyAtLeastOnce` does, so a
+ * handler with external effects sees the same unit on a retry. Its outputs must then be known
+ * before the handler: `request.knownOutputs` names them. A `process` with a frontier stream
+ * takes this order.
  */
 export const applyProducer = (
   request: Pending<Emitted<OutputNames> | Accumulated<unknown, OutputNames>>,
+  pinFirst = false,
 ) =>
   Effect.gen(function* () {
     const owner = yield* CheckpointStore;
@@ -130,6 +136,95 @@ export const applyProducer = (
     }
 
     const pending = before.record.pending;
+
+    /** The next producer sequence of each named output that a new pin claims. */
+    const claim = (names: ReadonlyArray<string>): Record<string, number> =>
+      Record.fromEntries(
+        Array.map(
+          Array.filter(names, (name) => streams[name] !== undefined),
+          (name) => [name, positions[name]?.nextSeq ?? 0],
+        ),
+      );
+
+    /** Prepare each claimed output, then pin the range and the claimed sequences. */
+    const pin = (seqs: Record<string, number>) =>
+      Effect.gen(function* () {
+        // The create and pin are separate operations. Check the fence before
+        // creating a wrapped stream, even when the unit loaded token "0".
+        const checkBeforeCreate = Effect.gen(function* () {
+          const current = yield* owner.load(projection);
+
+          if (current.token !== before.token)
+            return yield* new ProjectionFault({
+              phase: "pin",
+              reason: new TokenConflict({
+                message: `Record for ${projection.id} changed before creating an output`,
+              }),
+            });
+
+          return yield* Effect.void;
+        });
+
+        for (const [name, output] of Record.toEntries(streams)) {
+          if (seqs[name] === undefined) continue;
+
+          const head = yield* prepareOutput(
+            output,
+            owner,
+            output.generation === undefined ? Effect.void : checkBeforeCreate,
+          );
+
+          if (head.closed)
+            return yield* new ProjectionFault({
+              phase: "pin",
+              reason: new OutputRejected({ message: `Output ${output.address.id} is closed` }),
+            });
+
+          if (
+            output.generation?.shared === false &&
+            positions[name] === undefined &&
+            head.offset !== ZERO_OFFSET
+          )
+            return yield* new ProjectionFault({
+              phase: "pin",
+              reason: new OutputRejected({
+                message: `Generation-bound output ${output.address.id} must start empty and open`,
+              }),
+            });
+          positions[name] = positions[name] ?? { epoch: projection.generation, nextSeq: 0 };
+        }
+
+        const pinned: CheckpointRecord = {
+          identity,
+          inputs: before.record.inputs,
+          // A `process` unit with no frontier rows claims no output and keeps its adapters.
+          adapters: Record.keys(positions).length === 0 ? adapters : { outputs: { ...positions } },
+          pending: {
+            seqs,
+            ranges: request.ranges,
+          },
+        };
+
+        if (before.record.closed !== undefined)
+          Object.assign(pinned, { closed: before.record.closed });
+
+        if (before.record.state !== undefined)
+          Object.assign(pinned, { state: before.record.state });
+
+        return yield* owner
+          .compareAndSet(projection, before.token, pinned)
+          .pipe(Effect.mapError(asPin));
+      });
+
+    let token = before.token;
+    let seqs: Record<string, number> = pending?.seqs ?? {};
+
+    // A `process` pins every unit, even one with no frontier rows, before its handler runs.
+    if (pinFirst && pending === undefined) {
+      seqs = claim(request.knownOutputs ?? []);
+      token = yield* pin(seqs);
+    }
+
     const result = yield* request.run;
 
     const processed = {
@@ -138,31 +233,23 @@ export const applyProducer = (
       ),
     };
 
-    const seqs: Record<string, number> =
-      pending === undefined
-        ? Record.fromEntries(
-            Array.map(
-              Array.filter(
-                Record.keys(streams),
-                (name) => (processed.items[name]?.length ?? 0) > 0,
-              ),
-              (name) => [name, positions[name]?.nextSeq ?? 0],
-            ),
-          )
-        : (pending.seqs ?? {});
+    const hasItems = (name: string) => (processed.items[name]?.length ?? 0) > 0;
+
+    if (!pinFirst && pending === undefined)
+      seqs = claim(Array.filter(Record.keys(streams), hasItems));
 
     // A changed handler may not silently omit a previously pinned output.
     for (const name of Record.keys(seqs)) {
-      if (streams[name] === undefined || (processed.items[name]?.length ?? 0) === 0)
+      if (streams[name] === undefined || !hasItems(name))
         return yield* new ProjectionFault({
           phase: "handler",
           reason: new OutputRejected({ message: `Cannot reproduce pinned output ${name}` }),
         });
     }
 
-    if (pending !== undefined) {
+    if (pending !== undefined || pinFirst) {
       for (const name of Record.keys(streams)) {
-        if ((processed.items[name]?.length ?? 0) > 0 && seqs[name] === undefined)
+        if (hasItems(name) && seqs[name] === undefined)
           return yield* new ProjectionFault({
             phase: "handler",
             reason: new OutputRejected({
@@ -172,72 +259,8 @@ export const applyProducer = (
       }
     }
 
-    let token = before.token;
-
-    if (pending === undefined && Record.keys(seqs).length > 0) {
-      // The create and pin are separate operations. Check the fence before
-      // creating a wrapped stream, even when the unit loaded token "0".
-      const checkBeforeCreate = Effect.gen(function* () {
-        const current = yield* owner.load(projection);
-
-        if (current.token !== before.token)
-          return yield* new ProjectionFault({
-            phase: "pin",
-            reason: new TokenConflict({
-              message: `Record for ${projection.id} changed before creating an output`,
-            }),
-          });
-
-        return yield* Effect.void;
-      });
-
-      for (const [name, output] of Record.toEntries(streams)) {
-        if (seqs[name] === undefined) continue;
-
-        const head = yield* prepareOutput(
-          output,
-          owner,
-          output.generation === undefined ? Effect.void : checkBeforeCreate,
-        );
-
-        if (head.closed)
-          return yield* new ProjectionFault({
-            phase: "pin",
-            reason: new OutputRejected({ message: `Output ${output.address.id} is closed` }),
-          });
-
-        if (
-          output.generation?.shared === false &&
-          positions[name] === undefined &&
-          head.offset !== ZERO_OFFSET
-        )
-          return yield* new ProjectionFault({
-            phase: "pin",
-            reason: new OutputRejected({
-              message: `Generation-bound output ${output.address.id} must start empty and open`,
-            }),
-          });
-        positions[name] = positions[name] ?? { epoch: projection.generation, nextSeq: 0 };
-      }
-
-      const pinned: CheckpointRecord = {
-        identity,
-        inputs: before.record.inputs,
-        adapters: { outputs: { ...positions } },
-        pending: {
-          seqs,
-          ranges: request.ranges,
-        },
-      };
-
-      if (before.record.closed !== undefined)
-        Object.assign(pinned, { closed: before.record.closed });
-
-      if (before.record.state !== undefined) Object.assign(pinned, { state: before.record.state });
-      token = yield* owner
-        .compareAndSet(projection, before.token, pinned)
-        .pipe(Effect.mapError(asPin));
-    }
+    if (!pinFirst && pending === undefined && Record.keys(seqs).length > 0)
+      token = yield* pin(seqs);
 
     const appendAs = yield* producerId(projection.id, projection.params);
 
