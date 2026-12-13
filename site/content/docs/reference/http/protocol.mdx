@@ -393,7 +393,7 @@ A long poll that starts after the drain started answers 204 at once.
 
 ## Wire protocol
 
-The HTTP handlers in [`Http.routes`](#httproutes) and [`HttpAdapter.app`](#httpadapterapp) implement the Durable Streams wire protocol plus Streamsy's extensions (`Stream-Expected-Offset`, `stream-conflict-reason`, and `live=websocket`). For serving guides and middleware setup, read [Expose streams over HTTP](/docs/servers/http#the-protocol-routes).
+The HTTP handlers in [`Http.routes`](#httproutes) and [`HttpAdapter.app`](#httpadapterapp) implement the Durable Streams wire protocol plus Streamsy's extensions (`Stream-Expected-Offset`, `Stream-Touch`, `stream-conflict-reason`, and `live=websocket`). For serving guides and middleware setup, read [Expose streams over HTTP](/docs/servers/http#the-protocol-routes).
 
 ### Create, fork, and remove
 
@@ -471,6 +471,12 @@ With `live=sse`, the server answers with `content-type: text/event-stream`. It s
 JSON streams emit each `data` event as a JSON array, `text/*` streams emit text with LF-normalized line endings, and other content types emit base64 with a `stream-sse-data-encoding: base64` response header.
 
 An SSE response ends between batches after `sseDeadlineMs` (60 s by default, scaled randomly from 0.9x to 1.1x) or when the stream is removed. Clients reconnect using the last `streamNextOffset`.
+
+#### `Stream-Touch`
+
+By the Durable Streams protocol, each read that reaches the server renews the expiry of a stream created with `Stream-TTL`. `Stream-Touch: false` on a `GET` is a Streamsy extension that turns the renewal off for that request. The read then observes the stream: it does not move the expiry and commits nothing. It applies to catch-up reads, long polls and SSE responses. Any other value, or no header, keeps the renewal. A `HEAD` never renews.
+
+The header maps to `touch: false` on [`ReadOptions` and `ReadNextOptions`](/docs/reference/core/options-and-results#readoptions). `RemoteStreams` sends it when a read passes `touch: false`, and every projection input read does. A server that ignores the header renews the TTL, so the header is always safe to send. A live read over `live=websocket` does not carry it. `Http.routes` lists `Stream-Touch` in its preflight `access-control-allow-headers`.
 
 #### Status codes
 
