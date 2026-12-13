@@ -1,4 +1,4 @@
-/* oxlint-disable effecttsgo/prefer-schema-over-json -- Persist the same JSON text and property order as SQLite. */
+/* oxlint-disable effecttsgo/global-json-in-effect -- Persist the same JSON text and property order as SQLite. */
 import { StorageFault } from "@streamsy/core";
 import { Array as Arr, Effect } from "effect";
 import type { SqlClient, SqlError } from "effect/sql";
