@@ -145,7 +145,7 @@ same<typeof frontierActions, typeof Frontier.actions>(true);
 
 - It collapses the rows of one stream in the batch to one item, at the position of the last row for that stream. The one exception is a delete and then an upsert, below.
 - An upsert gives `Dirty` when the row `offset` sorts after the saved cursor of the stream, or when the row has `closed`. The saved cursor is the entry in `cursors`, or `-1` when the map has none.
-- A delete gives `Removed`. A delete and then an upsert of the same stream give `Removed`, then `Dirty` from `-1`.
+- A delete gives `Removed`. A delete and then an upsert of the same stream give `Removed`, then `Dirty` from `-1`. This holds only when no `snapshot-end` comes between them. A stream id that is reused after a `snapshot-end` that removed or dropped it, in the same batch, is unsupported input: the upsert gives no `Dirty`. Do not reuse a removed stream id (see [Limits](/docs/streams/frontier#limits)).
 - A `reset` control message drops the items before it in the batch, closes an open snapshot, and gives `Reset`. Each later upsert in the batch gives `Dirty` from `-1`.
 - A `snapshot-start` control message opens a snapshot. The `snapshot-end` control message that closes it gives the items of the rows before it, then `Snapshot`. `Snapshot` holds each stream that an upsert named since `snapshot-start` and that no later delete removed.
 
