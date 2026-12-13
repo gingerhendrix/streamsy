@@ -127,12 +127,6 @@ export interface ValueOptions {
   };
 }
 
-/** `canonicalJson` rejects a non-finite number that the value's schema encoded. */
-class NonFiniteJson extends Schema.TaggedError<NonFiniteJson, { readonly brand: unique symbol }>()(
-  "NonFiniteJson",
-  { message: Schema.String },
-) {}
-
 /** Canonical JSON response for any computation, including mapped projection state. */
 export const value = Effect.fn("Http.value")(function* <A, I extends CanonicalValue, E, R, RE>(
   schema: Schema.Codec<A, I, never, RE>,
@@ -147,13 +141,9 @@ export const value = Effect.fn("Http.value")(function* <A, I extends CanonicalVa
 
   // An encode failure is a server bug, so it answers 500 and keeps the error channel for `compute`.
   const encoded = yield* Schema.encodeEffect(schema)(computed).pipe(
-    Effect.flatMap((wire) =>
-      Effect.try({
-        try: () => canonicalJson(wire),
-        catch: () => new NonFiniteJson({ message: "Value cannot be encoded as finite JSON" }),
-      }),
-    ),
-    Effect.option,
+    // `canonicalJson` throws on a non-finite number that the schema encoded.
+    Effect.map(Option.liftThrowable(canonicalJson)),
+    Effect.orElseSucceed(() => Option.none<string>()),
   );
 
   if (Option.isNone(encoded))
