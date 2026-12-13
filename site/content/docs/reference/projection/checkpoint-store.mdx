@@ -308,6 +308,13 @@ interface CheckpointRecord {
     };
     readonly due?: number;
     readonly seqs?: { readonly [x: string]: number };
+    readonly quiet?: {
+      readonly [x: string]: {
+        readonly from: InputOffset;
+        readonly nextOffset: InputOffset;
+        readonly upToDate: boolean;
+      };
+    };
   };
   readonly wakeAt?: number;
   readonly closed?: { readonly [x: string]: boolean };
@@ -336,6 +343,13 @@ interface EncodedCheckpointRecord {
     };
     readonly due?: number;
     readonly seqs?: { readonly [x: string]: number };
+    readonly quiet?: {
+      readonly [x: string]: {
+        readonly from: string;
+        readonly nextOffset: string;
+        readonly upToDate: boolean;
+      };
+    };
   };
   readonly wakeAt?: number;
   readonly closed?: { readonly [x: string]: boolean };
@@ -366,5 +380,7 @@ A `CheckpointRecord` is the stored progress of a projection key. `CheckpointReco
 | `ended`    | `true` when the final unit of a removed input committed. The next pass deletes the record                                                     |
 | `state`    | The state as JSON                                                                                                                             |
 | `adapters` | The producer epoch and the next sequence of each output on the producer path                                                                  |
+
+`pending.quiet` holds the handler-visible slice (`from`, `nextOffset`, `upToDate`) of each input that has no range in the pinned unit, so a retry shows that input as the first attempt did. It is not part of the unit key.
 
 A change to an input name, stream id, or content type fails the next load with phase `load` and reason `IdentityMismatch`. A codec change with the same content type is not detected. Declare a new `generation` to start again.
