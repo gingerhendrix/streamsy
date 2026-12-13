@@ -5,6 +5,9 @@ description: Reference for ProjectionFault and ProjectionRetry in @streamsy/proj
 
 ```ts
 import {
+  InvalidBinding,
+  NonRetryable,
+  NotAttached,
   ProjectionFault,
   ProjectionFaultReason,
   ProjectionRetry,
@@ -136,6 +139,60 @@ The fault's `isRetryable` is the retry flag of its reason. It is `true` for `Tok
 
 A bad `limit` or `repairIntervalMs`, a list `limit` of a `StateTable`, an undeclared output and an output item that the handler type does not allow are defects: the effect dies with a `RangeError` that names the option or output. A declared output of a `transaction: true` projection on another storage owner is also a defect, not `UnsupportedComposition`. See [Transaction](/docs/reference/projection/constructors#transaction).
 
+## `NonRetryable`
+
+```ts
+// ---cut-start---
+import * as Real from "@streamsy/projection";
+// ---cut-end---
+declare const NonRetryable: unique symbol;
+// ---cut-after---
+const marker: symbol = Real.NonRetryable;
+```
+
+`NonRetryable` is the marker `Symbol.for("@streamsy/projection/NonRetryable")`. A handler error with this key set to `true` stops its attached binding without retry, and the stored failure reason is `NonRetryableHandler`. A handler error whose `isRetryable` is the boolean `false` stops its binding in the same way, with or without the marker. The marker changes nothing for `follow`, which fails on every handler error, or for `run`, which retries nothing.
+
+```ts
+import { Schema } from "effect";
+import { NonRetryable } from "@streamsy/projection";
+
+class UnknownCustomer extends Schema.TaggedError<UnknownCustomer>()("UnknownCustomer", {
+  customer: Schema.String,
+}) {
+  readonly [NonRetryable] = true;
+}
+```
+
+`registry.retry` and `registry.schedule` resume a stopped binding. See [Binding retry](/docs/reference/projection/runners#binding-retry).
+
+## Registry errors
+
+```ts
+// ---cut-start---
+import { Schema } from "effect";
+import type * as Real from "@streamsy/projection";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+class NotAttached extends Schema.TaggedError<NotAttached>()("NotAttached", {
+  projection: Schema.String,
+}) {}
+
+class InvalidBinding extends Schema.TaggedError<InvalidBinding>()("InvalidBinding", {
+  projection: Schema.String,
+  params: Schema.Record(Schema.String, Schema.String),
+}) {}
+// ---cut-after---
+same<NotAttached["projection"], Real.NotAttached["projection"]>(true);
+same<NotAttached["_tag"], Real.NotAttached["_tag"]>(true);
+same<InvalidBinding["params"], Real.InvalidBinding["params"]>(true);
+same<InvalidBinding["_tag"], Real.InvalidBinding["_tag"]>(true);
+```
+
+The methods of [`Projection.Registry`](/docs/reference/projection/runners#projectionregistry) fail with these errors, not with a `ProjectionFault`.
+
+- `NotAttached` names a `projection` id that no runner attached on the registry's storage owner. Every control method and `awaitOffset` can fail with it.
+- `InvalidBinding` names the `projection` and the encoded `params` that do not round-trip through the attached declaration's param codecs, including missing or extra keys. `registry.schedule` fails with it before it writes any mark. [`Projection.bindings`](/docs/reference/projection/runners#projectionbindings) fails with it for a stored binding whose params the current codecs cannot read.
+
 ## `ProjectionRetry`
 
 ```ts
@@ -149,7 +206,7 @@ declare const ProjectionRetry: Context.Reference<Schedule.Schedule<unknown>>;
 same<typeof ProjectionRetry, typeof Real.ProjectionRetry>(true);
 ```
 
-`ProjectionRetry` is a `Context.Reference` that holds the default retry schedule of [`Projection.follow`](/docs/reference/projection/runners#projectionfollow), [`Projection.attach`](/docs/reference/projection/runners#projectionattach), and [`ProjectionWakeup`](/docs/reference/projection/runners#projectionwakeup). The `retry` option of `follow` or `passRetry` of either attach host takes precedence over it.
+`ProjectionRetry` is a `Context.Reference`, with the key `"@streamsy/projection/ProjectionRetry"`, that holds the default retry schedule of [`Projection.follow`](/docs/reference/projection/runners#projectionfollow), [`Projection.attach`](/docs/reference/projection/runners#projectionattach), and [`ProjectionWakeup`](/docs/reference/projection/runners#projectionwakeup). The `retry` option of `follow` or `passRetry` of either attach host takes precedence over it.
 
 For attached runners the schedule controls timing only: the runner calls it once per retryable failed pass with no input. A dying step is logged and treated as exhaustion. Retryable binding failures back off separately, by default from 1 s doubling to 1 hour under the declaration's [binding retry policy](/docs/reference/projection/runners#binding-retry), in both durability modes; a finite pass policy does not stop them.
 

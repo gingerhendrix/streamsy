@@ -25,7 +25,7 @@ import type { StreamRoute } from "@streamsy/core/protocol";
 import type { Effect } from "effect";
 ```
 
-A constructor returns an inert [`Declaration`](/docs/reference/projection/declarations#declaration). Its `singleton` property (without params) or `at(params)` method (with params) gives the bound projection that a [runner](/docs/reference/projection/runners) runs. See [Define and run](/docs/projections/define).
+A constructor returns an inert [`Declaration`](/docs/reference/projection/declarations#declaration). Its `singleton` property (without params) or `at(params)` method (with params) gives the bound projection that a [runner](/docs/reference/projection/runners) runs. See [Define a projection](/docs/projections/define).
 
 The signatures use types that have no exported name, such as `Common`, `TransactionOption`, `Addresses`, and `RunningDeclaration`. [Types with no exported name](#types-with-no-exported-name) shows each one.
 
@@ -39,7 +39,7 @@ Every constructor takes the fields of `Common`:
 | `inputs`     | The input streams, by name: stream declarations, fixed addresses, or both                                                                                                                                                                           |
 | `frontier`   | Optional. A frontier stream class, with or without `Projection.perGeneration`, gets the accepted input offsets as frontier rows. `true` on the emit kinds appends them to the outputs instead. See [Publish a frontier](/docs/projections/frontier) |
 
-A defined `version` option throws `RangeError` at declaration time ([Upgrading from 0.13](/docs/projections/checkpoints#upgrading-from-013)). A defined `commit` option throws `RangeError`: use `transaction: true`, or omit it.
+A defined `version` option throws `RangeError` at declaration time ([Upgrading from 0.13](/docs/projections/checkpoints#upgrading-from-013)). A defined `commit` option throws `RangeError`: use `transaction: true`, or omit it. A defined `retry` option throws `RangeError`: it was renamed to `bindingRetry`.
 
 Each stream declaration in `inputs`, `outputs`, or `frontier` must declare a subset of `params` with the same types. `Projection.perGeneration` supplies one output route parameter from the projection's `generation`. Omit that parameter from `params`. The compiler rejects a field with incompatible params. A fixed address takes no params from the projection. See [Generation-addressed outputs](/docs/projections/outputs#generation-addressed-outputs).
 
@@ -75,7 +75,17 @@ Every constructor with `transaction: true` accepts an optional `cleanup: (key: P
 
 If `cleanup` fails, the lifecycle call returns that fault. The transaction rolls back the checkpoint deletion or tombstone write, any owned output changes, and any SQL run with the storage owner's client. A nested memory transaction joins its outer transaction and has no savepoint.
 
-### `Projection.perGeneration`
+## `Projection.perGeneration`
+
+`Projection.perGeneration(route, generationParam, options?)` wraps an output or frontier stream declaration so that the projection's `generation` supplies the numeric route parameter `generationParam`. Each generation then writes to its own streams. A wrapper without `routeBy` works in the `outputs` or `frontier` of any constructor, with or without `transaction: true`.
+
+- Without `routeBy`, the wrapper names one fixed stream per binding and generation. The runner creates it on the first unit: inside the unit's transaction with `transaction: true`, or through the producer write path otherwise. An existing stream must be empty and open. [`Projection.createOutputs`](/docs/reference/projection/runners#projectioncreateoutputs) creates it before the first unit.
+- `{ shared: true }` skips the empty-stream check for a stream that several writers share on purpose. A replay can then append duplicates. `Projection.retire` reports a shared stream as `"shared"` and leaves it in place.
+- `{ routeBy }` makes a routed output, described below. It cannot be combined with `shared: true`.
+
+See [Generation-addressed outputs](/docs/projections/outputs#generation-addressed-outputs).
+
+### Routed outputs
 
 Use `Projection.perGeneration(route, generationParam, { routeBy: ["workspace", "date"] })` when a single binding writes to several routes. Each name in `routeBy` must be a distinct route parameter supplied by the handler. The generation parameter comes from the declaration and the remaining route parameters come from the binding with matching decoded types.
 

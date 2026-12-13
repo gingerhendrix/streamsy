@@ -28,19 +28,20 @@ export const orderTotalsProjection = orderTotals.singleton;
 
 A parameterless declaration exposes `.singleton`, a cached bound projection ready for [`Projection.run`](/docs/projections/run) or `Projection.follow`. A declaration with `params` binds parameters with `.at(params)` instead and has no `.singleton`.
 
-| Field         | Purpose                                                                                                                                                                                                                           |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`          | Projection name, stored as part of the checkpoint key                                                                                                                                                                             |
-| `generation`  | Whole number (default `1`), part of the checkpoint key and producer epoch ([Checkpoints and generations](/docs/projections/checkpoints))                                                                                          |
-| `params`      | Parameter codecs keyed by name, omitted for singleton projections ([Parameters and binding](#parameters-and-binding))                                                                                                             |
-| `inputs`      | Record of input stream classes or fixed addresses ([Inputs](#inputs))                                                                                                                                                             |
-| `outputs`     | Required for `emit`, `mapAccum`, and `mapAccumBatch`, optional for transactional `process` ([Output streams](/docs/projections/outputs))                                                                                          |
-| `state`       | Required for `fold`, `mapAccum`, and `mapAccumBatch`: `{ schema, initial }` ([Values](/docs/projections/state))                                                                                                                   |
-| `transaction` | Optional. Pass `true` to land each unit in the storage owner's transaction, requiring `StorageOwner` instead of `CheckpointStore` ([Guarantees and transactions](/docs/projections/guarantees))                                   |
-| `cleanup`     | Optional callback on any constructor with `transaction: true`, run in the owner's transaction on `forget` and `retire` ([Cleanup](/docs/projections/guarantees#cleanup))                                                          |
-| `frontier`    | Optional. Pass a frontier stream class to publish committed input offsets, or `true` on `emit`, `mapAccum`, and `mapAccumBatch` to write frontier rows to a fixed State output ([Publish a frontier](/docs/projections/frontier)) |
-| `prepare`     | Optional pre-transaction hook for `process` with `transaction: true` ([Prepare](/docs/projections/process#prepare))                                                                                                               |
-| Handler       | Field matching the constructor name (`fold`, `emit`, `mapAccum`, `mapAccumBatch`, or `process`) ([Handler](#handler))                                                                                                             |
+| Field          | Purpose                                                                                                                                                                                                                           |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`           | Projection name, stored as part of the checkpoint key                                                                                                                                                                             |
+| `generation`   | Whole number (default `1`), part of the checkpoint key and producer epoch ([Checkpoints and faults](/docs/projections/checkpoints))                                                                                               |
+| `params`       | Parameter codecs keyed by name, omitted for singleton projections ([Parameters and binding](#parameters-and-binding))                                                                                                             |
+| `inputs`       | Record of input stream classes or fixed addresses ([Inputs](#inputs))                                                                                                                                                             |
+| `outputs`      | Required for `emit`, `mapAccum`, and `mapAccumBatch`, optional for transactional `process` ([Output streams](/docs/projections/outputs))                                                                                          |
+| `state`        | Required for `fold`, `mapAccum`, and `mapAccumBatch`: `{ schema, initial }` ([Values](/docs/projections/state))                                                                                                                   |
+| `transaction`  | Optional. Pass `true` to land each unit in the storage owner's transaction, requiring `StorageOwner` instead of `CheckpointStore` ([Guarantees and transactions](/docs/projections/guarantees))                                   |
+| `cleanup`      | Optional callback on any constructor with `transaction: true`, run in the owner's transaction on `forget` and `retire` ([Cleanup](/docs/projections/guarantees#cleanup))                                                          |
+| `frontier`     | Optional. Pass a frontier stream class to publish committed input offsets, or `true` on `emit`, `mapAccum`, and `mapAccumBatch` to write frontier rows to a fixed State output ([Publish a frontier](/docs/projections/frontier)) |
+| `bindingRetry` | Optional. The retry policy of each attached binding: a `schedule`, a `maxAttempts` limit and an `onExhausted` hook. The default backs off from 1 s to 1 hour with no limit ([Effects](/docs/projections/effects))                 |
+| `prepare`      | Optional pre-transaction hook for `process` with `transaction: true` ([Prepare](/docs/projections/process#prepare))                                                                                                               |
+| Handler        | Field matching the constructor name (`fold`, `emit`, `mapAccum`, `mapAccumBatch`, or `process`) ([Handler](#handler))                                                                                                             |
 
 `Projection.frontier` is a dedicated shorthand taking `input` and `output` instead of `inputs`, `outputs`, and a handler ([Publish a frontier](/docs/projections/frontier#projectionfrontier)).
 
@@ -50,7 +51,7 @@ Name each input in the `inputs` record. For a single input (`inputs: { input: Or
 
 Declaration order matters: each pass reads inputs in record order, and entries arrive in declaration order first and stream order within each input. Cross-input append order is not preserved.
 
-An input can be a stream class or a fixed stream address. Binding with `at(params)` binds every stream class using the projection parameters while leaving fixed addresses untouched. Each checkpoint stores the name, stream ID, and content type of every input, so changing any of them fails the next pass with `IdentityMismatch` until you declare a new generation ([Checkpoints and generations](/docs/projections/checkpoints)).
+An input can be a stream class or a fixed stream address. Binding with `at(params)` binds every stream class using the projection parameters while leaving fixed addresses untouched. Each checkpoint stores the name, stream ID, and content type of every input, so changing any of them fails the next pass with `IdentityMismatch` until you declare a new generation ([Checkpoints and faults](/docs/projections/checkpoints)).
 
 ## Parameters and binding
 

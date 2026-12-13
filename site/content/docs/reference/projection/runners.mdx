@@ -29,7 +29,7 @@ import type { AppendFailure, Decided, StorageOwner } from "@streamsy/core";
 import type { Effect, Layer, Option, Schedule, Scope, Stream } from "effect";
 ```
 
-A runner takes the bound projection that [`declaration.at(params)`](/docs/reference/projection/declarations#declaration) or `declaration.singleton` returns. It reads each input after its checkpoint offset, runs the handler over the unit, and writes the checkpoint through the binding's write path. See [Running](/docs/projections/run) and [Read, decide, append](/docs/projections/state#read-decide-append).
+A runner takes the bound projection that [`declaration.at(params)`](/docs/reference/projection/declarations#declaration) or `declaration.singleton` returns. It reads each input after its checkpoint offset, runs the handler over the unit, and writes the checkpoint through the binding's write path. See [Run a projection](/docs/projections/run) and [Read, decide, append](/docs/projections/state#read-decide-append).
 
 The signatures use the constraint `Projection.Runnable` and internal extraction types such as `BoundServices`. [Types with no exported name](#types-with-no-exported-name) shows each one, along with the exported `Projection.Bound` type for user helpers. A compiler error that names `Runnable` usually means a declaration was passed to a runner: pass `declaration.singleton` or `declaration.at(params)`. Use one writer for each projection key: one `follow` stream, one attached runner, or one `run` at a time. A second writer fails with a `ProjectionFault` with reason `TokenConflict`.
 
@@ -964,6 +964,58 @@ same<typeof current<FoldBound>, typeof Projection.current<FoldBound>>(true);
 - `current` reads a pinned unit again from the committed offsets, as part of the tail.
 - With no checkpoint, `current` folds each input from the start. The handler must give the same result for any split of the input into pages.
 
+### `Projection.bindings`
+
+`bindings(declaration, { generation })` lists the decoded params of each binding of the declaration that has a live checkpoint in the `CheckpointStore`. Without `generation`, it lists every generation of the declaration's `id`. Each binding appears once, in unspecified order. It reads no input and requires only `CheckpointStore`.
+
+- A store without [`list`](/docs/reference/projection/checkpoint-store#checkpointstoreapi) fails with phase `load` and reason `UnsupportedComposition`. So does a MySQL listing range that holds a legacy hashed key without its full key.
+- Stored params that do not round-trip through the declaration's param codecs fail with [`InvalidBinding`](/docs/reference/projection/faults#registry-errors).
+- Pass the effect as the `bindings` option of `Projection.attach` to replay the bindings of an older declaration under a new id. See [Choose the binding inventory](/docs/projections/rebuild#choose-the-binding-inventory).
+
+### `Projection.tails`
+
+`tails(bound)` reads the head of each input stream once and returns a `Projection.Tails` vector: for each input name, the stream id, its tail `offset`, and whether it is `closed`. The vector is plain data that the `Projection.Tails` schema encodes, so it can be stored or sent to another process. Producers can keep appending after the call; the vector does not move.
+
+A missing input fails with reason `InputNotFound`, a deleted input with `HistoryUnavailable`, and an invalid head offset with `InvalidSource`. A storage or transport failure is the reason itself.
+
+### `Projection.lag`
+
+```ts
+// ---cut-start---
+import type { InputOffset, Offset } from "@streamsy/core";
+import type { InputMap } from "@streamsy/projection";
+import { Projection } from "@streamsy/projection";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+interface InputLag {
+  readonly committed: InputOffset;
+  readonly target: Offset;
+  readonly behind: boolean;
+}
+
+interface Lag<Inputs extends InputMap = InputMap> {
+  readonly caughtUp: boolean;
+  readonly inputs: { readonly [Name in keyof Inputs]: InputLag };
+}
+// ---cut-after---
+same<InputLag, Projection.InputLag>(true);
+same<Lag, Projection.Lag>(true);
+```
+
+`lag(bound, targets?)` compares one committed checkpoint with a tails vector and returns a `Projection.Lag`. Without `targets`, it calls `tails` first. It loads the checkpoint through the binding's write path and runs no unit.
+
+- `committed` is the input's checkpoint offset, `"-1"` until a pass has read the input. `target` is the tail offset from the vector.
+- `behind` is `true` while the input has not reached `target`, the target is closed and the checkpoint has not processed the close, or a pinned unit still holds a range of the input. For an input that the binding has not read, `lag` reads it once from the start: an input with no messages up to the target is not behind.
+- `caughtUp` is `true` when no input is behind and the checkpoint has no pinned unit.
+- With `targets`, `lag` checks that the vector names the declaration's input streams. A vector that does not decode fails with phase `load` and reason `DecodeFault`. A vector with another stream or other input names fails with reason `IdentityMismatch`. `lag` with `targets` also reads each input's head again, and a head behind its target, or no longer closed at a closed target, fails with `HistoryUnavailable`.
+- A binding that ended after an input was lost fails with `HistoryUnavailable`.
+
+`lag` checks source readiness only. It does not check that outputs exist or that readers see them.
+
+### `Projection.caughtUp`
+
+`caughtUp(bound, targets?)` waits until [`lag`](#projectionlag) reports `caughtUp` for one fixed tails vector. Without `targets`, it captures the vector with `tails` when it starts. It polls the checkpoint every 250 ms and has no timeout: add `Effect.timeout`. It fails with the same faults as `lag`, so a source that loses the target history ends the wait. See [Check replay progress](/docs/projections/rebuild#check-replay-progress).
+
 ### `Projection.decide`
 
 ```ts
@@ -1117,6 +1169,14 @@ same<typeof key, typeof Projection.key>(true);
 ```
 
 `key` returns the [`ProjectionKey`](/docs/reference/projection/checkpoint-store#projectionkey) of a bound projection: its `id`, `generation`, and encoded `params`. It drops `inputs`.
+
+### `Projection.createOutputs`
+
+`createOutputs(bound)` creates each fixed output that the binding wraps in `Projection.perGeneration`, including a wrapped frontier stream, on that stream's own storage owner. It skips unwrapped outputs, and routed outputs, which open on first use. An existing output must be compatible, so repeating the call is safe. Call it when readers need the empty streams before the first unit, or when a non-transactional output lives on another owner. See [Generation-addressed outputs](/docs/projections/outputs#generation-addressed-outputs).
+
+### `Projection.isPerGeneration`
+
+`isPerGeneration(output)` is `true` when an output of a declaration is a `Projection.perGeneration` wrapper, and narrows it to `Projection.PerGeneration`. `generationBinding(wrapper)` returns the wrapper's fields: the stream declaration `route`, the generation `param`, the `shared` flag, and `routeBy` for a routed output. They are for tools that inspect a declaration's outputs. See [`Projection.perGeneration`](/docs/reference/projection/constructors#projectionpergeneration).
 
 ## Types with no exported name
 
@@ -1315,7 +1375,7 @@ Because the runner computes its result from `B`, the helper keeps the binding's 
 
 `registry.failed(target, { limit })` lists failed bindings, stopped first and then by deadline. Targets are projection ids, declarations, or bindings. Each result has encoded `params`, `attempts`, optional `dueAt`, `stopped`, `exhausted`, and the stored failure (`at`, optional `reason`, `message`). The stored `reason` is a reason tag, or `NonRetryableHandler` when a handler error stopped the binding with the `NonRetryable` marker or a boolean `isRetryable: false`. A reason that an older release stored, such as `token-conflict`, reads as `None`. The limit defaults to 100 and must be an integer from 1 to 1,000. An invalid limit dies with `RangeError`. Durable failures survive eviction.
 
-`Projection.Registry.layer` requires `StorageOwner` and reads the runners attached to that owner. Put it anywhere in the layer graph, for example in the same `Layer.mergeAll` as the attach layers. Building it twice gives two views of the same runners. A registry covers one owner, so a process with two owners has two registries. Its `status` effect reads the attached runners and `changes` streams full snapshots, starting with the current snapshot. A slow consumer retains at most one pending notification and reads the latest snapshot when it resumes. Runners unregister when their attach scope closes.
+`Projection.Registry` is a `Context.Service` with the key `"@streamsy/projection/Registry"`, and its service is `RegistryApi`. `Projection.Registry.layer` requires `StorageOwner` and reads the runners attached to that owner. Put it anywhere in the layer graph, for example in the same `Layer.mergeAll` as the attach layers. Building it twice gives two views of the same runners. A registry covers one owner, so a process with two owners has two registries. Its `status` effect reads the attached runners and `changes` streams full snapshots, starting with the current snapshot. A slow consumer retains at most one pending notification and reads the latest snapshot when it resumes. Runners unregister when their attach scope closes.
 
 ### `registry.schedule`
 

@@ -41,15 +41,9 @@ For higher-level patterns built on these constructors, read [Effects](/docs/proj
 
 ## Write paths
 
-Each constructor chooses a default write path when you omit `transaction`, or lands each unit in the storage owner's transaction when you set `transaction: true`:
+Each constructor chooses a default write path when you omit `transaction`, or lands each unit in the storage owner's transaction when you set `transaction: true`. The default paths of `emit`, `mapAccum` and `mapAccumBatch` append no item twice. The default path of `process` is at least once: a crash after the handler runs repeats it on the same range. With `transaction: true`, the unit's writes and the checkpoint commit together.
 
-| Constructor                         | Without `transaction`                                                                                                                               | With `transaction: true`                                                                     |
-| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `fold`                              | State and offsets are saved in one compare-and-set                                                                                                  | State and offsets are saved in the owner's transaction                                       |
-| `emit`, `mapAccum`, `mapAccumBatch` | The input range and the output producer positions are pinned before the append. A retry appends no item twice                                       | Output appends and the checkpoint commit together. Every output must be on the storage owner |
-| `process`                           | **At least once.** The range is pinned, the handler runs, then the offsets are saved. A crash between the two repeats the handler on the same range | Handler writes through the owner's client commit with the checkpoint                         |
-
-Without `transaction: true`, bindings require `CheckpointStore`. With `transaction: true`, they require `StorageOwner`. Read [Guarantees and transactions](/docs/projections/guarantees) for retry behavior, `prepare`, `cleanup`, and custom checkpoint storage.
+Without `transaction: true`, bindings require `CheckpointStore`. With `transaction: true`, they require `StorageOwner`. [Guarantees and transactions](/docs/projections/guarantees#guarantees) has the table for each constructor, and covers retry behavior, `prepare`, `cleanup`, and custom checkpoint storage.
 
 ## Example
 

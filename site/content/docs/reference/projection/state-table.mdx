@@ -117,7 +117,7 @@ A runner, `Projection.attach` and `ProjectionWakeup.attach` take the declaration
 | `parse`      | The `parse` of the State class. It gives the params of a stream id |
 | `at`         | Binds the params and gives the [bound table](#statetablebound)     |
 
-`at` throws a `RangeError` when a param does not encode.
+`at` throws a `RangeError` when a param does not encode, or when the frontier stream that it binds has the same id as the State stream.
 
 ### `StateTable.Bound`
 
