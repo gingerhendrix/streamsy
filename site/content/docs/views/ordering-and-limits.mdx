@@ -24,6 +24,7 @@ Rules for `top`:
 
 - `limit` must be a finite positive integer.
 - `by` must end with `View.key.asc()`, the relation key. On a source, or a source with only `where` filters between it and `top`, the ascending source key field also works, such as `row.orderId.asc()` or `row.slug.asc()`. After `select`, a join, `concat`, `closure` or `groupBy`, use `View.key.asc()`. Any other final term throws `PlanCheckFailed` (`code: "unstable-top-order"`) at declaration.
+- Every sort term must be present on every row. The typed API has no `asc` or `desc` on an optional field. A plan built without the types passes the declaration check, and a row without the field then fails its unit with `ViewDataFault` (reason `AbsentValue`).
 - `top` emits a keyed State collection, not a ranked array—`StateTable.list` returns rows in wire-key order rather than `top` sort order.
 
 ## Bounding fan-out with `maxAffectedKeys`
