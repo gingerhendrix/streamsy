@@ -162,7 +162,7 @@ same<typeof routes, typeof HttpAdapter.routes>(true);
 
 `routes` returns an `HttpRouter` route Layer that serves the whole protocol for every id under `prefix`, over `StreamsReader` and `StreamsWriter`. It has no stream classes and no access rules, so every method is allowed. Adapters and the upstream conformance tests use `routes`. An application uses [`Http.routes`](#httproutes).
 
-`options` takes the options of [`Http.RoutesOptions`](#httproutesoptions) except `access`. `routes` removes one trailing `/` from `prefix`. It throws a `RangeError` when `prefix` does not start with `/`, or contains `?`, `:`, `#`, `*`, or `//`.
+`options` takes the options of [`Http.RoutesOptions`](#httproutesoptions) except `access`. `routes` removes one trailing `/` from `prefix`. It throws a `RangeError` when `prefix` does not start with `/`, or contains `?`, `:`, `#`, `*`, or `//`, and when `sseDeadlineMs` is not a positive finite number.
 
 ### `HttpAdapter.HttpOptions`
 

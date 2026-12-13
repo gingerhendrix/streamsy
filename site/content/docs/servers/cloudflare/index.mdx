@@ -7,10 +7,11 @@ On Cloudflare, a Worker receives each incoming request and forwards it to the Du
 
 ## Install
 
-Install `@streamsy/cloudflare`, `@streamsy/http`, `@streamsy/storage`, `@streamsy/core`, the Cloudflare Durable Object SQLite driver, and Effect:
+Install `@streamsy/cloudflare`, `@streamsy/http`, `@streamsy/storage`, `@streamsy/core`, the Cloudflare Durable Object SQLite driver, and Effect. The examples import Worker types from `@cloudflare/workers-types`, so add it as a dev dependency:
 
 ```sh
 bun add @streamsy/cloudflare @streamsy/http @streamsy/storage @streamsy/core @effect/sql-sqlite-do effect
+bun add -d @cloudflare/workers-types
 ```
 
 If you deploy with Alchemy, also install `@streamsy/alchemy`, `alchemy@2.0.0-beta.87`, and `@alchemy.run/cloudflare@2.0.0-beta.87`.

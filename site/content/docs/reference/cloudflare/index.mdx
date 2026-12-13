@@ -75,7 +75,7 @@ interface ObjectConfiguration<Env, R = never, L = never> {
   readonly live?: Cloudflare.LiveConfiguration;
 }
 
-// ObjectApp has no exported name. It is the route Layer that the object hosts accept.
+// ObjectApp is exported from @streamsy/cloudflare/host only. It is the route Layer that the object hosts accept.
 type ObjectApp<R = never> = Layer.Layer<
   never,
   never,
@@ -169,6 +169,8 @@ same<LiveConfiguration, Cloudflare.LiveConfiguration>(true);
 With `live` set, `fetch` takes a `GET` with `Upgrade: websocket` and `live=websocket` to a stream under `prefix`. It reads the stream through the object's routes, as a catch-up `GET` at the same URL. When that read does not answer 200, the upgrade gets the read's answer. A missing `offset` gets 400. Otherwise the object answers 101, sends the catch-up frames, and keeps the socket's offset in the socket attachment.
 
 At the end of each fetch and alarm turn, the object pushes the stream ids that the event committed. The push reads each stream from each distinct socket offset and sends the frames to every socket at that offset. Every other request goes to the routes as before.
+
+A push read is an internal `GET` that carries none of the client's request headers. Do not turn on live sockets for routes whose read authorization depends on the headers of each request, such as `authorization`. The upgrade passes, then the push read is refused and the socket closes with `1011`.
 
 | Close code | When                                                                |
 | ---------- | ------------------------------------------------------------------- |

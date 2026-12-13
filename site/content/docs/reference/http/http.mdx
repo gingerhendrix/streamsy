@@ -402,7 +402,7 @@ same<ReadOptions, Http.ReadOptions>(true);
 | `sseDeadlineMs`   | The lifetime of an SSE response. The default is 60 s                                 |
 | `cacheVisibility` | `private` or `public` in the read's `cache-control` header. The default is `private` |
 
-`sseDeadlineMs` must be finite and positive. When it is not, `read` dies with a `RangeError` when the handler runs.
+`sseDeadlineMs` must be finite and positive. When it is not, `read` dies with a `RangeError` when the handler runs. So does a [`mount`](#httpmount) route, which passes its options to `read`, so each request answers 500.
 
 ## `Http.ValueOptions`
 
@@ -495,4 +495,4 @@ A `mount` route or `params` fails with `Http.InvalidParams` when the path params
 
 The class is a `Schema.TaggedError`, so it is an `Error` with a `_tag` that you can `yield*`. Its `HttpServerRespondable.symbol` method renders the error as a JSON response with `Http.securityHeaders` and `cache-control: no-store`. [`Http.read`](#httpread) answers every read failure itself, as the protocol routes do, and [`Http.value`](#httpvalue) answers an encode failure with 500.
 
-`route` is the matched route pattern, and `parameter` is always `"params"`. `detail` is `"Invalid path parameters"` when the params do not decode, and `"Parameters cannot form a canonical stream id"` when `declaration.at` throws.
+`route` is the matched route pattern, and `parameter` is always `"params"`. `detail` is `"Invalid path parameters"` when the params do not decode, and `"Parameters cannot form a canonical stream id"` when binding the declaration throws.
