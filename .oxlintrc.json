@@ -66,7 +66,13 @@
     "effecttsgo/prefer-namespace-import": "off",
     // Streamsy does not mark its exports with `@stability` tags, and its public
     // HTTP, SQL and Reactivity surface is built on `effect/unstable/*`.
-    "effecttsgo/api-stability-leak": "off"
+    "effecttsgo/api-stability-leak": "off",
+    // A style rule with no auto-fix. Many effect/String functions also differ
+    // from the native method (Option results, no limit or position parameter).
+    "effecttsgo/prefer-effect-string": "off",
+    // Plain JSON.parse and JSON.stringify outside Effect: tests, examples and
+    // exact-byte encodings. `global-json-in-effect` stays on inside Effect.
+    "effecttsgo/global-json": "off"
   },
   "overrides": [
     {
