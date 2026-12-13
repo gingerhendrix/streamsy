@@ -69,6 +69,10 @@ export type WakeupSource<R = never> =
 
 const defaultRetry = Schedule.exponential("1 second").pipe(
   Schedule.modifyDelay(({ duration }) => Effect.succeed(Duration.min(duration, Duration.hours(1)))),
+  // Jitter spreads the retries of many objects that failed together.
+  Schedule.jittered,
+  // Jitter ranges up to 1.2; clamp again so actual waits never exceed 1 hour.
+  Schedule.modifyDelay(({ duration }) => Effect.succeed(Duration.min(duration, Duration.hours(1)))),
 );
 
 // Each acquired object supplies its own permits to requests and alarms.
