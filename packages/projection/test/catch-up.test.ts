@@ -125,6 +125,39 @@ layer(host)((it) => {
       }),
   );
 
+  it.effect("a fixed empty tail stays caught up after a later append (D5)", () =>
+    Effect.gen(function* () {
+      const params = { id: "empty-later" };
+      const bound = declaration.at(params);
+      const source = yield* Source;
+      yield* source.at(params).create();
+      const empty = yield* Projection.tails(bound);
+      expect(empty.source.offset).toBe(ZERO_OFFSET);
+
+      yield* source.at(params).append(["later"]);
+      const now = yield* Projection.tails(bound);
+
+      expect(yield* Projection.lag(bound, empty)).toEqual({
+        caughtUp: true,
+        inputs: { source: { committed: "-1", target: ZERO_OFFSET, behind: false } },
+      });
+      expect(yield* Projection.lag(bound, now)).toMatchObject({
+        caughtUp: false,
+        inputs: { source: { committed: "-1", behind: true } },
+      });
+      yield* Projection.caughtUp(bound, empty);
+
+      // A one-message tail is still behind while a later message follows it.
+      const other = { id: "one-later" };
+      const one = declaration.at(other);
+      yield* source.at(other).create();
+      yield* source.at(other).append(["first"]);
+      const first = yield* Projection.tails(one);
+      yield* source.at(other).append(["second"]);
+      expect((yield* Projection.lag(one, first)).caughtUp).toBe(false);
+    }),
+  );
+
   it.effect("producer output can be visible while its input is still pending", () =>
     Effect.gen(function* () {
       const params = { id: "producer" };
