@@ -1,4 +1,4 @@
-import { Context, Effect, Exit, Layer, Option, Scope } from "effect";
+import { Cause, Context, Effect, Exit, Layer, Option, Scope } from "effect";
 import {
   HttpRouter,
   HttpServerRequest,
@@ -59,12 +59,15 @@ function objectApp<R>(app: ObjectApp<R>, context: Context.Context<ObjectServices
         );
 
         return yield* guarded.pipe(
-          Effect.catchDefect(() =>
-            Effect.succeed(
-              HttpServerResponse.text("Internal server error", {
-                status: 500,
-                headers: Http.securityHeaders,
-              }),
+          // The log keeps the defect. The response does not show it to the client.
+          Effect.catchDefect((defect) =>
+            Effect.logError("Durable Object route defect", Cause.die(defect)).pipe(
+              Effect.as(
+                HttpServerResponse.text("Internal server error", {
+                  status: 500,
+                  headers: Http.securityHeaders,
+                }),
+              ),
             ),
           ),
           Effect.provideService(RequestTouch, marker),
@@ -108,6 +111,12 @@ export function acquireObject<A, R>(
           Effect.provideService(Scope.Scope, attempt),
         );
       }).pipe(
+        // Callers answer a failed attempt with a 503 or a rejected alarm, so log the cause here.
+        Effect.tapCause((cause) =>
+          Cause.hasInterruptsOnly(cause)
+            ? Effect.void
+            : Effect.logError("Durable Object startup failed", cause),
+        ),
         Effect.onExit((exit) => (Exit.isFailure(exit) ? Scope.close(attempt, exit) : Effect.void)),
       );
     }).pipe(Effect.cachedWithTTL((exit) => (Exit.isSuccess(exit) ? "Infinity" : 0)));

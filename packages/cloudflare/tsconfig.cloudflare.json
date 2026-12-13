@@ -6,6 +6,7 @@
   },
   "include": [
     "src/**/*",
+    "test/live-socket-prefix.test.ts",
     "test/support/families.type-test.ts",
     "test/support/fixture-options.ts",
     "test/support/worker-by-key.ts",

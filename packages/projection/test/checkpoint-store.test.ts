@@ -1,6 +1,6 @@
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
-import { Array, Effect, Exit, Layer, Option, Order, Result, Schema } from "effect";
+import { Array, Effect, Exit, Layer, Option, Order, Result, Schema, String as Str } from "effect";
 import { SqlClient } from "effect/sql";
 import { MemoryStorage, StorageOwner, Streamsy } from "@streamsy/core";
 import { CheckpointStore, Projection } from "@streamsy/projection";
@@ -167,3 +167,27 @@ layer(CheckpointStore.layer.pipe(Layer.provideMerge(MemoryStorage.layer(Streamsy
     );
   },
 );
+
+const transformed = CheckpointStore.layer.pipe(
+  Layer.provideMerge(
+    BunStorage.layer(Streamsy.group(), {
+      client: {
+        filename: ":memory:",
+        transformQueryNames: Str.camelToSnake,
+        transformResultNames: Str.snakeToCamel,
+      },
+    }),
+  ),
+);
+
+layer(transformed)((it) => {
+  it.effect("SQL checkpoints round trip when the client transforms column names", () =>
+    Effect.gen(function* () {
+      const store = yield* CheckpointStore;
+      expect(yield* store.compareAndSet(key, "0", record)).toBe("1");
+      const loaded = yield* store.load(key);
+      expect(loaded.token).toBe("1");
+      expect(loaded.record).toEqual(Option.some(record));
+    }),
+  );
+});

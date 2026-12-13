@@ -765,16 +765,29 @@ const snapshot = (sql: SqlClient.SqlClient, id: StreamId) =>
     })),
   );
 
+/**
+ * The row decoders expect integers as numbers. A caller that sets `SafeIntegers` for
+ * its own queries must not change how storage reads its rows.
+ */
+const numberIntegers = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.provideService(effect, SqlClient.SafeIntegers, false);
+
 const makeStorage = (sql: SqlClient.SqlClient, boundary: BoundaryRuntime): StorageShape => ({
   capabilities: { fork: "chain", atomicScope: "store", wake: "push", expiryIndex: "indexed" },
-  record: Effect.fn("SqlStorage.record")((id) =>
-    Effect.flatMap(planningLock(sql), (lock) => readRecord(sql, id, lock)),
+  record: Effect.fn("SqlStorage.record")(
+    (id) => Effect.flatMap(planningLock(sql), (lock) => readRecord(sql, id, lock)),
+    numberIntegers,
   ),
-  messages: Effect.fn("SqlStorage.messages")((id, window) => readMessages(sql, id, window)),
-  producer: Effect.fn("SqlStorage.producer")((id, producerId) =>
-    Effect.flatMap(planningLock(sql), (lock) =>
-      readProducer(sql, "producer", id, producerId, lock),
-    ),
+  messages: Effect.fn("SqlStorage.messages")(
+    (id, window) => readMessages(sql, id, window),
+    numberIntegers,
+  ),
+  producer: Effect.fn("SqlStorage.producer")(
+    (id, producerId) =>
+      Effect.flatMap(planningLock(sql), (lock) =>
+        readProducer(sql, "producer", id, producerId, lock),
+      ),
+    numberIntegers,
   ),
   mutate: Effect.fn("SqlStorage.mutate")((mutation) => {
     const ids = Array.map(mutation.operations, (operation) =>
@@ -799,9 +812,9 @@ const makeStorage = (sql: SqlClient.SqlClient, boundary: BoundaryRuntime): Stora
           Effect.fail(sqlFault("mutate.transaction", error)),
         ),
       );
-  }),
+  }, numberIntegers),
   changes: (id): Stream.Stream<ChangeSnapshot, StorageFault> =>
-    boundary.changes({ keys: [STORAGE_KEY], read: snapshot(sql, id) }),
+    boundary.changes({ keys: [STORAGE_KEY], read: numberIntegers(snapshot(sql, id)) }),
   committed: boundary.committed,
   nextExpiry: attempt(
     "nextExpiry",
@@ -816,6 +829,7 @@ const makeStorage = (sql: SqlClient.SqlClient, boundary: BoundaryRuntime): Stora
             Effect.map(({ at, stream_id: streamId }) => Option.some({ at, streamId })),
           ),
     ),
+    numberIntegers,
   ),
 });
 
@@ -1057,7 +1071,10 @@ const makeLayer = (
   const services = Layer.effect(
     StorageOwner,
     Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
+      // The app's client may transform names for its own tables. Streamsy's tables use
+      // its own column names. withoutTransforms() keeps the transaction service, so
+      // these statements still join the app's transactions.
+      const sql = (yield* SqlClient.SqlClient).withoutTransforms();
       yield* migrate(
         sql,
         {

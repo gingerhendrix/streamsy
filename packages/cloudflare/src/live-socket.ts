@@ -1,6 +1,6 @@
 import type { DurableObjectState, WebSocket } from "@cloudflare/workers-types";
 import { Array, Effect, Option, PubSub, Schema, type Scope, Semaphore } from "effect";
-import { Offset, type StartOffset, StorageOwner } from "@streamsy/core";
+import { Offset, type StartOffset, StorageOwner, StreamId } from "@streamsy/core";
 import { ownerParts } from "@streamsy/core/internal";
 import {
   LIVE_SOCKET_PROTOCOL,
@@ -100,6 +100,7 @@ const decodeAttachment = Schema.decodeUnknownOption(Attachment);
 const encodeAttachmentJson = Schema.encodeEffect(Schema.fromJsonString(Attachment));
 
 interface Settings {
+  readonly prefix: string;
   readonly path: ReturnType<typeof streamPath>;
   readonly maxSockets: number;
   readonly maxPushBytes: number;
@@ -117,8 +118,11 @@ const positive = (name: string, value: number, limit = Number.MAX_SAFE_INTEGER):
 export function liveSettings(configuration: LiveConfiguration): Settings {
   const options = configuration.websocket === true ? {} : configuration.websocket;
 
+  const prefix = options.prefix ?? "/";
+
   return {
-    path: streamPath(options.prefix ?? "/"),
+    prefix,
+    path: streamPath(prefix),
     maxSockets: positive("maxSockets", options.maxSockets ?? 1_000, PLATFORM_SOCKET_LIMIT),
     maxPushBytes: positive("maxPushBytes", options.maxPushBytes ?? 1024 * 1024),
     maxCatchUpBytes: positive("maxCatchUpBytes", options.maxCatchUpBytes ?? 4 * 1024 * 1024),
@@ -281,6 +285,28 @@ export const makeLiveSockets = Effect.fn("LiveSocket.make")(function* (
         const first = yield* readPage(handler, catchUpRequest(query.href, requested, headers));
 
         if (!isPage(first)) return first.response;
+
+        // Pushes find sockets by the committed stream id. When the prefix does not match
+        // the routes, the id from the URL names no stream here, and the socket would
+        // never get a push. Refuse it so the client falls back to long-poll.
+        const refused = yield* storage.record(StreamId.make(id)).pipe(
+          Effect.flatMap((record) =>
+            Option.isSome(record)
+              ? Effect.succeedNone
+              : Effect.logError(
+                  `Live socket refused: ${url.pathname} was read with status 200, but with live.websocket.prefix "${settings.prefix}" it names stream "${id}", which does not exist on this object. Set live.websocket.prefix to the prefix of the stream routes.`,
+                ).pipe(Effect.as(Option.some(upgradeRequired()))),
+          ),
+          Effect.catchTag("StorageFault", (fault) =>
+            Effect.logError("Live socket stream lookup failed", fault).pipe(
+              Effect.as(
+                Option.some(textResponse("Storage unavailable", 503, { "retry-after": "1" })),
+              ),
+            ),
+          ),
+        );
+
+        if (Option.isSome(refused)) return refused.value;
 
         // The handler answered 200, so it accepted the offset. This only narrows its type.
         if (!isStartOffset(requested)) return textResponse("Invalid offset format", 400);
