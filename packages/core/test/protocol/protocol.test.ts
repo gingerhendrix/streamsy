@@ -657,6 +657,49 @@ for (const rejects of [APPEND_REPLAN_LIMIT - 1, APPEND_REPLAN_LIMIT]) {
     ));
 }
 
+it("a read with touch false leaves a sliding TTL alone and commits nothing", () =>
+  check(
+    Effect.gen(function* () {
+      const control = yield* StreamsTest;
+      yield* (yield* StreamsWriter).create(id, { contentType: "text/plain", ttlSeconds: 1 });
+      yield* (yield* StreamsWriter).append(id, appendOptions);
+      let mutations = 0;
+
+      const source = storageOf({
+        ...control.storage,
+        mutate: (mutation) => {
+          mutations++;
+
+          return control.storage.mutate(mutation);
+        },
+      });
+
+      const expiresAt = Effect.map(
+        control.storage.record(id),
+        (record) => Option.getOrThrow(record).lifecycle.expiresAtMs,
+      );
+
+      yield* Effect.gen(function* () {
+        const reader = yield* StreamsReader;
+        yield* TestClock.adjust(500);
+
+        expect((yield* reader.read(id, { touch: false })).messages.length).toBe(1);
+        expect((yield* reader.read(id, { offset: "now", touch: false })).messages).toEqual([]);
+        const waited = yield* reader.readNext(id, { offset: "-1", touch: false });
+        expect(waited.messages.length).toBe(1);
+        expect(yield* expiresAt).toBe(1000);
+        expect(mutations).toBe(0);
+
+        // The default read still renews, as the protocol asks.
+        yield* reader.read(id);
+        expect(yield* expiresAt).toBe(1500);
+        expect(mutations).toBe(1);
+        yield* reader.read(id, { touch: true });
+        expect(mutations).toBe(2);
+      }).pipe(provideTest(Protocol.layer().pipe(Layer.provide(storageLayer(source)))));
+    }),
+  ));
+
 for (const when of ["before", "after"] as const) {
   it(`ambiguous ${when} fault stays typed and replay acknowledges one tuple`, () =>
     expect(

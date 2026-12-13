@@ -32,6 +32,7 @@ export function sse(
   cursor?: string,
   deadlineMs = 60_000,
   signal?: ShutdownSignalService,
+  touch?: boolean,
 ) {
   const encoding = {
     isJson: contentType.toLowerCase().startsWith("application/json"),
@@ -50,9 +51,9 @@ export function sse(
       Effect.gen(function* () {
         const result = initial
           ? yield* reader
-              .read(id, { offset: currentOffset })
+              .read(id, { offset: currentOffset, touch })
               .pipe(Effect.map((batch) => ({ ...batch, cursor: undefined })))
-          : yield* reader.readNext(id, { offset: currentOffset, cursor: currentCursor });
+          : yield* reader.readNext(id, { offset: currentOffset, cursor: currentCursor, touch });
 
         if (initial) {
           const now = yield* Clock.currentTimeMillis;

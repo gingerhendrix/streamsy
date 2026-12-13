@@ -32,6 +32,10 @@ export const capabilities = (options: Options): Required<Capabilities> => ({
   producer: options.capabilities?.producer !== false,
 });
 
+// `Stream-Touch: false` is a Streamsy extension. A server that ignores it renews the TTL.
+const readHeaders = (touch: boolean | undefined): Record<string, string> =>
+  touch === false ? { "stream-touch": "false" } : {};
+
 interface ReadQuery {
   offset: string;
 }
@@ -86,7 +90,7 @@ export function requests(options: Options) {
     read: (id: string, input: ReadOptions = {}) => {
       const params: ReadQuery = { offset: input.offset ?? "-1" };
 
-      return HttpClientRequest.setUrlParams(make("GET", id), params);
+      return HttpClientRequest.setUrlParams(make("GET", id, readHeaders(input.touch)), params);
     },
     readNext: (id: string, input: ReadNextOptions) => {
       // Websocket mode falls back to long-poll over HTTP, which has no upgrade.
@@ -97,7 +101,7 @@ export function requests(options: Options) {
 
       if (input.cursor !== undefined) params.cursor = input.cursor;
 
-      return HttpClientRequest.setUrlParams(make("GET", id), params);
+      return HttpClientRequest.setUrlParams(make("GET", id, readHeaders(input.touch)), params);
     },
     /** The `live=websocket` URL of a stream: `ws:` or `wss:` for `http:` or `https:`. */
     socketUrl: (id: string, input: ReadNextOptions) => {

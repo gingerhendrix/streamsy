@@ -48,7 +48,7 @@ same<CreateOptions, Core.CreateOptions>(true);
 | Option          | Meaning                                                                                                          |
 | --------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `contentType`   | The content type of the stream. A stream class sets it from the address                                          |
-| `ttlSeconds`    | The time to live, in seconds. Each append and each read restarts it                                              |
+| `ttlSeconds`    | The time to live, in seconds. Each append and each read restarts it, unless the read passes `touch: false`       |
 | `expiresAt`     | A fixed expiry time                                                                                              |
 | `closed`        | `true` to create the stream already closed                                                                       |
 | `forkedFrom`    | The id of the source stream of a fork. `fork` sets it from `source`                                              |
@@ -219,6 +219,7 @@ import { same } from "./reference-check.ts";
 // ---cut-end---
 interface ReadOptions {
   readonly offset?: StartOffset;
+  readonly touch?: boolean;
 }
 // ---cut-after---
 same<ReadOptions, Core.ReadOptions>(true);
@@ -234,6 +235,8 @@ A read starts after `offset`, so the first message it returns is the one after `
 
 `offset` is a [`StartOffset`](/docs/reference/core/ids-and-offsets#startoffset). A server answers an offset that it did not issue with `InvalidReadRequest`.
 
+`touch` says whether the read renews the expiry of a stream created with `ttlSeconds`. It defaults to `true`, as the Durable Streams protocol asks. With `touch: false` the read observes the stream: it does not move the expiry and commits nothing. Projections read their inputs this way. Over HTTP the option is the [`Stream-Touch: false`](/docs/reference/http/protocol#stream-touch) request header.
+
 ### `ReadNextOptions`
 
 ```ts
@@ -245,12 +248,13 @@ import { same } from "./reference-check.ts";
 interface ReadNextOptions {
   readonly offset: StartOffset;
   readonly cursor?: string;
+  readonly touch?: boolean;
 }
 // ---cut-after---
 same<ReadNextOptions, Core.ReadNextOptions>(true);
 ```
 
-`ReadNextOptions` holds the options of one live read. `offset` takes the same values as in `ReadOptions`. Set `cursor` to the `cursor` of the previous `ReadNextResult`. In long-poll mode the cursor lets a CDN collapse the waits of many readers into one request to the origin. See [Read next](/docs/streams/read#read-next).
+`ReadNextOptions` holds the options of one live read. `offset` takes the same values as in `ReadOptions`. Set `cursor` to the `cursor` of the previous `ReadNextResult`. In long-poll mode the cursor lets a CDN collapse the waits of many readers into one request to the origin. `touch` is as in `ReadOptions`. See [Read next](/docs/streams/read#read-next).
 
 ### `ReadResult`
 

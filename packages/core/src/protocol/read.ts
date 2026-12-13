@@ -57,7 +57,8 @@ const readRecord = Effect.fn("Protocol.readRecord")(function* (
   const from = options.offset === "now" ? record.currentOffset : options.offset;
   const normalized = !from || from === "-1" ? undefined : from;
   const after = normalized === undefined ? undefined : StreamsyOffset.make(normalized);
-  yield* touch(storage, record);
+
+  if (options.touch !== false) yield* touch(storage, record);
   const messages = yield* storage.messages(record.id, { after, limit });
   const nextOffset = messages.at(-1)?.offset ?? record.currentOffset;
   const upToDate = nextOffset === record.currentOffset;
@@ -129,7 +130,7 @@ export const readNext = Effect.fn("Protocol.readNext")(function* (
         ? options.offset
         : ZERO_OFFSET;
 
-  const initial = yield* readRecord(storage, record, { offset: from });
+  const initial = yield* readRecord(storage, record, { offset: from, touch: options.touch });
 
   const cursor = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
@@ -166,7 +167,7 @@ export const readNext = Effect.fn("Protocol.readNext")(function* (
   if (Option.isNone(latest)) return yield* new StreamNotFound({ id });
 
   if (latest.value.lifecycle.softDeleted) return yield* new StreamGone({ id });
-  const result = yield* readRecord(storage, latest.value, { offset: from });
+  const result = yield* readRecord(storage, latest.value, { offset: from, touch: options.touch });
 
   return {
     ...liveResult(result, latest.value, from),

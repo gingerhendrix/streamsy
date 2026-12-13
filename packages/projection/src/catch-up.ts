@@ -98,7 +98,7 @@ const unreadBehind = Effect.fn("Projection.catchUp.unread")(function* <R>(
   const storageFailure = (cause: StreamsFault) =>
     new ProjectionFault({ phase: "read", input: name, reason: cause });
 
-  const result = yield* wire.read(address.id, { offset: START }).pipe(
+  const result = yield* wire.read(address.id, { offset: START, touch: false }).pipe(
     Effect.catchTags({
       InvalidReadRequest: (cause) =>
         new ProjectionFault({

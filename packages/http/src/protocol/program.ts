@@ -84,7 +84,7 @@ export function app(options: HttpOptions = {}) {
         "access-control-allow-origin": "*",
         "access-control-allow-methods": "GET, HEAD, PUT, POST, DELETE, OPTIONS",
         "access-control-allow-headers":
-          "Authorization, Content-Type, If-None-Match, Producer-Id, Producer-Epoch, Producer-Seq, Stream-Closed, Stream-Expected-Offset, Stream-Seq, Stream-TTL, Stream-Expires-At",
+          "Authorization, Content-Type, If-None-Match, Producer-Id, Producer-Epoch, Producer-Seq, Stream-Closed, Stream-Expected-Offset, Stream-Seq, Stream-Touch, Stream-TTL, Stream-Expires-At, Stream-Forked-From, Stream-Fork-Offset, Stream-Fork-Sub-Offset",
         "access-control-max-age": "86400",
       });
 

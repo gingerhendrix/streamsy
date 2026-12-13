@@ -39,7 +39,7 @@ const hint = Effect.fn("Projection.hint")(function* <R>(
   const storageFailure = (cause: StreamsFault) =>
     new ProjectionFault({ phase: "read", input, reason: cause });
 
-  return yield* reader.readNext(address.id, { offset: from, cursor }).pipe(
+  return yield* reader.readNext(address.id, { offset: from, cursor, touch: false }).pipe(
     Effect.tap((result) =>
       Ref.update(cursors, (current) => ({ ...current, [input]: result.cursor })),
     ),

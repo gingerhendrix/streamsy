@@ -291,7 +291,7 @@ export const triggersOf = <B>(
                     const from = yield* cursor(key);
 
                     // Network I/O must finish before opening the local transaction.
-                    const page = yield* state.wire.read(id, { offset: from }).pipe(
+                    const page = yield* state.wire.read(id, { offset: from, touch: false }).pipe(
                       Effect.asSome,
                       Effect.catchTags({
                         StreamNotFound: () => Effect.succeedNone,
@@ -466,7 +466,7 @@ export const triggersOf = <B>(
               }
 
               const result = yield* state.wire
-                .readNext(id, { offset: from, cursor: liveCursor })
+                .readNext(id, { offset: from, cursor: liveCursor, touch: false })
                 .pipe(Effect.result);
 
               if (Result.isFailure(result)) {

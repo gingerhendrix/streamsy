@@ -73,7 +73,7 @@ export const readSlice = Effect.fn("Projection.readSlice")(function* <A, R>(
   const storageFailure = (cause: StreamsFault) =>
     new ProjectionFault({ phase: "read", input, reason: cause });
 
-  const result = yield* reader.read(address.id, { offset: from }).pipe(
+  const result = yield* reader.read(address.id, { offset: from, touch: false }).pipe(
     Effect.catchTags({
       InvalidReadRequest: (cause) =>
         new ProjectionFault({
@@ -235,7 +235,7 @@ export const reproduce = Effect.fn("Projection.reproduce")(function* <A, R>(
   let last: ReadResult | undefined;
 
   while (messages.length < range.count) {
-    const page = yield* reader.read(address.id, { offset: cursor }).pipe(
+    const page = yield* reader.read(address.id, { offset: cursor, touch: false }).pipe(
       Effect.catchTags({
         InvalidReadRequest: (cause) =>
           new ProjectionFault({

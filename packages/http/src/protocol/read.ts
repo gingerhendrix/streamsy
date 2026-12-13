@@ -59,15 +59,23 @@ const drainReply = Effect.fn("Http.drainReply")(function* (
   } satisfies ReadNextResult;
 });
 
+/**
+ * The `Stream-Touch` request header, a Streamsy extension. `false` asks the read
+ * not to renew a sliding TTL. Any other value, or no header, keeps the renewal.
+ */
+export const touchHeader = (headers: Headers): boolean | undefined =>
+  headers.get("stream-touch")?.trim().toLowerCase() === "false" ? false : undefined;
+
 /** Park on `readNext` until data, timeout, or the host's drain signal. */
 const longPoll = (
   reader: Reader<StreamsFault>,
   id: StreamId,
   offset: StartOffset,
   cursor: string | undefined,
+  touch: boolean | undefined,
   signal: Option.Option<ShutdownSignalService>,
 ) => {
-  const wait = reader.readNext(id, { offset, cursor });
+  const wait = reader.readNext(id, { offset, cursor, touch });
 
   if (Option.isNone(signal)) return wait;
 
@@ -93,9 +101,10 @@ export const read = Effect.fn("Http.read")(function* (
 
   if (!query.ok) return query.response;
   const offset = query.offset;
+  const touch = touchHeader(requestHeaders);
 
   if (offset === "now" && !query.live) {
-    const result = yield* reader.read(id, { offset: "now" });
+    const result = yield* reader.read(id, { offset: "now", touch });
 
     const headers = new Headers({
       "content-type": result.contentType,
@@ -126,6 +135,7 @@ export const read = Effect.fn("Http.read")(function* (
       query.cursor,
       sseDeadlineMs,
       Option.getOrUndefined(signal),
+      touch,
     );
   }
 
@@ -133,9 +143,9 @@ export const read = Effect.fn("Http.read")(function* (
 
   const result =
     live && offset !== undefined
-      ? yield* longPoll(reader, id, offset, query.cursor, signal)
+      ? yield* longPoll(reader, id, offset, query.cursor, touch, signal)
       : yield* reader
-          .read(id, { offset })
+          .read(id, { offset, touch })
           .pipe(Effect.map((batch) => ({ ...batch, cursor: undefined })));
 
   const headers = new Headers({ "stream-next-offset": result.nextOffset });

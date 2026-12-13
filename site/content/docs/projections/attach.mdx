@@ -156,7 +156,11 @@ const racyServer = Layer.mergeAll(
 
 ### Inputs with a sliding TTL
 
-Do not attach a projection to an input that was created with `ttlSeconds`. Each read of a `ttlSeconds` stream renews its expiry, and the renewal is a commit to that stream. The commit wakes the binding again, its run reads the input again, and the binding never goes idle. Create the inputs of an attached projection with `expiresAt` or with no expiry.
+A projection observes its inputs. It reads them with `touch: false`, so its reads do not renew the expiry of an input that was created with `ttlSeconds`, and they commit nothing. An attached binding over such an input runs for each write and then goes idle.
+
+Only other readers and writers keep the input alive. A client read or an append renews the TTL as usual. An input that only a projection reads expires when its TTL runs out.
+
+A client read renews the TTL with a commit. That commit wakes an attached binding for one pass that finds nothing new, and the binding then goes idle again. Over HTTP the projection's reads send the [`Stream-Touch: false`](/docs/reference/http/protocol#stream-touch) header. An older Streamsy server ignores the header and renews the TTL on each read, as before.
 
 ## Durability and backoff
 

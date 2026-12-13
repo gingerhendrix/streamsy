@@ -7,6 +7,7 @@ import { canonicalJson, valueEtag, type CanonicalValue } from "./canonical.ts";
 import { read as readId, type ReadOptions } from "./protocol/read-program.ts";
 import { protocolResponse } from "./protocol/protocol-response.ts";
 import { securityHeaders } from "./protocol/security-headers.ts";
+import { discardRequestBody } from "./protocol/request-body-discard.ts";
 import { InvalidParams } from "./errors.ts";
 
 export { InvalidParams } from "./errors.ts";
@@ -60,11 +61,14 @@ export function get<E, R>(
     Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
       request.method === "GET" || request.method === "HEAD"
         ? handler
-        : Effect.succeed(
-            HttpServerResponse.empty({
-              status: 405,
-              headers: { ...securityHeaders, allow: "GET, HEAD" },
-            }),
+        : // The body is unread here. Consume it so the host can keep the connection.
+          discardRequestBody(request).pipe(
+            Effect.as(
+              HttpServerResponse.empty({
+                status: 405,
+                headers: { ...securityHeaders, allow: "GET, HEAD" },
+              }),
+            ),
           ),
     ),
   );
