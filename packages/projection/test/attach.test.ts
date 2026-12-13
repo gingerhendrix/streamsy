@@ -141,6 +141,25 @@ layer(host())((it) => {
 });
 
 layer(host())((it) => {
+  it.effect("an attach wakeup over a sliding-TTL input goes idle after its run", () =>
+    Effect.gen(function* () {
+      const wakeup = yield* ProjectionWakeup.attach(filesFrontier);
+      const files = yield* Files;
+      yield* files.at(docs).create({ ttlSeconds: 60 });
+      yield* files.at(docs).append(["a"]);
+
+      expect(Option.isSome(yield* wakeup.next)).toBe(true);
+      expect(yield* wakeup.run).toEqual({ more: false });
+      // The projection's reads observe the input. They renew nothing, so nothing wakes it again.
+      expect(Option.isNone(yield* wakeup.next)).toBe(true);
+      expect(yield* wakeup.run).toEqual({ more: false });
+      expect(Option.isNone(yield* wakeup.next)).toBe(true);
+      expect(yield* rows).toEqual([["upsert", Files.address(docs).id]]);
+    }),
+  );
+});
+
+layer(host())((it) => {
   it.effect(
     "the shared drain retries failed bindings, runs peers, and keeps commits during backoff",
     () =>

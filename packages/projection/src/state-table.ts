@@ -204,7 +204,7 @@ const synchronize = <R>(address: Raw<R>): Effect.Effect<void, ProjectionFault, S
         what: `The applied offset of ${address.id}`,
       });
 
-      const page = yield* wire.read(address.id, { offset: start }).pipe(
+      const page = yield* wire.read(address.id, { offset: start, touch: false }).pipe(
         Effect.catchTags({
           InvalidReadRequest: (cause) =>
             new ProjectionFault({
