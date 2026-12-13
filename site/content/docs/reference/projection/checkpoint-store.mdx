@@ -30,6 +30,7 @@ import type { Effect, Layer, Option } from "effect";
 | `ProjectionKey`      | Yes                    | Yes                               |
 | `RouteRecords`       | Yes                    | Yes                               |
 | `RoutedStreamRecord` | Yes                    | Yes                               |
+| `StoredBinding`      | Yes                    | Yes                               |
 | `Identity`           | Yes                    |                                   |
 | `fromStore`          |                        | Yes                               |
 | `recordKey`          |                        | Yes                               |
@@ -87,6 +88,7 @@ import type {
   ProjectionFault,
   ProjectionKey,
   RouteRecords,
+  RoutedStreamRecord,
 } from "@streamsy/projection";
 import { same } from "./reference-check.ts";
 // ---cut-end---
@@ -96,6 +98,15 @@ interface CheckpointStoreApi {
     id: string,
   ) => Effect.Effect<
     ReadonlyArray<{ readonly generation: number; readonly params: Record<string, string> }>,
+    ProjectionFault
+  >;
+  readonly inventory?: (id: string) => Effect.Effect<
+    ReadonlyArray<{
+      readonly generation: number;
+      readonly params: Record<string, string>;
+      readonly record: "live" | "retired" | "absent";
+      readonly streams: ReadonlyArray<RoutedStreamRecord>;
+    }>,
     ProjectionFault
   >;
   readonly routes?: RouteRecords;
@@ -119,6 +130,7 @@ same<CheckpointStoreApi, Checkpoint.CheckpointStoreApi>(true);
 
 - `load` returns the record of `key` and its token. When no record exists, the record is `None` and the token is `"0"`. A record that does not decode fails with phase `load` and reason `InvalidRecord`. A retirement tombstone fails with phase `load` and reason `RetiredGeneration`.
 - `list`, when available, returns each generation and encoded params with a live checkpoint for the id, including entries in legacy version slots. Each pair appears once. A record that does not decode fails with phase `load` and reason `InvalidRecord`. On MySQL, a listing range that contains a legacy hashed key without its full key fails with phase `load` and reason `UnsupportedComposition`. In a MySQL transaction, `Projection.bindings` locks every record it lists until the transaction ends. See [MySQL owner record listing](/docs/reference/storage/sql-storage#mysql-owner-record-listing).
+- `inventory`, when available, returns every binding of the id that has a stored record, in every generation and version slot, in unspecified order. `record` is `"live"` for a checkpoint, `"retired"` for a tombstone, and `"absent"` when only route records remain. A checkpoint that does not decode counts as `"live"`. `streams` holds the binding's route records. [`Projection.inventory`](/docs/reference/projection/runners#projectioninventory) and [`Projection.drop`](/docs/reference/projection/runners#projectiondrop) require it. Each entry is a [`StoredBinding`](#storedbinding). `fromStore` provides it, and without `EncodedStore.list` it fails with `UnsupportedComposition`.
 - `routes` is the optional [route inventory](#routerecords). The kernel requires it to open a routed output.
 - `compareAndSet` writes `record` when the stored token is `ifToken`, and returns the new token. When the stored token differs, it fails with phase `checkpoint` and reason `TokenConflict`. The likely cause is a second writer on the same key. A retirement tombstone fails with phase `load` and reason `RetiredGeneration`.
 - `remove` deletes a live or undecodable record of `key`. It ignores absent records and retirement tombstones.
@@ -145,6 +157,10 @@ Routed lifecycle operations use these methods in the checkpoint owner's transact
 ### `RoutedStreamRecord`
 
 A `RoutedStreamRecord` identifies a stream by its declared `output` name and its `streamId`.
+
+### `StoredBinding`
+
+A `StoredBinding` is one entry of [`inventory`](#checkpointstoreapi): the binding's `generation`, its encoded `params`, its `record` state, and its route records as `streams`.
 
 ### `fromStore`
 

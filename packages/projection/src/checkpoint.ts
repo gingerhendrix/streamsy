@@ -11,4 +11,5 @@ export {
   type ProjectionKey,
   type RouteRecords,
   type RoutedStreamRecord,
+  type StoredBinding,
 } from "./checkpoint-store.ts";

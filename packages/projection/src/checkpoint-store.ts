@@ -122,6 +122,16 @@ export interface RoutedStreamRecord {
   readonly streamId: string;
 }
 
+/** A binding found by `CheckpointStoreApi.inventory`. */
+export interface StoredBinding {
+  readonly generation: number;
+  readonly params: Record<string, string>;
+  /** `live` for a checkpoint, `retired` for a tombstone, `absent` when only route records remain. */
+  readonly record: "live" | "retired" | "absent";
+  /** The binding's route records: routed outputs and owned generation outputs. */
+  readonly streams: ReadonlyArray<RoutedStreamRecord>;
+}
+
 /** Access the route inventory in the checkpoint owner's transaction. */
 export interface RouteRecords {
   /** Whether this output owns the stream, including after a forget. */
@@ -160,7 +170,12 @@ export interface CheckpointStoreApi {
    * in unspecified order.
    */
   readonly list?: (id: string) => Effect.Effect<ReadonlyArray<ListedBinding>, ProjectionFault>;
-  /** Generation-owned streams opened lazily by routed outputs. */
+  /**
+   * Lists every binding of an id with a stored record: a checkpoint, a tombstone or a route
+   * record. Reads every stored version slot. Each binding appears once, in unspecified order.
+   */
+  readonly inventory?: (id: string) => Effect.Effect<ReadonlyArray<StoredBinding>, ProjectionFault>;
+  /** Generation-owned streams: those that routed outputs open, and owned generation outputs. */
   readonly routes?: RouteRecords;
   /** Compare-and-set inside the owner transaction; returns the new token. */
   readonly compareAndSet: (
@@ -335,6 +350,18 @@ const RouteKeyJson = Schema.fromJsonString(
   ]),
 );
 
+const RouteBindingKeyJson = Schema.fromJsonString(
+  Schema.Tuple([
+    Schema.Literal(ROUTED_NAMESPACE),
+    Schema.String, // id
+    Schema.String, // legacy version slot
+    Schema.FiniteFromString, // generation
+    Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
+    Schema.String, // output
+    Schema.String, // stream id
+  ]),
+);
+
 const RouteValueJson = Schema.fromJsonString(
   Schema.Struct({ forgotten: Schema.optionalKey(Schema.Literal(true)) }),
 );
@@ -493,6 +520,72 @@ export const fromStore = (store: EncodedStore): CheckpointStoreApi => {
     return Array.fromIterable(byKey.values());
   });
 
+  const inventory = Effect.fn("Projection.CheckpointStore.inventory")(function* (id: string) {
+    if (store.list === undefined) return yield* unsupportedBindingList();
+
+    const invalid = (cause: unknown) =>
+      new ProjectionFault({
+        phase: "load",
+        reason: new InvalidRecord({ message: `Invalid stored key for ${id}`, cause }),
+      });
+
+    const byKey = new Map<
+      string,
+      {
+        readonly generation: number;
+        readonly params: Record<string, string>;
+        record: StoredBinding["record"];
+        readonly streams: Map<string, RoutedStreamRecord>;
+      }
+    >();
+
+    const binding = (generation: number, params: Record<string, string>) => {
+      const slot = `${generation}:${canonicalParams(params)}`;
+      const found = byKey.get(slot);
+
+      if (found !== undefined) return found;
+      const created = { generation, params, record: "absent" as const, streams: new Map() };
+      byKey.set(slot, created);
+
+      return created;
+    };
+
+    for (const [key, encoded] of yield* store.list(
+      `${encodeKey([CHECKPOINT_NAMESPACE, id]).slice(0, -1)},`,
+    )) {
+      const [, , , generation, params] = yield* Schema.decodeEffect(CheckpointKeyJson)(key).pipe(
+        Effect.mapError(invalid),
+      );
+
+      // A record that does not decode is still a record that `retire` replaces.
+      const stored = Schema.decodeOption(StoredJson)(encoded);
+      const entry = binding(generation, params);
+
+      entry.record =
+        entry.record !== "live" && Option.isSome(stored) && "retired" in stored.value
+          ? "retired"
+          : "live";
+    }
+
+    for (const [key] of yield* store.list(`${encodeKey([ROUTED_NAMESPACE, id]).slice(0, -1)},`)) {
+      const [, , , generation, params, output, streamId] = yield* Schema.decodeEffect(
+        RouteBindingKeyJson,
+      )(key).pipe(Effect.mapError(invalid));
+
+      binding(generation, params).streams.set(streamId, { output, streamId });
+    }
+
+    return Array.map(
+      Array.fromIterable(byKey.values()),
+      ({ generation, params, record, streams }): StoredBinding => ({
+        generation,
+        params,
+        record,
+        streams: Array.fromIterable(streams.values()),
+      }),
+    );
+  });
+
   const load = loadRecord(store.read);
 
   latestLoads.set(
@@ -539,6 +632,7 @@ export const fromStore = (store: EncodedStore): CheckpointStoreApi => {
 
   return {
     list,
+    inventory,
     routes: routeRecords(store),
     load,
     compareAndSet,
