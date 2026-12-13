@@ -143,3 +143,34 @@ for (const fixture of serverFixtures) {
     );
   });
 }
+
+for (const fixture of serverFixtures) {
+  describe.skipIf(fixture.server.url === undefined)(
+    `${fixture.name} circuit without View.migrate`,
+    () => {
+      it.live("names View.migrate when the operator tables are absent", () =>
+        Effect.gen(function* () {
+          const source = (yield* Input).singleton;
+          yield* source.create();
+          yield* source.append(
+            DurableState.changes(Input, [DurableState.upsert("row", { id: "a", target: "b" })]),
+          );
+
+          const binding = View.circuit({
+            id: "unmigrated",
+            output,
+            views: { row: View.from(Input, "row") },
+          }).singleton;
+
+          const fault = yield* Projection.run(binding).pipe(Effect.flip);
+          expect(fault).toMatchObject({
+            _tag: "ProjectionFault",
+            reason: { _tag: "StorageFault", operation: "views.circuit" },
+            isRetryable: false,
+            message: expect.stringContaining("View.migrate"),
+          });
+        }).pipe(Effect.provide(hostFor(fixture, Streamsy.group(Input, Output)))),
+      );
+    },
+  );
+}
