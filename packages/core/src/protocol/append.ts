@@ -11,7 +11,7 @@ import {
   validateProducer,
 } from "../policy/producer-idempotency-service.ts";
 import { expireIfNeeded } from "./expiry.ts";
-import { StreamIdAttribute } from "../internal/span-attributes.ts";
+import { streamSpan } from "./stream-span.ts";
 import type { AppendOptions } from "./options.ts";
 import {
   StreamNotFound,
@@ -32,13 +32,11 @@ import { Operations } from "../storage/mutation.ts";
  */
 export const APPEND_REPLAN_LIMIT = 64;
 
-export const append = Effect.fn("Protocol.append")(function* (
+export const append = Effect.fnUntraced(function* (
   storage: StorageShape,
   id: StreamId,
   options: AppendOptions,
 ): Effect.fn.Return<AppendResult, AppendError | import("../fault.ts").StorageFault> {
-  yield* Effect.annotateCurrentSpan(StreamIdAttribute, id);
-
   // These are semantic replans, not retries of an opaque write or its fault.
   for (let attempt = 0; attempt < APPEND_REPLAN_LIMIT; attempt++) {
     const found = yield* expireIfNeeded(storage, id);
@@ -165,4 +163,4 @@ export const append = Effect.fn("Protocol.append")(function* (
   }
 
   return yield* new StreamBusy({ id });
-});
+}, streamSpan("Protocol.append"));

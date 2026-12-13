@@ -482,19 +482,28 @@ export const triggersOf = <B>(
               liveCursor = page.cursor;
               step = yield* Schedule.toStep(policy);
 
+              // Take `state.changed` after the page arrives, under the permit that
+              // `readRemote` holds. A pass that ran while readNext was in flight has
+              // already completed the snapshot's deferred, and awaiting it would read
+              // again from the old offset.
               if (page.messages.length > 0 || page.nextOffset > from) {
-                yield* permit.withPermit(
+                const wait = yield* permit.withPermit(
                   Effect.gen(function* () {
-                    // A pass can ingest the hinted page while readNext is in flight.
-                    if (!stopped.has(id) && (yield* cursor(key)) === from) {
-                      state.ahead = true;
-                      yield* signal;
-                    }
+                    if (stopped.has(id)) return Option.some(state.changed);
+
+                    // A pass ingested the page while readNext was in flight: read from the new cursor.
+                    if ((yield* cursor(key)) !== from) return Option.none();
+
+                    state.ahead = true;
+                    yield* signal;
+
+                    return Option.some(state.changed);
                   }),
                 );
-                yield* Deferred.await(committed);
+
+                if (Option.isSome(wait)) yield* Deferred.await(wait.value);
               } else if (page.closed) {
-                yield* Deferred.await(committed);
+                yield* Deferred.await(yield* permit.withPermit(Effect.sync(() => state.changed)));
               }
               // timedOut answers loop directly; the server supplies the long-poll wait.
             }
