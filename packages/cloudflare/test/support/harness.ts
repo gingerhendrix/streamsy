@@ -15,8 +15,10 @@ import { Miniflare } from "miniflare";
 
 /**
  * The Miniflare harness the Cloudflare host and lifecycle suites share. Each
- * harness builds one fixture worker from this folder, runs it in a local
- * workerd with persisted Durable Object state under an owned temporary root,
+ * harness builds one fixture worker from this folder into a bundle folder under
+ * the OS temporary folder, so an interrupted run leaves nothing in the package.
+ * It runs the bundle in a local workerd with persisted Durable Object state
+ * under an owned temporary root,
  * and is disposed by `cleanupHarnesses` after each test. Set
  * `STREAMSY_STORAGE_SCRATCH` to an absolute path to keep a copy of each root.
  */
@@ -181,13 +183,16 @@ export const makeHarness = async (entry = "worker.ts", root?: string): Promise<H
   let ownership: OwnedHarness | undefined;
 
   try {
-    bundleRoot = mkdtempSync(".streamsy-cloudflare-workerd-bundle-");
+    bundleRoot = mkdtempSync(join(tmpdir(), ".streamsy-cloudflare-workerd-bundle-"));
     ownedBundles.add(bundleRoot);
     const scriptPath = await buildWorker(entry, join(bundleRoot, `bundle-${crypto.randomUUID()}`));
 
     const miniflare = new Miniflare({
       scriptPath,
       modules: true,
+      // Module names are relative to this root. The default, the working folder, would
+      // give the bundle a name with "..", which workerd refuses.
+      modulesRoot: bundleRoot,
       compatibilityDate: "2026-08-06",
       host: "127.0.0.1",
       port: 0,

@@ -71,7 +71,7 @@ Delivery is at least once. If a pass stops after `run` commits changes but befor
 
 The earliest `next` deadline across all wakeups owns the object's alarm. Reconciling reads every `next`, arms the alarm at the earliest timestamp (clamping due work to `now + 1` so it runs in a pass rather than inside the request), and clears the alarm when no wakeup has work.
 
-The host reconciles automatically at acquisition, after every `PUT`, `POST`, or `DELETE` request (even on failure), at the end of a pass, and whenever a request calls `Wakeups.touch`:
+The host reconciles automatically at acquisition, after every `PUT`, `POST`, `PATCH`, or `DELETE` request (even on failure), at the end of a pass, and whenever a request calls `Wakeups.touch`:
 
 ```ts
 import { Effect } from "effect";
@@ -111,7 +111,7 @@ A failure in one wakeup stays isolated from every other wakeup on the object:
 | Returns `{ more: true }` after hitting its work bound    | Re-arm immediately without counting a failure     |
 | Succeeds and next deadline is in the future or absent    | Reset the failure counter                         |
 
-A retryable `next` failure also backs off, while a `StorageFault` with `isRetryable: false` stops that wakeup without stepping the schedule. The default retry schedule starts at 1 second, doubles on each failed pass, and caps at 1 hour. Override `retry` with any Effect `Schedule` (finite schedules stop automatic retries on exhaustion, and `WakeupHost.retry` grants one manual attempt without resetting the schedule).
+A retryable `next` failure also backs off, while a `StorageFault` with `isRetryable: false` stops that wakeup without stepping the schedule. The default retry schedule starts at 1 second, doubles on each failed pass, and caps at 1 hour. It jitters each delay by up to 20% either way, so objects that fail together do not all retry at once. Override `retry` with any Effect `Schedule` (finite schedules stop automatic retries on exhaustion, and `WakeupHost.retry` grants one manual attempt without resetting the schedule).
 
 Call `Wakeups.status` to inspect each wakeup's `next`, `failures`, `retryAt`, and `deferred` count. Wakeup-level backoff lives in memory and resets on eviction, while durable projection marks persist their own backoff and failure state in SQLite.
 
