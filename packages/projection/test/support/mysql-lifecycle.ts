@@ -22,8 +22,11 @@ import {
   type ClientOptions,
   forkWaiting,
   freshDatabase,
+  holdStatements,
   sqlDialects,
+  withRepeatableRead,
 } from "../../../storage/test/dialects/support.ts";
+import { forgetStaleRoutes } from "../../src/routed-outputs.ts";
 import { partsOf } from "./owner-parts.ts";
 
 class Source extends Streamsy.json<Source>()("VB3/Source", "vb3/source", {
@@ -103,6 +106,16 @@ const projectionHost = (database: string) => projectionLayers(database, { maxCon
 
 const readOwnerKeys = (client: SqlClient.SqlClient) =>
   client<{ readonly owner_key: string }>`SELECT owner_key FROM streamsy_owner_records`;
+
+const ROUTED_PREFIX = '["streamsy.projection.routed.v1",';
+
+const orderedOwnerKeys = (client: SqlClient.SqlClient) =>
+  Effect.map(
+    client<{
+      readonly owner_key: string;
+    }>`SELECT owner_key FROM streamsy_owner_records ORDER BY owner_key`,
+    (rows) => Array.map(rows, ({ owner_key }) => owner_key),
+  );
 
 export const registerMysqlLifecycle = () => {
   describe.skipIf(url === undefined)("mysql projection lifecycle", () => {
@@ -190,6 +203,118 @@ export const registerMysqlLifecycle = () => {
               expect(yield* list).toEqual(expect.arrayContaining([first, second]));
             }),
           );
+        }).pipe(Effect.scoped),
+      );
+    }, 15_000);
+
+    test("forgets stale routes without waiting on the row past the key's range", async () => {
+      if (url === undefined) return;
+
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const fresh = yield* freshDatabase(dialect, url);
+          const writer = yield* Layer.build(projectionHost(fresh));
+          const holder = yield* Layer.build(projectionHost(fresh));
+          const holderSql = Context.get(holder, SqlClient.SqlClient);
+          const holderBoundary = Context.get(holder, StorageOwner);
+          const writerBoundary = Context.get(writer, StorageOwner);
+          const store = Context.get(writer, CheckpointStore);
+          const source = Context.get(writer, Source).singleton;
+          const first = routed(1).at({ tenant: "one" });
+          const neighbour = routed(1).at({ tenant: "two" });
+
+          yield* source.create();
+          yield* source.append([1]);
+
+          for (const binding of [first, neighbour])
+            yield* Projection.run(binding).pipe(Effect.provideContext(writer));
+
+          // The neighbour's route record is the first row past the key's route-record range,
+          // so a MySQL range lock on the key's records would also lock it.
+          const keys = yield* orderedOwnerKeys(holderSql);
+          const routeKeys = Array.filter(keys, (key) => key.startsWith(ROUTED_PREFIX));
+          expect(routeKeys).toHaveLength(2);
+          const [own, next] = routeKeys;
+          expect(own).toContain("one");
+          expect(next).toContain("two");
+          expect(keys[keys.indexOf(own!) + 1]).toBe(next);
+
+          const streamId = Output.address({ route: "one", generation: 1 }).id;
+          expect(yield* store.routes!.state(first, "out", streamId)).toBe("live");
+
+          const forget = yield* forkWaiting(
+            writerBoundary
+              .withTransaction(forgetStaleRoutes(store, first))
+              .pipe(Effect.timeout("5 seconds"), Effect.provideContext(writer)),
+          );
+
+          yield* holderBoundary.withTransaction(
+            Effect.gen(function* () {
+              yield* holderSql`SELECT owner_value FROM streamsy_owner_records WHERE owner_key = ${next!} FOR UPDATE`;
+              yield* forget;
+            }),
+          );
+
+          expect(yield* store.routes!.state(first, "out", streamId)).toBe("forgotten");
+          const neighbourId = Output.address({ route: "two", generation: 1 }).id;
+          expect(yield* store.routes!.state(neighbour, "out", neighbourId)).toBe("live");
+        }).pipe(Effect.scoped),
+      );
+    }, 15_000);
+
+    test("a stale-route forget skips a record deleted after its REPEATABLE READ listing", async () => {
+      if (url === undefined) return;
+
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const fresh = yield* freshDatabase(dialect, url);
+          const writer = yield* Layer.build(projectionHost(fresh));
+          const other = yield* Layer.build(projectionHost(fresh));
+          const writerSql = Context.get(writer, SqlClient.SqlClient);
+          const otherSql = Context.get(other, SqlClient.SqlClient);
+          const boundary = Context.get(writer, StorageOwner);
+          const store = Context.get(writer, CheckpointStore);
+          const routes = store.routes!;
+          const source = Context.get(writer, Source).singleton;
+          const binding = routed(1).at({ tenant: "one" });
+          const streamId = Output.address({ route: "one", generation: 1 }).id;
+          const deletedId = "vb3/output/deleted";
+
+          yield* source.create();
+          yield* source.append([1]);
+          yield* Projection.run(binding).pipe(Effect.provideContext(writer));
+          yield* routes.add(binding, "out", deletedId);
+
+          const deletedKey = Option.getOrThrow(
+            Array.findFirst(
+              yield* orderedOwnerKeys(otherSql),
+              (key) => key.startsWith(ROUTED_PREFIX) && key.includes(deletedId),
+            ),
+          );
+
+          const gate = yield* holdStatements(
+            (query, params) =>
+              query.startsWith("SELECT owner_value FROM streamsy_owner_records") &&
+              params[0] === deletedKey,
+          );
+
+          const forget = yield* forkWaiting(
+            withRepeatableRead(
+              writerSql,
+              gate.hold(boundary.withTransaction(forgetStaleRoutes(store, binding))),
+            ).pipe(Effect.provideContext(writer)),
+          );
+
+          // Start the forget, delete the record after its listing, then let it read the record.
+          const running = yield* Effect.forkScoped(forget);
+          yield* gate.reached();
+          yield* otherSql`DELETE FROM streamsy_owner_records WHERE owner_key = ${deletedKey}`;
+          yield* gate.release();
+          yield* Fiber.join(running);
+
+          expect(yield* routes.state(binding, "out", streamId)).toBe("forgotten");
+          expect(yield* routes.state(binding, "out", deletedId)).toBe("absent");
+          expect(yield* routes.list(binding)).toEqual([{ output: "out", streamId }]);
         }).pipe(Effect.scoped),
       );
     }, 15_000);

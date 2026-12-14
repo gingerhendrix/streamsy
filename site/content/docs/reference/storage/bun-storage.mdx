@@ -124,6 +124,7 @@ interface OwnerRecordsApi {
   readonly read: (key: string) => Effect.Effect<Option.Option<string>, StorageFault>;
   readonly list: (
     prefix: string,
+    options?: { readonly lock?: boolean },
   ) => Effect.Effect<ReadonlyArray<readonly [key: string, encoded: string]>, StorageFault>;
   readonly write: (key: string, encoded: string) => Effect.Effect<void, StorageFault>;
   readonly remove: (key: string) => Effect.Effect<void, StorageFault>;
