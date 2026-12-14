@@ -49,10 +49,7 @@ const STORAGE_TABLES = [
   "streamsy_streams",
 ] as const;
 
-const died = <A, E>(exit: Exit.Exit<A, E>): boolean =>
-  Exit.isFailure(exit) && Cause.hasDies(exit.cause);
-
-/** A corrupt message row is stored data: a typed StorageFault that a retry cannot fix. */
+/** A corrupt row is stored data: a typed StorageFault that a retry cannot fix. */
 const corruptRow = <A, E>(exit: Exit.Exit<A, E>): boolean =>
   Exit.isFailure(exit) &&
   Option.exists(
@@ -164,7 +161,7 @@ export const storageDialectSuite = (dialect: SqlDialect): void => {
     );
 
   describe(`${dialect.name} SQL edges`, () => {
-    test("corrupt record and message rows defect at decoded edges", async () => {
+    test("corrupt record and message rows fail with a typed StorageFault", async () => {
       const result = await Effect.runPromise(
         withStore((storage, sql) =>
           Effect.gen(function* () {
@@ -182,7 +179,7 @@ export const storageDialectSuite = (dialect: SqlDialect): void => {
             })}`;
             const badMessage = yield* storage.messages(StreamId.make("bad"), {}).pipe(Effect.exit);
 
-            return [died(badRecord), corruptRow(badMessage)];
+            return [corruptRow(badRecord), corruptRow(badMessage)];
           }),
         ),
       );
