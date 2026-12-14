@@ -22,6 +22,7 @@ import {
 } from "./support/first-unit-races.ts";
 import { registerMysqlLifecycle } from "./support/mysql-lifecycle.ts";
 import { registerStateTableDialects } from "./support/state-table-dialects.ts";
+import { noJitter } from "./support/no-jitter.ts";
 import { initialize, input, output, readAll } from "./support/scenarios.ts";
 import {
   forkWaiting,
@@ -600,12 +601,18 @@ class ConcurrentSource extends Streamsy.json<ConcurrentSource>()(
   },
 ) {}
 
-/** One runner over the same client and transaction owner as its input and outputs. */
+/**
+ * One runner over the same client and transaction owner as its input and outputs. Retry jitter
+ * is fixed at 1, as in `memoryHost`, so a test can wait out the 1 s default binding backoff.
+ */
 const concurrentHost = <A, E, R>(
   base: Layer.Layer<A | StreamsWriter | import("@streamsy/core/protocol").StreamsReader, E, R>,
 ) =>
   FamilyFixture.withFamilies(
-    Layer.mergeAll(CheckpointStore.layer, Projection.Registry.layer).pipe(Layer.provideMerge(base)),
+    Layer.mergeAll(CheckpointStore.layer, Projection.Registry.layer).pipe(
+      Layer.provideMerge(base),
+      Layer.provideMerge(noJitter),
+    ),
     ConcurrentSource,
   );
 
