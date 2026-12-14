@@ -75,11 +75,17 @@ export const routeRecordsFor = (required: boolean) =>
  * run, after a bare-key `forget` or `CheckpointStore.remove`, no longer proves ownership, so mark
  * every route record of the key forgotten before the handler runs. `open` then reclaims a stream
  * only when it is empty and open. A store that cannot list route records has none to forget.
+ *
+ * The listing takes no lock, so on MySQL it does not wait on the row just past the key's range,
+ * such as another binding's checkpoint. Each listed record is locked by its key instead. At
+ * REPEATABLE READ the listing can miss a record committed after the snapshot, but only a unit of
+ * the same key writes one. That unit also commits the key's checkpoint, so this unit's first
+ * checkpoint insert fails with a retryable `TokenConflict` and the forget rolls back with it.
  */
 export const forgetStaleRoutes = (store: CheckpointStoreApi, key: ProjectionKey) =>
   store.routes === undefined
     ? Effect.void
-    : store.routes.forget(key, { ignoreUnsupportedList: true });
+    : store.routes.forget(key, { ignoreUnsupportedList: true, pointLocks: true });
 
 /**
  * Record each exclusively owned generation output of the key under its output name, in the

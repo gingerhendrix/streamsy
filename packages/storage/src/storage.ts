@@ -995,7 +995,10 @@ const makeOwnerRecords = (sql: SqlClient.SqlClient) => {
 
       return found;
     }),
-    list: Effect.fn("SqlStorage.records.list")(function* (prefix: string) {
+    list: Effect.fn("SqlStorage.records.list")(function* (
+      prefix: string,
+      options?: { readonly lock?: boolean },
+    ) {
       if (!prefix.isWellFormed())
         return yield* new StorageFault({
           operation: "records.list",
@@ -1018,8 +1021,14 @@ const makeOwnerRecords = (sql: SqlClient.SqlClient) => {
             );
 
             const transaction = yield* Effect.serviceOption(sql.transactionService);
+
             // Forget and retire rewrite the rows they list, and shared locks would deadlock them.
-            const lock = lockingRead(sql, Option.isSome(transaction) ? "update" : undefined);
+            // `lock: false` reads the range without locks. InnoDB would also lock the row just
+            // past it, so a caller that locks only the rows it rewrites opts out.
+            const lock = lockingRead(
+              sql,
+              Option.isSome(transaction) && options?.lock !== false ? "update" : undefined,
+            );
 
             const rows = yield* attempt(
               "records.list",

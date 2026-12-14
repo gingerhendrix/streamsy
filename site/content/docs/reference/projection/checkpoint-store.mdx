@@ -140,14 +140,14 @@ A storage failure fails each call with the `StorageFault` as the reason. A SQL f
 
 `RouteRecords` tracks the streams that a binding owns: those its routed outputs open, and its exclusively owned generation outputs, which a unit records when it creates or claims them. All six methods are required when a store provides `routes`.
 
-| Method                         | Behavior                                                                                                                                                     |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `has(key, output, streamId)`   | Checks whether the output has a live or forgotten record for the stream.                                                                                     |
-| `state(key, output, streamId)` | Returns `"absent"`, `"live"`, or `"forgotten"`. An undecodable value fails with `InvalidRecord`.                                                             |
-| `add(key, output, streamId)`   | Writes a live record for the stream.                                                                                                                         |
-| `list(key)`                    | Returns live and forgotten records for the binding in unspecified order.                                                                                     |
-| `forget(key, options?)`        | Marks every route record for the binding as forgotten. With `ignoreUnsupportedList: true`, it treats `UnsupportedComposition` from listing as an empty list. |
-| `clear(key)`                   | Deletes every route record for the binding.                                                                                                                  |
+| Method                         | Behavior                                                                                                                                                                                                                                                                                              |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `has(key, output, streamId)`   | Checks whether the output has a live or forgotten record for the stream.                                                                                                                                                                                                                              |
+| `state(key, output, streamId)` | Returns `"absent"`, `"live"`, or `"forgotten"`. An undecodable value fails with `InvalidRecord`.                                                                                                                                                                                                      |
+| `add(key, output, streamId)`   | Writes a live record for the stream.                                                                                                                                                                                                                                                                  |
+| `list(key)`                    | Returns live and forgotten records for the binding in unspecified order.                                                                                                                                                                                                                              |
+| `forget(key, options?)`        | Marks every route record for the binding as forgotten. With `ignoreUnsupportedList: true`, it treats `UnsupportedComposition` from listing as an empty list. With `pointLocks: true`, it lists with `lock: false`, reads each listed record again by its key, and marks it only when it still exists. |
+| `clear(key)`                   | Deletes every route record for the binding.                                                                                                                                                                                                                                                           |
 
 Routed lifecycle operations use these methods in the checkpoint owner's transaction. `fromStore` uses a separate key prefix for route records. Its route keys keep the constant `"1"` in the former version slot. It requires `EncodedStore.list` for `list`, `forget`, and `clear`.
 
@@ -206,6 +206,7 @@ import { same } from "./reference-check.ts";
 interface EncodedStore {
   readonly list?: (
     prefix: string,
+    options?: { readonly lock?: boolean },
   ) => Effect.Effect<ReadonlyArray<readonly [key: string, encoded: string]>, ProjectionFault>;
   readonly read: (key: string) => Effect.Effect<Option.Option<string>, ProjectionFault>;
   readonly write: (key: string, value: string) => Effect.Effect<void, ProjectionFault>;
@@ -220,7 +221,7 @@ same<EncodedStore, Checkpoint.EncodedStore>(true);
 
 `EncodedStore` is a store of encoded strings by key, which [`fromStore`](#fromstore) turns into a checkpoint store. Only `@streamsy/projection/checkpoint` exports it.
 
-`read` returns `None` for a key with no value. If provided, `list` returns a snapshot of the entries with keys that begin with the exact prefix. `withTransaction` must run `body` so that no other write to the same key happens between its read and its write. `remove` ignores a key with no value.
+`read` returns `None` for a key with no value. If provided, `list` returns a snapshot of the entries with keys that begin with the exact prefix. With `lock: false`, a store whose listing locks rows inside a transaction lists without locks. A store that never locks can ignore the option. `withTransaction` must run `body` so that no other write to the same key happens between its read and its write. `remove` ignores a key with no value.
 
 ## Keys and records
 

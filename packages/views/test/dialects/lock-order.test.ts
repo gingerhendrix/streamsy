@@ -27,11 +27,14 @@ const append = (orderId: string, total: number) =>
       ),
   );
 
-const isCheckpointLock = (query: string) =>
+// A later unit also locks its owned-output route record, after the checkpoint, so match the key.
+const isCheckpointLock = ([query, bound]: readonly [string, ReadonlyArray<unknown>]) =>
   query.startsWith("SELECT owner_value FROM streamsy_owner_records") &&
-  query.endsWith(" FOR UPDATE");
+  query.endsWith(" FOR UPDATE") &&
+  String(bound[0]).startsWith('["streamsy.projection.v1",');
 
-const isOperatorStatement = (query: string) => query.includes("streamsy_view_");
+const isOperatorStatement = ([query]: readonly [string, ReadonlyArray<unknown>]) =>
+  query.includes("streamsy_view_");
 
 for (const { name, dialect, repeatableRead } of levels)
   describe.skipIf(dialect.url === undefined)(`${name} Views lock order`, () => {
@@ -57,17 +60,17 @@ for (const { name, dialect, repeatableRead } of levels)
           yield* append("second", 2).pipe(Effect.provide(writer));
           yield* append("third", 3).pipe(Effect.provide(writer));
 
-          const statements: string[] = [];
+          const statements: Array<readonly [string, ReadonlyArray<unknown>]> = [];
           const beforeLock = yield* Deferred.make<void>();
           const proceed = yield* Deferred.make<void>();
 
           const onReader = (repeatableRead ? withRepeatableRead(sql, run) : run).pipe(
             Effect.provide(reader),
             Effect.provideService(Statement.CurrentTransformer, (statement) => {
-              const [query] = statement.compile();
-              statements.push(query);
+              const compiled = statement.compile();
+              statements.push(compiled);
 
-              return isCheckpointLock(query)
+              return isCheckpointLock(compiled)
                 ? Deferred.succeed(beforeLock, undefined).pipe(
                     Effect.andThen(Deferred.await(proceed)),
                     Effect.as(statement),

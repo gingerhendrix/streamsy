@@ -9,6 +9,8 @@ import { RemoteStreams } from "../../src/index.ts";
 
 const id = StreamId.make("inputs/a");
 
+const touched = StreamId.make("inputs/b");
+
 const data = new TextEncoder().encode("a");
 
 /** A server clock the test moves by hand, so a TTL renewal is visible as a later expiry. */
@@ -31,28 +33,45 @@ const serverClock = () => {
   return { state, layer };
 };
 
+interface SeenRead {
+  readonly op: string;
+  readonly id: StreamId;
+  readonly touch: boolean | undefined;
+}
+
 /** The `touch` option each server read received, behind the HTTP routes. */
-const recordingReader = (seen: Array<{ op: string; touch: boolean | undefined }>) =>
+const recordingReader = (seen: Array<SeenRead>) =>
   Layer.effect(
     StreamsReader,
     Effect.map(StreamsReader, (reader) => ({
       head: reader.head,
       read: (streamId: StreamId, options?: Parameters<typeof reader.read>[1]) => {
-        seen.push({ op: "read", touch: options?.touch });
+        seen.push({ op: "read", id: streamId, touch: options?.touch });
 
         return reader.read(streamId, options);
       },
       readNext: (streamId: StreamId, options: Parameters<typeof reader.readNext>[1]) => {
-        seen.push({ op: "readNext", touch: options.touch });
+        seen.push({ op: "readNext", id: streamId, touch: options.touch });
 
         return reader.readNext(streamId, options);
       },
     })),
   );
 
+/**
+ * An SSE body sends its first batch from `read` and calls `readNext` only when it pulls the
+ * next batch, after the client already has the first. Wait for that call, which then repeats
+ * at each long-poll timeout until the client drops the connection.
+ */
+const readNextSeen = (seen: ReadonlyArray<SeenRead>, streamId: StreamId) =>
+  Effect.gen(function* () {
+    while (!Array.some(seen, (read) => read.op === "readNext" && read.id === streamId))
+      yield* Effect.sleep("5 millis");
+  }).pipe(Effect.timeout("5 seconds"));
+
 const testHost = Effect.fn("RemoteTouch.testHost")(function* () {
   const clock = serverClock();
-  const seen: Array<{ op: string; touch: boolean | undefined }> = [];
+  const seen: Array<SeenRead> = [];
   const headers: Array<string | null> = [];
 
   const storage = MemoryStorage.layerProtocol({ longPollTimeoutMs: 20 }).pipe(
@@ -103,21 +122,27 @@ for (const live of ["long-poll", "sse"] as const) {
       yield* Effect.gen(function* () {
         const writer = yield* StreamsWriter;
         const reader = yield* StreamsReader;
-        yield* writer.create(id, { contentType: "text/plain" });
-        yield* writer.append(id, { data, contentType: "text/plain" });
+
+        for (const stream of [id, touched]) {
+          yield* writer.create(stream, { contentType: "text/plain" });
+          yield* writer.append(stream, { data, contentType: "text/plain" });
+        }
 
         yield* reader.read(id, { touch: false });
         yield* reader.readNext(id, { offset: "-1", touch: false });
+        yield* readNextSeen(host.seen, id);
         expect(host.headers).toEqual(["false", "false"]);
         expect(Array.every(host.seen, (read) => read.touch === false)).toBe(true);
-        expect(Array.map(host.seen, (read) => read.op)).toContain("readNext");
 
+        // A second stream, as the first one's SSE body can still call readNext.
         host.seen.length = 0;
         host.headers.length = 0;
-        yield* reader.read(id);
-        yield* reader.readNext(id, { offset: "-1" });
+        yield* reader.read(touched);
+        yield* reader.readNext(touched, { offset: "-1" });
+        yield* readNextSeen(host.seen, touched);
         expect(host.headers).toEqual([null, null]);
-        expect(Array.every(host.seen, (read) => read.touch === undefined)).toBe(true);
+        const reads = Array.filter(host.seen, (read) => read.id === touched);
+        expect(Array.every(reads, (read) => read.touch === undefined)).toBe(true);
       }).pipe(Effect.provideContext(yield* Layer.build(remote)));
     }),
   );

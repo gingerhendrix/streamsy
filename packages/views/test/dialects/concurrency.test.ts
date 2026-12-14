@@ -55,11 +55,16 @@ const holdGate = Effect.fnUntraced(function* (sql: SqlClient.SqlClient) {
   };
 });
 
-const installGate = Effect.fnUntraced(function* (sql: SqlClient.SqlClient, table: string) {
+// `when` limits the gate to the rows that match a trigger condition on NEW.
+const installGate = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient,
+  table: string,
+  when?: string,
+) {
   yield* sql`CREATE FUNCTION views_test_gate() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN PERFORM pg_advisory_xact_lock(${sql.literal(String(testLock))}); RETURN NEW; END; $$`;
   yield* sql`CREATE TRIGGER gate BEFORE INSERT ON ${sql(table)}
-    FOR EACH ROW EXECUTE FUNCTION views_test_gate()`;
+    FOR EACH ROW${sql.literal(when === undefined ? "" : ` WHEN (${when})`)} EXECUTE FUNCTION views_test_gate()`;
 });
 
 const seed = (shop: string) =>
@@ -199,7 +204,14 @@ describe.skipIf(pg.url === undefined)("Postgres Views concurrency", () => {
         yield* Results.use((output) => output.at({ shop: "a", generation: 1 }).create()).pipe(
           Effect.provide(left),
         );
-        yield* installGate(sql, "streamsy_view_circuits");
+        // A first unit records its owned output before its handler, and a second first unit's
+        // insert of the same record waits for the first to commit. Gate that insert, so both
+        // units have read the absent checkpoint before either commits.
+        yield* installGate(
+          sql,
+          "streamsy_owner_records",
+          `NEW.owner_key LIKE '["streamsy.projection.routed.v1",%'`,
+        );
         const gate = yield* holdGate(sql);
         const binding = circuit().at({ shop: "a" });
         const run = Projection.run(binding, { limit: 1 });
@@ -220,10 +232,12 @@ describe.skipIf(pg.url === undefined)("Postgres Views concurrency", () => {
           _tag: "Failure",
           failure: {
             phase: "checkpoint",
-            // The loser's plan hash insert hits the winner's row, which is a second writer.
+            // The loser waited for the winner's commit, so it loads the winner's plan hash and
+            // its checkpoint compare-and-set finds the winner's token. The MySQL suite races a
+            // routed view, which records no owned output first, into the plan hash insert.
             reason: {
               _tag: "TokenConflict",
-              cause: { reason: { _tag: "UniqueViolation" } },
+              message: expect.stringContaining("expected token 0, found 1"),
             },
             isRetryable: true,
           },

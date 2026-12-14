@@ -109,6 +109,42 @@ describe.skipIf(url === undefined)("mysql owner record transactions", () => {
       }).pipe(Effect.scoped),
     );
   });
+
+  test("lists without locks when lock is false", async () => {
+    if (url === undefined) return;
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const fresh = yield* freshDatabase(dialect, url);
+
+        const host = () =>
+          Layer.build(storageLayer().pipe(Layer.provideMerge(dialectClient(dialect, fresh))));
+
+        const left = yield* host();
+        const right = yield* host();
+        const lister = partsOf(left).records;
+        const holder = partsOf(right).records;
+        // `route;` is the upper bound of the `route:` range, so InnoDB reads this row too.
+        const past = "route;next";
+
+        yield* holder.write("route:a", "live");
+        yield* holder.write(past, "neighbour");
+
+        yield* Context.get(right, StorageOwner).withTransaction(
+          Effect.gen(function* () {
+            // A found record is read again with FOR UPDATE.
+            expect(yield* holder.read(past)).toEqual(Option.some("neighbour"));
+
+            const listed = yield* Context.get(left, StorageOwner).withTransaction(
+              lister.list("route:", { lock: false }),
+            );
+
+            expect(listed).toEqual([["route:a", "live"]]);
+          }).pipe(Effect.timeout("5 seconds")),
+        );
+      }).pipe(Effect.scoped),
+    );
+  }, 15_000);
 });
 
 for (const server of [sqlDialects.pg, sqlDialects.mysql]) {
