@@ -330,9 +330,9 @@ const bench = (server: Effect.Success<ReturnType<typeof startReadModelServer>>) 
       confirmedRows: inspected.confirmed.size,
       expectedRows: n + 3 + 2 * samples,
       visibleEqualsConfirmed:
-        // oxlint-disable-next-line effecttsgo/prefer-schema-over-json -- A structural comparison of plain rows.
+        // oxlint-disable-next-line effecttsgo/global-json-in-effect -- A structural comparison of plain rows.
         JSON.stringify(Array.sort([...inspected.visible], byKey)) ===
-        // oxlint-disable-next-line effecttsgo/prefer-schema-over-json -- A structural comparison of plain rows.
+        // oxlint-disable-next-line effecttsgo/global-json-in-effect -- A structural comparison of plain rows.
         JSON.stringify(Array.sort([...inspected.confirmed], byKey)),
     };
   });

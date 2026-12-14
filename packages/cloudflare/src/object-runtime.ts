@@ -1,4 +1,16 @@
-import { Cause, Context, Effect, Exit, Layer, Option, Scope } from "effect";
+import {
+  Array,
+  Cause,
+  Clock,
+  Context,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Predicate,
+  Result,
+  Scope,
+} from "effect";
 import {
   HttpRouter,
   HttpServerRequest,
@@ -85,7 +97,43 @@ export const unavailable = () =>
     headers: { ...Http.securityHeaders, "retry-after": "1" },
   });
 
-/** One lazy successful acquisition per object owner. Failed attempts close before retry. */
+/** A repeated startup failure with the same cause logs at most once in this window. */
+const startupLogWindow = 60_000;
+
+/** The last startup failure that was logged, and the attempts skipped since. */
+interface StartupLog {
+  readonly signature: string;
+  readonly at: number;
+  readonly repeats: number;
+}
+
+/** The same fault with the same message gives the same string. No stack trace is included. */
+const startupSignature = (cause: Cause.Cause<StorageFault>) =>
+  Array.join(
+    Array.filterMap(cause.reasons, (reason) => {
+      if (Cause.isFailReason(reason)) {
+        return Result.succeed(`fail ${reason.error.operation} ${reason.error.message}`);
+      }
+
+      if (Cause.isDieReason(reason)) {
+        const defect: unknown = reason.defect;
+
+        return Result.succeed(
+          Predicate.isError(defect)
+            ? `die ${defect.name} ${defect.message}`
+            : `die ${String(defect)}`,
+        );
+      }
+
+      return Result.failVoid;
+    }),
+    "\n",
+  );
+
+/**
+ * One lazy successful acquisition per object owner. Failed attempts close before retry.
+ * A failure is logged once for each cause in a window, because every request retries it.
+ */
 export function acquireObject<A, R>(
   layer: Layer.Layer<StorageOwner | AlarmSlot | R, StorageFault>,
   compile: (
@@ -96,6 +144,31 @@ export function acquireObject<A, R>(
 ): Effect.Effect<Effect.Effect<A, StorageFault>, never, Scope.Scope> {
   return Effect.gen(function* () {
     const owner = yield* Scope.Scope;
+
+    // Lives as long as the object instance, like the cached acquisition.
+    let logged: StartupLog | undefined;
+
+    const logStartupFailure = (cause: Cause.Cause<StorageFault>) =>
+      Effect.gen(function* () {
+        const signature = startupSignature(cause);
+        const now = yield* Clock.currentTimeMillis;
+
+        if (
+          logged !== undefined &&
+          logged.signature === signature &&
+          now - logged.at < startupLogWindow
+        ) {
+          logged = { ...logged, repeats: logged.repeats + 1 };
+
+          return;
+        }
+
+        const repeats = logged?.signature === signature ? logged.repeats : 0;
+        logged = { signature, at: now, repeats: 0 };
+
+        const log = Effect.logError("Durable Object startup failed", cause);
+        yield* repeats > 0 ? log.pipe(Effect.annotateLogs("repeats", repeats)) : log;
+      });
 
     return yield* Effect.gen(function* () {
       const attempt = yield* Scope.fork(owner);
@@ -113,9 +186,7 @@ export function acquireObject<A, R>(
       }).pipe(
         // Callers answer a failed attempt with a 503 or a rejected alarm, so log the cause here.
         Effect.tapCause((cause) =>
-          Cause.hasInterruptsOnly(cause)
-            ? Effect.void
-            : Effect.logError("Durable Object startup failed", cause),
+          Cause.hasInterruptsOnly(cause) ? Effect.void : logStartupFailure(cause),
         ),
         Effect.onExit((exit) => (Exit.isFailure(exit) ? Scope.close(attempt, exit) : Effect.void)),
       );

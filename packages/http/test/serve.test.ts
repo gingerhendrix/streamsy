@@ -401,6 +401,8 @@ test("value handlers retain compute errors and answer an encode failure with 500
         ),
       ),
       Http.get("/invalid", Http.value(Schema.Finite, Effect.succeed(NaN))),
+      // oxlint-disable-next-line effecttsgo/schema-number -- The schema must encode Infinity to reach the canonical JSON check.
+      Http.get("/infinite", Http.value(Schema.Number, Effect.succeed(Infinity))),
       Http.get("/value", Http.value(Schema.String, Effect.succeed("ok"))),
     ),
     { disableLogger: true },
@@ -411,6 +413,12 @@ test("value handlers retain compute errors and answer an encode failure with 500
     const invalid = await web.handler(new Request("http://host/invalid"));
     expect(invalid.status).toBe(500);
     expect(invalid.headers.get("cache-control")).toBe("no-store");
+
+    // The schema encodes Infinity, so the canonical JSON step rejects it.
+    const infinite = await web.handler(new Request("http://host/infinite"));
+    expect(infinite.status).toBe(500);
+    expect(infinite.headers.get("cache-control")).toBe("no-store");
+    expect(await infinite.text()).toBe("Value cannot be encoded as finite JSON");
 
     const ignored = await web.handler(
       new Request("http://host/value", { headers: { "x-streamsy-value-contract": "old" } }),

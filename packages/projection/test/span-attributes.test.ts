@@ -1,6 +1,6 @@
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
-import { Array, Effect, Record, Schema, Tracer } from "effect";
+import { Array, Effect, Fiber, Record, Schema, Scheduler, Tracer } from "effect";
 import { Streamsy } from "@streamsy/core";
 import { Streams } from "@streamsy/core/protocol";
 import { Projection } from "@streamsy/projection";
@@ -163,6 +163,60 @@ layer(FamilyFixture.withFamilies(memoryHost({ readLimit: 1000 }), Events))((it) 
         "streamsy.projection.inputs": [a.id],
         "streamsy.projection.generation": 1,
       });
+    }),
+  );
+
+  it.effect("a pass interrupted at its first yield still carries its attributes", () =>
+    Effect.gen(function* () {
+      yield* Streams.create(a);
+      yield* Streams.append(a, [PAYLOAD]);
+
+      const projection = Projection.process({
+        id: "spans-interrupted",
+        inputs: { a },
+        process: () => Effect.void,
+      }).singleton;
+
+      const passes: globalThis.Array<string> = [];
+      const missing: globalThis.Array<string> = [];
+
+      // The review measured the loss at budgets 6 to 8: the interrupt lands before the
+      // annotation step of the pass body.
+      for (let budget = 4; budget <= 9; budget++) {
+        const { tracer, spans } = recording();
+
+        const fiber = yield* Projection.pass(projection).pipe(
+          Effect.withTracer(tracer),
+          Effect.provideService(Scheduler.MaxOpsBeforeYield, budget),
+          Effect.forkDetach({ startImmediately: true }),
+        );
+
+        yield* Fiber.interrupt(fiber);
+
+        for (const span of spans) {
+          const attributes = attributesOf(span);
+
+          if (span.name === "Projection.pass") {
+            passes.push(span.name);
+
+            if (
+              attributes["streamsy.projection.id"] !== "spans-interrupted" ||
+              attributes["streamsy.projection.generation"] !== 1 ||
+              !Array.isArray(attributes["streamsy.projection.inputs"])
+            )
+              missing.push(`${budget} ${span.name}`);
+          } else if (
+            span.name.startsWith("Protocol.") &&
+            span.name !== "Protocol.readRecord" &&
+            span.name !== "Protocol.touch" &&
+            attributes["streamsy.stream.id"] === undefined
+          )
+            missing.push(`${budget} ${span.name}`);
+        }
+      }
+
+      expect(passes.length).toBeGreaterThan(0);
+      expect(missing).toEqual([]);
     }),
   );
 });

@@ -32,7 +32,7 @@ export const inBackend = <A, E, R>(run: (backend: Backend) => Effect.Effect<A, E
 
 const sorted = <A>(rows: readonly A[]) => Array.sortWith(rows, canonicalJson, Order.String);
 
-// oxlint-disable effecttsgo/prefer-schema-over-json -- Compare against the JSON text written by the SQL stores.
+// oxlint-disable effecttsgo/global-json-in-effect -- Compare against the JSON text written by the SQL stores.
 export const memoryDump = inBackend((backend) =>
   Effect.sync(() => {
     const namespaces = memoryStateOf(backend);
@@ -77,7 +77,7 @@ export const memoryDump = inBackend((backend) =>
   }),
 );
 
-// oxlint-enable effecttsgo/prefer-schema-over-json
+// oxlint-enable effecttsgo/global-json-in-effect
 
 export const migrateViews = View.migrate;
 

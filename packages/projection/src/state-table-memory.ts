@@ -169,10 +169,7 @@ export const memoryStore = (
   };
 
   /** True on the owner fiber inside its transaction, which then commits or drops `written`. */
-  const inUnit = Effect.match(enlist(participant), {
-    onFailure: () => false,
-    onSuccess: () => true,
-  });
+  const inUnit = Effect.isSuccess(enlist(participant));
 
   const writeSet = (id: string) =>
     Effect.flatMap(inUnit, (enlisted) => {

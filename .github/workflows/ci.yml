@@ -43,6 +43,11 @@ jobs:
       - name: Build workspace packages
         run: bun run build
 
+      # Type-checks a small consumer of the built @streamsy/views with
+      # TypeScript 6 and skipLibCheck false (PL-7).
+      - name: TypeScript 6 consumer
+        run: bun run check:consumer-ts6
+
       - name: Unit tests
         run: bun run test:unit
 

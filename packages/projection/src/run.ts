@@ -144,41 +144,41 @@ const traced = <A, E, R>(projection: Identity, pass: Effect.Effect<A, E, R>) =>
   Effect.annotateSpans(pass, ProjectionIdAttribute, projection.id);
 
 /**
+ * Internal: the attributes of a pass span. Identity only, never items or state. All of it
+ * is known before the pass reads. A binding without params has no params attribute, rather
+ * than an undefined one.
+ */
+const passAttributes = (projection: Identity) =>
+  Record.filter(
+    {
+      [ProjectionIdAttribute]: projection.id,
+      [ProjectionInputsAttribute]: Array.map(Record.values(projection.inputs), (input) => input.id),
+      [ProjectionGenerationAttribute]: projection.generation,
+      [ProjectionParamsAttribute]: Record.isEmptyRecord(projection.params)
+        ? undefined
+        : canonicalParams(projection.params),
+    },
+    Predicate.isNotUndefined,
+  );
+
+/**
+ * The span of one pass. It starts with its attributes, so a pass interrupted before its
+ * first step still ends a span that carries them.
+ */
+const passSpan = Effect.withSpan("Projection.pass", (projection: Identity) => ({
+  attributes: passAttributes(projection),
+}));
+
+/**
  * Internal: one pass that also returns the encoded state it committed, or the stored
  * state when it found no input.
  */
-const step = Effect.fn("Projection.pass")(function* <
-  Inputs extends InputMap,
-  E,
-  R,
-  Q,
-  Result,
-  OR = never,
->(
+const step = Effect.fnUntraced(function* <Inputs extends InputMap, E, R, Q, Result, OR = never>(
   projection: Executable<Inputs, E, R, Q, Result, unknown, OR>,
   context?: RunContext,
   allowEmptyDue = true,
 ): Effect.fn.Return<Step<Inputs>, E | ProjectionFault, R | Q | OR | InputServices<Inputs>> {
   context?.unit(undefined);
-
-  // Identity only, never items or state. All of it is known before the pass reads.
-  // A binding without params has no params attribute, rather than an undefined one.
-  yield* Effect.annotateCurrentSpan(
-    Record.filter(
-      {
-        [ProjectionIdAttribute]: projection.id,
-        [ProjectionInputsAttribute]: Array.map(
-          Record.values(projection.inputs),
-          (input) => input.id,
-        ),
-        [ProjectionGenerationAttribute]: projection.generation,
-        [ProjectionParamsAttribute]: Record.isEmptyRecord(projection.params)
-          ? undefined
-          : canonicalParams(projection.params),
-      },
-      Predicate.isNotUndefined,
-    ),
-  );
 
   const before = yield* restore(projection, loader(projection.writePath));
 
@@ -464,7 +464,7 @@ const step = Effect.fn("Projection.pass")(function* <
     wakeAt: Option.fromUndefinedOr(stored.wakeAt),
     dueOnly,
   };
-});
+}, passSpan);
 
 /** Internal: `pass`, typed by the binding's parameters. */
 const passBinding = <Inputs extends InputMap, E, R, Q, Result, OR = never>(

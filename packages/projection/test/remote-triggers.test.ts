@@ -659,3 +659,82 @@ const it = {
       }),
   );
 }
+
+const sharedRemote = MemoryStorage.layerProtocol();
+
+// The inputs and the trigger both live on the remote owner, as in the WS-4 probe.
+const remoteOwnerHost = Projection.Registry.layer.pipe(
+  Layer.provideMerge(
+    Protocol.bind(sharedRemote, Streamsy.group(Source, Wake)).pipe(
+      Layer.provideMerge(memoryHost()),
+    ),
+  ),
+);
+
+layer(remoteOwnerHost)((test) =>
+  test.effect("the follower reads each commit from the offset the last answer gave (WS-4)", () =>
+    Effect.gen(function* () {
+      const wake = (yield* Wake).singleton;
+      yield* wake.create();
+      // Each readNext offset, and the offsets that differ from the previous answer's nextOffset.
+      const calls: Array<string> = [];
+      const stale: Array<string> = [];
+      let answered: string | undefined;
+      const seen: Array<string> = [];
+      yield* Layer.build(
+        Projection.attach(declaration("ws4", seen), { durable: true, triggers: [Wake] }),
+      ).pipe(
+        Effect.provideService(Wake, {
+          owner: wake.owner,
+          singleton: wake,
+          wire: {
+            ...wake.wire,
+            readNext: (id, options) =>
+              Effect.suspend(() => {
+                calls.push(options.offset);
+
+                if (answered !== undefined && options.offset !== answered)
+                  stale.push(options.offset);
+
+                return wake.wire.readNext(id, options).pipe(
+                  Effect.tap((page) =>
+                    Effect.sync(() => {
+                      answered = page.nextOffset;
+                    }),
+                  ),
+                );
+              }),
+          },
+        }),
+      );
+      yield* eventually(
+        Effect.sync(() => calls.length),
+        (n) => n > 0,
+      );
+
+      for (let commit = 1; commit <= 10; commit++) {
+        const id = `s${commit}`;
+        yield* source(id);
+        yield* wake.append(
+          DurableState.changes(Wake.address({}), [
+            DurableState.upsert("stream", {
+              stream: Source.address({ id }).id,
+              offset: Offset.make(ZERO_OFFSET),
+            }),
+          ]),
+        );
+        yield* eventually(
+          Effect.sync(() => seen.includes(id)),
+          (done) => done,
+        );
+
+        // Let the passes and the follower settle before the next commit.
+        for (let turn = 0; turn < 200; turn++) yield* Effect.yieldNow;
+      }
+
+      expect(seen).toHaveLength(10);
+      expect(stale).toEqual([]);
+      expect(calls).toHaveLength(11);
+    }),
+  ),
+);

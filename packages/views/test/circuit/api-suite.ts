@@ -44,6 +44,12 @@ const Result = Schema.Struct({
   absent: Schema.optionalKey(Schema.String),
 });
 
+/** The throw from a synchronous `View.circuit` declaration. */
+class CircuitDeclarationThrew extends Schema.TaggedError<
+  CircuitDeclarationThrew,
+  { readonly brand: unique symbol }
+>()("CircuitDeclarationThrew", { cause: Schema.Unknown }) {}
+
 class Source extends Streamsy.state<Source>()("ViewsTest/ApiSource", "view-api/source/:minimum", {
   params: { minimum: Schema.FiniteFromString },
   collections: { item: { schema: Item, key: "id" }, details: { schema: Details, key: "id" } },
@@ -537,14 +543,16 @@ export function registerApi(fixture: Fixture) {
 
     const { cause } = Effect.runSync(
       Effect.flip(
-        Effect.try(() =>
-          View.circuit({
-            id: "api-invalid",
-            params: Source.paramCodecs,
-            output: Projection.perGeneration(Mirror, "generation"),
-            views: () => ({ row: invalid }),
-          }),
-        ),
+        Effect.try({
+          try: () =>
+            View.circuit({
+              id: "api-invalid",
+              params: Source.paramCodecs,
+              output: Projection.perGeneration(Mirror, "generation"),
+              views: () => ({ row: invalid }),
+            }),
+          catch: (thrown) => new CircuitDeclarationThrew({ cause: thrown }),
+        }),
       ),
     );
 

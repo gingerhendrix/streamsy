@@ -1,5 +1,5 @@
 /* oxlint-disable effecttsgo/async-function -- Bun and pg own the database fixtures. */
-/* oxlint-disable effecttsgo/prefer-schema-over-json -- Failure messages print the status as JSON. */
+/* oxlint-disable effecttsgo/global-json-in-effect -- Failure messages print the status as JSON. */
 // design.md "Changes": a live change's headers.txid is the transaction's xid as an
 // unsigned decimal string, which an application reads with pg_current_xact_id()::xid::text.
 import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest";

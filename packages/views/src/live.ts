@@ -8,7 +8,12 @@ import {
 import { memoryEnlist } from "./memory/enlist.ts";
 import type { StreamRoute } from "@streamsy/core/protocol";
 import { bindDeclaration, type Bindable } from "@streamsy/core/internal";
-import { Projection, ProjectionRetry, type ProjectionFault } from "@streamsy/projection";
+import {
+  HistoryUnavailable,
+  Projection,
+  ProjectionFault,
+  ProjectionRetry,
+} from "@streamsy/projection";
 import {
   Array,
   Cause,
@@ -224,12 +229,23 @@ export function live<C extends StreamRoute.ParamCodecs = {}, const V extends Vie
         );
       }).pipe(Effect.provideContext(host));
 
-      yield* follow.pipe(
-        Effect.onExit((exit) =>
-          outputs.end(
+      // Set when the follower returned by itself. `caughtUp` reads it only after the snapshots
+      // ended with no caught-up value. A follower that ends because every input closed is caught
+      // up, so a follower that returned and is not caught up has lost an input.
+      let followerEnded = false;
+
+      const end = (exit: Exit.Exit<void, LiveError>) =>
+        Effect.suspend(() => {
+          followerEnded = Exit.isSuccess(exit);
+
+          // An interrupt-only failure is the reader's own scope closing.
+          return outputs.end(
             Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause) ? Exit.void : exit,
-          ),
-        ),
+          );
+        });
+
+      yield* follow.pipe(
+        Effect.onExit(end),
         Effect.exit,
         Effect.forkScoped({ startImmediately: true }),
       );
@@ -242,7 +258,20 @@ export function live<C extends StreamRoute.ParamCodecs = {}, const V extends Vie
         caughtUp: snapshots.pipe(
           Stream.filter((value) => value.caughtUp),
           Stream.runHead,
-          Effect.flatMap((value) => (Option.isSome(value) ? Effect.void : Effect.interrupt)),
+          Effect.flatMap((value) => {
+            if (Option.isSome(value)) return Effect.void;
+
+            if (!followerEnded) return Effect.interrupt;
+
+            return Effect.fail(
+              new ProjectionFault({
+                phase: "load",
+                reason: new HistoryUnavailable({
+                  message: `Live reader of ${id} ended after an input was lost`,
+                }),
+              }),
+            );
+          }),
         ),
       };
     });

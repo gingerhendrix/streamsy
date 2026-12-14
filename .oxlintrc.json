@@ -66,7 +66,13 @@
     "effecttsgo/prefer-namespace-import": "off",
     // Streamsy does not mark its exports with `@stability` tags, and its public
     // HTTP, SQL and Reactivity surface is built on `effect/unstable/*`.
-    "effecttsgo/api-stability-leak": "off"
+    "effecttsgo/api-stability-leak": "off",
+    // A style rule with no auto-fix. Many effect/String functions also differ
+    // from the native method (Option results, no limit or position parameter).
+    "effecttsgo/prefer-effect-string": "off",
+    // Plain JSON.parse and JSON.stringify outside Effect: tests, examples and
+    // exact-byte encodings. `global-json-in-effect` stays on inside Effect.
+    "effecttsgo/global-json": "off"
   },
   "overrides": [
     {
@@ -214,7 +220,7 @@
         "effecttsgo/global-console-in-effect": "off",
         "effecttsgo/global-date": "off",
         "effecttsgo/node-builtin-import": "off",
-        "effecttsgo/prefer-schema-over-json": "off",
+        "effecttsgo/global-json-in-effect": "off",
         "effecttsgo/strict-effect-provide": "off",
         "eslint/no-shadow": "off",
         "unicorn/consistent-function-scoping": "off"
@@ -250,7 +256,7 @@
       // Spike scenarios preserve optional JSON measurements at the test runner boundary.
       "files": ["packages/sync/test/engine*.test.ts", "packages/sync/test/table.test.ts"],
       "rules": {
-        "effecttsgo/prefer-schema-over-json": "off"
+        "effecttsgo/global-json-in-effect": "off"
       }
     },
     {
@@ -273,7 +279,7 @@
       // The proof compares native serialized rows. The type fixture exercises the number codec.
       "files": ["packages/views/test/circuit/support/proof.ts"],
       "rules": {
-        "effecttsgo/prefer-schema-over-json": "off"
+        "effecttsgo/global-json-in-effect": "off"
       }
     },
     {

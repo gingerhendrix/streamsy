@@ -289,6 +289,9 @@ export const makeLiveSockets = Effect.fn("LiveSocket.make")(function* (
         // Pushes find sockets by the committed stream id. When the prefix does not match
         // the routes, the id from the URL names no stream here, and the socket would
         // never get a push. Refuse it so the client falls back to long-poll.
+        // The check cannot see the mismatch when the object also holds a stream whose name
+        // is the route prefix followed by the stream name, such as `streams/notes`. That
+        // socket is accepted and receives no pushes.
         const refused = yield* storage.record(StreamId.make(id)).pipe(
           Effect.flatMap((record) =>
             Option.isSome(record)

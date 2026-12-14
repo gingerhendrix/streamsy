@@ -141,8 +141,9 @@ export const value = Effect.fn("Http.value")(function* <A, I extends CanonicalVa
 
   // An encode failure is a server bug, so it answers 500 and keeps the error channel for `compute`.
   const encoded = yield* Schema.encodeEffect(schema)(computed).pipe(
-    Effect.flatMap((wire) => Effect.try(() => canonicalJson(wire))),
-    Effect.option,
+    // `canonicalJson` throws on a non-finite number that the schema encoded.
+    Effect.map(Option.liftThrowable(canonicalJson)),
+    Effect.orElseSucceed(() => Option.none<string>()),
   );
 
   if (Option.isNone(encoded))

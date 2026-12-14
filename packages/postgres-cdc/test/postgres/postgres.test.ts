@@ -1,7 +1,7 @@
 /* oxlint-disable effecttsgo/async-function -- Bun and pg own the database fixtures. */
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each test provides its host within its own runtime. */
 /* oxlint-disable effecttsgo/node-builtin-import -- Scratch directories for the Bun SQLite fixture. */
-/* oxlint-disable effecttsgo/prefer-schema-over-json -- Failure messages print the status as JSON. */
+/* oxlint-disable effecttsgo/global-json-in-effect -- Failure messages print the status as JSON. */
 /* oxlint-disable effecttsgo/global-console -- The test prints the measured HTTP conflict message. */
 /* oxlint-disable effecttsgo/global-date -- Checks that commit timestamps are ISO strings. */
 import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest";
