@@ -19,7 +19,7 @@ import type { LocalInputChange } from "@streamsy/views";
 export interface Pending {
   readonly txid: string;
   readonly mutation: string;
-  readonly optimistic: (tx: Tx) => void;
+  optimistic: (tx: Tx) => void;
   readonly started: number;
   epoch: number;
   readonly settle: Effect.Effect<void>;
@@ -40,6 +40,11 @@ export interface Pending {
   readonly reached: Set<number>;
   writes: Map<string, Writes>;
   reads: Set<string>;
+  /**
+   * The replicas that any run read or wrote. `reads` covers the last run only, so it loses a
+   * written replica once the segment there drops.
+   */
+  readonly touched: Set<string>;
   /** An `update` named a missing row in the last replay. */
   skipped: boolean;
   /** The value that `optimistic` threw in the last replay. */
@@ -184,10 +189,24 @@ export function replay(tx: Pending, layers: ReadonlyArray<Pending>, locate: Loca
 
   for (const id of own.keys()) reads.add(id);
 
+  for (const id of reads) tx.touched.add(id);
+
   tx.writes = own;
   tx.reads = reads;
   tx.skipped = skipped;
   tx.thrown = thrown;
+}
+
+/**
+ * Drop the optimistic writes of a transaction on every replica, for good. It then holds no
+ * segment, so it settles with its answer and waits for no confirmation.
+ */
+export function discard(tx: Pending) {
+  tx.optimistic = () => {};
+
+  tx.writes = new Map();
+  tx.reads = new Set();
+  tx.touched.clear();
 }
 
 // Rows are JSON values, so a structural comparison ignores key order.

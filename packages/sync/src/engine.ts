@@ -43,7 +43,7 @@ import {
   SyncStreamFault,
 } from "./errors.ts";
 import type { Answer, Mutation, SendRetry } from "./mutation.ts";
-import { difference, type Pending, replay } from "./overlay.ts";
+import { difference, discard, type Pending, replay } from "./overlay.ts";
 import { type Query, QueryInternals, type Result } from "./query.ts";
 import { Replica, type ReplicaSource } from "./replica.ts";
 import type { FailureRecord, Status, StreamStatus } from "./status.ts";
@@ -566,6 +566,19 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
       const { replica, batch } = event;
       const applied = replica.table.apply(batch.items, batch.offset);
       cleared = applied.cleared;
+
+      // A reset or a complete snapshot replaced the rows that these transactions ran on, and it
+      // can hide their confirmations. An accepted one settles in the confirmation pass below. One
+      // in flight stays in the log, with no rows, until its answer.
+      if (cleared)
+        for (const [index, tx] of pending.entries()) {
+          if (!tx.touched.has(replica.id)) continue;
+
+          segmentsDropped += held(tx).length;
+          discard(tx);
+          replayFrom = Math.min(replayFrom, index);
+        }
+
       replica.caughtUp ||= batch.upToDate;
 
       // The closed batch is the last. The replica holds the final rows, so it is caught up.
@@ -1248,6 +1261,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
       reached: new Set(),
       writes: new Map(),
       reads: new Set(),
+      touched: new Set(),
       skipped: false,
       thrown: undefined,
       reported: false,
