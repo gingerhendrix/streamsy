@@ -67,13 +67,14 @@ Clients can append to `/streams/events/1` and read every stream under `/streams`
 
 ### Options
 
-| Option            | Default    | Purpose                                                                       |
-| ----------------- | ---------- | ----------------------------------------------------------------------------- |
-| `access`          | (required) | One access level for the group, or a function mapping each stream class       |
-| `prefix`          | `/`        | Literal absolute URL prefix under which stream IDs are served                 |
-| `maxMessageSize`  | 1 MiB      | Maximum request body size. Larger bodies receive 413                          |
-| `cacheVisibility` | `private`  | `private` or `public` in `Cache-Control` headers for catch-up reads           |
-| `sseDeadlineMs`   | 60,000     | Maximum lifetime in milliseconds for an SSE response before clients reconnect |
+| Option            | Default    | Purpose                                                                                                                  |
+| ----------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `access`          | (required) | One access level for the group, or a function mapping each stream class                                                  |
+| `prefix`          | `/`        | Literal absolute URL prefix under which stream IDs are served                                                            |
+| `maxMessageSize`  | 1 MiB      | Maximum request body size. Larger bodies receive 413                                                                     |
+| `cacheVisibility` | `private`  | `private` or `public` in `Cache-Control` headers for catch-up reads                                                      |
+| `sseDeadlineMs`   | 60,000     | Maximum lifetime in milliseconds for an SSE response before clients reconnect                                            |
+| `snapshots`       | none       | Sources that answer a State read from the start with the current rows ([Start from a snapshot](/docs/servers/snapshots)) |
 
 `prefix` must be a literal absolute path without `:`, `*`, `?`, `#`, or `//`, or `Http.routes` throws a `RangeError`. A trailing slash is normalized, so `/streams/` and `/streams` are identical.
 
@@ -122,10 +123,11 @@ Long polls return 204 with a cursor on timeout, and SSE responses close after `s
 
 ### Extensions
 
-Streamsy adds four extensions to the standard Durable Streams HTTP protocol:
+Streamsy adds five extensions to the standard Durable Streams HTTP protocol:
 
 - **`Stream-Expected-Offset` on `POST`:** Appends only when the current tail matches the header value. A mismatch writes nothing and returns 409 with the current tail in `stream-next-offset`.
 - **`Stream-Touch: false` on `GET`:** Reads without renewing the stream's sliding TTL, and commits nothing. Projections read their inputs this way ([`Stream-Touch`](/docs/reference/http/protocol#stream-touch)).
+- **`snapshot=materialized` on `GET`:** Answers a read from the start of a State stream with its current rows, when the mount has a source for it ([Start from a snapshot](/docs/servers/snapshots)).
 - **`stream-conflict-reason` on append 409:** Distinguishes `sequence` conflicts (`Stream-Seq` did not advance) from `content-type` conflicts so retrying writers can tell duplicates apart. `RemoteStreams` maps this header into [`AppendConflict.reason`](/docs/reference/core/errors#appendconflict).
 - **`live=websocket` on `GET`:** Hibernatable WebSocket live reads on Cloudflare `StreamsyObject` hosts with `live.websocket` enabled. All other hosts return 426 so clients fall back to long polling ([Follow streams over WebSockets](/docs/servers/cloudflare/live-sockets)).
 

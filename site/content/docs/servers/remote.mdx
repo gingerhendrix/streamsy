@@ -43,13 +43,14 @@ Each stream call maps to HTTP requests beneath `baseUrl`, so `Orders` targets `h
 
 ## Options
 
-| Option                        | Purpose                                                                                      |
-| ----------------------------- | -------------------------------------------------------------------------------------------- |
-| `baseUrl`                     | Server protocol prefix. Must be an HTTP or HTTPS URL without query, fragment, or credentials |
-| `headers`                     | Headers sent on every request, such as `authorization`                                       |
-| `live`                        | Live read transport: `"long-poll"` (default), `"sse"` or `"websocket"`                       |
-| `capabilities.expectedOffset` | Defaults to `true`. Set `false` when the server ignores `Stream-Expected-Offset`             |
-| `capabilities.producer`       | Defaults to `true`. Set `false` when the server ignores the producer fencing headers         |
+| Option                        | Purpose                                                                                                      |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `baseUrl`                     | Server protocol prefix. Must be an HTTP or HTTPS URL without query, fragment, or credentials                 |
+| `headers`                     | Headers sent on every request, such as `authorization`                                                       |
+| `live`                        | Live read transport: `"long-poll"` (default), `"sse"` or `"websocket"`                                       |
+| `snapshot`                    | Set `"materialized"` to [start State reads from a snapshot](/docs/servers/snapshots) when the server has one |
+| `capabilities.expectedOffset` | Defaults to `true`. Set `false` when the server ignores `Stream-Expected-Offset`                             |
+| `capabilities.producer`       | Defaults to `true`. Set `false` when the server ignores the producer fencing headers                         |
 
 An invalid `baseUrl` fails the Layer build with `TransportFault` (`reason: "configuration"`). A stream ID that is not a canonical URL-safe path fails before any request with the same fault, and network failures raise `TransportFault` (`reason: "request"`).
 
@@ -139,6 +140,8 @@ A projection can read inputs over `RemoteStreams.layer`, though remote hosts do 
 | `Projection.attach` | Requires a local `StorageOwner`. Process hosts can follow a remote frontier stream in `triggers` when its class is provided               |
 | Outputs             | Existing remote outputs work without `transaction: true` (producer path). `transaction: true` requires outputs on the transaction's owner |
 | Checkpoints         | Provide a checkpoint store such as `CheckpointStore.layerMemory` or a local SQL host's `CheckpointStore.layer`                            |
+
+Give projection inputs a Layer without `snapshot: "materialized"`. With the option, a first read can return the current rows in place of the changes that the projection should handle, and a retry of that unit can read other rows.
 
 For multi-host projection wiring, read [Trigger streams](/docs/projections/attach#trigger-streams) and [Checkpoints and faults](/docs/projections/checkpoints#layers).
 

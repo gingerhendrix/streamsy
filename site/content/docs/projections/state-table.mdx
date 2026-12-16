@@ -88,12 +88,13 @@ Because `StateTable` uses `transaction: true`, the storage Layer supplies everyt
 
 All reads require `StorageOwner` and work inside or outside a transaction:
 
-| Method                             | Returns                                                                        |
-| ---------------------------------- | ------------------------------------------------------------------------------ |
-| `table.get(collection, key)`       | `{ offset, value }`, with `value: undefined` when absent                       |
-| `table.getMany(collection, keys)`  | `{ offset, rows }`, a `ReadonlyMap` omitting absent keys                       |
-| `table.list(collection, options?)` | `{ offset, rows, next }`, where `rows` is `{ key, value }[]` in byte key order |
-| `table.offset()`                   | Applied stream offset reflected by the table                                   |
+| Method                             | Returns                                                                           |
+| ---------------------------------- | --------------------------------------------------------------------------------- |
+| `table.get(collection, key)`       | `{ offset, value }`, with `value: undefined` when absent                          |
+| `table.getMany(collection, keys)`  | `{ offset, rows }`, a `ReadonlyMap` omitting absent keys                          |
+| `table.list(collection, options?)` | `{ offset, rows, next }`, where `rows` is `{ key, value }[]` in byte key order    |
+| `table.snapshot()`                 | `{ offset, rows, open }` with every row as `{ type, key, value }`, after a `sync` |
+| `table.offset()`                   | Applied stream offset reflected by the table                                      |
 
 ```ts
 // @filename: streams.ts
@@ -114,6 +115,8 @@ const titles = (ids: ReadonlyArray<string>) =>
 ```
 
 Each read decodes values with the collection schema, failing with `SchemaError` if a stored row does not match (widen the schema to read historical shapes). Every read returns an [`InputOffset`](/docs/reference/core/ids-and-offsets#inputoffset) (`Offset | "-1"`), and an uninitialized table returns empty results and `"-1"`.
+
+`table.snapshot()` syncs the table and reads all its rows and the offset in one transaction that it opens itself. Follow the State stream from that `offset` for later changes. `Http.routes` can serve the same rows to remote readers ([Start from a snapshot](/docs/servers/snapshots)).
 
 ### Offsets
 
@@ -148,7 +151,7 @@ const allIssues = Effect.gen(function* () {
 });
 ```
 
-Pages are not taken from a single snapshot, so resume live streaming from the first page's `offset`. Always pass a positive safe integer `limit` on request paths, because omitting `limit` reads the entire collection in one call (blocking the event loop on synchronous Bun SQLite) and invalid limits die with `RangeError`. `StateTable` has no secondary indexes or server-side filters, so filter paged results in application code.
+Pages are not taken from a single snapshot, so resume live streaming from the first page's `offset`, or use `table.snapshot()` when all rows fit in memory. Always pass a positive safe integer `limit` on request paths, because omitting `limit` reads the entire collection in one call (blocking the event loop on synchronous Bun SQLite) and invalid limits die with `RangeError`. `StateTable` has no secondary indexes or server-side filters, so filter paged results in application code.
 
 ## Sync
 
