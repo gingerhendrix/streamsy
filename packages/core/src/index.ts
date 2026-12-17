@@ -33,6 +33,7 @@ export type {
   AppendOptions,
   AppendCallOptions,
   TrimOptions,
+  ReplaceOptions,
   ReadOptions,
   ReadNextOptions,
   StartOffset,
