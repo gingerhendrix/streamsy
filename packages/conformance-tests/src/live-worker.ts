@@ -80,9 +80,38 @@ const alarmAppend = Wakeup.make<StorageOwner | Streamsy.Wildcard>({
   }),
 });
 
+/**
+ * Appends one message to the stream and trims through it, in one request. The host pushes
+ * after the request, so an open socket then is behind the trim point.
+ */
+const appendAndTrim = HttpRouter.add(
+  "POST",
+  "/:group/:name/append-and-trim",
+  Effect.gen(function* () {
+    const { group = "", name = "" } = yield* HttpRouter.params;
+    const id = StreamId.make(`${group}/${name}`);
+    const { wire } = yield* Streamsy.Wildcard;
+
+    const { offset } = yield* wire.append(id, {
+      data: encoder.encode("[0]"),
+      contentType: "application/json",
+    });
+
+    return HttpServerResponse.jsonUnsafe(yield* wire.trim(id, { through: offset }));
+  }).pipe(
+    Effect.catch((error) =>
+      Effect.succeed(HttpServerResponse.jsonUnsafe({ error: String(error) }, { status: 400 })),
+    ),
+  ),
+);
+
 const objectClass = (prefix: `/${string}`, live: LiveConfiguration | undefined) =>
   class extends StreamsyObject.make<Env, Streamsy.Services<typeof streams>>({
-    app: Layer.merge(Http.routes(streams, { prefix, access: "full" }), countReads),
+    app: Layer.mergeAll(
+      Http.routes(streams, { prefix, access: "full" }),
+      appendAndTrim,
+      countReads,
+    ),
     layer: (state) =>
       DurableObjectStorage.layer(streams, {
         client: { storage: state.storage },

@@ -306,6 +306,32 @@ describe("live=websocket on the workerd Durable Object host", () => {
     expect(await upgrade(`${disabled}?offset=now&live=websocket`)).toBe(426);
   });
 
+  test("3b. a socket behind a trim closes with 4100, and then HTTP answers 410", async () => {
+    const path = `/${unique("t3b")}/s`;
+    await create(path);
+    const tail = await append(path, '{"n":1}');
+    const client = await open(`${path}?offset=now&live=websocket`);
+    await client.ready();
+
+    const trimmed = await http(`${path}/append-and-trim`, { method: "POST" });
+    expect(trimmed.status).toBe(200);
+    expect(await trimmed.json()).toEqual({ removed: 2 });
+    expect((await client.closed).code).toBe(4100);
+    // No message came before the close, so the client is still at its offset.
+    expect(client.frames).toEqual([]);
+
+    const read = await http(`${path}?offset=${tail}`);
+    expect(read.status).toBe(410);
+    const earliest = read.headers.get("stream-earliest-offset");
+    expect(earliest).not.toBeNull();
+    expect(await upgrade(`${path}?offset=${tail}&live=websocket`)).toBe(410);
+
+    // A new start gets a socket again.
+    const again = await open(`${path}?offset=-1&live=websocket`);
+    expect(await again.ready()).toMatchObject({ streamNextOffset: earliest });
+    again.close();
+  });
+
   test("4. an HTTP append pushes data and then control", async () => {
     const path = `/${unique("t4")}/s`;
     await create(path);

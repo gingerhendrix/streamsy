@@ -306,20 +306,25 @@ export function layerProtocol(options: Options) {
             () => request.remove(id),
             (operation, response) => Response.remove(operation, response, { id }),
           ).pipe(Effect.tap(() => Effect.sync(() => types.forget(id)))),
-        compact: (id) =>
-          Effect.fail(
-            new NotSupported({
-              id,
-              feature: "compact",
-              hint: "Call compact in the process that owns the stream's storage",
-            }),
-          ),
+        compact: (id) => ownerOnly(id, "compact"),
+        trim: (id) => ownerOnly(id, "trim"),
+        replace: (id) => ownerOnly(id, "compact"),
       };
 
       return Context.make(StreamsReader, reader).pipe(Context.add(StreamsWriter, writer));
     }),
   );
 }
+
+/** HTTP has no route that removes messages. */
+const ownerOnly = (id: StreamId, feature: "compact" | "trim") =>
+  Effect.fail(
+    new NotSupported({
+      id,
+      feature,
+      hint: `Call ${feature} in the process that owns the stream's storage`,
+    }),
+  );
 
 /** Remote streams have no local change feed. */
 export function layer<const Keys extends ReadonlyArray<Streamsy.Any>, const O extends Options>(

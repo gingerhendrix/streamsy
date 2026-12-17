@@ -357,7 +357,7 @@ export const makeLiveSockets = Effect.fn("LiveSocket.make")(function* (
           const next = yield* readPage(handler, catchUpRequest(base, offset, headers));
 
           if (!isPage(next)) {
-            closeCode = closeCodeForStatus(next.status);
+            closeCode = closeCodeForStatus(next.status, next.response.headers);
             break;
           }
 
@@ -429,7 +429,7 @@ export const makeLiveSockets = Effect.fn("LiveSocket.make")(function* (
       const page = yield* readPage(handler, catchUpRequest(head.attachment.url, offset));
 
       if (!isPage(page)) {
-        yield* closeAll(closeCodeForStatus(page.status), "");
+        yield* closeAll(closeCodeForStatus(page.status, page.response.headers), "");
 
         return;
       }

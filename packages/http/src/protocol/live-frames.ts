@@ -25,7 +25,9 @@ export const LiveCloseCode = {
   InternalError: 1011,
   /** The server restarted or cannot read the socket's state. Reconnect at once. */
   Restart: 1012,
-  /** The socket fell behind the byte cap. Read over HTTP, then reconnect. */
+  /**
+   * The socket fell behind the byte cap, or behind a trim. Read over HTTP, then reconnect.
+   */
   CatchUpRequired: 4100,
   BadMessage: 4400,
   NotFound: 4404,
@@ -89,9 +91,16 @@ export const nextCursor = Effect.fn("Http.nextCursor")(function* (previous: stri
   return generateCursor({ now: () => now }, previous, () => random);
 });
 
-/** The close code for a read that failed with an HTTP status. */
-export function closeCodeForStatus(status: number): LiveCloseCode {
+/**
+ * The close code for a read that failed with an HTTP status. Pass the response headers: a `410`
+ * with `stream-earliest-offset` is `OffsetGone`, not a deleted stream. The client of that socket
+ * reads over HTTP at its own offset and gets the `410` there.
+ */
+export function closeCodeForStatus(status: number, headers?: Headers): LiveCloseCode {
   if (status === 404) return LiveCloseCode.NotFound;
+
+  if (status === 410 && headers?.has("stream-earliest-offset") === true)
+    return LiveCloseCode.CatchUpRequired;
 
   if (status === 410) return LiveCloseCode.Gone;
 

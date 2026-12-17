@@ -176,6 +176,28 @@ describe("RemoteStreams live: websocket on the workerd live worker", () => {
     expect(traffic.sockets[0]).toMatch(/^ws:.*live=websocket/);
   });
 
+  test("1b. a trim past an open socket ends the follower with OffsetGone", async () => {
+    const prefix = `/${unique("r1b")}`;
+
+    const failure = await Effect.runPromise(
+      Effect.gen(function* () {
+        const notes = (yield* Notes).singleton;
+        yield* notes.create();
+        yield* notes.append(["one"]);
+
+        return yield* notes.follow().pipe(
+          // The first batch holds the socket open at the tail. The trim then passes it.
+          Stream.tap(() => testRoute(`${prefix}/notes/append-and-trim`)),
+          Stream.runDrain,
+          Effect.flip,
+          Effect.timeout("10 seconds"),
+        );
+      }).pipe(Effect.provide(client(prefix))),
+    );
+
+    expect(failure).toMatchObject({ _tag: "OffsetGone" });
+  });
+
   test("2. Streams.follow on a State stream yields a live change", async () => {
     const changes = await Effect.runPromise(
       Effect.gen(function* () {

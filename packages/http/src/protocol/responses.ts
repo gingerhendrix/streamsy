@@ -19,6 +19,14 @@ export function cacheControlForVisibility(visibility: "private" | "public"): str
   return visibility === "public" ? CACHE_CONTROL_PUBLIC : CACHE_CONTROL_PRIVATE;
 }
 
+/**
+ * The `cache-control` of a read from the start. A client that gets `410` after a trim starts
+ * again here. A cached first page from before the trim would lead it to the same `410`.
+ */
+export function startCacheControl(visibility: "private" | "public"): string {
+  return `${visibility}, no-cache`;
+}
+
 export function noStore(response: Response): Response {
   const headers = new Headers(response.headers);
   headers.set("cache-control", CACHE_CONTROL_NO_STORE);
