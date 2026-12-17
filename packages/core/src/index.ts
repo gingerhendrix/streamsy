@@ -25,8 +25,6 @@ export {
   InvalidStreamParams,
 } from "./fault.ts";
 
-export { ZERO_OFFSET } from "./offset/index.ts";
-
 export * from "./storage/index.ts";
 
 export type {

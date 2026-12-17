@@ -1,14 +1,8 @@
 import { layer } from "@effect/vitest";
 import { expect, test } from "vitest";
 import { Array, Effect, Record } from "effect";
-import {
-  MemoryStorage,
-  type Offset,
-  StorageOwner,
-  StreamId,
-  ZERO_OFFSET,
-} from "../../src/index.ts";
-import { attachOffsets, offsetsOf, ownerParts } from "../../src/internal/index.ts";
+import { MemoryStorage, type Offset, StorageOwner, StreamId } from "../../src/index.ts";
+import { attachOffsets, offsetsOf, ownerParts, ZERO_OFFSET } from "../../src/internal/index.ts";
 import { StreamsReader, StreamsWriter } from "../../src/protocol/index.ts";
 
 layer(MemoryStorage.layerProtocol({ readLimit: 2 }))((it) => {
